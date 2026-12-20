@@ -76,17 +76,6 @@ export function excludedLinesForFile(
   return excluded.size > 0 ? excluded : undefined
 }
 
-export function validateWorkspaceSearchRegex(pattern: string, enabled: boolean): string | null {
-  if (!enabled || !pattern) return null
-  try {
-    new RegExp(pattern)
-    return null
-  } catch (error) {
-    const raw = error instanceof Error ? error.message : String(error)
-    return raw.replace(/^Invalid regular expression:\s*/i, "").trim() || raw
-  }
-}
-
 export function formatWorkspaceSearchResultsForCopy(
   groups: readonly WorkspaceSearchFileGroup[],
 ): string {

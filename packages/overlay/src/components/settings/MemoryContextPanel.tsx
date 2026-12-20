@@ -183,8 +183,6 @@ export function MemoryContextPanel() {
   createEffect(() => {
     rolloutOwner()
     setAcceptedRollouts(undefined)
-    setExpandedRolloutID(null)
-    setRolloutDetails({})
     setDeletingRollouts(new Set<string>())
   })
 
@@ -407,12 +405,11 @@ export function MemoryContextPanel() {
     batch(() => {
       setRolloutSearchInput("")
       setSubmittedRolloutQuery("")
-      setExpandedRolloutID(null)
-      setRolloutDetails({})
       setProjectOrganizeError(undefined)
     })
   })
 
+  let documentRead: AbortController | undefined
   // Load Project MEMORY.MD
   createEffect(() => {
     projectDocRefreshToken()
@@ -421,6 +418,7 @@ export function MemoryContextPanel() {
     let active = true
     onCleanup(() => {
       active = false
+      documentRead?.abort()
       retryDocument = undefined
     })
     const ownsLoad = () => active && isApiAuthorityCurrent(authority) && selectedDirectory() === directory
@@ -430,15 +428,18 @@ export function MemoryContextPanel() {
     }
     const read = async (retry?: { trigger: HTMLButtonElement; cause: unknown }) => {
       if (!ownsLoad()) return
+      documentRead?.abort()
+      documentRead = new AbortController()
+      const { signal } = documentRead
       setDocumentState(retry ? { status: "retrying", cause: retry.cause } : { status: "loading" })
       let value: ProjectMemoryDocument
       try {
-        value = await refreshProjectMemory({ authority, directory })
+        value = await refreshProjectMemory({ authority, directory, signal })
       } catch (cause) {
-        if (ownsLoad()) setDocumentState({ status: "error", cause })
+        if (!signal.aborted && ownsLoad()) setDocumentState({ status: "error", cause })
         return
       }
-      if (!ownsLoad()) return
+      if (signal.aborted || !ownsLoad()) return
       const restoreFocus = retry && retry.trigger.ownerDocument.activeElement === retry.trigger
       setDocumentState({ status: "ready", value })
       if (restoreFocus) documentGroup?.focus({ preventScroll: true })
@@ -519,6 +520,7 @@ export function MemoryContextPanel() {
     try {
       const updated = await organizeProjectMemory({ ...owner, ownsResponse: owns })
       if (!owns()) return
+      documentRead?.abort()
       batch(() => {
         setDocumentState({ status: "ready", value: updated })
         setRolloutRefreshToken((v) => v + 1)
@@ -533,31 +535,46 @@ export function MemoryContextPanel() {
     }
   }
 
+  let detailRead: AbortController | undefined
+  createEffect(() => {
+    rolloutOwner()
+    rolloutRefreshToken()
+    setExpandedRolloutID(null)
+    setRolloutDetails({})
+    onCleanup(() => detailRead?.abort())
+  })
+
   async function loadRolloutDetail(sessionID: string) {
     const owner = rolloutOwner()
     if (!rollouts().some(item => item.sessionID === sessionID)) return
     const { directory } = owner
     if (!directory) return
     const authority = captureApiAuthority()
+    detailRead?.abort()
+    const controller = new AbortController()
+    detailRead = controller
     setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "loading" } }))
     try {
-      const detail = await readProjectRollout(sessionID, { authority, directory })
-      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      const detail = await readProjectRollout(sessionID, { authority, directory, signal: controller.signal })
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "ready", detail } }))
     } catch (cause) {
-      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "error", cause } }))
+    } finally {
+      if (detailRead === controller) detailRead = undefined
     }
   }
 
   function toggleRolloutExpanded(sessionID: string) {
+    detailRead?.abort()
     if (expandedRolloutID() === sessionID) {
       setExpandedRolloutID(null)
       return
     }
     setExpandedRolloutID(sessionID)
     const current = rolloutDetails()[sessionID]
-    if (!current || current.status === "error") {
+    if (!current || current.status !== "ready") {
       void loadRolloutDetail(sessionID)
     }
   }

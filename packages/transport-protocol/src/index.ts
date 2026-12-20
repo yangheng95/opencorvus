@@ -737,6 +737,7 @@ export const ProjectWorktreeInfo = z
     name: z.string(),
     branch: z.string().optional(),
     directory: z.string(),
+    occurrenceID: z.string().min(1),
     status: z.enum(["primary", "managed"]),
     removable: z.boolean(),
   })

@@ -5,7 +5,8 @@ import stripAnsi from "strip-ansi"
 import "@xterm/xterm/css/xterm.css"
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { observeAppliedTheme } from "../../services/theme"
+import { localizeTerminal } from "../../utils/terminal-locale"
+import { observeAppliedTheme, resolveTerminalTheme, terminalSearchDecorations } from "../../services/theme"
 import { artifactTerminalPosition, setArtifactTerminalPosition, type TerminalReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
@@ -23,20 +24,6 @@ function readingPosition(terminal: Terminal): TerminalReadingPosition {
   return { columns: terminal.cols, rows: terminal.rows, line, following: buffer.viewportY === buffer.baseY }
 }
 
-function opaqueHexColor(host: HTMLElement, value: string, fallback: string): string {
-  const canvas = document.createElement("canvas")
-  canvas.width = 1
-  canvas.height = 1
-  const context = canvas.getContext("2d", { willReadFrequently: true })
-  if (!context) return fallback
-  context.fillStyle = getComputedStyle(host).getPropertyValue("--surface")
-  context.fillRect(0, 0, 1, 1)
-  context.fillStyle = value
-  context.fillRect(0, 0, 1, 1)
-  const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
-  return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`
-}
-
 export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: string }) {
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   const initialPosition = artifactTerminalPosition(owner.id, owner.authority)
@@ -52,11 +39,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
   const plain = stripAnsi(props.payload.output)
 
-  const applyLocale = () => {
-    const label = t("artifact.terminal.transcript", { title: props.payload.title })
-    Terminal.strings.tooMuchOutput = t("artifact.terminal.too_much_output")
-    terminal?.textarea?.setAttribute("aria-label", label)
-  }
+  const applyLocale = () => localizeTerminal(terminal, props.payload.title)
   createEffect(applyLocale)
 
   const resultStatus = () => {
@@ -71,19 +54,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
 
   const searchOptions = (incremental = false) => {
     if (!host) return { incremental }
-    const style = getComputedStyle(host)
-    const accent = opaqueHexColor(host, style.getPropertyValue("--accent").trim(), "#18181b")
-    const textMuted = opaqueHexColor(host, style.getPropertyValue("--text-muted").trim(), "#71717a")
-    const matchBackground = opaqueHexColor(host, style.getPropertyValue("--subtle-3").trim(), "#e9e9ec")
-    return {
-      incremental,
-      decorations: {
-        matchOverviewRuler: textMuted,
-        activeMatchColorOverviewRuler: accent,
-        matchBackground,
-        activeMatchBackground: accent,
-      },
-    }
+    return { incremental, decorations: terminalSearchDecorations(host) }
   }
 
   const findNext = () => {
@@ -127,12 +98,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     if (!terminal || !host) return
     const style = getComputedStyle(host)
     terminal.options.fontFamily = style.getPropertyValue("--mono").trim()
-    terminal.options.theme = {
-      background: style.getPropertyValue("--surface").trim() || "#ffffff",
-      foreground: style.getPropertyValue("--text").trim() || "#27272a",
-      selectionBackground: style.getPropertyValue("--accent").trim() || "#18181b",
-      selectionForeground: style.getPropertyValue("--text-on-accent").trim() || "#ffffff",
-    }
+    terminal.options.theme = resolveTerminalTheme(host)
     refreshSearch()
   }
 

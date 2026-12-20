@@ -3,11 +3,9 @@ import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import {
-  applyPreserveCase,
   prepareWorkspaceReplacePlan,
   executeWorkspaceReplacePlan,
   buildWorkspaceSearchGlobParam,
-  computeWorkspaceTextReplacement,
   consumeWorkspaceSearchRequest,
   groupWorkspaceSearchMatches,
   highlightLineSegments,
@@ -93,43 +91,11 @@ describe("workspace search service", () => {
     )
   })
 
-  test("computes literal, whole-word, and regex capture replacements and inline preview segments", () => {
-    const literalWholeWord = computeWorkspaceTextReplacement({
-      content: "const foo = foobar + foo\n",
-      pattern: "foo",
-      replacement: "$bar",
-      caseSensitive: true,
-      regex: false,
-      wholeWord: true,
-    })
-    expect(literalWholeWord).toEqual({
-      nextContent: "const $bar = foobar + $bar\n",
-      replacementCount: 2,
-    })
-
-    const regexReplace = computeWorkspaceTextReplacement({
-      content: "item_1 and item_22",
-      pattern: "item_(\\d+)",
-      replacement: "entry-$1",
-      caseSensitive: false,
-      regex: true,
-      wholeWord: false,
-    })
-    expect(regexReplace).toEqual({
-      nextContent: "entry-1 and entry-22",
-      replacementCount: 2,
-    })
-
+  test("projects backend capture expansions at the supplied byte ranges", () => {
     const preview = highlightLineSegments(
       "item_42 done\n",
       [{ startByte: 0, endByte: 7, text: "item_42" }],
-      {
-        replacement: "entry-$1",
-        regex: true,
-        pattern: "item_(\\d+)",
-        caseSensitive: false,
-        wholeWord: false,
-      },
+      [{ startByte: 0, endByte: 7, text: "item_42", lineNumber: 1, replacement: "entry-42" }],
     )
     expect(preview).toEqual([
       { text: "item_42", matched: true, replacement: "entry-42" },
@@ -145,44 +111,36 @@ describe("workspace search service", () => {
     expect(workspaceSearchRequest()).toBeUndefined()
   })
 
-  test("preserves UPPER, lower, and Title casing during replacement", () => {
-    expect(applyPreserveCase("USER", "account")).toBe("ACCOUNT")
-    expect(applyPreserveCase("user", "ACCOUNT")).toBe("account")
-    expect(applyPreserveCase("User", "account")).toBe("Account")
-    expect(applyPreserveCase("uSeR", "account")).toBe("account")
-
-    const replaced = computeWorkspaceTextReplacement({
-      content: "USER, User, user",
-      pattern: "user",
-      replacement: "account",
-      caseSensitive: false,
-      regex: false,
-      preserveCase: true,
-    })
-    expect(replaced).toEqual({
-      nextContent: "ACCOUNT, Account, account",
-      replacementCount: 3,
-    })
-  })
 })
 
 describe("workspace replacement receipts", () => {
   afterEach(() => __setHostTransportForTest(undefined))
 
-  function workspace(paths: string[], content: string, onWrite?: () => void) {
+  function workspace(paths: string[], content: string, prepared: [string, number][], onWrite?: () => void) {
     const disk = new Map(paths.map((path) => [path, { content, revision: "original" }]))
     const requests: string[] = []
     __setHostTransportForTest({
       kind: "browser",
       async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
+        if (req.method === "POST") {
+          const { targets } = (req.body as { value: { targets: { path: string; excludedLines: number[] }[] } }).value
+          requests.push(`POST ${req.path} ${req.query?.directory} ${targets.map(item => item.path)}`)
+          const files = targets.map((target, index) => ({
+            ...target, expectedRevision: "original", expectedEntryIdentity: "entry", changes: [],
+            nextContent: prepared[index]![0], replacementCount: prepared[index]![1],
+          }))
+          return { status: 200, ok: true, headers: {}, body: {
+            files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0),
+          } as T }
+        }
         const body = req.body?.kind === "json"
-          ? req.body.value as { path: string; expectedRevision: string; content: string }
+          ? req.body.value as { path: string; expectedRevision: string; expectedEntryIdentity: string; content: string }
           : undefined
         const path = body?.path ?? String(req.query?.path)
         requests.push(`${req.method} ${req.path} ${req.query?.directory} ${path}`)
         const current = disk.get(path)!
         if (body) {
-          if (body.expectedRevision !== current.revision) {
+          if (body.expectedRevision !== current.revision || body.expectedEntryIdentity !== "entry") {
             return { status: 409, ok: false, headers: {}, body: { name: "FileWriteConflictError", data: { path } } as T }
           }
           disk.set(path, { content: body.content, revision: "written" })
@@ -199,6 +157,22 @@ describe("workspace replacement receipts", () => {
     return { input, disk, requests }
   }
 
+  test.each([
+    ["cat 猫cat", "cat", "X", "X 猫cat", 1],
+    ["😀", ".", "X", "X", 1],
+    ["x\nx", "x\\s*", "X", "X\nX", 2],
+    ["alpha\nbeta", "\\w+\\s*", "X", "X\nX", 2],
+    ["item_1\r\nitem_2\r\n", "item_(\\d+)", "entry-$1", "entry-1\r\nitem_2\r\n", 1],
+  ] as const)("applies the exact backend payload for %s", async (source, pattern, replacement, next, count) => {
+    const { input, disk } = workspace(["a"], source, [[next, count]])
+    if (pattern.startsWith("item")) input.targets[0]!.excludedLines.add(2)
+    const plan = (await prepareWorkspaceReplacePlan({
+      ...input, pattern, replacement, regex: pattern !== "cat", wholeWord: pattern === "cat",
+    }, () => true))!
+    expect((await executeWorkspaceReplacePlan(plan, () => true)).totalReplacements).toBe(count)
+    expect(disk.get("a")).toEqual({ content: next, revision: "written" })
+  })
+
   test("200 visible rows show 400 matches and confirm exactly the 402 writes within the file", async () => {
     const raw = Array.from({ length: 201 }, (_, index) => ({
       path: { text: "a" }, lines: { text: "foo foo\n" }, line_number: index + 1, absolute_offset: index * 8,
@@ -206,7 +180,7 @@ describe("workspace replacement receipts", () => {
     }))
     const preview = groupWorkspaceSearchMatches(raw, "/repo")
     expect(preview).toMatchObject({ truncated: true, totalMatches: 400, fileCount: 1 })
-    const { input, disk, requests } = workspace(preview.groups.map((g) => g.path), "foo foo\n".repeat(201))
+    const { input, disk, requests } = workspace(preview.groups.map((g) => g.path), "foo foo\n".repeat(201), [["bar bar\n".repeat(201), 402]])
     const plan = (await prepareWorkspaceReplacePlan(input, () => true))!
     expect(plan.totalReplacements).toBe(402)
     expect(Object.isFrozen(plan.files[0])).toBe(true)
@@ -214,11 +188,11 @@ describe("workspace replacement receipts", () => {
     const receipt = await executeWorkspaceReplacePlan(plan, () => true)
     expect(receipt.totalReplacements).toBe(402)
     expect(disk.get("a")?.content).toBe("bar bar\n".repeat(201))
-    expect(requests).toEqual(["GET file/content /repo a", "PATCH file/content /repo a"])
+    expect(requests).toEqual(["POST file/replace-plan /repo a", "PATCH file/content /repo a"])
   })
 
   test("a mixed-case plan counts the occurrences that actually change", async () => {
-    const { input, disk } = workspace(["a"], "foo FOO Foo")
+    const { input, disk } = workspace(["a"], "foo FOO Foo", [["foo foo foo", 2]])
     const plan = (await prepareWorkspaceReplacePlan({ ...input, replacement: "foo", caseSensitive: false }, () => true))!
     expect(plan.totalReplacements).toBe(2)
     expect((await executeWorkspaceReplacePlan(plan, () => true)).totalReplacements).toBe(2)
@@ -226,19 +200,20 @@ describe("workspace replacement receipts", () => {
   })
 
   test("the first read freezes options and exclusions for every file", async () => {
-    const { input, disk } = workspace(["a", "b"], "foo\nfoo\n")
+    const { input, disk } = workspace(["a", "b"], "foo\nfoo\n", [["bar\nbar\n", 2], ["bar\nfoo\n", 1]])
     input.targets[1]!.excludedLines.add(2)
     const pending = prepareWorkspaceReplacePlan(input, () => true)
     input.targets[1]!.excludedLines.clear()
     input.replacement = "changed"
     const plan = (await pending)!
+    expect(plan.files[1]?.excludedLines).toEqual([2])
     expect(plan.totalReplacements).toBe(3)
     await executeWorkspaceReplacePlan(plan, () => true)
     expect(disk.get("b")?.content).toBe("bar\nfoo\n")
   })
 
   test("a post-confirmation concurrent edit returns the server conflict receipt", async () => {
-    const { input, disk } = workspace(["a"], "foo")
+    const { input, disk } = workspace(["a"], "foo", [["bar", 1]])
     const plan = (await prepareWorkspaceReplacePlan(input, () => true))!
     disk.set("a", { content: "user edit", revision: "concurrent" })
     const receipt = await executeWorkspaceReplacePlan(plan, () => true)
@@ -249,7 +224,7 @@ describe("workspace replacement receipts", () => {
   test.each(["connection", "selectionEpoch", "directory"])("reports partial work on %s retirement", async (reason) => {
     let epoch = 7
     let directory = "/repo"
-    const { input, requests } = workspace(["a", "b"], "foo", () => {
+    const { input, requests } = workspace(["a", "b"], "foo", [["bar", 1], ["bar", 1]], () => {
       if (reason === "connection") renewApiAuthority()
       if (reason === "selectionEpoch") epoch++
       if (reason === "directory") directory = "/other"
@@ -261,6 +236,6 @@ describe("workspace replacement receipts", () => {
       outcomes: [{ path: "a", status: "replaced", replacementCount: 1 }],
       totalReplacements: 1, stopped: true, remaining: 1,
     })
-    expect(requests).toEqual(["GET file/content /repo a", "GET file/content /repo b", "PATCH file/content /repo a"])
+    expect(requests).toEqual(["POST file/replace-plan /repo a,b", "PATCH file/content /repo a"])
   })
 })

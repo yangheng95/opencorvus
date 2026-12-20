@@ -10,6 +10,7 @@
 // usage strip. `store/card-tree-stats.ts` owns the Solid-store projection,
 // while this file keeps the token/cost semantics independent of the DOM or Solid.
 
+import { formatCurrencyUSD, formatNumber } from "./i18n"
 import { compareTimelineOrderKeys } from "./timeline-order"
 
 export interface PromptUsage {
@@ -33,11 +34,11 @@ export function latestPromptUsage(current?: PromptUsage, candidate?: PromptUsage
 /** Compact usage in the caller's current locale; inspection retains exact counts. */
 export function formatTokenCount(n: number, locale: string): string {
   if (!Number.isFinite(n) || n < 0) return "—"
-  return new Intl.NumberFormat(locale, {
+  return formatNumber(n, {
     notation: "compact",
     compactDisplay: "short",
     maximumFractionDigits: 1,
-  }).format(n)
+  }, locale)
 }
 
 /** Format a cost in USD as a tight badge value: under $0.01 → "<$0.01",
@@ -45,10 +46,9 @@ export function formatTokenCount(n: number, locale: string): string {
  *  these scan past the operator so we stay under 7 chars. */
 export function formatCostUSD(n: number): string {
   if (!Number.isFinite(n) || n < 0) return ""
-  if (n === 0) return "$0"
-  if (n < 0.01) return "<$0.01"
-  if (n < 1) return "$" + n.toFixed(3)
-  return "$" + n.toFixed(2)
+  if (n === 0) return formatCurrencyUSD(0, 0)
+  if (n < 0.01) return "<" + formatCurrencyUSD(0.01, 2)
+  return formatCurrencyUSD(n, n < 1 ? 3 : 2)
 }
 
 /** Detailed United States dollar (USD) formatter for an inspectable usage
@@ -58,9 +58,9 @@ export const USD_COST_DECIMAL_PLACES = 12
 
 export function formatDetailedCostUSD(n: number): string {
   if (!Number.isFinite(n) || n < 0) return ""
-  if (n === 0) return "$0"
-  const decimal = n.toFixed(USD_COST_DECIMAL_PLACES).replace(/0+$/, "").replace(/\.$/, "")
-  return decimal === "0" ? "<$0.000000000001" : `$${decimal}`
+  const unit = 10 ** -USD_COST_DECIMAL_PLACES
+  if (n > 0 && n < unit / 2) return "<" + formatCurrencyUSD(unit, USD_COST_DECIMAL_PLACES)
+  return formatCurrencyUSD(n, 0, USD_COST_DECIMAL_PLACES)
 }
 
 /** Format a usage bucket's exact endpoints in the time zone of its report. */

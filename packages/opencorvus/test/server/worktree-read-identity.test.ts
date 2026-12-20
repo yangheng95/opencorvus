@@ -42,8 +42,8 @@ test("cold worktree reader returns actual primary and managed Git facts with una
   const managed = path.join(Worktree.worktreesRoot(project.path), "managed-reader-226")
   await git(project.path, ["worktree", "add", "-b", "managed-reader-226", managed])
   const physicalManaged = await fs.realpath(managed)
-  const primary = { name: path.basename(project.path), branch: "primary-reader-226", directory: gitPath(project.path), status: "primary", removable: false }
-  const child = { name: "managed-reader-226", branch: "managed-reader-226", directory: gitPath(physicalManaged), status: "managed", removable: true }
+  const primary = { name: path.basename(project.path), branch: "primary-reader-226", directory: gitPath(project.path), status: "primary", occurrenceID: expect.any(String), removable: false }
+  const child = { name: "managed-reader-226", branch: "managed-reader-226", directory: gitPath(physicalManaged), status: "managed", occurrenceID: expect.any(String), removable: true }
   await Instance.disposeAll()
   const initial = await read(project.path)
   console.log("worktree226 primary and managed", JSON.stringify(initial))
@@ -64,8 +64,8 @@ test("parallel worktree reads preserve exact independent Project directories and
   await configure(second.path, "worktree-second-226")
   await Instance.disposeAll()
   expect(await Promise.all([read(first.path), read(second.path)])).toEqual([
-    { status: 200, body: [{ name: path.basename(first.path), branch: "worktree-first-226", directory: gitPath(first.path), status: "primary", removable: false }] },
-    { status: 200, body: [{ name: path.basename(second.path), branch: "worktree-second-226", directory: gitPath(second.path), status: "primary", removable: false }] },
+    { status: 200, body: [{ name: path.basename(first.path), branch: "worktree-first-226", directory: gitPath(first.path), status: "primary", occurrenceID: expect.any(String), removable: false }] },
+    { status: 200, body: [{ name: path.basename(second.path), branch: "worktree-second-226", directory: gitPath(second.path), status: "primary", occurrenceID: expect.any(String), removable: false }] },
   ])
 }, 60_000)
 
@@ -84,9 +84,9 @@ test("worktree deletion retains the current execution model error", async () => 
   await using project = await memoryProject("worktree-reader-delete-runtime")
   await configure(project.path, "delete-runtime-226")
   await Instance.disposeAll()
-  const response = await runOutsideInstanceContext(() => Server.App().request("/project/current/worktrees", {
-    method: "DELETE", headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
-    body: JSON.stringify({ directory: project.path }),
+  const response = await runOutsideInstanceContext(() => Server.App().request("/project/worktree/remove", {
+    method: "POST", headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
+    body: JSON.stringify({ directory: project.path, occurrenceID: "selection" }),
   }))
   expect({ status: response.status, body: await response.json() }).toEqual({ status: 400, body: {
     name: "ProviderModelNotFoundError", data: { providerID: "missing-worktree-reader", modelID: "model", suggestions: [] },

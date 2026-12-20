@@ -214,3 +214,27 @@ export function openPtyOutputStream(input: PtySessionRequest & Pick<NonNullable<
     },
   )
 }
+
+export async function lookupTerminalSession(directory: string, ptyID: string, authority: ApiAuthority) {
+  try {
+    const rows = await listPtySessions(directory, { authority })
+    const session = rows.find(row => row.id === ptyID)
+    if (!session) return { kind: "confirmed_missing" as const }
+    if (session.status === "exited") return { kind: "exited" as const, session }
+    return { kind: "found" as const, session }
+  } catch (error) {
+    return { kind: "read_failed" as const, error }
+  }
+}
+
+export type TerminalOperation = "resize" | "terminate" | "rename" | "copy" | "paste"
+
+export async function terminalReceipt<T>(operation: TerminalOperation, run: () => Promise<T>) {
+  try {
+    const value = await run()
+    if (value === false) throw new Error("Terminal operation was declined")
+    return { operation, status: "accepted" as const, value }
+  } catch (error) {
+    return { operation, status: "failed" as const, error }
+  }
+}

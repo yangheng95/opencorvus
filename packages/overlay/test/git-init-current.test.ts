@@ -274,3 +274,55 @@ describe("Git initialization utilities", () => {
     expect(requests[0]?.signal).toBe(controller.signal)
   })
 })
+
+test.each(["vcs", "project/current/init-git"])("a failed %s prerequisite preserves the previous project and retries hydration", async path => {
+  const { setLocale } = await import("../src/utils/i18n")
+  await setLocale("en-US")
+  const frame = globalThis.requestAnimationFrame
+  const cancel = globalThis.cancelAnimationFrame
+  const { settingsStore } = await import("../src/store/settings")
+  const initialGit = settingsStore.initGit
+  using cleanup = { [Symbol.dispose]() {
+    globalThis.requestAnimationFrame = frame
+    globalThis.cancelAnimationFrame = cancel
+    setSettingsStore("initGit", initialGit)
+  } }
+  globalThis.requestAnimationFrame = callback => Number(setTimeout(() => callback(performance.now()), 0))
+  globalThis.cancelAnimationFrame = handle => clearTimeout(handle)
+  const { applyDirectory } = await import("../src/services/workspace")
+  const original = settingsStore.directory
+  setSettingsStore("initGit", true)
+  setAppStore({ config: { model: "old" }, providerCatalog: { all: [{ id: "old" }] } as any })
+  const fail = new Error("git prerequisite failed")
+  __setHostTransportForTest(fakeTransport(req => {
+    if (req.path === path) throw fail
+    return ok({ initialized: false })
+  }))
+  const options = { save: true, selectionEpoch: boardStore.selectEpoch, persist: false }
+  const next = "C:/tmp/opencorvus-next"
+  await expect(applyDirectory(next, options)).rejects.toThrow("git prerequisite failed")
+  expect([settingsStore.directory, settingsStore.savedDirectory, appStore.config?.model, appStore.providerCatalog?.all[0]?.id])
+    .toEqual([original, original, "old", "old"])
+  __setHostTransportForTest(fakeTransport(() => ok({ initialized: true })))
+  reload = async () => { throw new Error("reload failed") }
+  await expect(applyDirectory(next, options)).rejects.toThrow("reload failed")
+  expect([settingsStore.directory, appStore.config, appStore.providerCatalog]).toEqual([next, null, null])
+  reload = async () => { setAppStore("config", { model: "new" }); return [] }
+  expect(await applyDirectory(next, options)).toBe(true)
+  expect([settingsStore.directory, settingsStore.savedDirectory, appStore.config?.model, reloadCalls])
+    .toEqual([next, next, "new", 2])
+})
+
+test("same-directory selection completes an unfinished provider read with the current project scope", async () => {
+  const { applyDirectory } = await import("../src/services/workspace")
+  const { settingsStore } = await import("../src/store/settings")
+  setAppStore({ config: { model: "current" }, providerCatalog: null })
+  reload = async () => {
+    setAppStore("providerCatalog", { all: [{ id: "current" }] } as any)
+    return []
+  }
+  expect(await applyDirectory(settingsStore.directory, {
+    selectionEpoch: boardStore.selectEpoch, preserveSelection: true, persist: false,
+  })).toBe(true)
+  expect([reloadCalls, appStore.config?.model, appStore.providerCatalog?.all[0]?.id]).toEqual([1, "current", "current"])
+})

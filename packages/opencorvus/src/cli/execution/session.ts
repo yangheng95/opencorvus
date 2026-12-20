@@ -194,7 +194,7 @@ export async function selectSession(
           await runRequest(
             "worktree.remove",
             parent.sdk.worktree.remove(
-              { worktreeRemoveInput: { directory: tree.directory } },
+              { worktreeRemoveInput: { directory: tree.directory, occurrenceID: tree.occurrenceID } },
               { signal: AbortSignal.timeout(30000) },
             ),
           )

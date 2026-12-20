@@ -5,6 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { File } from "../../file"
+import { ReplacePlan, ReplaceRequest, planReplace } from "../../file/replace-plan"
 import { Ripgrep } from "../../file/ripgrep"
 import { Instance } from "../../project/instance"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
@@ -142,6 +143,24 @@ export const FileRoutes = lazy(() =>
           type,
         })
         return c.json(results)
+      },
+    )
+    .post(
+      "/file/replace-plan",
+      describeRoute({
+        summary: "Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity",
+        description: "Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
+        operationId: "file.replacePlan",
+        responses: {
+          ...fileMutationErrors,
+          200: fileResponse("Prepared replacements", ReplacePlan),
+          409: fileResponse("File changed during planning", File.WriteConflictError.Schema),
+        },
+      }),
+      validator("json", ReplaceRequest),
+      async (c) => {
+        const input = c.req.valid("json")
+        return c.json(await planReplace(input, Instance.directory, splitGlobQuery(input.glob), c.req.raw.signal))
       },
     )
     .post(
@@ -335,12 +354,13 @@ export const FileRoutes = lazy(() =>
           path: z.string(),
           content: z.string(),
           expectedRevision: File.ContentRevision,
+          expectedEntryIdentity: File.Node.shape.entryIdentity.optional(),
         }),
       ),
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
-        const content = await File.writeText(input.path, input.content, input.expectedRevision)
+        const content = await File.writeText(input.path, input.content, input.expectedRevision, input.expectedEntryIdentity)
         return c.json(content)
       },
     )

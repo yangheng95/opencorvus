@@ -123,10 +123,20 @@ export function ContinuousGoalControl(props: {
     undefined,
     { equals: (a, b) => a?.key === b?.key },
   )
-  const [projection, { refetch }] = createResource(source, async ({ target, authority, key }) => ({
-    key,
-    value: await loadContinuousGoal(target, authority),
-  }))
+  let activeRead: { key: string; controller: AbortController } | undefined
+  const [projection, { refetch }] = createResource(source, async ({ target, authority, key }) => {
+    activeRead?.controller.abort()
+    const controller = new AbortController()
+    activeRead = { key, controller }
+    const value = await loadContinuousGoal(target, authority, controller.signal)
+    controller.signal.throwIfAborted()
+    return { key, value }
+  })
+  onCleanup(() => activeRead?.controller.abort())
+  createEffect(() => {
+    const key = source()?.key
+    if (activeRead && activeRead.key !== key) activeRead.controller.abort()
+  })
   const goal = () => {
     if (projection.error) return undefined
     const current = projection()

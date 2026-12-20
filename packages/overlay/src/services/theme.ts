@@ -23,7 +23,7 @@ export const MAX_UI_ZOOM = 1.6
 
 let colorNormalizer: CanvasRenderingContext2D | undefined
 
-export function themeColor(element: Element, token: `--${string}`): string {
+function colorChannels(element: Element, token: `--${string}`, base?: string) {
   const value = getComputedStyle(element).getPropertyValue(token).trim()
   if (!value) throw new Error(`Theme color token is missing: ${token}`)
   if (!colorNormalizer) {
@@ -34,9 +34,17 @@ export function themeColor(element: Element, token: `--${string}`): string {
     colorNormalizer = context
   }
   colorNormalizer.clearRect(0, 0, 1, 1)
+  if (base) {
+    colorNormalizer.fillStyle = base
+    colorNormalizer.fillRect(0, 0, 1, 1)
+  }
   colorNormalizer.fillStyle = value
   colorNormalizer.fillRect(0, 0, 1, 1)
-  const [red, green, blue, alpha] = colorNormalizer.getImageData(0, 0, 1, 1).data
+  return colorNormalizer.getImageData(0, 0, 1, 1).data
+}
+
+export function themeColor(element: Element, token: `--${string}`): string {
+  const [red, green, blue, alpha] = colorChannels(element, token)
   return `rgba(${red}, ${green}, ${blue}, ${(alpha / 255).toFixed(3)})`
 }
 
@@ -185,4 +193,74 @@ export async function toggleDevtools(): Promise<void> {
   const transport = getHostTransport()
   if (!transport.capabilities.nativeCommands["devtools.toggle"]) return
   await transport.native({ kind: "devtools.toggle" })
+}
+
+function terminalColor(host: HTMLElement, token: `--${string}`) {
+  const [red, green, blue] = colorChannels(host, token, themeColor(host, "--surface-inset"))
+  return "#" + [red, green, blue].map(channel => channel.toString(16).padStart(2, "0")).join("")
+}
+
+export function terminalSearchDecorations(host: HTMLElement) {
+  const accent = terminalColor(host, "--accent")
+  return {
+    matchOverviewRuler: terminalColor(host, "--text-muted"),
+    activeMatchColorOverviewRuler: accent,
+    matchBackground: terminalColor(host, "--warn-dim"),
+    activeMatchBackground: accent,
+  }
+}
+
+export function resolveTerminalTheme(host: HTMLElement) {
+  const isDark = appliedColorScheme() === "dark"
+  const background = terminalColor(host, "--surface-inset")
+  const foreground = terminalColor(host, "--text")
+  const cursor = terminalColor(host, "--accent")
+  const selectionBackground = themeColor(host, "--terminal-selection")
+  return isDark
+    ? {
+        background,
+        foreground,
+        cursor,
+        cursorAccent: background,
+        selectionBackground,
+        black: "#1e1e22",
+        red: "#f87171",
+        green: "#4ade80",
+        yellow: "#facc15",
+        blue: "#60a5fa",
+        magenta: "#c084fc",
+        cyan: "#22d3ee",
+        white: "#e4e4e7",
+        brightBlack: "#71717a",
+        brightRed: "#fca5a5",
+        brightGreen: "#86efac",
+        brightYellow: "#fde047",
+        brightBlue: "#93c5fd",
+        brightMagenta: "#d8b4fe",
+        brightCyan: "#67e8f9",
+        brightWhite: "#fafafa",
+      }
+    : {
+        background,
+        foreground,
+        cursor,
+        cursorAccent: background,
+        selectionBackground,
+        black: "#18181b",
+        red: "#dc2626",
+        green: "#15803d",
+        yellow: "#b45309",
+        blue: "#2563eb",
+        magenta: "#9333ea",
+        cyan: "#0e7490",
+        white: "#52525b",
+        brightBlack: "#71717a",
+        brightRed: "#ef4444",
+        brightGreen: "#16a34a",
+        brightYellow: "#b45309",
+        brightBlue: "#2563eb",
+        brightMagenta: "#9333ea",
+        brightCyan: "#0891b2",
+        brightWhite: "#27272a",
+      }
 }

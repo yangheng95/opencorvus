@@ -184,8 +184,9 @@ describe("tauri transport error body", () => {
     )
 
     const request = createTauriTransport().request({
-      path: "project/current/worktrees",
-      method: "DELETE",
+      path: "project/worktree/remove",
+      method: "POST",
+      body: { kind: "json", value: { directory: "/project/child", occurrenceID: "selection" } },
       timeoutMilliseconds: null,
     })
     completeResponse(

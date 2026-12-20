@@ -204,8 +204,8 @@ export function providerAuthMethods(providerID: string): AuthMethodItem[] {
           : type === "oauth"
             ? "OAuth"
             : type === "external"
-              ? "External credentials"
-              : "API key"
+              ? t("llm.external_credentials")
+              : t("llm.api_key")
       result.push({
         ...(typeof item.id === "string" && item.id.trim() ? { id: item.id.trim() } : {}),
         type,
@@ -221,7 +221,7 @@ export function providerAuthMethods(providerID: string): AuthMethodItem[] {
           : /external/i.test(value)
             ? "external"
             : "api"
-        const label = value === "api_key" ? "API key" : value
+        const label = value === "api_key" ? t("llm.api_key") : value === "external" ? t("llm.external_credentials") : value
         result.push({ type, label, index })
       }
     }

@@ -9,7 +9,7 @@ import { showAppDialog } from "./app-dialog"
 import { getHostTransport } from "./host-transport-runtime"
 import { listenTauriEvent } from "./tauri-transport"
 import { createVisibilityInterval, type VisibilityInterval } from "../utils/visibility-interval"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 
 export type { DesktopUpdateInfo } from "@opencorvus-ai/transport-protocol"
 
@@ -109,9 +109,9 @@ export async function downloadDesktopUpdate(): Promise<void> {
 
 /** Human-readable byte count for update size and download progress. */
 export function formatDesktopUpdateBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+  if (bytes < 1024) return `${formatNumber(bytes)} B`
+  if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KiB`
+  return `${formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MiB`
 }
 
 /** Live download description, shared by the sidebar affordance and the About panel. */

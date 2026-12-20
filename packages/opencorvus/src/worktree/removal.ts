@@ -18,9 +18,9 @@ import {
   afterPhysicalDirectoryRemoval,
 } from "./lifecycle-hooks"
 import { Instance } from "../project/instance"
-import { RemoveFailedError, NotGitError, RemoveInput } from "./contracts"
+import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput } from "./contracts"
 import { Ownership } from "@/engine/ownership"
-import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry } from "./registry"
+import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import {
   assertProjectDeletionRegistryAdmission,
@@ -177,7 +177,14 @@ function assertRemovalNamespacesClear(identity: ManagedRemovalPlan, targetDirect
   }
 }
 
+async function assertSelectedOccurrence(directory: string, registration: RegisteredWorktreeEntry | undefined, expected: string) {
+  if (registration && !registration.locked && !registration.prunable &&
+      await worktreeOccurrenceID(registration.path, registration.branch) === expected) return
+  throw occurrenceChanged(directory)
+}
+
 export async function captureManagedRemovalPlan(input: {
+  occurrenceID?: string
   projectID?: string
   directory: string
   authority?: "public" | "project_delete"
@@ -209,6 +216,7 @@ export async function captureManagedRemovalPlan(input: {
         break
       }
     }
+    if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registration, input.occurrenceID)
     const branch = registration?.branch?.replace(/^refs\/heads\//, "")
     if (!registration?.path || !branch) {
       throw new RemoveFailedError({ message: `Managed worktree has no exact Git registration: ${input.directory}` })
@@ -319,6 +327,7 @@ export async function inspectManagedRemovalSettlement(planInput: ManagedRemovalP
 }
 
 export async function removeManagedProjectWorktreeDirectory(input: {
+  occurrenceID?: string
   projectID?: string
   directory: string
   plan?: ManagedRemovalPlan
@@ -356,6 +365,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   if (!removalIdentity && occurrence && !retained) {
     removalIdentity = await captureManagedRemovalPlan({
       projectID,
+      occurrenceID: input.occurrenceID,
       directory: input.directory,
       releaseSandboxOwnership: input.releaseSandboxOwnership === true,
     })
@@ -434,7 +444,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
       const primaryIdentity = await Ownership.Worktree.observeIdentity(primary, "resolve-primary-worktree")
       const directoryIdentity = await Ownership.Worktree.observeIdentity(input.directory, "resolve-target-worktree")
       if (occurrence && !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory))) {
-        throw new RemoveFailedError({ message: `Worktree occurrence changed before removal: ${input.directory}` })
+        throw occurrenceChanged(input.directory)
       }
       const managedRoot = ProjectRuntimePaths.isManagedWorktreePath(primaryIdentity.key, directoryIdentity.key)
       if (!managedRoot) {
@@ -455,6 +465,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
           break
         }
       }
+      if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
       if (
         registeredTarget &&
         (registeredTarget.branch?.replace(/^refs\/heads\//, "") !== immutableRemoval.registration.branch ||
@@ -529,6 +540,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
           return WorktreeOwnershipCriticalSection.ownerless(markerProof)
         },
         remove: async (proof) => {
+          if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
           if (activePartial && !(await directoryNamespaceMissing(input.directory))) {
             throw new RetainedReclamationConflict(`Replacement appeared before retained destructive effect`)
           }
@@ -811,6 +823,7 @@ export async function removeWithAcquisition(
   const result = await removeManagedProjectWorktreeDirectory({
     projectID: Instance.project.id,
     directory: input.directory,
+    occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
     ownershipAcquisition,
   })

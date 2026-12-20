@@ -11783,6 +11783,160 @@
         ],
         "type": "object"
       },
+      "FileReplacePlan": {
+        "properties": {
+          "files": {
+            "items": {
+              "properties": {
+                "changes": {
+                  "items": {
+                    "properties": {
+                      "endByte": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "lineNumber": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "replacement": {
+                        "type": "string"
+                      },
+                      "startByte": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lineNumber",
+                      "startByte",
+                      "endByte",
+                      "text",
+                      "replacement"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "excludedLines": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "expectedEntryIdentity": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "expectedRevision": {
+                  "description": "Opaque revision of the exact loaded file bytes and canonical physical resource identity.",
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "nextContent": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "replacementCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "path",
+                "expectedRevision",
+                "expectedEntryIdentity",
+                "excludedLines",
+                "changes",
+                "replacementCount",
+                "nextContent"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "totalReplacements": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "totalReplacements"
+        ],
+        "type": "object"
+      },
+      "FileReplaceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "caseSensitive": {
+            "type": "boolean"
+          },
+          "glob": {
+            "type": "string"
+          },
+          "pattern": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "preserveCase": {
+            "type": "boolean"
+          },
+          "regex": {
+            "type": "boolean"
+          },
+          "replacement": {
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "properties": {
+                "excludedLines": {
+                  "items": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "path": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "excludedLines"
+              ],
+              "type": "object"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          },
+          "wholeWord": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pattern",
+          "replacement",
+          "regex",
+          "caseSensitive",
+          "targets"
+        ],
+        "type": "object"
+      },
       "FileSource": {
         "properties": {
           "path": {
@@ -19845,6 +19999,10 @@
           "name": {
             "type": "string"
           },
+          "occurrenceID": {
+            "minLength": 1,
+            "type": "string"
+          },
           "removable": {
             "type": "boolean"
           },
@@ -19859,6 +20017,7 @@
         "required": [
           "name",
           "directory",
+          "occurrenceID",
           "status",
           "removable"
         ],
@@ -31520,6 +31679,10 @@
           "name": {
             "type": "string"
           },
+          "occurrenceID": {
+            "minLength": 1,
+            "type": "string"
+          },
           "recovery": {
             "additionalProperties": false,
             "properties": {
@@ -31545,7 +31708,8 @@
         "required": [
           "name",
           "branch",
-          "directory"
+          "directory",
+          "occurrenceID"
         ],
         "type": "object"
       },
@@ -31613,11 +31777,17 @@
       "WorktreeRemoveInput": {
         "properties": {
           "directory": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "occurrenceID": {
+            "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "directory"
+          "directory",
+          "occurrenceID"
         ],
         "type": "object"
       },
@@ -42537,6 +42707,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "WorktreeOccurrenceChangedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "WorkspaceLifecycleIdentityConflictError",
                           "type": "string"
                         }
@@ -42591,7 +42781,7 @@
                 }
               }
             },
-            "description": "Workspace identity or lifecycle conflict"
+            "description": "Worktree or workspace changed"
           },
           "503": {
             "content": {
@@ -42604,7 +42794,7 @@
             "description": "Required ownership authority could not be observed safely"
           }
         },
-        "summary": "Remove worktree",
+        "summary": "Remove a worktree by directory and occurrenceID and report preserved cleanup",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -50829,6 +51019,10 @@
                   "content": {
                     "type": "string"
                   },
+                  "expectedEntryIdentity": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "expectedRevision": {
                     "description": "Opaque revision of the exact loaded file bytes and canonical physical resource identity.",
                     "pattern": "^[a-f0-9]{64}$",
@@ -51498,6 +51692,99 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.file.copy({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/replace-plan": {
+      "post": {
+        "description": "Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
+        "operationId": "file.replacePlan",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileReplaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileReplacePlan"
+                }
+              }
+            },
+            "description": "Prepared replacements"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FileInvalidPathError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid file request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileNotFoundError"
+                }
+              }
+            },
+            "description": "File entry not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileWriteConflictError"
+                }
+              }
+            },
+            "description": "File changed during planning"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "File operation failed"
+          }
+        },
+        "summary": "Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.file.replacePlan({\n  ...\n})"
           }
         ]
       }
@@ -88853,164 +89140,6 @@
       }
     },
     "/project/current/worktrees": {
-      "delete": {
-        "description": "Remove a git worktree registered for the current project.",
-        "operationId": "project.current.worktrees.delete",
-        "parameters": [
-          {
-            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorktreeRemoveInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "ok": {
-                          "const": true,
-                          "type": "boolean"
-                        },
-                        "status": {
-                          "const": "removed",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "ok",
-                        "status"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "ok": {
-                          "const": true,
-                          "type": "boolean"
-                        },
-                        "preservations": {
-                          "items": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "code": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              },
-                              "operation": {
-                                "type": "string"
-                              },
-                              "scope": {
-                                "const": "worktree-cleanup",
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "operation",
-                              "code",
-                              "scope",
-                              "message"
-                            ],
-                            "type": "object"
-                          },
-                          "minItems": 1,
-                          "type": "array"
-                        },
-                        "status": {
-                          "const": "removed_with_preservation",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "ok",
-                        "status",
-                        "preservations"
-                      ],
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Worktree removed"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
-                }
-              }
-            },
-            "description": "Bad request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "name": {
-                      "const": "NotFoundError",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
-                }
-              }
-            },
-            "description": "Required ownership authority could not be observed safely"
-          }
-        },
-        "summary": "Delete a current project worktree",
-        "x-codeSamples": [
-          {
-            "lang": "js",
-            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.project.current2.worktrees2.delete({\n  ...\n})"
-          }
-        ]
-      },
       "get": {
         "description": "Read the current project's registered primary and managed Git worktrees with current removal eligibility.",
         "operationId": "project.current.worktrees",
@@ -89160,6 +89289,193 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.project.current2.worktrees({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/worktree/remove": {
+      "post": {
+        "description": "Remove the exact registered worktree occurrence returned by the current project list.",
+        "operationId": "project.worktree.remove",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorktreeRemoveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ok": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "status": {
+                          "const": "removed",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ok": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "preservations": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "scope": {
+                                "const": "worktree-cleanup",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "operation",
+                              "code",
+                              "scope",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "status": {
+                          "const": "removed_with_preservation",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "status",
+                        "preservations"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Worktree removed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeOccurrenceChangedError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Selected worktree changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                }
+              }
+            },
+            "description": "Required ownership authority could not be observed safely"
+          }
+        },
+        "summary": "Remove a registered worktree by directory and occurrenceID and report preserved cleanup",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.project.worktree.remove({\n  ...\n})"
           }
         ]
       }

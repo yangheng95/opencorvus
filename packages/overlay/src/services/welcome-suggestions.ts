@@ -1,5 +1,12 @@
+import { createSignal } from "solid-js"
 import type { LucideIconName } from "../components/ui/Icon.lucide"
-import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+import {
+  apiJson,
+  isApiAuthorityCurrent,
+  assertApiAuthorityCurrent,
+  captureApiAuthority,
+  type ApiAuthority,
+} from "./api"
 
 export type WelcomeSuggestionLaunchMode = "work" | "code" | "mission"
 export type WelcomeSuggestionCategory = "continue" | "personalized" | "starter"
@@ -67,4 +74,83 @@ export async function refreshWelcomeSuggestions(options: {
       ...(options.force ? { force: true } : {}),
     }),
   })
+}
+
+interface SuggestionOwner {
+  authority: ApiAuthority
+  directory: string
+  selectionEpoch: number
+  locale: string
+  launchMode: WelcomeSuggestionLaunchMode
+  active: boolean
+}
+
+/** Each memoized owner represents one selection, including a return to the same project. */
+export function createWelcomeSuggestionsController(
+  suggestionOwner: () => SuggestionOwner,
+  canHotSwapSuggestions: () => boolean,
+) {
+  let suggestionRequest: AbortController | undefined
+  type SuggestionState = {
+    owner: SuggestionOwner
+    accepted?: WelcomeSuggestionsPayload
+    deferred?: WelcomeSuggestionsPayload
+    loading: boolean
+    failure?: { error: unknown }
+  }
+  const [suggestionState, setSuggestionState] = createSignal<SuggestionState>()
+  const suggestions = () => {
+    const state = suggestionState()
+    return state && state.owner === suggestionOwner() ? state : undefined
+  }
+
+  const flushDeferredSuggestions = () => {
+    const state = suggestions()
+    if (!state?.deferred || !canHotSwapSuggestions()) return
+    setSuggestionState({ ...state, accepted: state.deferred, deferred: undefined })
+  }
+
+  async function loadSuggestions(owner: SuggestionOwner, manual: boolean) {
+    suggestionRequest?.abort()
+    const request = new AbortController()
+    suggestionRequest = request
+    const owns = () => !request.signal.aborted && owner === suggestionOwner() && isApiAuthorityCurrent(owner.authority)
+    const options = { ...owner, signal: request.signal }
+    let accepted = manual ? suggestions()?.accepted : undefined
+    setSuggestionState({ owner, accepted, loading: true })
+    try {
+      if (!manual) {
+        accepted = await fetchWelcomeSuggestions(options)
+        if (!owns()) return
+        const refresh = accepted.stale && accepted.hasPersonalizationSignal
+        setSuggestionState({ owner, accepted, loading: refresh })
+        if (!refresh) return
+      }
+      const next = await refreshWelcomeSuggestions({ ...options, force: manual })
+      if (!owns()) return
+      setSuggestionState(
+        manual || canHotSwapSuggestions()
+          ? { owner, accepted: next, loading: false }
+          : { owner, accepted, deferred: next, loading: false },
+      )
+    } catch (error) {
+      if (owns()) setSuggestionState({ owner, accepted, loading: false, failure: { error } })
+    }
+  }
+
+  function retire() {
+    suggestionRequest?.abort()
+    suggestionRequest = undefined
+    setSuggestionState(undefined)
+  }
+
+  return {
+    suggestions,
+    flushDeferredSuggestions,
+    retire,
+    load(manual = false) {
+      const owner = suggestionOwner()
+      if (owner.active && !suggestions()?.loading) return loadSuggestions(owner, manual)
+    },
+  }
 }

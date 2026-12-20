@@ -1,7 +1,7 @@
 import { Instance } from "../project/instance"
-import { ProjectWorktreeInfo, NotGitError, RemoveFailedError, RemoveInput, ResetInput } from "./contracts"
+import { occurrenceChanged, ProjectWorktreeInfo, NotGitError, RemoveFailedError, RemoveInput, ResetInput } from "./contracts"
 import { Project } from "../project/project"
-import { listRegisteredWorktrees } from "./registry"
+import { listRegisteredWorktrees, worktreeOccurrenceID } from "./registry"
 import { canonical } from "./git-operations"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import path from "path"
@@ -28,10 +28,12 @@ export async function listProjectWorktrees(): Promise<ProjectWorktreeInfo[]> {
     const isPrimary = key === primaryKey
     const owned = ProjectRuntimePaths.isManagedWorktreePath(primaryKey, key)
     if (!isPrimary && !owned) continue
+    if (entry.prunable) continue
     const status = isPrimary ? "primary" : "managed"
     out.push(
       ProjectWorktreeInfo.parse({
         name: path.basename(entry.path),
+        occurrenceID: await worktreeOccurrenceID(entry.path, entry.branch),
         branch: entry.branch,
         directory: entry.path,
         status,
@@ -46,8 +48,11 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
   const directory = await canonical(input.directory)
   let target: ProjectWorktreeInfo | undefined
   for (const entry of await listProjectWorktrees()) {
-    if (!entry.removable) continue
     if ((await canonical(entry.directory)) === directory) {
+      // A replacement can itself be locked or owned. Report the stale
+      // selection before eligibility, then prove it again under Git admission.
+      if (entry.occurrenceID !== input.occurrenceID) throw occurrenceChanged(input.directory)
+      if (!entry.removable) break
       target = entry
       break
     }
@@ -58,6 +63,7 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
   const result = await removeManagedProjectWorktreeDirectory({
     projectID: Instance.project.id,
     directory: target.directory,
+    occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
   })
   if (!result.removed) {
@@ -93,6 +99,8 @@ export {
   StartupOutcomeUnknownError,
   assertReady,
   ProjectWorktreeInfo,
+  CreatedInfo,
+  WorktreeOccurrenceChangedError,
   CreateInput,
   RemoveInput,
   ResetInput,

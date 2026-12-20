@@ -7,7 +7,7 @@ import type { ProviderRemovalReceipt } from "@opencorvus-ai/sdk"
 // via the opencorvus config system (PATCH /config → provider field).
 
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js"
-import { t, tc } from "../../utils/i18n"
+import { formatNumber, t, tc } from "../../utils/i18n"
 import { preciseStamp } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
 import { appStore, dismissProviderAuth, type ProviderLoadIssue } from "../../store/app"
@@ -85,9 +85,9 @@ function formatRelative(ms: number, now: number): string {
   const diff = now - ms
   if (diff < 60_000) return t("provider.refresh.just_now")
   const mins = Math.floor(diff / 60_000)
-  if (mins < 60) return t("provider.refresh.minutes_ago", { n: mins })
+  if (mins < 60) return t("provider.refresh.minutes_ago", { n: formatNumber(mins) })
   const hours = Math.floor(mins / 60)
-  return t("provider.refresh.hours_ago", { n: hours })
+  return t("provider.refresh.hours_ago", { n: formatNumber(hours) })
 }
 
 function RefreshTimestamp(props: {
@@ -1194,7 +1194,7 @@ export default function ProvidersPanel() {
         : ""
       const protocolLabel = protocolDisplayLabel(typeof provider.npm === "string" ? provider.npm : undefined)
       const modelOverflowText = hasMoreModels(modelIds)
-        ? t("provider.models.more", { count: modelIds.length - VISIBLE_MODEL_SUMMARY_LIMIT })
+        ? t("provider.models.more", { count: formatNumber(modelIds.length - VISIBLE_MODEL_SUMMARY_LIMIT) })
         : ""
       return {
         id,
@@ -1356,15 +1356,15 @@ export default function ProvidersPanel() {
               <div class="provider-stat-strip" aria-label={t("provider.stats.label")}>
                 <span>
                   <span class="provider-stat-label">{t("provider.stats.configured")}</span>
-                  <strong>{configuredUnavailable() || !appStore.providerCatalog ? "—" : configuredProviderCount()}</strong>
+                  <strong>{configuredUnavailable() || !appStore.providerCatalog ? "—" : formatNumber(configuredProviderCount())}</strong>
                 </span>
                 <span>
                   <span class="provider-stat-label">{t("provider.stats.catalog")}</span>
-                  <strong>{catalogAvailable() ? catalogProviderCount() : "—"}</strong>
+                  <strong>{catalogAvailable() ? formatNumber(catalogProviderCount()) : "—"}</strong>
                 </span>
                 <Show when={hasProviderSearch() && catalogAvailable()}>
                   <span>
-                    {t("provider.search.count", { shown: visibleProviderCount(), total: totalProviderCount() })}
+                    {t("provider.search.count", { shown: formatNumber(visibleProviderCount()), total: formatNumber(totalProviderCount()) })}
                   </span>
                 </Show>
               </div>
@@ -1600,7 +1600,7 @@ export default function ProvidersPanel() {
           <SettingsDetailSection
             class="provider-flat-section"
             title={t("discovery.settings.section_title")}
-            description={t("discovery.settings.section_description", { count: String(filteredDiscoveryItems().length) })}
+            description={t("discovery.settings.section_description", { count: formatNumber(filteredDiscoveryItems().length) })}
           >
             <div class="provider-flat-list" data-ui="provider-discovery-settings-list">
               <For each={filteredDiscoveryItems()}>
@@ -1721,7 +1721,7 @@ export default function ProvidersPanel() {
           <SettingsDetailSection
             class="provider-flat-section"
             title={t("provider.section.custom")}
-            description={t("provider.section.count", { count: providerEntries().size })}
+            description={t("provider.section.count", { count: formatNumber(providerEntries().size) })}
           >
             <div class="provider-flat-list">
               <For each={[...providerEntries().keys()]}>

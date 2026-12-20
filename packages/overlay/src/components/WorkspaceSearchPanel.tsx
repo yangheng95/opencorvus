@@ -15,7 +15,6 @@ import {
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
   searchPathKey,
-  validateWorkspaceSearchRegex,
 } from "../utils/workspace-search-filter"
 import {
   formatFileContextForChat,
@@ -34,6 +33,7 @@ import {
   type WorkspaceSearchFileGroup,
   type WorkspaceSearchMatch,
   type WorkspaceSearchResult,
+  type WorkspaceReplacePlan,
 } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -108,7 +108,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal("")
   const [errorDetails, setErrorDetails] = createSignal("")
   const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
+  let replacementOperation = 0
   const snapshot = () => ({
+    selectionEpoch: boardStore.selectEpoch,
     directory: props.directory().trim(), authority: captureApiAuthority(),
     pattern: query(), caseSensitive: caseSensitive(), wholeWord: wholeWord(), regex: regex(),
     glob: buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()),
@@ -126,7 +128,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
-  const regexError = createMemo(() => validateWorkspaceSearchRegex(query(), regex()))
   const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
   const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
 
@@ -192,13 +193,17 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     activeController = undefined
   }
 
-  async function runSearch(immediate = false): Promise<void> {
+  async function runSearch(immediate = false, refreshFor?: number): Promise<void> {
+    if (refreshFor !== replacementOperation) {
+      replacementOperation++
+      setReplaceFeedback(null)
+    }
     cancelPending()
     const generation = ++searchGeneration
     const request = snapshot()
     const { directory, pattern, authority } = request
     setAccepted(undefined)
-    if (!directory || !pattern.trim() || regexError()) {
+    if (!directory || !pattern.trim()) {
       setLoading(false)
       setErrorSummary("")
       setErrorDetails("")
@@ -279,9 +284,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           regex(),
           combinedGlob(),
           captureApiAuthority().revision,
+          boardStore.selectEpoch,
         ] as const,
       () => {
-        setReplaceFeedback(null)
         void runSearch(false)
       },
     ),
@@ -413,29 +418,70 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     buttons[next]?.focus()
   }
 
-  async function executeReplaceForPaths(paths: readonly string[]) {
-    const frozen = current()
-    if (!frozen) return
-    const { directory, pattern, authority, caseSensitive, regex, wholeWord, glob } = frozen.query
-    const replacement = replaceText()
-    if (!directory || !pattern.trim() || !paths.length || replacing() || loading() || regexError()) return
-    const selectionEpoch = boardStore.selectEpoch
-    const ownsPlan = (scope: { directory: string; selectionEpoch: number }) =>
-      !disposed && current() === frozen && isApiAuthorityCurrent(authority) && scope.directory === currentDirectory() && scope.selectionEpoch === boardStore.selectEpoch
-    const scope = { directory, selectionEpoch, authority }
+  const previewInput = createMemo(() => {
+    const accepted = current()
+    if (!replaceOpen() || !accepted || !visibleGroups().length) return
+    const { directory } = accepted.query
     const dismissed = dismissedMatchKeys()
+    return {
+      ...accepted.query, replacement: replaceText(), preserveCase: preserveCase(),
+      targets: visibleGroups().map(({ path }) => ({ path, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
+    }
+  })
+  const [prepared, setPrepared] = createSignal<{ input: ReturnType<typeof previewInput>; plan: WorkspaceReplacePlan }>()
+  const preview = createMemo(() => {
+    const value = prepared()
+    return value && value.input === previewInput() ? value.plan : undefined
+  })
+  const previewLines = createMemo(() => {
+    type Change = WorkspaceReplacePlan["files"][number]["changes"][number]
+    const rows = new Map<string, Change[]>()
+    const plan = preview()
+    if (plan) {
+      for (const file of plan.files) {
+        for (const change of file.changes) {
+          const key = searchMatchKey(file.path, change.lineNumber, plan.directory)
+          const row = rows.get(key)
+          if (row) row.push(change)
+          else rows.set(key, [change])
+        }
+      }
+    }
+    return rows
+  })
+  createEffect(() => {
+    const input = previewInput()
+    setPrepared(undefined)
+    if (!input) return
+    const controller = new AbortController()
+    const owns = () => !disposed && !controller.signal.aborted && input === previewInput()
+    const timer = setTimeout(async () => {
+      try {
+        const plan = await prepareWorkspaceReplacePlan(input, owns, controller.signal)
+        if (plan && owns()) setPrepared({ input, plan })
+      } catch (error) {
+        if (owns()) setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
+      }
+    }, SEARCH_DEBOUNCE_MS)
+    onCleanup(() => { clearTimeout(timer); controller.abort() })
+  })
+
+  async function executeReplaceForPaths(paths: readonly string[]) {
+    const prepared = preview()
+    if (!prepared || replacing() || loading()) return
+    const { directory, pattern, authority, replacement } = prepared
+    const operation = ++replacementOperation
+    const original = JSON.stringify(snapshot())
+    const ownsFeedback = () => !disposed && replacementOperation === operation &&
+      isApiAuthorityCurrent(authority) && original === JSON.stringify(snapshot())
+    const ownsPlan = () => ownsFeedback() && preview() === prepared
+    const files = prepared.files.filter(file => paths.includes(file.path))
+    const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
     const num = new Intl.NumberFormat(localeTag())
     setReplacing(true)
     setReplaceFeedback(null)
     try {
-      const plan = await prepareWorkspaceReplacePlan({
-        ...scope,
-        pattern,
-        replacement, caseSensitive, regex, wholeWord, glob,
-        preserveCase: preserveCase(),
-        targets: paths.map((path) => ({ path, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
-      }, ownsPlan)
-      if (!plan || !ownsPlan(plan) || !isApiAuthorityCurrent(authority)) return
+      if (!ownsPlan()) return
       if (plan.files.length) {
         const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
         const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
@@ -459,8 +505,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       const failed = outcomes.filter((item) => item.status !== "replaced")
       const written = outcomes.length - failed.length
       if (written) requestOpenFileDiskCheck()
-      if (ownsPlan(plan)) await runSearch(true)
-      if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
+      if (ownsPlan()) await runSearch(true, operation)
+      if (!ownsFeedback()) return
       if (failed.length || remaining) {
         setReplaceFeedback({
           tone: written ? "warning" : "error",
@@ -481,7 +527,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         })
       }
     } catch (error) {
-      if (ownsPlan(scope) && isApiAuthorityCurrent(authority)) {
+      if (ownsFeedback()) {
         setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
       }
     } finally {
@@ -500,16 +546,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       files: num.format(visibleGroups().length),
     })
   })
-
-  const previewConfig = createMemo(() =>
-    replaceOpen() && current()
-      ? {
-          ...current()!.query,
-          replacement: replaceText(),
-          preserveCase: preserveCase(),
-        }
-      : undefined,
-  )
 
   return (
     <section class="workspace-search-panel" data-ui="workspace-search-panel" aria-label={t("right_dock.tool.search")}>
@@ -630,19 +666,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
           </div>
 
-          <Show when={regexError()}>
-            {(message) => (
-              <div
-                class="workspace-search-panel__regex-error"
-                data-ui="workspace-search-regex-error"
-                role="alert"
-              >
-                <Icon name="error-reason" size="compact" />
-                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
-              </div>
-            )}
-          </Show>
-
           <Show when={replaceOpen()}>
             <div class="workspace-search-panel__replace-row" data-ui="workspace-search-replace-row">
               <TextField.Root size="sm" class="workspace-search-panel__replace-input">
@@ -682,7 +705,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                 tone="accent"
                 class="workspace-search-panel__replace-all"
                 data-ui="workspace-search-replace-all"
-                disabled={replacing() || loading() || visibleGroups().length === 0}
+                disabled={replacing() || loading() || !preview()}
                 aria-busy={replacing() || undefined}
                 title={t("workspace_search.replace_all")}
                 onClick={() => void replaceAllVisible()}
@@ -741,7 +764,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </div>
           </Show>
 
-          <Show when={hasQuery() && !errorSummary() && !regexError()}>
+          <Show when={hasQuery() && !errorSummary()}>
             <div class="workspace-search-panel__meta">
               <span class="workspace-search-panel__summary" role="status" aria-live="polite">
                 {loading() ? t("common.loading") : summaryText()}
@@ -877,7 +900,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             }
           >
             <Show
-              when={!loading() && !errorSummary() && !regexError() && visibleGroups().length === 0}
+              when={!loading() && !errorSummary() && visibleGroups().length === 0}
               fallback={
                 <div
                   ref={(el) => {
@@ -917,20 +940,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               </span>
                             </button>
                             <div class="workspace-search-group__actions">
-                              <Show when={regexError()}>
-            {(message) => (
-              <div
-                class="workspace-search-panel__regex-error"
-                data-ui="workspace-search-regex-error"
-                role="alert"
-              >
-                <Icon name="error-reason" size="compact" />
-                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
-              </div>
-            )}
-          </Show>
-
-          <Show when={replaceOpen()}>
+                              <Show when={replaceOpen()}>
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -938,7 +948,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                   tone="accent"
                                   class="workspace-search-group__action-btn"
                                   data-ui="workspace-search-replace-file"
-                                  disabled={replacing() || loading()}
+                                  disabled={replacing() || loading() || !preview()}
                                   title={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   onClick={(event) => {
@@ -973,7 +983,10 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               <For each={group.matches}>
                                 {(match) => {
                                   const segments = createMemo(() =>
-                                    highlightLineSegments(match.lineText, match.submatches, previewConfig()),
+                                    highlightLineSegments(
+                                      match.lineText, match.submatches,
+                                      previewLines().get(searchMatchKey(match.path, match.lineNumber, currentDirectory())),
+                                    ),
                                   )
                                   return (
                                     <div class="workspace-search-match-row">

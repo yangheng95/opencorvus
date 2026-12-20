@@ -439,8 +439,10 @@
   color: var(--text-strong);
 }
 
-.work-row-loading-icon > .oc-icon {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .work-row-loading-icon > .oc-icon {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .work-row:hover .work-row-loading-icon,

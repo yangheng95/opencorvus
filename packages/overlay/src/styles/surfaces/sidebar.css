@@ -469,20 +469,6 @@ body .sidebar-header.oc-surface-header {
   background: transparent;
 }
 
-.task-row-mini[data-notification-unread="true"] {
-  background: var(--surface-hover);
-  border-color: var(--border);
-}
-
-.task-row-mini[data-notification-unread="true"]::before {
-  background: var(--warn);
-}
-
-.task-row-mini[data-active="true"][data-notification-unread="true"] {
-  background: var(--surface-pill-active);
-  border-color: var(--border-strong);
-}
-
 .task-row-right {
   grid-column: 3;
   display: flex;
@@ -497,13 +483,6 @@ body .sidebar-header.oc-surface-header {
   position: relative;
   z-index: var(--ui-z-decoration);
   pointer-events: none;
-}
-
-/* Cross-directory nested children — drag is disabled (canDrag returns
-   false); fade the row slightly so the user understands it's borrowed
-   from another project rather than queued in this group. */
-.task-row-mini[data-cross-directory="true"] {
-  opacity: var(--ui-opacity-subtle);
 }
 
 .ledger-skeleton {
@@ -810,7 +789,12 @@ body .sidebar-header.oc-surface-header {
   display: grid;
   gap: var(--ui-gap-3xs);
   padding-left: var(--ui-left-rail-tree-depth);
-  animation: project-group-body-reveal var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-group-body {
+    animation: project-group-body-reveal var(--ui-duration-base) var(--ui-timing-standard);
+  }
 }
 
 .project-group[data-collapsed="true"] .oc-button[data-ui="project-group-toggle"] {

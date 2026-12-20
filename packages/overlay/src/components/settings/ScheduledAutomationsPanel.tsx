@@ -628,13 +628,15 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
   const selectedTimeZoneOption = createMemo(() => timeZoneOptions().find((option) => option.value === timeZone()) ?? null)
   const showForm = createMemo(() => editing() || creating())
   onCleanup(props.registerAuthor(() => showForm() || Boolean(runningAutomationID())))
+  const [providerError, setProviderError] = createSignal<AutomationError | null>(null)
+  let providerGeneration = 0
   const displayedError = createMemo((): AutomationError | null => {
     const reported = error()
     if (reported) return reported
     const id = selected()?.id
     return id && !showForm() && runningAutomationID() !== id && hasUnconfirmedRun(id)
       ? { messageKey: "automations.error.run_unconfirmed", tone: "warning" }
-      : null
+      : providerError()
   })
   const sessionTargetID = createMemo(() => {
     const target = editOwner()?.definition.target
@@ -1280,24 +1282,19 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
     )
   }
 
-  async function initializeHost(): Promise<void> {
-    const automationLoad = load()
-    void loadProjectChoices()
+  async function initializeProviders(): Promise<void> {
+    const generation = ++providerGeneration
+    const authority = captureApiAuthority()
     const details = await loadProviderInfo().then(
       (issues) => issues.map((issue) => issue.message),
       (cause) => [formatErrorDetails(cause)],
     )
-    await automationLoad
-    if (details.length > 0) {
-      const previous = error()
-      const listLoadFailed = previous?.source === "list-load"
-      setError({
-        messageKey: listLoadFailed ? previous.messageKey : "automations.error.provider_setup_failed",
-        details: [...(listLoadFailed && previous.details ? [previous.details] : []), ...details].join("\n\n"),
-        retry: () => void initializeHost(),
-        source: listLoadFailed ? "list-load" : undefined,
-      })
-    }
+    if (disposed || generation !== providerGeneration || !isApiAuthorityCurrent(authority)) return
+    setProviderError(details.length ? {
+      messageKey: "automations.error.provider_setup_failed",
+      details: details.join("\n\n"),
+      retry: () => void initializeProviders(),
+    } : null)
   }
 
   async function openRunSession(session: AutomationRunSession): Promise<void> {
@@ -1390,7 +1387,9 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
   })
 
   onMount(() => {
-    void initializeHost()
+    void load()
+    void loadProjectChoices()
+    void initializeProviders()
   })
   onCleanup(() => {
     disposed = true

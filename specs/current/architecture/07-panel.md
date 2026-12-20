@@ -238,6 +238,14 @@ no-overwrite publication, loaded content revisions, atomic writes, configured
 formatting and canonical file events remain owned by the existing File API.
 An already active Runtime retains its listeners; a cold file operation does
 not claim full Runtime initialization or admit model execution.
+
+Workspace search and `POST /file/replace-plan` share ripgrep flags, glob
+precedence and line boundaries. The planner expands captures on the exact
+editable text revision and reports changed ranges as line-relative UTF-8 byte
+offsets. Preview, confirmation counts and writes share this plan. Each
+`PATCH /file/content` from a plan carries both `expectedRevision` and
+`expectedEntryIdentity` for validation under the file write lock.
+
 Raw attachment capture and local-directory reference creation use the same exact
 Project identity admission. They retain their original validators and canonical
 AttachmentStore publication without requiring executable model availability;
@@ -6568,6 +6576,12 @@ Unavailable execution models do not block this read. It retains the strict
 primary/managed projection, explicit non-Git prerequisite error and current
 owned-prompt protection; deletion and cleanup keep their existing runtime
 authority and revalidate their actual ownership at mutation time.
+Each returned row carries its opaque `occurrenceID`. Both
+`POST /project/worktree/remove` and `DELETE /experimental/worktree`
+require the selected directory and this identity. A replaced physical
+occurrence yields `WorktreeOccurrenceChangedError` (HTTP 409). Single and
+bulk results retain the per-directory cleanup details of
+`removed_with_preservation` receipts.
 An initialized Git project keeps its Worktree section available during the
 first read, when only the primary worktree is registered, and after a read
 failure. The same focusable control refreshes or retries the current read.

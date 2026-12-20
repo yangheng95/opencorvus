@@ -149,7 +149,7 @@ describe("Session fork commits the target and its transcript in one transaction"
         creation.mockRestore()
         holder?.[Symbol.dispose]()
         if (created && Project.get(parent.projectID)?.sandboxes.includes(created.directory)) {
-          expect(await Worktree.remove({ directory: created.directory })).toBe(true)
+          expect(await Worktree.remove({ directory: created.directory, occurrenceID: created.occurrenceID })).toBe(true)
         }
       }
       const retry = await Session.fork({ sessionID: parent.id })

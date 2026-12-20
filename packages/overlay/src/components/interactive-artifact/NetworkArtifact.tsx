@@ -1,3 +1,4 @@
+import { allowsMotion } from "../../utils/motion"
 import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../../services/api"
@@ -47,7 +48,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     if (!elements?.length) return
     const padding = scope === "all" ? 28 : 72
     graph.stop()
-    if (animated) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
+    if (animated && allowsMotion()) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
     else graph.fit(elements, padding)
   }
   const navigateNode = (direction: 1 | -1) => {

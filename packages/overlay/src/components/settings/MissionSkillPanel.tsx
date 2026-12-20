@@ -8,7 +8,7 @@ import { matchesSearchTerms } from "../../services/text-search"
 import { pathRevealFailureKey, pathRevealLabelKey, pathRevealNoticeKey, revealPath } from "../../services/workspace"
 import { appStore } from "../../store/app"
 import { formatErrorDetails } from "../../utils/error-details"
-import { t, tc } from "../../utils/i18n"
+import { formatNumber, t, tc } from "../../utils/i18n"
 import { missionSkillDescription } from "../../utils/mission-skill-description"
 import { Badge } from "../ui/Badge"
 import { Disclosure } from "../ui/Disclosure"
@@ -402,7 +402,7 @@ export default function MissionSkillPanel() {
           actions={
             scopedCatalog() ? (
               <Badge tone={filteredSkills().length > 0 ? "accent" : "neutral"}>
-                {t("mission_skill.count", { count: filteredSkills().length })}
+                {t("mission_skill.count", { count: formatNumber(filteredSkills().length) })}
               </Badge>
             ) : undefined
           }

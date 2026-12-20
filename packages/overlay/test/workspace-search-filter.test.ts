@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { computeWorkspaceTextReplacement, type WorkspaceSearchFileGroup } from "../src/services/workspace-search"
+import { type WorkspaceSearchFileGroup } from "../src/services/workspace-search"
 import {
   excludedLinesForFile,
   filterWorkspaceSearchGroups,
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
-  validateWorkspaceSearchRegex,
 } from "../src/utils/workspace-search-filter"
 
 describe("workspace-search-filter", () => {
@@ -62,30 +61,7 @@ describe("workspace-search-filter", () => {
     expect(excludedLinesForFile("src/a.ts", dismissedMatchKeys, directory)).toEqual(new Set([5]))
   })
 
-  test("skips excluded lines during workspace replacement while preserving CRLF line endings", () => {
-    const content = "line1 foo\r\nline2 foo\r\nline3 foo\r\n"
-    const excluded = excludedLinesForFile("src/a.ts", new Set([searchMatchKey("src/a.ts", 2, "C:/repo")]), "C:/repo")
-    expect(excluded).toEqual(new Set([2]))
-
-    const result = computeWorkspaceTextReplacement({
-      content,
-      pattern: "foo",
-      replacement: "bar",
-      caseSensitive: true,
-      regex: false,
-      excludedLines: excluded,
-    })
-    expect(result.replacementCount).toBe(2)
-    expect(result.nextContent).toBe("line1 bar\r\nline2 foo\r\nline3 bar\r\n")
-  })
-
-  test("validates regex patterns and formats visible results for clipboard copy", () => {
-    expect(validateWorkspaceSearchRegex("foo(", false)).toBeNull()
-    expect(validateWorkspaceSearchRegex("foo\\d+", true)).toBeNull()
-    const regexErr = validateWorkspaceSearchRegex("foo(", true)
-    expect(regexErr).toBeString()
-    expect(regexErr).toBeTruthy()
-
+  test("formats visible results for clipboard copy", () => {
     expect(formatWorkspaceSearchResultsForCopy(groups)).toBe(
       [
         "src/a.ts:2: const alpha = foo",

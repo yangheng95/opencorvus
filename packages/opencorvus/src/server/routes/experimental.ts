@@ -218,7 +218,7 @@ export const ExperimentalRoutes = lazy(() =>
         responses: {
           200: {
             description: "Worktree created",
-            content: { "application/json": { schema: resolver(Worktree.Info) } },
+            content: { "application/json": { schema: resolver(Worktree.CreatedInfo) } },
           },
           ...errors(400),
           409: WorkspaceConflict,
@@ -253,7 +253,7 @@ export const ExperimentalRoutes = lazy(() =>
     .delete(
       "/worktree",
       describeRoute({
-        summary: "Remove worktree",
+        summary: "Remove a worktree by directory and occurrenceID and report preserved cleanup",
         description: "Remove a git worktree and delete its branch.",
         operationId: "worktree.remove",
         responses: {
@@ -262,10 +262,11 @@ export const ExperimentalRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(ProjectWorktreeDeleteReceipt) } },
           },
           ...errors(400, 404, 503),
-          409: WorkspaceConflict,
+          409: namedErrorResponse("Worktree or workspace changed", "WorktreeOccurrenceChangedError",
+            "WorkspaceLifecycleIdentityConflictError", "WorkspaceLifecycleAdmissionConflictError", "WorkspaceLifecyclePendingError"),
         },
       }),
-      validator("json", Worktree.remove.schema),
+      validator("json", Worktree.RemoveInput),
       async (c) => {
         const body = c.req.valid("json")
         const result = await Worktree.removeProjectWorktree(body)

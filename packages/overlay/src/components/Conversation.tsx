@@ -1,3 +1,4 @@
+import { allowsMotion } from "../utils/motion"
 import { createTargetPulse } from "./ui/target-pulse"
 import { ErrorBoundary, For, Show, createMemo, onMount, onCleanup, createSignal, createEffect, on, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -58,11 +59,9 @@ import { ConversationCard } from "./ConversationCard"
 import { ConversationArtifactSummary } from "./ConversationArtifactSummary"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
 import {
-  fetchWelcomeSuggestions,
-  refreshWelcomeSuggestions,
+  createWelcomeSuggestionsController,
   type WelcomeSuggestionItem,
   type WelcomeSuggestionLaunchMode,
-  type WelcomeSuggestionsPayload,
 } from "../services/welcome-suggestions"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
 
@@ -137,7 +136,6 @@ function renderErrorMessage(error: unknown): string {
 
 function ConversationCardRenderFailure(props: { id: string; error: unknown }) {
   const title = () => t("chat.render_error_title")
-  const message = () => clipText(renderErrorMessage(props.error), 180)
   return (
     <article
       class="card conversation-card-render-failure"
@@ -151,7 +149,7 @@ function ConversationCardRenderFailure(props: { id: string; error: unknown }) {
         <div class="card__meta">{clipText(props.id, 64)}</div>
       </div>
       <div class="card__body">
-        <div class="msg-tool-error">{message()}</div>
+        <Feedback tone="error" details={formatErrorDetails(props.error)}>{t("chat.render_error_body")}</Feedback>
       </div>
     </article>
   )
@@ -907,12 +905,13 @@ export function Conversation(props: {
     })
   })
 
-  const [welcomeSuggestionsPayload, setWelcomeSuggestionsPayload] = createSignal<WelcomeSuggestionsPayload | null>(null)
-  const [deferredSuggestionsPayload, setDeferredSuggestionsPayload] = createSignal<WelcomeSuggestionsPayload | null>(null)
-  const [refreshingSuggestions, setRefreshingSuggestions] = createSignal(false)
+  const suggestionOwner = createMemo(() => ({
+    authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch,
+    directory: homeProjectDirectory(), locale: localeTag(), launchMode: currentLaunchMode(),
+    active: homeContentActive() && appStore.connected,
+  }))
   const [suggestionsPointerInside, setSuggestionsPointerInside] = createSignal(false)
   let suggestionsBarEl: HTMLDivElement | undefined
-  let manualRefreshController: AbortController | undefined
 
   const canHotSwapSuggestions = () => {
     if (suggestionsPointerInside()) return false
@@ -922,100 +921,15 @@ export function Conversation(props: {
     return true
   }
 
-  const flushDeferredSuggestions = () => {
-    const pending = deferredSuggestionsPayload()
-    if (!pending || !canHotSwapSuggestions()) return
-    setWelcomeSuggestionsPayload(pending)
-    setDeferredSuggestionsPayload(null)
-  }
-
-  createEffect(() => {
-    const active = homeContentActive()
-    const connected = appStore.connected
-    const directory = homeProjectDirectory()
-    const locale = localeTag()
-    if (!active || !connected) {
-      manualRefreshController?.abort()
-      manualRefreshController = undefined
-      setRefreshingSuggestions(false)
-      setDeferredSuggestionsPayload(null)
-      if (!connected) setWelcomeSuggestionsPayload(null)
-      return
-    }
-    const authority = captureApiAuthority()
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
-
-    void (async () => {
-      try {
-        const initial = await fetchWelcomeSuggestions({
-          directory,
-          locale,
-          launchMode: untrack(currentLaunchMode),
-          authority,
-          signal: controller.signal,
-        })
-        if (!owns()) return
-        setWelcomeSuggestionsPayload(initial)
-        setDeferredSuggestionsPayload(null)
-
-        if (initial.stale && initial.hasPersonalizationSignal) {
-          setRefreshingSuggestions(true)
-          try {
-            const refreshed = await refreshWelcomeSuggestions({
-              directory,
-              locale,
-              launchMode: untrack(currentLaunchMode),
-              authority,
-              signal: controller.signal,
-            })
-            if (!owns()) return
-            if (canHotSwapSuggestions()) {
-              setWelcomeSuggestionsPayload(refreshed)
-            } else {
-              setDeferredSuggestionsPayload(refreshed)
-            }
-          } finally {
-            if (owns()) setRefreshingSuggestions(false)
-          }
-        }
-      } catch {
-        // Keep localized starter fallback quietly if offline or aborted.
-      }
-    })()
-  })
-
-  const handleManualRefreshSuggestions = async () => {
-    if (refreshingSuggestions() || !appStore.connected || !homeContentActive()) return
-    manualRefreshController?.abort()
-    const controller = new AbortController()
-    manualRefreshController = controller
-    const authority = captureApiAuthority()
-    const directory = homeProjectDirectory()
-    const locale = localeTag()
-    setRefreshingSuggestions(true)
-    try {
-      const refreshed = await refreshWelcomeSuggestions({
-        directory,
-        locale,
-        launchMode: currentLaunchMode(),
-        force: true,
-        authority,
-        signal: controller.signal,
-      })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setDeferredSuggestionsPayload(null)
-      setWelcomeSuggestionsPayload(refreshed)
-    } catch {
-      // Retain existing suggestions quietly on transient failure.
-    } finally {
-      if (manualRefreshController === controller) {
-        manualRefreshController = undefined
-        setRefreshingSuggestions(false)
-      }
-    }
-  }
+  const suggestionController = createWelcomeSuggestionsController(suggestionOwner, canHotSwapSuggestions)
+  const { suggestions, flushDeferredSuggestions } = suggestionController
+  const welcomeSuggestionsPayload = () => suggestions()?.accepted
+  const refreshingSuggestions = () => suggestions()?.loading
+  const handleManualRefreshSuggestions = () => suggestionController.load(true)
+  createEffect(on(suggestionOwner, () => {
+    void suggestionController.load()
+    onCleanup(suggestionController.retire)
+  }))
 
   const homeSuggestions = createMemo<WelcomeSuggestionItem[]>(() => {
     const payload = welcomeSuggestionsPayload()
@@ -1031,14 +945,7 @@ export function Conversation(props: {
     return payload.items
   })
 
-  const homeSuggestionScope = () => JSON.stringify([
-    captureApiAuthority().revision,
-    boardStore.selectEpoch,
-    homeContentActive(),
-    homeProjectDirectory(),
-    props.launcherIntent.productPillar,
-    props.launcherIntent.conversationTarget,
-  ])
+  const homeSuggestionScope = suggestionOwner
   const [homeSuggestionFailure, setHomeSuggestionFailure] = createSignal<{ error: unknown } | null>(null)
   createEffect(on(homeSuggestionScope, () => setHomeSuggestionFailure(null)))
   const fillHomeSuggestionPrompt = async (item: WelcomeSuggestionItem) => {
@@ -1080,7 +987,9 @@ export function Conversation(props: {
           ? { productPillar: props.launcherIntent.productPillar, conversationTarget: "mission" }
           : { productPillar: item.launchMode, conversationTarget: "chat" }
       await props.onComposerIntentChange(nextIntent)
-      if (!homeContentActive() || !isApiAuthorityCurrent(authority)) return
+      const next = suggestionOwner()
+      if (!next.active || !isApiAuthorityCurrent(authority) || next.selectionEpoch !== scope.selectionEpoch ||
+          next.directory !== scope.directory || next.locale !== scope.locale || next.launchMode !== item.launchMode) return
     }
     const activeTextarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
     if (!activeTextarea) return
@@ -1129,12 +1038,12 @@ export function Conversation(props: {
       return Number.isFinite(lineHeight) ? lineHeight * 3 : el.clientHeight * 0.1
     }
     const keyboardScrollActions: Record<string, () => void> = {
-      ArrowUp: () => el.scrollBy({ top: -keyboardLineStep(), behavior: "smooth" }),
-      ArrowDown: () => el.scrollBy({ top: keyboardLineStep(), behavior: "smooth" }),
-      PageUp: () => el.scrollBy({ top: -el.clientHeight * 0.9, behavior: "smooth" }),
-      PageDown: () => el.scrollBy({ top: el.clientHeight * 0.9, behavior: "smooth" }),
-      Home: () => el.scrollTo({ top: 0, behavior: "smooth" }),
-      End: () => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }),
+      ArrowUp: () => el.scrollBy({ top: -keyboardLineStep(), behavior: allowsMotion() ? "smooth" : "instant" }),
+      ArrowDown: () => el.scrollBy({ top: keyboardLineStep(), behavior: allowsMotion() ? "smooth" : "instant" }),
+      PageUp: () => el.scrollBy({ top: -el.clientHeight * 0.9, behavior: allowsMotion() ? "smooth" : "instant" }),
+      PageDown: () => el.scrollBy({ top: el.clientHeight * 0.9, behavior: allowsMotion() ? "smooth" : "instant" }),
+      Home: () => el.scrollTo({ top: 0, behavior: allowsMotion() ? "smooth" : "instant" }),
+      End: () => el.scrollTo({ top: el.scrollHeight, behavior: allowsMotion() ? "smooth" : "instant" }),
     }
     const onHistoryKeyDown = (event: KeyboardEvent) => {
       if (!scrollController?.canCaptureReading()) return
@@ -1396,6 +1305,11 @@ export function Conversation(props: {
         {(mount) => (
           <Portal mount={mount}>
             <div class="chat-home-after" aria-label={t("chat.home_suggestions_label")}>
+              <Show when={suggestions()?.failure}>
+                {failure => <Feedback tone="warning" details={formatErrorDetails(failure().error)}>
+                  {t("chat.home_suggestion.load_failed")}
+                </Feedback>}
+              </Show>
               <Show when={homeSuggestionFailure()}>
                 {(failure) => (
                   <Feedback tone="error" details={formatErrorDetails(failure().error)}>

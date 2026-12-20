@@ -33,6 +33,7 @@ test("uses the exact managed-worktree Session directory for pending, durable, an
     packageDigest: "a".repeat(64),
   }
   let worktreeDirectory = ""
+  let occurrenceID = ""
   let projectID = ""
   let taskID = ""
   let workerSessionID = ""
@@ -75,7 +76,8 @@ test("uses the exact managed-worktree Session directory for pending, durable, an
         taskID,
         sessionID: workerSessionID,
       })
-      worktreeDirectory = await fs.realpath(worktree.directory)
+      occurrenceID = worktree.occurrenceID
+        worktreeDirectory = await fs.realpath(worktree.directory)
       const pending = await Session.prepareNext({
         id: workerSessionID,
         kind: "build",
@@ -178,7 +180,7 @@ test("uses the exact managed-worktree Session directory for pending, durable, an
         directory: worktreeDirectory,
         sessionID: workerSessionID,
       })
-      await Worktree.remove({ directory: worktreeDirectory })
+      await Worktree.remove({ directory: worktreeDirectory, occurrenceID })
     },
   })
 }, 60_000)

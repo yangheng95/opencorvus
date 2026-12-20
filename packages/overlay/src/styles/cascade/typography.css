@@ -15,14 +15,6 @@
   font-size: var(--ui-font-caption);
 }
 
-.dialog-title {
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-strong);
-  letter-spacing: 0;
-  line-height: var(--ui-line-height-tight);
-}
-
 .oc-text-field__label,
 .knowledge-item-meta {
   font-size: var(--ui-font-body);

@@ -1,13 +1,34 @@
 import type {
-  FileReadData, FileReadResponse, FileWriteData, FileWriteResponse, FindTextData, FindTextResponse,
+  FileReplacePlanData,
+  FileReplacePlanResponse,
+  FileWriteData,
+  FileWriteResponse,
+  FindTextData,
+  FindTextResponse,
 } from "@opencorvus-ai/sdk"
 import { normalizeProjectFilePath } from "../utils/server-path"
-import { searchPathKey, type WorkspaceSearchSubmatch, type WorkspaceSearchMatch, type WorkspaceSearchFileGroup } from "../utils/workspace-search-filter"
+import {
+  searchPathKey,
+  type WorkspaceSearchSubmatch,
+  type WorkspaceSearchMatch,
+  type WorkspaceSearchFileGroup,
+} from "../utils/workspace-search-filter"
 import { createSignal } from "solid-js"
-import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import {
+  ApiAuthorityChangedError,
+  ApiError,
+  apiJson,
+  captureApiAuthority,
+  isApiAuthorityCurrent,
+  type ApiAuthority,
+} from "./api"
 import { projectScopedPath } from "./project-directory"
 
-export type { WorkspaceSearchSubmatch, WorkspaceSearchMatch, WorkspaceSearchFileGroup } from "../utils/workspace-search-filter"
+export type {
+  WorkspaceSearchSubmatch,
+  WorkspaceSearchMatch,
+  WorkspaceSearchFileGroup,
+} from "../utils/workspace-search-filter"
 
 export interface WorkspaceSearchResult {
   groups: WorkspaceSearchFileGroup[]
@@ -122,8 +143,7 @@ export function utf8ByteOffsetToCodeUnitIndex(text: string, targetByteOffset: nu
     if (bytes >= targetByteOffset) return index
     const codePoint = text.codePointAt(index)!
     const step = codePoint > 0xffff ? 2 : 1
-    const charBytes =
-      codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4
+    const charBytes = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4
     if (bytes + charBytes > targetByteOffset) return index
     bytes += charBytes
     index += step
@@ -131,98 +151,25 @@ export function utf8ByteOffsetToCodeUnitIndex(text: string, targetByteOffset: nu
   return text.length
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
-
-function compileWorkspaceSearchRegex(input: {
-  pattern: string
-  caseSensitive: boolean
-  regex: boolean
-  wholeWord?: boolean
-}): RegExp {
-  const body = input.regex ? input.pattern : escapeRegExp(input.pattern)
-  const source = input.wholeWord ? `\\b(?:${body})\\b` : body
-  const flags = input.caseSensitive ? "gm" : "gim"
-  return new RegExp(source, flags)
-}
-
-export function applyPreserveCase(matched: string, replacement: string): string {
-  if (!matched || !replacement) return replacement
-  const letters = matched.replace(/[^A-Za-z]/g, "")
-  if (!letters) return replacement
-  if (letters === letters.toUpperCase() && letters !== letters.toLowerCase()) {
-    return replacement.toUpperCase()
-  }
-  if (letters === letters.toLowerCase() && letters !== letters.toUpperCase()) {
-    return replacement.toLowerCase()
-  }
-  const firstLetter = letters[0]!
-  const restLetters = letters.slice(1)
-  if (
-    firstLetter === firstLetter.toUpperCase() &&
-    firstLetter !== firstLetter.toLowerCase() &&
-    restLetters === restLetters.toLowerCase()
-  ) {
-    return replacement.replace(/[A-Za-z]/, (ch) => ch.toUpperCase()).replace(/(?<=[A-Za-z]).*/s, (tail) => tail.toLowerCase())
-  }
-  return replacement
-}
-
-function resolveMatchReplacement(
-  matchedText: string,
-  replacement: string,
-  matcher: RegExp | null,
-  preserveCase = false,
-): string {
-  const base = matcher
-    ? matchedText.replace(new RegExp(matcher.source, matcher.flags.replace(/g/g, "")), replacement)
-    : replacement
-  return preserveCase ? applyPreserveCase(matchedText, base) : base
-}
-
 export function highlightLineSegments(
   lineText: string,
   submatches: readonly WorkspaceSearchSubmatch[],
-  previewReplacement?: {
-    replacement: string
-    regex: boolean
-    pattern: string
-    caseSensitive: boolean
-    wholeWord?: boolean
-    preserveCase?: boolean
-  },
+  changes: readonly FileReplacePlanResponse["files"][number]["changes"][number][] = [],
 ): HighlightSegment[] {
   const cleanLine = lineText.replace(/\r?\n$/, "")
-  if (!cleanLine || submatches.length === 0) {
-    return cleanLine ? [{ text: cleanLine, matched: false }] : []
-  }
-
-  let matcher: RegExp | null = null
-  if (previewReplacement?.regex && previewReplacement.pattern) {
-    try {
-      matcher = compileWorkspaceSearchRegex({
-        pattern: previewReplacement.pattern,
-        caseSensitive: previewReplacement.caseSensitive,
-        regex: true,
-        wholeWord: previewReplacement.wholeWord,
-      })
-    } catch {
-      matcher = null
-    }
-  }
-
+  const prepared = new Map(changes.map((change) => [change.startByte, change]))
   const maxBytes = utf8Encoder.encode(cleanLine).length
   const ranges = submatches
     .map((item) => {
       const startByte = Math.max(0, Math.min(maxBytes, item.startByte))
       const endByte = Math.max(startByte, Math.min(maxBytes, item.endByte))
+      const change = prepared.get(item.startByte)
       return {
+        replacement: change?.endByte === item.endByte && change.text === item.text ? change.replacement : undefined,
         start: utf8ByteOffsetToCodeUnitIndex(cleanLine, startByte),
         end: utf8ByteOffsetToCodeUnitIndex(cleanLine, endByte),
       }
     })
-    .filter((range) => range.end > range.start)
     .sort((left, right) => left.start - right.start || left.end - right.end)
 
   if (ranges.length === 0) {
@@ -240,16 +187,7 @@ export function highlightLineSegments(
     segments.push({
       text: matchedText,
       matched: true,
-      ...(previewReplacement
-        ? {
-            replacement: resolveMatchReplacement(
-              matchedText,
-              previewReplacement.replacement,
-              matcher,
-              Boolean(previewReplacement.preserveCase),
-            ),
-          }
-        : {}),
+      ...(range.replacement !== undefined && { replacement: range.replacement }),
     })
     cursor = range.end
   }
@@ -259,47 +197,6 @@ export function highlightLineSegments(
   return segments
 }
 
-export function computeWorkspaceTextReplacement(input: {
-  content: string
-  pattern: string
-  replacement: string
-  caseSensitive: boolean
-  regex: boolean
-  wholeWord?: boolean
-  preserveCase?: boolean
-  excludedLines?: ReadonlySet<number>
-}): { nextContent: string; replacementCount: number } {
-  if (!input.pattern) return { nextContent: input.content, replacementCount: 0 }
-  const matcher = compileWorkspaceSearchRegex(input)
-  const single = input.regex ? new RegExp(matcher.source, matcher.flags.replace(/g/g, "")) : null
-  const replaceSegment = (segment: string): { text: string; count: number } => {
-    let count = 0
-    const text = segment.replace(matcher, (matchStr) => {
-      const substituted = single ? matchStr.replace(single, input.replacement) : input.replacement
-      const replacement = input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
-      if (replacement !== matchStr) count += 1
-      return replacement
-    })
-    return { text, count }
-  }
-
-  if (input.excludedLines && input.excludedLines.size > 0) {
-    const tokens = input.content.split(/(\r\n|\n|\r)/)
-    let replacementCount = 0
-    for (let i = 0; i < tokens.length; i += 2) {
-      const lineNumber = i / 2 + 1
-      if (input.excludedLines.has(lineNumber)) continue
-      const res = replaceSegment(tokens[i]!)
-      tokens[i] = res.text
-      replacementCount += res.count
-    }
-    return { nextContent: tokens.join(""), replacementCount }
-  }
-
-  const full = replaceSegment(input.content)
-  return { nextContent: full.text, replacementCount: full.count }
-}
-
 type ReplaceScope = Readonly<{ directory: string; selectionEpoch: number; authority: ApiAuthority }>
 type OwnsPlan = (scope: ReplaceScope) => boolean
 type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" | "regex" | "wholeWord" | "glob"> & {
@@ -307,18 +204,15 @@ type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" |
   preserveCase?: boolean
 }
 
-type PlannedFile = Readonly<{
-  path: string
-  expectedRevision: string
-  nextContent: string
-  replacementCount: number
-  excludedLines: readonly number[]
-}>
+type PlannedFile = Readonly<FileReplacePlanResponse["files"][number]>
 
-export type WorkspaceReplacePlan = ReplaceScope & Readonly<ReplaceOptions & {
-  files: readonly PlannedFile[]
-  totalReplacements: number
-}>
+export type WorkspaceReplacePlan = ReplaceScope &
+  Readonly<
+    ReplaceOptions & {
+      files: readonly PlannedFile[]
+      totalReplacements: number
+    }
+  >
 
 type WorkspaceFileReplaceResult =
   | { path: string; status: "replaced"; replacementCount: number }
@@ -329,57 +223,68 @@ function currentOwner(scope: ReplaceScope, ownsPlan: OwnsPlan) {
 }
 
 export async function prepareWorkspaceReplacePlan(
-  input: ReplaceScope & ReplaceOptions & {
-    targets: readonly { path: string; excludedLines?: ReadonlySet<number> }[]
-  },
+  input: ReplaceScope &
+    ReplaceOptions & {
+      targets: readonly { path: string; excludedLines?: ReadonlySet<number> }[]
+    },
   ownsPlan: OwnsPlan,
+  signal?: AbortSignal,
 ): Promise<WorkspaceReplacePlan | undefined> {
   const { targets, ...options } = input
   const scope = Object.freeze({ ...options, authority: Object.freeze({ ...options.authority }) })
   if (!scope.directory.trim() || !scope.pattern || !currentOwner(scope, ownsPlan)) return
-  // Copy every exclusion before the first read. Freezing a Set would still allow add/delete.
-  const snapshot = targets.map(({ path, excludedLines }) => ({
-    path, excludedLines: Object.freeze(Array.from(excludedLines ?? [])),
-  }))
-  const files: PlannedFile[] = []
-  let totalReplacements = 0
-  for (const { path, excludedLines } of snapshot) {
-    if (!currentOwner(scope, ownsPlan)) return
-    const query = new URLSearchParams({
-      path, directory: scope.directory, includeDiff: "false",
-    } satisfies FileReadData["query"])
-    const loaded = await apiJson<FileReadResponse>(`file/content?${query}`, { authority: scope.authority })
-    if (!currentOwner(scope, ownsPlan)) return
-    if (loaded.type !== "text" || loaded.encoding || typeof loaded.content !== "string" || !loaded.revision) {
-      throw new Error(`Expected revisioned text for ${path}`)
-    }
-    const { nextContent, replacementCount } = computeWorkspaceTextReplacement({
-      ...scope, content: loaded.content, excludedLines: new Set(excludedLines),
-    })
-    if (!replacementCount || nextContent === loaded.content) continue
-    files.push(Object.freeze({ path, expectedRevision: loaded.revision, nextContent, replacementCount, excludedLines }))
-    totalReplacements += replacementCount
+  const { authority, directory, pattern, caseSensitive, regex, wholeWord, replacement, preserveCase, glob } = scope
+  const body: FileReplacePlanData["body"] = {
+    pattern,
+    caseSensitive,
+    regex,
+    wholeWord,
+    replacement,
+    preserveCase,
+    glob,
+    targets: targets.map(({ path, excludedLines }) => ({ path, excludedLines: Array.from(excludedLines ?? []) })),
   }
-  return Object.freeze({ ...scope, files: Object.freeze(files), totalReplacements })
+  const result = await apiJson<FileReplacePlanResponse>(projectScopedPath("file/replace-plan", directory), {
+    authority,
+    signal,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!currentOwner(scope, ownsPlan)) return
+  for (const file of result.files) {
+    file.changes.forEach(Object.freeze)
+    Object.freeze(file.changes)
+    Object.freeze(file.excludedLines)
+    Object.freeze(file)
+  }
+  return Object.freeze({ ...scope, files: Object.freeze(result.files), totalReplacements: result.totalReplacements })
 }
 
 export async function executeWorkspaceReplacePlan(plan: WorkspaceReplacePlan, ownsPlan: OwnsPlan) {
   const outcomes: WorkspaceFileReplaceResult[] = []
   let totalReplacements = 0
-  for (const { path, expectedRevision, nextContent, replacementCount } of plan.files) {
+  for (const { path, expectedRevision, expectedEntryIdentity, nextContent, replacementCount } of plan.files) {
     if (!currentOwner(plan, ownsPlan)) break
     try {
       await apiJson<FileWriteResponse>(projectScopedPath("file/content", plan.directory), {
         authority: plan.authority,
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, content: nextContent, expectedRevision } satisfies FileWriteData["body"]),
+        body: JSON.stringify({
+          path,
+          content: nextContent,
+          expectedRevision,
+          expectedEntryIdentity,
+        } satisfies FileWriteData["body"]),
       })
     } catch (error) {
       // A successful in-flight write belongs to the old connection's receipt.
       const retired = error instanceof ApiAuthorityChangedError ? error.outcome : undefined
       if (retired?.phase !== "response" || !retired.response.ok) {
-        const conflict = error instanceof ApiError && error.status === 409 &&
+        const conflict =
+          error instanceof ApiError &&
+          error.status === 409 &&
           (error.body as { name?: unknown } | null)?.name === "FileWriteConflictError"
         outcomes.push({ path, status: conflict ? "conflict" : "error", error })
         continue
@@ -458,7 +363,9 @@ export async function searchWorkspaceText(
   const limit = Math.max(1, Math.min(499, options.limit ?? DEFAULT_WORKSPACE_SEARCH_LIMIT))
   const glob = options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
   const query: FindTextData["query"] = {
-    pattern, directory, limit: limit + 1,
+    pattern,
+    directory,
+    limit: limit + 1,
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
     ...(options.wholeWord ? { wholeWord: "true" } : {}),

@@ -694,7 +694,7 @@ export async function hydrateConversation(
             setTaskSequence(0)
           }
           commitPreparedConversationView(preparedConversation)
-          hydrateConversationAgentView(sourceKey(source), agentView, { validated: true })
+          hydrateConversationAgentView(sourceKey(source), agentView, { validated: true, snapshotSequence: lastSequence })
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,
@@ -808,7 +808,7 @@ export async function mergeLatestConversationTail(
           })
           setBoardData(board, { notifyProjection: false })
           commitPreparedConversationView(preparedConversation)
-          hydrateConversationAgentView(sourceKey({ kind: "task", id: selectedTaskID }), agentView, { validated: true })
+          hydrateConversationAgentView(sourceKey({ kind: "task", id: selectedTaskID }), agentView, { validated: true, snapshotSequence: lastSequence })
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,

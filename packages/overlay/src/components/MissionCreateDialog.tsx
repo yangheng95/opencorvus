@@ -14,7 +14,7 @@ import { createExpertSquadMarketRecommendations } from "../services/expert-squad
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
 import { formatErrorDetails } from "../services/diagnostics"
-import { localeTag, t } from "../utils/i18n"
+import { formatNumber, localeTag, t } from "../utils/i18n"
 import { randomUUID } from "../utils/random-id"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
@@ -219,7 +219,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     const labels = new Map(expertSquads().map((squad) => [squad.id, squad.display_label]))
     const names = expertSquadIDs().map((id) => labels.get(id)).filter((label) => label !== undefined)
     const locale = localeTag()
-    const count = new Intl.NumberFormat(locale).format(selectedExpertSquadCount())
+    const count = formatNumber(selectedExpertSquadCount())
     return names.length
       ? t("mission_board.create.squads_selected_named", { count, names: new Intl.ListFormat(locale).format(names) })
       : t("mission_board.create.squads_selected", { count })

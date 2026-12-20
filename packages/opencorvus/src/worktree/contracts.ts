@@ -141,9 +141,6 @@ export const Info = z
     directory: z.string(),
     recovery: WorktreeReadiness.Recovery.optional(),
   })
-  .meta({
-    ref: "Worktree",
-  })
 
 export type Info = z.infer<typeof Info>
 
@@ -159,6 +156,18 @@ export function assertReady(info: Info): void {
 export const ProjectWorktreeInfo = ProjectWorktreeInfoSchema
 
 export type ProjectWorktreeInfo = ProjectWorktreeInfoValue
+
+export const CreatedInfo = Info.extend({ occurrenceID: ProjectWorktreeInfo.shape.occurrenceID })
+  .meta({ ref: "Worktree" })
+
+export const WorktreeOccurrenceChangedError = NamedError.create(
+  "WorktreeOccurrenceChangedError",
+  z.object({ directory: z.string(), message: z.string() }),
+)
+
+export function occurrenceChanged(directory: string) {
+  return new WorktreeOccurrenceChangedError({ directory, message: "Worktree registration changed since selection" })
+}
 
 export const CreateInput = z
   .object({
@@ -191,7 +200,8 @@ export type CreateInput = z.infer<typeof CreateInput>
 
 export const RemoveInput = z
   .object({
-    directory: z.string(),
+    directory: z.string().min(1),
+    occurrenceID: ProjectWorktreeInfo.shape.occurrenceID,
   })
   .meta({
     ref: "WorktreeRemoveInput",

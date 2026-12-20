@@ -1,4 +1,4 @@
-import { setAppStore, type ProjectMemoryDocument } from "../store/app"
+import { appStore, setAppStore, type ProjectMemoryDocument } from "../store/app"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
@@ -49,21 +49,36 @@ export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
 export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
 export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse
 
-function publishProjectMemory(scope: ReturnType<typeof memoryScope>, document: ProjectMemoryDocument) {
-  if (!scope.owns()) return
+let memorySequence = 0
+let acceptedSequence = 0
+
+function publishProjectMemory(scope: ReturnType<typeof memoryScope>, document: ProjectMemoryDocument, sequence: number) {
+  if (!scope.owns()) return document
+  const current = appStore.projectMemory
+  if (current && current.directory === scope.directory && current.directoryEpoch === scope.directoryEpoch &&
+      current.authorityRevision === scope.authority.revision) {
+    if (sequence < acceptedSequence || document.revision < current.document.revision) return current.document
+    const notice = current.document.notice
+    if (notice?.acknowledged && document.notice?.generation === notice.generation) {
+      document = { ...document, notice: { ...document.notice, acknowledged: true } }
+    }
+  }
+  acceptedSequence = Math.max(acceptedSequence, sequence)
   setAppStore("projectMemory", {
     directory: scope.directory,
     directoryEpoch: scope.directoryEpoch,
     authorityRevision: scope.authority.revision,
     document,
   })
+  return document
 }
 
-export async function refreshProjectMemory(options: ProjectMemoryOptions = {}): Promise<ProjectMemoryDocument> {
+export async function refreshProjectMemory(options: ProjectMemoryOptions & { signal?: AbortSignal } = {}): Promise<ProjectMemoryDocument> {
   const scope = memoryScope(options)
-  const document = await apiJson<ProjectMemoryDocument>(projectScopedPath("experimental/project-memory", scope.directory), { authority: scope.authority })
-  publishProjectMemory(scope, document)
-  return document
+  const sequence = ++memorySequence
+  const document = await apiJson<ProjectMemoryDocument>(projectScopedPath("experimental/project-memory", scope.directory), { authority: scope.authority, signal: options.signal })
+  options.signal?.throwIfAborted()
+  return publishProjectMemory(scope, document, sequence)
 }
 
 export async function organizeProjectMemory(options: ProjectMemoryOptions = {}): Promise<ProjectMemoryDocument> {
@@ -72,8 +87,7 @@ export async function organizeProjectMemory(options: ProjectMemoryOptions = {}):
     authority: scope.authority,
     method: "POST",
   })
-  publishProjectMemory(scope, response.document)
-  return response.document
+  return publishProjectMemory(scope, response.document, ++memorySequence)
 }
 
 export async function acknowledgeProjectMemoryNotice(generation: string, options: ProjectMemoryOptions = {}): Promise<void> {
@@ -84,7 +98,15 @@ export async function acknowledgeProjectMemoryNotice(generation: string, options
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ generation }),
   })
-  if (scope.owns()) await refreshProjectMemory(scope)
+  if (!scope.owns()) return
+  const current = appStore.projectMemory
+  if (current?.directory === scope.directory && current.directoryEpoch === scope.directoryEpoch &&
+      current.authorityRevision === scope.authority.revision && current.document.notice?.generation === generation) {
+    publishProjectMemory(scope, {
+      ...current.document, notice: { ...current.document.notice, acknowledged: true },
+    }, ++memorySequence)
+  }
+  await refreshProjectMemory({ ...options, authority: scope.authority, directory: scope.directory })
 }
 
 export async function listProjectRollouts(

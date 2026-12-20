@@ -145,8 +145,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates Errors: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
 | POST | `/project/current/init-git` | Initialize git in current directory Errors: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project Body: `destinationParent`, `name`; Errors: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
-| DELETE | `/project/current/worktrees` | Delete a current project worktree Errors: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.worktrees.delete` |
 | GET | `/project/current/worktrees` | List current project worktrees Errors: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
+| POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Errors: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info Errors: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | Switch local VCS branch Body: `branch`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
@@ -584,12 +584,13 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/file` | List files Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.list` |
 | GET | `/file/content` | Read file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
-| PATCH | `/file/content` | Write file Body: `content`, `expectedRevision`, `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
+| PATCH | `/file/content` | Write file Body: `content`, `expectedEntryIdentity`, `expectedRevision`, `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
 | GET | `/file/download` | Download an original file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
 | DELETE | `/file/item` | Delete file item Required query parameters `path`, `expectedEntryIdentity`, `expectedEntryKind`; Errors: `BadRequestError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
 | PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
+| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | Read an absolute source file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | Get file status Errors: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
@@ -618,7 +619,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |
 | DELETE | `/experimental/workspace/{id}` | Remove workspace Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
 | POST | `/experimental/workspace/{id}` | Create workspace Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | Remove worktree Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/worktree` | Remove a worktree by directory and occurrenceID and report preserved cleanup Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | List worktrees | `worktree.list` |
 | POST | `/experimental/worktree` | Create worktree Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
 | POST | `/experimental/worktree/reset` | Reset worktree Errors: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

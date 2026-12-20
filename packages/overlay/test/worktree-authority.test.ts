@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { deleteProjectWorktrees, loadProjectWorktrees } from "../src/services/worktree"
+import { deleteProjectWorktree, deleteProjectWorktrees, loadProjectWorktrees } from "../src/services/worktree"
 
 afterEach(() => __setHostTransportForTest(undefined))
 
@@ -23,12 +23,13 @@ function install(reply: (request: TransportRequest) => TransportResponse<unknown
   return requests
 }
 
+const target = (directory: string) => ({ directory, occurrenceID: "selected" })
 const removed = { ok: true, status: "removed" }
 const ok = (body: unknown): TransportResponse<unknown> => ({ status: 200, ok: true, headers: {}, body })
 
 test("worktree list projects the canonical public rows from its exact captured project", async () => {
   const authority = captureApiAuthority()
-  const rows = [{ name: "feature", directory: "/a/feature", status: "managed" as const, removable: true }]
+  const rows = [{ name: "feature", ...target("/a/feature"), status: "managed" as const, removable: true }]
   const requests = install(() => ok(rows))
   expect(await loadProjectWorktrees("/a", authority)).toEqual(rows)
   expect(requests.map((request) => ({ path: request.path, directory: request.query?.directory }))).toEqual([
@@ -43,13 +44,14 @@ test("same-authority bulk deletion keeps successful count and exact ordinary fai
       ? { status: 409, ok: false, headers: {}, body: { message: "owned worktree is busy" } }
       : ok(removed)
   })
-  await expect(deleteProjectWorktrees("/a", ["/a/blocked", "/a/ready"])).rejects.toMatchObject({
+  await expect(deleteProjectWorktrees("/a", ["/a/blocked", "/a/ready"].map(target))).rejects.toMatchObject({
     name: "ProjectWorktreeBulkDeleteError", deleted: 1,
-    failures: [{ directory: "/a/blocked", error: "API 409 project/current/worktrees?directory=%2Fa: owned worktree is busy" }],
+    receipts: [{ ...target("/a/ready"), receipt: removed }],
+    failures: [{ directory: "/a/blocked", error: "API 409 project/worktree/remove?directory=%2Fa: owned worktree is busy" }],
   })
   expect(requests.map((request) => request.body)).toEqual([
-    { kind: "json", value: { directory: "/a/blocked" } },
-    { kind: "json", value: { directory: "/a/ready" } },
+    { kind: "json", value: target("/a/blocked") },
+    { kind: "json", value: target("/a/ready") },
   ])
 })
 
@@ -58,20 +60,40 @@ test("bulk retirement preserves the accepted original delete receipt and stops w
     renewApiAuthority()
     return ok(removed)
   })
-  await expect(deleteProjectWorktrees("/a", ["/a/first", "/a/second"])).rejects.toMatchObject({
+  await expect(deleteProjectWorktrees("/a", ["/a/first", "/a/second"].map(target))).rejects.toMatchObject({
     name: "ApiAuthorityChangedError",
+    receipts: [{ ...target("/a/first"), receipt: removed }],
     outcome: { phase: "response", response: { status: 200, body: removed } },
   })
   expect(requests.map((request) => request.body)).toEqual([
-    { kind: "json", value: { directory: "/a/first" } },
+    { kind: "json", value: target("/a/first") },
   ])
 })
 
 test("a retained logical authority gets the exact before-dispatch conflict after connection renewal", async () => {
   const authority = captureApiAuthority()
   renewApiAuthority()
-  await expect(deleteProjectWorktrees("/a", ["/a/first"], authority)).rejects.toMatchObject({
+  await expect(deleteProjectWorktrees("/a", ["/a/first"].map(target), authority)).rejects.toMatchObject({
     name: "ApiAuthorityChangedError", expectedRevision: authority.revision,
     outcome: { phase: "before_dispatch" },
   })
+})
+
+test("preserved worktrees carry the exact selection and cleanup operation in single and bulk receipts", async () => {
+  const preserved = { ok: true, status: "removed_with_preservation", preservations: [{
+    operation: "release-project-sandbox", code: "SANDBOX_RELEASE_FAILED", scope: "worktree-cleanup", message: "retained",
+  }] }
+  const row = target("/a/one")
+  const other = target("/a/two")
+  const requests = install(request => ok(request.body?.kind === "json" &&
+    (request.body.value as typeof row).directory === row.directory ? preserved : removed))
+  expect(await deleteProjectWorktree("/a", row)).toEqual(preserved)
+  expect(await deleteProjectWorktrees("/a", [row, other])).toEqual([{ ...row, receipt: preserved }, { ...other, receipt: removed }])
+  expect(requests[0]).toMatchObject({ path: "project/worktree/remove", method: "POST", body: { kind: "json", value: row } })
+})
+
+test("same-path replacement preserves the server's typed occurrence conflict", async () => {
+  const body = { name: "WorktreeOccurrenceChangedError", data: { directory: "/a/one", message: "changed" } }
+  install(() => ({ status: 409, ok: false, headers: {}, body }))
+  await expect(deleteProjectWorktree("/a", target("/a/one"))).rejects.toMatchObject({ status: 409, body })
 })

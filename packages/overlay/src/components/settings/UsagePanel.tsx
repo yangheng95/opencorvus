@@ -14,7 +14,7 @@ import { reportError } from "../../services/diagnostics"
 import { useDisclosure } from "../../solid/disclosure"
 import { formatErrorDetails } from "../../utils/error-details"
 import { createUsageIntervalFormatter, formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../../utils/format-usage"
-import { localeTag, t, tc } from "../../utils/i18n"
+import { formatNumber, formatPercent, localeTag, t, tc } from "../../utils/i18n"
 import { renderedListPageIndex, revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
@@ -30,11 +30,11 @@ const PERCENT_DISPLAY_STEP = 10 ** -PERCENT_FRACTION_DIGITS
 const DAYS_PER_WEEK = 7
 
 function exactNumber(value: number): string {
-  return new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 0 }).format(value)
+  return formatNumber(value, { maximumFractionDigits: 0 })
 }
 
 function percent(value: number): string {
-  return new Intl.NumberFormat(localeTag(), { maximumFractionDigits: PERCENT_FRACTION_DIGITS }).format(value) + "%"
+  return formatPercent(value, PERCENT_FRACTION_DIGITS)
 }
 
 function UsageShare(props: { value: number }) {
@@ -768,7 +768,7 @@ export default function UsagePanel() {
                       <h2>{t("usage.providers_title")}</h2>
                       <p>{t("usage.providers_description")}</p>
                     </div>
-                    <span class="usage-section__meta">{resolved().providers.length}</span>
+                    <span class="usage-section__meta">{formatNumber(resolved().providers.length)}</span>
                   </header>
                   <div class="usage-provider-list">
                     <For each={resolved().providers}>

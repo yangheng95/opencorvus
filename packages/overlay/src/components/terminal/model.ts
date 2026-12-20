@@ -1,0 +1,122 @@
+import type { Terminal } from "@xterm/xterm"
+import { createSignal, type Accessor } from "solid-js"
+
+export const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
+export const DEFAULT_TERMINAL_FONT_SIZE = 12.5
+export const MIN_TERMINAL_FONT_SIZE = 10
+export const MAX_TERMINAL_FONT_SIZE = 20
+
+export const TERMINAL_QUICK_COMMANDS: readonly { id: string; labelKey: string; command: string }[] = [
+  { id: "git-status", labelKey: "terminal.quick.git_status", command: "git status -sb" },
+  { id: "git-diff-stat", labelKey: "terminal.quick.git_diff_stat", command: "git diff --stat" },
+  { id: "git-log", labelKey: "terminal.quick.git_log", command: "git log -n 10 --oneline" },
+]
+
+export function clampTerminalFontSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_TERMINAL_FONT_SIZE
+  return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(size * 2) / 2))
+}
+
+export function readStoredTerminalFontSize(): number {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY) : null
+    if (!raw) return DEFAULT_TERMINAL_FONT_SIZE
+    return clampTerminalFontSize(Number(raw))
+  } catch {
+    return DEFAULT_TERMINAL_FONT_SIZE
+  }
+}
+
+export const [sharedTerminalFontSize, setSharedTerminalFontSizeSignal] =
+  createSignal<number>(readStoredTerminalFontSize())
+
+export function setSharedTerminalFontSize(size: number): void {
+  const clamped = clampTerminalFontSize(size)
+  setSharedTerminalFontSizeSignal(clamped)
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, String(clamped))
+    }
+  } catch {
+    // Ignore storage errors in private mode.
+  }
+}
+
+export interface ProjectPackageScript {
+  name: string
+  command: string
+}
+
+export const PRIORITY_SCRIPT_ORDER = ["dev", "start", "test", "build", "typecheck", "lint", "check", "format"]
+
+export function parsePackageScripts(rawJson: string): {
+  runner: "bun" | "pnpm" | "yarn" | "npm"
+  scripts: ProjectPackageScript[]
+} {
+  try {
+    const parsed = JSON.parse(rawJson) as { packageManager?: unknown; scripts?: unknown }
+    const pm = typeof parsed.packageManager === "string" ? parsed.packageManager.toLowerCase() : ""
+    const runner = pm.startsWith("bun")
+      ? "bun"
+      : pm.startsWith("pnpm")
+        ? "pnpm"
+        : pm.startsWith("yarn")
+          ? "yarn"
+          : "npm"
+    if (!parsed.scripts || typeof parsed.scripts !== "object" || Array.isArray(parsed.scripts)) {
+      return { runner, scripts: [] }
+    }
+    const list: ProjectPackageScript[] = Object.entries(parsed.scripts as Record<string, unknown>)
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim().length > 0)
+      .map(([name, command]) => ({ name, command }))
+    list.sort((left, right) => {
+      const li = PRIORITY_SCRIPT_ORDER.indexOf(left.name)
+      const ri = PRIORITY_SCRIPT_ORDER.indexOf(right.name)
+      if (li >= 0 && ri >= 0) return li - ri
+      if (li >= 0) return -1
+      if (ri >= 0) return 1
+      return left.name.localeCompare(right.name)
+    })
+    return { runner, scripts: list }
+  } catch {
+    return { runner: "npm", scripts: [] }
+  }
+}
+
+export interface TerminalPanelProps {
+  tabID: string
+  active: Accessor<boolean>
+  directory: Accessor<string>
+  initialProfileID?: string
+  existingPtyID?: string
+  initialTitle?: string
+  initialRelativeDirectory?: string
+  renameRequestRevision?: Accessor<number>
+  onNewTerminal?: () => void
+  onOpenUrl?: (url: string) => void
+  onSessionBound?: (info: { ptyID: string; title: string; profileID?: string }) => void
+}
+
+export function readRecentTerminalBufferText(term: Terminal | undefined, maxLines = 60): string {
+  if (!term) return ""
+  const buffer = term.buffer.active
+  const end = buffer.length
+  const start = Math.max(0, end - maxLines)
+  const lines: string[] = []
+  for (let i = start; i < end; i += 1) {
+    const line = buffer.getLine(i)
+    if (!line) continue
+    lines.push(line.translateToString(true))
+  }
+  return lines.join("\n")
+}
+
+export interface TerminalPaneProps extends TerminalPanelProps {
+  paneIndex: 0 | 1
+  toolbar: HTMLDivElement
+  split: boolean
+  focused: boolean
+  onFocusPane: () => void
+  toggleSplit: () => void
+  project?: ReturnType<typeof parsePackageScripts>
+}

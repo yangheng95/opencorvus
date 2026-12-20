@@ -30,7 +30,7 @@ import { promptSessionMessage } from "../../services/chat"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { AppLog } from "../../utils/log"
 import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-layer"
-import { getLocale, localeTag, t } from "../../utils/i18n"
+import { formatNumber, getLocale, localeTag, t } from "../../utils/i18n"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -676,7 +676,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
                   <DropdownMenu.Root>
                     <DropdownMenu.Trigger as={Button} variant="ghost" size="sm" tone="neutral">
                       <Icon name="attach" size="compact" />
-                      {t("artifact.actions.resources", { count: resources().length })}
+                      {t("artifact.actions.resources", { count: formatNumber(resources().length) })}
                       <Icon name="chevron-down" size="compact" />
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Portal mount={displayMode() !== "inline" ? shell : undefined}>

@@ -2,7 +2,7 @@ import { Info, CreateFailedError, RemoveFailedError } from "./contracts"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { Instance } from "../project/instance"
 import { exists, runGit, outputText, mutateGit, errorText } from "./git-operations"
-import { readRegistry, findWorktreeEntry } from "./registry"
+import { readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { GitObjectIDSchema } from "../util/git-object-id"
 import path from "path"
 import { inspectBlockedMergeWorktree } from "./merge"
@@ -60,7 +60,7 @@ export async function reclaimInfo(
     const state = await inspectBlockedMergeWorktree(directory)
     if (state.mergeHead || state.dirtyPaths.length) throw preserve("worktree has local changes")
     signal?.throwIfAborted()
-    await removeWithAcquisition({ directory }, ownershipAcquisition)
+    await removeWithAcquisition({ directory, occurrenceID: await worktreeOccurrenceID(directory, branch) }, ownershipAcquisition)
     return info
   }
 

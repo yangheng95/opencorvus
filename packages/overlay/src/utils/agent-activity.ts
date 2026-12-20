@@ -24,6 +24,8 @@ export interface AgentActivityRecord {
   status: AgentActivityStatus
   orderKey?: string
   lifecycleOrderKey?: string
+  lifecycleObservedAt?: number
+  lifecycleSequence?: number
   startedAt: number
   lastObservedAt: number
   completedAt?: number
@@ -49,15 +51,6 @@ export interface AgentActivityRecord {
     observedAt: number
     source: "user_message"
   }
-}
-
-export interface AgentActivityStack {
-  id: string
-  agentID: string
-  parentSessionID: string
-  depth: number
-  startedAt: number
-  records: AgentActivityRecord[]
 }
 
 export function groupAdjacentAgentActivityRecordsByIdentity(records: AgentActivityRecord[]): AgentActivityRecord[][] {

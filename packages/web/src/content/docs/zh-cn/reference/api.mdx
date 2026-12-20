@@ -145,8 +145,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/project/current/cleanup-candidates` | 检查当前项目可清理的内容 错误: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
 | POST | `/project/current/init-git` | 在当前目录初始化 Git 仓库 错误: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | 将当前匿名项目转为命名项目 请求体: `destinationParent`, `name`; 错误: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
-| DELETE | `/project/current/worktrees` | 删除当前项目的工作树 错误: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.worktrees.delete` |
 | GET | `/project/current/worktrees` | 列出当前项目的工作树 错误: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
+| POST | `/project/worktree/remove` | 按目录和 occurrenceID 移除登记的工作树并报告保留的清理项 错误: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | PATCH | `/project/{projectID}` | 更新项目 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | 读取版本控制信息 错误: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | 切换本地分支 请求体: `branch`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
@@ -584,12 +584,13 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/file` | 列出文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.list` |
 | GET | `/file/content` | 读取文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
-| PATCH | `/file/content` | 写入文件 请求体: `content`, `expectedRevision`, `path`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
+| PATCH | `/file/content` | 写入文件 请求体: `content`, `expectedEntryIdentity`, `expectedRevision`, `path`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
 | GET | `/file/download` | 下载原始文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
 | DELETE | `/file/item` | 删除文件项 必填查询参数 `path`, `expectedEntryIdentity`, `expectedEntryKind`; 错误: `BadRequestError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
 | PATCH | `/file/item` | 移动文件项 请求体: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | 创建文件项 请求体: `content`, `path`, `type`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | 复制文件项 请求体: `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
+| POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | 按绝对路径读取源文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | 读取文件条目身份和类型 请求体: `paths`; 错误: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | 获取文件状态 错误: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
@@ -618,7 +619,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/experimental/workspace` | 列出工作区 | `experimental.workspace.list` |
 | DELETE | `/experimental/workspace/{id}` | 移除工作区 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
 | POST | `/experimental/workspace/{id}` | 创建工作区 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | 移除工作树 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/worktree` | 按目录和 occurrenceID 移除工作树并报告保留的清理项 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | 列出工作树 | `worktree.list` |
 | POST | `/experimental/worktree` | 创建工作树 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
 | POST | `/experimental/worktree/reset` | 重置工作树 错误: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

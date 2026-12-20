@@ -64,7 +64,8 @@ import { randomUUID } from "../utils/random-id"
 import { untrack } from "solid-js"
 import { normalizeBrowserPreviewNativeUrl } from "../services/browser-preview-native"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { terminalTabState, removePtySession } from "../services/pty"
+import { AppLog } from "../utils/log"
+import { terminalTabState, removePtySession, terminalReceipt } from "../services/pty"
 import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -477,11 +478,18 @@ export async function closeRightDockTab(tabID: string): Promise<boolean> {
       return next
     })
     if (terminalPtyToTerminate?.ptyID && terminalPtyToTerminate.directory) {
-      void removePtySession({
-        directory: terminalPtyToTerminate.directory,
-        ptyID: terminalPtyToTerminate.ptyID,
+      const { directory, ptyID } = terminalPtyToTerminate
+      void terminalReceipt("terminate", () => removePtySession({
+        directory, ptyID,
         authority: terminalPtyToTerminate.authority,
-      }).catch(() => undefined)
+      })).then(receipt => {
+        if (receipt.status === "failed" && isApiAuthorityCurrent(terminalPtyToTerminate.authority)) {
+          AppLog.error("terminal", t("terminal.terminate_failed"), {
+            diagnosticID: `terminal:terminate:${ptyID}`, diagnosticMessage: t("terminal.terminate_failed"),
+            diagnosticDetails: String(receipt.error),
+          })
+        }
+      })
     }
   }
   if (reopenRecord) recordClosedRightDockTab(reopenRecord, activeDirectory())

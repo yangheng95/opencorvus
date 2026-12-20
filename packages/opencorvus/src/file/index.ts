@@ -1100,7 +1100,7 @@ export namespace File {
     if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) throw readOnlyFile(file)
   }
 
-  export async function writeText(file: string, content: string, expectedRevision: string): Promise<Content> {
+  export async function writeText(file: string, content: string, expectedRevision: string, expectedEntryIdentity?: string): Promise<Content> {
     using _ = log.time("writeText", { file })
     const full = path.join(Instance.directory, file)
     ContentRevision.parse(expectedRevision)
@@ -1134,6 +1134,10 @@ export namespace File {
           path: file,
           message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
         })
+      }
+      if (expectedEntryIdentity !== undefined) {
+        const stamp = entryStamp(await fs.promises.lstat(full, { bigint: true }))
+        if (stamp.entryKind !== "file" || stamp.entryIdentity !== expectedEntryIdentity) throw conflict()
       }
       await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
       await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })

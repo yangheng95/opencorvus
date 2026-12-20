@@ -122,13 +122,26 @@ export function t(key: string, vars?: Record<string, any>): string {
 
 export function tc(key: string, count: number, vars?: Record<string, any>): string {
   const value = runtimeLocaleValue(key, "plural object")
-  if (value === undefined) return fillTemplate(key, { count, ...vars })
+  if (value === undefined) return fillTemplate(key, { count: formatNumber(count), ...vars })
   if (record(value)) {
     const text = (value as Record<string, any>)[count === 1 ? "one" : "other"]
-    if (typeof text === "string") return fillTemplate(text, { count, ...vars })
+    if (typeof text === "string") return fillTemplate(text, { count: formatNumber(count), ...vars })
   }
   reportMissingI18nKey(key, "plural object")
-  return fillTemplate(key, { count, ...vars })
+  return fillTemplate(key, { count: formatNumber(count), ...vars })
+}
+
+export function formatNumber(value: number, options?: Intl.NumberFormatOptions, locale = localeTag()): string {
+  return new Intl.NumberFormat(locale, options).format(value)
+}
+
+/** Input is in percentage points, e.g. 12.5 means 12.5 percent. */
+export function formatPercent(points: number, maximumFractionDigits = 1): string {
+  return formatNumber(points / 100, { style: "percent", maximumFractionDigits })
+}
+
+export function formatCurrencyUSD(value: number, minimumFractionDigits: number, maximumFractionDigits = minimumFractionDigits): string {
+  return formatNumber(value, { style: "currency", currency: "USD", minimumFractionDigits, maximumFractionDigits })
 }
 
 export function localeTag(): string {

@@ -36,7 +36,6 @@ export function openQuickOpenDialog(): void {
 export function QuickOpenDialog() {
   const disclosure = useDisclosure()
   const [rawQuery, setRawQuery] = createSignal("")
-  const [workspacePaths, setWorkspacePaths] = createSignal<string[]>([])
   const [loading, setLoading] = createSignal(false)
   const [errorDetails, setErrorDetails] = createSignal("")
   const [selectedIndex, setSelectedIndex] = createSignal(0)
@@ -50,6 +49,11 @@ export function QuickOpenDialog() {
   const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
   const directory = createMemo(() => activeDirectory().trim())
 
+  const owner = createMemo(() => ({
+    directory: directory(), authority: captureApiAuthority(), query: rawQuery(), open: disclosure.open(),
+  }))
+  type Owner = ReturnType<typeof owner>
+  const [accepted, setAccepted] = createSignal<{ owner: Owner; paths: string[] }>()
   const openTabsForProject = createMemo(() => {
     const dir = directory()
     if (!dir) return []
@@ -64,7 +68,7 @@ export function QuickOpenDialog() {
 
   const activeTextFile = createMemo(() => {
     const current = activeFileTab()
-    if (!current || current.target.attachment) return null
+    if (!current || current.target.attachment || current.target.directory !== directory()) return null
     return {
       tabID: current.id,
       path: current.target.path,
@@ -84,15 +88,17 @@ export function QuickOpenDialog() {
     return filterDocumentSymbols(all, parsed.symbolQuery ?? "")
   })
 
-  const candidates = createMemo<QuickOpenCandidate[]>(() => {
+  const candidates = createMemo(() => {
+    const scope = owner()
+    const result = accepted()
     if (parsedQuery().mode !== "file") return []
     return rankQuickOpenCandidates({
       query: parsedQuery().pathQuery,
       openTabs: openTabsForProject(),
-      workspacePaths: workspacePaths(),
+      workspacePaths: result?.owner === scope ? result.paths : [],
       recentTabIDs: recentFileTabIDs(),
       limit: QUICK_OPEN_FILE_LIMIT,
-    })
+    }).map(candidate => ({ ...candidate, owner: scope }))
   })
 
   const visibleItemCount = createMemo(() => {
@@ -116,12 +122,11 @@ export function QuickOpenDialog() {
     activeController = undefined
   }
 
-  async function fetchFiles(term: string) {
-    const dir = directory()
+  async function fetchFiles(term: string, scope: Owner) {
+    const { directory: dir, authority } = scope
     if (!dir || !disclosure.open()) return
     cancelPending()
     const seq = ++searchSequence
-    const authority = captureApiAuthority()
     const controller = new AbortController()
     activeController = controller
     setLoading(true)
@@ -139,7 +144,7 @@ export function QuickOpenDialog() {
         signal: controller.signal,
       })) as string[]
       if (seq !== searchSequence || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
-      setWorkspacePaths(Array.isArray(result) ? result : [])
+      if (scope === owner()) setAccepted({ owner: scope, paths: result })
     } catch (error) {
       if (
         seq !== searchSequence ||
@@ -150,7 +155,7 @@ export function QuickOpenDialog() {
         return
       }
       setErrorDetails(formatErrorDetails(error))
-      setWorkspacePaths([])
+      setAccepted(undefined)
     } finally {
       if (seq === searchSequence) {
         setLoading(false)
@@ -161,27 +166,28 @@ export function QuickOpenDialog() {
 
   createEffect(
     on(
-      () => [disclosure.open(), directory(), parsedQuery().mode, parsedQuery().pathQuery, captureApiAuthority().revision] as const,
-      ([open, dir, mode, term]) => {
+      owner,
+      (scope) => {
+        const { open, directory: dir } = scope
+        const { mode, pathQuery: term } = parsedQuery()
         cancelPending()
+        searchSequence++
+        setLoading(false)
+        setErrorDetails("")
+        setSelectedIndex(0)
+        setAccepted(undefined)
         if (!open) {
           setRawQuery("")
-          setWorkspacePaths([])
-          setErrorDetails("")
-          setSelectedIndex(0)
           return
         }
-        if (!dir || mode !== "file") {
-          if (!dir) setWorkspacePaths([])
-          return
-        }
+        if (!dir || mode !== "file") return
         if (!term) {
-          void fetchFiles("")
+          void fetchFiles("", scope)
           return
         }
         debounceTimer = setTimeout(() => {
           debounceTimer = undefined
-          void fetchFiles(term)
+          void fetchFiles(term, scope)
         }, QUICK_OPEN_DEBOUNCE_MS)
       },
     ),
@@ -199,9 +205,9 @@ export function QuickOpenDialog() {
     disclosure.close()
   }
 
-  function selectCandidate(candidate: QuickOpenCandidate | undefined, openInSplit = false) {
-    const dir = directory()
-    if (!candidate || !dir) return
+  function selectCandidate(candidate: (QuickOpenCandidate & { owner: Owner }) | undefined, openInSplit = false) {
+    if (!candidate || candidate.owner !== owner() || !candidate.owner.directory) return
+    const dir = candidate.owner.directory
     const { line, column } = parsedQuery()
     close()
     void openFileEditor(

@@ -2682,9 +2682,6 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-file__pdf-preview {
   /* The document's ink stays on the canvas underneath the transparent text layer. */
-  --pdf-find-match: rgb(255 229 61 / 40%);
-  --pdf-find-current: rgb(255 161 0 / 52%);
-
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3264,7 +3261,7 @@ body > canvas.hiddenCanvasElement {
 
 .msg-artifact-pdf__text-layer ::selection {
   color: transparent;
-  background: rgb(70 148 255 / 30%);
+  background: var(--pdf-text-selection);
 }
 
 .msg-artifact-pdf__text-layer br::selection {

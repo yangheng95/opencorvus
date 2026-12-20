@@ -461,3 +461,44 @@ test("Part removal resolves a bounded-tail occurrence by globally unique Part id
 
   expect(conversationAgentRecordForSourceSession(source, sessionID)?.activity).toEqual([])
 })
+
+test("hydration compares each Part against the snapshot cursor independently of lifecycle observations", () => {
+  const hydrate = (text: string, status: "running" | "completed", snapshotSequence: number) =>
+    hydrateConversationAgentView(sourceKey, {
+      topLevelExecutionIDs: [inputMessageID], messages: [],
+      sessions: [{
+        executionID: inputMessageID, inputMessageID, sessionID, agentID: "researcher",
+        stage: "researcher", orderKey: messageOrderKey, messageIDs: [inputMessageID, messageID],
+        firstMessageTime: 1000, lastMessageTime: 1700, lastObservedAt: 1700, status,
+        activity: [{ id: partID, messageID, orderKey: partOrderKey, type: "text", text }],
+      }],
+    }, { validated: true, snapshotSequence })
+  const projection = () => {
+    const record = conversationAgentRecordForSourceSession(source, sessionID)!
+    return { status: record.status, completedAt: record.completedAt, activity: record.activity.map(part => ({ text: part.type === "text" ? part.text : part.type })) }
+  }
+  hydrate("c", "running", 7)
+  applyLiveConversationAgentPartUpdated(sourceKey, {
+    ...emitted("message.part.updated", 1800, properties({
+      part: { id: partID, messageID, sessionID, type: "text", text: "com", orderKey: partOrderKey },
+    })), sequence: 8,
+  })
+  hydrate("complete", "completed", 9)
+  expect(projection()).toMatchObject({
+    status: "completed", completedAt: 1700, activity: [{ text: "complete" }],
+  })
+  applyLiveConversationAgentPartDelta(sourceKey, {
+    ...emitted("message.part.delta", 1900, properties({
+      partID, partType: "text", field: "text", delta: "!", value: "complete!",
+    })), sequence: 10,
+  })
+  hydrate("complete", "completed", 9)
+  expect(projection()).toMatchObject({
+    status: "completed", activity: [{ text: "complete!" }],
+  })
+  applyLiveConversationAgentPartRemoved(sourceKey, {
+    ...emitted("message.part.removed", 2000, { sessionID, messageID, partID }), sequence: 11,
+  })
+  hydrate("complete", "completed", 9)
+  expect(projection()).toMatchObject({ status: "completed", activity: [] })
+})

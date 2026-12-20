@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto"
+import fs from "node:fs/promises"
+import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { outputText, runGit, errorText, canonical } from "./git-operations"
 import { GitObjectIDSchema } from "../util/git-object-id"
 import { RemoveFailedError } from "./contracts"
@@ -118,4 +121,15 @@ export async function primaryWorktreeInfo(signal?: AbortSignal): Promise<Primary
     throw new Error(`Primary worktree is detached: ${first.directory}`)
   }
   return { directory: first.directory, branch: first.branch }
+}
+
+// A branch tip can move within one checkout. Bind the physical directory
+// and its Git registration link, including birth times for recycled inodes.
+export async function worktreeOccurrenceID(directory: string, branch?: string) {
+  const occurrence = await ProjectDirectoryAdmission.observeDirectory(directory)
+  const link = await fs.lstat(path.join(directory, ".git"), { bigint: true })
+  return createHash("sha256").update(JSON.stringify([
+    Instance.projectGeneration, occurrence.directoryKey, occurrence.device, occurrence.inode, occurrence.birthtimeNs,
+    branch, String(link.dev), String(link.ino), String(link.birthtimeNs),
+  ])).digest("hex")
 }

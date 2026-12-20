@@ -46,6 +46,10 @@
   --good: #4ade80;
   --good-dim: rgb(74 222 128 / 0.12);
   --warn: #fbbf24;
+  --terminal-selection: rgb(255 255 255 / 22%);
+  --pdf-find-match: rgb(255 229 61 / 40%);
+  --pdf-find-current: rgb(255 161 0 / 52%);
+  --pdf-text-selection: rgb(70 148 255 / 30%);
   --warn-dim: rgb(251 191 36 / 0.12);
   --bad: #f87171;
   --bad-dim: rgb(248 113 113 / 0.12);

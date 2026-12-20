@@ -242,6 +242,9 @@ import type {
   FileReadResponses,
   FileReadSourceErrors,
   FileReadSourceResponses,
+  FileReplacePlanErrors,
+  FileReplacePlanResponses,
+  FileReplaceRequest,
   FileStatErrors,
   FileStatResponses,
   FileStatusErrors,
@@ -601,13 +604,13 @@ import type {
   ProjectCurrentResponses,
   ProjectCurrentUpdateErrors,
   ProjectCurrentUpdateResponses,
-  ProjectCurrentWorktreesDeleteErrors,
-  ProjectCurrentWorktreesDeleteResponses,
   ProjectCurrentWorktreesErrors,
   ProjectCurrentWorktreesResponses,
   ProjectListResponses,
   ProjectUpdateErrors,
   ProjectUpdateResponses,
+  ProjectWorktreeRemoveErrors,
+  ProjectWorktreeRemoveResponses,
   ProviderAccountUsageErrors,
   ProviderAccountUsageResponses,
   ProviderAuthExecuteErrors,
@@ -4162,7 +4165,7 @@ export class Tool extends HeyApiClient {
 
 export class Worktree extends HeyApiClient {
   /**
-   * Remove worktree
+   * Remove a worktree by directory and occurrenceID and report preserved cleanup
    *
    * Remove a git worktree and delete its branch.
    */
@@ -5293,6 +5296,7 @@ export class File_ extends HeyApiClient {
     parameters: {
       directory?: string
       content: string
+      expectedEntryIdentity?: string
       expectedRevision: string
       path: string
     },
@@ -5305,6 +5309,7 @@ export class File_ extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "body", key: "content" },
+            { in: "body", key: "expectedEntryIdentity" },
             { in: "body", key: "expectedRevision" },
             { in: "body", key: "path" },
           ],
@@ -5496,6 +5501,41 @@ export class File_ extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<FileCopyResponses, FileCopyErrors, ThrowOnError>({
       url: "/file/item/copy",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity
+   *
+   * Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.
+   */
+  public replacePlan<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      fileReplaceRequest: FileReplaceRequest
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "fileReplaceRequest", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileReplacePlanResponses, FileReplacePlanErrors, ThrowOnError>({
+      url: "/file/replace-plan",
       ...options,
       ...params,
       headers: {
@@ -14554,47 +14594,6 @@ export class Permission extends HeyApiClient {
   }
 }
 
-export class Worktrees extends HeyApiClient {
-  /**
-   * Delete a current project worktree
-   *
-   * Remove a git worktree registered for the current project.
-   */
-  public delete<ThrowOnError extends boolean = false>(
-    parameters: {
-      directory?: string
-      worktreeRemoveInput: WorktreeRemoveInput
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { key: "worktreeRemoveInput", map: "body" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).delete<
-      ProjectCurrentWorktreesDeleteResponses,
-      ProjectCurrentWorktreesDeleteErrors,
-      ThrowOnError
-    >({
-      url: "/project/current/worktrees",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
-    })
-  }
-}
-
 export class Current extends HeyApiClient {
   /**
    * Delete current project
@@ -14792,10 +14791,46 @@ export class Current extends HeyApiClient {
       ...params,
     })
   }
+}
 
-  private _worktrees?: Worktrees
-  get worktrees2(): Worktrees {
-    return (this._worktrees ??= new Worktrees({ client: this.client }))
+export class Worktree2 extends HeyApiClient {
+  /**
+   * Remove a registered worktree by directory and occurrenceID and report preserved cleanup
+   *
+   * Remove the exact registered worktree occurrence returned by the current project list.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      worktreeRemoveInput: WorktreeRemoveInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "worktreeRemoveInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProjectWorktreeRemoveResponses,
+      ProjectWorktreeRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/project/worktree/remove",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
   }
 }
 
@@ -14891,6 +14926,11 @@ export class Project2 extends HeyApiClient {
   private _current?: Current
   get current2(): Current {
     return (this._current ??= new Current({ client: this.client }))
+  }
+
+  private _worktree?: Worktree2
+  get worktree(): Worktree2 {
+    return (this._worktree ??= new Worktree2({ client: this.client }))
   }
 }
 

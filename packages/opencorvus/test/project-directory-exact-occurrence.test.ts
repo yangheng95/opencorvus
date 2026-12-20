@@ -224,7 +224,7 @@ test("retains prior numeric child and Workspace intents at their original recove
       ).rejects.toBeInstanceOf(z.ZodError)
       expect((await store.read(kind, childID)).intent.payload).toEqual(payload)
       await store.settle(kind, { occurrenceID: childID, outcome: "committed", payload: {}, timeCreated: Date.now() })
-      expect(await Worktree.removeProjectWorktree({ directory: child.directory })).toEqual(
+      expect(await Worktree.removeProjectWorktree({ directory: child.directory, occurrenceID: child.occurrenceID })).toEqual(
         expect.objectContaining({ receipt: { ok: true, status: "removed" } }),
       )
       await expect(

@@ -57,7 +57,7 @@ test("session selection rolls back exactly the managed worktree on failed admiss
       calls.push([req.method, url.pathname, url.searchParams.get("directory"), await req.json()])
       if (url.pathname === "/session")
         return Response.json({ name: "AdmissionError", data: { message: "failed" } }, { status: 400 })
-      return Response.json(req.method === "DELETE" ? true : { directory: "/tree" })
+      return Response.json(req.method === "DELETE" ? true : { directory: "/tree", occurrenceID: "selected" })
     },
   })
   try {
@@ -67,7 +67,7 @@ test("session selection rolls back exactly the managed worktree on failed admiss
     expect(calls).toEqual([
       ["POST", "/experimental/worktree", "/repo", {}],
       ["POST", "/session", "/tree", { kind: "assistant" }],
-      ["DELETE", "/experimental/worktree", "/repo", { directory: "/tree" }],
+      ["DELETE", "/experimental/worktree", "/repo", { directory: "/tree", occurrenceID: "selected" }],
     ])
   } finally {
     await server.stop(true)

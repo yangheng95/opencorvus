@@ -119,12 +119,6 @@
   --oc-button-shadow: none;
 }
 
-/* Compact count-and-chevron disclosures use the shared pill silhouette while
- * their owning surface remains responsible only for dimensions and colour. */
-.oc-button[data-variant="ghost"][data-chrome="pill-disclosure"] {
-  border-radius: var(--oc-radius-pill);
-}
-
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="window-control"] {
   --oc-button-color: var(--text-soft);
   --oc-button-bg: transparent;

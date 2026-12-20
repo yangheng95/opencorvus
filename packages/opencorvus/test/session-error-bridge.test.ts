@@ -230,6 +230,7 @@ test("persists one projected worker error from its managed worktree with exact r
   let rootSessionID = ""
   let workerSessionID = ""
   let worktreeDirectory = ""
+  let occurrenceID = ""
   let agentID = ""
   let workerChannel = ""
 
@@ -290,6 +291,7 @@ test("persists one projected worker error from its managed worktree with exact r
           taskID,
           sessionID: workerSessionID,
         })
+        occurrenceID = worktree.occurrenceID
         worktreeDirectory = await fs.realpath(worktree.directory)
         const worker = await Session.prepareNext({
           id: workerSessionID,
@@ -422,7 +424,7 @@ test("persists one projected worker error from its managed worktree with exact r
             directory: worktreeDirectory,
             sessionID: workerSessionID,
           })
-          await Worktree.remove({ directory: worktreeDirectory })
+          await Worktree.remove({ directory: worktreeDirectory, occurrenceID })
         },
       })
     }

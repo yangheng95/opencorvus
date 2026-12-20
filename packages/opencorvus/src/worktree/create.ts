@@ -3,7 +3,7 @@ import { GlobalBus } from "@/bus/global"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { withGitLock, exists, canonical, runGit, worktreesRoot, mutateGit, errorText } from "./git-operations"
 import { removeWithAcquisition } from "./removal"
-import { listRegisteredWorktrees, primaryWorktreeInfo } from "./registry"
+import { listRegisteredWorktrees, primaryWorktreeInfo, worktreeOccurrenceID } from "./registry"
 import { ProjectGitLock } from "@/worktree/git-lock"
 import { Project } from "../project/project"
 import { NamedPlan, planNamed } from "./plan"
@@ -60,6 +60,7 @@ function publishCreateReady(projectDirectory: string, info: Info) {
 }
 
 async function convergeFailedCreate(input: {
+  occurrenceID: string
   info: Info
   projectID: string
   primaryDirectory: string
@@ -70,7 +71,7 @@ async function convergeFailedCreate(input: {
     const cleanupErrors: unknown[] = []
 
     try {
-      await removeWithAcquisition({ directory: input.info.directory }, input.ownershipAcquisition)
+      await removeWithAcquisition({ directory: input.info.directory, occurrenceID: input.occurrenceID }, input.ownershipAcquisition)
     } catch (error) {
       cleanupErrors.push(error)
     }
@@ -298,7 +299,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
               sessionID: input.sessionID,
             })
           }
-          return { validity, info }
+          return { validity, info: { ...info, occurrenceID: await worktreeOccurrenceID(directory, branch) } }
         })
         if (reused.info) {
           const readiness = await WorktreeReadiness.resume(
@@ -371,10 +372,11 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
     const ownership = WorktreeOwnershipCriticalSection.acquire(physicalInfo.directory)
     let info = physicalInfo
 
-    let createdByCall = false
+    let occurrenceID: string
+    let createdOccurrence: string | undefined
     let readinessID: string | undefined
     try {
-      await withGitLock(async (lease) => {
+      occurrenceID = await withGitLock(async (lease) => {
         try {
           await assertResourceOwner()
           await assertPlan()
@@ -428,7 +430,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           if (created.exitCode !== 0) {
             throw new CreateFailedError({ message: errorText(created) || "Failed to create git worktree" })
           }
-          createdByCall = true
+          createdOccurrence = await worktreeOccurrenceID(info.directory, info.branch)
           lease.assertOwned()
           await WorktreeReadiness.markCreated(readinessID)
           lease.assertOwned()
@@ -447,6 +449,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           await startWorktree(info, readinessID, startup)
           lease.assertOwned()
           await WorktreeReadiness.commitReady(readinessID)
+          return createdOccurrence
         } catch (error) {
           lease.assertOwned()
           if (readinessID && signal?.aborted) {
@@ -460,8 +463,9 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
               () => undefined,
             )
           }
-          const failure = createdByCall
+          const failure = createdOccurrence
             ? await convergeFailedCreate({
+                occurrenceID: createdOccurrence,
                 info,
                 projectID,
                 primaryDirectory: primaryDir,
@@ -480,6 +484,6 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
     }
 
     publishCreateReady(projectDirectory, info)
-    return info
+    return { ...info, occurrenceID }
   })
 })

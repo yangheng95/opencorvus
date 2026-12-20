@@ -64,7 +64,7 @@ test("Workspace IDs retain independent branches and reject a historical shared d
     await expect(
       Worktree.create({ name: path.basename(one.config.directory), reuseIfValid: true }),
     ).rejects.toBeInstanceOf(WorkspaceLifecycleIdentityConflictError)
-    await expect(Worktree.remove({ directory: one.config.directory })).rejects.toBeInstanceOf(
+    await expect(Worktree.remove({ directory: one.config.directory, occurrenceID: (await Worktree.listProjectWorktrees()).find(row => row.branch === one.branch)!.occurrenceID })).rejects.toBeInstanceOf(
       WorkspaceLifecycleIdentityConflictError,
     )
     expect(await fs.readFile(path.join(one.config.directory, "identity"), "utf8")).toBe(one.id)
@@ -129,7 +129,13 @@ test("a prunable registration with a completed receipt can rebuild a fully merge
     await Project.removeSandbox(projectID, tree.directory)
     await fs.rm(tree.directory, { recursive: true })
     const rebuilt = await Worktree.create({ name: tree.name })
-    expect(rebuilt).toEqual(tree)
+    expect(rebuilt).toEqual({
+      name: tree.name,
+      branch: tree.branch,
+      directory: tree.directory,
+      occurrenceID: expect.any(String),
+    })
+    expect(new Set([tree.occurrenceID, rebuilt.occurrenceID]).size).toBe(2)
     expect(await git(rebuilt.directory, ["rev-parse", "HEAD"])).toBe(await git(root, ["rev-parse", "HEAD"]))
   }))
 
@@ -212,7 +218,10 @@ test("a frozen NamedPlan retains its primary branch across retries", () =>
       data: { message: expect.stringContaining("drifted") },
     })
     await git(root, ["branch", "-m", plan.primaryBranch])
-    expect(await Worktree.create({ plan, reuseIfValid: true })).toEqual(plan.info)
+    expect(await Worktree.create({ plan, reuseIfValid: true })).toEqual({
+      ...plan.info,
+      occurrenceID: expect.any(String),
+    })
   }))
 
 test("OCI bundle initialization resumes partial links, verifies committed links and protects mismatches", async () => {

@@ -221,7 +221,10 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
   })
   const resumeSequence = () => Math.max(0, Math.floor(Number(deps.resumeAfter()) || 0))
   let nextSequence = resumeSequence()
-  if (deps.isCurrent?.() === false || deps.currentTaskID() !== deps.taskID) {
+  function retired(restarted = false) {
+    // A successful startSSE rotates the stream generation it just replaced.
+    if (isApiAuthorityCurrent(authority) && (restarted || deps.isCurrent?.() !== false) &&
+        deps.currentTaskID() === deps.taskID) return false
     recordConversationRecoveryAborted({
       channel: "sse-reconnect",
       reason: "sse stream reconnect",
@@ -230,16 +233,14 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
       durationMs: Date.now() - startedAt,
       error: "task changed before restart",
     })
-    return
+    return true
   }
+  if (retired()) return
   try {
     const directory = deps.directory.trim()
     if (!directory) throw new Error("SSE reconnect requires a project directory")
     await deps.beforeRestart?.(deps.taskID, nextSequence)
-    if (!isApiAuthorityCurrent(authority)) return
-    if (deps.isCurrent?.() === false || deps.currentTaskID() !== deps.taskID) {
-      throw new DOMException("task changed before restart", "AbortError")
-    }
+    if (retired()) return
     if (deps.beforeRestart) nextSequence = resumeSequence()
     deps.restart(
       { kind: "task", id: deps.taskID },
@@ -250,7 +251,7 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     )
     await deps.afterRestart?.(deps.taskID, nextSequence)
   } catch (err) {
-    if (!isApiAuthorityCurrent(authority)) return
+    if (retired()) return
     recordConversationRecoveryFailed({
       channel: "sse-reconnect",
       reason: "sse stream reconnect",
@@ -279,7 +280,7 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     }, deps.retryDelayMs)
     return
   }
-  if (!isApiAuthorityCurrent(authority)) return
+  if (retired(true)) return
   recordConversationRecoverySucceeded({
     channel: "sse-reconnect",
     reason: "sse stream reconnect",

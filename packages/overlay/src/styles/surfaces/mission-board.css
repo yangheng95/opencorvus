@@ -1008,11 +1008,6 @@ body {
   gap: var(--ui-gap-xs);
 }
 
-.oc-select-option[data-expert-squad-action="install-more"] {
-  border-top: var(--oc-border-width) solid var(--border);
-  color: var(--accent-fg);
-}
-
 .mission-create-form__option small {
   color: var(--text-muted);
   font-size: var(--ui-font-body);

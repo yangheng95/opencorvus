@@ -3230,6 +3230,42 @@ export type FilePartSourceText = {
   value: string
 }
 
+export type FileReplacePlan = {
+  files: Array<{
+    changes: Array<{
+      endByte: number
+      lineNumber: number
+      replacement: string
+      startByte: number
+      text: string
+    }>
+    excludedLines: Array<number>
+    expectedEntryIdentity: string
+    /**
+     * Opaque revision of the exact loaded file bytes and canonical physical resource identity.
+     */
+    expectedRevision: string
+    nextContent: string
+    path: string
+    replacementCount: number
+  }>
+  totalReplacements: number
+}
+
+export type FileReplaceRequest = {
+  caseSensitive: boolean
+  glob?: string
+  pattern: string
+  preserveCase?: boolean
+  regex: boolean
+  replacement: string
+  targets: Array<{
+    excludedLines: Array<number>
+    path: string
+  }>
+  wholeWord?: boolean
+}
+
 export type FileSource = {
   path: string
   text: FilePartSourceText
@@ -5492,6 +5528,7 @@ export type ProjectWorktree = {
   branch?: string
   directory: string
   name: string
+  occurrenceID: string
   removable: boolean
   status: "primary" | "managed"
 }
@@ -8761,6 +8798,7 @@ export type Worktree = {
   branch: string
   directory: string
   name: string
+  occurrenceID: string
   recovery?: {
     kind: "startup_outcome_unknown"
     message: string
@@ -8794,6 +8832,7 @@ export type WorktreeOwnershipObservationError = {
 
 export type WorktreeRemoveInput = {
   directory: string
+  occurrenceID: string
 }
 
 export type WorktreeResetInput = {
@@ -12948,9 +12987,15 @@ export type WorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
-   * Workspace identity or lifecycle conflict
+   * Worktree or workspace changed
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeOccurrenceChangedError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -15576,6 +15621,7 @@ export type FileReadResponse = FileReadResponses[keyof FileReadResponses]
 export type FileWriteData = {
   body: {
     content: string
+    expectedEntryIdentity?: string
     /**
      * Opaque revision of the exact loaded file bytes and canonical physical resource identity.
      */
@@ -15854,6 +15900,48 @@ export type FileCopyResponses = {
 }
 
 export type FileCopyResponse = FileCopyResponses[keyof FileCopyResponses]
+
+export type FileReplacePlanData = {
+  body: FileReplaceRequest
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/file/replace-plan"
+}
+
+export type FileReplacePlanErrors = {
+  /**
+   * Invalid file request
+   */
+  400: BadRequestError | FileInvalidPathError
+  /**
+   * File entry not found
+   */
+  404: FileNotFoundError
+  /**
+   * File changed during planning
+   */
+  409: FileWriteConflictError
+  /**
+   * File operation failed
+   */
+  500: UnknownError
+}
+
+export type FileReplacePlanError = FileReplacePlanErrors[keyof FileReplacePlanErrors]
+
+export type FileReplacePlanResponses = {
+  /**
+   * Prepared replacements
+   */
+  200: FileReplacePlan
+}
+
+export type FileReplacePlanResponse = FileReplacePlanResponses[keyof FileReplacePlanResponses]
 
 export type FileReadSourceData = {
   body?: never
@@ -28233,65 +28321,6 @@ export type ProjectCurrentPromoteAnonymousResponses = {
 export type ProjectCurrentPromoteAnonymousResponse =
   ProjectCurrentPromoteAnonymousResponses[keyof ProjectCurrentPromoteAnonymousResponses]
 
-export type ProjectCurrentWorktreesDeleteData = {
-  body: WorktreeRemoveInput
-  path?: never
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
-  url: "/project/current/worktrees"
-}
-
-export type ProjectCurrentWorktreesDeleteErrors = {
-  /**
-   * Bad request
-   */
-  400: BadRequestError
-  /**
-   * Not found
-   */
-  404: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NotFoundError"
-  }
-  /**
-   * Required ownership authority could not be observed safely
-   */
-  503: WorktreeOwnershipObservationError
-}
-
-export type ProjectCurrentWorktreesDeleteError =
-  ProjectCurrentWorktreesDeleteErrors[keyof ProjectCurrentWorktreesDeleteErrors]
-
-export type ProjectCurrentWorktreesDeleteResponses = {
-  /**
-   * Worktree removed
-   */
-  200:
-    | {
-        ok: true
-        status: "removed"
-      }
-    | {
-        ok: true
-        preservations: Array<{
-          code: string
-          message: string
-          operation: string
-          scope: "worktree-cleanup"
-        }>
-        status: "removed_with_preservation"
-      }
-}
-
-export type ProjectCurrentWorktreesDeleteResponse =
-  ProjectCurrentWorktreesDeleteResponses[keyof ProjectCurrentWorktreesDeleteResponses]
-
 export type ProjectCurrentWorktreesData = {
   body?: never
   path?: never
@@ -28355,6 +28384,72 @@ export type ProjectCurrentWorktreesResponses = {
 }
 
 export type ProjectCurrentWorktreesResponse = ProjectCurrentWorktreesResponses[keyof ProjectCurrentWorktreesResponses]
+
+export type ProjectWorktreeRemoveData = {
+  body: WorktreeRemoveInput
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/project/worktree/remove"
+}
+
+export type ProjectWorktreeRemoveErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * Selected worktree changed
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeOccurrenceChangedError"
+  }
+  /**
+   * Required ownership authority could not be observed safely
+   */
+  503: WorktreeOwnershipObservationError
+}
+
+export type ProjectWorktreeRemoveError = ProjectWorktreeRemoveErrors[keyof ProjectWorktreeRemoveErrors]
+
+export type ProjectWorktreeRemoveResponses = {
+  /**
+   * Worktree removed
+   */
+  200:
+    | {
+        ok: true
+        status: "removed"
+      }
+    | {
+        ok: true
+        preservations: Array<{
+          code: string
+          message: string
+          operation: string
+          scope: "worktree-cleanup"
+        }>
+        status: "removed_with_preservation"
+      }
+}
+
+export type ProjectWorktreeRemoveResponse = ProjectWorktreeRemoveResponses[keyof ProjectWorktreeRemoveResponses]
 
 export type ProjectUpdateData = {
   body?: {

@@ -55,7 +55,6 @@ import { nativeMessage, showAppDialog, type AppDialogOpenOptions } from "./app-d
 import { nativeOpen } from "../utils/native"
 import { checkConnection } from "./connection"
 import { reloadProjectScope } from "./config"
-import { loadConfigInfo } from "./config-load"
 import { stopSSE } from "./sse"
 import { refreshProjectMemory } from "./project-memory"
 import { activeProjectDirectory, restoreWorkspaceDirectory, setProjectDirectoryContext } from "./project-directory"
@@ -929,6 +928,9 @@ async function admitWorkspaceSelection(
   return retainedProjectFiles ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
 }
 
+// An accepted directory may still owe persistence or a scoped reload.
+let pendingHydrationEpoch: number | undefined
+
 export async function applyDirectory(next: string, options: ApplyDirectoryOptions): Promise<boolean> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
@@ -939,20 +941,16 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   const curDir = settingsStore.directory
   const curSaved = settingsStore.savedDirectory
 
-  if (next === curDir && (save === null || save === curSaved)) {
+  if (next === curDir && pendingHydrationEpoch !== settingsStore.directoryEpoch && (save === null || save === curSaved)) {
     if (options.preserveSelection !== true) {
       stopSSE()
       clearSelectedWorkItem()
     }
-    if (next && appStore.connected && appStore.config === null && activeProjectDirectory() === next) {
-      // The new selection can retire the startup read even when the directory is the same.
-      void loadConfigInfo(undefined, {
-        authority,
-        directory: next,
-        isCurrentDirectory: (directory) => directory === next && owns(),
-      }).catch((error) => {
-        if (owns()) AppLog.error("project-load", "Project configuration refresh failed", { directory: next, error: String(error) })
-      })
+    // Selecting the same project can retire a startup read or the independent
+    // provider request, even after the other scoped readers have completed.
+    if (next && appStore.connected && activeProjectDirectory() === next &&
+        (appStore.config === null || appStore.providerCatalog === null || appStore.providerLoadIssues.length > 0)) {
+      return hydrate()
     }
     console.log("[applyDir] directory unchanged", { next, save, dir: curDir, saved: curSaved })
     return true
@@ -977,22 +975,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     }
   }
 
-  console.log("[applyDir] switching", { from: curDir, to: next, save })
-
-  batch(() => {
-    stopSSE()
-    if (options.preserveSelection !== true) {
-      clearSelectedWorkItem()
-    }
-    setSettingsStore("directoryEpoch", (n: number) => n + 1)
-    setSettingsStore("directory", next)
-    if (save !== null) setSettingsStore("savedDirectory", save)
-
-    // Reactive readers must observe the directory and its API context together.
-    configureApi({ directory: next })
-    setBoardStore("pendingTasks", [])
-  })
-
   // The preference offers initialization on an explicit directory opening;
   // browsing alone never authorizes a repository identity mutation, and
   // selecting an existing Mission/Task/Session must not block on GET /vcs.
@@ -1012,12 +994,25 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     if (!owns()) return false
   }
 
-  // Clear stale workspace memory so restoreInitialWorkspace() won't revert the switch.
-  setSettingsStore("workspaceTaskID", "")
-  setSettingsStore("workspaceDirectory", "")
+  console.log("[applyDir] switching", { from: curDir, to: next, save })
 
-  // Clear project-scope data (tasks list, messages, runtime events).
-  clearProjectScopeData()
+  batch(() => {
+    stopSSE()
+    if (options.preserveSelection !== true) {
+      clearSelectedWorkItem()
+    }
+    setSettingsStore("directoryEpoch", (n: number) => n + 1)
+    setSettingsStore("directory", next)
+    if (save !== null) setSettingsStore("savedDirectory", save)
+
+    // Reactive readers must observe the directory and its API context together.
+    configureApi({ directory: next })
+    setBoardStore("pendingTasks", [])
+    pendingHydrationEpoch = settingsStore.directoryEpoch
+    setSettingsStore("workspaceTaskID", "")
+    setSettingsStore("workspaceDirectory", "")
+    clearProjectScopeData()
+  })
 
   if (options.persist !== false) {
     // Persist the cleared workspace memory through the settings owner before
@@ -1029,22 +1024,28 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
 
   if (!owns()) return false
 
-  // Capture epoch before entering async phase — if another applyDirectory
-  // call supersedes us while we await, our epoch will be stale.
-  const epoch = settingsStore.directoryEpoch
+  return hydrate()
 
-  console.log("[applyDir] reloading project scope")
-  await reloadProjectScope({ ...options, authority })
+  async function hydrate() {
+    // Capture epoch before entering async phase — if another applyDirectory
+    // call supersedes us while we await, our epoch will be stale.
+    const epoch = settingsStore.directoryEpoch
+    pendingHydrationEpoch = epoch
 
-  if (epoch !== settingsStore.directoryEpoch || !owns()) {
-    console.log("[applyDir] superseded after reload, discarding")
-    return false
+    console.log("[applyDir] reloading project scope")
+    const issues = await reloadProjectScope({ ...options, authority })
+
+    if (epoch !== settingsStore.directoryEpoch || !owns()) {
+      console.log("[applyDir] superseded after reload, discarding")
+      return false
+    }
+    void refreshProjectMemory().catch((error) =>
+      AppLog.warn("project-memory", "Project MEMORY.MD status refresh failed", { error: String(error) }),
+    )
+    if (!issues.length) pendingHydrationEpoch = undefined
+    console.log("[applyDir] done, tasks=", boardStore.tasks.length)
+    return true
   }
-  void refreshProjectMemory().catch((error) =>
-    AppLog.warn("project-memory", "Project MEMORY.MD status refresh failed", { error: String(error) }),
-  )
-  console.log("[applyDir] done, tasks=", boardStore.tasks.length)
-  return true
 }
 
 // ── browseDirectory ──

@@ -1,4 +1,5 @@
 import z from "zod"
+import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
@@ -93,7 +94,7 @@ export namespace Ripgrep {
     data: Match.shape.data.extend({
       path: EncodedText,
       lines: EncodedText,
-      submatches: z.array(Match.shape.data.shape.submatches.element.extend({ match: EncodedText })),
+      submatches: z.array(Match.shape.data.shape.submatches.element.extend({ match: EncodedText, replacement: EncodedText.optional() })),
     }),
   })
   const WireResult = z.union([
@@ -114,7 +115,12 @@ export namespace Ripgrep {
 
   // Byte offsets belong to the original line, including byte-encoded content
   // whose displayed UTF-8 text contains replacement characters.
-  export type ParsedMatch = { data: Match["data"]; lineBytes: Buffer }
+  export type ParsedMatch = {
+    data: Omit<Match["data"], "submatches"> & {
+      submatches: (Match["data"]["submatches"][number] & { replacement?: string })[]
+    }
+    lineBytes: Buffer
+  }
   export type ParsedSearchRecord = ParsedMatch & { kind: "match" | "context" }
 
   function parseSearchRecord(line: string, includeContext = false): ParsedSearchRecord | undefined {
@@ -129,7 +135,10 @@ export namespace Ripgrep {
         ...result.data,
         path: decodedText(result.data.path, true),
         lines: { text: lineBytes.toString("utf8") },
-        submatches: result.data.submatches.map((match) => ({ ...match, match: decodedText(match.match) })),
+        submatches: result.data.submatches.map(({ replacement, ...match }) => ({
+          ...match, match: decodedText(match.match),
+          ...(replacement && { replacement: decodedText(replacement, true).text }),
+        })),
       },
       lineBytes,
     }
@@ -254,7 +263,7 @@ export namespace Ripgrep {
     }
   }
 
-  async function* frames(input: FilesRequest, args: string[], action: "files" | "search") {
+  async function* frames(input: FilesRequest, args: string[], action: "files" | "search" | "raw", source?: string) {
     input.signal?.throwIfAborted()
     const budget = input.owner === "task" ? input.budget : undefined
     const executable = budget?.executable ?? await filepath(input.owner)
@@ -265,8 +274,8 @@ export namespace Ripgrep {
     const signal = signals.length ? AbortSignal.any(signals) : undefined
     signal?.throwIfAborted()
     const separator = action === "files" ? "\0" : "\n"
-    const owner = budget ? "codebase-search" : `ripgrep-${action}`
-    const options = { executable, args, owner, signal, deadlineAt: budget?.deadlineAt }
+    const owner = budget ? "codebase-search" : `ripgrep-${action === "raw" ? "search" : action}`
+    const options = { executable, args, owner, signal, deadlineAt: budget?.deadlineAt, stdin: source === undefined ? "ignore" as const : "pipe" as const }
     const proc = input.owner === "task"
       ? await ProcessSupervisor.spawnTaskCommand({ taskID: input.taskID, cwd: input.cwd }, options)
       : await ProcessSupervisor.spawnHostCommand({ ...options, cwd: input.cwd })
@@ -299,12 +308,27 @@ export namespace Ripgrep {
     try {
       signal?.throwIfAborted()
       if (!stdout || !stderr) throw new Error("Process output not available")
+      let inputError: Error | undefined
+      if (source !== undefined) {
+        if (!proc.stdin) throw new Error("ripgrep input not available")
+        proc.stdin.on("error", (error) => { inputError = error })
+        proc.stdin.end(Buffer.from(source))
+      }
       // Keep ownership of the same iterator for draining on early return.
       while (true) {
         const { value: chunk, done } = await stdout.next()
         if (done) break
         signal?.throwIfAborted()
-        buffer += decoder.decode(chunk, { stream: true })
+        const decoded = decoder.decode(chunk, { stream: true })
+        if (action === "raw") {
+          if (decoded) {
+            sawOutput = true
+            yield decoded
+            signal?.throwIfAborted()
+          }
+          continue
+        }
+        buffer += decoded
         const lines = buffer.split(separator)
         buffer = lines.pop() || ""
 
@@ -318,18 +342,27 @@ export namespace Ripgrep {
       }
 
       signal?.throwIfAborted()
-      buffer += decoder.decode()
-      if (buffer) {
-        if (action === "files") throw new Error("ripgrep file list ended without a NUL terminator")
-        yield buffer
+      const tail = decoder.decode()
+      if (action === "raw") {
+        if (tail) {
+          sawOutput = true
+          yield tail
+        }
+      } else {
+        buffer += tail
+        if (buffer) {
+          if (action === "files") throw new Error("ripgrep file list ended without a NUL terminator")
+          yield buffer
+        }
       }
       const [code, stderrBuffer] = await Promise.all([proc.exited, stderr, proc.outputSettled])
       signal?.throwIfAborted()
       // A search with no matches still emits a JSON summary.
       const empty = code === 1 && (action === "search" || !sawOutput) && !stderrBuffer.toString().trim()
       if (code !== 0 && !empty) {
-        throw new Error(ripgrepFailure(action, code, stderrBuffer))
+        throw new Error(ripgrepFailure(action === "raw" ? "search" : action, code, stderrBuffer))
       }
+      if (inputError) throw inputError
       completed = true
     } catch (error) {
       signal?.throwIfAborted()
@@ -348,8 +381,8 @@ export namespace Ripgrep {
     }
   }
 
-  async function* search(input: FilesRequest, args: string[]) {
-    for await (const line of frames(input, ["--json", "--line-number", ...args], "search")) {
+  async function* search(input: FilesRequest, args: string[], source?: string) {
+    for await (const line of frames(input, ["--json", "--line-number", ...args], "search", source)) {
       const record = parseSearchRecord(line)
       if (record) yield record
     }
@@ -402,7 +435,7 @@ export namespace Ripgrep {
     }
   }
 
-  export async function searchHost(input: {
+  type HostQuery = {
     cwd: string
     pattern: string
     glob?: string[]
@@ -412,16 +445,79 @@ export namespace Ripgrep {
     fixedStrings?: boolean
     wholeWord?: boolean
     signal?: AbortSignal
-  }) {
-    if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
-      throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
-    }
-    const args = ["--hidden", "--glob=!.git/*"]
+  }
+
+  function hostArgs(input: HostQuery) {
+    const args = ["--no-config", "--hidden", "--glob=!.git/*", "--crlf"]
     if (input.follow) args.push("--follow")
     if (input.caseSensitive === false) args.push("--ignore-case")
     if (input.fixedStrings === true) args.push("--fixed-strings")
     if (input.wholeWord === true) args.push("--word-regexp")
     for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
+    return args
+  }
+
+  // Use the same walk (including ignores and glob precedence), then match the
+  // immutable text we actually read. Explicit path arguments bypass rg ignores.
+  export async function* hostCandidates(input: HostQuery) {
+    yield* frames({ ...input, owner: "host" }, ["--files", "--null", ...hostArgs(input)], "files")
+  }
+
+  export async function* expandHost(input: HostQuery, source: string, replacement: string) {
+    const request = { ...input, owner: "host" as const }
+    const baseArgs = hostArgs(input)
+    const records: ParsedSearchRecord[] = []
+    let totalMatches = 0
+    for await (const record of search(request, [...baseArgs, "--", input.pattern, "-"], source)) {
+      records.push(record)
+      totalMatches += record.data.submatches.length
+    }
+    if (totalMatches === 0) return
+
+    let expanded: string[] | undefined
+    if (input.fixedStrings !== true) {
+      let sentinel = `\u001eOC${crypto.randomUUID().replace(/-/g, "")}\u001f`
+      while (source.includes(sentinel) || replacement.includes(sentinel)) {
+        sentinel = `\u001eOC${crypto.randomUUID().replace(/-/g, "")}\u001f`
+      }
+      let raw = ""
+      for await (const chunk of frames(
+        request,
+        ["--no-filename", "--no-line-number", "--only-matching", ...baseArgs, "--replace", `${sentinel}${replacement}${sentinel}`, "--", input.pattern, "-"],
+        "raw",
+        source,
+      )) {
+        raw += chunk
+      }
+      const parts = raw.split(sentinel)
+      const values: string[] = []
+      for (let i = 1; i < parts.length; i += 2) values.push(parts[i]!)
+      if (values.length !== totalMatches) {
+        throw new Error(`Ripgrep replacement expansion count (${values.length}) differed from match count (${totalMatches})`)
+      }
+      expanded = values
+    }
+
+    let cursor = 0
+    for (const record of records) {
+      yield {
+        ...record,
+        data: {
+          ...record.data,
+          submatches: record.data.submatches.map((match) => ({
+            ...match,
+            replacement: expanded ? expanded[cursor++]! : replacement,
+          })),
+        },
+      }
+    }
+  }
+
+  export async function searchHost(input: HostQuery) {
+    if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
+      throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
+    }
+    const args = hostArgs(input)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)
 

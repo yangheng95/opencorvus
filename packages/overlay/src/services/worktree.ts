@@ -9,6 +9,8 @@ import { apiJson, ApiAuthorityChangedError, captureApiAuthority, type ApiAuthori
 export const PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
 
 export type { ProjectWorktreeInfo }
+type Target = Pick<ProjectWorktreeInfo, "directory" | "occurrenceID">
+export type WorktreeRemoval = Target & { receipt: ProjectWorktreeDeleteReceipt }
 
 export interface ProjectWorktreeDeleteFailure {
   directory: string
@@ -16,16 +18,23 @@ export interface ProjectWorktreeDeleteFailure {
 }
 
 export class ProjectWorktreeBulkDeleteError extends Error {
-  readonly deleted: number
+  readonly receipts: WorktreeRemoval[]
+  get deleted() {
+    return this.receipts.length
+  }
   readonly failures: ProjectWorktreeDeleteFailure[]
 
-  constructor(input: { deleted: number; failures: ProjectWorktreeDeleteFailure[] }) {
+  constructor(input: { receipts: WorktreeRemoval[]; failures: ProjectWorktreeDeleteFailure[] }) {
     const failureDetails = input.failures.map((failure) => `${failure.directory}: ${failure.error}`).join("\n")
     super(
-      t("worktree.batch_error", { deleted: input.deleted.toLocaleString(localeTag()), failed: input.failures.length.toLocaleString(localeTag()), details: failureDetails }),
+      t("worktree.batch_error", {
+        deleted: input.receipts.length.toLocaleString(localeTag()),
+        failed: input.failures.length.toLocaleString(localeTag()),
+        details: failureDetails,
+      }),
     )
     this.name = "ProjectWorktreeBulkDeleteError"
-    this.deleted = input.deleted
+    this.receipts = input.receipts
     this.failures = input.failures
   }
 }
@@ -36,39 +45,59 @@ function projectWorktreesPath(projectDirectory: string): string {
   return `project/current/worktrees?directory=${encodeURIComponent(directory)}`
 }
 
-export async function loadProjectWorktrees(projectDirectory: string, authority: ApiAuthority = captureApiAuthority()): Promise<ProjectWorktreeInfo[]> {
+export async function loadProjectWorktrees(
+  projectDirectory: string,
+  authority: ApiAuthority = captureApiAuthority(),
+): Promise<ProjectWorktreeInfo[]> {
   return ProjectWorktreeList.parse(await apiJson<unknown>(projectWorktreesPath(projectDirectory), { authority }))
 }
 
-export async function deleteProjectWorktree(projectDirectory: string, directory: string, authority: ApiAuthority = captureApiAuthority()): Promise<boolean> {
-  if (!directory) throw new Error("deleteProjectWorktree requires a target directory")
-  const result = await apiJson<unknown>(projectWorktreesPath(projectDirectory), {
-    authority,
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ directory }),
-    timeoutMilliseconds: PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS,
-  })
-  ProjectWorktreeDeleteReceipt.parse(result)
-  return true
+export async function deleteProjectWorktree(
+  projectDirectory: string,
+  { directory, occurrenceID }: Target,
+  authority: ApiAuthority = captureApiAuthority(),
+): Promise<ProjectWorktreeDeleteReceipt> {
+  if (!projectDirectory.trim() || !directory.trim() || !occurrenceID) {
+    throw new Error("Worktree removal requires a project directory and a selected occurrence")
+  }
+  const result = await apiJson<unknown>(
+    `project/worktree/remove?directory=${encodeURIComponent(projectDirectory.trim())}`,
+    {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directory, occurrenceID }),
+      timeoutMilliseconds: PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS,
+    },
+  )
+  return ProjectWorktreeDeleteReceipt.parse(result)
 }
 
-export async function deleteProjectWorktrees(projectDirectory: string, directories: string[], authority: ApiAuthority = captureApiAuthority()): Promise<number> {
-  const targets = directories.filter((directory) => directory.trim())
+export async function deleteProjectWorktrees(
+  projectDirectory: string,
+  targets: readonly Target[],
+  authority: ApiAuthority = captureApiAuthority(),
+): Promise<WorktreeRemoval[]> {
   const failures: ProjectWorktreeDeleteFailure[] = []
-  let deleted = 0
-  for (const directory of targets) {
+  const receipts: WorktreeRemoval[] = []
+  for (const { directory, occurrenceID } of targets) {
     try {
-      await deleteProjectWorktree(projectDirectory, directory, authority)
-      deleted += 1
+      const receipt = await deleteProjectWorktree(projectDirectory, { directory, occurrenceID }, authority)
+      receipts.push({ directory, occurrenceID, receipt })
     } catch (error) {
-      if (error instanceof ApiAuthorityChangedError) throw error
+      if (error instanceof ApiAuthorityChangedError) {
+        const outcome = error.outcome
+        if (outcome.phase === "response" && outcome.response.ok) {
+          receipts.push({ directory, occurrenceID, receipt: ProjectWorktreeDeleteReceipt.parse(outcome.response.body) })
+        }
+        throw Object.assign(error, { receipts, failures })
+      }
       failures.push({
         directory,
         error: error instanceof Error ? error.message : String(error),
       })
     }
   }
-  if (failures.length > 0) throw new ProjectWorktreeBulkDeleteError({ deleted, failures })
-  return deleted
+  if (failures.length > 0) throw new ProjectWorktreeBulkDeleteError({ receipts, failures })
+  return receipts
 }

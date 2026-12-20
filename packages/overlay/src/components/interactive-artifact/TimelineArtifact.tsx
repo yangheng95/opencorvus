@@ -1,3 +1,4 @@
+import { allowsMotion } from "../../utils/motion"
 import { Timeline } from "vis-timeline"
 import "vis-timeline/styles/vis-timeline-graph2d.css"
 import { Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
@@ -45,7 +46,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     if (groups.length) timeline?.setGroups(groups)
   })
   const fitAll = (animation: boolean) => {
-    timeline?.fit({ animation })
+    timeline?.fit({ animation: animation && allowsMotion() })
   }
   const syncSelection = () => {
     const id = timeline?.getSelection()[0]
@@ -53,7 +54,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   }
   const locateSelected = () => {
     const item = selected()
-    if (item) timeline?.focus(item.id, { animation: true })
+    if (item) timeline?.focus(item.id, { animation: allowsMotion() })
   }
   const navigate = (event: KeyboardEvent) => {
     if (
@@ -73,7 +74,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     }
     event.preventDefault()
     timeline.setSelection([items[next]!.id])
-    timeline.focus(items[next]!.id, { animation: true })
+    timeline.focus(items[next]!.id, { animation: allowsMotion() })
     syncSelection()
   }
 
@@ -158,10 +159,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           <Button variant="ghost" size="sm" tone="neutral" disabled={!selected()} onClick={locateSelected}>
             {t("artifact.timeline.locate_selected")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomIn(0.4, { animation: true })}>
+          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomIn(0.4, { animation: allowsMotion() })}>
             {t("artifact.timeline.zoom_in")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomOut(0.4, { animation: true })}>
+          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomOut(0.4, { animation: allowsMotion() })}>
             {t("artifact.timeline.zoom_out")}
           </Button>
           <span>{t("artifact.timeline.time_zone", { zone: presentation().timeZone })}</span>

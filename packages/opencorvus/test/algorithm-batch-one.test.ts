@@ -536,7 +536,7 @@ describe("worktree ownership critical section", () => {
       directory: project.path,
       fn: async () => {
         const worktree = await Worktree.create({ name: `delete-receipt-${Date.now()}` })
-        const result = await Worktree.removeProjectWorktree({ directory: worktree.directory })
+        const result = await Worktree.removeProjectWorktree({ directory: worktree.directory, occurrenceID: worktree.occurrenceID })
         expect(result.receipt).toEqual({ ok: true, status: "removed" })
       },
     })
@@ -623,7 +623,7 @@ describe("worktree ownership critical section", () => {
             .run(),
         )
 
-        const result = await Worktree.removeProjectWorktree({ directory: worktree.directory })
+        const result = await Worktree.removeProjectWorktree({ directory: worktree.directory, occurrenceID: worktree.occurrenceID })
 
         expect({ receipt: result.receipt, sandboxes: Project.get(current.id)?.sandboxes }).toEqual({
           receipt: { ok: true, status: "removed" },

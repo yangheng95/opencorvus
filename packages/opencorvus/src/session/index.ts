@@ -638,7 +638,7 @@ export namespace Session {
         }
       }
 
-      let createdWorktree: { name: string; branch: string; directory: string } | undefined
+      let createdWorktree: { name: string; branch: string; directory: string; occurrenceID: string } | undefined
       if (requestedIsolation === "worktree" && !input.directory) {
         const { Worktree } = await import("@/worktree")
         createdWorktree = await Instance.provide({
@@ -1080,10 +1080,10 @@ export namespace Session {
         return forkedSession
       } catch (error) {
         if (!createdWorktree) throw error
-        const { directory } = createdWorktree
+        const { directory, occurrenceID } = createdWorktree
         return rollbackCreatedWorktree(directory, error, async () => {
           const { Worktree } = await import("@/worktree")
-          await Instance.provide({ directory: original.directory, fn: () => Worktree.remove({ directory }) })
+          await Instance.provide({ directory: original.directory, fn: () => Worktree.remove({ directory, occurrenceID }) })
         })
       }
     },
@@ -2803,7 +2803,7 @@ export namespace Session {
           { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
           current.timeCreated,
         )
-        SessionRolloutMemory.invalidateConversation(db, input.sessionID, input.messageID)
+        SessionRolloutMemory.invalidateConversation(db, input.sessionID)
         const removed = db
           .delete(MessageTable)
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))

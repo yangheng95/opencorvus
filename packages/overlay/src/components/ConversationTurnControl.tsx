@@ -3,7 +3,7 @@ import { Show, createMemo, createSignal, onCleanup } from "solid-js"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import type { CardModelUsage, CardNode, CardUsage } from "../store/card-tree"
 import { formatDetailedCostUSD, formatTokenCount } from "../utils/format-usage"
-import { localeTag, t } from "../utils/i18n"
+import { formatNumber, localeTag, t } from "../utils/i18n"
 import { compactDetailStamp, fullStampWithRelative } from "../utils/time"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -18,7 +18,7 @@ function modelUsageKey(model: Pick<CardModelUsage, "providerID" | "modelID">): s
 }
 
 function formatInteger(value: number): string {
-  return new Intl.NumberFormat(localeTag()).format(value)
+  return formatNumber(value)
 }
 
 export interface ConversationTurnControlProps {
@@ -75,7 +75,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
     const model = selectedModel()
     if (model) return model.display
     const count = models().length
-    return count === 1 ? models()[0]?.display || "" : t("chat.turn_usage_model_count", { value: String(count) })
+    return count === 1 ? models()[0]?.display || "" : t("chat.turn_usage_model_count", { value: formatNumber(count) })
   }
 
   async function copyTurn(): Promise<void> {

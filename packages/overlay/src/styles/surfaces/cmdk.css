@@ -516,3 +516,14 @@
     animation: none;
   }
 }
+
+.cmdk-control:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+}
+
+@media (forced-colors: active) {
+  .cmdk-control:focus-within {
+    outline: 2px solid Highlight;
+  }
+}

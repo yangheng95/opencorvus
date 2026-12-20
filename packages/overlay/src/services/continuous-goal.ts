@@ -71,8 +71,9 @@ function goalPath(target: ContinuousGoalTarget): string {
 export function loadContinuousGoal(
   target: ContinuousGoalTarget,
   authority: ApiAuthority,
+  signal?: AbortSignal,
 ): Promise<ContinuousGoal | null> {
-  return apiJson(goalPath(target), { authority })
+  return apiJson(goalPath(target), { authority, signal })
 }
 
 export function createContinuousGoal(

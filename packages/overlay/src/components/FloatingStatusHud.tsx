@@ -47,7 +47,7 @@ import {
   type DisambiguatedSubagentContextRow,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
-import { localeTag, t, tc } from "../utils/i18n"
+import { formatNumber, formatPercent, localeTag, t, tc } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
 import { StatusIndicator } from "./ui/StatusIndicator"
@@ -93,11 +93,9 @@ function formatApproxTokens(tokens: number): string {
 }
 
 function formatSharePercent(pct: number, tokens: number): string {
-  if (tokens <= 0) return "0%"
-  if (pct > 0 && pct < 0.1) return "<0.1%"
-  if (pct > 0 && pct < 1) return `${pct.toFixed(1)}%`
-  const rounded = Math.round(pct * 10) / 10
-  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`
+  if (tokens <= 0) return formatPercent(0)
+  if (pct > 0 && pct < 0.1) return "<" + formatPercent(0.1)
+  return formatPercent(pct)
 }
 
 function contextBarSegmentLabelKey(key: ContextBarSegmentKey): string {
@@ -677,7 +675,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   const contextReading = createMemo(() => {
     const ctx = snapshot().context
-    if (ctx.occupancyPct !== null) return `${ctx.occupancyPct}%`
+    if (ctx.occupancyPct !== null) return formatPercent(Number(ctx.occupancyPct), 6)
     if (ctx.usedTokens <= 0 && ctx.limitTokens) return "0%"
     return formatApproxTokens(ctx.usedTokens)
   })
@@ -760,7 +758,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     })
     const hitText =
       sa.cacheHitRatePct !== null && sa.totalPromptTokens > 0
-        ? t("floating_hud.ctx.sub.subagent_cache_hit", { percent: Math.round(sa.cacheHitRatePct) })
+        ? t("floating_hud.ctx.sub.subagent_cache_hit", { percent: formatPercent(Math.round(sa.cacheHitRatePct)) })
         : ""
     const tooltip = t("floating_hud.ctx.sub.subagent_tooltip", {
       label: sa.roleBadge ? `${sa.displayLabel} (${sa.roleBadge})` : sa.displayLabel,
@@ -935,7 +933,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   <span class="oc-ctx-subrow__label">
                     <span class="oc-ctx-subrow__code">{tool.tool}</span>
                     <span class="oc-ctx-subrow__meta">
-                      {`${tool.calls}×`}
+                      {`${formatNumber(tool.calls)}×`}
                       <Show when={tool.errors > 0}>
                         {` · ${t("floating_hud.ctx.sub.tool_errors", {
                           count: tool.errors.toLocaleString(loc),
@@ -1046,7 +1044,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                           when={formatCacheHitPercent(step().cacheRead, step().totalPromptTokens, 1)}
                           fallback={t("floating_hud.diag.no_usage")}
                         >
-                          {(rate) => `${rate()}%`}
+                          {(rate) => formatPercent(Number(rate()), 6)}
                         </Show>
                       </dd>
                     </>
@@ -1080,7 +1078,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     {(tool) => (
                       <>
                         <dt class="oc-stat-dialog__mono">{tool.tool}</dt>
-                        <dd>{`${tool.calls}× · ${formatCompactChars(tool.outputChars)} · ${tool.sharePct}%`}</dd>
+                        <dd>{`${formatNumber(tool.calls)}× · ${formatCompactChars(tool.outputChars)} · ${formatPercent(tool.sharePct)}`}</dd>
                       </>
                     )}
                   </For>
@@ -1179,7 +1177,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                 <Show when={hasUsageTokens()}>
                   <Show when={snapshot().kv.hitRateDetailed !== null}>
                     <dt>{t("floating_hud.kv_hit_rate")}</dt>
-                    <dd>{`${snapshot().kv.hitRateDetailed}%`}</dd>
+                    <dd>{formatPercent(Number(snapshot().kv.hitRateDetailed), 6)}</dd>
                   </Show>
                   <dt>{t("floating_hud.bucket.uncached_input")}</dt>
                   <dd>{formatTokenCountExact(snapshot().kv.uncachedInputTokens, locale())}</dd>
@@ -1320,7 +1318,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                 </span>
                 <Show when={snapshot().context.occupancyPct !== null}>
                   <span class="oc-ctx-dialog__percent" data-tone={snapshot().context.tone}>
-                    {`${snapshot().context.occupancyPct}%`}
+                    {formatPercent(Number(snapshot().context.occupancyPct), 6)}
                   </span>
                 </Show>
                 <span class="oc-ctx-dialog__figures" title={contextFiguresTitle()}>

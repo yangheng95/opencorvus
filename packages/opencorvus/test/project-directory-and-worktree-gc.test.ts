@@ -3373,7 +3373,7 @@ describe("Worktree GC uncertainty preservation", () => {
   test("projects ownership observation failures through each declared HTTP route contract", async () => {
     for (const request of [
       { path: "/project/current/cleanup-candidates", method: "GET" },
-      { path: "/project/current/worktrees", method: "DELETE" },
+      { path: "/project/worktree/remove", method: "POST" },
       { path: "/experimental/worktree", method: "DELETE" },
     ]) {
       const error = Ownership.observationFailure({

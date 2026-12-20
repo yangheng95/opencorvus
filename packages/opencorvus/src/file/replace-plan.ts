@@ -1,0 +1,136 @@
+import path from "node:path"
+import z from "zod"
+import { File } from "./index"
+import { Ripgrep } from "./ripgrep"
+
+export const ReplaceRequest = z
+  .object({
+    pattern: z.string().min(1),
+    replacement: z.string(),
+    regex: z.boolean(),
+    caseSensitive: z.boolean(),
+    wholeWord: z.boolean().optional(),
+    preserveCase: z.boolean().optional(),
+    glob: z.string().optional(),
+    targets: z
+      .array(
+        z.object({
+          path: z.string().min(1),
+          excludedLines: z.array(z.number().int().positive()),
+        }),
+      )
+      .min(1)
+      .max(500),
+  })
+  .strict()
+  .meta({ ref: "FileReplaceRequest" })
+
+const Change = z.object({
+  lineNumber: z.number().int().positive(),
+  startByte: z.number().int().nonnegative(),
+  endByte: z.number().int().nonnegative(),
+  text: z.string(),
+  replacement: z.string(),
+})
+
+export const ReplacePlan = z
+  .object({
+    files: z.array(
+      z.object({
+        path: z.string(),
+        expectedRevision: File.ContentRevision,
+        expectedEntryIdentity: File.Node.shape.entryIdentity,
+        excludedLines: z.array(z.number()),
+        changes: z.array(Change),
+        replacementCount: z.number().int(),
+        nextContent: z.string(),
+      }),
+    ),
+    totalReplacements: z.number().int(),
+  })
+  .meta({ ref: "FileReplacePlan" })
+
+function applyPreserveCase(matched: string, replacement: string): string {
+  if (!matched || !replacement) return replacement
+  const letters = matched.replace(/[^\p{Cased}]/gu, "")
+  if (!letters) return replacement
+  if (letters === letters.toUpperCase()) return replacement.toUpperCase()
+  if (letters === letters.toLowerCase()) return replacement.toLowerCase()
+  const [first, ...rest] = Array.from(letters)
+  if (first === first!.toUpperCase() && rest.every((letter) => letter === letter.toLowerCase())) {
+    return replacement.toLowerCase().replace(/\p{Cased}/u, (letter) => letter.toUpperCase())
+  }
+  return replacement
+}
+
+export async function planReplace(
+  request: z.infer<typeof ReplaceRequest>,
+  cwd: string,
+  glob?: string[],
+  signal?: AbortSignal,
+): Promise<z.infer<typeof ReplacePlan>> {
+  const query = { ...request, cwd, glob, signal, fixedStrings: !request.regex }
+  const plan: z.infer<typeof ReplacePlan> = { files: [], totalReplacements: 0 }
+  const targets = new Map(request.targets.map((target) => [path.normalize(target.path), target]))
+  for await (const candidate of Ripgrep.hostCandidates(query)) {
+    const key = path.normalize(candidate)
+    const target = targets.get(key)
+    if (!target) continue
+    targets.delete(key)
+    const file = target.path
+    const entry = await File.stat(file)
+    const loaded = await File.read(file, { includeDiff: false })
+    if (entry.entryKind !== "file" || !loaded.revision || loaded.type !== "text" || loaded.encoding) {
+      throw new File.InvalidPathError({ path: file, message: "Replacement requires an editable text file" })
+    }
+    if ((await File.stat(file)).entryIdentity !== entry.entryIdentity) {
+      throw new File.WriteConflictError({ path: file, message: "Entry changed while reading replacement source" })
+    }
+    const excluded = new Set(target.excludedLines)
+    const changes: z.infer<typeof Change>[] = []
+    const chunks: Buffer[] = []
+    const bytes = Buffer.from(loaded.content)
+    const bom = loaded.content.startsWith("\uFEFF") ? 3 : 0
+    let cursor = 0
+    for await (const { data } of Ripgrep.expandHost(query, loaded.content, request.replacement)) {
+      if (excluded.has(data.line_number)) continue
+      for (const match of data.submatches) {
+        const start = bom + data.absolute_offset + match.start
+        const end = bom + data.absolute_offset + match.end
+        const text = match.match.text
+        if (
+          match.replacement === undefined ||
+          start < cursor ||
+          end > bytes.length ||
+          !bytes.subarray(start, end).equals(Buffer.from(text))
+        ) {
+          throw new Error("Invalid ripgrep replacement or byte range")
+        }
+        const replacement = request.preserveCase ? applyPreserveCase(text, match.replacement) : match.replacement
+        if (text === replacement) continue
+        chunks.push(bytes.subarray(cursor, start), Buffer.from(replacement))
+        cursor = end
+        changes.push({ lineNumber: data.line_number, startByte: match.start, endByte: match.end, text, replacement })
+      }
+    }
+    if (changes.length) {
+      chunks.push(bytes.subarray(cursor))
+      const nextContent = Buffer.concat(chunks).toString("utf8")
+      if (nextContent !== loaded.content) {
+        plan.files.push({
+          path: file,
+          expectedRevision: loaded.revision,
+          expectedEntryIdentity: entry.entryIdentity,
+          changes,
+          nextContent,
+          replacementCount: changes.length,
+          excludedLines: target.excludedLines,
+        })
+        plan.totalReplacements += changes.length
+      }
+    }
+    if (!targets.size) break
+  }
+  signal?.throwIfAborted()
+  return plan
+}

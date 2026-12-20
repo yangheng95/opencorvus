@@ -61,7 +61,7 @@ import { ToolPayload } from "./ToolPayload"
 function unsupportedPartFallback(part: any) {
   const type = String(part?.type || "")
   if (isCardRenderableMessagePartType(type)) return null
-  throw new Error(`CardParts unsupported part type: ${type || "<missing>"}`)
+  throw new Error(t("chat.part_unsupported", { type: type || t("chat.part_error_unknown") }))
 }
 
 function partErrorSummary(part: any): string {
@@ -86,7 +86,7 @@ function workPartKind(part: any): "tool" | "patch" {
 
 function interactionHistoryResponseText(part: any): string {
   if (part.phase === "response") return interactionResponseText(part.interaction)
-  throw new Error(`interaction ${part.interaction.id} has unknown history phase ${String(part.phase)}`)
+  throw new Error(t("chat.interaction_phase_unknown", { id: part.interaction.id, phase: String(part.phase) }))
 }
 
 /** The card has one session lifecycle, but it can contain persisted history

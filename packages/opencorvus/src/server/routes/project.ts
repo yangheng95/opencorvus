@@ -340,12 +340,12 @@ export const ProjectRoutes = lazy(() =>
         })
       },
     )
-    .delete(
-      "/current/worktrees",
+    .post(
+      "/worktree/remove",
       describeRoute({
-        summary: "Delete a current project worktree",
-        description: "Remove a git worktree registered for the current project.",
-        operationId: "project.current.worktrees.delete",
+        summary: "Remove a registered worktree by directory and occurrenceID and report preserved cleanup",
+        description: "Remove the exact registered worktree occurrence returned by the current project list.",
+        operationId: "project.worktree.remove",
         responses: {
           200: {
             description: "Worktree removed",
@@ -356,6 +356,7 @@ export const ProjectRoutes = lazy(() =>
             },
           },
           ...errors(400, 404, 503),
+          409: namedErrorResponse("Selected worktree changed", "WorktreeOccurrenceChangedError"),
         },
       }),
       validator("json", Worktree.RemoveInput),
