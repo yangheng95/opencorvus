@@ -51,12 +51,12 @@ test("every execution command rejects empty and malformed remote addresses befor
     "https://a:b@host",
     "bad host",
     "not-a-url",
-    "http:///host",
     "localhost:bad",
   ]) {
     expect(() => attachBaseUrl(value)).toThrow(TypeError)
   }
-  expect(attachBaseUrl(" [::1]:8181/ ")).toBe("http://[::1]:8181")
+  expect(attachBaseUrl(" [::1]:8181/ ")).toBe("http://[::1]:8181/")
+  expect(attachBaseUrl("http:///host")).toBe("http://host/")
 })
 
 test("the implicit root reports invalid session input as one JSON event", () => {
@@ -212,7 +212,8 @@ test("a failed local handoff publishes one error and preserves the previous resu
     "  await execute()",
     '  throw new Error("handoff failed")',
     "} }))",
-    'mock.module("./src/cli/execution/session", () => ({ sessionTitle: async () => undefined, selectSession: async target => ({ target, session: { id: "ses_case" } }) }))',
+    'const { sessionAgent } = await import("./src/cli/execution/session")',
+    'mock.module("./src/cli/execution/session", () => ({ sessionAgent, sessionTitle: async () => undefined, selectSession: async target => ({ target, session: { id: "ses_case" } }) }))',
     'mock.module("./src/cli/execution/turn", () => ({ stallTimeout: () => 0, turn: async (_, input, policy, emit) => {',
     '  const part = { type: "text", text: "complete", messageID: "msg_case" }',
     '  emit({ type: "text", part })',

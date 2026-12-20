@@ -56,7 +56,6 @@ const labels = {
   invalidAgent: ['agent "{{id}}" is not selectable for a standalone session', "“{{id}}”不能用于独立会话"],
   unclosedQuote: ["Unclosed quote in command", "命令中的引号未闭合"],
   emptyCommand: ["Command requires an executable", "命令缺少可执行文件"],
-  historyBusy: ["Prompt history is locked. Try again shortly.", "输入历史已锁定，请稍后重试。"],
   noImage: ["No image in clipboard", "剪贴板中没有图片"],
   searching: ["Searching…", "搜索中…"],
   pasteBlock: ["Pasted text #{{id}}", "粘贴文本 #{{id}}"],
@@ -188,7 +187,6 @@ const labels = {
   exitCode: ["{{exe}} exited with code {{code}}", "{{exe}} 已退出，退出码 {{code}}"],
   error: ["Error · {{message}}", "错误 · {{message}}"],
   wait: ["Wait for the active operation to finish", "请等待当前操作完成"],
-  stopped: ["Stopped · inbox preserved", "已中止 · 队列已保留"],
   copied: ["Copied the latest reply", "已复制最近的回复"],
   shell: ["Direct operator shell", "操作者直接执行命令"],
   cleared: ["Removed {{count}} queued items", "已清除 {{count}} 条队列项"],
@@ -213,7 +211,6 @@ const labels = {
     "Use /queue list|clear|resume, remove|promote|send <id|index>, edit <id|index> <text> or move <id|index> up|down",
     "用法 /queue list|clear|resume、remove|promote|send <标识或序号>、edit <标识或序号> <文本> 或 move <标识或序号> up|down",
   ],
-  notActive: ["Input is no longer active", "该输入已结束"],
   prNumber: ["Pull request number", "拉取请求编号"],
   prForce: ["Allow resetting a divergent local PR branch", "允许重置已分叉的本地拉取请求分支"],
   prRepo: ["Run this command inside a Git repository.", "请在 Git 仓库中运行此命令。"],
@@ -308,7 +305,6 @@ const labels = {
   mcpExpires: ["Expires", "过期时间"],
   mcpSecretExpires: ["Client secret expires", "客户端密钥过期时间"],
   mcpInfo: ["Server info", "服务器信息"],
-  mcpBody: ["Response body", "响应正文"],
   clientKnown: ["Client ID available: present", "已登记客户端标识"],
   clientUnknown: ["No client ID - dynamic registration will be attempted", "未登记客户端标识，将尝试动态注册"],
   mcpAuthHelp: ["authenticate with an OAuth-enabled MCP server", "向启用 OAuth 的 MCP 服务器进行身份验证"],
@@ -530,4 +526,12 @@ const states: Record<string, Pair> = {
 }
 export function stateLabel(state: string) {
   return states[state]?.[language() === "zh-CN" ? 1 : 0] ?? state
+}
+
+/** The protocol role controls model input. The author identifies the speaker. */
+export function participantLabel(info: { role: "user" | "assistant"; author?: string }) {
+  if (info.role === "assistant") return t("assistant")
+  if (info.author === "orchestrator") return local("Orchestrator", "编排器")
+  if (info.author === "hook") return local("Hook", "钩子")
+  return info.author && info.author !== "user" ? info.author : t("user")
 }

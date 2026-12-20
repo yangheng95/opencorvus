@@ -197,13 +197,20 @@ export function extractResponseText(parts: Message.Part[]): string | null {
 function formatPromptTooLargeError(files: { filename: string; content: string }[]): string {
   const fileDetails =
     files.length > 0
-      ? `\n\nFiles in prompt:\n${files.map((f) => `  - ${f.filename} (${((f.content.length * 0.75) / 1024).toFixed(0)} KB)`).join("\n")}`
+      ? `\n\n${local("Files in prompt", "提示词中的文件")}\n${files.map((f) => `  - ${f.filename} (${((f.content.length * 0.75) / 1024).toFixed(0)} KB)`).join("\n")}`
       : ""
-  return `PROMPT_TOO_LARGE: The prompt exceeds the model's context limit.${fileDetails}`
+  return (
+    "PROMPT_TOO_LARGE · " +
+    local("The prompt exceeds the model's context limit.", "提示词超出模型的上下文上限。") +
+    fileDetails
+  )
 }
 
-async function summarizeGitHubActionResponse(response: string, chat: (message: string) => Promise<string>) {
-  return await chat(`Summarize the following in less than 40 characters:\n\n${response}`)
+async function summarizeGitHubActionResponse(
+  response: string,
+  chat: (message: string, files: [], author: "github-action") => Promise<string>,
+) {
+  return await chat(`Summarize the following in less than 40 characters:\n\n${response}`, [], "github-action")
 }
 
 export async function installGithubAgent() {
@@ -548,7 +555,7 @@ export async function runGithubAgent(args: { event?: string }) {
         const branchPrefix = isWorkflowDispatchEvent ? "dispatch" : "schedule"
         const branch = await checkoutNewBranch(branchPrefix)
         const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
-        const response = await chat(userPrompt, promptFiles)
+        const response = await chat(userPrompt, promptFiles, isScheduleEvent ? "github-action" : "user")
         const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, branch)
         if (switched) {
           // Agent switched branches (likely created its own branch/PR)
@@ -584,7 +591,11 @@ export async function runGithubAgent(args: { event?: string }) {
           await checkoutLocalBranch(prData)
           const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
           const dataPrompt = buildPromptDataForPR(prData)
-          const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
+          const response = await chat(
+            `${userPrompt}\n\n${dataPrompt}`,
+            promptFiles,
+            isScheduleEvent ? "github-action" : "user",
+          )
           const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, prData.headRefName)
           if (switched) {
             console.log(
@@ -603,7 +614,11 @@ export async function runGithubAgent(args: { event?: string }) {
           const forkBranch = await checkoutForkBranch(prData)
           const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
           const dataPrompt = buildPromptDataForPR(prData)
-          const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
+          const response = await chat(
+            `${userPrompt}\n\n${dataPrompt}`,
+            promptFiles,
+            isScheduleEvent ? "github-action" : "user",
+          )
           const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, forkBranch)
           if (switched) {
             console.log(
@@ -624,7 +639,11 @@ export async function runGithubAgent(args: { event?: string }) {
         const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
         const issueData = await fetchIssue()
         const dataPrompt = buildPromptDataForIssue(issueData)
-        const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
+        const response = await chat(
+          `${userPrompt}\n\n${dataPrompt}`,
+          promptFiles,
+          isScheduleEvent ? "github-action" : "user",
+        )
         const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, branch)
         if (switched) {
           // Agent switched branches (likely created its own branch/PR).
@@ -856,12 +875,12 @@ export async function runGithubAgent(args: { event?: string }) {
       return await summarizeGitHubActionResponse(response, chat)
     }
 
-    async function chat(message: string, files: PromptFiles = []) {
+    async function chat(message: string, files: PromptFiles, author: "user" | "github-action") {
       console.log(local("Sending message to opencorvus...", "正在发送消息…"))
 
       const result = await SessionPrompt.prompt({
         sessionID: session.id,
-        author: isScheduleEvent ? "github-action" : "user",
+        author,
         byteMaterializationProjectID: session.projectID,
         messageID: Identifier.ascending("message"),
         variant,

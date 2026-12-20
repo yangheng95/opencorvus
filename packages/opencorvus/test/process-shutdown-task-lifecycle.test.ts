@@ -3,7 +3,7 @@ import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { requireTask } from "@/engine/store"
-import { persistProcessShutdownRecoveryHandoffs } from "@/engine/task-root-ingress-delivery"
+import { persistProcessShutdownRecoveryHandoffs, persistTaskRootIngressInTransaction, shutdownFrontierInTransaction } from "@/engine/task-root-ingress-delivery"
 import { isTaskStopping } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -13,7 +13,7 @@ import { Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Bus } from "@/bus"
 import { Question } from "@/question"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 type Status = "running" | "stopping" | "idle"
@@ -27,13 +27,17 @@ async function seedTask(status: Status) {
       id: taskID, project_id: Instance.project.id, session_id: root.id, source: "test",
       product_pillar: "work", title: root.title, request: "Settle exact physical ownership", time_created: now,
     }).run()
+    if (status !== "idle") {
+      persistTaskRootIngressInTransaction(db, { id: taskID, session_id: root.id },
+        { taskCreation: { taskID } }, { taskCreationID: taskID }, now)
+    }
     if (status === "stopping") {
       EngineProtocol.emitInTransaction(
         Event.TaskStopRequested,
         {
           taskID,
           stopped_through_epoch: 1,
-          stopped_through_sequence: 0,
+          stopped_through_sequence: 1,
           actor: "user",
           surface: "api",
           reason: "exact stop fixture",
@@ -43,12 +47,12 @@ async function seedTask(status: Status) {
       )
     }
   })
-  return { taskID, root, status }
+  return { taskID, root, status, frontierID: Database.use(db => shutdownFrontierInTransaction(db, taskID)) }
 }
 
 afterEach(resetMemoryDatabase)
 
-test("hands off non-stopping occurrences in a mixed batch across two Projects", async () => {
+test("hands off running occurrences in a mixed batch across two Projects", async () => {
   await using first = await memoryProject("shutdown-first")
   await using second = await memoryProject("shutdown-second")
   const tasks = [] as Awaited<ReturnType<typeof seedTask>>[]
@@ -62,17 +66,17 @@ test("hands off non-stopping occurrences in a mixed batch across two Projects", 
   }
   const before = tasks.map(({ taskID }) => ({ stopping: isTaskStopping(taskID) }))
   const handoffs = persistProcessShutdownRecoveryHandoffs({
-    tasks: tasks.map(({ taskID, root }) => ({ taskID, ownedSessionIDs: [root.id] })),
+    tasks: tasks.map(({ taskID, root, frontierID }) => ({ taskID, frontierID, ownedSessionIDs: [root.id] })),
     reason: "mixed stateless shutdown",
   })
-  expect(handoffs.map(({ taskID }) => taskID)).toEqual(tasks.filter((task) => task.status !== "stopping").map((task) => task.taskID))
+  expect(handoffs.map(({ taskID }) => taskID)).toEqual(tasks.filter((task) => task.status === "running").map((task) => task.taskID))
   expect(Database.use((db) => db.select({
     taskID: EngineTaskRootIngressTable.task_id,
     id: EngineTaskRootIngressTable.id,
     source: EngineTaskRootIngressTable.source,
     sourceID: EngineTaskRootIngressTable.source_id,
     epoch: EngineTaskRootIngressTable.execution_epoch,
-  }).from(EngineTaskRootIngressTable).orderBy(EngineTaskRootIngressTable.task_id).all())).toEqual(
+  }).from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.source, "engine_artifact")).orderBy(EngineTaskRootIngressTable.task_id).all())).toEqual(
     handoffs.map((handoff) => ({
       taskID: handoff.taskID, id: handoff.wakeID, source: "engine_artifact" as const,
       sourceID: handoff.recoveryFactID, epoch: 1,
@@ -105,9 +109,8 @@ test("real listener shutdown settles a stopping Task Prompt tail without admitti
     events.push("listener:stopped")
     expect(events).toEqual(["prompt:owned", "prompt:cancelled", "prompt:finished", "listener:stopped"])
     expect(isTaskStopping(task.taskID)).toEqual(before)
-    expect(
-      Database.use((db) => db.select({ id: EngineTaskRootIngressTable.id }).from(EngineTaskRootIngressTable).all()),
-    ).toEqual([])
+    expect(Database.use(db => db.select({ source: EngineTaskRootIngressTable.source }).from(EngineTaskRootIngressTable).all()))
+      .toEqual([{ source: "task" }])
   } finally {
     await SessionPromptState.release(task.root.id, task.root.directory)
     await server.stop(true)

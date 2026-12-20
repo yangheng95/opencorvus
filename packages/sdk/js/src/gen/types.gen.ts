@@ -9823,6 +9823,15 @@ export type BrowserStreamErrors = {
    */
   400: BadRequestError
   /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -12232,6 +12241,20 @@ export type EventSubscribeData = {
   }
   url: "/event"
 }
+
+export type EventSubscribeErrors = {
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+}
+
+export type EventSubscribeError = EventSubscribeErrors[keyof EventSubscribeErrors]
 
 export type EventSubscribeResponses = {
   /**
@@ -18102,6 +18125,15 @@ export type GatewayRsiConversationStreamErrors = {
    */
   404: RsiDomainError
   /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+  /**
    * RSI domain error
    */
   409: RsiDomainError
@@ -20577,6 +20609,20 @@ export type GlobalEventData = {
   url: "/global/event"
 }
 
+export type GlobalEventErrors = {
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+}
+
+export type GlobalEventError = GlobalEventErrors[keyof GlobalEventErrors]
+
 export type GlobalEventResponses = {
   /**
    * Event stream
@@ -21815,6 +21861,15 @@ export type GlobalRsiConversationStreamErrors = {
    * RSI domain error
    */
   404: RsiDomainError
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
   /**
    * RSI domain error
    */
@@ -27704,6 +27759,15 @@ export type PanelMessageStreamErrors = {
    */
   400: BadRequestError
   /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+  /**
    * Mission execution is owned by the canonical Mission API
    */
   409: {
@@ -29491,6 +29555,15 @@ export type PtyOutputErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
 }
 
 export type PtyOutputError = PtyOutputErrors[keyof PtyOutputErrors]
@@ -29851,6 +29924,48 @@ export type SessionListGlobalResponses = {
 }
 
 export type SessionListGlobalResponse = SessionListGlobalResponses[keyof SessionListGlobalResponses]
+
+export type SessionProvisionData = {
+  body: {
+    requestID: string
+    title?: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/provision"
+}
+
+export type SessionProvisionErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Worktrees require a Git project
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
+}
+
+export type SessionProvisionError = SessionProvisionErrors[keyof SessionProvisionErrors]
+
+export type SessionProvisionResponses = {
+  /**
+   * Provisioned session
+   */
+  200: Session
+}
+
+export type SessionProvisionResponse = SessionProvisionResponses[keyof SessionProvisionResponses]
 
 export type SessionStatusData = {
   body?: never
@@ -30604,9 +30719,15 @@ export type SessionConfigUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task creation binding owns the root expert-squad profile
+   * Active execution owns session security or Task creation owns the root expert-squad profile
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionSecurityTransitionConflict"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -32021,6 +32142,20 @@ export type SessionEventsData = {
   url: "/session/{sessionID}/events"
 }
 
+export type SessionEventsErrors = {
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+}
+
+export type SessionEventsError = SessionEventsErrors[keyof SessionEventsErrors]
+
 export type SessionEventsResponses = {
   /**
    * Session event stream
@@ -32165,6 +32300,15 @@ export type SessionHarnessStreamErrors = {
       [key: string]: unknown
     }
     name: "NotFoundError"
+  }
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
   }
 }
 
@@ -32732,6 +32876,15 @@ export type InteractiveArtifactEventsMcpAppErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
 }
 
 export type InteractiveArtifactEventsMcpAppError =
@@ -33296,6 +33449,20 @@ export type SessionNativeControlEventsData = {
   }
   url: "/session/{sessionID}/native-control-events"
 }
+
+export type SessionNativeControlEventsErrors = {
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+}
+
+export type SessionNativeControlEventsError = SessionNativeControlEventsErrors[keyof SessionNativeControlEventsErrors]
 
 export type SessionNativeControlEventsResponses = {
   /**
@@ -41148,6 +41315,15 @@ export type TaskEventsErrors = {
     name: "NotFoundError"
   }
   /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+  /**
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
@@ -43162,6 +43338,15 @@ export type VcsCommitMessageStreamErrors = {
    */
   400: BadRequestError
   /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -44045,6 +44230,20 @@ export type WorkLedgerEventsData = {
   query?: never
   url: "/work-ledger/events"
 }
+
+export type WorkLedgerEventsErrors = {
+  /**
+   * No acceptable gzip or identity encoding for Server-Sent Events
+   */
+  406: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
+}
+
+export type WorkLedgerEventsError = WorkLedgerEventsErrors[keyof WorkLedgerEventsErrors]
 
 export type WorkLedgerEventsResponses = {
   /**

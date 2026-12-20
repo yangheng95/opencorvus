@@ -1,5 +1,5 @@
 import { HttpEventCursor } from "../query-schema"
-import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
 import { Hono, type Context, type Next } from "hono"
@@ -190,6 +190,7 @@ const ConversationsQuery = OverviewQuerySchema.extend({
 })
 const ConversationParams = z.strictObject({ correlationID: z.string().min(1) })
 const streamResponses = {
+  ...sseEncodingResponses,
   200: {
     description: "RSI Gateway conversation event stream",
     content: { "text/event-stream": { schema: resolver(RsiConversationStreamEventSchema) } },

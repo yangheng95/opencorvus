@@ -73,7 +73,10 @@ import {
   latestTaskIngressInTransaction,
   taskIngressWithoutDisposition,
   taskStopCoversIngress,
+  taskStopBoundaryInTransaction,
 } from "./task-stop-fence"
+import { listTaskSessionIDsInTransaction } from "./task-session-tree"
+import { taskHasDispatchObligationInTransaction } from "./dispatch-recovery-candidates"
 import { taskWorkInTransaction } from "./task-observation"
 import { EngineProtocol } from "./protocol"
 import { Event } from "./model"
@@ -2380,8 +2383,19 @@ export async function reconcileTaskControlAfterRuntimeRollback(directories: read
   if (failures.length) throw new AggregateError(failures, "Task-control rollback reconciliation failed")
 }
 
+/** Waiting alone is not a recovery obligation. A new ingress would supersede
+ * the wait. Capture the exact frontier before yielding to physical cleanup. */
+export function shutdownFrontierInTransaction(db: Database.TxOrDb, taskID: string) {
+  const stop = taskStopBoundaryInTransaction(db, taskID)
+  const latest = latestTaskIngressInTransaction(db, taskID)
+  if (!stop || !latest || taskStopCoversIngress(stop, { executionEpoch: latest.epoch, sequence: latest.sequence })) return
+  const open = latestTaskIngressInTransaction(db, taskID, taskIngressWithoutDisposition())
+  if (open && !taskStopCoversIngress(stop, { executionEpoch: open.epoch, sequence: open.sequence })) return latest.id
+  if (taskHasDispatchObligationInTransaction(db, taskID)) return latest.id
+}
+
 export function persistProcessShutdownRecoveryHandoffs(input: {
-  tasks: Array<{ taskID: string; ownedSessionIDs: string[] }>
+  tasks: Array<{ taskID: string; ownedSessionIDs: string[]; frontierID: string | undefined }>
   reason: string
   now?: number
 }): Array<{ taskID: string; recoveryFactID: string; wakeID: string }> {
@@ -2389,15 +2403,17 @@ export function persistProcessShutdownRecoveryHandoffs(input: {
   return Database.immediateTransaction((db) =>
     input.tasks.flatMap((item) => {
       const task = findTask(item.taskID)
-      if (!task || item.ownedSessionIDs.length === 0) return []
+      if (!task || task.time_archived != null || !item.frontierID || !item.ownedSessionIDs.length) return []
       // Physical Prompt cleanup can outlive Task execution. Only an active
       // occurrence admits a new recovery input; cancellation and terminal
       // conversations retain their existing durable authorities. The caller
       // still cancels and awaits every physical owner in all lifecycle states.
-      if (isTaskStoppingInTransaction(db, task.id)) return []
+      if (shutdownFrontierInTransaction(db, task.id) !== item.frontierID) return []
+      const sessions = new Set(listTaskSessionIDsInTransaction(db, task.id))
       // Write the exact current context consumed by the single strict reader.
       // A predecessor payload belongs to an incompatible database epoch.
       const affectedSubjects = item.ownedSessionIDs.toSorted().flatMap((sessionID) => {
+        if (!sessions.has(sessionID)) return []
         const session = db
           .select({ timeCreated: SessionTable.time_created })
           .from(SessionTable)

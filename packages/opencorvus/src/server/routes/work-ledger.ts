@@ -38,7 +38,7 @@ import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
 import { errors, TaskProjectConflict } from "../error"
 import { Event as ServerEvent } from "../event"
-import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { isTaskListProjectionEventType, taskListProtocolEvent } from "@/task-api/list-projection"
 
 const WorkLedgerListQuery = z
@@ -315,6 +315,7 @@ export function WorkLedgerRoutes() {
           "Unified Work Ledger Server-Sent Events (SSE) stream. Generic Mission, Chat, Work, Task, and Project changes tell clients to refetch /work-ledger. Conversation handoffs carry exact caller and target lineage. Side chat membership changes identify the source whose list needs to refresh.",
         operationId: "workLedger.events",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Work Ledger change stream",
             content: {

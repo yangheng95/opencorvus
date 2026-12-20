@@ -11,21 +11,21 @@ afterEach(() => {
 
 test("attach base URL prefers the explicit flag over the environment", () => {
   process.env["OPENCORVUS_URL"] = "http://127.0.0.1:1111"
-  expect(attachBaseUrl("http://127.0.0.1:2222")).toBe("http://127.0.0.1:2222")
+  expect(attachBaseUrl("http://127.0.0.1:2222")).toBe("http://127.0.0.1:2222/")
 })
 
 test("attach base URL falls back to the environment, then the local default", () => {
   process.env["OPENCORVUS_URL"] = "http://127.0.0.1:1111"
-  expect(attachBaseUrl()).toBe("http://127.0.0.1:1111")
+  expect(attachBaseUrl()).toBe("http://127.0.0.1:1111/")
 
   delete process.env["OPENCORVUS_URL"]
-  expect(attachBaseUrl()).toBe("http://127.0.0.1:7878")
+  expect(attachBaseUrl()).toBe("http://127.0.0.1:7878/")
 })
 
 test("attach base URL accepts host:port shorthand without inventing https", () => {
   delete process.env["OPENCORVUS_URL"]
-  expect(attachBaseUrl("127.0.0.1:7979")).toBe("http://127.0.0.1:7979")
-  expect(attachBaseUrl("https://remote.example:443/")).toBe("https://remote.example:443")
+  expect(attachBaseUrl("127.0.0.1:7979")).toBe("http://127.0.0.1:7979/")
+  expect(attachBaseUrl("https://remote.example:443/")).toBe("https://remote.example/")
 })
 
 test("attach surfaces an HTTP failure as a typed error naming the operation and server", async () => {
@@ -43,7 +43,7 @@ test("attach surfaces an HTTP failure as a typed error naming the operation and 
   expect(AttachError.isInstance(thrown)).toBe(true)
   expect(AttachError.isInstance(thrown) && thrown.data).toMatchObject({
     operation: "mission status",
-    baseUrl: "http://127.0.0.1:7979",
+    baseUrl: "http://127.0.0.1:7979/",
     status: 404,
     detail: "Mission not found: nope",
   })
@@ -58,7 +58,7 @@ test("attach reports an unreachable server without an HTTP status", async () => 
 
   expect(AttachError.isInstance(thrown) && thrown.data).toEqual({
     operation: "question list",
-    baseUrl: "http://127.0.0.1:7979",
+    baseUrl: "http://127.0.0.1:7979/",
     detail: "Unable to connect",
   })
 })
@@ -74,7 +74,7 @@ test("attach drops an empty error body instead of rendering it as detail", async
 
   expect(AttachError.isInstance(thrown) && thrown.data).toEqual({
     operation: "permission list",
-    baseUrl: "http://127.0.0.1:7979",
+    baseUrl: "http://127.0.0.1:7979/",
     status: 502,
     detail: undefined,
   })

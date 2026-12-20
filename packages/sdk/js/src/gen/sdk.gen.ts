@@ -150,6 +150,7 @@ import type {
   ContinuousGoalUpdateResponses,
   ConversationCapabilityUpdate,
   CreateQuickNoteRequest,
+  EventSubscribeErrors,
   EventSubscribeResponse,
   EventSubscribeResponses,
   ExperimentalEventscheduleCreateErrors,
@@ -347,6 +348,7 @@ import type {
   GlobalConfigUpdateResponses,
   GlobalDisposeErrors,
   GlobalDisposeResponses,
+  GlobalEventErrors,
   GlobalEventResponse,
   GlobalEventResponses,
   GlobalHealthResponses,
@@ -698,6 +700,7 @@ import type {
   SessionDeleteResponses,
   SessionDiffErrors,
   SessionDiffResponses,
+  SessionEventsErrors,
   SessionEventsResponse,
   SessionEventsResponses,
   SessionForkErrors,
@@ -735,10 +738,13 @@ import type {
   SessionMessageResponses,
   SessionMessagesErrors,
   SessionMessagesResponses,
+  SessionNativeControlEventsErrors,
   SessionNativeControlEventsResponse,
   SessionNativeControlEventsResponses,
   SessionPromptErrors,
   SessionPromptResponses,
+  SessionProvisionErrors,
+  SessionProvisionResponses,
   SessionRewindErrors,
   SessionRewindResponses,
   SessionShellErrors,
@@ -909,6 +915,7 @@ import type {
   WorkCapabilityGetResponses,
   WorkCapabilityUpdateErrors,
   WorkCapabilityUpdateResponses,
+  WorkLedgerEventsErrors,
   WorkLedgerEventsResponse,
   WorkLedgerEventsResponses,
   WorkLedgerListArchivedErrors,
@@ -3604,7 +3611,7 @@ export class Event_ extends HeyApiClient {
     options?: Options<never, ThrowOnError, EventSubscribeResponse>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).sse.get<EventSubscribeResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<EventSubscribeResponses, EventSubscribeErrors, ThrowOnError>({
       url: "/event",
       ...options,
       ...params,
@@ -10562,7 +10569,7 @@ export class Global extends HeyApiClient {
    * Subscribe to global events from the OpenCorvus system using server-sent events.
    */
   public event<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError, GlobalEventResponse>) {
-    return (options?.client ?? this.client).sse.get<GlobalEventResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<GlobalEventResponses, GlobalEventErrors, ThrowOnError>({
       url: "/global/event",
       ...options,
     })
@@ -16482,6 +16489,43 @@ export class Session4 extends HeyApiClient {
   }
 
   /**
+   * Provision a standalone assistant session in a fresh worktree
+   *
+   * Replay the same project request ID to recover the committed session and its worktree directory.
+   */
+  public provision<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      requestID: string
+      title?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "requestID" },
+            { in: "body", key: "title" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionProvisionResponses, SessionProvisionErrors, ThrowOnError>({
+      url: "/session/provision",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Get session status
    *
    * Retrieve the current status of sessions in the selected Project, including active, idle, and completed states.
@@ -16883,7 +16927,7 @@ export class Session4 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).sse.get<SessionEventsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<SessionEventsResponses, SessionEventsErrors, ThrowOnError>({
       url: "/session/{sessionID}/events",
       ...options,
       ...params,
@@ -17287,7 +17331,11 @@ export class Session4 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).sse.get<SessionNativeControlEventsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<
+      SessionNativeControlEventsResponses,
+      SessionNativeControlEventsErrors,
+      ThrowOnError
+    >({
       url: "/session/{sessionID}/native-control-events",
       ...options,
       ...params,
@@ -19383,7 +19431,7 @@ export class WorkLedger extends HeyApiClient {
   public events<ThrowOnError extends boolean = false>(
     options?: Options<never, ThrowOnError, WorkLedgerEventsResponse>,
   ) {
-    return (options?.client ?? this.client).sse.get<WorkLedgerEventsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<WorkLedgerEventsResponses, WorkLedgerEventsErrors, ThrowOnError>({
       url: "/work-ledger/events",
       ...options,
     })

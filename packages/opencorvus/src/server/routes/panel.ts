@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
@@ -86,6 +86,7 @@ export function PanelRoutes() {
           description: "Route a desktop panel message through the control message service, streaming deltas via SSE.",
           operationId: "panel.message.stream",
           responses: {
+            ...sseEncodingResponses,
             409: MissionSessionAuthorityConflict,
             200: {
               description: "Streaming panel message events",

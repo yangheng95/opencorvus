@@ -1,3 +1,4 @@
+import { namedErrorResponse } from "./error"
 import type { Context } from "hono"
 import { streamSSE as honoStreamSSE, type SSEStreamingApi } from "hono/streaming"
 import { accepts } from "hono/accepts"
@@ -15,6 +16,10 @@ type StreamSSEBind = <Args extends unknown[], Result>(
 ) => (...args: Args) => Result
 
 export type SerializedSSEStream = Pick<SSEStreamingApi, "writeSSE" | "abort" | "aborted">
+
+export const sseEncodingResponses = {
+  406: namedErrorResponse("No acceptable gzip or identity encoding for Server-Sent Events", "UnknownError"),
+}
 
 const MAX_PENDING_FRAMES = 1024
 const MAX_PENDING_BYTES = 8 * 1024 * 1024

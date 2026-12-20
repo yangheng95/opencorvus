@@ -7,7 +7,7 @@ import { Instance } from "@/project/instance"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "./cancellation-scope"
 import { taskIDForSession } from "./task-session-lineage"
 import { findTask, projectTaskRowInTransaction, taskDeletedInTransaction } from "./store"
-import { persistProcessShutdownRecoveryHandoffs } from "./task-root-ingress-delivery"
+import { persistProcessShutdownRecoveryHandoffs, shutdownFrontierInTransaction } from "./task-root-ingress-delivery"
 import { Database, and, eq, inArray, isNull } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
 import { SessionTable } from "@/session/session.sql"
@@ -67,22 +67,17 @@ export async function terminateCurrentProcessOwnedExecution(input: {
     string,
     {
       rootDirectory: string
+      frontierID: string | undefined
       ownedSessionIDs: string[]
     }
   >()
   for (const session of owners) {
-    const binding = await Instance.provideProjectIdentity({
-      directory: session.directory,
-      fn: async () => {
-        const taskID = taskIDForSession(session.id)
-        if (!taskID) return undefined
-        const task = findTask(taskID)
-        if (!task?.session_id) return undefined
-        return {
-          taskID,
-          rootDirectory: taskRootDirectory(task),
-        }
-      },
+    const binding = Database.readSnapshot((db) => {
+      const taskID = taskIDForSession(session.id)
+      if (!taskID) return
+      const task = findTask(taskID)
+      if (!task?.session_id) return
+      return { taskID, rootDirectory: taskRootDirectory(task), frontierID: shutdownFrontierInTransaction(db, taskID) }
     })
     if (!binding) continue
     const existing = taskHandoffs.get(binding.taskID)
@@ -92,6 +87,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
     }
     taskHandoffs.set(binding.taskID, {
       rootDirectory: binding.rootDirectory,
+      frontierID: binding.frontierID,
       ownedSessionIDs: [session.id],
     })
   }
@@ -155,6 +151,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
       tasks: [...taskHandoffs].map(([taskID, handoff]) => ({
         taskID,
         ownedSessionIDs: handoff.ownedSessionIDs,
+        frontierID: handoff.frontierID,
       })),
       reason: input.reason,
     })

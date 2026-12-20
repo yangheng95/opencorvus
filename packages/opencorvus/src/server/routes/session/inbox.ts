@@ -10,11 +10,7 @@ import { SessionInboxRunner } from "@/session/inbox-runner"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { badRequestBody, errors, ExecutionUnavailableResponse, namedErrorResponse } from "@/server/error"
 import { ProjectMemory } from "@/memory/project-memory"
-import {
-  applyRightSidebarConversationPromptOverlay,
-  isRightSidebarConversationSession,
-  rightSidebarConversationExperience,
-} from "@/chat/session"
+import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { getActiveProjectSession } from "@/server/active-project-session"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -139,21 +135,13 @@ export function SessionInboxRoutes() {
         const baseExtra: Record<string, unknown> = {
           ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
         }
-        const overlaid = isRightSidebarConversationSession(session)
-          ? applyRightSidebarConversationPromptOverlay(
-              {
-                author: "user",
-                agent: body.agent,
-                model: body.model,
-                parts: body.parts,
-                extra: baseExtra,
-              },
-              {
-                experience: rightSidebarConversationExperience(session)!,
-                taskID: await validatedRightSidebarConversationTaskID(session),
-              },
-            )
-          : { agent: body.agent, extra: baseExtra }
+        const overlaid = conversationExecutionPrompt(session, {
+          author: "user",
+          agent: body.agent,
+          model: body.model,
+          parts: body.parts,
+          extra: baseExtra,
+        }, await validatedRightSidebarConversationTaskID(session))
         const identity = await resolveSessionMessageIdentity({
           session,
           requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,

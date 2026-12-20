@@ -438,6 +438,7 @@ const chineseReference: Record<string, { title: string; summaries: Record<string
     title: "会话",
     summaries: {
       "session.list": "列出会话",
+      "session.provision": "在新工作树中创建可按请求标识重取的独立助手会话",
       "session.create": "创建会话",
       "session.listGlobal": "跨项目列出会话",
       "session.status": "获取会话状态",

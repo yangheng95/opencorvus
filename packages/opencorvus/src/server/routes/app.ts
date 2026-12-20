@@ -17,7 +17,7 @@ import { Env } from "@/runtime/env"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
 import { VcsCommitMessageStreamEvent } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 import { OwnedPromptControllersResponse, errors, namedErrorResponse, badRequestOrNamedErrorResponse } from "../error"
@@ -683,6 +683,7 @@ export function AppRoutes() {
           "Use the configured helper model to stream one editable Git commit subject from the current project diff and recent subject style.",
         operationId: "vcs.commitMessage.stream",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Streaming Git commit-message events",
             content: {
@@ -1034,6 +1035,7 @@ export function AppRoutes() {
         description: "Get events",
         operationId: "event.subscribe",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Event stream",
             content: {

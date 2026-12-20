@@ -1,3 +1,4 @@
+import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { serverAddress, type AttachOptions } from "./attach-options"
 import path from "path"
 import z from "zod"
@@ -26,7 +27,7 @@ export const AttachError = NamedError.create(
 export function attachBaseUrl(explicit?: string): string {
   if (explicit !== undefined) return serverAddress(explicit)
   const configured = process.env.OPENCORVUS_URL?.trim()
-  return configured ? serverAddress(configured) : DEFAULT_SERVER_URL
+  return serverAddress(configured || DEFAULT_SERVER_URL)
 }
 
 export function attachDirectory(explicit?: string): string {
@@ -64,7 +65,7 @@ type SdkResult<T> = { data?: T; error?: unknown; response?: Response }
 export function attach(args: Partial<AttachOptions>): AttachSession {
   const baseUrl = attachBaseUrl(args.url)
   const directory = attachDirectory(args.dir)
-  const client = createOpenCorvusClient({ ...serverClientOptions(baseUrl), directory })
+  const client = createOpenCorvusClient({ ...serverClientOptions(joinServerBaseUrl(baseUrl, "").href), directory })
   return {
     client,
     baseUrl,

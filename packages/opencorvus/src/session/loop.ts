@@ -101,6 +101,8 @@ import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/schedul
 import {
   readReplyForAdmission,
   continuationInputs,
+  consumedTurnSteps,
+  executionOrigin,
   continuationSource,
   readStructuredOutputEnforcement,
   STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
@@ -605,7 +607,7 @@ export namespace SessionLoop {
     if (missing) {
       const attempt = enforcement?.attempt ?? 0
       const maxRetries = missing.retryCount
-      if (attempt >= maxRetries) {
+      if (isLastStep || attempt >= maxRetries) {
         message.error = missingStructuredOutputError({ attempts: attempt })
         message.finish = "error"
         return
@@ -659,7 +661,15 @@ export namespace SessionLoop {
     const hook = stopControl.hookName ?? "Stop"
     const reason = (stopControl.reason ?? "Stop hook requested continuation before finishing.").trim()
     const context = feedback.length > 0 ? `\n\n${feedback.join("\n\n")}` : ""
-    return continuation("hook", `[Stop hook "${hook}" blocked completion]\n${reason}${context}`, {
+    const blocked = `[Stop hook "${hook}" blocked completion]\n${reason}${context}`
+    if (isLastStep) {
+      // A blocked answer cannot become a successful reply just because no
+      // further provider step is authorized.
+      message.error = new NamedError.Unknown({ message: blocked }).toObject()
+      message.finish = "error"
+      return
+    }
+    return continuation("hook", blocked, {
       stop_hook: {
         hook,
         block_count: stopHookBlockCount + 1,
@@ -741,11 +751,12 @@ export namespace SessionLoop {
     })
     if (taskRootPrepared.kind === "already-completed") return "stop"
 
+    const turnOptions = executionOrigin(input.lastUser, input.acceptedInputMessageIDs).extra?.turnOptions
     const adapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID,
-          maxSteps: Math.min(agent.steps ?? Infinity, input.lastUser.extra?.turnOptions?.maxSteps ?? Infinity),
+          maxSteps: Math.min(agent.steps ?? Infinity, turnOptions?.maxSteps ?? Infinity),
           model: input.model,
           config,
           outputFormat: input.lastUser.format,
@@ -1107,7 +1118,7 @@ export namespace SessionLoop {
               ]
               const initialSystem = labeledSystem.map((part) => part.text)
               const initialSystemLabels = labeledSystem.map((part) => part.label)
-              const appended = stepInput.lastUser.extra?.turnOptions?.appendSystemPrompt
+              const appended = turnOptions?.appendSystemPrompt
               if (appended) {
                 initialSystem.push(appended)
                 initialSystemLabels.push("turn-instructions")
@@ -1893,6 +1904,9 @@ export namespace SessionLoop {
 
                 return {
                   kind: "execute",
+                  consumedSteps: currentStep === 0 && continuationSource(lastUser)
+                    ? consumedTurnSteps(executionOrigin(lastUser, acceptedInputMessageIDs))
+                    : undefined,
                   msgs,
                   lastUser,
                   lastFinished,

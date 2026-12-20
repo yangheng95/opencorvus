@@ -12,7 +12,7 @@ import {
   HttpTaskListQuery,
   HttpTaskSessionQuery,
 } from "../query-schema"
-import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import {
@@ -151,6 +151,46 @@ const TaskBindingList = z.array(
     time_updated: z.number().optional(),
   }),
 )
+
+type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
+type TaskFrame = { sequence: number; liveSequence: number; data?: string }
+
+/** Omitted frames are ordered markers. They must wait behind visible frames. */
+export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>) {
+  const buffered: TaskFrame[] = []
+  let bytes = 0
+  function project(event: TaskEvent): TaskFrame {
+    return {
+      sequence: event.sequence,
+      liveSequence: event.liveSequence ?? 0,
+      data: conversationTransportEventDisposition(event.type, event.payload) === "omit"
+        ? undefined : JSON.stringify(protocolTaskEvent(event)),
+    }
+  }
+  function deliver(frame: TaskFrame) {
+    if (frame.sequence > 0) {
+      if (frame.sequence <= cursor) return
+      cursor = frame.sequence
+    } else {
+      if (frame.liveSequence <= liveCursor) return
+      liveCursor = frame.liveSequence
+    }
+    if (frame.data !== undefined) return write(frame.data)
+  }
+  return {
+    get cursor() { return cursor },
+    deliver(event: TaskEvent) { return deliver(project(event)) },
+    buffer(event: TaskEvent, withinCapacity: (count: number, bytes: number) => boolean) {
+      const frame = project(event)
+      bytes += Buffer.byteLength(frame.data ?? "")
+      if (withinCapacity(buffered.length + 1, bytes)) buffered.push(frame)
+    },
+    drain() {
+      for (const frame of buffered) void deliver(frame)
+      buffered.length = bytes = 0
+    },
+  }
+}
 
 export const EngineRoutes = lazy(() =>
   new Hono()
@@ -501,6 +541,7 @@ export const EngineRoutes = lazy(() =>
         summary: "Subscribe to task events",
         operationId: "task.events",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Task event stream",
             content: {
@@ -532,8 +573,6 @@ export const EngineRoutes = lazy(() =>
           // No registry to reseed: session role and Task ownership read
           // directly from session.kind and the Session parent chain in the
           // database, so reconnecting observes the durable execution lineage.
-          let cursor = after
-          let liveCursor = afterLive
           let ready = false
           let peerChanged = false
           let heartbeat: ReturnType<typeof setInterval> | undefined
@@ -560,10 +599,9 @@ export const EngineRoutes = lazy(() =>
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          const buffered: Array<{ sequence: number; liveSequence: number; data: string }> = []
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
-          let bufferedBytes = 0
+          const replay = taskEventReplay(after, afterLive, writeData)
           const expireForPeer = async () => {
             const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
             await writeData(JSON.stringify(protocolTaskEvent(event)))
@@ -572,35 +610,17 @@ export const EngineRoutes = lazy(() =>
           const forwardEvent = (event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) => {
             if (peerChanged || closed) return
             if (!event.taskID || event.taskID !== taskID) return
-            const isEphemeral = event.sequence === 0
-            // Ephemeral events (sequence=0) always pass through — they're not sequenced
-            // and not replayed on reconnect. Sequenced events are deduplicated by cursor.
-            if (!isEphemeral && event.sequence <= cursor) return
-            if (isEphemeral && (event.liveSequence ?? 0) <= liveCursor) return
-            if (conversationTransportEventDisposition(event.type, event.payload) === "omit") {
-              if (!isEphemeral) cursor = Math.max(cursor, event.sequence)
-              else liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
-              return
-            }
-            const data = JSON.stringify(protocolTaskEvent(event))
-            if (!ready) {
-              bufferedBytes += Buffer.byteLength(data)
-              if (!writer.withinCapacity(buffered.length + 1, bufferedBytes)) return
-              buffered.push({ sequence: event.sequence, liveSequence: event.liveSequence ?? 0, data })
-              return
-            }
-            if (!isEphemeral) cursor = Math.max(cursor, event.sequence)
-            else liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
-            void writeData(data)
+            if (ready) void replay.deliver(event)
+            else replay.buffer(event, writer.withinCapacity)
           }
           const catchUp = (until?: number) => {
             if (!ready || closed || peerChanged) return
-            for (const event of ProtocolStore.iterateTaskEvents(taskID, cursor, until)) forwardEvent(event)
+            for (const event of ProtocolStore.iterateTaskEvents(taskID, replay.cursor, until)) forwardEvent(event)
           }
           const enqueueProtocolEvent = bind((event: Parameters<typeof forwardEvent>[0]) => {
             // A local notification can overtake an external commit signal.
             // Fill the durable gap before advancing this connection's cursor.
-            if (event.sequence > cursor + 1) catchUp(event.sequence - 1)
+            if (event.sequence > replay.cursor + 1) catchUp(event.sequence - 1)
             forwardEvent(event)
           })
           try {
@@ -627,9 +647,7 @@ export const EngineRoutes = lazy(() =>
           const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
           for (const event of replayed) {
             if (closed) return
-            const data = JSON.stringify(protocolTaskEvent(event))
-            cursor = Math.max(cursor, event.sequence)
-            await writeData(data)
+            await replay.deliver(event)
           }
           if (shouldReplayLive) {
             const liveReplay = ProtocolStore.listTaskLiveEventsAfter(taskID, afterLive, {
@@ -642,9 +660,7 @@ export const EngineRoutes = lazy(() =>
             }
             for (const event of liveReplay.events) {
               if (closed) return
-              liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
-              if (conversationTransportEventDisposition(event.type, event.payload) === "omit") continue
-              await writeData(JSON.stringify(protocolTaskEvent(event)))
+              await replay.deliver(event)
             }
           }
           if (closed) {
@@ -657,16 +673,7 @@ export const EngineRoutes = lazy(() =>
           }
           ready = true
           catchUp()
-          buffered.splice(0).forEach((item) => {
-            if (item.sequence > 0) {
-              if (item.sequence <= cursor) return
-              cursor = Math.max(cursor, item.sequence)
-            } else {
-              if (item.liveSequence <= liveCursor) return
-              liveCursor = Math.max(liveCursor, item.liveSequence)
-            }
-            void writeData(item.data)
-          })
+          replay.drain()
           const connData = JSON.stringify(
             taskEvent(taskID, {
               type: "task.connected",

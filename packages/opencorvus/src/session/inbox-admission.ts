@@ -1,7 +1,4 @@
-import {
-  applyRightSidebarConversationPromptOverlay,
-  rightSidebarConversationExperience,
-} from "@/chat/session"
+import { conversationExecutionPrompt } from "@/chat/identity"
 import {
   currentMissionExecutionClosure,
   currentMissionExecutionClosureInTransaction,
@@ -41,13 +38,6 @@ function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): P
     },
     byteMaterializationProjectID: session.projectID,
   }
-  const experience = rightSidebarConversationExperience(session)
-  if (experience) {
-    return applyRightSidebarConversationPromptOverlay(base, {
-      experience,
-      ...(typeof base.extra?.taskID === "string" ? { taskID: base.extra.taskID } : {}),
-    })
-  }
   if (session.kind === "mission") {
     const surface = PanelSurface.safeParse(base.extra?.surface)
     if (!surface.success) {
@@ -60,7 +50,7 @@ function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): P
       }
     }
   }
-  return base
+  return conversationExecutionPrompt(session, base, typeof base.extra?.taskID === "string" ? base.extra.taskID : undefined)
 }
 
 async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, prompt: PromptInput, resumeFrom?: string) {

@@ -89,7 +89,9 @@ export async function subscribe(sdk: OpenCorvusClient, signal: AbortSignal, obse
     if (!channel.readers.size) {
       channels.delete(sdk)
       channel.controller.abort()
-      await channel.done.catch(() => {})
+      // Some transports ignore cancellation while a read is pending. The
+      // reader is already detached and the channel cannot be reused.
+      void channel.done.catch(() => {})
     }
   }
 }
@@ -166,6 +168,10 @@ export class Activity {
   }
 }
 
+export function acceptsInput(info: { parentID: string; acceptedInputMessageIDs?: string[] }, inputID: string) {
+  return info.acceptedInputMessageIDs?.includes(inputID) ?? info.parentID === inputID
+}
+
 export function projection(inputID: string | undefined, emit: (event: RunEvent) => void) {
   const assistants = new Set<string>()
   const complete = new Map<string, string>()
@@ -214,11 +220,7 @@ export function projection(inputID: string | undefined, emit: (event: RunEvent) 
   function observe(event: Event) {
     if (event.type === "message.updated") {
       const info = event.properties.info
-      if (
-        info.role === "assistant" &&
-        (!inputID || info.parentID === inputID || info.acceptedInputMessageIDs?.includes(inputID))
-      )
-        assistants.add(info.id)
+      if (info.role === "assistant" && (!inputID || acceptsInput(info, inputID))) assistants.add(info.id)
     } else if (event.type === "message.part.updated") part(event.properties.part)
     else if (event.type === "message.part.delta") {
       const delta = event.properties

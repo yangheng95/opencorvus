@@ -5,7 +5,7 @@ import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
-import { enqueue, interrupt, validateSubmission } from "../execution/actions"
+import { enqueue, interrupt, interruptionMessage, validateSubmission } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
 import { attachments, droppedFile, prepareInput, uploadBufferAttachments } from "../execution/attachments"
 import { randomUUID } from "node:crypto"
@@ -14,7 +14,7 @@ import { Activity, reconcile, sessionOf, subscribe } from "../execution/events"
 import { interactions } from "../execution/interactions"
 import type { Options } from "../execution/run"
 import { resolveReview, reviewSummary } from "../execution/review"
-import { sessionTitle, selectSession, type Selection } from "../execution/session"
+import { sessionAgent, sessionTitle, selectSession, type Selection } from "../execution/session"
 import { withTarget, type Target } from "../execution/target"
 import { turn } from "../execution/turn"
 import { finalResult, outputSchema, saveResult } from "../output/result"
@@ -85,7 +85,7 @@ export async function start(options: Options) {
 
 export function preferences(w: Workspace, args: Options, theme: Screen["theme"]) {
   return {
-    agent: w.agent,
+    agent: sessionAgent(w.session) ? args.agent : w.agent,
     thinking: w.thinking,
     model: w.modelOverride,
     variant: w.variant,
@@ -111,7 +111,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     runRequest("session.inbox.get", sdk.session.inbox.get(request, { signal })),
     runRequest("vcs.get", sdk.vcs.get({}, { signal })),
     History.open(session.projectID),
-    commands(sdk, slashHelp()),
+    commands(sdk, slashHelp(), signal),
     attachments(target, args.file ?? [], args.image ?? [], signal),
     args.outputSchema ? outputSchema(args.outputSchema) : undefined,
     runRequest("app.agents", sdk.app.agents({}, { signal })),
@@ -127,7 +127,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     branch: vcs.branch,
     modelOverride,
     variant: args.variant,
-    agent: (await resolveRunAgent(args.agent ?? config.default_agent)) ?? "coding",
+    agent: sessionAgent(session) ?? (await resolveRunAgent(args.agent ?? config.default_agent)) ?? "coding",
     thinking: !!args.thinking,
     catalog,
     last: "",
@@ -194,6 +194,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
   function exit(next?: Switch) {
     if (exiting) return
     exiting = true
+    lifetime.abort()
+    dismiss()
     active?.abort()
     sideTurn?.abort()
     completeSession.resolve(next)
@@ -376,7 +378,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     input.close()
     await screen.flush()
     try {
-      const text = await editDraft(draft.materialize(), terminal)
+      const text = await editDraft(draft.materialize(), terminal, undefined, signal)
       draft.replace(0, draft.text.length, normalize(text))
     } finally {
       editing = false
@@ -411,7 +413,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
           model: modelOverride ? parseModelReference(modelOverride) : undefined,
           parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
         },
-        signal,
+        root,
       )
       delivery?.accepted()
       if (result.view.revision >= w.inbox.revision) w.inbox = result.view
@@ -450,9 +452,9 @@ async function runSession(target: Target, session: Session, args: Options, root:
         shell,
       )
       if (shell) {
-        let stopping: Promise<boolean | void> | undefined
+        let stopping: ReturnType<typeof interrupt> | undefined
         const cancel = () => {
-          stopping = interrupt(sdk, sessionID, messageID).catch(fail)
+          stopping = interrupt(sdk, sessionID, messageID)
         }
         controller.signal.addEventListener("abort", cancel, { once: true })
         try {
@@ -476,7 +478,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
           controller.signal.removeEventListener("abort", cancel)
           if (stopping) {
             const stopped = await stopping
-            if (stopped !== undefined) transcript.print(t(stopped ? "stopped" : "notActive"))
+            transcript.print(interruptionMessage(stopped))
           }
         }
       } else {
@@ -501,7 +503,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         if (reported && error === reported) return
         throw error
       }
-      if (!shell) transcript.print(t("stopped"))
+      if (!shell) transcript.print(String(runErrorObject(error).data.message))
       if (delivery && !exiting) throw error
     } finally {
       active = undefined
@@ -590,6 +592,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
       edit,
       open,
       signal,
+      mutationSignal: root,
       steer: (msg) => queue(msg, "next_step", [], delivery),
       command: () => send(args, name, files, false, delivery),
     })
@@ -654,7 +657,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         if (active) active.abort()
         else if (activity.inputMessageID) {
           const stopped = await interrupt(sdk, sessionID, activity.inputMessageID)
-          transcript.print(t(stopped ? "stopped" : "notActive"))
+          transcript.print(interruptionMessage(stopped))
         } else transcript.print(t("wait"))
         return
       }
@@ -750,6 +753,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
 
   function dispatch(k: Key): void {
+    if (exiting) return
     if (importing) return own(importing.then(() => dispatch(k)))
     own(key(k))
   }
@@ -812,6 +816,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         await pending.observe(event)
         if (event.type === "session.updated" && event.properties.info.id === sessionID) {
           w.session = event.properties.info
+          w.agent = sessionAgent(w.session, w.agent)!
           void refreshSettings().catch(fail)
           terminal.setTitle(target.directory + " · " + w.session.title)
         }
@@ -868,14 +873,16 @@ async function runSession(target: Target, session: Session, args: Options, root:
     input.close()
     dismiss()
     dialogs.close()
-    await Promise.allSettled([...owned])
-    await history.flush().catch(fail)
     lifetime.abort()
     try {
       if (terminal.active) await screen.flush()
     } finally {
       terminal.close()
     }
+    // Observations have been cancelled. Join admitted writes and local
+    // history only after handing terminal ownership back to the operator.
+    await Promise.allSettled([...owned])
+    await history.flush().catch(fail)
     await stream
   }
 }

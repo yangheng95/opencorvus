@@ -27,11 +27,7 @@ import {
 } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
 import { NotFoundError } from "@/storage/db"
-import {
-  applyRightSidebarConversationPromptOverlay,
-  isRightSidebarConversationSession,
-  rightSidebarConversationExperience,
-} from "@/chat/session"
+import { conversationExecutionPrompt } from "@/chat/identity"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { currentControlLease } from "@/engine/control-lease"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
@@ -440,12 +436,7 @@ async function preparePublicSessionPrompt(
       publicSessionPromptIdentity,
     },
   }
-  const overlaidPrompt = isRightSidebarConversationSession(session)
-    ? applyRightSidebarConversationPromptOverlay(authoredPrompt, {
-        experience: rightSidebarConversationExperience(session)!,
-        taskID: await validatedRightSidebarConversationTaskID(session),
-      })
-    : authoredPrompt
+  const overlaidPrompt = conversationExecutionPrompt(session, authoredPrompt, await validatedRightSidebarConversationTaskID(session))
   const identity = await resolveSessionMessageIdentity({
     session,
     requestedAgentID:
@@ -614,6 +605,7 @@ export function SessionExecutionRoutes() {
         const rejection = projectedWorkerPublicPromptRejection(sessionID)
         if (rejection) return c.json(badRequestBody(rejection), 400)
         const fingerprint = publicSessionExecutionFingerprint(body)
+        const taskID = await validatedRightSidebarConversationTaskID(session)
         const msg = await executePublicSessionExecution({
           sessionID,
           messageID: body.messageID,
@@ -623,7 +615,7 @@ export function SessionExecutionRoutes() {
             return SessionPrompt.command({
               ...command,
               sessionID,
-              extra: { ...turnExtra({ maxSteps, appendSystemPrompt }), publicSessionPromptIdentity: { version: 1, fingerprint } },
+              extra: { ...(taskID && { taskID }), ...turnExtra({ maxSteps, appendSystemPrompt }), publicSessionPromptIdentity: { version: 1, fingerprint } },
             })
           },
           converge: () => convergePromptTurn(sessionID, body.messageID),

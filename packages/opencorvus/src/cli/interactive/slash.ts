@@ -17,7 +17,7 @@ import { configure, type Policy } from "../execution/actions"
 import { isRunAgent } from "../execution/agent"
 import { commandName } from "./commands"
 import { exportSession } from "../execution/export"
-import { pickSession, type Selection } from "../execution/session"
+import { sessionAgent, pickSession, type Selection } from "../execution/session"
 import type { Target } from "../execution/target"
 import { profiles, type Profile } from "../terminal/theme"
 import { renderTool } from "../output/tools"
@@ -79,17 +79,22 @@ export function policy(config: Config) {
 }
 export function effectiveModel(w: Workspace) {
   if (w.modelOverride) return w.modelOverride
-  const agent = w.config.agent?.[w.agent]
+  const selected = sessionAgent(w.session, w.agent)!
+  const agent = w.config.agent?.[selected]
   const configured = agent && "model" in agent ? agent.model : undefined
   const origins = w.origin.agent as Record<string, { model?: string }> | undefined
-  if (origins?.[w.agent]?.model === "session") return configured
+  if (origins?.[selected]?.model === "session") return configured
   if (w.origin.model === "session") return w.config.model
-  const projected = w.agents.find((a) => a.name === w.agent)?.model
+  const projected = w.agents.find((a) => a.name === selected)?.model
   return configured ?? (projected ? projected.providerID + "/" + projected.modelID : w.config.model)
 }
 
 export function identity(w: Workspace) {
-  return [w.agent, (effectiveModel(w) ?? "—") + (w.variant ? " (" + w.variant + ")" : ""), policy(w.config)].join(" · ")
+  return [
+    sessionAgent(w.session, w.agent),
+    (effectiveModel(w) ?? "—") + (w.variant ? " (" + w.variant + ")" : ""),
+    policy(w.config),
+  ].join(" · ")
 }
 export function contextStats(report?: SessionContextResponse) {
   const composition = report?.composition
@@ -139,6 +144,7 @@ type Actions = {
   steer: (text: string) => Promise<void>
   command: () => Promise<void>
   signal: AbortSignal
+  mutationSignal?: AbortSignal
 }
 
 export async function slash(w: Workspace, raw: string, args: string, a: Actions) {
@@ -151,6 +157,7 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
   const { sdk } = w.target
   const sessionID = w.session.id
   const input = { sessionID }
+  const mutation = a.mutationSignal ?? a.signal
   const { pick, print } = a
   const words = args.trim().split(/\s+/)
   const id = words[0]
@@ -220,14 +227,14 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       if (a.sideBusy) throw new Error(t("wait"))
       if (!args.trim()) return print(local("/btw <question>", "/btw <问题>"))
       return a.sideChat(
-        await runRequest("session.createSideChat", sdk.session.createSideChat(input, { signal: a.signal })),
+        await runRequest("session.createSideChat", sdk.session.createSideChat(input, { signal: mutation })),
         args,
       )
     case "rename": {
       if (!args.trim()) return print(local("/rename <title>", "/rename <标题>"))
       w.session = await runRequest(
         "session.update",
-        sdk.session.update({ sessionID, title: args.trim() }, { signal: a.signal }),
+        sdk.session.update({ sessionID, title: args.trim() }, { signal: mutation }),
       )
       a.rename(w.session)
       return print(w.session.title)
@@ -267,25 +274,25 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       if (!a.busy) print(local("Idle. Steering starts or queues a new turn.", "当前空闲，引导消息将启动新轮次或排队。"))
       return a.steer(args)
     case "queue": {
-      const result = await manageInbox(sdk, w.inbox, args, a.signal)
+      const result = await manageInbox(sdk, w.inbox, args, !args.trim() || args.trim() === "list" ? a.signal : mutation)
       if (result.view.revision >= w.inbox.revision) w.inbox = result.view
       return print(result.message)
     }
     case "permissions": {
       if (id === "revoke" && words[1]) {
         const grantID = words[1]
-        const revoked = await runRequest("permission.revoke", sdk.permission.revoke({ grantID }))
+        const revoked = await runRequest("permission.revoke", sdk.permission.revoke({ grantID }, { signal: mutation }))
         return print(revoked ? t("revoked", { id: grantID }) : t("unknown", { id: grantID }))
       }
       if (id && id !== "grants") unknown(args)
-      const grants = await runRequest("permission.grants", sdk.permission.grants())
+      const grants = await runRequest("permission.grants", sdk.permission.grants({}, { signal: a.signal }))
       return print(
         grants.map((g) => [g.id, g.tool_name, g.summary, stateLabel(g.decision_scope ?? "—")].join(" · ")).join("\n") ||
           t("empty"),
       )
     }
     case "cost": {
-      const summary = (w.usage = await runRequest("session.usage", sdk.session.usage(input)))
+      const summary = (w.usage = await runRequest("session.usage", sdk.session.usage(input, { signal: a.signal })))
       return print(
         t("usage", {
           calls: summary.calls,
@@ -296,16 +303,19 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       )
     }
     case "context":
-      w.context = await runRequest("session.context", sdk.session.context(input))
+      w.context = await runRequest("session.context", sdk.session.context(input, { signal: a.signal }))
       return print(describeContext(w.context))
     case "diff": {
       if (id && !["session", "workspace", "staged"].includes(id)) unknown(id)
       const sections =
         id === "workspace" || id === "staged"
-          ? (await runRequest("vcs.diff", sdk.vcs.diff({ mode: id === "workspace" ? "git" : "staged" }))).flatMap((f) =>
-              diffSections(f.file, f.patch ?? "", f.additions, f.deletions),
-            )
-          : (await runRequest("session.diff", sdk.session.diff(input))).flatMap((f) =>
+          ? (
+              await runRequest(
+                "vcs.diff",
+                sdk.vcs.diff({ mode: id === "workspace" ? "git" : "staged" }, { signal: a.signal }),
+              )
+            ).flatMap((f) => diffSections(f.file, f.patch ?? "", f.additions, f.deletions))
+          : (await runRequest("session.diff", sdk.session.diff(input, { signal: a.signal }))).flatMap((f) =>
               diffSections(f.file, unifiedDiff(f.file, f.before, f.after), f.additions, f.deletions),
             )
       if (!sections.length) return print(t("noFiles"))
@@ -354,7 +364,12 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       return print(identity(w))
     }
     case "agent": {
-      w.agents = await runRequest("app.agents", sdk.app.agents())
+      const bound = sessionAgent(w.session)
+      if (bound) {
+        w.agent = bound
+        return print(identity(w))
+      }
+      w.agents = await runRequest("app.agents", sdk.app.agents({}, { signal: a.signal }))
       const agents = w.agents.filter((agent) => !agent.hidden && isRunAgent(agent.name))
       const selected =
         id ||
@@ -391,7 +406,7 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       }
       if (!overlay.preset && !overlay.permissionMode) unknown(selected)
       const previous = w.config.security_preset
-      const updated = await configure(sdk, sessionID, overlay, a.signal)
+      const updated = await configure(sdk, sessionID, overlay, mutation)
       if (updated && selected === "read-only" && previous && previous !== "read-only") w.previousPreset = previous
       if (updated) Object.assign(w, updated)
       return print(t("policy") + " · " + policy(w.config))
@@ -406,7 +421,7 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
         "session.summarize",
         sdk.session.summarize(
           { ...input, ...parseModelReference(model), focus: args || undefined },
-          { signal: a.signal },
+          { signal: mutation },
         ),
       )
       if (!summarized) throw new Error(t("compactFailed"))
@@ -451,17 +466,19 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
         id ||
         (await pick(
           t("selectMessage"),
-          (await runRequest("session.messages", sdk.session.messages(input))).reverse().map((m) => ({
-            value: m.info.id,
-            label:
-              t(m.info.role) +
-              " · " +
-              m.parts
-                .flatMap((p) => (p.type === "text" ? [p.text] : []))
-                .join(" ")
-                .slice(0, 100),
-            hint: m.info.id,
-          })),
+          (await runRequest("session.messages", sdk.session.messages(input, { signal: a.signal })))
+            .reverse()
+            .map((m) => ({
+              value: m.info.id,
+              label:
+                t(m.info.role) +
+                " · " +
+                m.parts
+                  .flatMap((p) => (p.type === "text" ? [p.text] : []))
+                  .join(" ")
+                  .slice(0, 100),
+              hint: m.info.id,
+            })),
         ))
       if (!targetMessageID) return
       const params = { sessionID, targetMessageID }
@@ -495,7 +512,7 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
                 forkConversation: action === "both" || action === "fork",
                 expectedPreviewToken: preview.previewToken,
               },
-              { signal: a.signal },
+              { signal: mutation },
             ),
           )
         } catch (error) {

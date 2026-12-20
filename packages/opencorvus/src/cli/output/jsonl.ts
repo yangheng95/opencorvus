@@ -1,5 +1,7 @@
 import type { EventMessagePartDelta, Part, PermissionRequest, QuestionRequest } from "@opencorvus-ai/sdk"
 
+type InteractionIdentity = { sessionID: string; requestID: string; messageID?: string; toolCallID?: string }
+
 export type RunEvent =
   | ({ type: "text_delta" | "reasoning_delta" } & EventMessagePartDelta["properties"])
   | {
@@ -8,9 +10,9 @@ export type RunEvent =
     }
   | {
       type: "permission_requested"
-      permission: { requestID: string } & Pick<PermissionRequest, "toolName" | "summary">
+      permission: InteractionIdentity & Pick<PermissionRequest, "toolName" | "summary">
     }
-  | { type: "question_requested"; question: { requestID: string } & Pick<QuestionRequest, "questions"> }
+  | { type: "question_requested"; question: InteractionIdentity & Pick<QuestionRequest, "questions"> }
   | {
       type: "result"
       schemaVersion: 2
@@ -35,5 +37,13 @@ export function wireEvent(event: RunEvent, sequence: number) {
 }
 
 export function writeEvent(sessionID: string, event: RunEvent, sequence: number) {
-  process.stdout.write(JSON.stringify({ timestamp: Date.now(), sessionID, ...wireEvent(event, sequence) }) + "\n")
+  const owner =
+    event.type === "permission_requested"
+      ? event.permission.sessionID
+      : event.type === "question_requested"
+        ? event.question.sessionID
+        : sessionID
+  process.stdout.write(
+    JSON.stringify({ timestamp: Date.now(), sessionID: owner, ...wireEvent(event, sequence) }) + "\n",
+  )
 }

@@ -1,5 +1,7 @@
+import { Identifier } from "../../id/id"
 import type { Session } from "@opencorvus-ai/sdk"
 import { runRequest } from "../cmd/run-client"
+import { runErrorObject } from "../run-error"
 import type { Target } from "./target"
 import { sanitize } from "../terminal/markdown"
 import { UI } from "../ui"
@@ -13,12 +15,15 @@ export type Selection = {
   all?: boolean
   fork?: boolean
   worktree?: boolean
+  requestId?: string
   title?: string
   through?: string
   before?: string
   settledOnly?: boolean
   pick?: boolean
 }
+
+export { conversationExecutionAgent as sessionAgent } from "../../chat/identity"
 
 export function eligible(session: Pick<Session, "kind" | "parentID" | "time">) {
   return session.kind === "assistant" && !session.parentID && session.time.archived === undefined
@@ -175,38 +180,29 @@ export async function selectSession(
     if (!source) throw new Error(t(options.fork ? "noFork" : "noSessions"))
   }
   if (!source) {
-    const parent = target
-    const tree = options.worktree
-      ? await runRequest("worktree.create", parent.sdk.worktree.create({ worktreeCreateInput: {} }, { signal }))
-      : undefined
-    try {
-      if (tree) target = parent.at(tree.directory)
-      await beforeCreate?.(target)
-      signal?.throwIfAborted()
+    await beforeCreate?.(target)
+    signal?.throwIfAborted()
+    if (options.worktree) {
+      const requestID = options.requestId ?? Identifier.ascending("message")
       const session = await runRequest(
-        "session.create",
-        target.sdk.session.create({ kind: "assistant", title: options.title }, { signal }),
-      )
-      return { target, session }
-    } catch (error) {
-      if (tree) {
-        try {
-          await runRequest(
-            "worktree.remove",
-            parent.sdk.worktree.remove(
-              { worktreeRemoveInput: { directory: tree.directory, occurrenceID: tree.occurrenceID } },
-              { signal: AbortSignal.timeout(30000) },
-            ),
-          )
-        } catch (cleanup) {
-          throw new AggregateError(
-            [error, cleanup],
-            local("Could not roll back worktree ", "工作树回滚失败 ") + tree.directory,
-          )
+        "session.provision",
+        target.sdk.session.provision({ requestID, title: options.title }, { signal }),
+      ).catch((cause) => {
+        const error = runErrorObject(cause)
+        error.data.provisionRequestID = requestID
+        if (!error.data.statusCode) {
+          error.data.message =
+            String(error.data.message) + local(" · Retry with --request-id ", " · 重试请使用 --request-id ") + requestID
         }
-      }
-      throw error
+        throw error
+      })
+      return { target: target.at(session.directory), session }
     }
+    const session = await runRequest(
+      "session.create",
+      target.sdk.session.create({ kind: "assistant", title: options.title }, { signal }),
+    )
+    return { target, session }
   }
   if (source.directory !== target.directory) target = target.at(source.directory)
   if (!options.fork && !options.worktree) return { target, session: source }

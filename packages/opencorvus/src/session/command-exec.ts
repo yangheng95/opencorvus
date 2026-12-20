@@ -1,3 +1,4 @@
+import { conversationExecutionAgent, conversationExecutionPrompt } from "@/chat/identity"
 import z from "zod"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
 import { Identifier } from "../id/id"
@@ -99,7 +100,7 @@ export namespace SessionCommand {
     const session = await Session.get(input.sessionID)
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()
-    const requestedAgentID = cmd.agent ?? input.agent ?? (await PrimaryAssistantRegistry.defaultID({ config }))
+    const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
     if (!PrimaryAssistantRegistry.isID(requestedAgentID)) {
       const error = new NamedError.Unknown({
         message: `Command agent ${JSON.stringify(requestedAgentID)} is not a primary assistant`,
@@ -152,7 +153,7 @@ export namespace SessionCommand {
       { parts: [...templateParts, ...(input.parts ?? [])] },
     )
 
-    const promptInput = PromptInput.parse({
+    const promptInput = conversationExecutionPrompt(session, PromptInput.parse({
       sessionID: input.sessionID,
       author: "user",
       messageID: input.messageID,
@@ -168,7 +169,7 @@ export namespace SessionCommand {
       },
       parts,
       variant: input.variant,
-    })
+    }), typeof input.extra?.taskID === "string" ? input.extra.taskID : undefined)
 
     // Bind the final plugin-edited parts to the selection checked before expansion.
     Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))

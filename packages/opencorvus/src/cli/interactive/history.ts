@@ -1,7 +1,6 @@
 import type { Composer } from "./composer"
-import { setTimeout as delay } from "node:timers/promises"
-import { t } from "./i18n"
-import { readFile, mkdir, open, rename, stat, unlink } from "node:fs/promises"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "../../util/process-lock"
+import { readFile, mkdir, rename } from "node:fs/promises"
 import path from "node:path"
 import { Global } from "../../global"
 import { saveResult } from "../output/result"
@@ -24,31 +23,7 @@ export class History {
     return history
   }
   private async locked<T>(work: () => Promise<T>): Promise<T> {
-    const lock = this.file + ".lock"
-    const deadline = Date.now() + 5000
-    while (true) {
-      const handle = await open(lock, "wx", 0o600).catch((error) => {
-        if (error.code !== "EEXIST") throw error
-      })
-      if (handle) {
-        try {
-          return await work()
-        } finally {
-          await handle.close()
-          await unlink(lock)
-        }
-      }
-      if (Date.now() >= deadline) throw new Error(t("historyBusy"))
-      const info = await stat(lock).catch((error) => {
-        if (error.code !== "ENOENT") throw error
-      })
-      if (info && Date.now() - info.mtimeMs > 30000) {
-        await unlink(lock).catch((error) => {
-          if (error.code !== "ENOENT") throw error
-        })
-      }
-      await delay(10 + Math.random() * 25)
-    }
+    return withProcessLock(this.file, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, work)
   }
   private async read(): Promise<string[]> {
     const raw = await readFile(this.file, "utf8").catch((error) => {

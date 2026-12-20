@@ -1,3 +1,4 @@
+import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 
@@ -8,24 +9,15 @@ export function serverAddress(value: string): string {
       local("--attach requires one non-empty value (alias --url)", "--attach 需要一个非空值（别名 --url）"),
     )
   const candidate = value.trim()
-  const hasScheme = /^https?:\/\//i.test(candidate)
-  const authority = candidate.replace(/^https?:\/\//i, "").split("/")[0]!
-  const address = hasScheme ? candidate : "http://" + candidate
-  const url = URL.parse(address)
-  if (
-    !authority ||
-    (!hasScheme && !/:\d+$/.test(authority)) ||
-    authority.includes("@") ||
-    authority.endsWith(":") ||
-    !url ||
-    !url.hostname ||
-    url.port === "0" ||
-    /[\s\\?#]/.test(candidate)
-  )
+  const address = /^(?:\[[^\]]+\]|[^:/]+):\d+(?:\/|$)/.test(candidate) ? "http://" + candidate : candidate
+  try {
+    return parseServerBaseUrl(address).href
+  } catch (cause) {
     throw new TypeError(
       local("--attach / --url requires a valid HTTP(S) server address", "--attach / --url 需要有效的 HTTP(S) 服务地址"),
+      { cause },
     )
-  return address.replace(/\/+$/, "")
+  }
 }
 
 /**

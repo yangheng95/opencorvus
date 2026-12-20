@@ -595,6 +595,32 @@ function prepareRolloutMessages(
     return msgIdMap.get(id) ?? invalidRollout(`Missing Message ${id}`)
   }
 
+  function copiedAssistant(id: string) {
+    if (users.has(id)) invalidRollout(`Expected assistant Message ${id}`)
+    return copiedMessage(id)
+  }
+  function rebindUser(source: Message.User, id: string): Message.User {
+    const user = { ...source, id, sessionID: targetSessionID }
+    if (source.copySources) return user
+    const extra = source.extra
+    const enforcement = extra?.structured_output_enforcement
+    const hook = extra?.stop_hook
+    if (source.author === "orchestrator" && enforcement) {
+      user.extra = { ...extra, structured_output_enforcement: {
+        ...enforcement,
+        origin_user_message_id: copiedUser(enforcement.origin_user_message_id),
+        previous_assistant_id: copiedAssistant(enforcement.previous_assistant_id),
+      } }
+    } else if (source.author === "hook" && hook) {
+      user.extra = { ...extra, stop_hook: {
+        ...hook,
+        origin_user_message_id: copiedUser(hook.origin_user_message_id),
+        blocked_message_id: copiedAssistant(hook.blocked_message_id),
+      } }
+    }
+    return user
+  }
+
   const prepared = new Map(messages.map((msg) => {
     const source = { ...msg.data, id: msg.id, sessionID: sourceSessionID } as Message.Info
     const id = msgIdMap.get(msg.id)!
@@ -605,7 +631,7 @@ function prepareRolloutMessages(
           parentID: copiedUser(source.parentID),
           acceptedInputMessageIDs: source.acceptedInputMessageIDs?.map(copiedUser),
         })
-      : { ...source, id, sessionID: targetSessionID }
+      : rebindUser(source, id)
     const tools = new Map(msg.tool_requests.map((req) => [req.id, req]))
     if (source.copySources) {
       const local = new Set([...tools.keys(), ...msg.parts.map((part) => part.id)])

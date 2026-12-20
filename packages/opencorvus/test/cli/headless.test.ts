@@ -5,6 +5,7 @@ import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { Server } from "../../src/server/server"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { Question } from "../../src/question"
 import { Config } from "../../src/config/config"
 import { ShellOutputAccumulator } from "../../src/shell/output"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
@@ -330,6 +331,52 @@ test("an owned question produces a diagnostic tied to the pending request", asyn
   })
 }, 60000)
 
+test("a child question on the live conversation tree exits headless execution with the exact interaction", async () => {
+  await using host = await fixture({ autoRelease: false })
+  const options = { throwOnError: true } as const
+  const root = (await host.sdk.session.create({ kind: "assistant", title: "Delegation" }, options)).data
+  const child = (await host.sdk.session.create({ kind: "assistant", parentID: root.id, title: "Worker" }, options)).data
+  const other = (await host.sdk.session.create({ kind: "assistant", title: "Independent" }, options)).data
+  const cli = host.run(["exec", "ask", "--session", root.id, "--format=json"])
+  await until(() => host.provider.promptRequests().length > 0)
+  await Instance.provide({
+    directory: host.dir,
+    fn: async () => {
+      const requests = [other.id, child.id].map((sessionID) => ({
+        sessionID,
+        requestID: Identifier.ascending("question"),
+        tool: { messageID: Identifier.ascending("message"), callID: Identifier.ascending("call") },
+        questions: [{ header: "Review", question: "Which change?", options: [] }],
+        expireOnDeadline: false,
+      }))
+      const asking = requests.map((request) => Question.ask(request).catch(() => {}))
+      try {
+        const result = await cli
+        expect(result.exit, result.out + result.err).toBe(3)
+        const expected = requests[1]!
+        const identity = {
+          sessionID: child.id,
+          requestID: expected.requestID,
+          messageID: expected.tool.messageID,
+          toolCallID: expected.tool.callID,
+        }
+        const rows = events(result.out)
+        expect(rows.find((row) => row.type === "question_requested")).toMatchObject({
+          sessionID: child.id,
+          question: identity,
+        })
+        expect(rows.at(-1).error).toMatchObject({
+          name: "InteractionRequired",
+          data: { ...identity, kind: "question" },
+        })
+      } finally {
+        for (const request of requests) await Question.reject(request.requestID)
+        await Promise.all(asking)
+      }
+    },
+  })
+}, 60000)
+
 // Windows kill() unconditionally terminates the process. Deliver the signal
 // event in the isolated CLI there, and use the OS signal on POSIX.
 async function interruptible(host: Awaited<ReturnType<typeof fixture>>, args: string[]) {
@@ -406,7 +453,9 @@ test("interrupting an observer preserves the original owner's pending request", 
     if (!requestID) throw new Error("Missing pending request")
     const cli = await interruptible(host, ["exec", "wait", "-s", sessionID, "--format=json"])
     await until(
-      () => host.requests.some((r) => r.path === "/event") && host.requests.some((r) => r.path === "/question"),
+      () =>
+        host.requests.some((r) => r.path === "/event") &&
+        host.requests.some((r) => r.path === `/session/${sessionID}/conversation`),
     )
     await Bun.sleep(200)
     const result = await cli.signal()

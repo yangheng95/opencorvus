@@ -19,7 +19,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/event` | 订阅事件 | `event.subscribe` |
+| GET | `/event` | 订阅事件 错误: `UnknownError`. | `event.subscribe` |
 | GET | `/global/agents` | 列出可在全局配置中选择的主助手 | `global.agents.list` |
 | GET | `/global/automations` | 列出定时自动化任务 错误: `BadRequestError`. | `global.automations.list` |
 | POST | `/global/automations` | 创建定时自动化任务 请求体: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; 错误: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.create` |
@@ -41,7 +41,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/config` | 读取全局配置 错误: `NonCanonicalConfigFileError`. | `global.config.get` |
 | PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`. | `global.config.update` |
 | POST | `/global/dispose` | 释放全局实例 错误: `OwnedPromptControllersError`. | `global.dispose` |
-| GET | `/global/event` | 获取全局事件 | `global.event` |
+| GET | `/global/event` | 获取全局事件 错误: `UnknownError`. | `global.event` |
 | GET | `/global/health` | 检查服务健康状态 | `global.health` |
 | GET | `/global/mcp/discovery` | 扫描全局外部 MCP 服务配置 错误: `BadRequestError`. | `global.mcp.discovery.scan` |
 | POST | `/global/mcp/discovery/dismiss` | 按指纹忽略全局 MCP 发现提示 错误: `BadRequestError`. | `global.mcp.discovery.dismiss` |
@@ -71,7 +71,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/conversations` | 列出网关演化对话 错误: `RsiDomainError`. | `global.rsi.conversations` |
 | GET | `/global/rsi/conversations/{correlationID}` | 读取网关演化对话及当前部署操作 错误: `RsiDomainError`. | `global.rsi.conversation` |
-| GET | `/global/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `RsiDomainError`. | `global.rsi.conversationStream` |
+| GET | `/global/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `RsiDomainError`, `UnknownError`. | `global.rsi.conversationStream` |
 | GET | `/global/rsi/events` | 按顺序读取演化审计事件 错误: `RsiDomainError`. | `global.rsi.events` |
 | POST | `/global/rsi/evolve` | 启动基因组演化 请求体: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | 读取指定代际的 Git 差异 错误: `RsiDomainError`. | `global.rsi.generationDiff` |
@@ -225,7 +225,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/task/{taskID}/conversation/history` | 分页读取较早的任务对话记录 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | 读取指定任务会话的对话记录 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.session` |
 | GET | `/task/{taskID}/debug/task-root-ingresses` | 查看任务根入口调试信息 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
-| GET | `/task/{taskID}/events` | 订阅任务事件 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.events` |
+| GET | `/task/{taskID}/events` | 订阅任务事件 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.events` |
 | GET | `/task/{taskID}/interactions` | 列出任务交互 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.interactions` |
 | POST | `/task/{taskID}/message` | 处理任务消息 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskEmptyMessageError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | 获取任务操作员的模型上下文 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.operatorModelContext` |
@@ -244,7 +244,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/tasks` | 列出项目任务 错误: `BadRequestError`. | `task.list` |
 | GET | `/work-ledger` | 列出工作台账条目 错误: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | 列出已归档的工作台账条目 错误: `BadRequestError`. | `workLedger.listArchived` |
-| GET | `/work-ledger/events` | 订阅工作台账变更通知 | `workLedger.events` |
+| GET | `/work-ledger/events` | 订阅工作台账变更通知 错误: `UnknownError`. | `workLedger.events` |
 | PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | 置顶或取消置顶台账条目 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `workLedger.setItemPinned` |
 | PATCH | `/work-ledger/project/{projectID}/pin` | 置顶或取消置顶台账项目 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`. | `workLedger.setProjectPinned` |
 | GET | `/work-ledger/selection/{kind}/{id}` | 读取工作台账中选定的条目 错误: `BadRequestError`, `NotFoundError`. | `workLedger.selection` |
@@ -256,6 +256,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session` | 列出会话 错误: `BadRequestError`. | `session.list` |
 | POST | `/session` | 创建会话 请求体: `kind`, `metadata`, `parentID`, `permission`, `title`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `session.create` |
 | GET | `/session/global` | 跨项目列出会话 错误: `BadRequestError`. | `session.listGlobal` |
+| POST | `/session/provision` | 在新工作树中创建可按请求标识重取的独立助手会话 请求体: `requestID`, `title`; 错误: `BadRequestError`, `WorktreeNotGitError`. | `session.provision` |
 | GET | `/session/status` | 获取会话状态 错误: `BadRequestError`. | `session.status` |
 | DELETE | `/session/{sessionID}` | 删除会话 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
 | GET | `/session/{sessionID}` | 读取会话 错误: `BadRequestError`, `NotFoundError`. | `session.get` |
@@ -265,15 +266,15 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/session/{sessionID}/command` | 发送命令 请求体: `agent`, `appendSystemPrompt`, `arguments`, `command`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
 | POST | `/session/{sessionID}/composer-prediction` | 为已完成的对话预测下一条可选消息 请求体: `assistantMessageID`, `inputMessageID`, `trigger`; 错误: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
 | GET | `/session/{sessionID}/config` | 读取会话生效配置 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
-| PATCH | `/session/{sessionID}/config` | 更新会话配置覆盖项 请求体: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`; 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
+| PATCH | `/session/{sessionID}/config` | 更新会话配置覆盖项 请求体: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`; 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `SessionSecurityTransitionConflict`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
 | GET | `/session/{sessionID}/context` | 检查会话上下文诊断信息 错误: `BadRequestError`, `NotFoundError`. | `session.context` |
 | GET | `/session/{sessionID}/conversation` | 加载会话对话状态 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | 分页读取较早的会话记录 错误: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | 获取消息差异 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
-| GET | `/session/{sessionID}/events` | 订阅会话事件 | `session.events` |
+| GET | `/session/{sessionID}/events` | 订阅会话事件 错误: `UnknownError`. | `session.events` |
 | POST | `/session/{sessionID}/fork` | 创建会话分支 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | 列出会话分支 错误: `BadRequestError`, `NotFoundError`. | `session.forks` |
-| GET | `/session/{sessionID}/harness/stream` | 流式读取运行框架端口的实时事件 错误: `BadRequestError`, `NotFoundError`. | `session.harnessStream` |
+| GET | `/session/{sessionID}/harness/stream` | 流式读取运行框架端口的实时事件 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | 清空会话收件箱中的待处理消息 错误: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
 | GET | `/session/{sessionID}/inbox` | 获取会话收件箱队列 错误: `BadRequestError`, `NotFoundError`. | `session.inbox.get` |
 | POST | `/session/{sessionID}/inbox` | 向会话收件箱队列添加消息 请求体: `agent`, `lane`, `model`, `parts`, `requestID`, `variant`, `wakeup`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`, `TaskGlobalProjectBindingError`. | `session.inbox.enqueue` |
@@ -283,7 +284,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/session/{sessionID}/init` | 初始化会话 请求体: `messageID`, `modelID`, `providerID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
 | GET | `/session/{sessionID}/instructions` | 列出会话指令来源 错误: `BadRequestError`, `NotFoundError`. | `session.instructions` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | 读取会话交互式产物 错误: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | 订阅 MCP 应用能力变更 错误: `BadRequestError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | 订阅 MCP 应用能力变更 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
 | POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | 转发 MCP 应用请求 错误: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | 获取会话消息 错误: `BadRequestError`, `NotFoundError`. | `session.messages` |
 | POST | `/session/{sessionID}/message` | 发送消息 请求体: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
@@ -292,7 +293,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | 删除消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | 读取消息片段 错误: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | 更新消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
-| GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 | `session.nativeControlEvents` |
+| GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 错误: `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | 预览或应用会话文件回退和对话分支 请求体: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | 运行终端命令 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | 列出旁支对话 错误: `NotFoundError`. | `session.sideChats` |
@@ -358,7 +359,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/gateway/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/conversations` | 列出网关演化对话 错误: `RsiDomainError`. | `gateway.rsi.conversations` |
 | GET | `/gateway/rsi/conversations/{correlationID}` | 读取网关演化对话及当前部署操作 错误: `RsiDomainError`. | `gateway.rsi.conversation` |
-| GET | `/gateway/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `RsiDomainError`. | `gateway.rsi.conversationStream` |
+| GET | `/gateway/rsi/conversations/{correlationID}/stream` | 流式读取网关演化对话 错误: `RsiDomainError`, `UnknownError`. | `gateway.rsi.conversationStream` |
 | GET | `/gateway/rsi/events` | 按顺序读取演化审计事件 错误: `RsiDomainError`. | `gateway.rsi.events` |
 | POST | `/gateway/rsi/evolve` | 启动基因组演化 请求体: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | 读取指定代际的 Git 差异 错误: `RsiDomainError`. | `gateway.rsi.generationDiff` |
@@ -394,7 +395,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/panel/knowledge/memory/{id}` | 删除记忆文件 错误: `NotFoundError`. | `panel.knowledge.memory.delete` |
 | GET | `/panel/knowledge/memory/{id}` | 读取记忆文件的全部片段 错误: `NotFoundError`. | `panel.knowledge.memory.get` |
 | POST | `/panel/message` | 处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message` |
-| POST | `/panel/message/stream` | 以流式方式处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message.stream` |
+| POST | `/panel/message/stream` | 以流式方式处理桌面面板消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `UnknownError`. | `panel.message.stream` |
 
 ### 专家团
 
@@ -574,7 +575,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `NotFoundError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `NotFoundError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | 写入伪终端输入 请求体: `data`; 错误: `BadRequestError`, `NotFoundError`. | `pty.input` |
-| GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `NotFoundError`. | `pty.output` |
+| GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `NotFoundError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | 打开系统终端 请求体: `cwd`, `profileID`; 错误: `BadRequestError`. | `terminal.open` |
 | GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`. | `terminal.profiles` |
 

@@ -83,6 +83,17 @@ const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
   "schedule",
 ] as const
 
+export function conversationExecutionAgent(session: RightSidebarConversationIdentityInput, requested?: string) {
+  return rightSidebarConversationAgentID(session) ?? requested
+}
+
+export function conversationExecutionPrompt<T extends Omit<SessionPrompt.PromptInput, "sessionID">>(
+  session: RightSidebarConversationIdentityInput, prompt: T, taskID?: string,
+): T {
+  const experience = rightSidebarConversationAgentID(session)
+  return experience ? applyRightSidebarConversationPromptOverlay(prompt, { experience, taskID }) : prompt
+}
+
 export function applyRightSidebarConversationPromptOverlay<T extends Omit<SessionPrompt.PromptInput, "sessionID">>(
   prompt: T,
   context: { experience: ConversationExperience; taskID?: string },

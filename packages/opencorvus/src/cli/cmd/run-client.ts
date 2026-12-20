@@ -8,11 +8,13 @@ export async function runRequest<T>(
   const result = await request
   if (result.error !== undefined || result.response?.ok === false || result.data === undefined) {
     const error = runErrorObject(result.error ?? new Error(`${operation} returned no data`))
+    const requestID = result.response?.headers.get("x-opencorvus-request-id")
     throw {
       name: error.name,
       data: {
         ...error.data,
         operation,
+        ...(requestID && !error.data.requestID && { requestID }),
         ...(result.response ? { statusCode: result.response.status } : {}),
         message:
           error.data.message ||

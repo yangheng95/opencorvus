@@ -1,3 +1,4 @@
+import { local } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { Server } from "../../server/server"
 import * as fsp from "node:fs/promises"
@@ -129,7 +130,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   }
 
   if (!Flag.OPENCORVUS_SERVER_PASSWORD) {
-    console.log("Warning: OPENCORVUS_SERVER_PASSWORD is not set; server is unsecured.")
+    console.log(local("Warning · OPENCORVUS_SERVER_PASSWORD is unset. The server is unsecured.", "警告 · 未设置 OPENCORVUS_SERVER_PASSWORD，服务未启用密码保护。"))
   }
   const managed = managedLifecycleInput(args)
   const resolvedOptions = await resolveNetworkOptions(args)

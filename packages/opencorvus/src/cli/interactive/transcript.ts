@@ -18,7 +18,7 @@ import type { RunEvent } from "../output/jsonl"
 import { redactInvocation, renderTool } from "../output/tools"
 import { MarkdownStream, renderMarkdown, sanitize } from "../terminal/markdown"
 import type { Screen } from "../terminal/screen"
-import { t } from "./i18n"
+import { participantLabel, t } from "./i18n"
 import type { Workspace } from "./slash"
 
 export function formatShellOutput(output: string, exit: unknown) {
@@ -43,6 +43,7 @@ type Reply = VisibleMessageWithParts | SessionShellResponse
 
 export class Transcript {
   private users = new Set<string>()
+  private authors = new Map<string, string>()
   private shell = new Set<string>()
   private tools = new Map<string, ToolPart>()
   private recent = new Map<string, ToolPart>()
@@ -80,6 +81,7 @@ export class Transcript {
   }
   private message(info: Reply["info"]) {
     if (info.role === "user") {
+      this.authors.set(info.id, participantLabel(info))
       const origin = UserInputProvenance.read(info.extra)
       if (origin?.surface === "session.shell" && !this.users.has(info.id))
         this.user(info.id, t("shell") + " · !" + origin.literalText, true)
@@ -137,7 +139,10 @@ export class Transcript {
       this.output.part(part, settled)
       return
     } else if (part.type === "text" && !this.users.has(part.messageID)) {
-      this.screen.commit("\n" + paint(this.format, "userBadge", "❯ ", [1]) + sanitize(part.text))
+      const speaker = this.authors.get(part.messageID) ?? t("user")
+      this.screen.commit(
+        "\n" + paint(this.format, "userBadge", "❯ " + sanitize(speaker) + " · ", [1]) + sanitize(part.text),
+      )
     } else if (part.type === "file") this.print("@" + (part.filename ?? part.mime))
     else return
     this.output.complete.set(part.id, part.messageID)
@@ -179,6 +184,7 @@ export class Transcript {
       for (const [id, part] of this.live) if (part.messageID === messageID) this.remove(id)
       for (const [id, part] of this.tools) if (part.messageID === messageID) this.remove(id)
       this.output.assistants.delete(messageID)
+      this.authors.delete(messageID)
       this.parents.delete(messageID)
     }
   }

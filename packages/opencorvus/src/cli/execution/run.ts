@@ -14,7 +14,7 @@ import { withTarget } from "./target"
 import { local } from "../interactive/i18n"
 import { resolveReview, reviewSummary, type Review } from "./review"
 import { validateSubmission, type Policy } from "./actions"
-import { sessionTitle, selectSession, type Selection } from "./session"
+import { sessionAgent, sessionTitle, selectSession, type Selection } from "./session"
 import { attachments, prepareInput } from "./attachments"
 import { stallTimeout, turn } from "./turn"
 
@@ -123,7 +123,7 @@ export async function run(args: Options) {
         controller.signal.throwIfAborted()
         const ms = stallTimeout()
         const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
-        const { target, session } = await selectSession(initial, { ...args, title }, signal)
+        const { target, session } = await selectSession(initial, { ...args, title, requestId: inputMessageID }, signal)
         sessionID = session.id
         if (args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command) {
           return {
@@ -154,7 +154,7 @@ export async function run(args: Options) {
               appendSystemPrompt: args.appendSystemPrompt,
               text: comparison ? JSON.stringify({ ...comparison, focus: prepared.text }) : prepared.text,
               files: prepared.files,
-              agent,
+              agent: sessionAgent(session, agent),
               model: args.model,
               variant: args.variant,
               command: args.command,
@@ -190,17 +190,19 @@ export async function run(args: Options) {
       process.stdout.write(output + (output.endsWith("\n") ? "" : "\n"))
     }
   } catch (cause) {
-    const error = runErrorObject(controller.signal.reason ?? cause)
+    const received = runErrorObject(cause)
+    const error = received.data.interruption ? received : runErrorObject(controller.signal.reason ?? cause)
     if (error.name === "UICancelledError") return
-    if (error.data.abortError)
-      error.data.message = String(error.data.message) + local(" Abort failed: ", " 中止失败 ") + error.data.abortError
     if (args.format === "json") writeRunError(error, sessionID)
     else
       process.stderr.write(
-        sanitize(FormatError(controller.signal.reason ?? cause) ?? String(error.data.message ?? error.name)) + "\n",
+        sanitize(
+          (error.data.interruption ? undefined : FormatError(controller.signal.reason ?? cause)) ??
+            String(error.data.message ?? error.name),
+        ) + "\n",
       )
     process.exitCode =
-      error.name === "Interrupted"
+      error.name === "Interrupted" || error.name === "InterruptionDeclined" || error.name === "InterruptionFailed"
         ? ExitCode.INTERRUPTED
         : error.name === "InteractionRequired"
           ? ExitCode.INTERACTION_REQUIRED

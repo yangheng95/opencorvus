@@ -10,10 +10,7 @@ import { resolveSessionMessageIdentity } from "./message-identity"
 import type { UserMessagePersistenceHooks } from "./prompt/parts"
 import { preflightUserMessageModel, preparedUserMessageFromPreflight } from "./prompt/parts"
 import { PanelSurface } from "@/panel/capability"
-import {
-  applyRightSidebarConversationPromptOverlay,
-  rightSidebarConversationExperience,
-} from "@/chat/identity"
+import { conversationExecutionPrompt } from "@/chat/identity"
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { type ExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
@@ -177,10 +174,7 @@ export namespace SessionWake {
     const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
     const layers = await EffectiveConfig.layers({ sessionID })
     const config = await layers.effective()
-    const experience = rightSidebarConversationExperience(session)
-    const prompt = experience
-      ? SessionPrompt.PromptInput.parse(applyRightSidebarConversationPromptOverlay(promptInput, { experience }))
-      : promptInput
+    const prompt = conversationExecutionPrompt(session, promptInput)
     const identity = await resolveSessionMessageIdentity({
       session,
       requestedAgentID: SessionPrompt.getSessionRuntimeContract(sessionID)?.identity.agentID ?? prompt.agent,

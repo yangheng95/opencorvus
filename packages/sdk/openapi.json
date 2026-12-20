@@ -34638,6 +34638,33 @@
             },
             "description": "Bad request"
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -40799,6 +40826,33 @@
               }
             },
             "description": "Event stream"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Subscribe to events",
@@ -58304,6 +58358,33 @@
             },
             "description": "RSI domain error"
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -66408,6 +66489,33 @@
               }
             },
             "description": "Event stream"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Get global events",
@@ -69482,6 +69590,33 @@
               }
             },
             "description": "RSI domain error"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           },
           "409": {
             "content": {
@@ -87601,6 +87736,33 @@
             },
             "description": "Bad request"
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -91882,6 +92044,33 @@
               }
             },
             "description": "Not found"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Stream PTY output",
@@ -92594,6 +92783,102 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.listGlobal({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/provision": {
+      "post": {
+        "description": "Replay the same project request ID to recover the committed session and its worktree directory.",
+        "operationId": "session.provision",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "requestID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "requestID"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Provisioned session"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
+          }
+        },
+        "summary": "Provision a standalone assistant session in a fresh worktree",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.provision({\n  ...\n})"
           }
         ]
       }
@@ -95140,6 +95425,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionSecurityTransitionConflict",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskPromptProfileImmutableError",
                           "type": "string"
                         }
@@ -95174,7 +95479,7 @@
                 }
               }
             },
-            "description": "Task creation binding owns the root expert-squad profile"
+            "description": "Active execution owns session security or Task creation owns the root expert-squad profile"
           },
           "503": {
             "content": {
@@ -101145,6 +101450,33 @@
               }
             },
             "description": "Session event stream"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Subscribe to session events",
@@ -101526,6 +101858,33 @@
               }
             },
             "description": "Not found"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Stream live HarnessPort events",
@@ -102952,6 +103311,33 @@
               }
             },
             "description": "Not found"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Subscribe to MCP App capability changes",
@@ -104352,6 +104738,33 @@
               }
             },
             "description": "Refresh the indicated ownership records, including on connection"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Subscribe to browser and desktop control changes for a session",
@@ -132204,6 +132617,33 @@
             },
             "description": "Not found"
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -138428,6 +138868,33 @@
             },
             "description": "Bad request"
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -141388,6 +141855,33 @@
               }
             },
             "description": "Work Ledger change stream"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "UnknownError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           }
         },
         "summary": "Subscribe to Work Ledger change notifications",

@@ -6,9 +6,10 @@ import path from "node:path"
 import { splitCommandArgs } from "../argv"
 import { t } from "./i18n"
 
-function execute(exe: string, args: string[], text?: string) {
+function execute(exe: string, args: string[], text?: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   return new Promise<void>((resolve, reject) => {
-    const child = spawn(exe, args, { stdio: text === undefined ? "inherit" : ["pipe", "ignore", "ignore"] })
+    const child = spawn(exe, args, { signal, stdio: text === undefined ? "inherit" : ["pipe", "ignore", "ignore"] })
     child.once("error", reject)
     child.once("close", (code) =>
       code === 0 ? resolve() : reject(new Error(t("exitCode", { exe, code: String(code) }))),
@@ -24,6 +25,7 @@ export async function editDraft(
   draft: string,
   terminal: { suspend(): void; resume(): void },
   command = process.env.VISUAL || process.env.EDITOR,
+  signal?: AbortSignal,
 ) {
   if (!command) throw new Error(t("editorMissing"))
   let argv: string[]
@@ -39,10 +41,10 @@ export async function editDraft(
     await writeFile(file, draft, { mode: 0o600, flag: "wx" })
     terminal.suspend()
     try {
-      await execute(exe!, [...args, file])
+      await execute(exe!, [...args, file], undefined, signal)
       return await readFile(file, "utf8")
     } finally {
-      terminal.resume()
+      if (!signal?.aborted) terminal.resume()
     }
   } finally {
     await unlink(file).catch(() => {})

@@ -47,7 +47,7 @@ test("each attachment consumes one operand and execution selectors survive parsi
   )
 })
 
-test("session selection rolls back exactly the managed worktree on failed admission", async () => {
+test("fresh worktree selection sends a single recoverable provisioning identity", async () => {
   const calls: unknown[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -55,20 +55,15 @@ test("session selection rolls back exactly the managed worktree on failed admiss
     async fetch(req) {
       const url = new URL(req.url)
       calls.push([req.method, url.pathname, url.searchParams.get("directory"), await req.json()])
-      if (url.pathname === "/session")
-        return Response.json({ name: "AdmissionError", data: { message: "failed" } }, { status: 400 })
-      return Response.json(req.method === "DELETE" ? true : { directory: "/tree", occurrenceID: "selected" })
+      return Response.json({ directory: "/tree", id: "ses_selected" })
     },
   })
   try {
     await withTarget({ attach: server.url.origin, dir: "/repo" }, async (target) => {
-      await expect(selectSession(target, { worktree: true })).rejects.toMatchObject({ name: "AdmissionError" })
+      const selected = await selectSession(target, { worktree: true, requestId: "msg_create" })
+      expect([selected.session.id, selected.target.directory]).toEqual(["ses_selected", "/tree"])
     })
-    expect(calls).toEqual([
-      ["POST", "/experimental/worktree", "/repo", {}],
-      ["POST", "/session", "/tree", { kind: "assistant" }],
-      ["DELETE", "/experimental/worktree", "/repo", { directory: "/tree", occurrenceID: "selected" }],
-    ])
+    expect(calls).toEqual([["POST", "/session/provision", "/repo", { requestID: "msg_create" }]])
   } finally {
     await server.stop(true)
   }
@@ -81,7 +76,8 @@ test("the live server supplies instruction sources, Git review statistics and se
   const head = git("rev-parse", "HEAD")
   const branch = git("branch", "--show-current")
   await writeFile(path.join(cwd, "AGENTS.md"), "Use the project conventions.\n")
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
+  // Let the request deadline own cold project startup and the Git review.
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 30, fetch: Server.App().fetch })
   try {
     await withTarget({ attach: server.url.origin, dir: cwd }, async (target) => {
       const signal = AbortSignal.timeout(30000)
@@ -178,7 +174,13 @@ test("localized catalog covers aliases, preferences and indexed code blocks", ()
         expect(catalog.find((c) => c.value === word)?.hint).toContain(entry.description[lang === "en-US" ? 0 : 1])
       }
   }
-  const w = { modelOverride: "p/m", agent: "coding", thinking: true, variant: "high" } as Workspace
+  const w = {
+    session: { kind: "assistant" },
+    modelOverride: "p/m",
+    agent: "coding",
+    thinking: true,
+    variant: "high",
+  } as Workspace
   expect(preferences(w, { words: [], outputLastMessage: "a", outputSchema: "b" }, "dark")).toEqual({
     model: "p/m",
     agent: "coding",

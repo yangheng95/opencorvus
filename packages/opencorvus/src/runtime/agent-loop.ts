@@ -295,7 +295,7 @@ export type ExecuteTurnStepInput = {
 }
 
 export type BeforeTurnStepDecision<TResult = void> =
-  | ({ kind: "execute" } & Omit<ExecuteTurnStepInput, "step" | "sessionID" | "abort">)
+  | ({ kind: "execute"; consumedSteps?: number } & Omit<ExecuteTurnStepInput, "step" | "sessionID" | "abort">)
   | { kind: "continue"; resetStep?: boolean }
   | { kind: "break"; result?: TResult }
 
@@ -642,12 +642,13 @@ export namespace AgentLoop {
         continue
       }
       if (abort.aborted) return { steps: step, outcome: "aborted" }
-      const { kind: _kind, ...messages } = next
+      const { kind: _kind, consumedSteps, ...messages } = next
+      if (consumedSteps !== undefined) step = Math.max(step, consumedSteps)
       const turn = await adapter.executeStep({ ...messages, sessionID, abort, step: ++step })
       const after = await adapter.afterStep?.({ sessionID, step, turn, lastUser: messages.lastUser, abort })
       if (after?.kind === "stop") return { steps: step, outcome: "stop", result: after.result }
       if (!after && turn === "stop") return { steps: step, outcome: "stop" }
-      if (turn === "restart" || after?.resetStep) step = 0
+      if (after?.resetStep) step = 0
     }
   }
 }

@@ -1,3 +1,4 @@
+import { local } from "../interactive/i18n"
 import type { Argv } from "yargs"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
@@ -8,9 +9,13 @@ export const ForkCommand = cmd({
   builder: (parser: Argv) =>
     continuationOptions(parser)
       .options({
-        through: { type: "string", requiresArg: true, describe: "include this message" },
-        before: { type: "string", requiresArg: true, describe: "stop before this message" },
-        "settled-only": { type: "boolean" },
+        through: { type: "string", requiresArg: true, describe: local("include this message", "包含这条消息") },
+        before: {
+          type: "string",
+          requiresArg: true,
+          describe: local("stop before this message", "在这条消息之前停止"),
+        },
+        "settled-only": { type: "boolean", describe: local("include settled turns only", "仅包含已结束的轮次") },
       })
       .conflicts("through", "before"),
   handler: async (args) => {

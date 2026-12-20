@@ -1,3 +1,4 @@
+import { local } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
@@ -7,18 +8,21 @@ import { cmd } from "./cmd"
 
 const QueryCommand = cmd({
   command: "$0 <query>",
-  describe: "run a read-only SQL query against the OpenCorvus database",
+  describe: local(
+    "run a read-only SQL query against the OpenCorvus database",
+    "在 OpenCorvus 数据库中执行只读 SQL 查询",
+  ),
   builder: (yargs: Argv) => {
     return yargs
       .positional("query", {
         type: "string",
-        describe: "SQL query to execute",
+        describe: local("SQL query to execute", "要执行的 SQL 查询"),
       })
       .option("format", {
         type: "string",
         choices: ["json", "tsv"],
         default: "tsv",
-        describe: "Output format",
+        describe: local("Output format", "输出格式"),
       })
   },
   handler: async (args: { query?: string; format: string }) => {
@@ -79,7 +83,7 @@ const QueryCommand = cmd({
 
 const PathCommand = cmd({
   command: "path",
-  describe: "print the database path",
+  describe: local("print the database path", "显示数据库路径"),
   handler: async () => {
     const { Database } = await import("../../storage/db")
     console.log(Database.Path())
@@ -89,21 +93,28 @@ const PathCommand = cmd({
 /** Strict DB and project scratch reset after all in-memory instances are disposed. */
 const ResetCommand = cmd({
   command: "reset",
-  describe:
+  describe: local(
     "wipe the global opencorvus SQLite DB and project scratch (worktrees, ownership markers, snapshots). DESTRUCTIVE — there is no undo.",
+    "清除全局 OpenCorvus SQLite 数据库和项目临时数据（工作树、所有权标记和快照）。此操作无法撤销。",
+  ),
   builder: (yargs: Argv) => {
     return yargs.option("force", {
       type: "boolean",
       default: false,
-      describe: "skip the confirmation prompt (non-interactive / CI).",
+      describe: local("skip the confirmation prompt (non-interactive / CI).", "跳过确认提示（非交互模式或持续集成）。"),
     })
   },
   handler: async (args: { force: boolean }) => {
     const { Database } = await import("../../storage/db")
     const { Instance } = await import("../../project/instance")
     if (!args.force) {
-      UI.error("opencorvus db reset is DESTRUCTIVE — wipes DB + worktrees + ownership + snapshots.")
-      UI.error("Re-run with --force to proceed.")
+      UI.error(
+        local(
+          "opencorvus db reset is DESTRUCTIVE — wipes DB + worktrees + ownership + snapshots.",
+          "opencorvus db reset 会清除数据库、工作树、所有权标记和快照。此操作无法撤销。",
+        ),
+      )
+      UI.error(local("Re-run with --force to proceed.", "如要继续，请加上 --force 重新运行。"))
       process.exit(ExitCode.FAILURE)
     }
 
@@ -117,7 +128,12 @@ const ResetCommand = cmd({
         console.log(`✓ ${result.label}: ${result.path}`)
       }
       console.log("")
-      console.log("opencorvus db reset complete. Next process start will rebuild schema from DDL.")
+      console.log(
+        local(
+          "opencorvus db reset complete. Next process start will rebuild schema from DDL.",
+          "opencorvus db reset 已完成。下次启动时将重建数据库结构。",
+        ),
+      )
     } catch (error) {
       process.exitCode = ExitCode.FAILURE
       throw error
@@ -127,31 +143,39 @@ const ResetCommand = cmd({
 
 const ConvergeProjectIdentitiesCommand = cmd({
   command: "converge-project-identities <worktree> <canonical-project-id>",
-  describe: "atomically converge duplicate Project rows for one physical worktree",
+  describe: local(
+    "atomically converge duplicate Project rows for one physical worktree",
+    "以原子操作合并同一物理工作树的重复项目记录",
+  ),
   builder: (yargs: Argv) => {
     return yargs
       .positional("worktree", {
         type: "string",
         demandOption: true,
-        describe: "Physical worktree shared by the duplicate Project rows",
+        describe: local("Physical worktree shared by the duplicate Project rows", "重复项目记录共用的物理工作树"),
       })
       .positional("canonical-project-id", {
         type: "string",
         demandOption: true,
-        describe: "Existing Project ID that will remain authoritative",
+        describe: local("Existing Project ID that will remain authoritative", "要保留的现有项目标识"),
       })
       .option("force", {
         type: "boolean",
         default: false,
-        describe: "confirm the durable identity mutation",
+        describe: local("confirm the durable identity mutation", "确认永久更改项目标识"),
       })
   },
   handler: async (args: { worktree: string; canonicalProjectId: string; force: boolean }) => {
     const { Instance } = await import("../../project/instance")
     const { ProjectIdentityConvergence } = await import("../../project/identity-convergence")
     if (!args.force) {
-      UI.error("Project identity convergence is a durable repair operation.")
-      UI.error("Re-run with --force after reviewing the duplicate Project identities.")
+      UI.error(local("Project identity convergence is a durable repair operation.", "合并项目标识会永久更改项目记录。"))
+      UI.error(
+        local(
+          "Re-run with --force after reviewing the duplicate Project identities.",
+          "核对重复的项目标识后，请加上 --force 重新运行。",
+        ),
+      )
       process.exitCode = ExitCode.FAILURE
       return
     }

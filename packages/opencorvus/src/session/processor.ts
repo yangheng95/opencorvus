@@ -11,6 +11,7 @@ import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createStepTimingTracker } from "@opencorvus-ai/util/token-throughput"
 import { Database, NotFoundError } from "@/storage/db"
+import { continuationSource } from "./completed-reply"
 import { MessageStore } from "./message-store"
 import type { CompactionCheck } from "@/runtime/agent-loop"
 import { Identifier } from "@/id/id"
@@ -2835,6 +2836,12 @@ export namespace SessionProcessor {
             }
             input.assistantMessage.time.completed = Date.now()
             if (continuation) {
+              const source = continuation.info.role === "user" && continuationSource(continuation.info)
+              if (!source || source.assistantID !== input.assistantMessage.id ||
+                  continuation.info.sessionID !== input.sessionID ||
+                  !Message.acceptsInputMessage(input.assistantMessage, source.inputID)) {
+                throw new Error(`Continuation does not belong to assistant ${input.assistantMessage.id}`)
+              }
               // The physical step is complete. Only a committed owner boundary
               // or Tool control also settles its own activation before continuation.
               if (!completedOwnerBoundary && !committedToolControl) delete input.assistantMessage.finish

@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono"
 import { BrowserSessionPath, BrowserTabPath, nativeControlPeer, type BrowserCommand } from "../native-control-peer"
-import { streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, streamGlobalSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 import {
@@ -441,6 +441,7 @@ export function BrowserRoutes() {
         summary: "Stream live CDP screencast frames for a Browser Use session over SSE",
         operationId: "browser.stream",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Server-Sent Events with ready (ownership) followed by frame (screencast image) events",
             content: { "text/event-stream": { schema: resolver(BrowserStreamData) } },

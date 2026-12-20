@@ -8,7 +8,7 @@ import { Pty } from "@/pty"
 import { NotFoundError } from "../../storage/db"
 import { errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
 import { PtyOutputStreamEvent, type PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 
@@ -215,6 +215,7 @@ export const PtyRoutes = lazy(() =>
         description: "Stream buffered and live Pseudo Terminal (PTY) output through Server-Sent Events (SSE).",
         operationId: "pty.output",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "PTY output stream",
             content: {

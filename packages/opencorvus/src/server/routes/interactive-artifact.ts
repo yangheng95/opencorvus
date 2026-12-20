@@ -11,7 +11,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse } from "../error"
-import { createSerializedSSEWriter, streamProjectSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamProjectSSE } from "../sse"
 import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
 
 export const InteractiveArtifactRoutes = lazy(() =>
@@ -103,6 +103,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
           "Authorize with one message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.",
         operationId: "interactiveArtifact.eventsMcpApp",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "MCP App Host event stream",
             content: { "text/event-stream": { schema: resolver(McpAppHostEvent) } },

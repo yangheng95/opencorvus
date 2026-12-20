@@ -23,7 +23,7 @@ import {
 } from "@/engine/engine.sql"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
 import { findInteractionByExternal } from "@/engine/store"
-import { dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs } from "@/engine/task-root-ingress-delivery"
+import { dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs, persistTaskRootIngressInTransaction, shutdownFrontierInTransaction } from "@/engine/task-root-ingress-delivery"
 import { persistBrowserPreviewTarget, promoteBrowserPreviewTarget } from "@/browser-preview/persist"
 import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { rewindTask, clearRewindCursor, taskRewindCursor } from "@/engine/rewind"
@@ -123,6 +123,8 @@ try {
                 time_created: now,
               })
               .run()
+            persistTaskRootIngressInTransaction(db, { id, session_id: root.id },
+              { taskCreation: { taskID: id } }, { taskCreationID: id }, now)
           })
           runtimeTasks.push({ taskID: id, sessionID: root.id })
         }
@@ -385,7 +387,8 @@ try {
         const handoffs = Array.from({ length: 25 }, (_, index) => {
           const reason = `shutdown-${label}-${index}`
           const result = persistProcessShutdownRecoveryHandoffs({
-            tasks: [{ taskID: task.taskID, ownedSessionIDs: [task.sessionID] }],
+            tasks: [{ taskID: task.taskID, ownedSessionIDs: [task.sessionID],
+              frontierID: Database.use(db => shutdownFrontierInTransaction(db, task.taskID)) }],
             reason,
           })
           if (result.length !== 1) throw new Error("Expected one active Task handoff")

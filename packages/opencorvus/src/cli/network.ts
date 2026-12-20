@@ -1,31 +1,35 @@
+import { local } from "./interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 import { DEFAULT_MDNS_DOMAIN, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from "../server/defaults"
 
 const options = {
   port: {
     type: "number" as const,
-    describe: "port to listen on",
+    describe: local("port to listen on", "监听端口"),
     defaultDescription: String(DEFAULT_SERVER_PORT),
   },
   hostname: {
     type: "string" as const,
-    describe: "hostname to listen on",
+    describe: local("hostname to listen on", "监听主机名"),
     defaultDescription: DEFAULT_SERVER_HOST,
   },
   mdns: {
     type: "boolean" as const,
-    describe: "enable mDNS service discovery (defaults hostname to 0.0.0.0)",
+    describe: local(
+      "enable mDNS service discovery (defaults hostname to 0.0.0.0)",
+      "启用 mDNS 服务发现（默认监听 0.0.0.0）",
+    ),
     defaultDescription: "false",
   },
   "mdns-domain": {
     type: "string" as const,
-    describe: "custom domain name for mDNS service",
+    describe: local("custom domain name for mDNS service", "自定义 mDNS 服务域名"),
     defaultDescription: DEFAULT_MDNS_DOMAIN,
   },
   cors: {
     type: "string" as const,
     array: true,
-    describe: "additional domains to allow for CORS",
+    describe: local("additional domains to allow for CORS", "允许跨域资源共享（CORS）的其他域名"),
     default: [] as string[],
   },
 }

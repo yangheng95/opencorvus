@@ -1,3 +1,4 @@
+import { runErrorObject } from "../run-error"
 import type { OpenCorvusClient, FilePartInput, OutputFormat } from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
@@ -13,9 +14,6 @@ export type Policy = {
 
 export async function configure(sdk: OpenCorvusClient, sessionID: string, options: Policy, signal: AbortSignal) {
   if (!options.preset && !options.permissionMode && !options.sandbox) return
-  // Security is evaluated on every tool invocation, including attached turns.
-  const status = (await runRequest("session.status", sdk.session.status({}, { signal })))[sessionID]
-  if (status?.type === "streaming" || status?.type === "retry") throw new Error(t("modeBusy"))
   return runRequest(
     "session.config.update",
     sdk.session.config.update(
@@ -29,7 +27,10 @@ export async function configure(sdk: OpenCorvusClient, sessionID: string, option
       },
       { signal },
     ),
-  )
+  ).catch((error) => {
+    if (error.name === "SessionSecurityTransitionConflict") error.data.message = t("modeBusy")
+    throw error
+  })
 }
 
 export type Submission = {
@@ -93,14 +94,39 @@ export async function submit(sdk: OpenCorvusClient, input: Submission, signal: A
   return { info: reply.info, parts: reply.parts }
 }
 
-export function interrupt(sdk: OpenCorvusClient, sessionID: string, expectedInputMessageID: string) {
-  return runRequest(
-    "session.abort",
-    sdk.session.abort(
-      { sessionID, expectedInputMessageID },
-      {
-        signal: AbortSignal.timeout(10000),
-      },
-    ),
-  )
+export type Interruption =
+  | { outcome: "accepted" | "already_settled" | "occurrence_changed" }
+  | { outcome: "transport_failed"; error: string }
+
+export function interruptionMessage(result: Interruption) {
+  switch (result.outcome) {
+    case "accepted":
+      return local("Interruption accepted", "已接受中断请求")
+    case "already_settled":
+      return local("The turn already ended", "该轮次已结束")
+    case "occurrence_changed":
+      return local("A different turn is active", "当前执行的是另一轮输入")
+    case "transport_failed":
+      return local("Interruption failed · ", "中断请求失败 · ") + result.error
+  }
+}
+
+export async function interrupt(
+  sdk: OpenCorvusClient,
+  sessionID: string,
+  expectedInputMessageID: string,
+): Promise<Interruption> {
+  const signal = AbortSignal.timeout(10000)
+  try {
+    const accepted = await runRequest(
+      "session.abort",
+      sdk.session.abort({ sessionID, expectedInputMessageID }, { signal }),
+    )
+    if (accepted) return { outcome: "accepted" }
+    // Peer-aware activity distinguishes a settled input from a successor.
+    const tree = await runRequest("session.conversation", sdk.session.conversation({ sessionID }, { signal }))
+    return { outcome: tree.board.status === "active" ? "occurrence_changed" : "already_settled" }
+  } catch (cause) {
+    return { outcome: "transport_failed", error: String(runErrorObject(cause).data.message) }
+  }
 }

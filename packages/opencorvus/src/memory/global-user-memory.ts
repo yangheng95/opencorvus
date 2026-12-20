@@ -271,6 +271,15 @@ export namespace GlobalUserMemory {
   export const scope = "global" as const
   export const defaultTokenLimit = DEFAULT_GLOBAL_TOKEN_LIMIT
 
+  export async function policy() {
+    const { Config } = await import("@/config/config")
+    const memory = (await Config.getGlobal()).experimental?.memory
+    return {
+      enabled: memory?.enabled !== false && memory?.global_enabled !== false,
+      tokenLimit: GlobalMemoryTokenLimit.parse(memory?.global_token_limit),
+    }
+  }
+
   export class UpdateConflictError extends Error {
     override readonly name = "GlobalUserMemoryUpdateConflictError"
     constructor(
@@ -604,6 +613,8 @@ export namespace GlobalUserMemory {
         import("@/llm/activity"),
       ])
 
+      const { enabled, tokenLimit } = await policy()
+      if (!enabled) return settle("idle")
       const scope = resolvedTaskID
         ? { taskID: resolvedTaskID }
         : resolvedSessionID
@@ -613,10 +624,8 @@ export namespace GlobalUserMemory {
       let helper!: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
       let model!: Provider.Model
       try {
+        // Attribution selects the provider and model, never document policy.
         config = await EffectiveConfig.effective(scope)
-        if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.global_enabled === false) {
-          return settle("idle")
-        }
         helper = await HelperAgentRegistry.get("memory", { config })
         const modelRef = configuredDefaultModelRef(config)
         model = await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
@@ -628,7 +637,6 @@ export namespace GlobalUserMemory {
       }
 
       input?.abort?.throwIfAborted()
-      const tokenLimit = config.experimental?.memory?.global_token_limit ?? DEFAULT_GLOBAL_TOKEN_LIMIT
 
       const diffLines: string[] = ["GLOBAL PREFERENCE SOURCE DIFF"]
       if (diff.added.length > 0) {

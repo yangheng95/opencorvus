@@ -1,8 +1,18 @@
+import { runErrorObject } from "../run-error"
+import { setTimeout as delay } from "node:timers/promises"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { t } from "../interactive/i18n"
-import { type Submission, validateSubmission, configure, interrupt, submit, type Policy } from "./actions"
+import {
+  interruptionMessage,
+  type Submission,
+  validateSubmission,
+  configure,
+  interrupt,
+  submit,
+  type Policy,
+} from "./actions"
 import type { RunEvent } from "../output/jsonl"
-import { projection, sessionOf, subscribe } from "./events"
+import { acceptsInput, projection, sessionOf, subscribe } from "./events"
 import { interactions, type Pending } from "./interactions"
 
 export function stallTimeout() {
@@ -46,25 +56,16 @@ export async function turn(
   }
   let connected = false
   let settled = false
-  let lifecycleError: Error | undefined
+  const terminal = Promise.withResolvers<void>()
+  let executingInput = messageID
   let failure: unknown
-  let stopping: Promise<unknown> | undefined
+  let stopping: ReturnType<typeof interrupt> | undefined
   function stop(reason: unknown) {
-    if (failure) return
+    if (failure || settled) return
     failure = reason
     const needsInput = reason && typeof reason === "object" && "name" in reason && reason.name === "InteractionRequired"
-    if (((signal.aborted && submitted) || (needsInput && active)) && !settled) {
-      stopping = interrupt(sdk, sessionID, messageID).catch((error) => {
-        if (
-          reason &&
-          typeof reason === "object" &&
-          "data" in reason &&
-          reason.data &&
-          typeof reason.data === "object"
-        ) {
-          Object.assign(reason.data, { abortError: String(error) })
-        }
-      })
+    if ((signal.aborted && submitted) || (needsInput && active)) {
+      stopping = interrupt(sdk, sessionID, executingInput)
     }
     ready.reject(reason)
     events.abort()
@@ -105,7 +106,7 @@ export async function turn(
         connected = true
       } else {
         if (sessionOf(event) !== sessionID) {
-          if (present && local) {
+          if (local && (present || submitted || waiting.size)) {
             await local.observe(event)
             if (connected && !waiting.size) ready.resolve()
           }
@@ -115,22 +116,14 @@ export async function turn(
         if (
           event.type === "message.updated" &&
           (event.properties.info.id === messageID ||
-            (event.properties.info.role === "assistant" &&
-              (event.properties.info.parentID === messageID ||
-                event.properties.info.acceptedInputMessageIDs?.includes(messageID))))
+            (event.properties.info.role === "assistant" && acceptsInput(event.properties.info, messageID)))
         ) {
+          if (event.properties.info.role === "assistant") executingInput = event.properties.info.parentID
           markAccepted()
         }
-        if (event.type === "agent.execution.lifecycle" && event.properties.inputMessageID === messageID) {
+        if (event.type === "agent.execution.lifecycle" && event.properties.inputMessageID === executingInput) {
           markAccepted()
-          const status = event.properties.status
-          if (status.type === "terminal" || status.type === "idle") {
-            if (status.type === "terminal" && (status.reason === "error" || status.reason === "aborted")) {
-              lifecycleError = new Error(status.error ?? t(status.reason === "error" ? "runFailed" : "runAborted"))
-            }
-            settled = true
-            events.abort()
-          }
+          if (event.properties.status.type === "terminal") terminal.resolve()
         }
         await local?.observe(event)
       }
@@ -145,7 +138,8 @@ export async function turn(
       },
     },
   ).catch((error) => {
-    if (!events.signal.aborted) stop(error)
+    if (!events.signal.aborted && (!submitted || (error as { name?: string })?.name === "InteractionRequired"))
+      stop(error)
   })
   try {
     await ready.promise
@@ -153,25 +147,45 @@ export async function turn(
     request.signal.throwIfAborted()
     submitted = true
     const reply = await submit(sdk, input, request.signal)
-    const correlated = reply.info.parentID === messageID || reply.info.acceptedInputMessageIDs?.includes(messageID)
-    const replay = !active && reply.info.time?.completed !== undefined
-    if (correlated) markAccepted()
-    if (!correlated) throw new Error(t("wrongReply"))
-    if (typeof present === "object") present.receipt(reply)
-    if (reply.info.error) throw reply.info.error
-    // A reconnect can miss the terminal event entirely. The HTTP response
-    // above is already correlated with this input and includes its final parts.
-    // A completed idempotent replay does not open another execution lifecycle.
-    if (present || replay) events.abort()
-    await stream
     if (failure) throw failure
-    if (lifecycleError) throw lifecycleError
+    if (reply.info.sessionID !== sessionID || !acceptsInput(reply.info, messageID)) throw new Error(t("wrongReply"))
+    if (reply.info.error) throw reply.info.error
+    if (reply.info.time.completed === undefined) throw new Error(t("noAssistant"))
+    settled = true
+    if (timer) clearInterval(timer)
+    const replay = !active
+    markAccepted()
+    if (typeof present === "object") present.receipt(reply)
+    // The HTTP receipt settles the logical request. Allow already published
+    // frames a bounded drain even when the stream loses its final lifecycle.
+    if (!present && !replay) await Promise.race([terminal.promise, stream, delay(100)])
+    events.abort()
+    await stream
     if (output) {
       output.assistants.add(reply.info.id)
       for (const part of reply.parts) output.part(part, true)
     }
     return reply
   } catch (cause) {
+    if (stopping) {
+      const receipt = await stopping
+      const reason = runErrorObject(failure ?? cause)
+      const interrupted = signal.aborted && reason.name !== "TimeoutError"
+      throw {
+        name: !interrupted
+          ? reason.name
+          : receipt.outcome === "accepted"
+            ? "Interrupted"
+            : receipt.outcome === "transport_failed"
+              ? "InterruptionFailed"
+              : "InterruptionDeclined",
+        data: {
+          ...reason.data,
+          ...(interrupted && { message: interruptionMessage(receipt) }),
+          interruption: receipt,
+        },
+      }
+    }
     throw failure ?? cause
   } finally {
     signal.removeEventListener("abort", cancel)

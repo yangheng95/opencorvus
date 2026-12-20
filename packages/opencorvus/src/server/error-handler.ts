@@ -136,6 +136,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["GlobalCreationAcceptedTargetConflictError", 409],
   ["GlobalCreationAcceptedTargetUnavailableError", 410],
   ["GlobalCreationAllocatedProjectUnavailableError", 410],
+  ["SessionSecurityTransitionConflict", 409],
   ["TaskPromptProfileImmutableError", 409],
   ["MissingModelConfigError", 400],
   ["NonCanonicalConfigFileError", 409],

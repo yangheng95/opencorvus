@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { isAbsolute } from "node:path"
 import { validator } from "@/server/validator"
-import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
@@ -1492,6 +1492,7 @@ export const GlobalRoutes = lazy(() =>
         description: "Subscribe to global events from the OpenCorvus system using server-sent events.",
         operationId: "global.event",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Event stream",
             content: {
@@ -1541,9 +1542,13 @@ export const GlobalRoutes = lazy(() =>
             void writeData(JSON.stringify(event))
           })
           try {
+            GlobalBus.on("event", handler)
+            stream.onAbort(() => {
+              cleanup()
+              log.info("global event disconnected")
+            })
             await writeData(JSON.stringify(globalEnvelope("global", ServerEvent.Connected, {})))
             if (closed) return
-            GlobalBus.on("event", handler)
 
             // Send heartbeat every 10s to prevent stalled proxy streams.
             heartbeat = setInterval(
@@ -1554,10 +1559,6 @@ export const GlobalRoutes = lazy(() =>
             )
             heartbeat.unref?.()
 
-            stream.onAbort(() => {
-              cleanup()
-              log.info("global event disconnected")
-            })
             await finished
             await writer.idle()
           } finally {
@@ -1653,8 +1654,7 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const cfg = await Config.getGlobal()
-        return c.json(GlobalUserMemory.read({ tokenLimit: cfg.experimental?.memory?.global_token_limit }))
+        return c.json(GlobalUserMemory.read(await GlobalUserMemory.policy()))
       },
     )
     .put(
@@ -1695,8 +1695,7 @@ export const GlobalRoutes = lazy(() =>
       ),
       async (c) => {
         const { content, expectedRevision } = c.req.valid("json")
-        const cfg = await Config.getGlobal()
-        const tokenLimit = cfg.experimental?.memory?.global_token_limit
+        const { tokenLimit } = await GlobalUserMemory.policy()
         try {
           const document = GlobalUserMemory.updateContent({
             content,
@@ -1766,7 +1765,7 @@ export const GlobalRoutes = lazy(() =>
         return c.json({
           note,
           organize,
-          document: GlobalUserMemory.read({ tokenLimit: (await Config.getGlobal()).experimental?.memory?.global_token_limit }),
+          document: GlobalUserMemory.read(await GlobalUserMemory.policy()),
         })
       },
     )
@@ -1807,7 +1806,7 @@ export const GlobalRoutes = lazy(() =>
         return c.json({
           deleted,
           organize,
-          document: GlobalUserMemory.read({ tokenLimit: (await Config.getGlobal()).experimental?.memory?.global_token_limit }),
+          document: GlobalUserMemory.read(await GlobalUserMemory.policy()),
         })
       },
     )
@@ -1836,10 +1835,9 @@ export const GlobalRoutes = lazy(() =>
       }),
       async (c) => {
         const result = await GlobalUserMemory.organize()
-        const cfg = await Config.getGlobal()
         return c.json({
           result,
-          document: GlobalUserMemory.read({ tokenLimit: cfg.experimental?.memory?.global_token_limit }),
+          document: GlobalUserMemory.read(await GlobalUserMemory.policy()),
         })
       },
     )

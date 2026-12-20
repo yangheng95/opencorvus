@@ -1,3 +1,5 @@
+import { Global } from "@/global"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import {bindReplaySession,persistGenomePin} from "@/rsi/session-pin"
 import { SkillAttribution } from "@/rsi/skill-attribution"
 import { Slug } from "@opencorvus-ai/util/slug"
@@ -479,6 +481,40 @@ export namespace Session {
       }),
     ),
     Error: SessionEvents.Error,
+  }
+
+  export async function provisionWorktree({ requestID, title }: { requestID: string; title?: string }) {
+    const projectID = Instance.project.id
+    const id = Identifier.deterministic("session", JSON.stringify(["worktree", projectID, requestID]))
+    const existing = (db: Database.TxOrDb) => {
+      try {
+        return readLiveInTransaction(db, { sessionID: id, projectID })
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error
+      }
+    }
+    // Own both steps across processes. An interrupted first step is resumed
+    // through worktree readiness. The Session itself is the durable receipt.
+    return withProcessLock(path.join(Global.Path.state, id), {
+      realpath: false, retries: CROSS_PROCESS_LOCK_RETRY,
+    }, async () => {
+      const prior = Database.use(existing)
+      if (prior) return prior
+      const { Worktree } = await import("@/worktree")
+      const tree = await Worktree.create({ name: id, reuseIfValid: true })
+      Worktree.assertReady(tree)
+      const { directory, occurrenceID } = tree
+      try {
+        return await createNext({
+          id, directory, title, kind: "assistant",
+          metadata: { provision: { requestID, occurrenceID } },
+        }, existing)
+      } catch (error) {
+        const committed = Database.use(existing)
+        if (committed) return committed
+        return rollbackCreatedWorktree(directory, error, () => Worktree.remove({ directory, occurrenceID }))
+      }
+    })
   }
 
   export const create = fn(
@@ -1319,6 +1355,11 @@ export namespace Session {
    * settings UI must target the root session, so both GET and PATCH of the
    * session config reject a child session here (single guard, rule 8).
    */
+  export const SecurityTransitionConflict = NamedError.create(
+    "SessionSecurityTransitionConflict",
+    z.object({ message: z.string(), sessionID: z.string() }),
+  )
+
   export const ChildSessionConfigError = NamedError.create(
     "ChildSessionConfigError",
     z.object({
@@ -1451,6 +1492,10 @@ export namespace Session {
             packageRevision: initialTask ? requireTaskResolvedPackageRevision(initialTask.id) : undefined,
           })
         }
+        // Process liveness is sampled outside the writer lock. Recheck both
+        // generation and current input inside the same transaction as the patch.
+        const security = Config.hasSecurityOverlay(patch)
+        const observed = security ? SessionPromptOwner.observeCurrent(input.sessionID) : undefined
         return {
           effective,
           commitInTransaction(db: Database.TxOrDb): Info {
@@ -1463,6 +1508,15 @@ export namespace Session {
           if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
           const session = fromRow(row)
           assertConfigurableRoot(session)
+          if (security) {
+            const execution = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, session.id, observed)
+            if (!execution.stable || execution.active) {
+              throw new SecurityTransitionConflict({
+                sessionID: session.id,
+                message: "Session security cannot change during execution or ownership transfer",
+              })
+            }
+          }
           const transactionStored = Config.parseStoredOverlay(session.metadata?.configOverlay)
           if (JSON.stringify(transactionStored) !== JSON.stringify(current)) {
             throw new Error(`Session config overlay changed while validating ${input.sessionID}.`)

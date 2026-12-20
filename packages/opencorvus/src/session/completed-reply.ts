@@ -6,6 +6,7 @@ import { ExecutionCancellationError, ExecutionCancellationOrigin, isOperatorSess
 import { SessionEventLog } from "./event-log"
 import { MessageStore } from "./message-store"
 import {
+  completedAssistantForInput,
   completedReplyPredicateSql,
   isCompletedReplyToUserMessage,
   settledRecoveryReplyPredicateSql,
@@ -62,6 +63,34 @@ export function continuationInputs(user: Message.User): string[] | undefined {
     throw new Error(`Invalid continuation of assistant ${source.assistantID} in Session ${user.sessionID}`)
   }
   return [...Message.acceptedInputMessageIDs(previous), user.id]
+}
+
+/** Follow only authored control links within this accepted batch. The
+ * original input remains the sole owner of the per-turn execution policy. */
+export function executionOrigin(user: Message.User, accepted: readonly string[]) {
+  let origin = user
+  const seen = new Set<string>()
+  for (;;) {
+    const source = continuationSource(origin)
+    if (!source) return origin
+    if (seen.has(origin.id) || !accepted.includes(source.inputID)) {
+      throw new Error(`Invalid continuation input ${source.inputID} for ${user.id}`)
+    }
+    seen.add(origin.id)
+    const previous = MessageStore.info({ sessionID: user.sessionID, messageID: source.inputID })
+    if (previous.role !== "user") throw new Error(`Expected an accepted input for ${user.id}`)
+    origin = previous
+  }
+}
+
+/** Recover consumed steps when re-entering a continuation after a restart.
+ * Compacted history can omit some of the completed assistant rows. */
+export function consumedTurnSteps(origin: Message.User) {
+  return Database.use(db => db.select({ count: sql<number>`count(*)` }).from(MessageTable).where(and(
+    eq(MessageTable.session_id, origin.sessionID),
+    sql`${MessageTable.time_created} >= ${origin.time.created}`,
+    completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${origin.id}` }),
+  )).get()!.count)
 }
 
 /** Stop may arrive on either side of the handoff to the last admitted correction. */

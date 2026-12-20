@@ -497,6 +497,19 @@ export type EventJobRow = typeof EventJobTable.$inferSelect & {
   last_error: string | null
 }
 
+/** Only a successful delivery consumes a cooldown interval. The immutable
+ * receipt survives lease release, retry, skipped events and revision changes. */
+function lastExecution(db: Database.TxOrDb, definitionID: string, before?: number) {
+  const receipt = EventJobFireReceiptTable
+  return db.select({ time: receipt.time_created }).from(receipt)
+    .where(and(
+      eq(receipt.definition_id, definitionID),
+      eq(receipt.outcome, "succeeded"),
+      before === undefined ? undefined : sql`${receipt.queue_position} < ${before}`,
+    ))
+    .orderBy(desc(receipt.queue_position)).limit(1).get()?.time ?? null
+}
+
 export function projectEventJobInTransaction(
   db: Database.TxOrDb,
   row: typeof EventJobTable.$inferSelect,
@@ -524,13 +537,13 @@ export function projectEventJobInTransaction(
     if (fire.status === "succeeded" || fire.status === "disposition") break
     if (fire.status === "retry_wait") failures += 1
   }
-  const oneShotCompleted = row.one_shot && fires.some((fire) => fire.status === "succeeded")
+  const lastRun = lastExecution(db, row.definition_id)
   return {
     ...row,
     id: row.definition_id,
     revision_id: row.id,
-    enabled: row.enabled && !oneShotCompleted,
-    last_run: latest?.time_started ?? null,
+    enabled: row.enabled && !(row.one_shot && lastRun !== null),
+    last_run: lastRun,
     last_event: latest?.event_occurrence_id ?? null,
     failure_count: failures,
     last_error: latest?.error ?? null,
@@ -538,10 +551,8 @@ export function projectEventJobInTransaction(
 }
 
 /**
- * Scheduling projection for one already-selected FIFO head. Unlike the public
- * history view above, this reads only the exact definition revision and the
- * immediately preceding Fire. The current claim must not count as its own
- * cooldown predecessor.
+ * Read the preceding event separately from the most recent successful run.
+ * The current queue position cannot count as its own predecessor.
  */
 export function projectEventJobForFireInTransaction(
   db: Database.TxOrDb,
@@ -561,39 +572,14 @@ export function projectEventJobForFireInTransaction(
       ),
     )
     .get()?.fire
-  const previousLease = previous
-    ? db
-        .select({ timeStarted: sql<number | null>`min(${EngineControlActivationLeaseTable.time_activated})` })
-        .from(EngineControlActivationLeaseTable)
-        .where(
-          and(
-            eq(EngineControlActivationLeaseTable.target, "event_fire"),
-            eq(EngineControlActivationLeaseTable.target_id, previous.id),
-          ),
-        )
-        .get()
-    : undefined
+  const lastRun = lastExecution(db, row.definition_id, fire.queue_position)
   const previousReceipt = previous ? currentEventFireReceiptInTransaction(db, previous.id) : undefined
-  const olderSuccess = row.one_shot
-    ? db
-        .select({ id: EventJobFireReceiptTable.id })
-        .from(EventJobFireReceiptTable)
-        .where(
-          and(
-            eq(EventJobFireReceiptTable.definition_id, row.definition_id),
-            eq(EventJobFireReceiptTable.outcome, "succeeded"),
-            sql`${EventJobFireReceiptTable.queue_position}<${fire.queue_position}`,
-          ),
-        )
-        .orderBy(desc(EventJobFireReceiptTable.queue_position))
-        .get()
-    : undefined
   return {
     ...row,
     id: row.definition_id,
     revision_id: row.id,
-    enabled: row.enabled && !olderSuccess,
-    last_run: previousLease?.timeStarted ?? null,
+    enabled: row.enabled && !(row.one_shot && lastRun !== null),
+    last_run: lastRun,
     last_event: previous?.event_occurrence_id ?? null,
     failure_count: previousReceipt?.outcome === "retry_wait" ? 1 : 0,
     last_error: previousReceipt?.error ?? null,

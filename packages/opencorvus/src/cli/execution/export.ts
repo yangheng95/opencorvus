@@ -1,6 +1,6 @@
 import { runRequest } from "../cmd/run-client"
 import { Identifier } from "../../id/id"
-import { local, t } from "../interactive/i18n"
+import { local, participantLabel } from "../interactive/i18n"
 import { saveResult } from "../output/result"
 import type { Target } from "./target"
 
@@ -29,7 +29,7 @@ export async function exportSession(
           (md ? "# " : "") + info.title,
           ...messages.map((row) =>
             [
-              (md ? "## " : "") + t(row.info.role),
+              (md ? "## " : "") + participantLabel(row.info),
               ...row.parts.flatMap((part) => {
                 if (part.type === "text") return [part.text]
                 if (part.type === "file") return [part.filename ?? part.mime]

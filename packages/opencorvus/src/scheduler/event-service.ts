@@ -1609,7 +1609,7 @@ export namespace EventService {
   }
 
   function ready(job: EventJob, now: number) {
-    if (!job.last_run) return true
+    if (job.last_run === null) return true
     return now - job.last_run >= job.cooldown_ms
   }
 

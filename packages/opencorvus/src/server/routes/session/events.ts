@@ -1,5 +1,5 @@
 import { Hono } from "hono"
-import { createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "@/server/sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "@/server/sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -66,6 +66,7 @@ export function SessionEventRoutes() {
         summary: "Subscribe to browser and desktop control changes for a session",
         operationId: "session.nativeControlEvents",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Refresh the indicated ownership records, including on connection",
             content: { "text/event-stream": { schema: resolver(z.object({ browser: z.boolean(), computer: z.boolean() })) } },
@@ -134,6 +135,7 @@ export function SessionEventRoutes() {
         summary: "Subscribe to session events",
         operationId: "session.events",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Session event stream",
             content: {
@@ -425,6 +427,7 @@ export function SessionEventRoutes() {
         tags: ["Session"],
         operationId: "session.harnessStream",
         responses: {
+          ...sseEncodingResponses,
           200: {
             description: "Unified HarnessPort live event stream",
             content: {

@@ -152,6 +152,24 @@ export function SessionLifecycleRoutes() {
         return c.json(await TodoStore.get(sessionID))
       },
     )
+    .post(
+      "/provision",
+      describeRoute({
+        summary: "Provision a standalone assistant session in a fresh worktree",
+        description: "Replay the same project request ID to recover the committed session and its worktree directory.",
+        operationId: "session.provision",
+        responses: {
+          200: { description: "Provisioned session", content: { "application/json": { schema: resolver(Session.Info) } } },
+          ...errors(400),
+          409: WorktreeNotGitResponse,
+        },
+      }),
+      validator("json", z.object({ requestID: z.string().trim().min(1), title: z.string().optional() }).strict()),
+      async (c) => {
+        const { requestID, title } = c.req.valid("json")
+        return c.json(await Session.provisionWorktree({ requestID, title }))
+      },
+    )
     // === mutate: CRUD ===
     .post(
       "/",

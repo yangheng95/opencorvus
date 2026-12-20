@@ -19,7 +19,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/event` | Subscribe to events | `event.subscribe` |
+| GET | `/event` | Subscribe to events Errors: `UnknownError`. | `event.subscribe` |
 | GET | `/global/agents` | List primary assistants for global configuration | `global.agents.list` |
 | GET | `/global/automations` | List scheduled automations Errors: `BadRequestError`. | `global.automations.list` |
 | POST | `/global/automations` | Create a scheduled automation Body: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; Errors: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.create` |
@@ -41,7 +41,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/config` | Get global configuration Errors: `NonCanonicalConfigFileError`. | `global.config.get` |
 | PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`. | `global.config.update` |
 | POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `global.dispose` |
-| GET | `/global/event` | Get global events | `global.event` |
+| GET | `/global/event` | Get global events Errors: `UnknownError`. | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
 | GET | `/global/mcp/discovery` | Scan global external MCP server configurations Errors: `BadRequestError`. | `global.mcp.discovery.scan` |
 | POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints Errors: `BadRequestError`. | `global.mcp.discovery.dismiss` |
@@ -71,7 +71,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/conversations` | List Gateway evolution conversations Errors: `RsiDomainError`. | `global.rsi.conversations` |
 | GET | `/global/rsi/conversations/{correlationID}` | Read a Gateway evolution conversation and its current deployment actions Errors: `RsiDomainError`. | `global.rsi.conversation` |
-| GET | `/global/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`. | `global.rsi.conversationStream` |
+| GET | `/global/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`, `UnknownError`. | `global.rsi.conversationStream` |
 | GET | `/global/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `global.rsi.events` |
 | POST | `/global/rsi/evolve` | RSI evolve Body: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `global.rsi.generationDiff` |
@@ -225,7 +225,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.session` |
 | GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
-| GET | `/task/{taskID}/events` | Subscribe to task events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.events` |
+| GET | `/task/{taskID}/events` | Subscribe to task events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.events` |
 | GET | `/task/{taskID}/interactions` | List task interactions Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.interactions` |
 | POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskEmptyMessageError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | Get task operator model context Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.operatorModelContext` |
@@ -244,7 +244,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/tasks` | List project tasks Errors: `BadRequestError`. | `task.list` |
 | GET | `/work-ledger` | List Work Ledger rows Errors: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | List archived Work Ledger rows Errors: `BadRequestError`. | `workLedger.listArchived` |
-| GET | `/work-ledger/events` | Subscribe to Work Ledger change notifications | `workLedger.events` |
+| GET | `/work-ledger/events` | Subscribe to Work Ledger change notifications Errors: `UnknownError`. | `workLedger.events` |
 | PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `workLedger.setItemPinned` |
 | PATCH | `/work-ledger/project/{projectID}/pin` | Pin or unpin a Work Ledger project Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`. | `workLedger.setProjectPinned` |
 | GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item Errors: `BadRequestError`, `NotFoundError`. | `workLedger.selection` |
@@ -256,6 +256,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session` | List sessions Errors: `BadRequestError`. | `session.list` |
 | POST | `/session` | Create session Body: `kind`, `metadata`, `parentID`, `permission`, `title`; Errors: `BadRequestError`, `MissionSessionAuthorityError`. | `session.create` |
 | GET | `/session/global` | List sessions across projects Errors: `BadRequestError`. | `session.listGlobal` |
+| POST | `/session/provision` | Provision a standalone assistant session in a fresh worktree Body: `requestID`, `title`; Errors: `BadRequestError`, `WorktreeNotGitError`. | `session.provision` |
 | GET | `/session/status` | Get session status Errors: `BadRequestError`. | `session.status` |
 | DELETE | `/session/{sessionID}` | Delete session Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
 | GET | `/session/{sessionID}` | Get session Errors: `BadRequestError`, `NotFoundError`. | `session.get` |
@@ -265,15 +266,15 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/session/{sessionID}/command` | Send command Body: `agent`, `appendSystemPrompt`, `arguments`, `command`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
 | POST | `/session/{sessionID}/composer-prediction` | Predict an optional next message for a settled conversation Body: `assistantMessageID`, `inputMessageID`, `trigger`; Errors: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
 | GET | `/session/{sessionID}/config` | Get session effective configuration Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
-| PATCH | `/session/{sessionID}/config` | Update session configuration overlay Body: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`; Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
+| PATCH | `/session/{sessionID}/config` | Update session configuration overlay Body: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`; Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `SessionSecurityTransitionConflict`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
 | GET | `/session/{sessionID}/context` | Inspect session context diagnostics Errors: `BadRequestError`, `NotFoundError`. | `session.context` |
 | GET | `/session/{sessionID}/conversation` | Hydrate session conversation state Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript Errors: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | Get message diff Errors: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
-| GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
+| GET | `/session/{sessionID}/events` | Subscribe to session events Errors: `UnknownError`. | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | List session forks Errors: `BadRequestError`, `NotFoundError`. | `session.forks` |
-| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `NotFoundError`. | `session.harnessStream` |
+| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
 | GET | `/session/{sessionID}/inbox` | Get session inbox queue Errors: `BadRequestError`, `NotFoundError`. | `session.inbox.get` |
 | POST | `/session/{sessionID}/inbox` | Enqueue session inbox message Body: `agent`, `lane`, `model`, `parts`, `requestID`, `variant`, `wakeup`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`, `TaskGlobalProjectBindingError`. | `session.inbox.enqueue` |
@@ -283,7 +284,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/session/{sessionID}/init` | Initialize session Body: `messageID`, `modelID`, `providerID`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
 | GET | `/session/{sessionID}/instructions` | List session instruction sources Errors: `BadRequestError`, `NotFoundError`. | `session.instructions` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact Errors: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
 | POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Errors: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | Get session messages Errors: `BadRequestError`, `NotFoundError`. | `session.messages` |
 | POST | `/session/{sessionID}/message` | Send message Body: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
@@ -292,7 +293,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part Errors: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.update` |
-| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session | `session.nativeControlEvents` |
+| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork Body: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | Run shell command Body: `agent`, `command`, `messageID`, `model`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | List side conversations Errors: `NotFoundError`. | `session.sideChats` |
@@ -358,7 +359,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/conversations` | List Gateway evolution conversations Errors: `RsiDomainError`. | `gateway.rsi.conversations` |
 | GET | `/gateway/rsi/conversations/{correlationID}` | Read a Gateway evolution conversation and its current deployment actions Errors: `RsiDomainError`. | `gateway.rsi.conversation` |
-| GET | `/gateway/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`. | `gateway.rsi.conversationStream` |
+| GET | `/gateway/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`, `UnknownError`. | `gateway.rsi.conversationStream` |
 | GET | `/gateway/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `gateway.rsi.events` |
 | POST | `/gateway/rsi/evolve` | RSI evolve Body: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `note`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `gateway.rsi.generationDiff` |
@@ -394,7 +395,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | DELETE | `/panel/knowledge/memory/{id}` | Delete memory file Errors: `NotFoundError`. | `panel.knowledge.memory.delete` |
 | GET | `/panel/knowledge/memory/{id}` | Get memory file content (all chunks) Errors: `NotFoundError`. | `panel.knowledge.memory.get` |
 | POST | `/panel/message` | Handle desktop panel message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message` |
-| POST | `/panel/message/stream` | Handle desktop panel message with streaming Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message.stream` |
+| POST | `/panel/message/stream` | Handle desktop panel message with streaming Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `UnknownError`. | `panel.message.stream` |
 
 ### Expert Squad
 
@@ -574,7 +575,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/pty/{ptyID}` | Get PTY session Errors: `NotFoundError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `NotFoundError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | Write PTY input Body: `data`; Errors: `BadRequestError`, `NotFoundError`. | `pty.input` |
-| GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `NotFoundError`. | `pty.output` |
+| GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `NotFoundError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | Open system terminal Body: `cwd`, `profileID`; Errors: `BadRequestError`. | `terminal.open` |
 | GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`. | `terminal.profiles` |
 

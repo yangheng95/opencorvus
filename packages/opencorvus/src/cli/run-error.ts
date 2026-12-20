@@ -52,7 +52,13 @@ export function runErrorObject(cause: unknown): { name: string; data: Record<str
     typeof cause.data === "object" &&
     "message" in cause.data
   ) {
-    return { name: "BadRequestError", data: { message: cause.data.message } }
+    return {
+      name: "BadRequestError",
+      data: {
+        message: cause.data.message,
+        ...("error" in cause && Array.isArray(cause.error) && { error: cause.error }),
+      },
+    }
   }
   if (
     cause &&
