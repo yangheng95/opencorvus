@@ -71,7 +71,7 @@ function supervisedProcessFacade(input: {
       owner: input.owner,
       gracefulTerminationMs: request.gracefulTerminationMs,
       signal: physical?.combine(request.controlSignal) ?? request.controlSignal,
-      terminateChildrenOnRootExit: input.terminateChildrenOnRootExit,
+      terminateChildrenOnRootExit: request.terminateChildrenOnRootExit ?? input.terminateChildrenOnRootExit,
     }
     const handle = input.task
       ? await ProcessSupervisor.spawnTaskCommand(input.task, command)

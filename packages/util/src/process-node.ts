@@ -196,6 +196,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
       requestPath,
       JSON.stringify({
         kind: "command",
+        ...(request.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
         executable,
         args: [...request.command.args],
         detached: false,
@@ -249,6 +250,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
     runtimeOccurrenceID: requestID,
     helperPID: child.pid,
     detached: false,
+    ...(request.terminateChildrenOnRootExit ? { terminateChildrenOnRootExit: true } : {}),
   })
   const cancelAndJoinHelper = async (): Promise<void> => {
     const failures: unknown[] = []
@@ -419,8 +421,32 @@ export async function spawnNodeProcess(request: ProcessSpawnerRequest): Promise<
   })
   const tree =
     ownership === "owned_tree" && child.pid ? posixProcessTree(child.pid, "process group " + child.pid) : undefined
+  let treeDone = false
+  let treeCleanup: Promise<void> | undefined
+  const cleanTree = () => {
+    if (!tree || treeDone) return Promise.resolve()
+    if (!treeCleanup) {
+      const attempt = tree
+        .terminate(request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS, child)
+        .then(() => {
+          treeDone = true
+        })
+      treeCleanup = attempt
+      void attempt.catch(() => {
+        if (treeCleanup === attempt) treeCleanup = undefined
+      })
+    }
+    return treeCleanup
+  }
   const terminal = baseTerminal.then(async (receipt) => {
-    if (tree) await tree.waitForEmpty(() => false)
+    if (tree) {
+      if (request.terminateChildrenOnRootExit) {
+        await cleanTree()
+      } else {
+        await tree.waitForEmpty(() => treeDone)
+        treeDone = true
+      }
+    }
     return receipt
   })
   let occurrenceSettled = false
@@ -457,7 +483,7 @@ export async function spawnNodeProcess(request: ProcessSpawnerRequest): Promise<
     if (!termination) {
       termination = (async () => {
         if (tree) {
-          await tree.terminate(request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS, child)
+          await cleanTree()
         } else if (!physicallyExited) {
           await terminateRootProcess(child, request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS)
         }

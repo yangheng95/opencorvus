@@ -78,6 +78,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
       proc = await NodeProcess.spawn({
         command: { executable: resolveCommand(), args },
         ownership: "owned_tree",
+        terminateChildrenOnRootExit: true,
         signal: options.signal,
         deadlineAt: startupDeadlineAt,
         env: {

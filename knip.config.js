@@ -78,6 +78,10 @@ export default {
       ],
       project: ["script/**/*.ts", "src/**/*.{ts,tsx,js}!", "vite.config.ts"],
       ignore: ["src-tauri/**", "test/**", "node_modules/**", "dist/**", "dist-vite/**"],
+      // vite.config.ts `resolve.dedupe` forces Rollup to resolve every CodeMirror
+      // core package from packages/overlay/node_modules; @codemirror/autocomplete
+      // is imported transitively by codemirror (`basicSetup`) and deduplicated here.
+      ignoreDependencies: ["@codemirror/autocomplete"],
     },
     "packages/plugin": {
       entry: ["src/index.ts!", "src/tool.ts!"],

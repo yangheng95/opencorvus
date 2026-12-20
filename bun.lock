@@ -211,6 +211,7 @@
       "name": "@opencorvus-ai/overlay",
       "version": "0.3.0-beta",
       "dependencies": {
+        "@codemirror/autocomplete": "^6.20.3",
         "@codemirror/commands": "^6.10.4",
         "@codemirror/lang-markdown": "^6.5.0",
         "@codemirror/language": "^6.12.4",

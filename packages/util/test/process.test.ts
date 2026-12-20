@@ -659,4 +659,49 @@ describe("structured process facade", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  test("reclaims ignored-stdio descendants on root exit when terminateChildrenOnRootExit is enabled", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "opencorvus-process-root-exit-reclaim-"))
+    const childPidFile = path.join(root, "child.pid")
+    const script = path.join(root, "root.cjs")
+    writeFileSync(
+      script,
+      [
+        'const { spawn } = require("node:child_process")',
+        'const fs = require("node:fs")',
+        'const child = spawn(process.execPath, ["-e", "process.on(\'SIGTERM\', () => {}); setInterval(() => {}, 1000)"], { stdio: "ignore", detached: process.platform === "win32", windowsHide: true })',
+        "child.unref()",
+        `const tmpFile = ${JSON.stringify(`${childPidFile}.tmp`)}`,
+        `fs.writeFileSync(tmpFile, String(child.pid))`,
+        `fs.renameSync(tmpFile, ${JSON.stringify(childPidFile)})`,
+        "process.exit(7)",
+      ].join("\n"),
+    )
+    let childPID: number | undefined
+    try {
+      const handle = await NodeProcess.spawn({
+        command: { executable: "node", args: [script] },
+        occurrenceID: "process-contract-root-exit-reclaim",
+        ownership: "owned_tree",
+        terminateChildrenOnRootExit: true,
+        deadlineAt: Date.now() + 3_000,
+      })
+      childPID = Number(await waitForFile(childPidFile))
+      expect(Number.isSafeInteger(childPID) && childPID > 0).toBe(true)
+      const receipt = await handle.terminal
+      expect(receipt).toEqual({
+        occurrenceID: "process-contract-root-exit-reclaim",
+        pid: handle.pid,
+        reason: "exited",
+        exitCode: 7,
+        signal: null,
+      })
+      expect(await handle.settled).toEqual(receipt)
+      expect(await waitForExit(childPID, 4_000)).toBe(true)
+      await handle.dispose()
+    } finally {
+      if (childPID && processIsAlive(childPID)) process.kill(childPID, "SIGKILL")
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

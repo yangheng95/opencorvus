@@ -97,6 +97,7 @@ export interface ProcessSpawnRequest {
   stdout?: ProcessStdio
   stderr?: ProcessStdio
   ownership?: ProcessOwnership
+  terminateChildrenOnRootExit?: boolean
   windowsHide?: boolean
   windowsVerbatimArguments?: boolean
   signal?: AbortSignal
