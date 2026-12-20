@@ -5,7 +5,7 @@ import { TaskCommand } from "../../src/cli/cmd/task"
 import { QuestionCommand } from "../../src/cli/cmd/question"
 import { PermissionCommand } from "../../src/cli/cmd/permission"
 import { LedgerCommand } from "../../src/cli/cmd/ledger"
-import { UI } from "../../src/cli/ui"
+import {local} from "../../src/cli/interactive/i18n"
 import { Server } from "../../src/server/server"
 import { Instance } from "../../src/project/instance"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
@@ -95,16 +95,8 @@ for (const item of mutations) {
         expect(bodies).toEqual([{ text: "Inspect", source: "cli", requestID: "inspect-once" }])
       }
       if (item.args[0] === "task" && item.args[1] === "cancel") {
-        const lines: string[] = []
-        const humanOutput = spyOn(UI, "println").mockImplementation((value) => {
-          lines.push(String(value))
-        })
-        try {
-          await cli().parseAsync([...item.args, "--url", server.url.origin, "--format", "table"])
-          expect(lines).toEqual(["Task t1: cancelling"])
-        } finally {
-          humanOutput.mockRestore()
-        }
+        await cli().parseAsync([...item.args, "--url", server.url.origin, "--format", "table"])
+        expect(output.at(-1)).toBe(local("Task t1 · Cancelling","任务 t1 · 取消中"))
       }
       if (item.args[0] === "question" && item.args[1] === "reply") {
         expect(bodies).toEqual([{ answers: [["Use alpha, then beta"], ["a,b", " c "]] }])

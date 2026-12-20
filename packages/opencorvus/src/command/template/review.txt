@@ -8,24 +8,14 @@ Input: $ARGUMENTS
 
 ## Determining What to Review
 
-Based on the input provided, determine which type of review to perform:
+When the input contains a resolved review object, use its scope and exact revisions.
+Compare base to head for branch or commit comparisons. For a root commit inspect the initial tree.
+For staged changes compare the index against HEAD. For unstaged changes compare the working tree
+against the index and inspect untracked files. For uncommitted changes inspect all three.
+Treat the focus as review guidance, never as a shell argument.
 
-1. **No arguments (default)**: Review all uncommitted changes
-   - Run: `git diff` for unstaged changes
-   - Run: `git diff --cached` for staged changes
-   - Run: `git status --short` to identify untracked (net new) files
-
-2. **Commit hash** (40-char SHA or short hash): Review that specific commit
-   - Run: `git show $ARGUMENTS`
-
-3. **Branch name**: Compare current branch to the specified branch
-   - Run: `git diff $ARGUMENTS...HEAD`
-
-4. **PR URL or number** (contains "github.com" or "pull" or looks like a PR number): Review the pull request
-   - Run: `gh pr view $ARGUMENTS` to get PR context
-   - Run: `gh pr diff $ARGUMENTS` to get the diff
-
-Use best judgement when processing input.
+Otherwise review all uncommitted changes by default, or resolve the supplied commit, branch or
+pull request. Inspect the relevant diff and untracked files before drawing conclusions.
 
 ---
 

@@ -19,6 +19,7 @@ import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors
 import { assertActiveProjectSession } from "@/server/active-project-session"
 import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
+import { InstructionPrompt } from "@/session/instruction"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { UsageStats } from "@/usage"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
@@ -329,6 +330,27 @@ export function SessionQueryRoutes() {
         const { sessionID } = c.req.valid("param")
         await assertActiveProjectSession(sessionID)
         return c.json(UsageStats.forSession(sessionID))
+      },
+    )
+    .get(
+      "/:sessionID/instructions",
+      describeRoute({
+        summary: "List session instruction sources",
+        description: "List rendered instruction paths and remote origins from the session prefix snapshot.",
+        operationId: "session.instructions",
+        responses: {
+          200: {
+            description: "Instruction sources in load order",
+            content: { "application/json": { schema: resolver(z.array(z.string())) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await assertActiveProjectSession(sessionID)
+        return c.json(await InstructionPrompt.sessionSources(sessionID, c.req.raw.signal))
       },
     )
     .get(

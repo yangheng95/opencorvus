@@ -3,7 +3,7 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
-import { UI } from "../ui"
+import { local, number, stateLabel, language, t } from "../interactive/i18n"
 import { withAttachOptions } from "./attach-options"
 import { TaskActivityStatus } from "@/engine/model"
 
@@ -33,12 +33,15 @@ export const TaskCommand = cmd({
 const TaskListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list Tasks in the project",
+  describe: local("list Tasks in the project", "列出项目任务"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .option("search", { type: "string", describe: "filter Tasks by title or request" })
-      .option("status", { choices: TaskActivityStatus.options, describe: "filter by activity status (running or inactive)" })
-      .option("limit", { type: "number", describe: "maximum Tasks to return" }),
+      .option("search", { type: "string", describe: local("filter Tasks by title or request", "按标题或请求过滤任务") })
+      .option("status", {
+        choices: TaskActivityStatus.options,
+        describe: local("filter by activity status (running or inactive)", "按活动状态过滤（running 或 inactive）"),
+      })
+      .option("limit", { type: "number", describe: local("maximum Tasks to return", "最大返回任务数") }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
@@ -56,7 +59,7 @@ const TaskListCommand = cmd({
     }
 
     if (board.tasks.length === 0) {
-      UI.println("No Tasks found")
+      console.log(local("No Tasks found", "暂无任务，可用 opencorvus task create 创建。"))
       return
     }
 
@@ -64,12 +67,20 @@ const TaskListCommand = cmd({
       const { task } = entry
       // pending_interactions rides along on this projection, so a caller learns
       // a Task is blocked on an operator decision without a second request.
-      const pending = entry.pending_interactions > 0 ? `  ⚠ ${entry.pending_interactions} pending` : ""
-      return `${task.id}  ${task.status}  ${task.productPillar}${pending}  ${task.title}`
+      const pending = entry.pending_interactions
+        ? "  ⚠ " + number(entry.pending_interactions) + local(" pending", " 待处理")
+        : ""
+      return [task.id, stateLabel(task.status), stateLabel(task.productPillar) + pending, task.title].join("  ")
     })
     const { summary } = board
     lines.push(
-      `${EOL}${summary.total_tasks} total: ${summary.running_tasks} running, ${summary.inactive_tasks} inactive`,
+      EOL +
+        number(summary.total_tasks) +
+        local(" total · ", " 合计 · ") +
+        number(summary.running_tasks) +
+        local(" running · ", " 运行中 · ") +
+        number(summary.inactive_tasks) +
+        local(" inactive", " 未运行"),
     )
     console.log(lines.join(EOL))
   },
@@ -77,32 +88,57 @@ const TaskListCommand = cmd({
 
 const TaskCreateCommand = cmd({
   command: "create",
-  describe: "submit a Task",
+  describe: local("submit a Task", "提交任务"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("pillar", {
         type: "string",
         choices: ["code", "work"] as const,
-        describe: "code for repository work, work for research and knowledge artifacts",
+        describe: local(
+          "code for repository work, work for research and knowledge artifacts",
+          "代码仓库使用 code，研究和知识产物使用 work",
+        ),
         demandOption: true,
       })
-      .option("request", { type: "string", describe: "what the Task must deliver", demandOption: true })
+      .option("request", {
+        type: "string",
+        describe: local("what the Task must deliver", "任务交付要求"),
+        demandOption: true,
+      })
       .option("expert-squad", {
         type: "string",
-        describe: "exact manually or creator-selected Expert Squad manifest ID",
+        describe: local(
+          "exact manually or creator-selected Expert Squad manifest ID",
+          "手选或创建者选中的专家团清单标识",
+        ),
         demandOption: true,
       })
-      .option("title", { type: "string", describe: "Task title (derived from the request when omitted)" })
-      .option("model", { type: "string", describe: "model to use in the format provider/model" })
+      .option("title", {
+        type: "string",
+        describe: local("Task title (derived from the request when omitted)", "任务标题（省略时按请求生成）"),
+      })
+      .option("model", {
+        type: "string",
+        describe: local("model to use in the format provider/model", "模型，格式为 provider/model"),
+      })
       .option("priority", {
         type: "string",
         choices: ["critical", "high", "normal", "low"] as const,
-        describe: "Work Ledger presentation priority; it does not grant scheduling authority",
+        describe: local(
+          "Work Ledger presentation priority; it does not grant scheduling authority",
+          "工作账本展示优先级，不授予调度权限",
+        ),
       })
-      .option("source", { type: "string", describe: "caller label recorded on the Task" })
+      .option("source", {
+        type: "string",
+        describe: local("caller label recorded on the Task", "记录在任务上的调用者标签"),
+      })
       .option("request-id", {
         type: "string",
-        describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
+        describe: local(
+          "idempotency key; replaying it with changed facts is rejected as a conflict",
+          "幂等键，相同键的请求内容必须一致",
+        ),
       }),
   handler: async (args) => {
     const { attach, printAttachedResult } = await import("./attach")
@@ -123,8 +159,8 @@ const TaskCreateCommand = cmd({
     printAttachedResult(
       args.format,
       accepted,
-      `Accepted Task ${accepted.task_id} in ${accepted.directory}`,
-      "Acceptance is not completion — poll `opencorvus task status` for current activity status.",
+      local("Accepted task ", "已接收任务 ") + accepted.task_id + " · " + accepted.directory,
+      local("Check progress with opencorvus task status.", "使用 opencorvus task status 查询进度。"),
     )
     // HTTP 202 means the Task was admitted, not that any work happened.
   },
@@ -132,35 +168,63 @@ const TaskCreateCommand = cmd({
 
 const TaskStatusCommand = cmd({
   command: "status <taskID>",
-  describe: "read one Task's activity and diagnostic status",
+  describe: local("read one Task's activity and diagnostic status", "读取任务活动和诊断状态"),
   builder: (yargs: Argv) =>
-    withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
+    withAttachOptions(yargs).positional("taskID", {
+      describe: local("Task ID", "任务标识"),
+      type: "string",
+      demandOption: true,
+    }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
     const status = await server.result("task status", server.client.task.status({ taskID: args.taskID }))
-    console.log(JSON.stringify(status, null, 2))
+    console.log(
+      args.format === "json"
+        ? JSON.stringify(status, null, 2)
+        : [
+            status.taskID,
+            stateLabel(status.status),
+            status.title,
+            number(status.activity.running) + "/" + number(status.activity.total),
+            new Date(status.time.updated).toLocaleString(language()),
+          ].join("  "),
+    )
   },
 })
 
 const TaskBoardCommand = cmd({
   command: "board <taskID>",
-  describe: "read the Task's Goal and Slice board",
+  describe: local("read the Task's Goal and Slice board", "查看任务目标和交付切片看板"),
   builder: (yargs: Argv) =>
-    withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
+    withAttachOptions(yargs).positional("taskID", {
+      describe: local("Task ID", "任务标识"),
+      type: "string",
+      demandOption: true,
+    }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
     const board = await server.result("task board", server.client.task.board({ taskID: args.taskID }))
-    console.log(JSON.stringify(board, null, 2))
+    console.log(
+      args.format === "json"
+        ? JSON.stringify(board, null, 2)
+        : [board.task.title, ...board.goals.map((g) => [g.goalID, g.goalTitle, g.deliverySliceID].join("  "))].join(
+            EOL,
+          ),
+    )
   },
 })
 
 const TaskInteractionsCommand = cmd({
   command: "interactions <taskID>",
-  describe: "list this Task's interaction history",
+  describe: local("list this Task's interaction history", "列出任务交互历史"),
   builder: (yargs: Argv) =>
-    withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
+    withAttachOptions(yargs).positional("taskID", {
+      describe: local("Task ID", "任务标识"),
+      type: "string",
+      demandOption: true,
+    }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
@@ -168,38 +232,66 @@ const TaskInteractionsCommand = cmd({
       "task interactions",
       server.client.task.interactions({ taskID: args.taskID }),
     )
-    console.log(JSON.stringify(interactions, null, 2))
+    console.log(
+      args.format === "json"
+        ? JSON.stringify(interactions, null, 2)
+        : interactions
+            .map((i) => stateLabel(i.status) + "  " + new Date(i.time.created).toLocaleString(language()))
+            .join(EOL) || t("empty"),
+    )
   },
 })
 
 const TaskArtifactsCommand = cmd({
   command: "artifacts <taskID>",
-  describe: "list the Artifacts produced across the Task's turns",
+  describe: local("list the Artifacts produced across the Task's turns", "列出任务各轮的产物"),
   builder: (yargs: Argv) =>
-    withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
+    withAttachOptions(yargs).positional("taskID", {
+      describe: local("Task ID", "任务标识"),
+      type: "string",
+      demandOption: true,
+    }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
-    const artifacts = await server.result("task artifacts", server.client.task.turnArtifactDetails({ taskID: args.taskID, scope: "task" }))
-    console.log(JSON.stringify(artifacts, null, 2))
+    const artifacts = await server.result(
+      "task artifacts",
+      server.client.task.turnArtifactDetails({ taskID: args.taskID, scope: "task" }),
+    )
+    console.log(
+      args.format === "json"
+        ? JSON.stringify(artifacts, null, 2)
+        : artifacts
+            .flatMap((r) => [
+              ...r.entries.map((e) => [r.messageID, e.label, number(e.bytes)].join("  ")),
+              ...r.providerErrors.map((e) => e.message),
+            ])
+            .join(EOL) || t("empty"),
+    )
   },
 })
 
 const TaskMessageCommand = cmd({
   command: "message <taskID>",
   aliases: ["send"],
-  describe: "send ordinary operator follow-up input to a Task",
+  describe: local("send ordinary operator follow-up input to a Task", "给任务追加操作员输入"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .positional("taskID", { describe: "Task ID", type: "string", demandOption: true })
-      .option("text", { type: "string", describe: "message to deliver", demandOption: true })
-      .option("request-id", { type: "string", describe: "reuse for the same follow-up after a lost response" })
+      .positional("taskID", { describe: local("Task ID", "任务标识"), type: "string", demandOption: true })
+      .option("text", { type: "string", describe: local("message to deliver", "要发送的消息"), demandOption: true })
+      .option("request-id", {
+        type: "string",
+        describe: local("reuse for the same follow-up after a lost response", "响应丢失时重用相同标识"),
+      })
       .option("source", {
         type: "string",
         default: "cli",
-        describe: "caller label recorded with the message",
+        describe: local("caller label recorded with the message", "消息调用者标签"),
       })
-      .option("model", { type: "string", describe: "model to use in the format provider/model" }),
+      .option("model", {
+        type: "string",
+        describe: local("model to use in the format provider/model", "模型，格式为 provider/model"),
+      }),
   handler: async (args) => {
     const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
@@ -216,7 +308,7 @@ const TaskMessageCommand = cmd({
     printAttachedResult(
       args.format,
       result,
-      `wake_status: ${result.wake_status}`,
+      local("Delivery · ", "投递 · ") + stateLabel(result.wake_status),
       ...(result.message ? [result.message] : []),
     )
   },
@@ -224,13 +316,13 @@ const TaskMessageCommand = cmd({
 
 const TaskCancelCommand = cmd({
   command: "cancel <taskID>",
-  describe: "cancel a Task",
+  describe: local("cancel a Task", "取消任务"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .positional("taskID", { describe: "Task ID", type: "string", demandOption: true })
+      .positional("taskID", { describe: local("Task ID", "任务标识"), type: "string", demandOption: true })
       .option("reason", {
         type: "string",
-        describe: "operator-visible reason recorded with the cancellation",
+        describe: local("operator-visible reason recorded with the cancellation", "记录取消原因，操作员可见"),
         demandOption: true,
       }),
   handler: async (args) => {
@@ -240,6 +332,6 @@ const TaskCancelCommand = cmd({
       "task cancel",
       server.client.task.cancel({ taskID: args.taskID, reason: args.reason, surface: "api" }),
     )
-    printAttachedResult(args.format, result, `Task ${args.taskID}: ${result.status}`)
+    printAttachedResult(args.format, result, local("Task ", "任务 ") + args.taskID + " · " + stateLabel(result.status))
   },
 })

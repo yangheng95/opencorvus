@@ -1,5 +1,6 @@
 import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
+import { ConversationCapability } from "@/conversation/capability"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
 import { AgentToolPool } from "@/agent/tool-pool-contract"

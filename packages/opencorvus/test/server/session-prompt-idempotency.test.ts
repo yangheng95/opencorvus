@@ -1072,7 +1072,15 @@ describe("direct Session prompt identity", () => {
               assistant.finish = "stop"
               await input.beforeAssistantCompletion?.(assistant)
               assistant.time.completed = Date.now()
-              await Session.updateMessage(assistant)
+              if (assistant.summary && input.compactionCheckpoint) {
+                const checkpoint = await Session.publishCompactionCheckpoint({
+                  info: assistant,
+                  part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
+                })
+                expect(checkpoint.part.messageID).toBe(assistant.id)
+              } else {
+                await Session.updateMessage(assistant)
+              }
               return "stop"
             }),
           } as any
@@ -1444,7 +1452,15 @@ describe("direct Session prompt identity", () => {
               assistant.finish = "stop"
               await input.beforeAssistantCompletion?.(assistant)
               assistant.time.completed = Date.now()
-              await Session.updateMessage(assistant)
+              if (assistant.summary && input.compactionCheckpoint) {
+                const checkpoint = await Session.publishCompactionCheckpoint({
+                  info: assistant,
+                  part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
+                })
+                expect(checkpoint.part.messageID).toBe(assistant.id)
+              } else {
+                await Session.updateMessage(assistant)
+              }
               return "stop"
             }),
           } as any

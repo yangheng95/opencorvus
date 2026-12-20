@@ -359,47 +359,6 @@ export function listMissionTaskRoots(
     .all())
 }
 
-export function listMissionTaskPage(input: {
-  projectID: string
-  missionID: string
-  sessionID: string
-  cursor?: string
-  limit?: number
-}) {
-  const limit = input.limit ?? 25
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50)
-    throw new RangeError("Mission Task limit must be between 1 and 50")
-  return Database.use((db) => {
-    const t = EngineTaskTable
-    const cursor = input.cursor
-      ? db
-          .select({ created: t.time_created, id: t.id })
-          .from(t)
-          .where(and(...missionTaskConditions(input), eq(t.id, input.cursor)))
-          .get()
-      : undefined
-    if (input.cursor && !cursor) throw new RangeError("Unknown Mission Task cursor")
-    const rows = db
-      .select({ id: t.id, title: t.title })
-      .from(t)
-      .where(
-        and(
-          currentMissionTasks(input),
-          cursor ? sql`(${t.time_created}, ${t.id}) < (${cursor.created}, ${cursor.id})` : undefined,
-        ),
-      )
-      .orderBy(desc(t.time_created), desc(t.id))
-      .limit(limit + 1)
-      .all()
-    const tasks = rows.slice(0, limit).map((row) => ({
-      taskID: row.id,
-      title: row.title,
-      status: taskActivityInTransaction(db, row.id).activity_status,
-    }))
-    return { tasks, nextCursor: rows.length > limit ? tasks.at(-1)!.taskID : undefined }
-  })
-}
-
 export function listMissionTasks(input: { projectID: string; missionID: string; sessionID: string }): TaskRow[] {
   return Database.use((db) => projectTaskRowsInTransaction(db, db
       .select()

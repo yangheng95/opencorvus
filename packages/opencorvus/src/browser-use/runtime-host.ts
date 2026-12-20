@@ -21,9 +21,6 @@ import {
   type BrowserWorkerResponse,
 } from "./protocol"
 
-const MAX_LATE_LIFECYCLE_RECEIPTS = 128
-const LATE_LIFECYCLE_TTL_MS = BROWSER_RPC_TIMEOUT_MS * 2
-
 type PendingCall = {
   resolve: (value: Record<string, unknown>) => void
   reject: (error: unknown) => void
@@ -88,26 +85,14 @@ export class BrowserRuntimeHost {
   private child: ProcessSupervisor.Handle | null = null
   private starting: Promise<ProcessSupervisor.Handle> | null = null
   private stdoutBuffer = ""
-  private readonly late = new Map<
-    string,
-    { timer: ReturnType<typeof setTimeout>; settle: (result: Record<string, unknown>) => Promise<void> }
-  >()
-  private clearLate() {
-    for (const pending of this.late.values()) clearTimeout(pending.timer)
-    this.late.clear()
-  }
-
   private readonly pending = new Map<string, PendingCall>()
   private readonly screencasts = new Map<string, SessionScreencast>()
-  private readonly ownership = new Map<
-    string,
-    {
-      state: BrowserOwnershipState
-      ownerKey: string
-      control: AbortController
-      returning?: Promise<BrowserOwnershipState>
-    }
-  >()
+  private readonly ownership = new Map<string, {
+    state: BrowserOwnershipState
+    ownerKey: string
+    control: AbortController
+    returning?: Promise<BrowserOwnershipState>
+  }>()
   private disposed = false
 
   private assertActive(): void {
@@ -157,7 +142,6 @@ export class BrowserRuntimeHost {
         if (this.child && this.child !== handle) return
         this.child = null
         for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
-        this.clearLate()
         this.stdoutBuffer = ""
         for (const entry of this.pending.values()) {
           entry.finish()
@@ -196,17 +180,7 @@ export class BrowserRuntimeHost {
     }
     if (parsed.type === "response") {
       const entry = this.pending.get(parsed.id)
-      if (!entry) {
-        const late = this.late.get(parsed.id)
-        if (!late) return
-        this.late.delete(parsed.id)
-        clearTimeout(late.timer)
-        if (parsed.ok)
-          void late.settle(parsed.result ?? {}).catch((error) => {
-            console.error("Browser lifecycle reconciliation failed", error)
-          })
-        return
-      }
+      if (!entry) return
       entry.finish()
       if (parsed.ok) {
         entry.resolve(parsed.result ?? {})
@@ -249,15 +223,11 @@ export class BrowserRuntimeHost {
     params: Record<string, unknown> = {},
     signal?: AbortSignal,
     timeoutMs = BROWSER_RPC_TIMEOUT_MS,
-    settleLate?: (result: Record<string, unknown>) => Promise<void>,
   ): Promise<Record<string, unknown>> {
     const cancellation = () => {
       const reason = signal?.reason
-      if (
-        reason instanceof BrowserUseError &&
-        (reason.code === "BROWSER_HUMAN_TAKEOVER" || reason.code === "BROWSER_SESSION_NOT_FOUND")
-      )
-        return reason.code
+      if (reason instanceof BrowserUseError &&
+          (reason.code === "BROWSER_HUMAN_TAKEOVER" || reason.code === "BROWSER_SESSION_NOT_FOUND")) return reason.code
       return "BROWSER_REQUEST_CANCELLED"
     }
     if (signal?.aborted) throw browserCancellation(cancellation())
@@ -289,24 +259,10 @@ export class BrowserRuntimeHost {
         this.pending.delete(id)
       }
       const timer = setTimeout(() => {
-        if (settleLate) {
-          if (this.late.size >= MAX_LATE_LIFECYCLE_RECEIPTS) {
-            const [oldest, record] = this.late.entries().next().value!
-            clearTimeout(record.timer)
-            this.late.delete(oldest)
-          }
-          const expiry = setTimeout(() => this.late.delete(id), LATE_LIFECYCLE_TTL_MS)
-          expiry.unref()
-          this.late.set(id, { timer: expiry, settle: settleLate })
-        }
         if (!signal?.aborted) cancel()
         finish()
-        reject(
-          new BrowserUseError(
-            "BROWSER_WORKER_ERROR",
-            `Browser worker request ${method} timed out after ${timeoutMs}ms. Check the page before retrying.`,
-          ),
-        )
+        reject(new BrowserUseError("BROWSER_WORKER_ERROR",
+          `Browser worker request ${method} timed out after ${timeoutMs}ms. Check the page before retrying.`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, finish })
       signal?.addEventListener("abort", cancel, { once: true })
@@ -333,10 +289,7 @@ export class BrowserRuntimeHost {
     })
   }
 
-  updateSessionMetadata(
-    browserSessionId: string,
-    meta: { url?: string; title?: string; freshObservationRequired?: false },
-  ): void {
+  updateSessionMetadata(browserSessionId: string, meta: { url?: string; title?: string; freshObservationRequired?: false }): void {
     const entry = this.ownership.get(browserSessionId)
     if (!entry) return
     entry.state = {
@@ -379,8 +332,7 @@ export class BrowserRuntimeHost {
     if (!entry || entry.state.ownerSessionID !== ownerSessionID) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
-    if (entry.returning || (write && entry.state.ownership === "human"))
-      throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+    if (entry.returning || (write && entry.state.ownership === "human")) throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
     return signal ? AbortSignal.any([entry.control.signal, signal]) : entry.control.signal
   }
 
@@ -402,12 +354,7 @@ export class BrowserRuntimeHost {
   private followHumanSelection(browserSessionId: string): void {
     const stream = this.screencasts.get(browserSessionId)
     const entry = this.ownership.get(browserSessionId)
-    if (
-      !stream ||
-      entry?.state.ownership !== "human" ||
-      (entry.state.mode !== "isolated" && entry.state.mode !== "extension")
-    )
-      return
+    if (!stream || entry?.state.ownership !== "human" || (entry.state.mode !== "isolated" && entry.state.mode !== "extension")) return
     if (entry.returning || stream.following === entry.control.signal) return
     stream.following = entry.control.signal
     const signal = AbortSignal.any([entry.control.signal, stream.closed.signal])
@@ -436,37 +383,24 @@ export class BrowserRuntimeHost {
     const control = new AbortController()
     entry.control = control
     previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
-    entry.returning = this.request(
-      entry.ownerKey,
-      "sync_selection",
-      {
-        session_id: browserSessionId,
-        returning: true,
-      },
-      control.signal,
-    )
-      .then(({ selection }) => {
-        if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
-        control.signal.throwIfAborted()
-        if (
-          selection &&
-          typeof selection === "object" &&
-          "url" in selection &&
-          typeof selection.url === "string" &&
-          "title" in selection &&
-          typeof selection.title === "string"
-        ) {
-          this.updateSessionMetadata(browserSessionId, { url: selection.url, title: selection.title })
-        }
-        entry.state = { ...entry.state, ownership: "agent", freshObservationRequired: true }
-        this.recordOwnershipEvent(entry.state)
-        return entry.state
-      })
-      .finally(() => {
-        if (entry.control !== control) return
-        entry.returning = undefined
-        if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
-      })
+    entry.returning = this.request(entry.ownerKey, "sync_selection", {
+      session_id: browserSessionId, returning: true,
+    }, control.signal).then(({ selection }) => {
+      if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+      control.signal.throwIfAborted()
+      if (selection && typeof selection === "object" &&
+          "url" in selection && typeof selection.url === "string" &&
+          "title" in selection && typeof selection.title === "string") {
+        this.updateSessionMetadata(browserSessionId, { url: selection.url, title: selection.title })
+      }
+      entry.state = { ...entry.state, ownership: "agent", freshObservationRequired: true }
+      this.recordOwnershipEvent(entry.state)
+      return entry.state
+    }).finally(() => {
+      if (entry.control !== control) return
+      entry.returning = undefined
+      if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
+    })
     return entry.returning
   }
 
@@ -550,7 +484,6 @@ export class BrowserRuntimeHost {
 
   async dispose(): Promise<void> {
     this.disposed = true
-    this.clearLate()
     for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
     await this.starting?.catch(() => {})
     const current = this.child

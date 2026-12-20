@@ -151,6 +151,10 @@ function schemas<const T extends readonly Capability[]>(items: T) {
   }
 }
 
+function schemaTuple(items: CapabilityTuple): SchemaTuple {
+  return schemas(items) as unknown as SchemaTuple
+}
+
 function unrefinedCapabilitySchema(item: Capability) {
   return z
     .object({
@@ -165,7 +169,6 @@ function agentSchemas<const T extends readonly Capability[]>(
   options: { requireMissionTaskIdentity?: boolean } = {},
 ) {
   return items.map((item) => {
-    if (item.action === "query_task" && !options.requireMissionTaskIdentity) return panelUISchema(item)
     if (item.action === "create_task") {
       const baseSchema = unrefinedCapabilitySchema(item).omit({ metadata: true, source: true }).extend({
         checks: AgentTaskCheckConfig.optional(),
@@ -188,7 +191,6 @@ function agentSchemas<const T extends readonly Capability[]>(
 }
 
 function panelUISchema(item: Capability) {
-  if (item.action === "query_task") return item.schema.omit({ cursor: true, limit: true })
   return item.action === "create_task"
     ? unrefinedCapabilitySchema(item).omit({ artifact_sources: true }).superRefine(refineCreateTaskChannelBinding)
     : item.schema
@@ -242,16 +244,19 @@ const PanelCapabilityRegistry = list(
   item({
     action: "query_task",
     description:
-      "List or inspect Tasks as structured JSON. Omit taskIDs to list recent Project Tasks, or page through current Mission Tasks using nextCursor as cursor. " +
+      "List or inspect Tasks as structured JSON. Omit taskIDs to list recent Project Tasks, or all Tasks owned by the current Mission. " +
       "Pass up to 50 taskIDs for canonical activity status (running/inactive), results, and immutable Task observation anchors used in reconciliation. " +
       "Use include to add board summaries or goals/planning-artifact locators. Listing returns identity/title/status only; " +
       "inspect explicit IDs before Artifact catalog reads or acceptance. Artifact bodies are read through the Artifact tools.",
     kind: "query",
     surfaces: allProjectSurfaces,
     params: {
-      taskIDs: z.array(z.string().min(1)).min(1).max(50).optional().describe("Exact Task IDs to inspect; omit to list Tasks."),
-      cursor: z.string().min(1).optional().describe("Mission listing continuation from nextCursor."),
-      limit: z.number().int().min(1).max(50).optional().describe("Mission listing page size (default 25)."),
+      taskIDs: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Exact Task IDs to inspect; omit to list Tasks."),
       include: z
         .array(z.enum(["board", "plan"]))
         .max(2)
@@ -641,7 +646,7 @@ export const MissionPanelActionSchema = z.discriminatedUnion(
   "action",
   agentSchemas(MissionPanelCapabilityRegistry, { requireMissionTaskIdentity: true }),
 )
-const ExplorePanelActionSchema = z.discriminatedUnion("action", panelUISchemas(ExplorePanelCapabilityRegistry))
+const ExplorePanelActionSchema = z.discriminatedUnion("action", schemaTuple(ExplorePanelCapabilityRegistry))
 const AgentPanelActionSchema = z.discriminatedUnion("action", agentSchemas(PanelCapabilityRegistry))
 
 export function panelActionSchemaForAgent(agent: string | undefined): PanelActionParameterSchema {
@@ -668,7 +673,6 @@ export function panelLeafActionSchemaForAgent(action: PanelActionID, agent: stri
     throw new Error(`Explore does not own Panel leaf ${action}.`)
   }
   let schema = z.object(capability.params).strict() as z.ZodObject<any>
-  if (actor !== "mission" && action === "query_task") return schema.omit({ cursor: true, limit: true })
   if (actor === "panel_ui" && action === "create_task") {
     schema = schema.omit({ artifact_sources: true })
   } else if (actor !== "panel_ui") {

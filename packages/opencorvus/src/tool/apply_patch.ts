@@ -60,7 +60,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }> = []
 
     const taskFileHost = executionFiles(ctx)
-    const mutations = fileMutations(taskFileHost, ctx)
     const scope = await writeScope(ctx)
     const seenSourcePaths = new Set<string>()
     const physicalTargets = new Map<string, string>()
@@ -101,7 +100,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           if (!stats || stats.isDirectory()) {
             throw new Error(`apply_patch verification failed: Failed to read file to update: ${filePath}`)
           }
-          const oldBytes = await mutations.observe(filePath, !hunk.move_path)
+          const oldBytes = await taskFileHost.readFile(filePath)
           FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
 
           const oldContent = Patch.decodePatchSourceBytes(oldBytes)
@@ -137,7 +136,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
 
         case "delete": {
-          const oldBytes = await mutations.observe(filePath, false).catch((error) => {
+          const oldBytes = await taskFileHost.readFile(filePath).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
           FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
@@ -193,6 +192,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
         }
 
+        const mutations = fileMutations(taskFileHost, ctx)
         const updates: CommittedFileChange[] = []
         try {
           for (const change of fileChanges) {
@@ -233,7 +233,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             if (edited) {
-              await mutations.assertPublished(edited)
               const formatted = await Format.file(edited, processAuthority, { trigger: "tool_write" })
               if (typeof formatted === "object") formatting.push(formatted.warning)
               const afterBytes = formatted || !submittedBytes ? await taskFileHost.readFile(edited) : submittedBytes

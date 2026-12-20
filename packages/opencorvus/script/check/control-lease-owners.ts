@@ -126,7 +126,7 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     sites: 1,
     release: "withRsiLease renews daemon, operation, recover and publish grants and releases in finally. Publication releases inside its committing transaction.",
   },
-  "scheduler/automation/claim.ts": {
+  "scheduler/automation-service.ts": {
     targets: ["automation"],
     sites: 2,
     release:

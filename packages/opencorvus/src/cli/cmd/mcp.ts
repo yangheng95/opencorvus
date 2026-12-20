@@ -1,6 +1,6 @@
 import { splitCommandArgs } from "../argv"
 import { ExitCode } from "../exit"
-import { language, t } from "../interactive/i18n"
+import { local, number, language, stateLabel, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
@@ -78,7 +78,7 @@ export const McpCommand = cmd({
 const McpListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list MCP servers and their status",
+  describe: local("list MCP servers and their status", "列出 MCP 服务器及状态"),
   async handler() {
     const prompts = await import("@clack/prompts")
     const { MCP } = await import("../../mcp")
@@ -88,7 +88,7 @@ const McpListCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("MCP Servers")
+        prompts.intro(local("MCP Servers", "MCP 服务器"))
 
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
@@ -100,8 +100,8 @@ const McpListCommand = cmd({
         )
 
         if (servers.length === 0) {
-          prompts.log.warn("No MCP servers configured")
-          prompts.outro("Add servers with: opencorvus mcp add")
+          prompts.log.warn(local("No MCP servers configured", "尚未配置 MCP 服务器"))
+          prompts.outro(local("Add servers with: opencorvus mcp add", "使用 opencorvus mcp add 添加服务器"))
           return
         }
 
@@ -116,37 +116,40 @@ const McpListCommand = cmd({
 
           if (!status) {
             statusIcon = "○"
-            statusText = "not initialized"
+            statusText = local("not initialized", "尚未初始化")
           } else if (status.status === "connected") {
             statusIcon = "✓"
-            statusText = "connected"
+            statusText = stateLabel(status.status)
             if (hasOAuth && hasStoredTokens) {
               hint = " (OAuth)"
             }
           } else if (status.status === "disabled") {
             statusIcon = "○"
-            statusText = status.reason === "manual_disconnect" ? "disconnected manually" : "disabled"
+            statusText =
+              status.reason === "manual_disconnect"
+                ? local("disconnected manually", "已手动断开")
+                : stateLabel(status.status)
           } else if (status.status === "disconnected") {
             statusIcon = "○"
-            statusText = "disconnected"
+            statusText = stateLabel(status.status)
           } else if (status.status === "connecting") {
             statusIcon = "◌"
-            statusText = "connecting"
+            statusText = stateLabel(status.status)
           } else if (status.status === "needs_auth") {
             statusIcon = "⚠"
-            statusText = "needs authentication"
+            statusText = stateLabel(status.status)
           } else if (status.status === "needs_client_registration") {
             statusIcon = "✗"
-            statusText = "needs client registration"
+            statusText = stateLabel(status.status)
             hint = "\n    " + status.error
           } else {
             statusIcon = "✗"
-            statusText = "failed"
+            statusText = stateLabel(status.status)
             hint = "\n    " + status.error
           }
 
           const typeHint = isMcpDisabledOverride(serverConfig)
-            ? "disabled by config"
+            ? local("disabled by config", "配置已禁用")
             : serverConfig.type === "remote"
               ? serverConfig.url
               : serverConfig.command.join(" ")
@@ -155,7 +158,7 @@ const McpListCommand = cmd({
           )
         }
 
-        prompts.outro(`${servers.length} server(s)`)
+        prompts.outro(number(servers.length) + local(" server(s)", " 台服务器"))
       },
     })
   },
@@ -447,7 +450,7 @@ export const splitMcpCommand = (command: string) =>
 
 const McpAddCommand = cmd({
   command: "add",
-  describe: "add an MCP server",
+  describe: local("add an MCP server", "添加 MCP 服务器"),
   async handler() {
     const prompts = await import("@clack/prompts")
     const { Config } = await import("../../config/config")
@@ -458,7 +461,7 @@ const McpAddCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("Add MCP server")
+        prompts.intro(local("Add MCP server", "添加 MCP 服务器"))
 
         // Resolve config paths eagerly for hints
         const [projectConfigPath, globalConfigPath] = await Promise.all([
@@ -470,15 +473,15 @@ const McpAddCommand = cmd({
         let configPath = globalConfigPath
         if (Project.isGitRepo(Instance.directory)) {
           const scopeResult = await prompts.select({
-            message: "Location",
+            message: local("Location", "位置"),
             options: [
               {
-                label: "Current project",
+                label: local("Current project", "当前项目"),
                 value: projectConfigPath,
                 hint: projectConfigPath,
               },
               {
-                label: "Global",
+                label: local("Global", "全局"),
                 value: globalConfigPath,
                 hint: globalConfigPath,
               },
@@ -489,23 +492,23 @@ const McpAddCommand = cmd({
         }
 
         const name = await prompts.text({
-          message: "Enter MCP server name",
-          validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+          message: local("Enter MCP server name", "输入 MCP 服务器名称"),
+          validate: (x) => (x && x.length > 0 ? undefined : local("Required", "必填")),
         })
         if (prompts.isCancel(name)) throw new UI.CancelledError()
 
         const type = await prompts.select({
-          message: "Select MCP server type",
+          message: local("Select MCP server type", "选择服务器类型"),
           options: [
             {
-              label: "Local",
+              label: local("Local", "本地"),
               value: "local",
-              hint: "Run a local command",
+              hint: local("Run a local command", "执行本地命令"),
             },
             {
-              label: "Remote",
+              label: local("Remote", "远程"),
               value: "remote",
-              hint: "Connect to a remote URL",
+              hint: local("Connect to a remote URL", "连接远程地址"),
             },
           ],
         })
@@ -513,7 +516,7 @@ const McpAddCommand = cmd({
 
         if (type === "local") {
           const command = await prompts.text({
-            message: "Enter command to run",
+            message: local("Enter command to run", "输入运行命令"),
             placeholder: "e.g., opencorvus x @modelcontextprotocol/server-filesystem",
             validate: (value) => {
               try {
@@ -531,43 +534,43 @@ const McpAddCommand = cmd({
           }
 
           await Config.writeMcpConfigEntry(name, mcpConfig, configPath)
-          prompts.log.success(`MCP server "${name}" added to ${configPath}`)
-          prompts.outro("MCP server added successfully")
+          prompts.log.success([local("Added MCP server", "已添加 MCP 服务器"), name, configPath].join(" · "))
+          prompts.outro(local("MCP server added successfully", "已成功添加 MCP 服务器"))
           return
         }
 
         if (type === "remote") {
           const url = await prompts.text({
-            message: "Enter MCP server URL",
+            message: local("Enter MCP server URL", "输入 MCP 服务器地址"),
             placeholder: "e.g., https://example.com/mcp",
             validate: (x) => {
-              if (!x) return "Required"
-              if (x.length === 0) return "Required"
+              if (!x) return local("Required", "必填")
+              if (x.length === 0) return local("Required", "必填")
               const isValid = URL.canParse(x)
-              return isValid ? undefined : "Invalid URL"
+              return isValid ? undefined : local("Invalid URL", "地址无效")
             },
           })
           if (prompts.isCancel(url)) throw new UI.CancelledError()
 
           const transport = await prompts.select({
-            message: "Select remote MCP transport",
+            message: local("Select remote MCP transport", "选择远程传输方式"),
             options: [
               {
                 label: "Streamable HTTP",
                 value: "streamable-http" satisfies McpRemoteTransport,
-                hint: "Use for standard remote MCP endpoints",
+                hint: local("Use for standard remote MCP endpoints", "适用于标准远程 MCP 服务"),
               },
               {
                 label: "SSE",
                 value: "sse" satisfies McpRemoteTransport,
-                hint: "Use only when the server requires SSE",
+                hint: local("Use only when the server requires SSE", "仅用于要求 SSE 的服务器"),
               },
             ],
           })
           if (prompts.isCancel(transport)) throw new UI.CancelledError()
 
           const useOAuth = await prompts.confirm({
-            message: "Does this server require OAuth authentication?",
+            message: local("Does this server require OAuth authentication?", "该服务器是否需要 OAuth 认证？"),
             initialValue: false,
           })
           if (prompts.isCancel(useOAuth)) throw new UI.CancelledError()
@@ -576,20 +579,20 @@ const McpAddCommand = cmd({
 
           if (useOAuth) {
             const hasClientId = await prompts.confirm({
-              message: "Do you have a pre-registered client ID?",
+              message: local("Do you have a pre-registered client ID?", "是否已注册客户端标识？"),
               initialValue: false,
             })
             if (prompts.isCancel(hasClientId)) throw new UI.CancelledError()
 
             if (hasClientId) {
               const clientId = await prompts.text({
-                message: "Enter client ID",
-                validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+                message: local("Enter client ID", "输入客户端标识"),
+                validate: (x) => (x && x.length > 0 ? undefined : local("Required", "必填")),
               })
               if (prompts.isCancel(clientId)) throw new UI.CancelledError()
 
               const hasSecret = await prompts.confirm({
-                message: "Do you have a client secret?",
+                message: local("Do you have a client secret?", "是否有客户端密钥？"),
                 initialValue: false,
               })
               if (prompts.isCancel(hasSecret)) throw new UI.CancelledError()
@@ -597,7 +600,7 @@ const McpAddCommand = cmd({
               let clientSecret: string | undefined
               if (hasSecret) {
                 const secret = await prompts.password({
-                  message: "Enter client secret",
+                  message: local("Enter client secret", "输入客户端密钥"),
                 })
                 if (prompts.isCancel(secret)) throw new UI.CancelledError()
                 clientSecret = secret
@@ -629,10 +632,10 @@ const McpAddCommand = cmd({
           }
 
           await Config.writeMcpConfigEntry(name, mcpConfig, configPath)
-          prompts.log.success(`MCP server "${name}" added to ${configPath}`)
+          prompts.log.success([local("Added MCP server", "已添加 MCP 服务器"), name, configPath].join(" · "))
         }
 
-        prompts.outro("MCP server added successfully")
+        prompts.outro(local("MCP server added successfully", "已成功添加 MCP 服务器"))
       },
     })
   },
@@ -690,7 +693,9 @@ export const McpDebugCommand = cmd({
 
         // Check stored auth status
         const authStatus = await MCP.getAuthStatus(serverName)
-        prompts.log.info(t("mcpAuthTitle") + " · " + getAuthStatusIcon(authStatus) + " " + getAuthStatusText(authStatus))
+        prompts.log.info(
+          t("mcpAuthTitle") + " · " + getAuthStatusIcon(authStatus) + " " + getAuthStatusText(authStatus),
+        )
 
         const entry = (await MCP.projectAuthEntries()).get(serverName)
         if (entry?.tokens) {
@@ -699,7 +704,12 @@ export const McpDebugCommand = cmd({
           if (entry.tokens.expiresAt) {
             const expiresDate = new Date(entry.tokens.expiresAt * 1000)
             const isExpired = entry.tokens.expiresAt < Date.now() / 1000
-            prompts.log.info(t("mcpExpires") + " · " + expiresDate.toLocaleString(language()) + (isExpired ? " · " + t("expired") : ""))
+            prompts.log.info(
+              t("mcpExpires") +
+                " · " +
+                expiresDate.toLocaleString(language()) +
+                (isExpired ? " · " + t("expired") : ""),
+            )
           }
           prompts.log.info(t("mcpRefresh") + " · " + t(credentialStatus.refreshToken))
         }
@@ -799,23 +809,32 @@ export const McpDebugCommand = cmd({
 const McpScanCommand = cmd({
   command: "scan",
   aliases: ["discover"],
-  describe: "scan external Claude Code, Codex, DeepSeek Harness (DSH), and Cursor MCP configurations",
+  describe: local(
+    "scan external Claude Code, Codex, DeepSeek Harness (DSH), and Cursor MCP configurations",
+    "扫描 Claude Code、Codex、DeepSeek Harness（DSH）和 Cursor 的 MCP 配置",
+  ),
   builder: (yargs) =>
     yargs
       .option("json", {
         type: "boolean",
         default: false,
-        describe: "output structured JSON discovery report",
+        describe: local("output structured JSON discovery report", "输出 JSON 发现报告"),
       })
       .option("import-all", {
         type: "boolean",
         default: false,
-        describe: "automatically import all discovered importable external MCP servers",
+        describe: local(
+          "automatically import all discovered importable external MCP servers",
+          "自动导入可用的外部 MCP 服务器",
+        ),
       })
       .option("scope", {
         type: "string",
         choices: ["global", "project"] as const,
-        describe: "target configuration scope when importing (defaults to source recommendation)",
+        describe: local(
+          "target configuration scope when importing (defaults to source recommendation)",
+          "导入的目标范围（默认使用来源建议）",
+        ),
       }),
   async handler(args) {
     const prompts = await import("@clack/prompts")
@@ -849,25 +868,30 @@ const McpScanCommand = cmd({
         }
 
         UI.empty()
-        prompts.intro("External MCP Discovery")
+        prompts.intro(local("External MCP Discovery", "发现外部 MCP 配置"))
 
         if (report.items.length === 0) {
-          prompts.log.info("No external MCP configurations detected in Claude Code, Codex, DSH, or Cursor.")
-          prompts.outro("Done")
+          prompts.log.info(
+            local(
+              "No external MCP configurations detected in Claude Code, Codex, DSH, or Cursor.",
+              "未在 Claude Code、Codex、DSH 或 Cursor 中发现 MCP 配置。",
+            ),
+          )
+          prompts.outro(local("Done", "完成"))
           return
         }
 
         for (const item of report.items) {
           const badge =
             item.status === "importable"
-              ? "✓ importable"
+              ? local("✓ importable", "✓ 可导入")
               : item.status === "name_conflict"
-                ? `⚠ conflict → ${item.suggestedTargetName}`
+                ? local("⚠ conflict → ", "⚠ 名称冲突 → ") + item.suggestedTargetName
                 : item.status === "native_equivalent"
-                  ? `★ native (${item.nativeEquivalent?.id ?? "built-in"})`
+                  ? local("★ native · ", "★ 内置 · ") + (item.nativeEquivalent?.id ?? "—")
                   : item.status === "already_configured"
-                    ? "● configured"
-                    : "○ skipped"
+                    ? local("● configured", "● 已配置")
+                    : local("○ skipped", "○ 已跳过")
           const envNote = item.envVarNames.length > 0 ? ` [env: ${item.envVarNames.join(", ")}]` : ""
           prompts.log.message(`${badge}  ${item.name} (${item.sourceLabel})\n  ${item.summary}${envNote}`)
         }
@@ -884,13 +908,18 @@ const McpScanCommand = cmd({
             },
           })
           prompts.log.success(
-            `Imported ${receipt.imported.length} external MCP server(s): ${receipt.imported.map((entry) => `${entry.name} (${entry.targetScope})`).join(", ")}`,
+            local("Imported ", "已导入 ") +
+              number(receipt.imported.length) +
+              " · " +
+              receipt.imported.map((entry) => entry.name + " (" + stateLabel(entry.targetScope) + ")").join(", "),
           )
         } else if (importableItems.length > 0) {
-          prompts.log.info(`Run 'opencorvus mcp scan --import-all' to import ${importableItems.length} server(s).`)
+          prompts.log.info(
+            local("Import with ", "导入命令 ") + "opencorvus mcp scan --import-all · " + number(importableItems.length),
+          )
         }
 
-        prompts.outro("Scan complete")
+        prompts.outro(local("Scan complete", "扫描完成"))
       },
     })
   },

@@ -350,6 +350,140 @@ export type ChannelConfig = {
   zalouser?: ZaloPersonalChannelConfig
 }
 
+export type ChannelIngressConflict =
+  | {
+      data: {
+        code: "CHANNEL_INGRESS_OUTCOME_UNKNOWN"
+        diagnostic?: {
+          acceptedAt: number
+          acceptedID: string
+          body: {
+            byteOffset: number
+            data: string
+            encoding: "base64"
+            field?: "input" | "effect" | "outcome"
+            nextByteOffset: number | null
+            totalBytes: number
+          }
+          currentProjectGeneration: string | null
+          effect: "control" | "interaction" | null
+          lease: {
+            expires_at: number
+            id: string
+            owner_occurrence_id: string
+            target: string
+            target_id: string
+            time_activated: number
+          } | null
+          nextSource: string | null
+          outcomeRecorded: boolean
+          owner: "current" | "retired" | "unknown"
+          platform: string
+          projectGeneration: string | null
+          projectID: string
+          requestID: string
+          sourceOccurrences: Array<{
+            occurrenceID: string
+            type: string
+          }>
+        }
+        message: string
+        requestID: string
+      }
+      name: "ChannelIngressOutcomeUnknownError"
+    }
+  | {
+      data: {
+        code: "CHANNEL_INGRESS_PROCESSING"
+        diagnostic: {
+          acceptedAt: number
+          acceptedID: string
+          body: {
+            byteOffset: number
+            data: string
+            encoding: "base64"
+            field?: "input" | "effect" | "outcome"
+            nextByteOffset: number | null
+            totalBytes: number
+          }
+          currentProjectGeneration: string | null
+          effect: "control" | "interaction" | null
+          lease: {
+            expires_at: number
+            id: string
+            owner_occurrence_id: string
+            target: string
+            target_id: string
+            time_activated: number
+          } | null
+          nextSource: string | null
+          outcomeRecorded: boolean
+          owner: "current" | "retired" | "unknown"
+          platform: string
+          projectGeneration: string | null
+          projectID: string
+          requestID: string
+          sourceOccurrences: Array<{
+            occurrenceID: string
+            type: string
+          }>
+        }
+        message: string
+      }
+      name: "ChannelIngressProcessingError"
+    }
+  | {
+      data: {
+        code: "CHANNEL_INGRESS_OWNER_CONFLICT"
+        diagnostic: {
+          acceptedAt: number
+          acceptedID: string
+          body: {
+            byteOffset: number
+            data: string
+            encoding: "base64"
+            field?: "input" | "effect" | "outcome"
+            nextByteOffset: number | null
+            totalBytes: number
+          }
+          currentProjectGeneration: string | null
+          effect: "control" | "interaction" | null
+          lease: {
+            expires_at: number
+            id: string
+            owner_occurrence_id: string
+            target: string
+            target_id: string
+            time_activated: number
+          } | null
+          nextSource: string | null
+          outcomeRecorded: boolean
+          owner: "current" | "retired" | "unknown"
+          platform: string
+          projectGeneration: string | null
+          projectID: string
+          requestID: string
+          sourceOccurrences: Array<{
+            occurrenceID: string
+            type: string
+          }>
+        }
+        message: string
+      }
+      name: "ChannelIngressOwnerConflictError"
+    }
+  | {
+      data: {
+        code: "CHANNEL_INGRESS_PROJECT_CONTEXT_CONFLICT"
+        contextGeneration: string
+        currentGeneration: string | null
+        message: string
+        projectID: string
+        requestID: string
+      }
+      name: "ChannelIngressProjectContextConflictError"
+    }
+
 export type ChannelRuntimeSnapshot = {
   channels: Array<string>
   detail: string
@@ -10172,14 +10306,12 @@ export type ChannelAttachmentGetResponse = ChannelAttachmentGetResponses[keyof C
 export type ChannelMessageData = {
   body: {
     allow_create?: boolean
-    allow_session_mutation?: boolean
     attachments?: Array<{
       data?: string
       filename: string
       mime: string
       url?: string
     }>
-    bind?: boolean
     channel: string
     model?: string
     platform:
@@ -10232,6 +10364,10 @@ export type ChannelMessageErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * The original outcome is unknown, still processing, or belongs to a conflicting project occurrence.
+   */
+  409: ChannelIngressConflict
 }
 
 export type ChannelMessageError = ChannelMessageErrors[keyof ChannelMessageErrors]
@@ -16026,14 +16162,12 @@ export type GatewayCapabilitiesResponse = GatewayCapabilitiesResponses[keyof Gat
 export type GatewayChannelMessageData = {
   body: {
     allow_create?: boolean
-    allow_session_mutation?: boolean
     attachments?: Array<{
       data?: string
       filename: string
       mime: string
       url?: string
     }>
-    bind?: boolean
     channel: string
     model?: string
     request_id: string
@@ -29830,8 +29964,10 @@ export type SessionChildrenResponse = SessionChildrenResponses[keyof SessionChil
 export type SessionCommandData = {
   body: {
     agent?: string
+    appendSystemPrompt?: string
     arguments: string
     command: string
+    maxSteps?: number
     /**
      * Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt
      */
@@ -32264,6 +32400,47 @@ export type SessionInitResponses = {
 
 export type SessionInitResponse = SessionInitResponses[keyof SessionInitResponses]
 
+export type SessionInstructionsData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/instructions"
+}
+
+export type SessionInstructionsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+}
+
+export type SessionInstructionsError = SessionInstructionsErrors[keyof SessionInstructionsErrors]
+
+export type SessionInstructionsResponses = {
+  /**
+   * Instruction sources in load order
+   */
+  200: Array<string>
+}
+
+export type SessionInstructionsResponse = SessionInstructionsResponses[keyof SessionInstructionsResponses]
+
 export type InteractiveArtifactReadSessionArtifactData = {
   body?: never
   path: {
@@ -32468,7 +32645,9 @@ export type SessionMessagesResponse = SessionMessagesResponses[keyof SessionMess
 export type SessionPromptData = {
   body: {
     agent?: string
+    appendSystemPrompt?: string
     format?: OutputFormat
+    maxSteps?: number
     /**
      * Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt
      */
@@ -42958,6 +43137,61 @@ export type VcsPushResponses = {
 }
 
 export type VcsPushResponse = VcsPushResponses[keyof VcsPushResponses]
+
+export type VcsReviewData = {
+  body?: never
+  path?: never
+  query: {
+    kind: "base" | "commit"
+    revision: string
+    directory?: string
+  }
+  url: "/vcs/review"
+}
+
+export type VcsReviewErrors = {
+  /**
+   * Invalid revision or missing directory
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+  /**
+   * Cannot resolve the comparison
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsReviewError = VcsReviewErrors[keyof VcsReviewErrors]
+
+export type VcsReviewResponses = {
+  /**
+   * Resolved revisions and diff statistics
+   */
+  200: {
+    additions: number
+    base?: string
+    deletions: number
+    files: number
+    head: string
+  }
+}
+
+export type VcsReviewResponse = VcsReviewResponses[keyof VcsReviewResponses]
 
 export type VcsStageData = {
   body:

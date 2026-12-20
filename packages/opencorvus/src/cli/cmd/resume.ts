@@ -1,4 +1,5 @@
 import type { Argv } from "yargs"
+import { local } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { sessionOptions } from "./run"
@@ -8,7 +9,10 @@ export function continuationOptions(parser: Argv) {
     .positional("sessionID", { type: "string" })
     .positional("prompt", { type: "string", array: true, default: [] })
     .options(sessionOptions)
-    .option("json", { type: "boolean", describe: "emit JSON instead of opening the terminal" })
+    .option("json", {
+      type: "boolean",
+      describe: local("emit JSON instead of opening the terminal", "输出 JSON 并退出"),
+    })
 }
 export const ResumeCommand = cmd({
   ...commands.resume,

@@ -28,6 +28,7 @@ function bind(directory: string, host: string | undefined, create: (directory: s
 export async function withTarget<T>(
   args: { attach?: string; url?: string; dir?: string },
   execute: (target: Target) => Promise<T>,
+  context: "runtime" | "identity" = "runtime",
 ) {
   const directory = attachDirectory(args.dir)
   const url = args.attach ?? args.url
@@ -36,11 +37,14 @@ export async function withTarget<T>(
     throw new Error(t("invalidDir", { path: directory }))
   const { bootstrap } = await import("../bootstrap")
   const { createInProcessFetch } = await import("@/server/in-process-client")
-  return bootstrap(directory, () =>
-    execute(
-      bind(directory, undefined, (dir) =>
-        createOpenCorvusClient(inProcessRunClientOptions(dir, createInProcessFetch())),
+  return bootstrap(
+    directory,
+    () =>
+      execute(
+        bind(directory, undefined, (dir) =>
+          createOpenCorvusClient(inProcessRunClientOptions(dir, createInProcessFetch())),
+        ),
       ),
-    ),
+    context,
   )
 }

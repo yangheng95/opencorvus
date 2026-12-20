@@ -1,3 +1,4 @@
+import { commandChoices } from "./commands"
 type Pair = readonly [string, string]
 let systemLocale: string | undefined
 export function language(env: Record<string, string | undefined> = process.env) {
@@ -66,7 +67,7 @@ const labels = {
   attachmentPrompt: ["Send attachments with a prompt or a server command", "请随提示词或服务端命令发送附件"],
   todosTitle: ["To-dos", "待办事项"],
   shortcuts: [
-    "Keyboard shortcuts\nEnter send · Tab complete · Shift+Tab mode\nShift+Enter / Alt+Enter / Ctrl+J newline\nAlt+B/F or Ctrl+←/→ word · Ctrl+A/E line ends\nCtrl+W / Alt+D cut word · Ctrl+U/K cut line\nCtrl+Y yank · Ctrl+D delete / exit empty prompt\nCtrl+Z undo · Ctrl+Shift+Z / Alt+Shift+Z redo\nCtrl+P/N history · Ctrl+R search · Ctrl+G editor\nCtrl+V paste image · /expand edit pasted text\nCtrl+T to-dos · Esc Esc rewind\nEsc / Enter / ? close",
+    "Keyboard shortcuts\nEnter send · Tab complete · Shift+Tab preset\nShift+Enter / Alt+Enter / Ctrl+J newline\nAlt+B/F or Ctrl+←/→ word · Ctrl+A/E line ends\nCtrl+W / Alt+D cut word · Ctrl+U/K cut line\nCtrl+Y yank · Ctrl+D delete / exit empty prompt\nCtrl+Z undo · Ctrl+Shift+Z / Alt+Shift+Z redo\nCtrl+P/N history · Ctrl+R search · Ctrl+G editor\nCtrl+V paste image · /expand edit pasted text\nCtrl+T to-dos · Esc Esc rewind\nEsc / Enter / ? close",
     "键盘快捷键\nEnter 发送 · Tab 补全 · Shift+Tab 切换模式\nShift+Enter / Alt+Enter / Ctrl+J 换行\nAlt+B/F 或 Ctrl+←/→ 按词移动 · Ctrl+A/E 行首尾\nCtrl+W / Alt+D 剪切词 · Ctrl+U/K 剪切至行首尾\nCtrl+Y 粘回 · Ctrl+D 向前删除或空行退出\nCtrl+Z 撤销 · Ctrl+Shift+Z / Alt+Shift+Z 重做\nCtrl+P/N 历史 · Ctrl+R 搜索 · Ctrl+G 编辑器\nCtrl+V 粘贴图片 · /expand 展开粘贴文本\nCtrl+T 待办事项 · 连按两次 Esc 回退\nEsc / Enter / ? 关闭",
   ],
   noEditor: ["Invalid editor command", "编辑器命令无效"],
@@ -79,8 +80,8 @@ const labels = {
     "输入问题或用 /help 查看命令  ·  @ 文件  ·  ! 终端",
   ],
   idle: [
-    "Enter send  ·  Tab complete  ·  ? shortcuts  ·  Ctrl+R history  ·  Shift+Tab mode",
-    "Enter 发送  ·  Tab 补全  ·  ? 快捷键  ·  Ctrl+R 历史  ·  Shift+Tab 模式",
+    "Enter send  ·  Tab complete  ·  ? shortcuts  ·  Ctrl+R history  ·  Shift+Tab preset",
+    "Enter 发送  ·  Tab 补全  ·  ? 快捷键  ·  Ctrl+R 历史  ·  Shift+Tab 安全预设",
   ],
   busy: ["Enter steer  ·  Tab queue  ·  Esc / Ctrl+C stop", "Enter 中途引导  ·  Tab 排队  ·  Esc / Ctrl+C 中止"],
   reconnecting: ["Reconnecting…", "正在重连…"],
@@ -143,7 +144,7 @@ const labels = {
   history: ["Search history", "搜索历史"],
   matches: ["No matches", "没有匹配项"],
   filter: ["Type to filter", "键入筛选"],
-  empty: ["Nothing here yet", "暂无内容"],
+  empty: ["Nothing here yet. Use /help for available actions.", "暂无内容。输入 /help 查看可用操作。"],
   selectModel: ["Choose a model", "选择模型"],
   variant: ["Choose a variant", "选择变体"],
   selectAgent: ["Choose an assistant", "选择助手"],
@@ -178,8 +179,7 @@ const labels = {
     "在 {{host}} 启用 {{name}}？将保存该宿主上当前用户的全局凭据与服务商设置。",
   ],
   saveSessionModel: ["Replace this session’s model override", "更换此会话的模型覆盖设置"],
-  login: ["Sign in with auth login", "通过 auth login 登录"],
-  loginRemote: ["Run opencorvus auth login on the server", "请在服务端运行 opencorvus auth login"],
+  login: ["Sign in to a provider", "登录服务商"],
   saveModel: ["Save the project default model", "保存项目默认模型"],
   missing: ["No runnable model was projected for {{id}}", "{{id}} 尚未提供可运行模型"],
   unknown: ["Unknown selection · {{id}}", "无法识别所选项 · {{id}}"],
@@ -348,7 +348,7 @@ const labels = {
     "服务器响应成功（无需认证或已认证）",
   ],
   uninstallFailed: ["Uninstall incomplete", "卸载未完成"],
-  exportEmpty: ["No sessions found", "找不到会话"],
+
   branch: ["No branch", "无分支"],
   system: ["System", "系统"],
   user: ["User", "用户"],
@@ -357,7 +357,7 @@ const labels = {
   skill: ["Skills", "技能"],
   tool: ["Tools", "工具"],
   subagent: ["Subagents", "子代理"],
-  noSessions: ["No eligible assistant session", "没有可用的独立助手会话"],
+  noSessions: ["No eligible session. Start one with opencorvus.", "没有可用的独立助手会话。运行 opencorvus 新建会话。"],
   noFiles: ["No affected files", "没有受影响的文件"],
   preview: ["{{count}} later messages", "之后有 {{count}} 条消息"],
   loginMethod: ["Login method", "登录方式"],
@@ -379,45 +379,8 @@ export function t(key: keyof typeof labels, vars: Record<string, string | number
   return labels[key][locale === "zh-CN" ? 1 : 0].replace(/\{\{(\w+)\}\}/g, (_, name) => String(vars[name]))
 }
 
-const help = {
-  theme: ["[auto|dark|light|high-contrast] · Choose a theme", "[auto|dark|light|high-contrast] · 选择主题"],
-  todos: ["Toggle the checklist · Ctrl+T", "展开或收起待办 · Ctrl+T"],
-  inspect: ["[index] · Inspect recent tool output", "[序号] · 查看最近的工具输出"],
-  help: ["Show commands", "查看命令"],
-  new: ["Start a new session", "新建会话"],
-  clear: ["Clear viewport", "清空视口"],
-  model: ["[id] [variant] · Select model", "[id] [variant] · 选择模型与变体"],
-  agent: ["[id] · Switch assistant", "[id] · 切换助手"],
-  mode: ["[preset|permission] · Change policy", "[preset|permission] · 切换安全策略"],
-  compact: ["[focus] · Compact context", "[focus] · 压缩上下文"],
-  context: ["Context and cache breakdown", "上下文与缓存明细"],
-  diff: ["[session|workspace|staged] · Show changes", "[session|workspace|staged] · 查看变更"],
-  rewind: ["[messageID] · Preview and restore files", "[messageID] · 预览并恢复文件"],
-  fork: ["[title] [--worktree] · Fork session", "[title] [--worktree] · 派生会话"],
-  resume: ["[sessionID] · Resume session", "[sessionID] · 继续会话"],
-  review: ["[args] · Review changes", "[args] · 审查变更"],
-  init: ["Initialize project instructions", "初始化项目指令"],
-  mcp: ["Server connections", "服务器连接"],
-  skills: ["Available skills", "可用技能"],
-  status: ["Session details", "会话详情"],
-  cost: ["Session usage and cost", "会话用量与费用"],
-  copy: ["Copy latest reply", "复制最近回复"],
-  editor: ["Edit draft externally", "在外部编辑器中编辑草稿"],
-  paste: ["Attach clipboard image", "附加剪贴板图片"],
-  expand: ["Expand pasted text for editing", "展开粘贴文本以便编辑"],
-  steer: ["<msg> · Guide current turn", "<msg> · 引导当前轮次"],
-  queue: [
-    "list|clear|resume|remove|promote|send|edit|move · Manage inbox",
-    "list|clear|resume|remove|promote|send|edit|move · 管理队列",
-  ],
-  permissions: ["[grants|revoke <id>] · Manage grants", "[grants|revoke <id>] · 管理授权"],
-  thinking: ["[on|off] · Show reasoning", "[on|off] · 显示思考过程"],
-  exit: ["Exit session", "退出会话"],
-  quit: ["Exit session", "退出会话"],
-} satisfies Record<string, Pair>
-
 export function slashHelp(locale = language()) {
-  return Object.entries(help).map(([value, pair]) => ({ value, hint: pair[locale === "zh-CN" ? 1 : 0] }))
+  return commandChoices(locale === "zh-CN")
 }
 
 const chinese: Record<string, string> = {
@@ -497,4 +460,74 @@ const chinese: Record<string, string> = {
 }
 export function localized(key: string, english = key) {
   return language() === "zh-CN" && Object.hasOwn(chinese, key) ? chinese[key]! : english
+}
+
+export function local(english: string, chinese: string) {
+  return language() === "zh-CN" ? chinese : english
+}
+
+export function number(value: number, digits?: number) {
+  return value.toLocaleString(language(), { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+export function percent(value: number, digits = 0) {
+  return (value / 100).toLocaleString(language(), {
+    style: "percent",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })
+}
+
+const states: Record<string, Pair> = {
+  running: ["Running", "执行中"],
+  inactive: ["Inactive", "未运行"],
+  active: ["Active", "活动中"],
+  idle: ["Idle", "空闲"],
+  completed: ["Completed", "已完成"],
+  pending: ["Pending", "待处理"],
+  cancelled: ["Cancelled", "已取消"],
+  in_progress: ["In progress", "进行中"],
+  unobserved: ["Unobserved", "尚未观测"],
+  skipped: ["Skipped", "已跳过"],
+  error: ["Error", "出错"],
+  failed: ["Failed", "失败"],
+  connected: ["Connected", "已连接"],
+  disconnected: ["Disconnected", "已断开"],
+  connecting: ["Connecting", "连接中"],
+  disabled: ["Disabled", "已禁用"],
+  needs_auth: ["Sign-in required", "需要登录"],
+  needs_client_registration: ["Client registration required", "需要注册客户端"],
+  review: ["In review", "审查中"],
+  attention: ["Needs attention", "需要关注"],
+  backlog: ["Backlog", "待开始"],
+  skill_tool_unavailable: ["Skill tool unavailable", "技能工具不可用"],
+  permission_denied: ["Access denied", "权限被拒绝"],
+  platform_incompatible: ["Incompatible platform", "平台不兼容"],
+  missing_required_tool: ["Required tool missing", "缺少必需工具"],
+  ask: ["Ask", "询问"],
+  workspace_auto: ["Workspace auto", "工作区自动授权"],
+  full_access: ["Full access", "完全授权"],
+  "read-only": ["Read only", "只读"],
+  "workspace-write": ["Workspace write", "工作区可写"],
+  "full-access": ["Full access", "完全访问"],
+  auto: ["Auto", "自动"],
+  cancelling: ["Cancelling", "取消中"],
+  answered: ["Answered", "已回答"],
+  rejected: ["Rejected", "已拒绝"],
+  expired: ["Expired", "已过期"],
+  code: ["Code", "代码"],
+  work: ["Work", "工作"],
+  project: ["Project", "项目"],
+  task: ["Task", "任务"],
+  session: ["Session", "会话"],
+  chat: ["Chat", "对话"],
+  global: ["Global", "全局"],
+  queued: ["Queued", "已排队"],
+  resumed: ["Resumed", "已继续"],
+  started: ["Started", "已启动"],
+  accepted: ["Accepted", "已接收"],
+  delivered: ["Delivered", "已送达"],
+}
+export function stateLabel(state: string) {
+  return states[state]?.[language() === "zh-CN" ? 1 : 0] ?? state
 }

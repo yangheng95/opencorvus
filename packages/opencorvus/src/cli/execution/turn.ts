@@ -1,6 +1,6 @@
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { t } from "../interactive/i18n"
-import { type Submission, configure, interrupt, submit, type Policy } from "./actions"
+import { type Submission, validateSubmission, configure, interrupt, submit, type Policy } from "./actions"
 import type { RunEvent } from "../output/jsonl"
 import { projection, sessionOf, subscribe } from "./events"
 import { interactions, type Pending } from "./interactions"
@@ -25,6 +25,7 @@ export async function turn(
       }),
   accepted?: () => void,
 ) {
+  validateSubmission(input.command, input.format)
   const { sessionID, messageID } = input
   const events = new AbortController()
   const request = new AbortController()
@@ -153,13 +154,15 @@ export async function turn(
     submitted = true
     const reply = await submit(sdk, input, request.signal)
     const correlated = reply.info.parentID === messageID || reply.info.acceptedInputMessageIDs?.includes(messageID)
+    const replay = !active && reply.info.time?.completed !== undefined
     if (correlated) markAccepted()
     if (!correlated) throw new Error(t("wrongReply"))
     if (typeof present === "object") present.receipt(reply)
     if (reply.info.error) throw reply.info.error
     // A reconnect can miss the terminal event entirely. The HTTP response
     // above is already correlated with this input and includes its final parts.
-    if (present) events.abort()
+    // A completed idempotent replay does not open another execution lifecycle.
+    if (present || replay) events.abort()
     await stream
     if (failure) throw failure
     if (lifecycleError) throw lifecycleError

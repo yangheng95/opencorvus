@@ -39,13 +39,37 @@ export function withNetworkOptions<T>(yargs: Argv<T>) {
 export async function resolveNetworkOptions(args: NetworkOptions) {
   const { Config } = await import("../config/config")
   const { server } = await Config.global()
-  const mdns = args.mdns ?? server?.mdns ?? false
+  const { mdns, hostname, port } = listener(args, server)
   const mdnsDomain = args["mdns-domain"] ?? server?.mdnsDomain ?? DEFAULT_MDNS_DOMAIN
-  const port = args.port ?? server?.port ?? DEFAULT_SERVER_PORT
-  const hostname = args.hostname ?? server?.hostname ?? (mdns ? "0.0.0.0" : DEFAULT_SERVER_HOST)
   const configCors = server?.cors ?? []
   const argsCors = Array.isArray(args.cors) ? args.cors : args.cors ? [args.cors] : []
   const cors = [...configCors, ...argsCors]
 
   return { hostname, port, mdns, mdnsDomain, cors }
+}
+
+type Address = { hostname?: string; port?: number; mdns?: boolean }
+function listener(args: Address, server?: Address) {
+  const mdns = args.mdns ?? server?.mdns ?? false
+  return {
+    mdns,
+    port: args.port ?? server?.port ?? DEFAULT_SERVER_PORT,
+    hostname: args.hostname ?? server?.hostname ?? (mdns ? "0.0.0.0" : DEFAULT_SERVER_HOST),
+  }
+}
+export function listenerURL(server?: Address) {
+  const { hostname, port } = listener({}, server)
+  const host =
+    hostname === "0.0.0.0"
+      ? "127.0.0.1"
+      : hostname === "::"
+        ? "[::1]"
+        : hostname.includes(":") && !hostname.startsWith("[")
+          ? "[" + hostname + "]"
+          : hostname
+  return "http://" + host + ":" + port
+}
+export async function configuredListener() {
+  const { Config } = await import("../config/config")
+  return listenerURL((await Config.global()).server)
 }

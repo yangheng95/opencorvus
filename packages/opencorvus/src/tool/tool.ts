@@ -8,7 +8,6 @@ import type { Config } from "../config/config"
 import { EffectiveConfig } from "../config/effective"
 import type { ResolvedSkillSurface } from "../skill/surface"
 import type { PromptInput } from "../session/prompt/schema"
-import { toolOutputRecoveryHint } from "@/session/tool-output-authority"
 import { Truncate } from "./truncation"
 import { createToolExecutionSurface, type ToolExecutionSurface } from "./execution-surface"
 import { materializeToolResultInlineAttachments } from "./result-attachment-materialization"
@@ -137,7 +136,6 @@ export namespace Tool {
             // Zod preprocess/coerce transforms fix these, but only in the parse result.
             result = await materializeToolResultInlineAttachments({
               owner: ctx,
-              signal: ctx.abort,
               projectID: () => (typeof ctx.extra?.projectID === "string" ? ctx.extra.projectID : Instance.project.id),
               value: await execute(parsed, ctx),
             })
@@ -147,8 +145,8 @@ export namespace Tool {
             if (e instanceof Error || (ctx.abort.aborted && Object.is(e, ctx.abort.reason))) throw e
             throw new Error(`Tool ${id} failed: ${toolFailureText(e)}`, { cause: e })
           }
-          // Search continuation belongs to the collection. Apply the preview budget
-          // independently, including the omission notice and any recovery hint.
+          // Producer-owned pages keep their own cursor. A script consumes the
+          // actual payload, and its final result gets the model preview once.
           const script = initCtx?.resultConsumer === "script"
           if (script) {
             if (result.metadata.truncated === undefined) result.metadata = { ...result.metadata, truncated: false }
@@ -164,28 +162,6 @@ export namespace Tool {
               },
               ctx.executionSurface,
             )
-            if (
-              typeof result.metadata.hasMore === "boolean" &&
-              Buffer.byteLength(preview.output) > Truncate.MAX_BYTES
-            ) {
-              // The shared preview budgets its content. Charge the actual UTF-8 notice and
-              // recovery path to the same budget for producer-paged search results.
-              const suffix = preview.metadata.outputPath
-                ? "\n\n" + toolOutputRecoveryHint(preview.metadata.outputPath)
-                : ""
-              let budget = Truncate.MAX_BYTES - Buffer.byteLength(suffix)
-              while (budget > 0) {
-                const text =
-                  Truncate.headTailPreview(result.output, { maxBytes: budget, recoverable: !!suffix }) + suffix
-                const excess = Buffer.byteLength(text) - Truncate.MAX_BYTES
-                if (excess <= 0) {
-                  preview.output = text
-                  break
-                }
-                budget -= excess
-              }
-              if (budget <= 0) throw new Error("Search recovery notice exceeds the model output budget")
-            }
             result = { ...result, ...preview }
           }
           if (result.summarize) delete result.summarize

@@ -60,7 +60,7 @@ export const GlobTool = Tool.define("glob", {
       files.map(file => path.resolve(search, file)), () => ctx.abort.throwIfAborted(),
     )
     const selected = sorted.slice(offset, offset + limit)
-    const { hasMore, notice } = searchPage("files", offset, selected.length, files.length, capped)
+    const { truncated, notice } = searchPage("files", offset, selected.length, files.length, capped)
     const output = selected.map(file => file.path)
     if (notice) {
       if (output.length) output.push("")
@@ -74,7 +74,7 @@ export const GlobTool = Tool.define("glob", {
         totalMatches: files.length,
         offset,
         limit,
-        hasMore,
+        truncated,
       },
       output: output.join("\n"),
     }

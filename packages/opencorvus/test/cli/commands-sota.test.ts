@@ -4,7 +4,8 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { memoryProject } from "../fixture/memory"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
-import { reviewTarget } from "../../src/cli/cmd/review"
+import { local } from "../../src/cli/interactive/i18n"
+import { reviewTarget } from "../../src/cli/execution/review"
 import { eligible } from "../../src/cli/execution/session"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -55,6 +56,16 @@ test("configuration operations preserve comments, read nested keys and redact va
   expect((await command("get", "server.port")).data).toBeNull()
   expect((await command("validate")).data.valid).toBe(true)
   expect(await fs.readFile(file, "utf8")).toContain("// keep this setting")
+  await fs.writeFile(file, JSON.stringify({ server: { port: "invalid" } }))
+  const failure = await command("validate")
+  expect(failure.exit).toBe(1)
+  expect(failure.data).toMatchObject({
+    valid: false,
+    scope: "project",
+    path: file,
+    name: "ConfigInvalidError",
+    issues: [{ path: ["server", "port"], code: "invalid_type" }],
+  })
 }, 120000)
 
 test("status and doctor combine terminal, workspace, database, provider and capability reports", async () => {
@@ -83,13 +94,23 @@ test("status and doctor combine terminal, workspace, database, provider and capa
     ]),
   )
   expect(doctor.data.workspace.directory).toBe(project.path)
+  const settings = path.join(project.path, ".opencorvus", "opencorvus.jsonc")
+  await fs.mkdir(path.dirname(settings), { recursive: true })
+  await fs.writeFile(settings, JSON.stringify({ model: "m4-unavailable/model" }))
+  const unavailable = await cli(project.path, "status")
+  expect(unavailable.data).toMatchObject({
+    model: "m4-unavailable/model",
+    runnable: false,
+    database: { healthy: true },
+    server: { attached: false },
+  })
 }, 120000)
 
 test("review scopes are explicit Git comparisons", () => {
-  expect(reviewTarget({ base: "origin/main" })).toContain("git diff origin/main...HEAD")
-  expect(reviewTarget({ commit: "abcd1234" })).toContain("git show abcd1234")
-  expect(reviewTarget({ uncommitted: true })).toContain("staged, unstaged and untracked")
-  expect(() => reviewTarget({ base: "main", commit: "abcd1234" })).toThrow("Choose one")
+  expect(reviewTarget({ base: "origin/main" })).toEqual({ kind: "base", revision: "origin/main" })
+  expect(reviewTarget({ commit: "abcd1234" })).toEqual({ kind: "commit", revision: "abcd1234" })
+  expect(reviewTarget({ uncommitted: true })).toEqual({ kind: "uncommitted" })
+  expect(() => reviewTarget({ base: "main", commit: "abcd1234" })).toThrow(local("Choose one", "请选择"))
 })
 
 test("generic continuation selects only a live assistant root", () => {

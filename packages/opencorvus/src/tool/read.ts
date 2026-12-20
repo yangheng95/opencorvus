@@ -4,6 +4,7 @@ import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
 import { binaryReadBlock, regionReceipt, savedReceipt } from "../session/read-receipt"
 import * as path from "path"
+import * as nativeFs from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
 import { createContentRevisionHasher } from "../file/content-revision"
@@ -24,10 +25,12 @@ import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
   limitTextFilePage,
+  readTextFilePage,
+  readTextFilePageContent,
   renderTextFilePage,
   type TextFilePage,
 } from "./text-file"
-import { executionFileBatch, executionFiles, nativeToolFiles } from "./execution-files"
+import { executionFileBatch, executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
 
@@ -144,12 +147,13 @@ async function readObservedTextPage(input: {
   ctx: Tool.Context
   files: ReturnType<typeof executionFiles>
   filepath: string
+  streamText: boolean
   original?: AttachmentStore.Reference
   offset?: number
   column?: number
   limit: number
 }): Promise<{ page: TextFilePage; key: string; revision: string }> {
-  const { ctx, files, filepath, original, ...window } = input
+  const { ctx, files, filepath, streamText, original, ...window } = input
   const verifier = original && AttachmentStore.createContentVerifier(original)
   const key = FileTime.revisionKey(filepath)
   const hasher = createContentRevisionHasher(key)
@@ -157,7 +161,15 @@ async function readObservedTextPage(input: {
     hasher.update(chunk)
     verifier?.update(chunk)
   }
-  const page = await files.readTextPage(filepath, { ...window, mime: original?.mime, signal: ctx.abort, onBytes: observe })
+  let page: TextFilePage
+  if (streamText) {
+    page = await readTextFilePage(filepath, { ...window, mime: original?.mime, signal: ctx.abort, onBytes: observe })
+  } else {
+    const bytes = await files.readFile(filepath)
+    ctx.abort.throwIfAborted()
+    observe(bytes)
+    page = readTextFilePageContent(bytes, window, filepath, original?.mime)
+  }
   verifier?.finish()
   return { page, key, revision: hasher.digest() }
 }
@@ -256,7 +268,7 @@ async function resolveReadTarget(
     }
   }
   await assertExternalDirectory(ctx, filepath)
-  const files = owned ? nativeToolFiles : adapter
+  const files = owned ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : adapter
   const stat = await taskFileStatOrMissing(() => files.stat(filepath))
   if (batch && !stat && (location || owned)) {
     throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
@@ -266,8 +278,9 @@ async function resolveReadTarget(
   }
   const original = stat && location ? await readAttachmentReference(ctx, location, batch) : undefined
   const title = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.relative(Instance.worktree, filepath)
+  const streamText = owned || Tool.requireExecutionAuthority(ctx).kind !== "task"
   const attachmentLocator = location?.occurrence?.locator ?? original?.url
-  return { filepath, files, stat, original, title, attachmentLocator }
+  return { filepath, files, stat, original, title, streamText, attachmentLocator }
 }
 
 async function readBatchTargets(
@@ -637,7 +650,7 @@ export const ReadTool = Tool.define("read", {
       let firstTitle = ""
 
       await readBatchTargets(ctx, entries, async ({ index: idx, entry, target, context }) => {
-        const { filepath, files: entryFiles, stat, original, title: entryTitle, attachmentLocator } = target
+        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } = target
         if (!stat) {
           missing.push({ index: idx, path: filepath })
           const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
@@ -690,6 +703,7 @@ export const ReadTool = Tool.define("read", {
           column: entry.column,
           limit,
           original,
+          streamText,
         })
         items.push({ kind: "text", title: entryTitle, filepath, attachment: !!original, page })
         observations.push({ key, revision })
@@ -775,7 +789,7 @@ export const ReadTool = Tool.define("read", {
     }
 
     checkImageRegion(params)
-    const { filepath, files, stat, original, title } =
+    const { filepath, files, stat, original, title, streamText } =
       await resolveReadTarget(ctx, params.filePath, executionFiles(ctx))
     if (!stat) {
       const dir = path.dirname(filepath)
@@ -861,6 +875,7 @@ export const ReadTool = Tool.define("read", {
       column: params.column,
       limit: params.limit ?? DEFAULT_TEXT_FILE_LIMIT,
       original,
+      streamText,
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 

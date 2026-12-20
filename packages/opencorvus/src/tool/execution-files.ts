@@ -1,12 +1,11 @@
 import * as nativeFiles from "node:fs/promises"
-import { readTextFilePage } from "./text-file"
+import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { Tool } from "./tool"
-import { createPluginToolFilesHost, type ExecutionFiles } from "./plugin-tool-files-host"
+import { createPluginToolFilesHost } from "./plugin-tool-files-host"
 import { Instance } from "@/project/instance"
 import { cancellableBatch, FifoPermitPool } from "@/util/queue"
 
-export const nativeToolFiles = Object.freeze({
-  readTextPage: readTextFilePage,
+const nativeToolFiles = Object.freeze({
   access: nativeFiles.access,
   copyFile: nativeFiles.copyFile,
   cp: nativeFiles.cp,
@@ -20,12 +19,12 @@ export const nativeToolFiles = Object.freeze({
   rm: nativeFiles.rm,
   stat: nativeFiles.stat,
   writeFile: nativeFiles.writeFile,
-}) as ExecutionFiles
+}) as ToolFiles
 
 export function executionFiles(
   ctx: Pick<Tool.Context, "executionAuthority">,
   trackTaskOperation: Parameters<typeof createPluginToolFilesHost>[0] = operation => operation(),
-): ExecutionFiles {
+): ToolFiles {
   const authority = Tool.requireExecutionAuthority(ctx)
   return authority.kind === "task"
     ? createPluginToolFilesHost(trackTaskOperation, { taskID: authority.taskID })

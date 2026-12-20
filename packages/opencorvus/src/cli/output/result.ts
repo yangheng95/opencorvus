@@ -1,10 +1,12 @@
+import { local } from "../interactive/i18n"
 import { readFile, rename, writeFile, unlink } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import type { AssistantMessage, Part, JsonSchema } from "@opencorvus-ai/sdk"
 
 export async function outputSchema(file: string) {
   const schema: JsonSchema = JSON.parse(await readFile(file, "utf8"))
-  if (!schema || Array.isArray(schema) || typeof schema !== "object") throw new Error("Expected a JSON Schema object")
+  if (!schema || Array.isArray(schema) || typeof schema !== "object")
+    throw new Error(local("Expected a JSON Schema object", "需要 JSON Schema 对象"))
   const { compileStructuredOutputPayloadValidator, validateStructuredOutputPayload } = await import(
     "../../runtime/turn-budget"
   )
@@ -26,10 +28,11 @@ export function finalResult(reply: Reply, schema?: Schema) {
   return reply.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n")
 }
 
-export async function saveResult(file: string, text: string) {
+export async function saveResult(file: string, text: string, signal?: AbortSignal) {
   const temporary = file + "." + randomUUID() + ".tmp"
   try {
-    await writeFile(temporary, text, { flag: "wx", mode: 0o600 })
+    await writeFile(temporary, text, { flag: "wx", mode: 0o600, signal })
+    signal?.throwIfAborted()
     await rename(temporary, file)
   } catch (error) {
     await unlink(temporary).catch(() => {})

@@ -64,9 +64,11 @@ function transport(fetch: (request: Request) => Response | Promise<Response>) {
     terminal: capabilities({}),
     pick: async () => undefined,
     applyTheme() {},
+    rename() {},
+    async sideChat() {},
+    async login() {},
     reveal() {},
     inspect: () => [],
-    hasTodos: false,
     clear() {},
     exit() {},
     async edit() {},
@@ -296,7 +298,7 @@ test("missing PR repository, MCP server, credentials and export candidates retur
     [["mcp", "auth", "missing"], t("mcpNoServers")],
     [["mcp", "logout", "missing"], t("mcpNoCredentials")],
     [["mcp", "debug", "missing"], t("mcpMissing", { name: "missing" })],
-    [["export"], t("exportEmpty")],
+    [["export"], t("noSessions")],
   ] as const) {
     const child = Bun.spawn(
       [

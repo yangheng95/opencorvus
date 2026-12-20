@@ -95,7 +95,7 @@ export namespace InstructionPrompt {
   const REMOTE_INSTRUCTION_TIMEOUT_MS = 5000
 
   type Instruction = { filepath: string; content: string }
-  type Snapshot = { sections: string[]; files: ReadonlySet<string> }
+  type Snapshot = { sources: string[]; sections: string[]; files: ReadonlySet<string> }
   type ReadContext = { sessionID: string; messageID: string; messages: Message.WithParts[]; abort?: AbortSignal }
 
   function readAttempt(claimed = new Set<string>()) {
@@ -277,18 +277,21 @@ export namespace InstructionPrompt {
   async function loadSystem(sessionID: string, owner: AbortSignal): Promise<Snapshot> {
     const config = await EffectiveConfig.effective({ sessionID })
     const files = new Set<string>()
+    const sources: string[] = []
     const ordered: (string | RemoteInstruction)[] = []
     for (const source of await systemSources(config)) {
       owner.throwIfAborted()
       if (typeof source !== "string") {
+        sources.push(new URL(source.url).origin)
         ordered.push(source)
         continue
       }
       const rendered: Instruction[] = []
       await renderInstructionFile(source, files, rendered)
+      sources.push(...rendered.map(item => item.filepath))
       if (rendered.length) ordered.push(rendered.map((item) => item.content).join("\n"))
     }
-    if (ordered.every((item) => typeof item === "string")) return { sections: ordered, files }
+    if (ordered.every((item) => typeof item === "string")) return { sections: ordered, files, sources }
 
     owner.throwIfAborted()
     const batch = abortAfter(REMOTE_INSTRUCTION_TIMEOUT_MS)
@@ -298,7 +301,7 @@ export namespace InstructionPrompt {
     )
     try {
       const sections = await Promise.all(requests)
-      return { sections: sections.filter(Boolean), files }
+      return { sections: sections.filter(Boolean), files, sources }
     } catch (error) {
       batch.controller.abort(error)
       await Promise.allSettled(requests)
@@ -312,6 +315,11 @@ export namespace InstructionPrompt {
   export async function sessionSystem(sessionID: string, signal?: AbortSignal): Promise<string[]> {
     const snapshot = await state().sessions.load(sessionID, owner => loadSystem(sessionID, owner), signal)
     return [...snapshot.sections]
+  }
+
+  export async function sessionSources(sessionID: string, signal?: AbortSignal) {
+    const snapshot = await state().sessions.load(sessionID, owner => loadSystem(sessionID, owner), signal)
+    return [...snapshot.sources]
   }
 
   export function carriesFileInstructions(tool: string) {

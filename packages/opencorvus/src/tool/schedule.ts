@@ -109,22 +109,15 @@ export const ScheduleToolParameters = z.union([
     expectedRevisionId: z.string().min(1).describe("Exact observed revisionId returned by create, list, or update"),
   }),
   z.object({
-    action: z.literal("run"),
-    automationId: z.string().min(1),
-  }),
-  z.object({
-    action: z.literal("history"),
-    cursor: z.string().min(1).optional().describe("Last fireId of the previous history page"),
-    limit: z.number().int().min(1).max(100).optional(),
+    action: z.enum(["run", "history"]),
     automationId: z.string().describe("Exact Scheduled Automation ID returned by create or list"),
   }),
   ScheduleCreateEventParameters,
   z.object({ action: z.literal("list_event") }),
   z.object({ action: z.literal("cancel_event"), jobId: z.string().describe("The event task ID") }),
-]).superRefine((input, ctx) => {
-  if (input.action !== "create" && input.action !== "update") return
-  const issue = AutomationService.executionModeIssue(input)
-  if (issue) ctx.addIssue(issue)
+]).refine((input) => input.action !== "create" && input.action !== "update" || AutomationService.validExecutionMode(input), {
+  message: AutomationService.globalModeError,
+  path: ["executionMode"],
 })
 
 export function normalizeScheduleToolInputForDigest(input: Record<string, unknown>): Record<string, unknown> {
@@ -204,7 +197,7 @@ export async function executeScheduleToolInput(
           target,
           recurrence: params.recurrence,
           prompt: params.prompt,
-          executionMode: params.executionMode,
+          executionMode: params.scope === "session" ? "local" : params.executionMode,
           model: params.model,
           reasoningEffort: params.reasoningEffort,
         },
@@ -237,7 +230,7 @@ export async function executeScheduleToolInput(
           target,
           recurrence: params.recurrence,
           prompt: params.prompt,
-          executionMode: params.executionMode,
+          executionMode: params.scope === "session" ? "local" : params.executionMode,
           model: params.model,
           reasoningEffort: params.reasoningEffort,
         }, causation)
@@ -258,10 +251,8 @@ export async function executeScheduleToolInput(
         return result(`Automation run · ${run.state}`, run)
       }
       case "history": {
-        const limit = params.limit ?? 50
-        const fires = AutomationService.listFireHistory(params.automationId, { cursor: params.cursor, limit: limit + 1 })
-        const rows = fires.slice(0, limit)
-        return collectionResult("automation fires", "fires", rows, fires.length > limit ? rows.at(-1)?.fireId : undefined)
+        const fires = AutomationService.listFireHistory(params.automationId)
+        return collectionResult("automation fires", "fires", fires)
       }
       case "delete": {
         const deleted = AutomationService.removeFromTool(params.automationId, params.expectedRevisionId, causation)
@@ -308,14 +299,13 @@ export const ScheduleTool = Tool.define("schedule", {
   },
 })
 
-function collectionResult(label: string, collection: "automations" | "jobs" | "fires", rows: readonly unknown[], nextCursor?: string) {
+function collectionResult(label: string, collection: "automations" | "jobs" | "fires", rows: readonly unknown[]) {
   return {
     title: `${rows.length} ${label}`,
     metadata: {},
-    ...Truncate.structuredOutput({ [collection]: rows, nextCursor }, (recoverable, output) => ({
+    ...Truncate.structuredOutput({ [collection]: rows }, (recoverable, output) => ({
       collection,
       count: rows.length,
-      nextCursor,
       preview: Truncate.headTailPreview(output, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
     })),
   }

@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "../../util/abort"
 import type { Readable } from "node:stream"
 import { text as readText } from "node:stream/consumers"
 import { Identifier } from "../../id/id"
@@ -10,9 +11,11 @@ import { outputSchema, saveResult, finalResult } from "../output/result"
 import { sanitize, renderMarkdown } from "../terminal/markdown"
 import { capabilities } from "../terminal/capabilities"
 import { withTarget } from "./target"
-import type { Policy } from "./actions"
-import { selectSession, type Selection } from "./session"
-import { attachments } from "./attachments"
+import { local } from "../interactive/i18n"
+import { resolveReview, reviewSummary, type Review } from "./review"
+import { validateSubmission, type Policy } from "./actions"
+import { sessionTitle, selectSession, type Selection } from "./session"
+import { attachments, prepareInput } from "./attachments"
 import { stallTimeout, turn } from "./turn"
 
 export type Options = Selection &
@@ -27,13 +30,19 @@ export type Options = Selection &
     attach?: string
     file?: string[]
     image?: string[]
-    review?: string
+    review?: Review
+    theme?: import("../terminal/theme").Profile
+    requestId?: string
+    maxTurns?: number
+    appendSystemPrompt?: string
+    timeout?: number
+    startedAt?: number
     continuation?: boolean
   }
 
 export async function readInput(stream: Readable, signal: AbortSignal) {
   signal.throwIfAborted()
-  const cancel = () => stream.destroy(new Error("Interrupted", { cause: signal.reason }))
+  const cancel = () => stream.destroy(new Error(local("Interrupted", "已中断"), { cause: signal.reason }))
   signal.addEventListener("abort", cancel, { once: true })
   try {
     return await readText(stream)
@@ -42,83 +51,139 @@ export async function readInput(stream: Readable, signal: AbortSignal) {
   }
 }
 
+export function validateAutomation(args: Options) {
+  validateSubmission(args.command, args.outputSchema)
+  for (const [name, value] of [
+    ["timeout", args.timeout],
+    ["max-turns", args.maxTurns],
+  ] as const)
+    if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0 || value > 2147483647))
+      throw new TypeError(
+        "--" + name + local(" requires a positive integer up to 2147483647", " 需要不超过 2147483647 的正整数"),
+      )
+  if (args.requestId !== undefined && !Identifier.schema("message").safeParse(args.requestId).success)
+    throw new TypeError(local("--request-id needs a message ID (msg_…)", "--request-id 需要消息标识（msg_…）"))
+  if (
+    args.appendSystemPrompt !== undefined &&
+    (typeof args.appendSystemPrompt !== "string" || !args.appendSystemPrompt.trim())
+  )
+    throw new TypeError(local("--append-system-prompt needs text", "--append-system-prompt 需要文本"))
+}
+
 export async function run(args: Options) {
   let sessionID: string | undefined
   const controller = new AbortController()
-  const cancel = () => controller.abort({ name: "Interrupted", data: { message: "Interrupted", sessionID } })
+  const timeout = new AbortController()
+  const cancel = () =>
+    controller.abort({ name: "Interrupted", data: { message: local("Interrupted", "已中断"), sessionID } })
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    validateAutomation(args)
+    if (args.resume !== undefined)
+      args = {
+        ...args,
+        continuation: true,
+        session: args.resume || undefined,
+        pick: !args.resume && !!process.stdin.isTTY && !!process.stderr.isTTY,
+      }
+    const deadline = args.timeout && (args.startedAt ?? Date.now()) + args.timeout
+    const expire = () => {
+      const reason = {
+        name: "TimeoutError",
+        data: { message: local("Command timed out", "命令超时"), timeout: args.timeout, sessionID },
+      }
+      controller.abort(reason)
+      timeout.abort(reason)
+    }
+    if (deadline) {
+      if (Date.now() >= deadline) expire()
+      else timer = setTimeout(expire, deadline - Date.now())
+    }
+    controller.signal.throwIfAborted()
     if (args.continuation && !args.session && !args.last && !args.pick)
-      throw new Error("Provide a session ID or --last")
-    const schema = args.outputSchema ? await outputSchema(args.outputSchema) : undefined
+      throw new Error(local("Provide a session ID or --last", "请提供会话标识或 --last"))
+    const schema = args.outputSchema ? await awaitWithAbort(outputSchema(args.outputSchema), timeout.signal) : undefined
     const agent = await resolveRunAgent(args.agent)
     const prompt =
       args.command && !args.review
         ? (await import("../../command")).Command.formatArguments(args.words)
         : args.words.join(" ")
     const piped = process.stdin.isTTY ? "" : await readInput(process.stdin, controller.signal)
-    const text = [args.review, prompt, piped].filter(Boolean).join("\n")
+    const text = [prompt, piped].filter(Boolean).join("\n")
     if (!args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command)
-      throw new Error("You must provide a message, a file, or a command")
+      throw new Error(local("You must provide a message, a file, or a command", "请提供消息、文件或命令"))
     controller.signal.throwIfAborted()
-    const pending = await withTarget(args, async (initial) => {
-      let title = args.title
-      if (title === "") {
-        const { deriveTitle, deriveFileTitle } = await import("../../title/derive")
-        const { basename } = await import("node:path")
-        title = text.trim() ? deriveTitle(text) : deriveFileTitle(basename(args.file?.[0] ?? args.image?.[0] ?? ""))
-      }
-      const ms = stallTimeout()
-      const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
-      const { target, session } = await selectSession(initial, { ...args, title }, signal)
-      sessionID = session.id
-      if (args.continuation && !text.trim()) {
-        return {
-          kind: "session" as const,
-          value:
-            args.format === "json"
-              ? JSON.stringify({ sessionID, directory: target.directory, title: session.title })
-              : sessionID,
+    const inputMessageID = args.requestId ?? Identifier.ascending("message")
+    const pending = await awaitWithAbort(
+      withTarget(args, async (initial) => {
+        const comparison = args.review && (await resolveReview(initial, args.review, controller.signal))
+        const title = await sessionTitle(args, text)
+        controller.signal.throwIfAborted()
+        const ms = stallTimeout()
+        const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
+        const { target, session } = await selectSession(initial, { ...args, title }, signal)
+        sessionID = session.id
+        if (args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command) {
+          return {
+            kind: "session" as const,
+            value:
+              args.format === "json"
+                ? JSON.stringify({ sessionID, directory: target.directory, title: session.title })
+                : sessionID,
+          }
         }
-      }
-      const files = await attachments(target, args.file ?? [], args.image ?? [], controller.signal)
-      const display = progress(sessionID, args)
-      try {
-        const reply = await turn(
-          target.sdk,
-          {
-            sessionID,
-            messageID: Identifier.ascending("message"),
-            text,
-            files,
-            agent,
-            model: args.model,
-            variant: args.variant,
-            command: args.command,
-            format: schema?.format,
-          },
-          args,
-          display.emit,
-          controller.signal,
-        )
-        const result = finalResult(reply, schema)
-        return { kind: "reply" as const, result, display, info: reply.info }
-      } finally {
-        display.clear()
-      }
-    })
+        const extra = await attachments(target, args.file ?? [], args.image ?? [], controller.signal)
+        const prepared = await prepareInput(target, prompt, extra, piped)
+        if (comparison) {
+          if (args.format === "json")
+            process.stdout.write(
+              JSON.stringify({ type: "review", sessionID, timestamp: Date.now(), comparison }) + "\n",
+            )
+          else if (!args.quiet) process.stderr.write(reviewSummary(comparison) + "\n")
+        }
+        const display = progress(sessionID, args)
+        try {
+          const reply = await turn(
+            target.sdk,
+            {
+              sessionID,
+              messageID: inputMessageID,
+              maxSteps: args.maxTurns,
+              appendSystemPrompt: args.appendSystemPrompt,
+              text: comparison ? JSON.stringify({ ...comparison, focus: prepared.text }) : prepared.text,
+              files: prepared.files,
+              agent,
+              model: args.model,
+              variant: args.variant,
+              command: args.command,
+              format: schema?.format,
+            },
+            args,
+            display.emit,
+            controller.signal,
+          )
+          const result = finalResult(reply, schema)
+          return { kind: "reply" as const, result, display, info: reply.info }
+        } finally {
+          display.clear()
+        }
+      }),
+      timeout.signal,
+    )
     // Local targets settle their runtime and release ownership before publication.
     controller.signal.throwIfAborted()
     if (pending.kind === "session") {
+      if (args.outputLastMessage) await saveResult(args.outputLastMessage, pending.value, controller.signal)
       process.stdout.write(pending.value + "\n")
       return
     }
     const { result, display, info } = pending
     const serialized = schema ? JSON.stringify(result) : String(result)
-    if (args.outputLastMessage) await saveResult(args.outputLastMessage, serialized)
-    display.finish(info)
-    if (args.format === "json") display.emit({ type: "result", messageID: info.id, result })
+    if (args.outputLastMessage) await saveResult(args.outputLastMessage, serialized, controller.signal)
+    const summary = display.finish(info)
+    if (args.format === "json") display.emit({ type: "result", ...summary, inputMessageID, result })
     else {
       const terminal = capabilities(process.stdout, args.color)
       const output = !schema && terminal.tty ? renderMarkdown(serialized, terminal) : serialized
@@ -126,10 +191,14 @@ export async function run(args: Options) {
     }
   } catch (cause) {
     const error = runErrorObject(controller.signal.reason ?? cause)
+    if (error.name === "UICancelledError") return
     if (error.data.abortError)
-      error.data.message = String(error.data.message) + " Abort failed: " + error.data.abortError
+      error.data.message = String(error.data.message) + local(" Abort failed: ", " 中止失败 ") + error.data.abortError
     if (args.format === "json") writeRunError(error, sessionID)
-    else process.stderr.write(sanitize(FormatError(cause) ?? String(error.data.message ?? error.name)) + "\n")
+    else
+      process.stderr.write(
+        sanitize(FormatError(controller.signal.reason ?? cause) ?? String(error.data.message ?? error.name)) + "\n",
+      )
     process.exitCode =
       error.name === "Interrupted"
         ? ExitCode.INTERRUPTED
@@ -139,6 +208,7 @@ export async function run(args: Options) {
             ? ExitCode.STRUCTURED_OUTPUT_FAILED
             : ExitCode.FAILURE
   } finally {
+    if (timer) clearTimeout(timer)
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)
   }

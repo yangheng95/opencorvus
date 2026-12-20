@@ -33,6 +33,7 @@ import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 }
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
+import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessOutput } from "@/shell/process-output"
 import {

@@ -1323,6 +1323,676 @@
         },
         "type": "object"
       },
+      "ChannelIngressConflict": {
+        "oneOf": [
+          {
+            "properties": {
+              "data": {
+                "properties": {
+                  "code": {
+                    "const": "CHANNEL_INGRESS_OUTCOME_UNKNOWN",
+                    "type": "string"
+                  },
+                  "diagnostic": {
+                    "properties": {
+                      "acceptedAt": {
+                        "type": "number"
+                      },
+                      "acceptedID": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "properties": {
+                          "byteOffset": {
+                            "type": "number"
+                          },
+                          "data": {
+                            "type": "string"
+                          },
+                          "encoding": {
+                            "const": "base64",
+                            "type": "string"
+                          },
+                          "field": {
+                            "default": "input",
+                            "enum": [
+                              "input",
+                              "effect",
+                              "outcome"
+                            ],
+                            "type": "string"
+                          },
+                          "nextByteOffset": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "totalBytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "encoding",
+                          "byteOffset",
+                          "totalBytes",
+                          "data",
+                          "nextByteOffset"
+                        ],
+                        "type": "object"
+                      },
+                      "currentProjectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "effect": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "control",
+                              "interaction"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lease": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "expires_at": {
+                                "type": "number"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "owner_occurrence_id": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              },
+                              "time_activated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "target",
+                              "target_id",
+                              "owner_occurrence_id",
+                              "time_activated",
+                              "expires_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "nextSource": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "outcomeRecorded": {
+                        "type": "boolean"
+                      },
+                      "owner": {
+                        "enum": [
+                          "current",
+                          "retired",
+                          "unknown"
+                        ],
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "projectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "projectID": {
+                        "type": "string"
+                      },
+                      "requestID": {
+                        "type": "string"
+                      },
+                      "sourceOccurrences": {
+                        "items": {
+                          "properties": {
+                            "occurrenceID": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "occurrenceID",
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "acceptedID",
+                      "requestID",
+                      "platform",
+                      "projectID",
+                      "projectGeneration",
+                      "currentProjectGeneration",
+                      "owner",
+                      "effect",
+                      "acceptedAt",
+                      "outcomeRecorded",
+                      "body",
+                      "sourceOccurrences",
+                      "nextSource",
+                      "lease"
+                    ],
+                    "type": "object"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "requestID": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "requestID"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "const": "ChannelIngressOutcomeUnknownError",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "properties": {
+                  "code": {
+                    "const": "CHANNEL_INGRESS_PROCESSING",
+                    "type": "string"
+                  },
+                  "diagnostic": {
+                    "properties": {
+                      "acceptedAt": {
+                        "type": "number"
+                      },
+                      "acceptedID": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "properties": {
+                          "byteOffset": {
+                            "type": "number"
+                          },
+                          "data": {
+                            "type": "string"
+                          },
+                          "encoding": {
+                            "const": "base64",
+                            "type": "string"
+                          },
+                          "field": {
+                            "default": "input",
+                            "enum": [
+                              "input",
+                              "effect",
+                              "outcome"
+                            ],
+                            "type": "string"
+                          },
+                          "nextByteOffset": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "totalBytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "encoding",
+                          "byteOffset",
+                          "totalBytes",
+                          "data",
+                          "nextByteOffset"
+                        ],
+                        "type": "object"
+                      },
+                      "currentProjectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "effect": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "control",
+                              "interaction"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lease": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "expires_at": {
+                                "type": "number"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "owner_occurrence_id": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              },
+                              "time_activated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "target",
+                              "target_id",
+                              "owner_occurrence_id",
+                              "time_activated",
+                              "expires_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "nextSource": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "outcomeRecorded": {
+                        "type": "boolean"
+                      },
+                      "owner": {
+                        "enum": [
+                          "current",
+                          "retired",
+                          "unknown"
+                        ],
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "projectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "projectID": {
+                        "type": "string"
+                      },
+                      "requestID": {
+                        "type": "string"
+                      },
+                      "sourceOccurrences": {
+                        "items": {
+                          "properties": {
+                            "occurrenceID": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "occurrenceID",
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "acceptedID",
+                      "requestID",
+                      "platform",
+                      "projectID",
+                      "projectGeneration",
+                      "currentProjectGeneration",
+                      "owner",
+                      "effect",
+                      "acceptedAt",
+                      "outcomeRecorded",
+                      "body",
+                      "sourceOccurrences",
+                      "nextSource",
+                      "lease"
+                    ],
+                    "type": "object"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "diagnostic"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "const": "ChannelIngressProcessingError",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "properties": {
+                  "code": {
+                    "const": "CHANNEL_INGRESS_OWNER_CONFLICT",
+                    "type": "string"
+                  },
+                  "diagnostic": {
+                    "properties": {
+                      "acceptedAt": {
+                        "type": "number"
+                      },
+                      "acceptedID": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "properties": {
+                          "byteOffset": {
+                            "type": "number"
+                          },
+                          "data": {
+                            "type": "string"
+                          },
+                          "encoding": {
+                            "const": "base64",
+                            "type": "string"
+                          },
+                          "field": {
+                            "default": "input",
+                            "enum": [
+                              "input",
+                              "effect",
+                              "outcome"
+                            ],
+                            "type": "string"
+                          },
+                          "nextByteOffset": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "totalBytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "encoding",
+                          "byteOffset",
+                          "totalBytes",
+                          "data",
+                          "nextByteOffset"
+                        ],
+                        "type": "object"
+                      },
+                      "currentProjectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "effect": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "control",
+                              "interaction"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lease": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "expires_at": {
+                                "type": "number"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "owner_occurrence_id": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              },
+                              "time_activated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "target",
+                              "target_id",
+                              "owner_occurrence_id",
+                              "time_activated",
+                              "expires_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "nextSource": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "outcomeRecorded": {
+                        "type": "boolean"
+                      },
+                      "owner": {
+                        "enum": [
+                          "current",
+                          "retired",
+                          "unknown"
+                        ],
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "projectGeneration": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "projectID": {
+                        "type": "string"
+                      },
+                      "requestID": {
+                        "type": "string"
+                      },
+                      "sourceOccurrences": {
+                        "items": {
+                          "properties": {
+                            "occurrenceID": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "occurrenceID",
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "acceptedID",
+                      "requestID",
+                      "platform",
+                      "projectID",
+                      "projectGeneration",
+                      "currentProjectGeneration",
+                      "owner",
+                      "effect",
+                      "acceptedAt",
+                      "outcomeRecorded",
+                      "body",
+                      "sourceOccurrences",
+                      "nextSource",
+                      "lease"
+                    ],
+                    "type": "object"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "diagnostic"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "const": "ChannelIngressOwnerConflictError",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "properties": {
+                  "code": {
+                    "const": "CHANNEL_INGRESS_PROJECT_CONTEXT_CONFLICT",
+                    "type": "string"
+                  },
+                  "contextGeneration": {
+                    "type": "string"
+                  },
+                  "currentGeneration": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "type": "string"
+                  },
+                  "requestID": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "requestID",
+                  "projectID",
+                  "contextGeneration",
+                  "currentGeneration"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "const": "ChannelIngressProjectContextConflictError",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "data"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ChannelRuntimeSnapshot": {
         "properties": {
           "channels": {
@@ -35192,10 +35862,6 @@
                     "default": true,
                     "type": "boolean"
                   },
-                  "allow_session_mutation": {
-                    "default": false,
-                    "type": "boolean"
-                  },
                   "attachments": {
                     "default": [],
                     "items": {
@@ -35222,10 +35888,6 @@
                       "type": "object"
                     },
                     "type": "array"
-                  },
-                  "bind": {
-                    "default": true,
-                    "type": "boolean"
                   },
                   "channel": {
                     "minLength": 1,
@@ -35497,6 +36159,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelIngressConflict"
+                }
+              }
+            },
+            "description": "The original outcome is unknown, still processing, or belongs to a conflicting project occurrence."
           }
         },
         "summary": "Handle channel message",
@@ -51399,10 +52071,6 @@
                     "default": true,
                     "type": "boolean"
                   },
-                  "allow_session_mutation": {
-                    "default": false,
-                    "type": "boolean"
-                  },
                   "attachments": {
                     "default": [],
                     "items": {
@@ -51429,10 +52097,6 @@
                       "type": "object"
                     },
                     "type": "array"
-                  },
-                  "bind": {
-                    "default": true,
-                    "type": "boolean"
                   },
                   "channel": {
                     "minLength": 1,
@@ -91938,11 +92602,20 @@
                   "agent": {
                     "type": "string"
                   },
+                  "appendSystemPrompt": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "arguments": {
                     "type": "string"
                   },
                   "command": {
                     "type": "string"
+                  },
+                  "maxSteps": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
                   },
                   "messageID": {
                     "description": "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
@@ -101225,6 +101898,91 @@
         ]
       }
     },
+    "/session/{sessionID}/instructions": {
+      "get": {
+        "description": "List rendered instruction paths and remote origins from the session prefix snapshot.",
+        "operationId": "session.instructions",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Instruction sources in load order"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "List session instruction sources",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.instructions({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/session/{sessionID}/interactive-artifact/{artifactID}": {
       "get": {
         "description": "Return one message-owned interactive artifact from the producing session. The artifact payload is the only renderer content source.",
@@ -101701,8 +102459,17 @@
                   "agent": {
                     "type": "string"
                   },
+                  "appendSystemPrompt": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "format": {
                     "$ref": "#/components/schemas/OutputFormat"
+                  },
+                  "maxSteps": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
                   },
                   "messageID": {
                     "description": "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
@@ -137257,6 +138024,154 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.vcs.push({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/vcs/review": {
+      "get": {
+        "operationId": "vcs.review",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "base",
+                "commit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "additions": {
+                      "type": "number"
+                    },
+                    "base": {
+                      "type": "string"
+                    },
+                    "deletions": {
+                      "type": "number"
+                    },
+                    "files": {
+                      "type": "number"
+                    },
+                    "head": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "head",
+                    "files",
+                    "additions",
+                    "deletions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Resolved revisions and diff statistics"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "DirectoryRequiredError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid revision or missing directory"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "VcsPrerequisiteError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cannot resolve the comparison"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Resolve a Git review comparison",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.vcs.review({\n  ...\n})"
           }
         ]
       }

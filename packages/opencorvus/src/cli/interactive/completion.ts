@@ -1,3 +1,4 @@
+import { commandName, registry } from "./commands"
 import { mentionSpans, type Composer } from "./composer"
 import fuzzysort from "fuzzysort"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
@@ -23,25 +24,6 @@ export function token(text: string, cursor = text.length) {
 
 type Token = NonNullable<ReturnType<typeof token>>
 export type Popup = Token & { items: Choice[]; index: number; navigated: boolean }
-const immediate = new Set([
-  "help",
-  "status",
-  "context",
-  "cost",
-  "clear",
-  "new",
-  "exit",
-  "quit",
-  "mcp",
-  "skills",
-  "diff",
-  "rewind",
-  "copy",
-  "editor",
-  "paste",
-  "expand",
-])
-
 export function acceptCompletion(draft: Composer, popup: Popup, catalog: Choice[], key: "enter" | "tab") {
   const { start, end, kind, quoted, items, index, navigated } = popup
   const value = items[index]!.value
@@ -49,7 +31,8 @@ export function acceptCompletion(draft: Composer, popup: Popup, catalog: Choice[
   if (kind === "/") {
     const typed = draft.text.slice(1, end)
     if (key === "enter" && !navigated && catalog.some((c) => c.value === typed)) return "submit"
-    const run = key === "enter" && immediate.has(value)
+    const name = commandName(value)
+    const run = key === "enter" && name && registry[name].immediate
     const space = !run && !/^[\t\r\n]/.test(suffix)
     draft.replace(start, end + Number(space && suffix.startsWith(" ")), "/" + value + (space ? " " : ""))
     return run ? "submit" : "accept"

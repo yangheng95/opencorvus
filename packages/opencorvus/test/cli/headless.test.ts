@@ -12,6 +12,7 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { enqueue } from "../../src/cli/execution/actions"
 import { subscribe } from "../../src/cli/execution/events"
+import { local } from "../../src/cli/interactive/i18n"
 import { turn } from "../../src/cli/execution/turn"
 import { Identifier } from "../../src/id/id"
 
@@ -121,7 +122,7 @@ test("exec and root print use the canonical stream, remote directory, byte uploa
   expect(b.exit, b.err + b.out).toBe(0)
   expect(b.out.trim()).toBe("Answer ready.")
   expect(b.err).toContain("Inspect.")
-  expect(b.err).toContain("cache hit")
+  expect(b.err).toContain(local("cache hit", "缓存命中"))
   const c = await host.run(["--print", "quiet", "--quiet", "--no-stream"])
   expect(c).toEqual({ exit: 0, out: "Answer ready.\n", err: "" })
 }, 120000)
@@ -270,10 +271,10 @@ test("a completed answer without the requested structured result exits 4", async
 
 test("review sends the selected comparison and user focus through the review command", async () => {
   await using host = await fixture()
-  const result = await host.run(["review", "check ordering", "--base", "origin/main", "--title", "Review", "--quiet"])
+  const result = await host.run(["review", "check ordering", "--unstaged", "--title", "Review", "--quiet"])
   expect(result.exit, result.err).toBe(0)
   const requests = JSON.stringify(host.provider.promptRequests().map((request) => request.body))
-  expect(requests).toContain("git diff origin/main...HEAD")
+  expect(requests).toContain("unstaged")
   expect(requests).toContain("check ordering")
 }, 60000)
 
@@ -454,3 +455,96 @@ test("a second turn observer shares the live directory stream and reconciles the
     await stream
   }
 }, 60000)
+
+test("fresh worktree, bounded automation input and identity-only continuation use the target server", async () => {
+  await using host = await fixture({ promptDeltas: [{ content: "Done." }] })
+  const messageID = Identifier.ascending("message")
+  const result = await host.run(
+    [
+      "run",
+      "-w",
+      "--request-id",
+      messageID,
+      "--append-system-prompt",
+      "Focus on invariants.",
+      "--max-turns",
+      "1",
+      "--output-format=json",
+      "inspect",
+    ],
+    "@literal.txt",
+  )
+  expect(result.exit, result.err + result.out).toBe(0)
+  const rows = events(result.out)
+  const last = rows.at(-1)
+  expect(last).toMatchObject({
+    type: "result",
+    schemaVersion: 2,
+    inputMessageID: messageID,
+    model: modelName,
+    stepCount: 1,
+    usage: {
+      input: expect.any(Number),
+      output: expect.any(Number),
+      reasoning: expect.any(Number),
+      cacheRead: expect.any(Number),
+      cacheWrite: expect.any(Number),
+    },
+    finishReason: "stop",
+    costUSD: expect.any(Number),
+    durationMs: expect.any(Number),
+    result: "Done.",
+  })
+  const session = await Session.get(last.sessionID)
+  expect(session.kind).toBe("assistant")
+  expect(host.requests.find((r) => r.path === "/session/" + session.id + "/message")?.dir).toBe(session.directory)
+  const body = JSON.stringify(host.provider.promptRequests().map((req) => req.body))
+  expect(body).toContain("Focus on invariants.")
+  const retry = await host.run(
+    [
+      "run",
+      "-s",
+      session.id,
+      "--dir",
+      session.directory,
+      "--request-id",
+      messageID,
+      "--append-system-prompt",
+      "Focus on invariants.",
+      "--max-turns",
+      "1",
+      "--output-format=json",
+      "--timeout",
+      "15000",
+      "inspect",
+    ],
+    "@literal.txt",
+  )
+  expect(retry.exit, retry.out + retry.err).toBe(0)
+  expect(events(retry.out).at(-1)).toMatchObject({
+    messageID: last.messageID,
+    inputMessageID: messageID,
+    stepCount: 1,
+    result: "Done.",
+  })
+  expect(body).toContain("@literal.txt")
+  const output = path.join(host.dir, "identity.json")
+  const resume = await host.run(["-r", session.id, "--dir", session.directory, "--output-format=json", "-o", output])
+  expect(resume.exit, resume.err + resume.out).toBe(0)
+  expect(JSON.parse(await fs.readFile(output, "utf8"))).toEqual(JSON.parse(resume.out))
+  expect(JSON.parse(resume.out)).toMatchObject({ sessionID: session.id, directory: session.directory })
+}, 90000)
+
+test("deadline covers initialization and positional files are separate from literal stdin", async () => {
+  await using host = await fixture({ promptDeltas: [{ content: "OK" }] })
+  const deadline = await host.run(["-p", "--timeout", "1", "--format=json", "Hi"])
+  expect(events(deadline.out).at(-1)).toMatchObject({ type: "error", error: { name: "TimeoutError" } })
+  await fs.writeFile(path.join(host.dir, "position.txt"), "unique positional material")
+  const run = await host.run(
+    ["exec", "-f", "position.txt", "Explain @position.txt", "--output-format=json"],
+    "@literal-missing.txt",
+  )
+  expect(run.exit, run.err + run.out).toBe(0)
+  expect(events(run.out).at(-1)).toMatchObject({ schemaVersion: 2, result: "OK" })
+  expect(JSON.stringify(host.provider.promptRequests().map((req) => req.body))).toContain("@literal-missing.txt")
+}, 90000)

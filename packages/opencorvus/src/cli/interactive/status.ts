@@ -2,8 +2,8 @@ import type { SessionStatus, StepFinishPart, Todo } from "@opencorvus-ai/sdk"
 import { sanitize } from "../terminal/markdown"
 import { paint, type Palette } from "../terminal/theme"
 import { displayWidth, truncateCells } from "../terminal/width"
-import { language, t } from "./i18n"
-import { contextStats, cost, effectiveModel, type Workspace } from "./slash"
+import { language, number, percent, t } from "./i18n"
+import { policy, contextStats, cost, effectiveModel, type Workspace } from "./slash"
 
 type Format = Palette & { width: number; columns?: number }
 const clean = (s: string) => sanitize(s).replace(/\s+/g, " ")
@@ -41,7 +41,7 @@ export class Telemetry {
     this.tools.delete(id)
   }
   elapsed(now: number) {
-    return (Math.max(0, now - this.start) / 1000).toFixed(1) + "s"
+    return number(Math.max(0, now - this.start) / 1000, 1) + "s"
   }
   summary(now: number) {
     return this.elapsed(now) + " · " + t("stepCount", { count: this.steps.size })
@@ -64,7 +64,7 @@ export class Telemetry {
       const last = steps.at(-1)!
       if (last.timing?.outputDurationMs) {
         const rate = (last.tokens.output * 1000) / last.timing.outputDurationMs
-        fields.push(t("tok", { count: rate.toFixed(1) }) + "/s")
+        fields.push(t("tok", { count: number(rate, 1) }) + "/s")
       }
     }
     if (retry) fields.push(clean(status.message))
@@ -98,7 +98,7 @@ export function statusBar(
   const model = clean(effectiveModel(w) ?? "—")
   const queue = t("queued") + " " + (w.inbox.nextStep.length + w.inbox.nextTurn.length)
   const { pct, label } = contextStats(w.context)
-  const context = pct === undefined ? "—" : pct + "%"
+  const context = pct === undefined ? "—" : percent(pct)
   const suffix = [queue, t(connection)]
   const fields = [badge]
   const separator = narrow || width < 100 ? "  " : " · "
@@ -111,12 +111,12 @@ export function statusBar(
     if (room(details) >= 10) suffix.unshift(...details)
     else {
       const cache = w.context?.tokens.cacheHitRatePct
-      const compact = [context, cache === undefined ? "—" : cache.toFixed(1) + "%", cost(w.usage)]
+      const compact = [context, cache === undefined ? "—" : percent(cache, 1), cost(w.usage)]
       if (room(compact) < 8) fields[1] = truncateCells(agent, Math.max(1, displayWidth(agent) + room(compact) - 8))
       suffix.unshift(...compact)
     }
     if (wide) {
-      for (const field of [telemetry, w.branch && truncateCells(clean(w.branch), 26)])
+      for (const field of [telemetry, w.branch && truncateCells(clean(w.branch), 26), policy(config)])
         if (field && room([field]) >= 12) suffix.push(field)
     }
   } else suffix.unshift(context)

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import yargs from "yargs"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isJsonRun, runErrorObject } from "../../src/cli/run-error"
-import { t } from "../../src/cli/interactive/i18n"
+import { local,t } from "../../src/cli/interactive/i18n"
 import { resolveRunAgent, RunCommand } from "../../src/cli/cmd/run"
 
 function parseRun(...args: string[]) {
@@ -16,16 +16,16 @@ test("run validates explicit execution options before selecting a project or a c
   for (const name of ["attach", "dir", "model", "agent", "variant", "command"]) {
     const flag = `--${name}`
     for (const args of [[flag], [flag + "="], [flag, "  "], [flag, "first", flag, "second"]]) {
-      expect(() => parseRun(...args)).toThrow(`${flag} requires one non-empty value`)
+      expect(()=>parseRun(...args)).toThrow(flag+local(" requires one non-empty value"," 需要一个非空值"))
     }
   }
   expect(() => parseRun("--file", "public.txt", "--file")).toThrow("Not enough arguments following: file")
-  expect(() => parseRun("-f", "public.txt", "")).toThrow("--file requires a path")
-  expect(() => parseRun("--title", "West", "--title", "East")).toThrow("--title accepts one value")
+  expect(() => parseRun("-f", "public.txt","-f", "")).toThrow(local("--file requires a path", "--file 需要路径"))
+  expect(() => parseRun("--title", "West", "--title", "East")).toThrow(local("--title accepts one value", "--title 仅接受一个值"))
 })
 
 test("run retains literal paths, multiple files and automatic title selection", () => {
-  expect(parseRun("--dir", "Case files", "-f", "a b", "c", "--file", " d ", "--title")).toMatchObject({
+  expect(parseRun("--dir", "Case files", "-f", "a b", "-f", "c", "--file", " d ", "--title")).toMatchObject({
     dir: "Case files", file: ["a b", "c", " d "], title: "",
   })
 })

@@ -1,5 +1,4 @@
 import * as nativeFiles from "node:fs/promises"
-import { readTextFilePage } from "./text-file"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { executeCapsuleFileOperation } from "@/execution-capsule/file-broker"
 import { PhysicalOperationScope } from "@/util/physical-operation-scope"
@@ -15,9 +14,7 @@ type FileOperationTracker = <T>(operation: () => Promise<T>) => Promise<T>
  * The capability interface is the stable ToolHost boundary; the Capsule
  * executor can replace this implementation without changing package code.
  */
-export type ExecutionFiles = ToolFiles & { readTextPage: typeof readTextFilePage }
-
-export function createPluginToolFilesHost(track: FileOperationTracker, scope: { taskID: string }): ExecutionFiles {
+export function createPluginToolFilesHost(track: FileOperationTracker, scope: { taskID: string }): ToolFiles {
   const capsuleOperation = async (operation: keyof ToolFiles, args: unknown[]) => {
     const binding = readTaskProcessBinding(scope.taskID)
     if (binding.protocol !== TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL) {
@@ -61,23 +58,5 @@ export function createPluginToolFilesHost(track: FileOperationTracker, scope: { 
         }),
     ]),
   )
-  const readTextPage: typeof readTextFilePage = (file, input) =>
-    track(async () => {
-      const binding = readTaskProcessBinding(scope.taskID)
-      if (binding.protocol !== TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL) return readTextFilePage(file, input)
-      return readTextFilePage(file, {
-        ...input,
-        async stream(consume) {
-          await executeCapsuleFileOperation({
-            taskID: scope.taskID,
-            cwd: binding.workspace.root,
-            operation: "streamFile",
-            args: [file],
-            signal: input.signal,
-            consume,
-          })
-        },
-      })
-    })
-  return Object.freeze({ ...host, readTextPage }) as ExecutionFiles
+  return Object.freeze(host) as ToolFiles
 }

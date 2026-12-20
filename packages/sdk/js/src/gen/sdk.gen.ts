@@ -718,6 +718,8 @@ import type {
   SessionInboxUpdateResponses,
   SessionInitErrors,
   SessionInitResponses,
+  SessionInstructionsErrors,
+  SessionInstructionsResponses,
   SessionListErrors,
   SessionListGlobalErrors,
   SessionListGlobalResponses,
@@ -880,6 +882,8 @@ import type {
   VcsLogResponses,
   VcsPushErrors,
   VcsPushResponses,
+  VcsReviewErrors,
+  VcsReviewResponses,
   VcsStageErrors,
   VcsStageResponses,
   VcsStashApplyErrors,
@@ -2122,14 +2126,12 @@ export class Channel extends HeyApiClient {
     parameters: {
       directory?: string
       allow_create?: boolean
-      allow_session_mutation?: boolean
       attachments?: Array<{
         data?: string
         filename: string
         mime: string
         url?: string
       }>
-      bind?: boolean
       channel: string
       model?: string
       platform:
@@ -2176,9 +2178,7 @@ export class Channel extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "body", key: "allow_create" },
-            { in: "body", key: "allow_session_mutation" },
             { in: "body", key: "attachments" },
-            { in: "body", key: "bind" },
             { in: "body", key: "channel" },
             { in: "body", key: "model" },
             { in: "body", key: "platform" },
@@ -5702,14 +5702,12 @@ export class Channel2 extends HeyApiClient {
         | "zalouser"
       directory?: string
       allow_create?: boolean
-      allow_session_mutation?: boolean
       attachments?: Array<{
         data?: string
         filename: string
         mime: string
         url?: string
       }>
-      bind?: boolean
       channel: string
       model?: string
       request_id: string
@@ -5729,9 +5727,7 @@ export class Channel2 extends HeyApiClient {
             { in: "path", key: "platform" },
             { in: "query", key: "directory" },
             { in: "body", key: "allow_create" },
-            { in: "body", key: "allow_session_mutation" },
             { in: "body", key: "attachments" },
-            { in: "body", key: "bind" },
             { in: "body", key: "channel" },
             { in: "body", key: "model" },
             { in: "body", key: "request_id" },
@@ -16545,8 +16541,10 @@ export class Session4 extends HeyApiClient {
       sessionID: string
       directory?: string
       agent?: string
+      appendSystemPrompt?: string
       arguments: string
       command: string
+      maxSteps?: number
       messageID: string
       model?: string
       parts?: Array<TextPartInput | FilePartInput>
@@ -16562,8 +16560,10 @@ export class Session4 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "agent" },
+            { in: "body", key: "appendSystemPrompt" },
             { in: "body", key: "arguments" },
             { in: "body", key: "command" },
+            { in: "body", key: "maxSteps" },
             { in: "body", key: "messageID" },
             { in: "body", key: "model" },
             { in: "body", key: "parts" },
@@ -16908,6 +16908,36 @@ export class Session4 extends HeyApiClient {
   }
 
   /**
+   * List session instruction sources
+   *
+   * List rendered instruction paths and remote origins from the session prefix snapshot.
+   */
+  public instructions<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionInstructionsResponses, SessionInstructionsErrors, ThrowOnError>({
+      url: "/session/{sessionID}/instructions",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Get session messages
    *
    * Retrieve all messages in a session, including user prompts and AI responses.
@@ -16949,7 +16979,9 @@ export class Session4 extends HeyApiClient {
       sessionID: string
       directory?: string
       agent?: string
+      appendSystemPrompt?: string
       format?: OutputFormat
+      maxSteps?: number
       messageID: string
       model?: {
         modelID: string
@@ -16968,7 +17000,9 @@ export class Session4 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "agent" },
+            { in: "body", key: "appendSystemPrompt" },
             { in: "body", key: "format" },
+            { in: "body", key: "maxSteps" },
             { in: "body", key: "messageID" },
             { in: "body", key: "model" },
             { in: "body", key: "parts" },
@@ -18865,6 +18899,36 @@ export class Vcs extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+
+  /**
+   * Resolve a Git review comparison
+   */
+  public review<ThrowOnError extends boolean = false>(
+    parameters: {
+      kind: "base" | "commit"
+      revision: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "kind" },
+            { in: "query", key: "revision" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<VcsReviewResponses, VcsReviewErrors, ThrowOnError>({
+      url: "/vcs/review",
+      ...options,
+      ...params,
     })
   }
 

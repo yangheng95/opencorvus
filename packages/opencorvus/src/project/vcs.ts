@@ -274,8 +274,8 @@ async function defaultBranchRef(cwd: string): Promise<string> {
   return ref
 }
 
-async function mergeBase(cwd: string, ref: string): Promise<string> {
-  const result = await git(["merge-base", "HEAD", ref], { cwd, timeoutProfile: "fast" })
+async function mergeBase(cwd: string, ref: string, head = "HEAD"): Promise<string> {
+  const result = await git(["merge-base", head, ref], { cwd, timeoutProfile: "fast" })
   if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) {
     throw new VcsPrerequisiteError({
       reason: "merge_base_missing",
@@ -1048,6 +1048,56 @@ export namespace Vcs {
       behind: parsed.behind,
       hasRemote,
     }
+  }
+
+  export const ReviewComparison = z.object({
+    head: z.string(),
+    base: z.string().optional(),
+    files: z.number(),
+    additions: z.number(),
+    deletions: z.number(),
+  })
+
+  /** Compare immutable revisions only. No dirty checkout or untracked files in a branch review. */
+  export async function review(kind: "base" | "commit", revision: string): Promise<z.infer<typeof ReviewComparison>> {
+    const cwd = gitDirectory()
+    const run = (args: string[]) => git(args, { cwd, timeoutProfile: "fast" })
+    const invalid = (): never => {
+      throw new PrerequisiteError({
+        reason: kind === "base" ? "invalid_branch" : "git_operation_failed",
+        message: kind === "base" ? "Expected one existing local or remote branch" : "Expected one unique Git commit ID",
+      })
+    }
+    let head: string
+    let base: string | undefined
+    if (kind === "commit") {
+      if (!/^[a-f0-9]{4,64}$/i.test(revision)) invalid()
+      const objects = (await gitText(run(["rev-parse", "--disambiguate=" + revision]), "vcs resolve object")).trim().split(/\s+/)
+      if (objects.length !== 1 || !objects[0]) invalid()
+      head = objects[0]!
+      if ((await gitText(run(["cat-file", "-t", head]), "vcs object type")).trim() !== "commit") invalid()
+      const parents = await gitText(run(["rev-list", "--parents", "-n", "1", head]), "vcs parents")
+      base = parents.trim().split(/\s+/)[1]
+    } else {
+      if (revision.startsWith("-") || /[\0\r\n]/.test(revision)) invalid()
+      const checked = await run(["check-ref-format", "--branch", revision])
+      if (checked.exitCode || checked.text().trimEnd() !== revision) invalid()
+      const matches = await Promise.all(["refs/heads/", "refs/remotes/"].map(prefix =>
+        run(["show-ref", "--verify", "--hash", prefix + revision])))
+      const refs = matches.filter(ref => ref.exitCode === 0)
+      if (refs.length !== 1) invalid()
+      head = (await gitText(run(["rev-parse", "--verify", "HEAD"]), "vcs HEAD")).trim()
+      base = await mergeBase(cwd, refs[0]!.text().trim(), head)
+    }
+    const comparison = base ? ["diff", base, head] : ["diff-tree", "--root", "-r", "--no-commit-id", head]
+    const stats = parseNumstat(await gitText(git([...comparison, "--no-ext-diff", "--no-renames", "--numstat", "-z", "--", "."],
+      { cwd, timeoutProfile: "default" }), "vcs review numstat"))
+    let additions = 0, deletions = 0
+    for (const item of stats.values()) {
+      additions += item.additions
+      deletions += item.deletions
+    }
+    return { head, base, files: stats.size, additions, deletions }
   }
 
   export async function diff(mode: Mode, options?: DiffOptions): Promise<PhysicalFileDiff[]> {

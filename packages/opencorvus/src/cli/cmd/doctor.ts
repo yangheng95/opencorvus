@@ -4,47 +4,32 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import { targetOptions } from "./run"
 import { cmd } from "./cmd"
-import type { Capability } from "../execution/diagnostics"
-
-function icon(state: Capability.State) {
-  if (state === "ok") return "OK"
-  if (state === "warn") return "WARN"
-  return "FAIL"
-}
-
-function show(report: Capability.Report) {
-  process.stdout.write(`platform=${report.platform} arch=${report.arch}${EOL}`)
-  process.stdout.write(`summary ok=${report.total.ok} warn=${report.total.warn} fail=${report.total.fail}${EOL}${EOL}`)
-  for (const item of report.items) {
-    process.stdout.write(`[${icon(item.state)}] ${item.title}: ${item.detail}${EOL}`)
-    if (item.hint) process.stdout.write(`       hint: ${item.hint}${EOL}`)
-  }
-}
-
+import { local } from "../interactive/i18n"
 export const DoctorCommand = cmd({
   ...commands.doctor,
   builder: (yargs: Argv) => {
-    return yargs.options(targetOptions)
+    return yargs
+      .options(targetOptions)
       .option("json", {
-        describe: "print doctor report as JSON",
+        describe: local("print doctor report as JSON", "以 JSON 输出诊断报告"),
         type: "boolean",
       })
       .option("refresh", {
-        describe: "force a fresh capability probe",
+        describe: local("force a fresh capability probe", "刷新能力检测"),
         type: "boolean",
       })
       .option("strict", {
-        describe: "return non-zero if warnings are present",
+        describe: local("return non-zero if warnings are present", "存在警告时返回非零退出码"),
         type: "boolean",
       })
   },
   handler: async (args) => {
-    const { diagnose } = await import("../execution/diagnostics")
+    const { diagnose, doctorText } = await import("../execution/diagnostics")
     const report = await diagnose(args)
     if (args.json) {
       process.stdout.write(JSON.stringify(report, null, 2) + EOL)
     } else {
-      show(report)
+      process.stdout.write(doctorText(report) + EOL)
     }
     const bad = report.total.fail > 0
     const strict = Boolean(args.strict) && report.total.warn > 0

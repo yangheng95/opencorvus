@@ -10,8 +10,6 @@ export const ForkCommand = cmd({
       .options({
         through: { type: "string", requiresArg: true, describe: "include this message" },
         before: { type: "string", requiresArg: true, describe: "stop before this message" },
-        title: { type: "string" },
-        worktree: { type: "boolean" },
         "settled-only": { type: "boolean" },
       })
       .conflicts("through", "before"),

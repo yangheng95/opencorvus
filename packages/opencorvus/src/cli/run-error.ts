@@ -1,36 +1,8 @@
 import { NamedError } from "@opencorvus-ai/util/error"
+import { executionValues } from "./run-options"
 import { commands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
-const rootValues = new Set([
-  "--profile",
-  "--log-level",
-  "--model",
-  "-m",
-  "-C",
-  "--dir",
-  "--cd",
-  "--attach",
-  "--url",
-  "--color",
-  "--agent",
-  "--variant",
-  "--session",
-  "-s",
-  "--command",
-  "--title",
-  "--preset",
-  "--permission-mode",
-  "--sandbox",
-  "--output-schema",
-  "--output-last-message",
-  "-o",
-  "--file",
-  "-f",
-  "--image",
-  "-i",
-])
-
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   let command: string | undefined
@@ -40,16 +12,16 @@ export function executionInvocation(args: string[]) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
-    if (arg === "--format") {
+    if (arg === "--format" || arg === "--output-format") {
       if (args[i + 1] === "--") break
       format = args[++i]
-    } else if (arg.startsWith("--format=")) {
-      format = arg.slice("--format=".length)
+    } else if (arg.startsWith("--format=") || arg.startsWith("--output-format=")) {
+      format = arg.slice(arg.indexOf("=") + 1)
     } else if (arg === "--json" || arg === "--json=true") {
       json = true
     } else if (command === undefined && print < 0) {
       if (arg === "-p" || arg === "--print") print = i
-      else if (rootValues.has(arg) && !args[i + 1]?.startsWith("-")) i++
+      else if (executionValues.has(arg) && !args[i + 1]?.startsWith("-")) i++
       else if (!arg.startsWith("-")) command = arg
     }
   }

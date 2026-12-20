@@ -745,7 +745,7 @@ export namespace SessionLoop {
       async resolveTurnConfig() {
         return {
           agentID,
-          maxSteps: agent.steps ?? Infinity,
+          maxSteps: Math.min(agent.steps ?? Infinity, input.lastUser.extra?.turnOptions?.maxSteps ?? Infinity),
           model: input.model,
           config,
           outputFormat: input.lastUser.format,
@@ -1107,6 +1107,11 @@ export namespace SessionLoop {
               ]
               const initialSystem = labeledSystem.map((part) => part.text)
               const initialSystemLabels = labeledSystem.map((part) => part.label)
+              const appended = stepInput.lastUser.extra?.turnOptions?.appendSystemPrompt
+              if (appended) {
+                initialSystem.push(appended)
+                initialSystemLabels.push("turn-instructions")
+              }
               if (maxStepsPrompt) {
                 initialSystem.push(maxStepsPrompt)
                 initialSystemLabels.push("max-steps")

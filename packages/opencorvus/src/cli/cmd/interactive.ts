@@ -11,19 +11,29 @@ type Input = Omit<Options, "words"> & {
 
 export function validateInteractiveOutput(args: Input, term = process.env.TERM) {
   if (term === "dumb") throw new TypeError(t("dumbTerminal"))
-  const flag = args.quiet
-    ? "--quiet"
-    : args.stream === false
-      ? "--no-stream"
-      : args.showUsage
-        ? "--show-usage"
-        : undefined
+  const flag =
+    args.timeout !== undefined
+      ? "--timeout"
+      : args.requestId !== undefined
+        ? "--request-id"
+        : args.maxTurns !== undefined
+          ? "--max-turns"
+          : args.appendSystemPrompt !== undefined
+            ? "--append-system-prompt"
+            : args.quiet
+              ? "--quiet"
+              : args.stream === false
+                ? "--no-stream"
+                : args.showUsage
+                  ? "--show-usage"
+                  : undefined
   if (flag) throw new TypeError(t("printOnly", { flag }))
 }
 
 export async function interactive(args: Input, continuation = false) {
   const words = [...(args.prompt ?? []), ...(args["--"] ?? [])]
-  let session = continuation ? args.sessionID : args.session
+  let session = continuation ? args.sessionID : args.resume || args.session
+  continuation ||= args.resume !== undefined
   if (continuation && args.last && session) {
     words.unshift(session)
     session = undefined

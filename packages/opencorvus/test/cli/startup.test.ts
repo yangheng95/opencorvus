@@ -1,3 +1,4 @@
+import {local,language} from "../../src/cli/interactive/i18n"
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs"
@@ -78,27 +79,27 @@ for (const state of ["empty", "populated"]) {
         expect(warm.stdout).toBe(cold.stdout)
         if (arg === "--version") expect(cold.stdout.trim()).toBe(VERSION)
         else
-          expect(cold.stdout).toMatch(
+          expect(cold.stdout).toMatch(language()==="zh-CN"? /^OpenCorvus\r?\n\r?\n用法：opencorvus / :
             /^OpenCorvus\r?\n\r?\nUsage: opencorvus \[prompt\.\.\] \[options\]\r?\n +opencorvus <command> \[options\]/,
           )
       }
       expect(invoke(["run", "--help"]).stdout).toContain("opencorvus run [message..]")
       expect(invoke(["completion"]).stdout).toContain("--get-yargs-completions")
-      expect(invoke(["--invalid"], 1, "Unknown argument: invalid").stdout).toBe("")
-      expect(invoke(["ask", "--model="], 1, "--model requires one non-empty value").stdout).toBe("")
+      expect(invoke(["--invalid"], 1, local("Unknown argument: invalid", "无法识别的选项：invalid")).stdout).toBe("")
+      expect(invoke(["ask", "--model="], 1, local("--model requires one non-empty value", "--model 需要一个非空值")).stdout).toBe("")
       expect(JSON.parse(invoke(["ask", "--file=", "--format=json"], 1).stdout)).toMatchObject({
         type: "error",
-        error: { data: { message: "--file requires a path" } },
+        error: { data: { message: local("--file requires a path", "--file 需要路径") } },
       })
       const bad = invoke(["run", "Review.", "--file=", "--format", "json"], 1)
       expect(JSON.parse(bad.stdout)).toMatchObject({
         type: "error",
-        error: { data: { message: "--file requires a path" } },
+        error: { data: { message: local("--file requires a path", "--file 需要路径") } },
       })
       const session = invoke(["run", "--format=json", "--session="], 1)
       expect(JSON.parse(session.stdout)).toMatchObject({
         type: "error",
-        error: { data: { message: "--session requires a valid session ID" } },
+        error: { data: { message: local("--session requires a valid session ID", "--session 需要有效的会话标识") } },
       })
     },
     60_000,

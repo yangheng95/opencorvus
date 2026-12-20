@@ -1,3 +1,5 @@
+import { local, language, number, percent } from "../interactive/i18n"
+import { displayWidth, padCells, truncateCells } from "../terminal/width"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
@@ -9,18 +11,24 @@ export const StatsCommand = cmd({
   builder: (yargs: Argv) => {
     return yargs
       .option("days", {
-        describe: "show stats for the last N days (default: all time)",
+        describe: local("show stats for the last N days (default: all time)", "最近 N 天的统计（默认全部）"),
         type: "number",
       })
       .option("tools", {
-        describe: "number of tools to show (default: all)",
+        describe: local("number of tools to show (default: all)", "展示的工具数量（默认全部）"),
         type: "number",
       })
       .option("models", {
-        describe: "show model statistics (default: hidden). Pass a number to show top N, otherwise shows all",
+        describe: local(
+          "show model statistics (default: hidden). Pass a number to show top N, otherwise shows all",
+          "显示模型统计，可指定数量（默认隐藏）",
+        ),
       })
       .option("project", {
-        describe: "filter by project (default: all projects, empty string: current project)",
+        describe: local(
+          "filter by project (default: all projects, empty string: current project)",
+          "按项目筛选（默认全部，空字符串表示当前项目）",
+        ),
         type: "string",
       })
   },
@@ -48,51 +56,63 @@ export const StatsCommand = cmd({
 
 function formatCost(summary: UsageStats.Summary, decimals: number, days = 1): string {
   const coverage = summary.billing.percent
-  if (!summary.calls || !days || coverage === null) return "n/a"
-  if (coverage === 0) return summary.billing.unknownTokens ? "unknown" : "unpriced"
-  const suffix = coverage < 100 ? " (partial)" : ""
-  return `$${(summary.costUSD / days).toFixed(decimals)}${suffix}`
+  if (!summary.calls || !days || coverage === null) return local("n/a", "不适用")
+  if (coverage === 0) return summary.billing.unknownTokens ? local("unknown", "未知") : local("unpriced", "未定价")
+  const suffix = coverage < 100 ? local(" (partial)", "（部分计价）") : ""
+  return `$${number(summary.costUSD / days, decimals)}${suffix}`
+}
+
+export function statsRow(label: string, value: string, width = 56) {
+  const right = truncateCells(value, width - 2)
+  const left = width - 1 - displayWidth(right)
+  return "│" + padCells(truncateCells(label, left), left) + right + " │"
+}
+
+function heading(label: string) {
+  const left = Math.floor((56 - displayWidth(label)) / 2)
+  return "│" + padCells(" ".repeat(left) + label, 56) + "│"
 }
 
 function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: number, modelLimit?: number) {
   const width = 56
 
-  function renderRow(label: string, value: string): string {
-    const availableWidth = width - 1
-    const paddingNeeded = availableWidth - label.length - value.length
-    const padding = Math.max(0, paddingNeeded)
-    return `│${label}${" ".repeat(padding)}${value} │`
-  }
-
+  const renderRow = statsRow
   function printTokens(tokens: UsageStats.TokenTotals, indent = "") {
-    console.log(renderRow(indent + "Total Tokens", formatNumber(tokens.total)))
-    console.log(renderRow(indent + "Input", formatNumber(tokens.input)))
-    console.log(renderRow(indent + "Output", formatNumber(tokens.output)))
-    console.log(renderRow(indent + "Reasoning", formatNumber(tokens.reasoning)))
-    console.log(renderRow(indent + "Cache Read", formatNumber(tokens.cacheRead)))
-    console.log(renderRow(indent + "Cache Write", formatNumber(tokens.cacheWrite)))
-    console.log(renderRow(indent + "Cache Hit %", formatHitRatio(tokens)))
+    console.log(renderRow(indent + local("Total Tokens", "总词元"), formatNumber(tokens.total)))
+    console.log(renderRow(indent + local("Input", "输入"), formatNumber(tokens.input)))
+    console.log(renderRow(indent + local("Output", "输出"), formatNumber(tokens.output)))
+    console.log(renderRow(indent + local("Reasoning", "推理"), formatNumber(tokens.reasoning)))
+    console.log(renderRow(indent + local("Cache Read", "缓存读取"), formatNumber(tokens.cacheRead)))
+    console.log(renderRow(indent + local("Cache Write", "缓存写入"), formatNumber(tokens.cacheWrite)))
+    console.log(renderRow(indent + local("Cache Hit %", "缓存命中率"), formatHitRatio(tokens)))
   }
 
   // Overview section
   console.log("┌────────────────────────────────────────────────────────┐")
-  console.log("│                       OVERVIEW                         │")
+  console.log(heading(local("OVERVIEW", "概览")))
   console.log("├────────────────────────────────────────────────────────┤")
-  console.log(renderRow("Sessions", stats.totalSessions.toLocaleString()))
-  console.log(renderRow("Messages", stats.totalMessages.toLocaleString()))
-  console.log(renderRow("Provider calls", stats.summary.calls.toLocaleString()))
-  console.log(renderRow("Days", stats.days.toString()))
+  console.log(renderRow(local("Sessions", "会话"), stats.totalSessions.toLocaleString(language())))
+  console.log(renderRow(local("Messages", "消息"), stats.totalMessages.toLocaleString(language())))
+  console.log(renderRow(local("Provider calls", "服务商调用"), stats.summary.calls.toLocaleString(language())))
+  console.log(renderRow(local("Days", "天数"), stats.days.toString()))
   console.log("└────────────────────────────────────────────────────────┘")
   console.log()
 
   // Cost & Tokens section
   console.log("┌────────────────────────────────────────────────────────┐")
-  console.log("│                    COST & TOKENS                       │")
+  console.log(heading(local("COST & TOKENS", "费用与词元")))
   console.log("├────────────────────────────────────────────────────────┤")
-  console.log(renderRow("Total Cost", formatCost(stats.summary, 2)))
-  console.log(renderRow("Avg Cost/Day", formatCost(stats.summary, 2, stats.days)))
-  console.log(renderRow("Avg Tokens/Session", formatNumber(Math.round(stats.tokensPerSession))))
-  console.log(renderRow("Median Tokens/Session", formatNumber(Math.round(stats.medianTokensPerSession))))
+  console.log(renderRow(local("Total Cost", "总费用"), formatCost(stats.summary, 2)))
+  console.log(renderRow(local("Avg Cost/Day", "日均费用"), formatCost(stats.summary, 2, stats.days)))
+  console.log(
+    renderRow(local("Avg Tokens/Session", "每会话平均词元"), formatNumber(Math.round(stats.tokensPerSession))),
+  )
+  console.log(
+    renderRow(
+      local("Median Tokens/Session", "每会话词元中位数"),
+      formatNumber(Math.round(stats.medianTokensPerSession)),
+    ),
+  )
   printTokens(stats.summary.tokens)
   console.log("└────────────────────────────────────────────────────────┘")
   console.log()
@@ -103,15 +123,15 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
     const modelsToDisplay = modelLimit === Infinity ? sortedModels : sortedModels.slice(0, modelLimit)
 
     console.log("┌────────────────────────────────────────────────────────┐")
-    console.log("│                      MODEL USAGE                       │")
+    console.log(heading(local("MODEL USAGE", "模型用量")))
     console.log("├────────────────────────────────────────────────────────┤")
     for (const [index, { providerID, modelID, summary }] of modelsToDisplay.entries()) {
       if (index > 0) console.log("├────────────────────────────────────────────────────────┤")
       const model = `${providerID}/${modelID}`
-      console.log(`│ ${model.padEnd(54)} │`)
-      console.log(renderRow("  Provider calls", summary.calls.toLocaleString()))
+      console.log(`│ ${padCells(truncateCells(model, 54), 54)} │`)
+      console.log(renderRow(local("  Provider calls", "  服务商调用"), summary.calls.toLocaleString(language())))
       printTokens(summary.tokens, "  ")
-      console.log(renderRow("  Cost", formatCost(summary, 4)))
+      console.log(renderRow(local("  Cost", "  费用"), formatCost(summary, 4)))
     }
     console.log("└────────────────────────────────────────────────────────┘")
   }
@@ -123,7 +143,7 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
     const toolsToDisplay = toolLimit ? sortedTools.slice(0, toolLimit) : sortedTools
 
     console.log("┌────────────────────────────────────────────────────────┐")
-    console.log("│                      TOOL USAGE                        │")
+    console.log(heading(local("TOOL USAGE", "工具用量")))
     console.log("├────────────────────────────────────────────────────────┤")
 
     const maxCount = sortedTools[0].count
@@ -132,14 +152,12 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
     for (const { tool, count } of toolsToDisplay) {
       const barLength = Math.max(1, Math.floor((count / maxCount) * 20))
       const bar = "█".repeat(barLength)
-      const percentage = ((count / totalToolUsage) * 100).toFixed(1)
+      const percentage = percent((count * 100) / totalToolUsage, 1)
 
       const maxToolLength = 18
-      const truncatedTool = tool.length > maxToolLength ? tool.substring(0, maxToolLength - 2) + ".." : tool
-      const toolName = truncatedTool.padEnd(maxToolLength)
-
-      const content = ` ${toolName} ${bar.padEnd(20)} ${count.toString().padStart(3)} (${percentage.padStart(4)}%)`
-      const padding = Math.max(0, width - content.length - 1)
+      const toolName = padCells(truncateCells(tool, maxToolLength), maxToolLength)
+      const content = ` ${toolName} ${bar.padEnd(20)} ${number(count).padStart(3)} (${percentage.padStart(5)})`
+      const padding = Math.max(0, width - displayWidth(content) - 1)
       console.log(`│${content}${" ".repeat(padding)} │`)
     }
     console.log("└────────────────────────────────────────────────────────┘")
@@ -149,16 +167,12 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
 
 function formatHitRatio(t: UsageStats.TokenTotals): string {
   const billable = t.input + t.cacheRead + t.cacheWrite
-  if (billable === 0) return "n/a"
+  if (billable === 0) return local("n/a", "不适用")
   const ratio = t.cacheRead / billable
-  return `${(ratio * 100).toFixed(1)}%  (${formatNumber(t.cacheRead)} / ${formatNumber(billable)})`
+  return `${percent(ratio * 100, 1)}  (${formatNumber(t.cacheRead)} / ${formatNumber(billable)})`
 }
 
 function formatNumber(num: number): string {
-  if (num >= 1000000) {
-    return (num / 1000000).toFixed(1) + "M"
-  } else if (num >= 1000) {
-    return (num / 1000).toFixed(1) + "K"
-  }
-  return num.toString()
+  if (num >= 1000) return num.toLocaleString(language(), { notation: "compact", maximumFractionDigits: 1 })
+  return number(num)
 }

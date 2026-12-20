@@ -728,6 +728,31 @@ export function AppRoutes() {
       },
     )
     .get(
+      "/vcs/review",
+      describeRoute({
+        summary: "Resolve a Git review comparison",
+        operationId: "vcs.review",
+        responses: {
+          200: {
+            description: "Resolved revisions and diff statistics",
+            content: { "application/json": { schema: resolver(Vcs.ReviewComparison) } },
+          },
+          412: namedErrorResponse("Cannot resolve the comparison", "VcsPrerequisiteError"),
+          400: badRequestOrNamedErrorResponse("Invalid revision or missing directory", "DirectoryRequiredError"),
+          ...errors(500),
+        },
+      }),
+      validator("query", z.object({
+        kind: z.enum(["base", "commit"]),
+        revision: z.string().min(1),
+        directory: z.string().optional(),
+      })),
+      async (c) => {
+        const { kind, revision } = c.req.valid("query")
+        return c.json(await Vcs.review(kind, revision))
+      },
+    )
+    .get(
       "/vcs/diff",
       describeRoute({
         summary: "Get VCS diff",

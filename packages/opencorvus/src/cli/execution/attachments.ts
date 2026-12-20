@@ -124,3 +124,8 @@ export async function droppedFile(text: string) {
     size: info.size,
   }
 }
+
+/** Only the positional text is parsed. The stdin suffix is always literal. */
+export async function prepareInput(target: Target, prompt: string, extra: FilePartInput[], stdin = "") {
+  return { text: [prompt, stdin].filter(Boolean).join("\n"), files: [...extra, ...(await references(target, prompt))] }
+}

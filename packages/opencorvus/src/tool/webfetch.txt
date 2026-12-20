@@ -1,2 +1,4 @@
-Read an HTTP(S) URL (5 MiB max, timeout up to 120s). Choose markdown (default), text or html. No scripts run or screenshots are taken. Text fits 50 KiB including any clipping notice. Source excerpt up to 4 KiB.
-Direct images return original bytes as attachments except SVG and image/vnd.fastbidsheet, treated as text. Embedded base64 data URLs in text or excerpt become deduplicated attachments referenced as attachment:webfetch-embedded-N.
+Fetch an HTTP or HTTPS URL read-only. The response body is limited to 5 MiB and the timeout to 120 seconds.
+- For text, choose `markdown` (default), `text` or `html`. HTML conversion does not run scripts or render a screenshot. Text output is clipped to fit 50 KiB including the clipping notice. The source excerpt is at most 4 KiB.
+- Direct image responses return the original bytes as a file attachment, except SVG and image/vnd.fastbidsheet, which follow the text path.
+- Embedded base64 data URLs in the formatted text or excerpt become deduplicated attachments referenced as `attachment:webfetch-embedded-N`.

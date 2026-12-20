@@ -11,18 +11,25 @@ description: opencorvus 是统一的 CLI 入口，所有子命令在 packages/op
 
 首次使用时，选择已连接模型，或确认启用发现的服务商。也可在服务端主机通过 `auth login` 登录。OpenCorvus 核对可运行模型列表后保存项目默认模型。启动支持 `-m provider/model`、`--variant`、`--agent`、`--preset`、`--permission-mode`、`--sandbox`、`--attach` 和 `-C`。用 `-c` 或 `--last` 续聊，`-s ID` 指定会话，选定会话后增加 `--worktree` 可在独立工作树中派生会话。
 
+单独使用 `-w` 或 `--worktree` 可在新建的托管 Git 工作树中开始全新对话。会话创建失败时，客户端会请求主机移除该工作树。已有来源会话时，`--worktree` 会派生隔离副本。用 `-r` 或 `--resume` 打开选择器，按标题搜索、翻页，也可直接传会话标识。每行显示相对更新时间、活动状态、目录和短标识。切换会话后，当前终端保留模型和推理变体、助手、思考显示、主题、输出结构和结果文件偏好。
+
 用 `@src/main.ts`、`@src/main.ts#L10-L40` 或 `@"case files/report.md"` 引用工作区文件。连接远端时引用的是服务端路径，上传本机文件或图片使用 `-f` 或 `-i`。**以 `!` 开头会直接在所选主机执行终端命令。** 发送前请核对目录。
 
 | 按键 | 操作 |
 | --- | --- |
-| Enter / Tab | 发送或接受补全。运行中 Enter 中途引导，Tab 在没有补全时排至下一轮。回执显示服务端确认的通道、从零开始的位置和版本。 |
+| Enter / Tab | 发送或接受补全。运行中 Enter 中途引导，Tab 在没有补全时排至下一轮。回执显示服务端确认的通道、从一开始的位置和版本。 |
 | Ctrl+J、Shift+Enter、Alt+Enter 或行末反斜杠加 Enter | 插入换行。支持括号粘贴的终端会将多行粘贴保留为一段草稿。 |
 | ↑ / ↓、Ctrl+R | 调出项目历史或增量反查。输入的提示词保存在本机状态目录。 |
 | ← / →、Home / End、Ctrl+A / E、Ctrl+U / K / W | 按字素簇移动，跳至行首或行尾，删除至行首、行尾或删除前一个词。 |
-| Ctrl+G、Ctrl+L、Shift+Tab | 通过 VISUAL 或 EDITOR 编辑草稿、清空视口、轮换权限模式。 |
+| Ctrl+G、Ctrl+L、Shift+Tab | 外部编辑、清空视口或轮换 `read-only` → `auto` → `full-access` 安全预设。继续前请核对沙箱、授权和网络策略。 |
+| Ctrl+P / N、Alt+B / F、Ctrl+← / → | 浏览历史或按词移动。 |
+| Alt+Backspace / D、Ctrl+Y、Ctrl+Z、Ctrl+Shift+Z 或 Alt+Shift+Z | 剪切词、粘贴剪切内容、撤销或重做编辑。草稿非空时 Ctrl+D 向前删除。 |
+| Ctrl+V、Ctrl+T、?、连按两次 Esc | 粘贴图片、折叠待办、查看快捷键或在草稿为空时预览回退。 |
 | Esc / Ctrl+C | 关闭建议，或中止运行并保留队列。Ctrl+C 清空草稿，空输入时连按两次退出，也可按 Ctrl+D。 |
 
 用方向键和 Enter 选择。授权卡片仅提供服务端允许的选项，可按标注字母操作，拒绝时可填写理由。多选用空格切换，Enter 确认，Esc 拒绝问题。长预览可用 PgUp/PgDn 翻页。启用 `composer_predictions.enabled` 后，回复完成时可按 Tab 接受下句建议。
+
+审批时按 Esc 打开可选拒绝理由编辑器，Enter 确认拒绝，Esc 返回选项。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -30,9 +37,17 @@ description: opencorvus 是统一的 CLI 入口，所有子命令在 packages/op
 | `/new`、`/clear`、`/resume [sessionID]`、`/fork [title] [--worktree]` | 新建会话、清空视口、切换或派生会话。工作树派生会切换当前目录。 |
 | `/model [id] [variant]`、`/agent [id]`、`/mode [preset\|permission]`、`/thinking [on\|off]` | 选择模型、助手、安全策略或思考过程显示方式。 |
 | `/compact [focus]`、`/context`、`/cost` | 压缩历史、查看上下文和缓存占用、查询本会话请求账本。复制的历史消息不会重复计费。 |
-| `/diff [session\|workspace\|staged]`、`/rewind [messageID]` | 查看差异，或预览受影响文件后确认恢复并派生会话。 |
+| `/diff [session\|workspace\|staged]`、`/rewind [messageID]`、`/undo` | 预览差异，可仅派生对话、仅恢复文件、同时执行或取消。 |
 | `/review [args]`、`/init`、`/copy`、`/editor` | 审查变更、初始化项目指令、复制最近回复或打开草稿编辑器。 |
 | `/steer <msg>`、`/queue [list\|clear]`、`/permissions [grants]`、`/permissions revoke <id>` | 引导当前轮次，管理排队输入，查看或撤销授权。 |
+| `/plan [on\|off]`、`/effort [变体\|default]`、`/variant`、`/model default` | 开启只读规划、恢复先前的可写预设、调整推理强度或重置模型选择。 |
+| `/rename <标题>`、`/export [md\|text\|json] [路径]`、`/copy code [n]` | 重命名、保存到本地（默认 Markdown）、复制最后一个或从 1 开始编号的代码块。 |
+| `/btw <问题>`、`/memory [project\|user]`、`/instructions` | 在带上下文的旁支会话提问、查看项目或个人记忆、列出会话指令文件和远程来源。 |
+| `/login`、`/connect`、`/config`、`/settings`、`/doctor` | 连接目标主机的服务商、查看脱敏配置与覆盖项或运行诊断。凭据适用于目标主机上的当前用户。 |
+| `/tasks`、`/missions`、`/agents`、`/todos`、`/ledger`、`/files [查询]` | 查看任务、使命、子会话、待办、账本、附件和工作区文件。 |
+| `/mcp connect <名称>`、`/mcp disconnect <名称>`、`/mcp auth <名称>`、`/skills [名称]` | 管理 MCP 连接、查看技能目录和挂载诊断。 |
+| `/keybindings [查询]`、`/theme [auto\|dark\|light\|high-contrast]`、`/paste`、`/expand`、`/inspect [序号]` | 搜索快捷键、选择主题、粘贴图片、展开粘贴文本或查看工具输出。 |
+| `/queue edit <标识> <文本>`、`/queue move <标识> up\|down`、`/queue remove <标识>`、`/queue promote <标识>`、`/queue resume`、`/queue send <标识>` | 编辑和发送队列消息。空闲时 `/steer` 可启动新轮次或排队，以回执通道为准。 |
 | `/exit`、`/quit` | 退出终端。 |
 
 ## 全局 flag
@@ -78,22 +93,27 @@ opencorvus run "生成摘要" --output-schema report.schema.json -o report.json
 | 参数 | 作用 |
 | --- | --- |
 | `-c`、`--continue`、`--last` 或 `-s ID`、`--session ID` | 选择最近的有效助手根会话或指定会话。 |
-| `--fork`、`--worktree`、`--title [文本]` | 派生会话，可创建独立 Git 工作树。省略标题值时自动生成。 |
+| `--fork`、`-w`、`--worktree`、`--title ""` | 派生选定会话、请求托管工作树或根据输入生成标题。 |
 | `-m`、`--model provider/model`、`--agent`、`--variant` | 选择模型、主助手和推理变体。 |
-| `-f`、`--file`、`-i`、`--image` | 附加本地文件，连接远程服务时上传文件字节。 |
+| `-f`、`--file`、`-i`、`--image` | 每个选项接一个本地路径，可重复。附着执行时上传本地文件内容。 |
 | `--attach URL`、`--url URL`、`-C`、`--cd`、`--dir` | 连接运行中的服务并指定服务端工作目录，默认使用当前目录。 |
 | `--command NAME` | 将提示词作为具名命令的参数。 |
 | `--preset`、`--permission-mode`、`--sandbox` | 保存受托管策略约束的会话配置。预设支持 `read-only`、`auto`、`full-access`。显式权限模式（`ask`、`workspace_auto`、`full_access`）与沙箱模式（`read-only`、`workspace-write`、`full-access`）优先。 |
 | `--format default`、`--format json` | 标准输出写入最终答案或逐行输出 JSON 事件，以 `result` 或 `error` 结束。 |
+| `--output-format default\|json`、`--timeout 毫秒` | `--format` 的别名，以及非交互整条命令的时限，包含输入、初始化和收尾。 |
+| `--request-id msg_…`、`--max-turns N`、`--append-system-prompt 文本` | 同一会话重试时复用输入消息标识和原始内容。可限制本次输入的模型步数或追加本轮系统指令，已有助手步数上限仍生效。 |
 | `--output-schema FILE`、`-o`、`--output-last-message FILE` | 用 JSON Schema 校验结构化结果，或原子保存最终答案。结构化输出与 `--command` 互斥。 |
 | `--thinking`、`--show-usage`、`--no-stream`、`-q`、`--quiet` | 显示推理或用量，隐藏中间增量或关闭标准错误流中的进度。模型请求始终使用流式传输。 |
 | `--color auto\|always\|never` | 控制终端颜色。自动模式遵循 `NO_COLOR` 与 `FORCE_COLOR`。 |
 
+位置提示词中的 `@文件` 和 `@目录/` 在目标主机解析，管道输入保留原文。逐行 JSON 的增量事件携带消息和部件标识、序号及增量 `delta`，完成部件包含快照。终态 `result` 包含 `schemaVersion: 2`、`sessionID`、`inputMessageID`、`messageID`、`model`、`usage`（input、output、reasoning、cacheRead、cacheWrite）、`costUSD`、`billingCoveragePct`、`durationMs`、`stepCount`、`finishReason` 和 `result`。解释零费用前请核对计价覆盖率。未测得词元时覆盖率为 null。
+
 ### 审查与会话
 
-- `opencorvus review [prompt..]` 调用审查命令。选择 `--uncommitted`（默认，未提交变动）、`--base BRANCH`（从合并基点至 HEAD）或 `--commit SHA`。
+- `opencorvus review [prompt..]` 校验 `--uncommitted`（默认）、`--staged`、`--unstaged`、`--base BRANCH`（合并基点到 HEAD）或 `--commit SHA`（唯一提交，与第一父提交比较）之一。先显示文件数和增删行数。使用 `--print`、`--format json` 或重定向进行非交互审查。
 - `opencorvus resume [sessionID] [prompt..]` 续聊有效的助手会话。可用终端选择器或 `--last`，用 `--all` 跨项目搜索，用 `-p` 输出非交互结果。
 - `opencorvus fork [sessionID] [prompt..]` 支持 `--last`、`--through ID`（含边界）、`--before ID`（不含边界）、`--title`、`--worktree`、`--settled-only` 和 `--json`。交互终端会直接打开选定的会话。非交互模式无提示词时返回会话标识。
+- `resume --worktree` 在托管工作树中派生会话。没有提示词和附件时，非交互 resume 和 fork 会将输出的会话标识同步写入 `-o 文件`。
 
 这些命令支持 `--model`、`--variant`、`--format`、`--attach`、`--dir`、`--thinking`、`--color` 和 `-o`。
 
@@ -151,11 +171,11 @@ opencorvus mcp debug <name>
 | 命令                            | 用途                                                     |
 | ------------------------------- | -------------------------------------------------------- |
 | `opencorvus acp`                | 启动 [ACP（Agent Client Protocol）](/zh-cn/acp/) server    |
-| `opencorvus db`                 | 打开 SQLite shell、运行位置参数 query、打印路径或重置 DB |
+| `opencorvus db "SELECT 1"` | 执行必填的只读 SQLite 查询，格式为 `--format tsv`（默认）或 `--format json`。`db path` 打印路径，`db reset` 重置数据库。 |
 | `opencorvus debug`              | 调试 config、文件、snapshot、skill 和路径                 |
 | `opencorvus doctor`             | 诊断安装和运行依赖                                       |
-| `opencorvus export [sessionID]` | 将 session 数据导出为 JSON                               |
-| `opencorvus generate`           | 运行配置驱动的生成                                       |
+| `opencorvus export [sessionID]` | 支持 `--format json\|md\|text`（默认 JSON）、`--output 文件`、`--attach 地址` 和 `--dir 目录`，默认写入标准输出。 |
+| `opencorvus generate` | 将 OpenAPI 规格以 JSON 写入标准输出。 |
 | `opencorvus github`             | GitHub Action runtime 入口                               |
 | `opencorvus import`             | 导入 session 或 task                                     |
 | `opencorvus pr`                 | PR 辅助命令                                              |

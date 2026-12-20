@@ -1,3 +1,4 @@
+import { local } from "./interactive/i18n"
 import z from "zod"
 import { EOL } from "os"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -97,7 +98,7 @@ export namespace UI {
     if (message.startsWith("Error: ")) {
       message = message.slice("Error: ".length)
     }
-    println(Style.TEXT_DANGER_BOLD + "Error: " + Style.TEXT_NORMAL + message)
+    println(Style.TEXT_DANGER_BOLD + local("Error: ", "错误：") + Style.TEXT_NORMAL + message)
   }
 
   export function markdown(text: string, color: ColorPolicy = "auto"): string {

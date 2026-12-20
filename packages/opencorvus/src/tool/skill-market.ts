@@ -3,6 +3,7 @@ import { SkillManager } from "@/skill/manager"
 import { Tool } from "./tool"
 import { SKILL_MARKET_TOOL_ID } from "./tool-id-catalog"
 
+export { SKILL_MARKET_TOOL_ID } from "./tool-id-catalog"
 
 const Parameters = z.discriminatedUnion("action", [
   z

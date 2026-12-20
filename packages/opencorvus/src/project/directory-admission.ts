@@ -417,7 +417,7 @@ export namespace ProjectDirectoryAdmission {
     observe?: RuntimeProcessOccurrenceObserver
     occurrence?: DirectoryOccurrence
     expectedDirectoryKey?: string
-  }): Promise<{ outcome: "owned"; owner: T } | { outcome: "acquired"; token: Token; resumed: boolean }> {
+  }): Promise<{ outcome: "owned"; owner: T } | { outcome: "acquired"; token: Token }> {
     const directoryKey = await key(input.directory)
     if (input.expectedDirectoryKey && input.expectedDirectoryKey !== directoryKey) {
       throw new ClosedError({
@@ -471,7 +471,7 @@ export namespace ProjectDirectoryAdmission {
           current.kind === input.kind &&
           sameOwner(ownerOf(current), owner)
         ) {
-          return { outcome: "acquired" as const, resumed: true, token: tokenOf(current, input.occurrence) }
+          return { outcome: "acquired" as const, token: tokenOf(current, input.occurrence) }
         }
         if (current.generation !== observed?.generation || (!recoverExactOperation && !discardDeadRegistration)) {
           throw closed(current)
@@ -502,7 +502,6 @@ export namespace ProjectDirectoryAdmission {
         .run()
       return {
         outcome: "acquired" as const,
-        resumed: recoverExactOperation && current !== undefined,
         token: {
           directoryKey,
           directory: path.resolve(input.directory),

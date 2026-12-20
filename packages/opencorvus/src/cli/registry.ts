@@ -90,10 +90,10 @@ export function registerCommands(
     cli.command({
       command,
       aliases: command === commands.run.command ? ["exec"] : [],
-      describe: completing && describe,
+      describe: completing && localized(command.split(" ")[0]!, describe),
       async builder(parser) {
         const descriptor = await load()
-        parser.usage("$0 " + command + "\n\n" + describe)
+        parser.usage("$0 " + command + "\n\n" + localized(command.split(" ")[0]!, describe))
         if (typeof descriptor.builder === "function") await descriptor.builder(parser)
         // .check() is middleware too. Register activation last so rejected
         // invocations never initialize logging, proxies or the runtime.

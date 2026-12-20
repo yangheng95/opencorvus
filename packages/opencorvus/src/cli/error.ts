@@ -1,3 +1,4 @@
+import { local } from "./interactive/i18n"
 import type { ConfigMarkdown } from "@/config/markdown"
 import type { Config } from "../config/config"
 import type { MCP } from "../mcp"
@@ -23,8 +24,11 @@ export function FormatError(input: unknown) {
   if (input instanceof Error && "code" in input && input.code === "SQLITE_BUSY") {
     return [
       `${input.message} (SQLITE_BUSY)`,
-      "Wait for other database operations to finish and try again.",
-      "If upgrading, first close older OpenCorvus instances using the same data directory.",
+      local("Wait for other database operations to finish and try again.", "请等待其他数据库操作结束后重试。"),
+      local(
+        "If upgrading, first close older OpenCorvus instances using the same data directory.",
+        "升级时请先关闭使用同一数据目录的旧版 OpenCorvus 实例。",
+      ),
     ].join("\n")
   }
   // NamedError instances and serialized errors share the same discriminant.
@@ -35,48 +39,80 @@ export function FormatError(input: unknown) {
   if (error.name === "CliAttachError") {
     const { operation, baseUrl, status, detail } = error.data
     return [
-      `${operation} failed against ${baseUrl}${status ? ` (HTTP ${status})` : ""}`,
+      local(
+        `${operation} failed against ${baseUrl}${status ? ` (HTTP ${status})` : ""}`,
+        operation + " 请求失败 · " + baseUrl + (status ? " (HTTP " + status + ")" : ""),
+      ),
       ...(detail ? [detail] : []),
       // The fetch client reports an unreachable host as a synthesized 5xx, so
       // an absent status is not the only shape a "nothing is listening" failure
       // takes. Offer the same recovery for both.
       ...(status === undefined || status >= 502
-        ? [`Is a server running there? Start one with \`opencorvus serve\`, or pass --url.`]
+        ? [
+            local(
+              `Is a server running there? Start one with \`opencorvus serve\`, or pass --url.`,
+              "请运行 opencorvus serve 启动服务，或使用 --url 指定地址。",
+            ),
+          ]
         : []),
       ...(status === 401
-        ? [`Set OPENCORVUS_SERVER_PASSWORD (and OPENCORVUS_SERVER_USERNAME if it is not "opencorvus").`]
+        ? [
+            local(
+              `Set OPENCORVUS_SERVER_PASSWORD (and OPENCORVUS_SERVER_USERNAME if it is not "opencorvus").`,
+              "请设置 OPENCORVUS_SERVER_PASSWORD。用户名非 opencorvus 时还需设置 OPENCORVUS_SERVER_USERNAME。",
+            ),
+          ]
         : []),
     ].join("\n")
   }
   if (error.name === "MCPFailed")
-    return `MCP server "${error.data.name}" failed. Check its configuration and run \`opencorvus mcp auth\` if authentication is required.`
+    return local(
+      `MCP server "${error.data.name}" failed. Check its configuration and run \`opencorvus mcp auth\` if authentication is required.`,
+      "MCP 服务器 " + error.data.name + " 连接失败。请检查配置，需要认证时运行 opencorvus mcp auth。",
+    )
   if (error.name === "ProviderModelNotFoundError") {
     const { providerID, modelID, suggestions } = error.data
     return [
-      `Model not found: ${providerID}/${modelID}`,
-      ...(Array.isArray(suggestions) && suggestions.length ? ["Did you mean: " + suggestions.join(", ")] : []),
-      `Try: \`opencorvus models\` to list available models`,
-      `Or check your config (opencorvus.jsonc) provider/model names`,
+      local(`Model not found: ${providerID}/${modelID}`, "未找到模型 " + providerID + "/" + modelID),
+      ...(Array.isArray(suggestions) && suggestions.length
+        ? [local("Did you mean: ", "可能的模型：") + suggestions.join(", ")]
+        : []),
+      local(`Try: \`opencorvus models\` to list available models`, "运行 opencorvus models 查看可用模型。"),
+      local(
+        `Or check your config (opencorvus.jsonc) provider/model names`,
+        "或检查 opencorvus.jsonc 中的服务商和模型名称。",
+      ),
     ].join("\n")
   }
   if (error.name === "ProviderInitError") {
-    return `Failed to initialize provider "${error.data.providerID}". Check credentials and configuration.`
+    return local(
+      `Failed to initialize provider "${error.data.providerID}". Check credentials and configuration.`,
+      "服务商 " + error.data.providerID + " 初始化失败，请检查凭据和配置。",
+    )
   }
   if (error.name === "ConfigJsonError") {
     return (
-      `Config file at ${error.data.path} is not valid JSON(C)` + (error.data.message ? `: ${error.data.message}` : "")
+      local(
+        "Config file at " + error.data.path + " is not valid JSON(C)",
+        "配置文件 " + error.data.path + " 不是有效的 JSON(C)",
+      ) + (error.data.message ? ": " + error.data.message : "")
     )
   }
   if (error.name === "ConfigDirectoryTypoError") {
-    return `Directory "${error.data.dir}" in ${error.data.path} is not valid. Rename the directory to "${error.data.suggestion}" or remove it. This is a common typo.`
+    return local(
+      `Directory "${error.data.dir}" in ${error.data.path} is not valid. Rename the directory to "${error.data.suggestion}" or remove it. This is a common typo.`,
+      "目录 " + error.data.dir + " 在 " + error.data.path + " 中无效，请改名为 " + error.data.suggestion + " 或移除。",
+    )
   }
   if (error.name === "ConfigFrontmatterError") {
     return error.data.message
   }
   if (error.name === "ConfigInvalidError")
     return [
-      `Configuration is invalid${error.data.path && error.data.path !== "config" ? ` at ${error.data.path}` : ""}` +
-        (error.data.message ? `: ${error.data.message}` : ""),
+      local(
+        `Configuration is invalid${error.data.path && error.data.path !== "config" ? ` at ${error.data.path}` : ""}`,
+        "配置无效" + (error.data.path && error.data.path !== "config" ? " · " + error.data.path : ""),
+      ) + (error.data.message ? `: ${error.data.message}` : ""),
       ...(error.data.issues?.map((issue) => "↳ " + issue.message + " " + issue.path.join(".")) ?? []),
     ].join("\n")
 }

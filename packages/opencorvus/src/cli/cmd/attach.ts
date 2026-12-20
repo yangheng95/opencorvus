@@ -5,7 +5,6 @@ import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sd
 import { NamedError } from "@opencorvus-ai/util/error"
 import { DEFAULT_SERVER_URL } from "../../server/defaults"
 import { serverClientOptions } from "./server-client"
-import { UI } from "../ui"
 
 export { type AttachOptions, withAttachOptions } from "./attach-options"
 
@@ -39,7 +38,7 @@ export function attachDirectory(explicit?: string): string {
 
 export function printAttachedResult(format: string, result: unknown, ...lines: string[]): void {
   if (format === "json") console.log(JSON.stringify(result, null, 2))
-  else for (const line of lines) UI.println(line)
+  else for (const line of lines) console.log(line)
 }
 
 export type AttachSession = {

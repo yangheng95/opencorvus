@@ -5,15 +5,16 @@ import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
-import { enqueue, interrupt } from "../execution/actions"
+import { enqueue, interrupt, validateSubmission } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
-import { attachments, droppedFile, references, uploadBufferAttachments } from "../execution/attachments"
+import { attachments, droppedFile, prepareInput, uploadBufferAttachments } from "../execution/attachments"
 import { randomUUID } from "node:crypto"
 import { inboxLines, inboxSequence, laneName } from "../execution/inbox"
 import { Activity, reconcile, sessionOf, subscribe } from "../execution/events"
 import { interactions } from "../execution/interactions"
 import type { Options } from "../execution/run"
-import { selectSession, type Selection } from "../execution/session"
+import { resolveReview, reviewSummary } from "../execution/review"
+import { sessionTitle, selectSession, type Selection } from "../execution/session"
 import { withTarget, type Target } from "../execution/target"
 import { turn } from "../execution/turn"
 import { finalResult, outputSchema, saveResult } from "../output/result"
@@ -28,9 +29,9 @@ import { acceptCompletion, commands, complete, token, type Popup } from "./compl
 import { Dialogs, menu } from "./dialogs"
 import { editDraft, readClipboardImage } from "./editor"
 import { History } from "./history"
-import { slashHelp, t } from "./i18n"
-import { ensureProviderModel, sessionSettings } from "./onboarding"
-import { identity, nextMode, slash, type Workspace } from "./slash"
+import { local, slashHelp, t } from "./i18n"
+import { connectProvider, ensureProviderModel, sessionSettings } from "./onboarding"
+import { identity, nextPreset, slash, type Workspace } from "./slash"
 import { paint } from "../terminal/theme"
 import { checklist, statusBar } from "./status"
 import { Transcript } from "./transcript"
@@ -50,8 +51,16 @@ export async function start(options: Options) {
   process.on("SIGTERM", interrupt)
   try {
     await withTarget(options, async (initial) => {
-      let args = { ...options }
-      let selected = await selectSession(initial, options, root.signal, async (target) => {
+      validateSubmission(options.command, options.outputSchema)
+      const comparison = options.review && (await resolveReview(initial, options.review, root.signal))
+      if (comparison) process.stderr.write(reviewSummary(comparison) + "\n")
+      const prompt = options.words.join(" ")
+      let args: Options = {
+        ...options,
+        title: await sessionTitle(options, prompt),
+        words: comparison ? [JSON.stringify({ ...comparison, focus: prompt })] : options.words,
+      }
+      let selected = await selectSession(initial, args, root.signal, async (target) => {
         const selected = await ensureProviderModel(target, args, root.signal)
         if (args.model) args.model = selected
       })
@@ -74,9 +83,21 @@ export async function start(options: Options) {
   }
 }
 
+export function preferences(w: Workspace, args: Options, theme: Screen["theme"]) {
+  return {
+    agent: w.agent,
+    thinking: w.thinking,
+    model: w.modelOverride,
+    variant: w.variant,
+    theme,
+    outputSchema: args.outputSchema,
+    outputLastMessage: args.outputLastMessage,
+  }
+}
+
 type Switch = {
   selected: Awaited<ReturnType<typeof selectSession>>
-  preferences: Pick<Workspace, "agent" | "thinking">
+  preferences: ReturnType<typeof preferences>
 }
 async function runSession(target: Target, session: Session, args: Options, root: AbortSignal) {
   const { sdk } = target
@@ -112,6 +133,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     last: "",
   }
   const screen = new Screen(args.color)
+  screen.theme = args.theme ?? "auto"
   const transcript = new Transcript(screen, w)
   const draft = new Composer()
   const dialogs = new Dialogs(sdk, draw, transcript.print, sessionID, transcript.invocation)
@@ -132,6 +154,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
     transcript.remember,
   )
   const ready = Promise.withResolvers<void>()
+  let sidePreview = ""
+  let sideTurn: AbortController | undefined
   let active: AbortController | undefined
   const owned = new Set<Promise<unknown>>()
   const sequence = inboxSequence()
@@ -155,7 +179,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   const busy = () => !!active || activity.busy
   const queued = () => w.inbox.nextStep.length + w.inbox.nextTurn.length
   function fail(error: unknown) {
-    if (!signal.aborted) {
+    if (!signal.aborted && runErrorObject(error).name !== "UICancelledError") {
       transcript.print(errorText(error))
       draw()
     }
@@ -171,16 +195,16 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (exiting) return
     exiting = true
     active?.abort()
+    sideTurn?.abort()
     completeSession.resolve(next)
     ready.resolve()
   }
   async function open(selection: Selection) {
     if (busy()) throw new Error(t("wait"))
     const selected = await selectSession(target, selection, signal, async (next) => {
-      await ensureProviderModel(next, {}, signal)
+      await ensureProviderModel(next, { model: w.modelOverride }, signal)
     })
-    const { agent, thinking } = w
-    exit({ selected, preferences: { agent, thinking } })
+    exit({ selected, preferences: preferences(w, args, screen.theme) })
   }
   function predict(trigger: "live" | "catch_up") {
     if (
@@ -240,6 +264,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     }
     terminal.status(card?.request ? "attention" : working ? "busy" : "idle")
     const live = transcript.rows()
+    if (sidePreview) live.push("/btw · " + sanitize(sidePreview))
     const connection = reconnecting ? "reconnecting" : !initialized ? "starting" : "connected"
     const stats = statusBar(w, format, connection, working ? transcript.telemetry?.summary(now) : undefined)
     const hint = (working ? t("busy") : t("idle")) + (format.columns >= 140 ? "  ·  " + t("wideKeys") : "")
@@ -303,6 +328,17 @@ async function runSession(target: Target, session: Session, args: Options, root:
         }
       })
   }
+  let settingsVersion = 0
+  async function refreshSettings() {
+    const version = ++settingsVersion
+    const [settings, agents] = await Promise.all([
+      runRequest("session.config.get", sdk.session.config.get(request, { signal })),
+      runRequest("app.agents", sdk.app.agents({}, { signal })),
+    ])
+    if (version !== settingsVersion || signal.aborted) return
+    Object.assign(w, settings, { agents })
+    draw()
+  }
   async function refreshCatalog() {
     const version = ++catalogVersion
     const items = await commands(sdk, slashHelp(), signal)
@@ -349,7 +385,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
   type Delivery = { files: typeof draft.attachments; accepted: () => void }
   async function parts(text: string, extra: FilePartInput[], delivery: Delivery | undefined, signal: AbortSignal) {
-    const result = [...extra, ...(await references(target, text))]
+    const result = (await prepareInput(target, text, extra)).files
     for (const file of delivery?.files ?? []) {
       const added =
         file.kind === "image"
@@ -393,6 +429,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
   async function send(text: string, command?: string, extra: FilePartInput[] = [], shell = false, delivery?: Delivery) {
     if (busy()) throw new Error(t("wait"))
+    validateSubmission(command, schema)
     const controller = (active = new AbortController())
     const messageID = Identifier.ascending("message")
     transcript.begin(messageID)
@@ -478,14 +515,76 @@ async function runSession(target: Target, session: Session, args: Options, root:
     await slash(w, name, args, {
       pick: dialogs.pick,
       terminal: screen.terminal,
-      busy: busy(),
+      busy: busy() || !!sideTurn,
+      sideBusy: !!sideTurn,
       print: transcript.print,
       applyTheme: (theme) => {
         screen.theme = theme
       },
       reveal: transcript.reveal,
       inspect: transcript.inspect,
-      hasTodos: transcript.todos.length > 0,
+      rename: (session) => terminal.setTitle(target.directory + " · " + session.title),
+      login: async () => {
+        editing = true
+        input.close()
+        try {
+          await screen.flush()
+          terminal.suspend()
+          await connectProvider(target, signal)
+        } finally {
+          terminal.resume()
+          editing = false
+          draw()
+        }
+        await refreshSettings()
+        await refreshCatalog()
+      },
+      sideChat: async (side, text) => {
+        const controller = new AbortController()
+        const isolated = AbortSignal.any([signal, controller.signal])
+        if (sideTurn || exiting) throw new Error(t("wait"))
+        sideTurn = controller
+        try {
+          transcript.print(local("Side chat · ", "旁支会话 · ") + side.id)
+          const requests = new Set<string>()
+          let preview = ""
+          await turn(
+            sdk,
+            {
+              sessionID: side.id,
+              messageID: Identifier.ascending("message"),
+              text,
+              files: [],
+              agent: w.agent,
+              model: w.modelOverride,
+              variant: w.variant,
+            },
+            {},
+            (event) => {
+              if (event.type === "text_delta") {
+                preview = event.value
+                draw()
+              }
+              if (event.type === "text" && event.part.type === "text") {
+                preview = ""
+                transcript.print("/btw · " + event.part.text)
+              }
+              sidePreview = preview
+            },
+            isolated,
+            (pending) => {
+              requests.add(pending.id)
+              dialogs.present(pending)
+            },
+          ).finally(() => {
+            for (const id of requests) dialogs.remove(id)
+          })
+        } finally {
+          sidePreview = ""
+          if (sideTurn === controller) sideTurn = undefined
+          draw()
+        }
+      },
       clear: () => screen.clear(),
       exit: () => exit(),
       edit,
@@ -550,6 +649,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (key.name === "interrupt" || key.name === "escape") {
       if (key.name === "escape" && dialogs.current) return dialogs.key(key)
       if (key.name === "escape" && (popup || searching || (busy() && draft.ghost))) return dismiss()
+      if (sideTurn) return sideTurn.abort()
       if (busy()) {
         if (active) active.abort()
         else if (activity.inputMessageID) {
@@ -584,10 +684,13 @@ async function runSession(target: Target, session: Session, args: Options, root:
       shortcuts = true
       return
     }
-    if (key.name === "toggleTodos") return control("todos", "")
+    if (key.name === "toggleTodos") {
+      w.showTodos = !(w.showTodos ?? transcript.todos.length > 0)
+      return
+    }
     if (key.name === "editor") return edit()
     if (key.name === "pasteImage") return edit("paste")
-    if (key.name === "backtab") return control("mode", nextMode(w))
+    if (key.name === "backtab") return control("mode", nextPreset(w))
     if (key.name === "search") {
       dismiss()
       const entry = await dialogs.pick(t("history"), [], undefined, (query) => history.search(query))
@@ -683,7 +786,11 @@ async function runSession(target: Target, session: Session, args: Options, root:
           event.type === "project.config.changed" ||
           (event.type === "server.connected" && initialized)
         )
-          void refreshCatalog().catch(fail)
+          void Promise.all([refreshSettings(), refreshCatalog()]).catch(fail)
+        if (event.type === "vcs.branch.updated") {
+          w.branch = event.properties.branch
+          draw()
+        }
         if (event.type === "server.connected") {
           const { messages, status, inbox, events, todos } = await reconcile(sdk, sessionID, signal, pending)
           if (inbox.revision >= w.inbox.revision) w.inbox = inbox
@@ -705,6 +812,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         await pending.observe(event)
         if (event.type === "session.updated" && event.properties.info.id === sessionID) {
           w.session = event.properties.info
+          void refreshSettings().catch(fail)
           terminal.setTitle(target.directory + " · " + w.session.title)
         }
         if (sessionOf(event) !== sessionID) return
@@ -740,9 +848,10 @@ async function runSession(target: Target, session: Session, args: Options, root:
     })
     await ready.promise
     if (!exiting) {
-      const text = args.command
-        ? (await import("../../command")).Command.formatArguments(args.words)
-        : args.words.join(" ")
+      const text =
+        args.command && !args.review
+          ? (await import("../../command")).Command.formatArguments(args.words)
+          : args.words.join(" ")
       if (text || files.length || args.command) {
         if (!args.command && instruction(text).kind === "prompt") void history.add(text).catch(fail)
         own(submit(text, false, files))

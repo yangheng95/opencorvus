@@ -1,3 +1,4 @@
+import { local } from "../../src/cli/interactive/i18n"
 import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import path from "node:path"
@@ -67,36 +68,57 @@ test("structured CLI errors preserve their actionable diagnostics", () => {
   expect(FormatError(Object.assign(new Error("locked"), { code: "SQLITE_BUSY" }))).toBe(
     [
       "locked (SQLITE_BUSY)",
-      "Wait for other database operations to finish and try again.",
-      "If upgrading, first close older OpenCorvus instances using the same data directory.",
+      local("Wait for other database operations to finish and try again.", "请等待其他数据库操作结束后重试。"),
+      local(
+        "If upgrading, first close older OpenCorvus instances using the same data directory.",
+        "升级时请先关闭使用同一数据目录的旧版 OpenCorvus 实例。",
+      ),
     ].join("\n"),
   )
   const target = { operation: "list", baseUrl: "http://localhost" }
   expect(format("CliAttachError", { ...target, status: 401, detail: "unauthorized" })).toBe(
-    'list failed against http://localhost (HTTP 401)\nunauthorized\nSet OPENCORVUS_SERVER_PASSWORD (and OPENCORVUS_SERVER_USERNAME if it is not "opencorvus").',
+    local(
+      'list failed against http://localhost (HTTP 401)\nunauthorized\nSet OPENCORVUS_SERVER_PASSWORD (and OPENCORVUS_SERVER_USERNAME if it is not "opencorvus").',
+      "list 请求失败 · http://localhost (HTTP 401)\nunauthorized\n请设置 OPENCORVUS_SERVER_PASSWORD。用户名非 opencorvus 时还需设置 OPENCORVUS_SERVER_USERNAME。",
+    ),
   )
   expect(format("CliAttachError", target)).toBe(
-    "list failed against http://localhost\nIs a server running there? Start one with `opencorvus serve`, or pass --url.",
+    local(
+      "list failed against http://localhost\nIs a server running there? Start one with `opencorvus serve`, or pass --url.",
+      "list 请求失败 · http://localhost\n请运行 opencorvus serve 启动服务，或使用 --url 指定地址。",
+    ),
   )
   expect(format("MCPFailed", { name: "local" })).toBe(
-    'MCP server "local" failed. Check its configuration and run `opencorvus mcp auth` if authentication is required.',
+    local(
+      'MCP server "local" failed. Check its configuration and run `opencorvus mcp auth` if authentication is required.',
+      "MCP 服务器 local 连接失败。请检查配置，需要认证时运行 opencorvus mcp auth。",
+    ),
   )
   expect(format("ProviderModelNotFoundError", { providerID: "p", modelID: "m", suggestions: ["a", "b"] })).toBe(
     [
-      "Model not found: p/m",
-      "Did you mean: a, b",
-      "Try: `opencorvus models` to list available models",
-      "Or check your config (opencorvus.jsonc) provider/model names",
+      local("Model not found: p/m", "未找到模型 p/m"),
+      local("Did you mean: a, b", "可能的模型：a, b"),
+      local("Try: `opencorvus models` to list available models", "运行 opencorvus models 查看可用模型。"),
+      local(
+        "Or check your config (opencorvus.jsonc) provider/model names",
+        "或检查 opencorvus.jsonc 中的服务商和模型名称。",
+      ),
     ].join("\n"),
   )
   expect(format("ProviderInitError", { providerID: "p" })).toBe(
-    'Failed to initialize provider "p". Check credentials and configuration.',
+    local(
+      'Failed to initialize provider "p". Check credentials and configuration.',
+      "服务商 p 初始化失败，请检查凭据和配置。",
+    ),
   )
   expect(format("ConfigJsonError", { path: "f", message: "bad token" })).toBe(
-    "Config file at f is not valid JSON(C): bad token",
+    local("Config file at f is not valid JSON(C): bad token", "配置文件 f 不是有效的 JSON(C): bad token"),
   )
   expect(format("ConfigDirectoryTypoError", { dir: "tools", path: "f", suggestion: "tool" })).toBe(
-    'Directory "tools" in f is not valid. Rename the directory to "tool" or remove it. This is a common typo.',
+    local(
+      'Directory "tools" in f is not valid. Rename the directory to "tool" or remove it. This is a common typo.',
+      "目录 tools 在 f 中无效，请改名为 tool 或移除。",
+    ),
   )
   expect(format("ConfigFrontmatterError", { message: "missing header" })).toBe("missing header")
   expect(
@@ -105,7 +127,12 @@ test("structured CLI errors preserve their actionable diagnostics", () => {
       message: "invalid",
       issues: [{ message: "expected string", path: ["a", 1] }],
     }),
-  ).toBe("Configuration is invalid at f: invalid\n↳ expected string a.1")
+  ).toBe(
+    local(
+      "Configuration is invalid at f: invalid\n↳ expected string a.1",
+      "配置无效 · f: invalid\n↳ expected string a.1",
+    ),
+  )
   expect(format("UICancelledError", undefined)).toBe("")
 })
 
@@ -128,7 +155,7 @@ test("session table aligns the timestamp at a display cell across scripts", () =
       time: { updated: 1000 },
     })),
   ).split(/\r?\n/)
-  expect(header.indexOf("Updated")).toBe(56)
+  expect(displayWidth(header.slice(0, header.indexOf(local("Updated", "更新时间"))))).toBe(56)
   expect(displayWidth(rule)).toBe(displayWidth(header))
   const timestamp = rows[0].slice(56)
   expect(timestamp).toMatch(/\d/)

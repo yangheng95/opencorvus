@@ -4,7 +4,7 @@ import { FormatError } from "./error"
 import { ExitCode } from "./exit"
 import { commandHelp, registerCommands } from "./registry"
 import { renderLogo } from "./logo"
-import { localized } from "./interactive/i18n"
+import { localized, local, language } from "./interactive/i18n"
 
 const help = { alias: "h", describe: "show help" }
 const version = { alias: "v", describe: "show version number" }
@@ -20,7 +20,12 @@ const options = {
 
 function usage() {
   return (
-    renderLogo() + "\n\nUsage: opencorvus [prompt..] [options]\n       opencorvus <command> [options]\n" + commandHelp()
+    renderLogo() +
+    local(
+      "\n\nUsage: opencorvus [prompt..] [options]\n       opencorvus <command> [options]\n",
+      "\n\n用法：opencorvus [提示词..] [选项]\n      opencorvus <命令> [选项]\n",
+    ) +
+    commandHelp()
   )
 }
 
@@ -32,7 +37,9 @@ function rootHelp() {
     "  -p, --print               " + localized("print", "run a headless turn (same flags as run)"),
     "  -m, --model <id>          " + localized("model", "provider/model") + " · --variant <name> · --agent <id>",
     "  -f, --file <path>         " + localized("file", "attach files") + " · -i, --image <path>",
-    "  -c, --last                " + localized("last", "continue latest") + " · -s, --session <id> · --worktree",
+    "  -c, --last                " + localized("last", "continue latest") + " · -s, --session <id>",
+    "  -r, --resume [id]         " + local("pick or resume a session", "选择或继续会话"),
+    "  -w, --worktree            " + local("new managed Git worktree", "新建托管 Git 工作树"),
     "  -C, --cd <path>           " + localized("dir", "workspace") + " · --attach <url>",
     "      --preset <name>       --permission-mode <mode> · --sandbox <mode>",
   ]
@@ -50,6 +57,7 @@ export async function runCli(args = process.argv.slice(2)) {
     if (args[0] === "--version" || args[0] === "-" + version.alias) return console.log(VERSION)
     if (args[0] === "--help" || args[0] === "-" + help.alias) return console.log(rootHelp())
   }
+  const startedAt = Date.now()
   const { executionInvocation, writeRunError } = await import("./run-error")
   const invocation = executionInvocation(args)
   args = invocation.args
@@ -57,13 +65,18 @@ export async function runCli(args = process.argv.slice(2)) {
   let reportFailure: ((error: unknown) => Promise<string>) | undefined
   const cli = yargs(args)
     .parserConfiguration({ "populate--": true })
+    .locale(language() === "zh-CN" ? "zh_CN" : "en")
     .scriptName("opencorvus")
     .wrap(100)
-    .help("help", help.describe)
+    .help("help", localized("help", help.describe))
     .alias("help", help.alias)
-    .version("version", version.describe, VERSION)
+    .version("version", localized("version", version.describe), VERSION)
     .alias("version", version.alias)
-    .options(options)
+    .options(
+      Object.fromEntries(
+        Object.entries(options).map(([key, opt]) => [key, { ...opt, describe: localized(key, opt.describe) }]),
+      ),
+    )
     .usage(usage())
     .fail((message, error) => {
       throw error ?? new Error(message)
@@ -78,16 +91,27 @@ export async function runCli(args = process.argv.slice(2)) {
       const name = /^--?([\w-]+)(?:=|$)/.exec(arg)?.[1]
       if (name && Object.hasOwn(options, name)) flags.add(name)
     }
+    if (options.timeout !== undefined) options.startedAt = startedAt
     reportFailure = await startRuntime(options, command, [...flags])
   })
 
   try {
     await cli.parseAsync()
   } catch (error) {
+    if (error && typeof error === "object" && "name" in error && error.name === "UICancelledError") return
     process.exitCode = ExitCode.FAILURE
     const log = await reportFailure?.(error)
     if (invocation.json) return writeRunError(error)
-    const formatted = FormatError(error)
+    const formatted =
+      FormatError(error) ??
+      (error &&
+      typeof error === "object" &&
+      "data" in error &&
+      error.data &&
+      typeof error.data === "object" &&
+      "message" in error.data
+        ? String(error.data.message)
+        : undefined)
     if (!log) {
       const message = formatted ?? (error instanceof Error ? error.message : String(error))
       if (message) process.stderr.write(message + EOL)
@@ -98,7 +122,7 @@ export async function runCli(args = process.argv.slice(2)) {
       if (formatted) UI.error(formatted)
       return
     }
-    UI.error("Unexpected error, check log file at " + log + " for more details" + EOL)
+    UI.error(local("Unexpected error. See the log at ", "发生意外错误，请查看日志 ") + log + EOL)
     process.stderr.write((error instanceof Error ? error.message : String(error)) + EOL)
   }
 }

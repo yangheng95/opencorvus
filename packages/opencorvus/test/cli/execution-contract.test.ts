@@ -1,3 +1,4 @@
+import {local} from "../../src/cli/interactive/i18n"
 import { expect, test } from "bun:test"
 import { PassThrough } from "node:stream"
 import { spawn } from "node:child_process"
@@ -40,7 +41,7 @@ test("every execution command rejects empty and malformed remote addresses befor
             throw cause ?? new Error(message)
           })
           .parseSync([command.command.split(" ")[0]!, flag, value])
-      expect(parse).toThrow(value.trim() ? "valid HTTP(S)" : "one non-empty value")
+      expect(parse).toThrow(value.trim() ? local("valid HTTP(S)", "有效的 HTTP(S)") : local("one non-empty value", "一个非空值"))
     }
   }
   for (const value of [
@@ -67,7 +68,7 @@ test("the implicit root reports invalid session input as one JSON event", () => 
   expect(result.exitCode).toBe(1)
   expect(JSON.parse(result.stdout.toString())).toMatchObject({
     type: "error",
-    error: { data: { message: "--session requires a valid session ID" } },
+    error: { data: { message: local("--session requires a valid session ID", "--session 需要有效的会话标识") } },
   })
 })
 
@@ -163,7 +164,7 @@ test("cancellation interrupts an open input pipe and a pending attachment upload
   const reading = readInput(stdin, input.signal)
   stdin.write("partial input")
   input.abort()
-  await expect(reading).rejects.toThrow("Interrupted")
+  await expect(reading).rejects.toThrow(local("Interrupted","已中断"))
 
   // Keep the peer in another process so aborting the fetch never tears
   // down both sides of a pending upload in the same Windows event loop.
@@ -211,7 +212,7 @@ test("a failed local handoff publishes one error and preserves the previous resu
     "  await execute()",
     '  throw new Error("handoff failed")',
     "} }))",
-    'mock.module("./src/cli/execution/session", () => ({ selectSession: async target => ({ target, session: { id: "ses_case" } }) }))',
+    'mock.module("./src/cli/execution/session", () => ({ sessionTitle: async () => undefined, selectSession: async target => ({ target, session: { id: "ses_case" } }) }))',
     'mock.module("./src/cli/execution/turn", () => ({ stallTimeout: () => 0, turn: async (_, input, policy, emit) => {',
     '  const part = { type: "text", text: "complete", messageID: "msg_case" }',
     '  emit({ type: "text", part })',

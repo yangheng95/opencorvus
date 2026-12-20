@@ -3,7 +3,7 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
-import { UI } from "../ui"
+import { local, number, stateLabel, language } from "../interactive/i18n"
 import { withAttachOptions } from "./attach-options"
 
 /**
@@ -32,21 +32,21 @@ export const MissionCommand = cmd({
 
 const MissionSquadsCommand = cmd({
   command: "squads",
-  describe: "list Expert Squad IDs that a Mission can hold",
+  describe: local("list Expert Squad IDs that a Mission can hold", "列出使命可用的专家团标识"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("pillar", {
         type: "string",
         choices: ["code", "work"] as const,
-        describe: "restrict to squads declared for this product pillar",
+        describe: local("restrict to squads declared for this product pillar", "按产品类型筛选专家团"),
       })
       .option("query", {
         type: "string",
-        describe: "free-text search over squad declarations",
+        describe: local("free-text search over squad declarations", "搜索专家团声明"),
       })
       .option("cursor", {
         type: "string",
-        describe: "continue a previous page (search returns at most 20 entries)",
+        describe: local("continue a previous page (search returns at most 20 entries)", "继续上一页（每页最多 20 条）"),
       }),
   handler: async (args) => {
     const { attach } = await import("./attach")
@@ -66,19 +66,19 @@ const MissionSquadsCommand = cmd({
     }
 
     if (page.entries.length === 0) {
-      UI.println("No Expert Squads matched")
+      console.log(local("No Expert Squads matched", "没有匹配的专家团，请调整搜索条件。"))
       return
     }
 
     const lines = page.entries.map((entry) => {
       const pillars = entry.product_pillars.join("/")
-      const origin = entry.built_in ? "built-in" : "installed"
+      const origin = entry.built_in ? local("built-in", "内置") : local("installed", "已安装")
       return `${entry.id}  [${pillars}] (${origin})  ${entry.display_label}`
     })
     // The page is deliberately bounded server-side; saying so keeps a host from
     // reporting a truncated list as the complete inventory.
-    lines.push(`${EOL}showing ${page.entries.length} of ${page.total_count}`)
-    if (page.next_cursor) lines.push(`next page: --cursor ${page.next_cursor}`)
+    lines.push(EOL + number(page.entries.length) + " / " + number(page.total_count))
+    if (page.next_cursor) lines.push(local("Next page ", "下一页 ") + "--cursor " + page.next_cursor)
     console.log(lines.join(EOL))
   },
 })
@@ -86,14 +86,22 @@ const MissionSquadsCommand = cmd({
 const MissionListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list Missions",
+  describe: local("list Missions", "列出使命"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .option("search", { type: "string", describe: "filter Missions by title" })
-      .option("limit", { type: "number", describe: "maximum Missions to return" })
-      .option("cursor-updated", { type: "number", requiresArg: true, describe: "cursor update time in milliseconds" })
-      .option("cursor-session-id", { type: "string", requiresArg: true, describe: "cursor session ID" })
-      .option("archived", { type: "boolean", describe: "include archived Missions" }),
+      .option("search", { type: "string", describe: local("filter Missions by title", "按标题筛选使命") })
+      .option("limit", { type: "number", describe: local("maximum Missions to return", "最大返回使命数") })
+      .option("cursor-updated", {
+        type: "number",
+        requiresArg: true,
+        describe: local("cursor update time in milliseconds", "游标更新时间（毫秒）"),
+      })
+      .option("cursor-session-id", {
+        type: "string",
+        requiresArg: true,
+        describe: local("cursor session ID", "游标会话标识"),
+      })
+      .option("archived", { type: "boolean", describe: local("include archived Missions", "包括已归档使命") }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
@@ -115,36 +123,46 @@ const MissionListCommand = cmd({
     }
 
     if (missions.length === 0) {
-      UI.println("No Missions found")
+      console.log(local("No Missions found", "暂无使命，可用 opencorvus mission create 创建。"))
       return
     }
 
-    console.log(missions.map((mission) => `${mission.missionID}  ${mission.productPillar}  ${mission.title}`).join(EOL))
+    console.log(missions.map((m) => [m.missionID, stateLabel(m.productPillar), m.title].join("  ")).join(EOL))
   },
 })
 
 const MissionCreateCommand = cmd({
   command: "create",
-  describe: "create a Mission draft without invoking a model",
+  describe: local("create a Mission draft without invoking a model", "创建使命草稿，不调用模型"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("pillar", {
         type: "string",
         choices: ["code", "work"] as const,
-        describe: "code for repository work, work for research and knowledge artifacts",
+        describe: local(
+          "code for repository work, work for research and knowledge artifacts",
+          "代码仓库使用 code，研究和知识产物使用 work",
+        ),
         demandOption: true,
       })
-      .option("title", { type: "string", describe: "Mission title", demandOption: true })
-      .option("request-id", { type: "string", requiresArg: true, describe: "stable ID for retries of this draft" })
+      .option("title", { type: "string", describe: local("Mission title", "使命标题"), demandOption: true })
+      .option("request-id", {
+        type: "string",
+        requiresArg: true,
+        describe: local("stable ID for retries of this draft", "重试草稿所用的稳定标识"),
+      })
       .option("request", {
         type: "string",
-        describe: "operator request held as the pending prompt",
+        describe: local("operator request held as the pending prompt", "待发送的操作员请求"),
         demandOption: true,
       })
       .option("squad", {
         type: "string",
         array: true,
-        describe: "Expert Squad ID to hold in the Mission's immutable snapshot (repeatable)",
+        describe: local(
+          "Expert Squad ID to hold in the Mission's immutable snapshot (repeatable)",
+          "写入使命不可变快照的专家团标识（可重复）",
+        ),
       }),
   handler: async (args) => {
     const { attach, printAttachedResult } = await import("./attach")
@@ -162,8 +180,10 @@ const MissionCreateCommand = cmd({
     printAttachedResult(
       args.format,
       mission,
-      `Created Mission draft ${mission.missionID} (${mission.productPillar})`,
-      `Dispatch it with: opencorvus mission dispatch ${mission.missionID}`,
+      [local("Created mission draft", "已创建使命草稿"), mission.missionID, stateLabel(mission.productPillar)].join(
+        " · ",
+      ),
+      "opencorvus mission dispatch " + mission.missionID,
     )
     // The draft holds the prompt but invokes nothing; without this the caller
     // can reasonably believe work has started.
@@ -172,14 +192,20 @@ const MissionCreateCommand = cmd({
 
 const MissionDispatchCommand = cmd({
   command: "dispatch <missionID>",
-  describe: "dispatch a Mission draft's pending prompt",
+  describe: local("dispatch a Mission draft's pending prompt", "派送使命草稿的待处理请求"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .positional("missionID", { describe: "Mission ID", type: "string", demandOption: true })
-      .option("model", { type: "string", describe: "model to use in the format provider/model" })
+      .positional("missionID", { describe: local("Mission ID", "使命标识"), type: "string", demandOption: true })
+      .option("model", {
+        type: "string",
+        describe: local("model to use in the format provider/model", "模型，格式为 provider/model"),
+      })
       .option("request-id", {
         type: "string",
-        describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
+        describe: local(
+          "idempotency key; replaying it with changed facts is rejected as a conflict",
+          "幂等键，相同键的请求内容必须一致",
+        ),
       }),
   handler: async (args) => {
     const { attach, printAttachedResult } = await import("./attach")
@@ -195,37 +221,53 @@ const MissionDispatchCommand = cmd({
     printAttachedResult(
       args.format,
       result,
-      `Dispatched Mission ${result.missionID} (session ${result.sessionID})`,
-      "Acceptance is not completion — poll `opencorvus mission status` for Mission and Task state.",
+      [local("Dispatched mission", "已派送使命"), result.missionID, result.sessionID].join(" · "),
+      local("Check progress with opencorvus mission status.", "使用 opencorvus mission status 查看使命与任务进度。"),
     )
   },
 })
 
 const MissionSendCommand = cmd({
   command: "send",
-  describe: "start or resume a Mission with a prompt in one step",
+  describe: local("start or resume a Mission with a prompt in one step", "用提示词启动或继续使命"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("pillar", {
         type: "string",
         choices: ["code", "work"] as const,
-        describe: "code for repository work, work for research and knowledge artifacts",
+        describe: local(
+          "code for repository work, work for research and knowledge artifacts",
+          "代码仓库使用 code，研究和知识产物使用 work",
+        ),
         demandOption: true,
       })
-      .option("text", { type: "string", describe: "prompt to deliver to the Mission", demandOption: true })
+      .option("text", {
+        type: "string",
+        describe: local("prompt to deliver to the Mission", "发送给使命的提示词"),
+        demandOption: true,
+      })
       .option("mission-id", {
         type: "string",
-        describe: "resume this Mission; omit to start a new one",
+        describe: local("resume this Mission; omit to start a new one", "继续指定使命，省略时新建"),
       })
       .option("squad", {
         type: "string",
         array: true,
-        describe: "Expert Squad ID (repeatable); must match the snapshot when resuming",
+        describe: local(
+          "Expert Squad ID (repeatable); must match the snapshot when resuming",
+          "专家团标识（可重复），恢复时须匹配快照",
+        ),
       })
-      .option("model", { type: "string", describe: "model to use in the format provider/model" })
+      .option("model", {
+        type: "string",
+        describe: local("model to use in the format provider/model", "模型，格式为 provider/model"),
+      })
       .option("request-id", {
         type: "string",
-        describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
+        describe: local(
+          "idempotency key; replaying it with changed facts is rejected as a conflict",
+          "幂等键，相同键的请求内容必须一致",
+        ),
       }),
   handler: async (args) => {
     const { attach, printAttachedResult } = await import("./attach")
@@ -241,22 +283,22 @@ const MissionSendCommand = cmd({
         requestID: args.requestId ?? randomUUID(),
       }),
     )
-    const verb = result.created ? "Started" : "Resumed"
+    const verb = result.created ? local("Started", "已启动") : local("Resumed", "已继续")
     printAttachedResult(
       args.format,
       result,
-      `${verb} Mission ${result.missionID} (session ${result.sessionID})`,
-      "Acceptance is not completion — poll `opencorvus mission status` for Mission and Task state.",
+      [verb, result.missionID, result.sessionID].join(" · "),
+      local("Check progress with opencorvus mission status.", "使用 opencorvus mission status 查看使命与任务进度。"),
     )
   },
 })
 
 const MissionStatusCommand = cmd({
   command: "status <missionID>",
-  describe: "read the Mission and Task status snapshot",
+  describe: local("read the Mission and Task status snapshot", "读取使命及任务状态快照"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("missionID", {
-      describe: "Mission ID",
+      describe: local("Mission ID", "使命标识"),
       type: "string",
       demandOption: true,
     }),
@@ -265,31 +307,41 @@ const MissionStatusCommand = cmd({
     const server = attach(args)
     const status = await server.result("mission status", server.client.mission.status({ missionID: args.missionID }))
 
+    // The durable activity cursor is the honest "is anything still moving"
+    // signal; a host polling status alone cannot distinguish a settled
+    // Mission from one between turns.
+    const activity = await server.result(
+      "mission activity cursor",
+      server.client.mission.activityCursor({ missionID: args.missionID }),
+    )
     if (args.format === "json") {
-      // The durable activity cursor is the honest "is anything still moving"
-      // signal; a host polling status alone cannot distinguish a settled
-      // Mission from one between turns.
-      const activity = await server.result(
-        "mission activity cursor",
-        server.client.mission.activityCursor({ missionID: args.missionID }),
-      )
       console.log(JSON.stringify({ status, activity }, null, 2))
       return
     }
 
-    console.log(JSON.stringify(status, null, 2))
+    console.log(
+      [
+        [status.missionID, stateLabel(status.status), status.title].join("  "),
+        [
+          local("Activity cursor", "活动游标"),
+          activity.id,
+          new Date(activity.time_updated).toLocaleString(language()),
+        ].join("  "),
+        ...status.tasks.map((task) => [task.taskID, stateLabel(task.status), task.title].join("  ")),
+      ].join(EOL),
+    )
   },
 })
 
 const MissionAbortCommand = cmd({
   command: "abort <missionID>",
-  describe: "abort the active Mission session loop",
+  describe: local("abort the active Mission session loop", "中止运行中的使命会话"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .positional("missionID", { describe: "Mission ID", type: "string", demandOption: true })
+      .positional("missionID", { describe: local("Mission ID", "使命标识"), type: "string", demandOption: true })
       .option("reason", {
         type: "string",
-        describe: "operator-visible reason recorded with the abort",
+        describe: local("operator-visible reason recorded with the abort", "记录中止原因，操作员可见"),
         demandOption: true,
       }),
   handler: async (args) => {
@@ -303,6 +355,6 @@ const MissionAbortCommand = cmd({
         surface: "api",
       }),
     )
-    printAttachedResult(args.format, result, `Aborted Mission ${args.missionID}`)
+    printAttachedResult(args.format, result, local("Aborted mission ", "已中止使命 ") + args.missionID)
   },
 })

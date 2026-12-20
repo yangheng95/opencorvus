@@ -287,12 +287,6 @@ export function nativeActionRequest(
   }
 }
 
-export class NativeSessionCleanupError extends AggregateError {
-  constructor(readonly sessionId: string, startup: unknown, cleanup: unknown) {
-    super([startup,cleanup], "Native session startup and compensating cleanup failed", {cause: startup})
-  }
-}
-
 export class NativeCuaComputerBackend implements ComputerBackend {
   private driverPromise: Promise<{ driver: CuaDriverLike; sdk: CuaSdk }> | null = null
 
@@ -325,25 +319,16 @@ export class NativeCuaComputerBackend implements ComputerBackend {
         captureScope: input.captureScope === "window" ? sdk.CaptureScope.Window : sdk.CaptureScope.Auto,
       }),
     )
-    try {
-      const meta = await driver.metadata()
-      if (input.agentCursor) {
-        await driver
-          .callTool("set_agent_cursor_enabled", JSON.stringify({ cursor_id: input.sessionId, enabled: true }))
-          .catch(() => {})
-      }
-      return {
-        driverVersion: meta.driverVersion,
-        effectiveScope: started.state.effectiveScope === sdk.EffectiveScope.Desktop ? "desktop" : "window",
-        desktopUnlocked: started.state.desktopUnlocked,
-      }
-    } catch (startup) {
-      try {
-        await this.endSession(input.sessionId)
-      } catch (cleanup) {
-        throw new NativeSessionCleanupError(input.sessionId, startup, cleanup)
-      }
-      throw startup
+    const meta = await driver.metadata()
+    if (input.agentCursor) {
+      await driver
+        .callTool("set_agent_cursor_enabled", JSON.stringify({ cursor_id: input.sessionId, enabled: true }))
+        .catch(() => {})
+    }
+    return {
+      driverVersion: meta.driverVersion,
+      effectiveScope: started.state.effectiveScope === sdk.EffectiveScope.Desktop ? "desktop" : "window",
+      desktopUnlocked: started.state.desktopUnlocked,
     }
   }
 
@@ -369,7 +354,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   async endSession(sessionId: string): Promise<void> {
     if (!this.driverPromise) return
     const { driver, sdk } = await this.driverPromise
-    await driver.endSession(sdk.EndSessionInput.new({ session: sessionId }))
+    await driver.endSession(sdk.EndSessionInput.new({ session: sessionId })).catch(() => {})
   }
 
   async healthReport(): Promise<Record<string, unknown>> {
@@ -383,13 +368,17 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       ...(typeof input?.onScreenOnly === "boolean" ? { on_screen_only: input.onScreenOnly } : {}),
     })
     const parsed = parseStructured(result)
-    const rawList = Array.isArray(parsed.windows) ? parsed.windows : Array.isArray(parsed) ? parsed : []
+    const rawList = Array.isArray(parsed.windows)
+      ? parsed.windows
+      : Array.isArray(parsed)
+        ? parsed
+        : []
     return rawList
       .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
       .map((entry) => {
-        const bounds = (
-          entry.bounds && typeof entry.bounds === "object" ? entry.bounds : { x: 0, y: 0, width: 0, height: 0 }
-        ) as Record<string, unknown>
+        const bounds = (entry.bounds && typeof entry.bounds === "object"
+          ? entry.bounds
+          : { x: 0, y: 0, width: 0, height: 0 }) as Record<string, unknown>
         return {
           window_id: Number(entry.window_id ?? entry.id ?? 0),
           pid: Number(entry.pid ?? 0),
@@ -433,25 +422,26 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     maxDepth?: number
     timeoutMs?: number
   }): Promise<RawWindowState> {
-    const result = await this.call(
-      "get_window_state",
-      {
-        session: input.sessionId,
-        full_output: true,
-        pid: input.pid,
-        window_id: input.windowId,
-        include_screenshot: input.includeScreenshot,
-        ...(input.query ? { query: input.query } : {}),
-        ...(typeof input.maxElements === "number" ? { max_elements: input.maxElements } : {}),
-        ...(typeof input.maxDepth === "number" ? { max_depth: input.maxDepth } : {}),
-        ...(typeof input.timeoutMs === "number" ? { timeout_ms: input.timeoutMs } : {}),
-      },
-      { capture: input.includeScreenshot },
-    )
+    const result = await this.call("get_window_state", {
+      session: input.sessionId,
+      full_output: true,
+      pid: input.pid,
+      window_id: input.windowId,
+      include_screenshot: input.includeScreenshot,
+      ...(input.query ? { query: input.query } : {}),
+      ...(typeof input.maxElements === "number" ? { max_elements: input.maxElements } : {}),
+      ...(typeof input.maxDepth === "number" ? { max_depth: input.maxDepth } : {}),
+      ...(typeof input.timeoutMs === "number" ? { timeout_ms: input.timeoutMs } : {}),
+    }, { capture: input.includeScreenshot })
     const parsed = parseStructured(result)
     const [image] = result.images
-    const elements = Array.isArray(parsed.elements) ? (parsed.elements as Array<Record<string, unknown>>) : []
-    const treeMarkdown = typeof parsed.tree_markdown === "string" ? parsed.tree_markdown : result.text || ""
+    const elements = Array.isArray(parsed.elements)
+      ? (parsed.elements as Array<Record<string, unknown>>)
+      : []
+    const treeMarkdown =
+      typeof parsed.tree_markdown === "string"
+        ? parsed.tree_markdown
+        : result.text || ""
     return {
       pid: input.pid,
       window_id: input.windowId,
@@ -484,19 +474,15 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     x2: number
     y2: number
   }): Promise<RawZoomResult> {
-    const result = await this.call(
-      "zoom",
-      {
-        session: input.sessionId,
-        pid: input.pid,
-        window_id: input.windowId,
-        x1: input.x1,
-        y1: input.y1,
-        x2: input.x2,
-        y2: input.y2,
-      },
-      { capture: true },
-    )
+    const result = await this.call("zoom", {
+      session: input.sessionId,
+      pid: input.pid,
+      window_id: input.windowId,
+      x1: input.x1,
+      y1: input.y1,
+      x2: input.x2,
+      y2: input.y2,
+    }, { capture: true })
     const [image] = result.images
     if (!image) {
       throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver zoom returned no image.")

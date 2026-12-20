@@ -11,6 +11,7 @@ export const BROWSER_USE_TOOL_IDS = [
   "browser_eval",
 ] as const
 
+export type BrowserUseToolID = (typeof BROWSER_USE_TOOL_IDS)[number]
 
 export const BROWSER_USE_TOOL_ID_SET = new Set<string>(BROWSER_USE_TOOL_IDS)
 

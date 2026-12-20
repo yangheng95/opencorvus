@@ -51,6 +51,15 @@ import { projectedWorkerPublicPromptRejection, validatedRightSidebarConversation
 // request occurrence — the input Message identity. A retry that lost its
 // response replays the same identity and converges on the first attempt's
 // occurrence instead of starting a second Turn with repeated Tool effects.
+const turnOptions = {
+  maxSteps: z.number().int().positive().optional(),
+  appendSystemPrompt: z.string().trim().min(1).optional(),
+}
+
+function turnExtra({ maxSteps, appendSystemPrompt }: { maxSteps?: number; appendSystemPrompt?: string }) {
+  return maxSteps || appendSystemPrompt ? { turnOptions: { maxSteps, appendSystemPrompt } } : {}
+}
+
 const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
   sessionID: true,
   author: true,
@@ -60,6 +69,7 @@ const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
   extra: true,
   byteMaterializationProjectID: true,
 }).extend({
+  ...turnOptions,
   messageID: Identifier.schema("message").meta({
     description:
       "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
@@ -68,6 +78,7 @@ const PublicSessionPromptInput = SessionPrompt.PromptInput.omit({
 type SessionPromptRouteBody = z.infer<typeof PublicSessionPromptInput>
 
 const PublicSessionCommandInput = SessionPrompt.CommandInput.omit({ sessionID: true, extra: true }).extend({
+  ...turnOptions,
   messageID: Identifier.schema("message").meta({
     description:
       "Caller-minted stable identity of the input Message; retries with the same identity converge on the first attempt",
@@ -408,10 +419,10 @@ async function preparePublicSessionPrompt(
     }
   }
   const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
-  const identifiedPrompt = prompt
+  const { maxSteps, appendSystemPrompt, ...identifiedPrompt } = prompt
   const publicSessionPromptIdentity = {
     version: 1 as const,
-    fingerprint: publicSessionExecutionFingerprint(identifiedPrompt),
+    fingerprint: publicSessionExecutionFingerprint(prompt),
   }
   const authoredPrompt: Omit<SessionPrompt.PromptInput, "sessionID"> = {
     ...identifiedPrompt,
@@ -425,6 +436,7 @@ async function preparePublicSessionPrompt(
           .map((part) => part.text)
           .join("\n\n"),
       }),
+      ...turnExtra({ maxSteps, appendSystemPrompt }),
       publicSessionPromptIdentity,
     },
   }
@@ -606,12 +618,14 @@ export function SessionExecutionRoutes() {
           sessionID,
           messageID: body.messageID,
           fingerprint,
-          execute: () =>
-            SessionPrompt.command({
-              ...body,
+          execute: () => {
+            const { maxSteps, appendSystemPrompt, ...command } = body
+            return SessionPrompt.command({
+              ...command,
               sessionID,
-              extra: { publicSessionPromptIdentity: { version: 1, fingerprint } },
-            }),
+              extra: { ...turnExtra({ maxSteps, appendSystemPrompt }), publicSessionPromptIdentity: { version: 1, fingerprint } },
+            })
+          },
           converge: () => convergePromptTurn(sessionID, body.messageID),
         })
         return c.json(msg)

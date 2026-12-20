@@ -194,14 +194,13 @@ const AutomationDefinitionInput = z
   })
   .strict()
 
-function validateAutomationMode(input: { target?: { scope: string }; executionMode?: string }, ctx: z.RefinementCtx) {
-  const issue = AutomationService.executionModeIssue({scope:input.target?.scope, executionMode:input.executionMode})
-  if (issue) ctx.addIssue(issue)
-}
+const validAutomationMode = (input: { target?: { scope: string }; executionMode?: string }) =>
+  AutomationService.validExecutionMode({ scope: input.target?.scope, executionMode: input.executionMode })
+const modeIssue = { message: AutomationService.globalModeError, path: ["executionMode"] }
 
 const CreateAutomationBody = AutomationDefinitionInput.extend({
   requestID: z.string().trim().min(1).max(200).optional(),
-}).strict().superRefine(validateAutomationMode)
+}).strict().refine(validAutomationMode, modeIssue)
 
 const UpdateAutomationBody = AutomationDefinitionInput.partial()
   .extend({
@@ -214,7 +213,7 @@ const UpdateAutomationBody = AutomationDefinitionInput.partial()
     reasoningEffort: z.string().min(1).nullable().optional(),
     status: z.enum(["active", "paused"]).optional(),
   })
-  .strict().superRefine(validateAutomationMode)
+  .strict().refine(validAutomationMode, modeIssue)
 
 const RunAutomationBody = z.object({ requestID: z.string().trim().min(1).max(200).optional() }).strict().optional()
 
@@ -456,7 +455,7 @@ export const GlobalRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listFireHistory, fire => fire.fireId)),
+      (c) => c.json(AutomationService.listFireHistory(c.req.param("id"))),
     )
     .get(
       "/automations/:id/runs",
@@ -471,7 +470,7 @@ export const GlobalRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listRuns, run => run.id)),
+      (c) => c.json(AutomationService.listRuns(c.req.param("id"))),
     )
     .delete(
       "/automations/:id",

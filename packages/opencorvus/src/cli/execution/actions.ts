@@ -1,7 +1,7 @@
 import type { OpenCorvusClient, FilePartInput, OutputFormat } from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
-import { t } from "../interactive/i18n"
+import { local, t } from "../interactive/i18n"
 
 export { enqueue } from "./inbox"
 
@@ -41,12 +41,27 @@ export type Submission = {
   model?: string
   variant?: string
   command?: string
+  maxSteps?: number
+  appendSystemPrompt?: string
   format?: OutputFormat
+}
+
+export function validateSubmission(command?: string, schema?: unknown) {
+  if (command && schema)
+    throw new Error(local("Cannot combine --command and --output-schema", "命名命令不能与 --output-schema 同时使用"))
 }
 
 export async function submit(sdk: OpenCorvusClient, input: Submission, signal: AbortSignal) {
   const { sessionID, messageID, agent, model, variant, text, files, command, format } = input
-  const common = { sessionID, messageID, agent, variant }
+  validateSubmission(command, format)
+  const common = {
+    sessionID,
+    messageID,
+    agent,
+    variant,
+    maxSteps: input.maxSteps,
+    appendSystemPrompt: input.appendSystemPrompt,
+  }
   if (command)
     return runRequest(
       "session.command",

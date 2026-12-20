@@ -1,3 +1,6 @@
+import { local } from "../interactive/i18n"
+import { renderTool } from "../output/tools"
+import { capabilities } from "../terminal/capabilities"
 import { ExitCode } from "../exit"
 import path from "path"
 import open from "open"
@@ -177,14 +180,14 @@ function parseGitHubRemote(url: string): { owner: string; repo: string } | null 
  * Returns null for non-text responses (signals summary needed).
  * Throws only for truly empty responses.
  */
-function extractResponseText(parts: Message.Part[]): string | null {
-  const textPart = parts.findLast((p) => p.type === "text")
-  if (textPart) return textPart.text
+export function extractResponseText(parts: Message.Part[]): string | null {
+  const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+  if (text.length) return text.join("\n")
 
   // Non-text parts (tools, reasoning, step-start/step-finish, etc.) - signal summary needed
   if (parts.length > 0) return null
 
-  throw new Error("Failed to parse response: no parts returned")
+  throw new Error(local("Failed to parse response: no parts returned", "响应中没有可解析的部件"))
 }
 
 /**
@@ -209,7 +212,7 @@ export async function installGithubAgent() {
     async fn() {
       {
         UI.empty()
-        prompts.intro("Install GitHub agent")
+        prompts.intro(local("Install GitHub agent", "安装 GitHub 助手"))
         const app = await getAppInfo()
         await installGitHubApp()
 
@@ -251,7 +254,12 @@ export async function installGithubAgent() {
 
         async function getAppInfo() {
           if (!Project.isGitRepo(Instance.directory)) {
-            prompts.log.error(`Could not find git repository. Please run this command from a git repository.`)
+            prompts.log.error(
+              local(
+                `Could not find git repository. Please run this command from a git repository.`,
+                `未找到 Git 仓库，请在仓库内执行。`,
+              ),
+            )
             throw new UI.CancelledError()
           }
 
@@ -259,7 +267,12 @@ export async function installGithubAgent() {
           const info = (await $`git remote get-url origin`.quiet().nothrow().text()).trim()
           const parsed = parseGitHubRemote(info)
           if (!parsed) {
-            prompts.log.error(`Could not find git repository. Please run this command from a git repository.`)
+            prompts.log.error(
+              local(
+                `Could not find git repository. Please run this command from a git repository.`,
+                `未找到 Git 仓库，请在仓库内执行。`,
+              ),
+            )
             throw new UI.CancelledError()
           }
           return { owner: parsed.owner, repo: parsed.repo, root: Instance.worktree }
@@ -273,7 +286,7 @@ export async function installGithubAgent() {
             google: 3,
           }
           let provider = await prompts.select({
-            message: "Select provider",
+            message: local("Select provider", "选择服务商"),
             maxItems: 8,
             options: pipe(
               providers,
@@ -299,7 +312,7 @@ export async function installGithubAgent() {
           const providerData = providers[provider]!
 
           const model = await prompts.select({
-            message: "Select model",
+            message: local("Select model", "选择模型"),
             maxItems: 8,
             options: pipe(
               providerData.models,
@@ -318,15 +331,17 @@ export async function installGithubAgent() {
 
         async function installGitHubApp() {
           const s = prompts.spinner()
-          s.start("Installing GitHub app")
+          s.start(local("Installing GitHub app", "正在安装 GitHub 应用"))
 
           // Get installation
           const installation = await getInstallation()
-          if (installation) return s.stop("GitHub app already installed")
+          if (installation) return s.stop(local("GitHub app already installed", "已安装 GitHub 应用"))
 
           // Open browser
           const url = "https://github.com/apps/opencorvus-agent"
-          void open(url).catch(() => prompts.log.warn(`Could not open browser. Please visit: ${url}`))
+          void open(url).catch(() =>
+            prompts.log.warn(local(`Could not open browser. Please visit: ${url}`, `无法打开浏览器，请访问 ${url}`)),
+          )
 
           // Wait for installation
           s.message("Waiting for GitHub app to be installed")
@@ -347,7 +362,7 @@ export async function installGithubAgent() {
             await Bun.sleep(1000)
           } while (true)
 
-          s.stop("Installed GitHub app")
+          s.stop(local("Installed GitHub app", "已安装 GitHub 应用"))
 
           async function getInstallation() {
             return await fetch(
@@ -399,11 +414,30 @@ jobs:
           model: ${provider}/${model}`,
           )
 
-          prompts.log.success(`Added workflow file: "${WORKFLOW_FILE}"`)
+          prompts.log.success(local(`Added workflow file: "${WORKFLOW_FILE}"`, `已添加工作流文件 ${WORKFLOW_FILE}`))
         }
       }
     },
   })
+}
+
+export function gitEnvironment(base: NodeJS.ProcessEnv, token: string) {
+  const env = { ...base }
+  let count = Number(base.GIT_CONFIG_COUNT ?? 0)
+  const header = "http.https://github.com/.extraheader"
+  const auth = Buffer.from("x-access-token:" + token, "utf8").toString("base64")
+  // The empty extraheader resets inherited multi-valued headers for this Git invocation.
+  for (const [key, value] of [
+    [header, ""],
+    [header, "AUTHORIZATION: basic " + auth],
+    ["user.name", AGENT_USERNAME],
+    ["user.email", AGENT_USERNAME + "@users.noreply.github.com"],
+  ] as const) {
+    env["GIT_CONFIG_KEY_" + count] = key
+    env["GIT_CONFIG_VALUE_" + count++] = value
+  }
+  env.GIT_CONFIG_COUNT = String(count)
+  return env
 }
 
 export async function runGithubAgent(args: { event?: string }) {
@@ -412,8 +446,9 @@ export async function runGithubAgent(args: { event?: string }) {
 
     const context = isMock ? (JSON.parse(args.event!) as Context) : github.context
     if (!SUPPORTED_EVENTS.includes(context.eventName as (typeof SUPPORTED_EVENTS)[number])) {
-      core.setFailed(`Unsupported event type: ${context.eventName}`)
-      process.exit(ExitCode.FAILURE)
+      core.setFailed(local(`Unsupported event type: ${context.eventName}`, `不支持的事件类型 ${context.eventName}`))
+      process.exitCode = ExitCode.FAILURE
+      return
     }
 
     // Determine event category for routing
@@ -452,7 +487,12 @@ export async function runGithubAgent(args: { event?: string }) {
     let appToken: string
     let octoRest: Octokit
     let octoGraph: typeof graphql
-    let gitConfig: string
+    // Only Git subprocesses receive the action identity. The runner and repo stay untouched.
+    const actionGit = (parts: TemplateStringsArray, ...values: (string | number | undefined)[]) => {
+      const command = $(parts, ...values)
+      return isMock ? command : command.env(gitEnvironment(process.env, appToken))
+    }
+    let unsubscribe: (() => void) | undefined
     let session: Session.Info
     let exitCode: number = ExitCode.OK
     type PromptFiles = Awaited<ReturnType<typeof getUserPrompt>>["promptFiles"]
@@ -474,7 +514,6 @@ export async function runGithubAgent(args: { event?: string }) {
       })
 
       const { userPrompt, promptFiles } = await getUserPrompt()
-      await configureGit(appToken)
       // Skip permission check and reactions for repo events (no actor to check, no issue to react to)
       if (isUserEvent) {
         await assertPermissions()
@@ -494,8 +533,8 @@ export async function runGithubAgent(args: { event?: string }) {
           },
         ],
       })
-      subscribeSessionEvents()
-      console.log("opencorvus session", session.id)
+      unsubscribe = subscribeSessionEvents()
+      console.log(local("opencorvus session", "OpenCorvus 会话"), session.id)
 
       // Handle event types:
       // REPO_EVENTS (schedule, workflow_dispatch): no issue/PR context, output to logs/PR only
@@ -504,17 +543,22 @@ export async function runGithubAgent(args: { event?: string }) {
       if (isRepoEvent) {
         // Repo event - no issue/PR context, output goes to logs
         if (isWorkflowDispatchEvent && actor) {
-          console.log(`Triggered by: ${actor}`)
+          console.log(local(`Triggered by: ${actor}`, `触发者 ${actor}`))
         }
         const branchPrefix = isWorkflowDispatchEvent ? "dispatch" : "schedule"
         const branch = await checkoutNewBranch(branchPrefix)
-        const head = (await $`git rev-parse HEAD`).stdout.toString().trim()
+        const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
         const response = await chat(userPrompt, promptFiles)
         const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, branch)
         if (switched) {
           // Agent switched branches (likely created its own branch/PR)
-          console.log("Agent managed its own branch, skipping infrastructure push/PR")
-          console.log("Response:", response)
+          console.log(
+            local(
+              "Agent managed its own branch, skipping infrastructure push/PR",
+              "助手已自行管理分支，跳过推送和创建拉取请求",
+            ),
+          )
+          console.log(local("Response:", "回复"), response)
         } else if (dirty) {
           const summary = await summarize(response)
           // workflow_dispatch has an actor for co-author attribution, schedule does not
@@ -526,9 +570,9 @@ export async function runGithubAgent(args: { event?: string }) {
             summary,
             `${response}\n\nTriggered by ${triggerType}${footer()}`,
           )
-          console.log(`Created PR #${pr}`)
+          console.log(local(`Created PR #${pr}`, `已创建拉取请求 #${pr}`))
         } else {
-          console.log("Response:", response)
+          console.log(local("Response:", "回复"), response)
         }
       } else if (
         ["pull_request", "pull_request_review_comment"].includes(context.eventName) ||
@@ -538,12 +582,14 @@ export async function runGithubAgent(args: { event?: string }) {
         // Local PR
         if (prData.headRepository.nameWithOwner === prData.baseRepository.nameWithOwner) {
           await checkoutLocalBranch(prData)
-          const head = (await $`git rev-parse HEAD`).stdout.toString().trim()
+          const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
           const dataPrompt = buildPromptDataForPR(prData)
           const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
           const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, prData.headRefName)
           if (switched) {
-            console.log("Agent managed its own branch, skipping infrastructure push")
+            console.log(
+              local("Agent managed its own branch, skipping infrastructure push", "助手已自行管理分支，跳过推送"),
+            )
           }
           if (dirty && !switched) {
             const summary = await summarize(response)
@@ -555,12 +601,14 @@ export async function runGithubAgent(args: { event?: string }) {
         // Fork PR
         else {
           const forkBranch = await checkoutForkBranch(prData)
-          const head = (await $`git rev-parse HEAD`).stdout.toString().trim()
+          const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
           const dataPrompt = buildPromptDataForPR(prData)
           const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
           const { dirty, uncommittedChanges, switched } = await branchIsDirty(head, forkBranch)
           if (switched) {
-            console.log("Agent managed its own branch, skipping infrastructure push")
+            console.log(
+              local("Agent managed its own branch, skipping infrastructure push", "助手已自行管理分支，跳过推送"),
+            )
           }
           if (dirty && !switched) {
             const summary = await summarize(response)
@@ -573,7 +621,7 @@ export async function runGithubAgent(args: { event?: string }) {
       // Issue
       else {
         const branch = await checkoutNewBranch("issue")
-        const head = (await $`git rev-parse HEAD`).stdout.toString().trim()
+        const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
         const issueData = await fetchIssue()
         const dataPrompt = buildPromptDataForIssue(issueData)
         const response = await chat(`${userPrompt}\n\n${dataPrompt}`, promptFiles)
@@ -616,25 +664,31 @@ export async function runGithubAgent(args: { event?: string }) {
       // Also output the clean error message for the action to capture
       //core.setOutput("prepare_error", e.message);
     } finally {
-      await restoreGitConfig()
+      unsubscribe?.()
       await revokeAppToken()
     }
-    process.exit(exitCode)
+    process.exitCode = exitCode
 
     function normalizeModel() {
       const value = process.env["MODEL"]
-      if (!value) throw new Error(`Environment variable "MODEL" is not set`)
+      if (!value) throw new Error(local(`Environment variable "MODEL" is not set`, `未设置 MODEL 环境变量`))
 
       const { providerID, modelID } = Provider.parseModel(value)
 
       if (!providerID.length || !modelID.length)
-        throw new Error(`Invalid model ${value}. Model must be in the format "provider/model".`)
+        throw new Error(
+          local(
+            `Invalid model ${value}. Model must be in the format "provider/model".`,
+            `无效模型 ${value}，请使用 provider/model 格式。`,
+          ),
+        )
       return { providerID, modelID }
     }
 
     function normalizeRunId() {
       const value = process.env["GITHUB_RUN_ID"]
-      if (!value) throw new Error(`Environment variable "GITHUB_RUN_ID" is not set`)
+      if (!value)
+        throw new Error(local(`Environment variable "GITHUB_RUN_ID" is not set`, `未设置 GITHUB_RUN_ID 环境变量`))
       return value
     }
 
@@ -679,7 +733,9 @@ export async function runGithubAgent(args: { event?: string }) {
       if (isPromptRequiredEvent) {
         if (!customPrompt) {
           const eventType = PROMPT_REQUIRED_EVENT_DESCRIPTIONS[context.eventName as PromptRequiredEvent]
-          throw new Error(`PROMPT input is required for ${eventType} events`)
+          throw new Error(
+            local(`PROMPT input is required for ${eventType} events`, `${eventType} 事件需要 PROMPT 输入`),
+          )
         }
         return { userPrompt: customPrompt, promptFiles: [] }
       }
@@ -731,7 +787,7 @@ export async function runGithubAgent(args: { event?: string }) {
       const mdMatches = prompt.matchAll(/!?\[.*?\]\((https:\/\/github\.com\/user-attachments\/[^)]+)\)/gi)
       const tagMatches = prompt.matchAll(/<img .*?src="(https:\/\/github\.com\/user-attachments\/[^"]+)" \/>/gi)
       const matches = [...mdMatches, ...tagMatches].sort((a, b) => a.index - b.index)
-      console.log("Images", JSON.stringify(matches, null, 2))
+      console.log(local("Images", "图片"), JSON.stringify(matches, null, 2))
 
       let offset = 0
       for (const m of matches) {
@@ -748,7 +804,7 @@ export async function runGithubAgent(args: { event?: string }) {
           },
         })
         if (!res.ok) {
-          console.error(`Failed to download image: ${url}`)
+          console.error(local(`Failed to download image: ${url}`, `图片下载失败 ${url}`))
           continue
         }
 
@@ -772,42 +828,14 @@ export async function runGithubAgent(args: { event?: string }) {
     }
 
     function subscribeSessionEvents() {
-      const TOOL: Record<string, [string, string]> = {
-        todo: ["Todo", UI.Style.TEXT_WARNING_BOLD],
-        bash: ["Bash", UI.Style.TEXT_DANGER_BOLD],
-        edit: ["Edit", UI.Style.TEXT_SUCCESS_BOLD],
-        glob: ["Glob", UI.Style.TEXT_INFO_BOLD],
-        search_code: ["Search Code", UI.Style.TEXT_INFO_BOLD],
-        list: ["List", UI.Style.TEXT_INFO_BOLD],
-        read: ["Read", UI.Style.TEXT_HIGHLIGHT_BOLD],
-        write: ["Write", UI.Style.TEXT_SUCCESS_BOLD],
-        websearch: ["Search", UI.Style.TEXT_DIM_BOLD],
-      }
-
-      function printEvent(color: string, type: string, title: string) {
-        UI.println(
-          color + `|`,
-          UI.Style.TEXT_NORMAL + UI.Style.TEXT_DIM + ` ${type.padEnd(7, " ")}`,
-          "",
-          UI.Style.TEXT_NORMAL + title,
-        )
-      }
-
       let text = ""
-      Bus.subscribe(Message.Event.PartUpdated, async (evt) => {
+      return Bus.subscribe(Message.Event.PartUpdated, async (evt) => {
         if (evt.properties.part.sessionID !== session.id) return
         //if (evt.properties.part.messageID === messageID) return
         const part = evt.properties.part
 
-        if (part.type === "tool" && part.state.status === "completed") {
-          const [tool, color] = TOOL[part.tool] ?? [part.tool, UI.Style.TEXT_INFO_BOLD]
-          const input =
-            part.state.input && typeof part.state.input === "object" && !Array.isArray(part.state.input)
-              ? part.state.input
-              : {}
-          const title = part.state.title || Object.keys(input).length > 0 ? JSON.stringify(input) : "Unknown"
-          console.log()
-          printEvent(color, tool, title)
+        if (part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")) {
+          UI.println(renderTool(part, capabilities(process.stderr)))
         }
 
         if (part.type === "text") {
@@ -829,7 +857,7 @@ export async function runGithubAgent(args: { event?: string }) {
     }
 
     async function chat(message: string, files: PromptFiles = []) {
-      console.log("Sending message to opencorvus...")
+      console.log(local("Sending message to opencorvus...", "正在发送消息…"))
 
       const result = await SessionPrompt.prompt({
         sessionID: session.id,
@@ -872,7 +900,7 @@ export async function runGithubAgent(args: { event?: string }) {
       // result should always be assistant just satisfying type checker
       if (result.info.role === "assistant" && result.info.error) {
         const err = result.info.error
-        console.error("Agent error:", err)
+        console.error(local("Agent error:", "助手错误"), err)
 
         if (err.name === "ContextOverflowError") {
           throw new Error(formatPromptTooLargeError(files))
@@ -886,7 +914,7 @@ export async function runGithubAgent(args: { event?: string }) {
       if (text) return text
 
       // No text part (tool-only or reasoning-only) - ask agent to summarize
-      console.log("Requesting summary from agent...")
+      console.log(local("Requesting summary from agent...", "正在请求摘要…"))
       const summary = await SessionPrompt.prompt({
         sessionID: session.id,
         author: "github-action",
@@ -909,7 +937,7 @@ export async function runGithubAgent(args: { event?: string }) {
 
       if (summary.info.role === "assistant" && summary.info.error) {
         const err = summary.info.error
-        console.error("Summary agent error:", err)
+        console.error(local("Summary agent error:", "摘要助手错误"), err)
 
         if (err.name === "ContextOverflowError") {
           throw new Error(formatPromptTooLargeError(files))
@@ -921,7 +949,7 @@ export async function runGithubAgent(args: { event?: string }) {
 
       const summaryText = extractResponseText(summary.parts)
       if (!summaryText) {
-        throw new Error("Failed to get summary from agent")
+        throw new Error(local("Failed to get summary from agent", "未能获取助手摘要"))
       }
 
       return summaryText
@@ -931,7 +959,10 @@ export async function runGithubAgent(args: { event?: string }) {
       try {
         return await core.getIDToken("opencorvus-github-action")
       } catch (error) {
-        console.error("Failed to get OIDC token:", error instanceof Error ? error.message : error)
+        console.error(
+          local("Failed to get OIDC token:", "未能获取 OIDC 令牌"),
+          error instanceof Error ? error.message : error,
+        )
         throw new Error(
           "Could not fetch an OIDC token. Make sure to add `id-token: write` to your workflow permissions.",
         )
@@ -948,67 +979,45 @@ export async function runGithubAgent(args: { event?: string }) {
 
       if (!response.ok) {
         const responseJson = (await response.json()) as { error?: string }
-        throw new Error(`App token exchange failed: ${response.status} ${response.statusText} - ${responseJson.error}`)
+        throw new Error(
+          local(
+            `App token exchange failed: ${response.status} ${response.statusText} - ${responseJson.error}`,
+            `应用令牌交换失败 ${response.status} ${response.statusText} - ${responseJson.error}`,
+          ),
+        )
       }
 
       const responseJson = (await response.json()) as { token: string }
       return responseJson.token
     }
 
-    async function configureGit(appToken: string) {
-      // Do not change git config when running locally
-      if (isMock) return
-
-      console.log("Configuring git...")
-      const config = "http.https://github.com/.extraheader"
-      // actions/checkout@v7 no longer stores credentials in .git/config,
-      // so this may not exist - use nothrow() to handle gracefully
-      const ret = await $`git config --local --get ${config}`.nothrow()
-      if (ret.exitCode === 0) {
-        gitConfig = ret.stdout.toString().trim()
-        await $`git config --local --unset-all ${config}`
-      }
-
-      const newCredentials = Buffer.from(`x-access-token:${appToken}`, "utf8").toString("base64")
-
-      await $`git config --local ${config} "AUTHORIZATION: basic ${newCredentials}"`
-      await $`git config --global user.name "${AGENT_USERNAME}"`
-      await $`git config --global user.email "${AGENT_USERNAME}@users.noreply.github.com"`
-    }
-
-    async function restoreGitConfig() {
-      if (gitConfig === undefined) return
-      const config = "http.https://github.com/.extraheader"
-      await $`git config --local ${config} "${gitConfig}"`
-    }
-
     async function checkoutNewBranch(type: "issue" | "schedule" | "dispatch") {
-      console.log("Checking out new branch...")
+      console.log(local("Checking out new branch...", "正在切换到新分支…"))
       const branch = generateBranchName(type)
-      await $`git checkout -b ${branch}`
+      await actionGit`git checkout -b ${branch}`
       return branch
     }
 
     async function checkoutLocalBranch(pr: GitHubPullRequest) {
-      console.log("Checking out local branch...")
+      console.log(local("Checking out local branch...", "正在切换到本地分支…"))
 
       const branch = pr.headRefName
       const depth = Math.max(pr.commits.totalCount, 20)
 
-      await $`git fetch origin --depth=${depth} ${branch}`
-      await $`git checkout ${branch}`
+      await actionGit`git fetch origin --depth=${depth} ${branch}`
+      await actionGit`git checkout ${branch}`
     }
 
     async function checkoutForkBranch(pr: GitHubPullRequest) {
-      console.log("Checking out fork branch...")
+      console.log(local("Checking out fork branch...", "正在切换到派生分支…"))
 
       const remoteBranch = pr.headRefName
       const localBranch = generateBranchName("pr")
       const depth = Math.max(pr.commits.totalCount, 20)
 
-      await $`git remote add fork https://github.com/${pr.headRepository.nameWithOwner}.git`
-      await $`git fetch fork --depth=${depth} ${remoteBranch}`
-      await $`git checkout -b ${localBranch} fork/${remoteBranch}`
+      await actionGit`git remote add fork https://github.com/${pr.headRepository.nameWithOwner}.git`
+      await actionGit`git fetch fork --depth=${depth} ${remoteBranch}`
+      await actionGit`git checkout -b ${localBranch} fork/${remoteBranch}`
       return localBranch
     }
 
@@ -1027,53 +1036,58 @@ export async function runGithubAgent(args: { event?: string }) {
     }
 
     async function pushToNewBranch(summary: string, branch: string, commit: boolean, isSchedule: boolean) {
-      console.log("Pushing to new branch...")
+      console.log(local("Pushing to new branch...", "正在推送到新分支…"))
       if (commit) {
         await stageGitSourceEntries({ cwd: process.cwd(), timeoutProfile: "default" })
         if (isSchedule) {
           // No co-author for scheduled events - the schedule is operating as the repo
-          await $`git commit -m "${summary}"`
+          await actionGit`git commit -m "${summary}"`
         } else {
-          await $`git commit -m "${summary}
+          await actionGit`git commit -m "${summary}
 
 Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
         }
       }
-      await $`git push -u origin ${branch}`
+      await actionGit`git push -u origin ${branch}`
     }
 
     async function pushToLocalBranch(summary: string, commit: boolean) {
-      console.log("Pushing to local branch...")
+      console.log(local("Pushing to local branch...", "正在推送到本地分支…"))
       if (commit) {
         await stageGitSourceEntries({ cwd: process.cwd(), timeoutProfile: "default" })
-        await $`git commit -m "${summary}
+        await actionGit`git commit -m "${summary}
 
 Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
       }
-      await $`git push`
+      await actionGit`git push`
     }
 
     async function pushToForkBranch(summary: string, pr: GitHubPullRequest, commit: boolean) {
-      console.log("Pushing to fork branch...")
+      console.log(local("Pushing to fork branch...", "正在推送到派生分支…"))
 
       const remoteBranch = pr.headRefName
 
       if (commit) {
         await stageGitSourceEntries({ cwd: process.cwd(), timeoutProfile: "default" })
-        await $`git commit -m "${summary}
+        await actionGit`git commit -m "${summary}
 
 Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
       }
-      await $`git push fork HEAD:${remoteBranch}`
+      await actionGit`git push fork HEAD:${remoteBranch}`
     }
 
     async function branchIsDirty(originalHead: string, expectedBranch: string) {
-      console.log("Checking if branch is dirty...")
+      console.log(local("Checking if branch is dirty...", "正在检查分支改动…"))
       // Detect if the agent switched branches during chat (e.g. created
       // its own branch, committed, and possibly pushed/created a PR).
-      const current = (await $`git rev-parse --abbrev-ref HEAD`).stdout.toString().trim()
+      const current = (await actionGit`git rev-parse --abbrev-ref HEAD`).stdout.toString().trim()
       if (current !== expectedBranch) {
-        console.log(`Branch changed during chat: expected ${expectedBranch}, now on ${current}`)
+        console.log(
+          local(
+            `Branch changed during chat: expected ${expectedBranch}, now on ${current}`,
+            `对话期间分支从 ${expectedBranch} 变为 ${current}`,
+          ),
+        )
         return { dirty: true, uncommittedChanges: false, switched: true }
       }
 
@@ -1082,7 +1096,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
       if (status.length > 0) {
         return { dirty: true, uncommittedChanges: true, switched: false }
       }
-      const head = (await $`git rev-parse HEAD`).stdout.toString().trim()
+      const head = (await actionGit`git rev-parse HEAD`).stdout.toString().trim()
       return {
         dirty: head !== originalHead,
         uncommittedChanges: false,
@@ -1100,13 +1114,13 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
       )
       const aheadBy = comparison.data.ahead_by
       if (typeof aheadBy !== "number" || aheadBy <= 0) {
-        throw new Error(`No commits between ${base} and ${head}`)
+        throw new Error(local(`No commits between ${base} and ${head}`, `${base} 和 ${head} 之间没有提交`))
       }
     }
 
     async function assertPermissions() {
       // Only called for non-schedule events, so actor is defined
-      console.log(`Asserting permissions for user ${actor}...`)
+      console.log(local(`Asserting permissions for user ${actor}...`, `正在检查 ${actor} 的权限…`))
 
       let permission
       try {
@@ -1117,18 +1131,21 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
         })
 
         permission = response.data.permission
-        console.log(`  permission: ${permission}`)
+        console.log(local(`  permission: ${permission}`, `  权限 ${permission}`))
       } catch (error) {
-        console.error(`Failed to check permissions: ${error}`)
-        throw new Error(`Failed to check permissions for user ${actor}: ${error}`)
+        console.error(local(`Failed to check permissions: ${error}`, `权限检查失败 ${error}`))
+        throw new Error(
+          local(`Failed to check permissions for user ${actor}: ${error}`, `无法检查 ${actor} 的权限 ${error}`),
+        )
       }
 
-      if (!["admin", "write"].includes(permission)) throw new Error(`User ${actor} does not have write permissions`)
+      if (!["admin", "write"].includes(permission))
+        throw new Error(local(`User ${actor} does not have write permissions`, `用户 ${actor} 没有写权限`))
     }
 
     async function addReaction(commentType?: "issue" | "pr_review") {
       // Only called for non-schedule events, so triggerCommentId is defined
-      console.log("Adding reaction...")
+      console.log(local("Adding reaction...", "正在添加回应…"))
       if (triggerCommentId) {
         if (commentType === "pr_review") {
           return await octoRest.rest.reactions.createForPullRequestReviewComment({
@@ -1155,7 +1172,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
 
     async function removeReaction(commentType?: "issue" | "pr_review") {
       // Only called for non-schedule events, so triggerCommentId is defined
-      console.log("Removing reaction...")
+      console.log(local("Removing reaction...", "正在移除回应…"))
       if (triggerCommentId) {
         if (commentType === "pr_review") {
           const reactions = await octoRest.rest.reactions.listForPullRequestReviewComment({
@@ -1214,7 +1231,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
 
     async function createComment(body: string) {
       // Only called for non-schedule events, so issueId is defined
-      console.log("Creating comment...")
+      console.log(local("Creating comment...", "正在创建评论…"))
       return await octoRest.rest.issues.createComment({
         owner,
         repo,
@@ -1224,7 +1241,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
     }
 
     async function createPR(base: string, branch: string, title: string, body: string): Promise<number> {
-      console.log("Creating pull request...")
+      console.log(local("Creating pull request...", "正在创建拉取请求…"))
 
       const existing = await withRetry(() =>
         octoRest.rest.pulls.list({
@@ -1237,7 +1254,12 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
       )
 
       if (existing.data.length > 0) {
-        console.log(`PR #${existing.data[0].number} already exists for branch ${branch}`)
+        console.log(
+          local(
+            `PR #${existing.data[0].number} already exists for branch ${branch}`,
+            `分支 ${branch} 已有拉取请求 #${existing.data[0].number}`,
+          ),
+        )
         return existing.data[0].number
       }
 
@@ -1261,7 +1283,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
         return await fn()
       } catch (e) {
         if (retries > 0) {
-          console.log(`Retrying after ${delayMs}ms...`)
+          console.log(local(`Retrying after ${delayMs}ms...`, `将在 ${delayMs} 毫秒后重试…`))
           await Bun.sleep(delayMs)
           return withRetry(fn, retries - 1, delayMs)
         }
@@ -1278,7 +1300,7 @@ Co-authored-by: ${actor} <${actor}@users.noreply.github.com>"`
     }
 
     async function fetchIssue() {
-      console.log("Fetching prompt data for issue...")
+      console.log(local("Fetching prompt data for issue...", "正在获取议题上下文…"))
       const issueResult = await octoGraph<IssueQueryResponse>(
         `
 query($owner: String!, $repo: String!, $number: Int!) {
@@ -1313,7 +1335,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
       )
 
       const issue = issueResult.repository.issue
-      if (!issue) throw new Error(`Issue #${issueId} not found`)
+      if (!issue) throw new Error(local(`Issue #${issueId} not found`, `未找到议题 #${issueId}`))
 
       return issue
     }
@@ -1349,7 +1371,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
     }
 
     async function fetchPR() {
-      console.log("Fetching prompt data for PR...")
+      console.log(local("Fetching prompt data for PR...", "正在获取拉取请求上下文…"))
       const prResult = await octoGraph<PullRequestQueryResponse>(
         `
 query($owner: String!, $repo: String!, $number: Int!) {
@@ -1441,7 +1463,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
       )
 
       const pr = prResult.repository.pullRequest
-      if (!pr) throw new Error(`PR #${issueId} not found`)
+      if (!pr) throw new Error(local(`PR #${issueId} not found`, `未找到拉取请求 #${issueId}`))
 
       return pr
     }

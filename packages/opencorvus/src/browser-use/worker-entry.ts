@@ -95,7 +95,6 @@ interface ManagedSession {
   context: PlaywrightContext
   ownsContext: boolean
   ownsBrowser: boolean
-  disposeTransport?: () => Promise<void>
   viewport?: { width: number; height: number }
   tabs: BrowserTabs<ManagedTab>
   createdAt: number
@@ -1124,18 +1123,16 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   if (!sessionsById.delete(session.sessionId)) return
   const tabs = session.tabs.detachAll()
   for (const tab of tabs) removeListeners(tab)
+  await stopScreencast(session)
   const bucket = ownerSessions.get(session.ownerKey)
   bucket?.delete(session.sessionId)
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
-  try {
-    await stopScreencast(session)
-    for (const tab of tabs) {
-      if (!tab.page.isClosed()) await releaseTab(session, tab).catch(() => {})
-    }
-  } finally {
-    await releaseOwnedBrowserResources(session)
+  for (const tab of tabs) {
+    if (!tab.page.isClosed()) await releaseTab(session, tab).catch(() => {})
   }
+
+  await releaseOwnedBrowserResources(session)
 
   writeMessage({
     type: "event",
@@ -1243,8 +1240,7 @@ async function handleSession(
     let browser: PlaywrightBrowser
     let context: PlaywrightContext
     let ownsContext = false
-    const ownsBrowser = false
-    let connection: BrowserRuntime.BrowserConnection | undefined
+    let ownsBrowser = false
 
 
     if (runtimeMode === "isolated") {
@@ -1255,24 +1251,22 @@ async function handleSession(
     } else if (runtimeMode === "extension") {
       if (!cdpEndpoint || !_cdpHeaders) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Missing extension connection.")
       try {
-        connection = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+        browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
           endpointURL: cdpEndpoint, headers: _cdpHeaders as Record<string, string>, target: "extension", timeoutMs: 30_000,
         })
       } catch {
         throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Could not connect to OpenCorvus Real Browser.")
       }
-      browser = connection.browser
-      try {
-        context = browser.contexts()[0]
-        if (!context || !browser.isConnected()) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "The paired browser context is unavailable.")
-      } catch (error) {
-        await connection.disposeTransport()
-        throw error
+      context = browser.contexts()[0]
+      if (!context || !browser.isConnected()) {
+        await browser.close().catch(() => {})
+        throw new BrowserUseError("BROWSER_ATTACH_FAILED", "The paired browser context is unavailable.")
       }
+      ownsBrowser = true
     } else {
       if (runtimeMode === "attached_chrome") {
         try {
-          connection = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
+          browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
         } catch (error) {
           throw new BrowserUseError(
             "BROWSER_ATTACH_FAILED",
@@ -1289,7 +1283,7 @@ async function handleSession(
           )
         }
         try {
-          connection = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+          browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
             endpointURL: cdpEndpoint,
             target: "endpoint",
           })
@@ -1301,16 +1295,10 @@ async function handleSession(
           )
         }
       }
-      browser = connection.browser
-      try {
-        signal.throwIfAborted()
-        const attached = await acquireAttachedContext(browser, viewport)
-        context = attached.context
-        ownsContext = attached.ownsContext
-      } catch (error) {
-        await connection.disposeTransport()
-        throw error
-      }
+      const attached = await acquireAttachedContext(browser, viewport)
+      context = attached.context
+      ownsContext = attached.ownsContext
+      ownsBrowser = attached.ownsBrowser
     }
 
     const sessionId = `bs_${randomUUID().slice(0, 10)}`
@@ -1323,7 +1311,6 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
-      disposeTransport: connection?.disposeTransport,
       attachment: new FifoPermitPool(1),
       viewport: ownsContext || runtimeMode === "extension" ? undefined : params.viewport,
       tabs: new BrowserTabs<ManagedTab>(

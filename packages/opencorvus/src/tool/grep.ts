@@ -45,7 +45,7 @@ function parseIncludeFilter(include: string | undefined) {
 function noFiles(pattern: string) {
   return {
     title: pattern,
-    metadata: { matches: 0, hasMore: false },
+    metadata: { matches: 0, truncated: false },
     output: "No files found",
   }
 }
@@ -285,7 +285,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     if (outputMode !== "content") {
       const totalMatches = files.reduce((sum, file) => sum + countsByFile.get(file.path)!, 0)
       const slicedFiles = files.slice(offset, offset + limit)
-      const { hasMore, notice } = searchPage("files", offset, slicedFiles.length, files.length)
+      const { truncated, notice } = searchPage("files", offset, slicedFiles.length, files.length)
       const summary = outputMode === "count"
         ? `Found ${totalMatches} matches across ${files.length} files`
         : `Found ${files.length} matching files (${totalMatches} total matches)`
@@ -302,7 +302,7 @@ export const SearchCodeTool = Tool.define("search_code", {
           offset,
           limit,
           outputMode,
-          hasMore,
+          truncated,
         },
         output: lines.join("\n") + skipped,
         sources: slicedFiles.map((item) =>
@@ -332,11 +332,11 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    const { hasMore, notice } = searchPage("matches", offset, pageEntries.length, totalMatches)
+    const { truncated, notice } = searchPage("matches", offset, pageEntries.length, totalMatches)
     if (!pageEntries.length) {
       return {
         title: params.pattern,
-        metadata: { matches: totalMatches, offset, limit, hasMore },
+        metadata: { matches: totalMatches, offset, limit, truncated },
         output: notice + skipped,
       }
     }
@@ -403,7 +403,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       metadata: {
         matches: totalMatches,
         ...(offset > 0 ? { offset } : {}),
-        hasMore,
+        truncated,
       },
       output: outputLines.join("\n") + skipped,
       sources: presentedMatches.map((match) =>

@@ -426,7 +426,7 @@ describe("search_code bounded execution", () => {
       { id: "bound", name: "glob", arguments: { ...input, offset: cap } },
     ])
     expect(pages[2]).toMatchObject({
-      metadata: { count: 0, offset: cap, totalMatches: cap, hasMore: true, truncated: false },
+      metadata: { count: 0, offset: cap, totalMatches: cap, truncated: true },
       output: `No files at offset=${cap} within the scan limit of ${cap} files. Narrow the path or pattern.`,
     })
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -664,7 +664,7 @@ describe("search_code bounded execution", () => {
       const context = await conversationContext(session)
       const result = await SearchCodeTool.init().then((tool) => tool.execute({ pattern: marker, path: filename }, context))
       expect(result).toEqual({
-        title: marker, metadata: { matches: 1, hasMore: false, truncated: false },
+        title: marker, metadata: { matches: 1, truncated: false },
         output: `Found 1 matches\n${filename}:\n  Line 2: ${line}`,
         sources: [expectedSearchSource(filename, 2, line, 1)],
       })
@@ -680,7 +680,7 @@ describe("search_code bounded execution", () => {
       const result = await SearchCodeTool.init().then((tool) => tool.execute({ pattern: "source-lines-319", path: filename }, context))
       const shown = Math.min(count, 100)
       expect({ metadata: result.metadata, sources: result.sources }).toEqual({
-        metadata: { matches: count, hasMore: count > 100, truncated: false },
+        metadata: { matches: count, truncated: count > 100 },
         sources: Array.from({ length: shown }, (_, index) => expectedSearchSource(filename, 2 + index * 2, `source-lines-319 ${index}`, 1)),
       })
     } })
@@ -778,7 +778,7 @@ describe("search_code bounded execution", () => {
 
         expect(result).toEqual({
           title: marker,
-          metadata: { matches: 1, hasMore: false, truncated: false },
+          metadata: { matches: 1, truncated: false },
           output: [`Found 1 matches`, `${visible}:`, `  Line 1: ${marker}`].join("\n"),
           sources: [expectedSearchSource(visible, 1, marker, 1)],
         })
@@ -819,7 +819,7 @@ describe("search_code bounded execution", () => {
         expect({ allTypeScript, nestedTypeScriptOnly }).toEqual({
           allTypeScript: {
             title: marker,
-            metadata: { matches: 2, hasMore: false, truncated: false },
+            metadata: { matches: 2, truncated: false },
             output: [
               `Found 2 matches`,
               `${nestedTypeScript}:`,
@@ -832,7 +832,7 @@ describe("search_code bounded execution", () => {
           },
           nestedTypeScriptOnly: {
             title: marker,
-            metadata: { matches: 1, hasMore: false, truncated: false },
+            metadata: { matches: 1, truncated: false },
             output: [`Found 1 matches`, `${nestedTypeScript}:`, `  Line 1: ${marker}`].join("\n"),
             sources: [expectedSearchSource(nestedTypeScript, 1, marker, 1)],
           },
@@ -897,11 +897,11 @@ describe("search_code bounded execution", () => {
             result: {
               title: marker,
               ...(offset === 0 ? {
-                metadata: { matches: 1, hasMore: false, truncated: false },
+                metadata: { matches: 1, truncated: false },
                 output: `Found 1 matches\n${visible}:\n  Line 1: ${marker}\n\n(Some paths were inaccessible and skipped)`,
                 sources: [expectedSearchSource(visible, 1, marker)],
               } : {
-                metadata: { matches: 1, hasMore: false, truncated: false, offset: 1, limit: 100 },
+                metadata: { matches: 1, truncated: false, offset: 1, limit: 100 },
                 output: "No matches at offset=1 (total matches: 1)\n\n(Some paths were inaccessible and skipped)",
               }),
             },

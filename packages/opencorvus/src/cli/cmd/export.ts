@@ -1,8 +1,9 @@
 import { ExitCode } from "../exit"
-import { language, t } from "../interactive/i18n"
+import { local, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { ZodError } from "zod"
+import { targetOptions } from "./run"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
@@ -22,65 +23,30 @@ export async function sessionForExport(sessionID: string) {
 
 export const ExportCommand = cmd({
   ...commands.export,
-  builder: (yargs: Argv) => {
-    return yargs.positional("sessionID", {
-      describe: t("exportID"),
-      type: "string",
-    })
-  },
+  builder: (yargs: Argv) =>
+    yargs.positional("sessionID", { describe: t("exportID"), type: "string" }).options({
+      ...targetOptions,
+      format: {
+        type: "string",
+        choices: ["json", "text", "md"] as const,
+        default: "json" as const,
+        describe: local("export format", "导出格式"),
+      },
+      output: { type: "string", requiresArg: true, alias: "o", describe: local("destination file", "目标文件") },
+    }),
   handler: async (args) => {
-    const { Session } = await import("../../session")
-    const { bootstrap } = await import("../bootstrap")
-    const prompts = await import("@clack/prompts")
-    await bootstrap(process.cwd(), async () => {
-      let sessionID = args.sessionID
-
-      if (!sessionID) {
-        UI.empty()
-        prompts.intro(t("exportSession"), {
-          output: process.stderr,
-        })
-
-        const sessions = [...Session.list()]
-
-        if (sessions.length === 0) {
-          process.exitCode = ExitCode.FAILURE
-          prompts.log.error(t("exportEmpty"), {
-            output: process.stderr,
-          })
-          prompts.outro(t("done"), {
-            output: process.stderr,
-          })
-          return
-        }
-
-        const selectedSession = await prompts.autocomplete({
-          message: t("exportChoose"),
-          maxItems: 10,
-          options: sessions.map((session) => ({
-            label: session.title,
-            value: session.id,
-            hint: `${new Date(session.time.updated).toLocaleString(language())} • ${session.id.slice(-8)}`,
-          })),
-          output: process.stderr,
-        })
-
-        if (prompts.isCancel(selectedSession)) {
-          throw new UI.CancelledError()
-        }
-
-        sessionID = selectedSession as string
-
-        prompts.outro(t("exporting"), {
-          output: process.stderr,
-        })
-      }
-
-      process.stderr.write(t("exportingID", { id: sessionID }) + EOL)
-      const info = await sessionForExport(sessionID)
-      if (!info) return
-      const messages = await Session.messages({ sessionID })
-      process.stdout.write(JSON.stringify({ info, messages }, null, 2) + EOL)
-    }, "identity")
+    const { withTarget } = await import("../execution/target")
+    const { pickSession } = await import("../execution/session")
+    const { exportSession } = await import("../execution/export")
+    await withTarget(
+      args,
+      async (target) => {
+        const sessionID = args.sessionID ?? (await pickSession(target))?.id
+        if (!sessionID) throw new UI.CancelledError()
+        const text = await exportSession(target, sessionID, args.format, args.output)
+        if (!args.output) process.stdout.write(text)
+      },
+      "identity",
+    )
   },
 })

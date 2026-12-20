@@ -168,6 +168,11 @@ export namespace ProjectGitLock {
     }
   }
 
+  /** Wait for every outer acquire/operate/release lifecycle in this process. */
+  export async function waitForIdle(): Promise<void> {
+    while (activeLeaseLifecycles.size > 0) await Promise.allSettled([...activeLeaseLifecycles])
+  }
+
   export async function readOwner(target: string): Promise<ProjectGitLockOwner | undefined> {
     return fs
       .readFile(target, "utf8")

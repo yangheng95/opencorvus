@@ -1,4 +1,4 @@
-import { t } from "../interactive/i18n"
+import { local, language, number, t } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import { displayWidth, padCells } from "../terminal/width"
@@ -22,7 +22,8 @@ async function pagerCmd() {
   const { which } = await import("@/util/which")
   const lessOptions = ["-R", "-S"]
   if (process.platform !== "win32") {
-    return ["less", ...lessOptions]
+    const less = which("less")
+    return less ? [less, ...lessOptions] : undefined
   }
 
   // user could have less installed via other options
@@ -42,8 +43,7 @@ async function pagerCmd() {
     if (Filesystem.stat(less)?.size) return [less, ...lessOptions]
   }
 
-  // Fall back to Windows built-in more (via cmd.exe)
-  return ["cmd", "/c", "more"]
+  return undefined
 }
 
 export const SessionCommand = cmd({
@@ -64,40 +64,47 @@ export const SessionCommand = cmd({
 
 const SessionRolloutCommand = cmd({
   command: "rollout <sessionID>",
-  describe:
+  describe: local(
     "export a session rollout including messages, interactive artifacts and attachment bytes, or summarize its events",
+    "导出包含消息、交互产物和附件字节的会话记录，或汇总其事件",
+  ),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "session ID to export or summarize",
+        describe: local("session ID to export or summarize", "要导出或汇总的会话标识"),
         type: "string",
         demandOption: true,
       })
       .option("summary", {
         type: "boolean",
-        describe: "display projected event summary instead of raw JSONL lines",
+        describe: local("display projected event summary instead of raw JSONL lines", "显示事件摘要"),
         default: false,
       })
       .option("timeline", {
         type: "boolean",
-        describe: "display chronological rollout trajectory with token/cache/tool latency metrics",
+        describe: local(
+          "display chronological rollout trajectory with token/cache/tool latency metrics",
+          "按时间显示词元、缓存与工具耗时",
+        ),
         default: false,
       })
       .option("benchmark", {
         type: "boolean",
-        describe:
+        describe: local(
           "evaluate deterministic SOTA Harness Benchmark Scorecard (KV cache hit rate, first-turn budget, tool error rate, micro-compaction savings)",
+          "计算缓存命中率、首轮预算、工具错误率和微压缩节省量",
+        ),
         default: false,
       })
       .option("json", {
         type: "boolean",
-        describe: "output summary, timeline, or benchmark scorecard as JSON",
+        describe: local("output summary, timeline, or benchmark scorecard as JSON", "以 JSON 输出摘要、时间线或评分卡"),
         default: false,
       })
       .option("output", {
         alias: "o",
         type: "string",
-        describe: "write rollout output to a file path instead of stdout",
+        describe: local("write rollout output to a file path instead of stdout", "将记录写入指定文件"),
       }),
   handler: async (args) => {
     const { SessionEventLog } = await import("../../session/event-log")
@@ -121,8 +128,11 @@ const SessionRolloutCommand = cmd({
             const lines = timeline.entries.map((entry) => `  #${entry.seq} ${entry.label}`)
             rendered =
               [
-                `Session Rollout Timeline: ${args.sessionID}`,
-                `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
+                local(`Session Rollout Timeline: ${args.sessionID}`, `会话时间线 ${args.sessionID}`),
+                local(
+                  `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
+                  `事件 ${number(timeline.summary.totalEvents)} | 输入 ${number(timeline.totals.inputTokens)} | 缓存读取 ${number(timeline.totals.cacheReadTokens)} | 输出 ${number(timeline.totals.outputTokens)} | 工具耗时 ${number(timeline.totals.toolDurationMs)} 毫秒`,
+                ),
                 ...(lines.length > 0 ? ["Trajectory:", ...lines] : []),
               ].join(EOL) + EOL
           }
@@ -136,8 +146,11 @@ const SessionRolloutCommand = cmd({
               .map(([name, count]) => `  - ${name}: ${count}`)
             rendered =
               [
-                `Session Rollout Summary: ${args.sessionID}`,
-                `Total events: ${summary.totalEvents} | Latest seq: ${summary.latestSeq}`,
+                local(`Session Rollout Summary: ${args.sessionID}`, `会话记录摘要 ${args.sessionID}`),
+                local(
+                  `Total events: ${summary.totalEvents} | Latest seq: ${summary.latestSeq}`,
+                  `事件总数 ${number(summary.totalEvents)} | 最新序号 ${summary.latestSeq}`,
+                ),
                 `By kind: ${
                   Object.entries(summary.counts)
                     .filter(([, count]) => count > 0)
@@ -145,9 +158,14 @@ const SessionRolloutCommand = cmd({
                     .join(", ") || "none"
                 }`,
                 ...(summary.lastCompactionSeq !== undefined
-                  ? [`Last compaction seq: ${summary.lastCompactionSeq}`]
+                  ? [
+                      local(
+                        `Last compaction seq: ${summary.lastCompactionSeq}`,
+                        `最近压缩序号 ${summary.lastCompactionSeq}`,
+                      ),
+                    ]
                   : []),
-                ...(toolCounts.length > 0 ? ["Tool calls:", ...toolCounts] : []),
+                ...(toolCounts.length > 0 ? [local("Tool calls:", "工具调用"), ...toolCounts] : []),
               ].join(EOL) + EOL
           }
         } else {
@@ -157,7 +175,12 @@ const SessionRolloutCommand = cmd({
         if (args.output) {
           await fs.mkdir(path.dirname(path.resolve(args.output)), { recursive: true })
           await fs.writeFile(args.output, rendered, "utf8")
-          process.stdout.write(`Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`)
+          process.stdout.write(
+            local(
+              `Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`,
+              `已将会话 ${args.sessionID} 的记录写入 ${args.output}${EOL}`,
+            ),
+          )
         } else {
           process.stdout.write(rendered)
         }
@@ -171,47 +194,65 @@ const SessionRolloutCommand = cmd({
 function eventNumber(field: "--after-seq" | "--max-events") {
   return (raw: unknown) => {
     const result = HarnessStreamQueryBoundSchema.safeParse(raw)
-    if (!result.success) throw new Error(`${field} must be a nonnegative safe integer`)
+    if (!result.success)
+      throw new Error(local(`${field} must be a nonnegative safe integer`, `${field} 必须是非负安全整数`))
     return result.data
   }
 }
 
 const SessionEventsCommand = cmd({
   command: "events <sessionID>",
-  describe: "stream replayable or live HarnessEvent NDJSON records from a session's HarnessProtocol port",
+  describe: local(
+    "stream replayable or live HarnessEvent NDJSON records from a session's HarnessProtocol port",
+    "按行输出可重放或实时的会话事件",
+  ),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "session ID to stream events from",
+        describe: local("session ID to stream events from", "事件流所属会话标识"),
         type: "string",
         demandOption: true,
       })
       .option("after-seq", {
         type: "string",
         coerce: eventNumber("--after-seq"),
-        describe: "only emit events after this nonnegative integer sequence cursor (default 0)",
+        describe: local(
+          "only emit events after this nonnegative integer sequence cursor (default 0)",
+          "仅显示指定序号之后的事件（非负整数，默认 0）",
+        ),
       })
       .option("follow", {
         alias: "f",
         type: "boolean",
-        describe: "continue streaming live committed events until interrupted or --idle-exit settles",
+        describe: local(
+          "continue streaming live committed events until interrupted or --idle-exit settles",
+          "跟随已提交事件直到中断或达到空闲退出条件",
+        ),
         default: false,
       })
       .option("live", {
         type: "boolean",
-        describe:
+        describe: local(
           "stream real-time token deltas, tool progress, permission requests, and status transitions alongside committed events",
+          "流式显示实时词元增量",
+        ),
         default: false,
       })
       .option("idle-exit", {
         type: "boolean",
-        describe: "when paired with --follow or --live, exit automatically once the session is no longer busy",
+        describe: local(
+          "when paired with --follow or --live, exit automatically once the session is no longer busy",
+          "配合 --follow 或 --live 使用，会话空闲后退出",
+        ),
         default: false,
       })
       .option("max-events", {
         type: "string",
         coerce: eventNumber("--max-events"),
-        describe: "maximum number of events to emit (nonnegative integer, zero closes immediately)",
+        describe: local(
+          "maximum number of events to emit (nonnegative integer, zero closes immediately)",
+          "最多输出的事件数（非负整数，0 立即退出）",
+        ),
       }),
   handler: async (args) => {
     const { Plugin } = await import("@/plugin")
@@ -243,17 +284,20 @@ const SessionEventsCommand = cmd({
 
 const SessionSubmitCommand = cmd({
   command: "submit <sessionID>",
-  describe: "submit a typed HarnessOp JSON payload to a session's HarnessProtocol port",
+  describe: local(
+    "submit a typed HarnessOp JSON payload to a session's HarnessProtocol port",
+    "提交 JSON 格式的 HarnessOp 操作",
+  ),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "target session ID",
+        describe: local("target session ID", "目标会话标识"),
         type: "string",
         demandOption: true,
       })
       .option("op", {
         type: "string",
-        describe: 'JSON-encoded HarnessOp payload (e.g. \'{"type":"steer","text":"continue"}\')',
+        describe: local("JSON-encoded HarnessOp payload", "JSON 格式的 HarnessOp 操作内容"),
         demandOption: true,
       }),
   handler: async (args) => {
@@ -264,9 +308,15 @@ const SessionSubmitCommand = cmd({
       try {
         rawParsed = JSON.parse(args.op)
       } catch (error) {
-        throw new Error(`Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`, {
-          cause: error,
-        })
+        throw new Error(
+          local(
+            `Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`,
+            `--op 的 JSON 无效，${error instanceof Error ? error.message : String(error)}`,
+          ),
+          {
+            cause: error,
+          },
+        )
       }
       const op = HarnessOpSchema.parse(rawParsed)
       const port = await Plugin.openHarnessPort(args.sessionID)
@@ -278,17 +328,20 @@ const SessionSubmitCommand = cmd({
 
 const SessionContextCommand = cmd({
   command: "context <sessionID>",
-  describe: "inspect token budget, cache hit rate, and tool output breakdown for a session",
+  describe: local(
+    "inspect token budget, cache hit rate, and tool output breakdown for a session",
+    "查看词元预算、缓存命中率和工具输出明细",
+  ),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "session ID to inspect",
+        describe: local("session ID to inspect", "要检查的会话标识"),
         type: "string",
         demandOption: true,
       })
       .option("json", {
         type: "boolean",
-        describe: "output diagnostics as JSON",
+        describe: local("output diagnostics as JSON", "以 JSON 输出诊断"),
         default: false,
       }),
   handler: async (args) => {
@@ -307,39 +360,54 @@ const SessionContextCommand = cmd({
 
 const SessionForkCommand = cmd({
   command: "fork <sessionID>",
-  describe: "branch an existing session into an independent root session with KV-cache and context continuity",
+  describe: local(
+    "branch an existing session into an independent root session with KV-cache and context continuity",
+    "派生保留缓存和上下文的独立根会话",
+  ),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "source session ID to fork",
+        describe: local("source session ID to fork", "来源会话标识"),
         type: "string",
         demandOption: true,
       })
       .option("through", {
         type: "string",
-        describe: "inclusive message ID checkpoint to fork through (keeps this message and earlier turns)",
+        describe: local(
+          "inclusive message ID checkpoint to fork through (keeps this message and earlier turns)",
+          "派生至此消息（包含该消息）",
+        ),
       })
       .option("before", {
         type: "string",
-        describe: "exclusive message ID boundary to fork strictly before (omits this message and later turns)",
+        describe: local(
+          "exclusive message ID boundary to fork strictly before (omits this message and later turns)",
+          "派生至此消息之前（不含该消息）",
+        ),
       })
       .option("title", {
         type: "string",
-        describe: "custom title for the forked session",
+        describe: local("custom title for the forked session", "派生会话标题"),
       })
       .option("worktree", {
         type: "boolean",
-        describe: "create an isolated managed Git worktree for the forked session",
+        describe: local(
+          "create an isolated managed Git worktree for the forked session",
+          "为派生会话创建独立托管 Git 工作树",
+        ),
         default: false,
       })
       .option("settled-only", {
         type: "boolean",
-        describe: "fork only through the latest completed assistant reply when the source is running",
+        describe: local(
+          "fork only through the latest completed assistant reply when the source is running",
+          "运行中仅派生至最后一条已完成的回复",
+        ),
         default: false,
       })
       .option("json", {
         type: "boolean",
-        describe: "output forked session metadata as JSON",
+        describe: local("output forked session metadata as JSON", "以 JSON 输出派生会话元数据"),
         default: false,
       }),
   handler: async (args) => {
@@ -367,9 +435,9 @@ const SessionForkCommand = cmd({
         return
       }
       const lineage = Session.forkLineage(forked.metadata)
-      process.stdout.write(`Forked session: ${forked.id}${EOL}`)
-      process.stdout.write(`Title: ${forked.title}${EOL}`)
-      process.stdout.write(`Directory: ${forked.directory}${EOL}`)
+      process.stdout.write(local(`Forked session: ${forked.id}${EOL}`, `派生会话 ${forked.id}${EOL}`))
+      process.stdout.write(local(`Title: ${forked.title}${EOL}`, `标题 ${forked.title}${EOL}`))
+      process.stdout.write(local(`Directory: ${forked.directory}${EOL}`, `目录 ${forked.directory}${EOL}`))
       if (lineage) {
         process.stdout.write(
           `Lineage: source=${lineage.sourceSessionID} | boundary=${lineage.boundaryMode}${
@@ -428,7 +496,7 @@ const SessionRewindCommand = cmd({
         targetMessageID: args.to,
         applyFiles: Boolean(args.apply),
         forkConversation: Boolean(args.fork),
-      }).catch(error => {
+      }).catch((error) => {
         if (error?.name !== "RewindPreviewStaleError") throw error
         process.exitCode = ExitCode.FAILURE
         UI.error(t("stalePreviewFlag"))
@@ -438,12 +506,19 @@ const SessionRewindCommand = cmd({
         process.stdout.write(JSON.stringify(result, null, 2) + EOL)
         return
       }
-      const status = args.apply ? t(result.filesReverted ? "restored" : "unchanged")
-        : args.fork ? t("forkOnly") : t("dryPreview")
+      const status = args.apply
+        ? t(result.filesReverted ? "restored" : "unchanged")
+        : args.fork
+          ? t("forkOnly")
+          : t("dryPreview")
       process.stdout.write(status + " · " + result.sessionID + " → " + result.targetMessageID + EOL)
-      process.stdout.write(t("rewindCounts", {
-        count: result.messagesAfterTarget, patches: result.patchCount, files: result.affectedFiles.length,
-      }) + EOL)
+      process.stdout.write(
+        t("rewindCounts", {
+          count: result.messagesAfterTarget,
+          patches: result.patchCount,
+          files: result.affectedFiles.length,
+        }) + EOL,
+      )
       const skipped = new Set(result.skippedFiles)
       for (const file of result.affectedFiles) {
         process.stdout.write(`  - ${file}${skipped.has(file) ? " " + t("fileSkipped") : ""}${EOL}`)
@@ -458,6 +533,19 @@ const SessionRewindCommand = cmd({
   },
 })
 
+export function deletionCandidates(list: typeof Session.listGlobal, projectID: string) {
+  const roots: Session.Info[] = []
+  let cursor: { cursorUpdated: number; cursorSessionID: string } | undefined
+  const limit = 500
+  for (;;) {
+    const page = [...list({ roots: true, archived: true, limit, ...cursor })]
+    roots.push(...page.filter((s) => s.projectID === projectID))
+    const last = page.at(-1)
+    if (!last || page.length < limit) return roots
+    cursor = { cursorUpdated: last.time.updated, cursorSessionID: last.id }
+  }
+}
+
 export function assertSessionDeleteTargets(targets: Session.Info[]): void {
   for (const target of targets) {
     assertPublicSessionOperationAuthority(target, "session.delete")
@@ -467,26 +555,26 @@ export function assertSessionDeleteTargets(targets: Session.Info[]): void {
 const SessionDeleteCommand = cmd({
   command: "delete [sessionID]",
   aliases: ["rm", "remove"],
-  describe: "delete sessions",
+  describe: local("delete sessions", "删除会话"),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "session ID to delete",
+        describe: local("session ID to delete", "要删除的会话标识"),
         type: "string",
       })
       .option("all", {
         type: "boolean",
-        describe: "delete all filtered root sessions",
+        describe: local("delete all filtered root sessions", "删除筛选后的所有根会话"),
         default: false,
       })
       .option("search", {
         type: "string",
-        describe: "filter root sessions by title or id",
+        describe: local("filter root sessions by title or id", "按标题或标识筛选根会话"),
       })
       .option("yes", {
         alias: "y",
         type: "boolean",
-        describe: "skip confirmation prompt",
+        describe: local("skip confirmation prompt", "跳过确认"),
         default: false,
       }),
   handler: async (args) => {
@@ -495,8 +583,8 @@ const SessionDeleteCommand = cmd({
     const prompts = await import("@clack/prompts")
     const { EngineService } = await import("@/task-api")
     await bootstrap(process.cwd(), async () => {
-      const all = args.sessionID ? [] : [...Session.list({ limit: 10_000 })]
-      const roots = all.filter((x) => !x.parentID)
+      const { Instance } = await import("../../project/instance")
+      const roots = args.sessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id)
       const term = args.search?.toLowerCase()
       const filtered =
         term === undefined
@@ -504,7 +592,7 @@ const SessionDeleteCommand = cmd({
           : roots.filter((x) => x.title.toLowerCase().includes(term) || x.id.toLowerCase().includes(term))
 
       if (!args.sessionID && filtered.length === 0) {
-        UI.println("No sessions found")
+        console.log(local("No sessions found", "尚无会话，运行 opencorvus 新建会话。"))
         return
       }
 
@@ -513,7 +601,7 @@ const SessionDeleteCommand = cmd({
       if (args.sessionID) {
         const session = await Session.get(args.sessionID).catch(() => null)
         if (!session) {
-          UI.error(`Session not found: ${args.sessionID}`)
+          UI.error(local(`Session not found: ${args.sessionID}`, `未找到会话 ${args.sessionID}`))
           process.exitCode = ExitCode.FAILURE
           return
         }
@@ -526,7 +614,7 @@ const SessionDeleteCommand = cmd({
 
       if (!args.sessionID && !args.all) {
         const selected = await prompts.multiselect({
-          message: "Select sessions to delete",
+          message: local("Select sessions to delete", "选择要删除的会话"),
           options: filtered.map((session) => ({
             label: session.title,
             value: session.id,
@@ -539,7 +627,7 @@ const SessionDeleteCommand = cmd({
       }
 
       if (targets.length === 0) {
-        UI.println("No sessions selected")
+        UI.println(local("No sessions selected", "未选择会话"))
         return
       }
 
@@ -547,7 +635,9 @@ const SessionDeleteCommand = cmd({
 
       if (!args.yes) {
         const message =
-          targets.length === 1 ? `Delete session "${targets[0]!.title}"?` : `Delete ${targets.length} sessions?`
+          targets.length === 1
+            ? local(`Delete session "${targets[0]!.title}"?`, `删除会话“${targets[0]!.title}”？`)
+            : local(`Delete ${targets.length} sessions?`, `删除 ${number(targets.length)} 个会话？`)
         const confirm = await prompts.confirm({
           message,
           initialValue: false,
@@ -557,7 +647,9 @@ const SessionDeleteCommand = cmd({
 
       const suffix = targets.length === 1 ? "" : "s"
       const spinner = prompts.spinner()
-      spinner.start(`Deleting ${targets.length} session${suffix}...`)
+      spinner.start(
+        local(`Deleting ${targets.length} session${suffix}...`, `正在删除 ${number(targets.length)} 个会话…`),
+      )
       const results: SessionDeleteResult[] = []
       for (const target of targets) {
         results.push(
@@ -577,7 +669,10 @@ const SessionDeleteCommand = cmd({
       const residue = results.filter((result) => result.status === "physically_deleted_with_residue").length
       const physical = results.length - retained - residue
       spinner.stop(
-        `Settled ${targets.length} session${suffix}: ${retained} with Session history retained, ${physical} physically deleted, ${residue} with runtime cleanup pending; authorization audit retained for ${authorizationAudit}`,
+        local(
+          `Settled ${targets.length} session${suffix}: ${retained} with Session history retained, ${physical} physically deleted, ${residue} with runtime cleanup pending; authorization audit retained for ${authorizationAudit}`,
+          `已处理 ${number(targets.length)} 个会话，保留历史 ${retained} 个，物理删除 ${physical} 个，等待清理 ${residue} 个，保留授权审计 ${authorizationAudit} 个`,
+        ),
       )
     })
   },
@@ -585,16 +680,16 @@ const SessionDeleteCommand = cmd({
 
 const SessionListCommand = cmd({
   command: "list",
-  describe: "list sessions",
+  describe: local("list sessions", "列出会话"),
   builder: (yargs: Argv) => {
     return yargs
       .option("max-count", {
         alias: "n",
-        describe: "limit to N most recent sessions",
+        describe: local("limit to N most recent sessions", "最近会话的最大数量"),
         type: "number",
       })
       .option("format", {
-        describe: "output format",
+        describe: local("output format", "输出格式"),
         type: "string",
         choices: ["table", "json"],
         default: "table",
@@ -622,20 +717,20 @@ const SessionListCommand = cmd({
         )
         if (process.stdout.isTTY && !args.maxCount) {
           const { Process } = await import("../../util/process")
-          const proc = await Process.spawnHost(await pagerCmd(), {
-            stdin: "pipe",
-            stdout: "inherit",
-            stderr: "inherit",
-          })
-
-          if (!proc.stdin) {
+          try {
+            const command = await pagerCmd()
+            if (!command) return console.log(output)
+            const proc = await Process.spawnHost(command, { stdin: "pipe", stdout: "inherit", stderr: "inherit" })
+            if (!proc.stdin) return console.log(output)
+            try {
+              await proc.stdin.write(new TextEncoder().encode(output))
+            } finally {
+              await proc.stdin.close()
+            }
+            if ((await proc.exited) !== 0) console.log(output)
+          } catch {
             console.log(output)
-            return
           }
-
-          await proc.stdin.write(new TextEncoder().encode(output))
-          await proc.stdin.close()
-          await proc.exited
         } else {
           console.log(output)
         }
@@ -659,11 +754,16 @@ export function formatSessionTable(
   const maxIdWidth = Math.max(20, ...sessions.map((s) => displayWidth(s.id)))
   const maxTitleWidth = Math.max(25, ...sessions.map((s) => displayWidth(s.title)))
 
-  const header = `${padCells("Session ID", maxIdWidth)}  ${padCells("Title", maxTitleWidth)}  Updated`
+  const header =
+    padCells(local("Session ID", "会话标识"), maxIdWidth) +
+    "  " +
+    padCells(local("Title", "标题"), maxTitleWidth) +
+    "  " +
+    local("Updated", "更新时间")
   lines.push(header)
   lines.push("─".repeat(displayWidth(header)))
   for (const session of sessions) {
-    const timeStr = Locale.todayTimeOrDateTime(session.time.updated)
+    const timeStr = new Date(session.time.updated).toLocaleString(language())
     const line = `${padCells(session.id, maxIdWidth)}  ${padCells(session.title, maxTitleWidth)}  ${timeStr}`
     lines.push(line)
   }

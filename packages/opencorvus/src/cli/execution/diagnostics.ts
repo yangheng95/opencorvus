@@ -8,7 +8,11 @@ import { attach } from "../cmd/attach"
 import { runRequest } from "../cmd/run-client"
 import { capabilities } from "../terminal/capabilities"
 import { sanitize } from "../terminal/markdown"
-import { withTarget } from "./target"
+import { local, number, stateLabel } from "../interactive/i18n"
+import { configuredListener } from "../network"
+import { runErrorObject } from "../run-error"
+import { ProviderError } from "../../provider/error"
+import { withTarget, type Target } from "./target"
 
 declare const OPENCORVUS_LIBC: string | undefined
 
@@ -61,70 +65,89 @@ export namespace Capability {
     const pkg = watcherPkg()
     try {
       requireRuntimePackage("@parcel/watcher")
-      return line("watcher", "File watcher binding", "ok", pkg)
+      return line("watcher", local("File watcher binding", "文件监听组件"), "ok", pkg)
     } catch (err) {
       return line(
         "watcher",
-        "File watcher binding",
+        local("File watcher binding", "文件监听组件"),
         "fail",
-        `${pkg} not loadable: ${text(err)}`,
-        "Reinstall dependencies for this platform, then run typecheck again.",
+        pkg + local(" failed to load · ", " 加载失败 · ") + text(err),
+        local(
+          "Reinstall dependencies for this platform, then run typecheck again.",
+          "重新安装平台依赖，然后重新运行类型检查。",
+        ),
       )
     }
   }
 
   async function winFfi() {
-    if (process.platform !== "win32") return line("win32_ffi", "Windows console FFI", "ok", "n/a")
+    if (process.platform !== "win32")
+      return line("win32_ffi", local("Windows console FFI", "Windows 控制台外部函数接口"), "ok", local("n/a", "不适用"))
     try {
       const ffi = await import("bun:ffi")
       const lib = ffi.dlopen("kernel32.dll", {
         GetStdHandle: { args: ["i32"], returns: "ptr" },
       })
       lib.close()
-      return line("win32_ffi", "Windows console FFI", "ok", "kernel32.dll")
+      return line("win32_ffi", local("Windows console FFI", "Windows 控制台外部函数接口"), "ok", "kernel32.dll")
     } catch (err) {
       return line(
         "win32_ffi",
-        "Windows console FFI",
+        local("Windows console FFI", "Windows 控制台外部函数接口"),
         "fail",
         text(err),
-        "Bun FFI failed to load kernel32.dll. Check runtime and platform compatibility.",
+        local(
+          "Bun FFI failed to load kernel32.dll. Check runtime and platform compatibility.",
+          "Bun 无法加载 kernel32.dll，请检查运行时与平台兼容性。",
+        ),
       )
     }
   }
   async function screenCapture() {
     try {
       await loadNativeDriverSdk()
-      return line("screen_capture", "Screen capture module", "ok", "@trycua/cua-driver")
+      return line("screen_capture", local("Screen capture module", "屏幕捕获模块"), "ok", "@trycua/cua-driver")
     } catch (err) {
       return line(
         "screen_capture",
-        "Screen capture module",
+        local("Screen capture module", "屏幕捕获模块"),
         "warn",
-        `@trycua/cua-driver unavailable: ${text(err)}`,
-        "Desktop screen capture and Computer Use will be unavailable on this platform.",
+        "@trycua/cua-driver" + local(" unavailable · ", " 不可用 · ") + text(err),
+        local(
+          "Desktop screen capture and Computer Use will be unavailable on this platform.",
+          "请安装适合当前平台的桌面截屏驱动。",
+        ),
       )
     }
   }
 
   async function gitBash() {
-    if (process.platform !== "win32") return line("git_bash", "Git Bash (Windows only)", "ok", "n/a")
+    if (process.platform !== "win32")
+      return line(
+        "git_bash",
+        local("Git Bash (Windows only)", "Git Bash（仅限 Windows）"),
+        "ok",
+        local("n/a", "不适用"),
+      )
     try {
       const { Shell } = await import("@/shell/shell")
       const shellPath = Shell.acceptable()
       const base = shellPath.toLowerCase()
       if (base.endsWith("bash.exe")) {
-        return line("git_bash", "Git Bash (Windows)", "ok", shellPath)
+        return line("git_bash", local("Git Bash (Windows)", "Git Bash（Windows）"), "ok", shellPath)
       }
       return line(
         "git_bash",
-        "Git Bash (Windows)",
+        local("Git Bash (Windows)", "Git Bash（Windows）"),
         "warn",
-        `Falling back to ${shellPath}`,
-        "Install Git for Windows to enable full bash/PID-guard support. Without it, cmd.exe is used.",
+        local("Using ", "当前使用 ") + shellPath,
+        local(
+          "Install Git for Windows to enable full bash/PID-guard support. Without it, cmd.exe is used.",
+          "安装 Git for Windows 以启用 Bash 和进程标识保护。",
+        ),
       )
     } catch (err) {
-      return line("git_bash", "Git Bash (Windows)", "warn", text(err))
+      return line("git_bash", local("Git Bash (Windows)", "Git Bash（Windows）"), "warn", text(err))
     }
   }
 
@@ -132,7 +155,7 @@ export namespace Capability {
     const info = Sandbox.detectBackend()
     return line(
       "os_sandbox",
-      "OS Sandbox backend",
+      local("OS Sandbox backend", "操作系统沙箱后端"),
       info.kernelFilesystemIsolation ? "ok" : "warn",
       info.detail,
       info.hint,
@@ -140,9 +163,13 @@ export namespace Capability {
   }
 
   async function collectFresh() {
-    const checks = [winFfi(), screenCapture(), gitBash(), Promise.resolve(watcher()), Promise.resolve(osSandbox())]
-    const nested = await Promise.all(checks)
-    const items = nested.flatMap((item) => (Array.isArray(item) ? item : [item]))
+    const checks = [winFfi, screenCapture, gitBash, watcher, osSandbox]
+    const nested = await Promise.allSettled(checks.map(async (check) => check()))
+    const items = nested.map((item, i) =>
+      item.status === "fulfilled"
+        ? item.value
+        : line(checks[i]!.name, checks[i]!.name, "fail", failureText(item.reason)),
+    )
     const total = items.reduce(
       (acc, item) => ({
         ok: acc.ok + (item.state === "ok" ? 1 : 0),
@@ -173,137 +200,270 @@ export namespace Capability {
   }
 }
 
-type Options = { attach?: string; dir?: string; refresh?: boolean }
+type Options = { attach?: string; dir?: string; refresh?: boolean; target?: Target }
+function failureText(error: unknown) {
+  const failure = runErrorObject(error)
+  return sanitize(ProviderError.redactSensitiveProviderText(String(failure.data.message ?? failure.name)))
+}
 
-export function status(options: Options) {
-  return withTarget(options, async ({ sdk, directory, remote }) => {
-    const signal = AbortSignal.timeout(15000)
-    const [health, config, vcs, providers, mcp, permissions, questions, sessions, detected] = await Promise.all([
-      runRequest("global.health", sdk.global.health({ signal })),
-      runRequest("config.get", sdk.config.get({}, { signal })),
-      runRequest("vcs.get", sdk.vcs.get({}, { signal })),
-      runRequest("provider.list", sdk.provider.list({}, { signal })),
-      runRequest("mcp.status", sdk.mcp.status({}, { signal })),
-      runRequest("permission.list", sdk.permission.list({}, { signal })),
-      runRequest("question.list", sdk.question.list({}, { signal })),
-      runRequest("session.list", sdk.session.list({ limit: 1 }, { signal })),
-      remote
-        ? undefined
-        : attach({ dir: directory })
-            .client.global.health({ signal: AbortSignal.timeout(800) })
-            .catch(() => undefined),
-    ])
-    const connected = providers.all.filter((provider) => providers.connected.includes(provider.id))
-    const model = config.model
-    const runnable = connected.some((p) => Object.keys(p.models).some((id) => p.id + "/" + id === model))
-    const backend = remote ? undefined : Sandbox.detectBackend()
-    const preset = config.security_preset
-      ? (await import("../../config/config")).Config.resolveSecurityPreset(config.security_preset)
-      : undefined
-    const policy =
-      backend &&
-      Sandbox.resolvePolicy(directory, { config: config.sandbox, securityPreset: config.security_preset, backend })
-    const enforcement = policy && backend && Sandbox.describeEnforcement(policy, backend)
-    return {
-      version: VERSION,
-      directory,
-      branch: vcs.branch ?? null,
-      server: {
-        attached: remote,
-        running: remote ? health.healthy : detected?.data?.healthy === true,
-        version: remote ? health.version : detected?.data?.version,
-      },
-      providers: connected.map((p) => ({
-        id: p.id,
-        models: Object.keys(p.models).length,
-        apiKeyConfigured: p.apiKeyConfigured,
-      })),
-      model: model ?? null,
-      runnable,
-      providerIssues: providers.issues.length,
-      security: {
-        preset: config.security_preset ?? null,
-        permissionMode: config.permission_mode,
-        sandbox: policy?.mode ?? config.sandbox?.mode ?? preset?.sandbox.mode ?? "server default",
-        allowNetwork: policy?.allowNetwork ?? config.sandbox?.allow_network ?? preset?.sandbox.allow_network,
-        backend: backend?.backend,
-        enforcement: enforcement?.summary,
-        warning: enforcement?.warning,
-      },
-      database: { healthy: health.healthy && Array.isArray(sessions) },
-      mcp: Object.fromEntries(Object.entries(mcp).map(([id, value]) => [id, value.status])),
-      pending: { permissions: permissions.length, questions: questions.length },
-    }
-  })
+export async function status(options: Options) {
+  return options.target ? probeTarget(options.target) : withTarget(options, probeTarget, "identity")
+}
+
+export async function probeTarget({ sdk, directory, remote }: Target) {
+  const signal = AbortSignal.timeout(15000)
+  const failures: Capability.Item[] = []
+  const retry = local(
+    "Check the target address and run opencorvus doctor --refresh.",
+    "检查目标地址并运行 opencorvus doctor --refresh。",
+  )
+  function read<T>(id: string, item: PromiseSettledResult<T>, hint = retry) {
+    if (item.status === "fulfilled") return item.value
+    failures.push({ id, title: id, state: "fail", detail: failureText(item.reason), hint })
+  }
+  const [h, c, v, p, m, a, q, s, d, b] = await Promise.allSettled([
+    runRequest("global.health", sdk.global.health({ signal })),
+    runRequest("config.get", sdk.config.get({}, { signal })),
+    runRequest("vcs.get", sdk.vcs.get({}, { signal })),
+    runRequest("provider.list", sdk.provider.list({}, { signal })),
+    runRequest("mcp.status", sdk.mcp.status({}, { signal })),
+    runRequest("permission.list", sdk.permission.list({}, { signal })),
+    runRequest("question.list", sdk.question.list({}, { signal })),
+    runRequest("session.list", sdk.session.list({ limit: 1 }, { signal })),
+    (async () => {
+      if (remote) return
+      const url = process.env.OPENCORVUS_URL?.trim() || (await configuredListener())
+      const response = await attach({ url, dir: directory }).client.global.health({ signal: AbortSignal.timeout(800) })
+      return response.data
+    })(),
+    (async () => (remote ? undefined : Sandbox.detectBackend()))(),
+  ])
+  const health = read("global.health", h)
+  const config = read("config.get", c, "opencorvus config validate --json")
+  const vcs = read("vcs.get", v, "git status")
+  const providers = read("provider.list", p, "opencorvus auth login")
+  const mcp = read("mcp.status", m, "opencorvus mcp list")
+  const permissions = read("permission.list", a)
+  const questions = read("question.list", q)
+  const sessions = read("session.list", s)
+  const detected = remote ? health : d.status === "fulfilled" ? d.value : undefined
+  const backend = read("sandbox.detect", b, "opencorvus sandbox check")
+  const connected = providers?.all.filter((p) => providers.connected.includes(p.id)) ?? []
+  const model = config?.model
+  const runnable = connected.some((p) => Object.keys(p.models).some((id) => p.id + "/" + id === model))
+  const preset = config?.security_preset
+    ? (await import("../../config/config")).Config.resolveSecurityPreset(config.security_preset)
+    : undefined
+  const policy =
+    backend &&
+    config &&
+    Sandbox.resolvePolicy(directory, { config: config.sandbox, securityPreset: config.security_preset, backend })
+  const enforcement = policy && backend && Sandbox.describeEnforcement(policy, backend)
+  const mismatch = !!detected?.version && detected.version !== VERSION
+  return {
+    version: VERSION,
+    directory,
+    branch: vcs?.branch ?? null,
+    failures,
+    server: { attached: remote, running: detected?.healthy === true, version: detected?.version, mismatch },
+    providers: connected.map((p) => ({
+      id: p.id,
+      models: Object.keys(p.models).length,
+      apiKeyConfigured: p.apiKeyConfigured,
+    })),
+    model: model ?? null,
+    runnable,
+    providerIssues: providers?.issues.length ?? 0,
+    security: {
+      preset: config?.security_preset ?? null,
+      permissionMode: config?.permission_mode ?? preset?.permission_mode,
+      sandbox: policy?.mode ?? config?.sandbox?.mode ?? preset?.sandbox.mode,
+      allowNetwork: policy?.allowNetwork ?? config?.sandbox?.allow_network ?? preset?.sandbox.allow_network,
+      backend: backend?.backend,
+      enforcement: enforcement?.summary,
+      warning: enforcement?.warning,
+    },
+    database: { healthy: !!health?.healthy && Array.isArray(sessions) },
+    mcp: Object.fromEntries(Object.entries(mcp ?? {}).map(([id, v]) => [id, v.status])),
+    pending: { permissions: permissions?.length ?? null, questions: questions?.length ?? null },
+  }
+}
+
+function versions() {
+  return local(
+    "Version mismatch. Install matching CLI and server versions.",
+    "版本不一致。请安装相同版本的命令行和服务端。",
+  )
 }
 
 export function summary(s: Awaited<ReturnType<typeof status>>) {
   return sanitize(
     [
-      `OpenCorvus ${s.version} · ${s.directory} · ${s.branch ?? "no branch"}`,
-      `Server ${s.server.running ? "running" : "offline"} · Providers ${s.providers.map((p) => p.id).join(", ") || "none"} · ${s.model ?? "no default model"} (${s.runnable ? "ready" : "unavailable"})`,
-      `Security ${s.security.preset ?? "custom"} · ${s.security.permissionMode} · ${s.security.sandbox}`,
-      `MCP ${Object.keys(s.mcp).length} · ${s.pending.permissions} pending permissions · ${s.pending.questions} questions`,
+      ["OpenCorvus", s.version, s.directory, s.branch ?? local("no branch", "无分支")].join(" · "),
+      [
+        local("Server", "服务端"),
+        s.server.running
+          ? s.server.version
+          : s.server.attached
+            ? local("offline", "离线")
+            : local("in-process", "进程内"),
+        s.server.mismatch && versions(),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      [
+        local("Providers", "服务商"),
+        s.providers.map((p) => p.id).join(", ") || "—",
+        s.model ?? local("no default model", "无默认模型"),
+        s.runnable ? local("ready", "就绪") : local("unavailable", "不可用"),
+        s.providerIssues &&
+          number(s.providerIssues) + local(" issues · opencorvus auth list", " 个问题 · opencorvus auth list"),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      [
+        local("Security", "安全策略"),
+        ...[s.security.preset, s.security.permissionMode, s.security.sandbox].map((v) => (v ? stateLabel(v) : "—")),
+        s.security.warning,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      "MCP " +
+        number(Object.keys(s.mcp).length) +
+        " · " +
+        local("Pending permissions ", "待授权 ") +
+        (s.pending.permissions ?? "—") +
+        " · " +
+        local("Questions ", "待回答 ") +
+        (s.pending.questions ?? "—"),
+      ...s.failures.map((f) => [f.title, f.detail, f.hint].join(" · ")),
     ].join("\n"),
   )
 }
 
 export async function diagnose(options: Options) {
   const desktop = await Capability.collect(Boolean(options.refresh))
-  const items = [...desktop.items]
-  const add = (id: string, title: string, state: Capability.State, detail: string) =>
-    items.push({ id, title, state, detail: sanitize(detail) })
+  const items: Capability.Item[] = []
+  const add = (id: string, title: string, state: Capability.State, detail: string, hint?: string) => {
+    items.push({
+      id,
+      title,
+      state,
+      detail: sanitize(detail),
+      hint:
+        state === "ok"
+          ? undefined
+          : hint ||
+            local(
+              "Check platform dependencies and run opencorvus doctor --refresh.",
+              "检查平台依赖并运行 opencorvus doctor --refresh。",
+            ),
+    })
+  }
+  for (const i of desktop.items) add(i.id, i.title, i.state, i.detail, i.hint)
   const terminal = { stdout: capabilities(process.stdout), stderr: capabilities(process.stderr) }
   add("cli", "CLI", "ok", VERSION)
-  add("terminal", "Terminal", "ok", JSON.stringify(terminal))
+  add(
+    "terminal",
+    local("Terminal", "终端"),
+    "ok",
+    process.stdout.isTTY ? local("interactive", "交互式") : local("redirected", "已重定向"),
+  )
   for (const bin of ["git", "rg"]) {
     try {
       const result = await promisify(execFile)(bin, ["--version"], { timeout: 3000, windowsHide: true })
       add(bin, bin, "ok", result.stdout.split(/\r?\n/)[0]!)
     } catch {
-      add(bin, bin, "warn", "Unavailable on PATH")
+      add(
+        bin,
+        bin,
+        "warn",
+        local("Unavailable on PATH", "搜索路径中不可用"),
+        local("Install and add to PATH · ", "安装并加入 PATH · ") + bin,
+      )
     }
   }
   let workspace: Awaited<ReturnType<typeof status>> | undefined
   try {
-    workspace = await status(options)
-    const s = workspace
-    add("config", "JSONC configuration", "ok", s.directory)
-    add("database", "Database", s.database.healthy ? "ok" : "fail", "Health and session read")
+    const s = (workspace = await status(options))
+    items.push(...s.failures)
+    const failed = (id: string) => s.failures.some((f) => f.id === id)
+    if (!failed("config.get")) add("config", local("Configuration", "配置"), "ok", s.directory)
+    add(
+      "database",
+      local("Database", "数据库"),
+      s.database.healthy ? "ok" : "fail",
+      local("Health and session read", "健康状态与会话读取"),
+      "opencorvus db path",
+    )
     add(
       "server",
-      "Server",
-      s.server.running || !options.attach ? "ok" : "fail",
-      s.server.running ? "Running" : "In-process",
+      local("Server", "服务端"),
+      s.server.mismatch ? "warn" : s.server.running || !s.server.attached ? "ok" : "fail",
+      s.server.version ?? (s.server.attached ? local("Offline", "离线") : local("In-process", "进程内")),
+      s.server.mismatch ? versions() : "opencorvus serve",
     )
+    if (!failed("provider.list"))
+      add(
+        "credentials",
+        local("Provider connections", "服务商连接"),
+        !s.providers.length || s.providerIssues ? "warn" : "ok",
+        number(s.providers.length) +
+          local(" connected · ", " 已连接 · ") +
+          number(s.providerIssues) +
+          local(" issues", " 个问题"),
+        "opencorvus auth list",
+      )
     add(
-      "credentials",
-      "Provider connections",
-      s.providers.length ? "ok" : "warn",
-      `${s.providers.length} connected · ${s.providerIssues} issues`,
+      "model",
+      local("Default model", "默认模型"),
+      s.runnable ? "ok" : "warn",
+      s.model ?? local("Not configured", "未配置"),
+      "opencorvus models",
     )
-    add("model", "Runnable default model", s.runnable ? "ok" : "warn", s.model ?? "Not configured")
-    add(
-      "sandbox",
-      "Workspace isolation",
-      s.security.warning ? "warn" : "ok",
-      s.security.enforcement ?? s.security.sandbox,
-    )
-    add("mcp", "MCP servers", Object.values(s.mcp).some((v) => v === "failed") ? "warn" : "ok", JSON.stringify(s.mcp))
+    if (!failed("sandbox.detect"))
+      add(
+        "sandbox",
+        local("Workspace isolation", "工作区隔离"),
+        s.security.warning ? "warn" : "ok",
+        s.security.warning || s.security.enforcement || stateLabel(s.security.sandbox ?? "—"),
+        "opencorvus sandbox check",
+      )
+    if (!failed("mcp.status"))
+      add(
+        "mcp",
+        local("MCP servers", "MCP 服务器"),
+        Object.values(s.mcp).some((v) => ["failed", "needs_auth", "needs_client_registration"].includes(v))
+          ? "warn"
+          : "ok",
+        Object.entries(s.mcp)
+          .map(([name, v]) => name + " " + stateLabel(v))
+          .join(", ") || "—",
+        "opencorvus mcp list",
+      )
   } catch (error) {
-    const { runErrorObject } = await import("../run-error")
-    const { ProviderError } = await import("../../provider/error")
-    const failure = runErrorObject(error)
-    const operation = String(failure.data.operation ?? failure.name)
-    const config = /config/i.test(operation)
-    add(
-      config ? "config" : options.attach ? "server" : operation,
-      config ? "JSONC configuration" : "Workspace diagnostics",
-      "fail",
-      ProviderError.redactSensitiveProviderText(String(failure.data.message ?? failure.name)),
-    )
+    add("workspace", local("Workspace", "工作区"), "fail", failureText(error), "opencorvus config validate --json")
   }
   const total = { ok: 0, warn: 0, fail: 0 }
   for (const item of items) total[item.state]++
   return { ...desktop, items, total, workspace, terminal }
+}
+export function doctorText(report: Capability.Report) {
+  const label = { ok: local("OK", "正常"), warn: local("WARN", "警告"), fail: local("FAIL", "失败") }
+  return [
+    report.platform + " · " + report.arch,
+    Object.entries(label)
+      .map(([key, value]) => value + " " + number(report.total[key as Capability.State]))
+      .join(" · "),
+    ...report.items.map(
+      (i) =>
+        "[" +
+        label[i.state] +
+        "] " +
+        i.title +
+        " · " +
+        i.detail +
+        (i.hint ? "\n  " + local("Hint · ", "建议 · ") + i.hint : ""),
+    ),
+  ].join("\n")
 }

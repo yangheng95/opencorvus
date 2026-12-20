@@ -11,18 +11,25 @@ Run `opencorvus` to start a conversation or `opencorvus "Explain this project"` 
 
 On first use, choose a connected model or confirm a discovered provider. You can also sign in with `auth login` on the host. OpenCorvus checks the model list before saving your project default. Use `-m provider/model`, `--variant`, `--agent`, `--preset`, `--permission-mode`, `--sandbox`, `--attach` or `-C` at startup. Use `-c` or `--last` to continue, `-s ID` for a specific session and `--worktree` with a selected session to fork into a separate worktree.
 
+Use `-w` or `--worktree` on its own to start a fresh conversation in a new managed Git worktree. If session creation fails, OpenCorvus asks the host to remove the worktree. With a source session, `--worktree` creates an isolated fork. Use `-r` or `--resume` to pick a conversation by title, page through results, or pass a session ID directly. Each row shows when the session changed, its activity, directory and short ID. Model and effort overrides, assistant, thinking display, theme, output schema and output file stay with this terminal when switching sessions.
+
 Type `@src/main.ts`, `@src/main.ts#L10-L40` or `@"case files/report.md"` to reference a workspace file. With an attached server these paths name server files. Use `-f` or `-i` to upload local files or images. **A leading `!` runs a shell command directly on the selected host.** Check the directory before sending it.
 
 | Keys | Action |
 | --- | --- |
-| Enter / Tab | Send or accept a completion. During a turn, Enter steers and Tab without a completion queues a later turn. The receipt shows the committed lane, zero-based position and revision. |
+| Enter / Tab | Send or accept a completion. During a turn, Enter steers and Tab without a completion queues a later turn. The receipt shows the committed lane, one-based position and revision. |
 | Ctrl+J, Shift+Enter, Alt+Enter, or a final backslash then Enter | Insert a newline. Bracketed paste keeps multiline input together. |
 | ↑ / ↓, Ctrl+R | Recall project history or search it. Typed prompts persist in local state. |
 | ← / →, Home / End, Ctrl+A / E, Ctrl+U / K / W | Move by grapheme, jump to line boundaries, delete to the start or end, or delete the previous word. |
-| Ctrl+G, Ctrl+L, Shift+Tab | Edit in VISUAL or EDITOR, clear the viewport, or cycle permission modes. |
+| Ctrl+G, Ctrl+L, Shift+Tab | Edit externally, clear the viewport, or cycle `read-only` → `auto` → `full-access`. Check sandbox, permission and network details before continuing. |
+| Ctrl+P / N, Alt+B / F, Ctrl+← / → | Browse history or move by word. |
+| Alt+Backspace / D, Ctrl+Y, Ctrl+Z, Ctrl+Shift+Z or Alt+Shift+Z | Cut a word, yank, undo or redo edits. Ctrl+D deletes forward in a nonempty draft. |
+| Ctrl+V, Ctrl+T, ?, Esc twice | Paste an image, toggle to-dos, view shortcuts or preview rewind on an empty draft. |
 | Esc / Ctrl+C | Dismiss a suggestion or stop a running turn while preserving the inbox. Ctrl+C clears a draft. Press twice on empty input to exit, or press Ctrl+D. |
 
 Use arrows and Enter in pickers. Permission cards offer only the choices allowed by the server. Use the displayed letter or select a choice. A denial accepts an optional reason. Use Space for multiple answers, Enter to confirm, or Esc to reject a question. Use PgUp/PgDn for long previews. With `composer_predictions.enabled`, Tab can accept a suggestion after a settled reply.
+
+At an approval prompt, Esc opens the optional denial reason editor. Enter confirms denial and Esc returns to the choices.
 
 | Commands | Purpose |
 | --- | --- |
@@ -30,9 +37,17 @@ Use arrows and Enter in pickers. Permission cards offer only the choices allowed
 | `/new`, `/clear`, `/resume [sessionID]`, `/fork [title] [--worktree]` | Start, clear the viewport, switch or branch. A worktree fork changes the active directory. |
 | `/model [id] [variant]`, `/agent [id]`, `/mode [preset\|permission]`, `/thinking [on\|off]` | Select a model, assistant, security policy or reasoning display. |
 | `/compact [focus]`, `/context`, `/cost` | Compact history, inspect context and cache use, or see this session’s request ledger. Copied messages carry no new charges. |
-| `/diff [session\|workspace\|staged]`, `/rewind [messageID]` | Inspect changes or preview affected files before confirming a restore and conversation fork. |
+| `/diff [session\|workspace\|staged]`, `/rewind [messageID]`, `/undo` | Preview changes. Choose a conversation fork, file restore, both, or cancel. |
 | `/review [args]`, `/init`, `/copy`, `/editor` | Review, initialize project guidance, copy the latest answer or open the draft editor. |
 | `/steer <msg>`, `/queue [list\|clear]`, `/permissions [grants]`, `/permissions revoke <id>` | Guide the active turn, manage queued input and inspect or revoke grants. |
+| `/plan [on\|off]`, `/effort [variant\|default]`, `/variant`, `/model default` | Enter read-only planning, restore the previous writable preset, adjust reasoning or reset model choice. |
+| `/rename <title>`, `/export [md\|text\|json] [path]`, `/copy code [n]` | Rename, save the session locally (Markdown by default), or copy the last fenced block or block n counting from 1. |
+| `/btw <question>`, `/memory [project\|user]`, `/instructions` | Ask in a separate conversation with context, inspect project or personal memory, or list the active instruction files and remote origins. |
+| `/login`, `/connect`, `/config`, `/settings`, `/doctor` | Connect a provider on the selected host, inspect redacted configuration and overrides, or run diagnostics. Credentials apply to the target user. |
+| `/tasks`, `/missions`, `/agents`, `/todos`, `/ledger`, `/files [query]` | Inspect work, child sessions, checklists, attachments and workspace files. |
+| `/mcp connect <name>`, `/mcp disconnect <name>`, `/mcp auth <name>`, `/skills [name]` | Manage MCP connections, inspect skills and mounting diagnostics. |
+| `/keybindings [query]`, `/theme [auto\|dark\|light\|high-contrast]`, `/paste`, `/expand`, `/inspect [n]` | Search shortcuts, select a theme, attach a clipboard image, expand a paste or browse tool output. |
+| `/queue edit <id> <text>`, `/queue move <id> up\|down`, `/queue remove <id>`, `/queue promote <id>`, `/queue resume`, `/queue send <id>` | Edit or dispatch queued messages. An idle `/steer` can start or queue a turn. Check the receipt for its assigned lane. |
 | `/exit`, `/quit` | Leave the terminal. |
 
 ## Global flags
@@ -78,22 +93,27 @@ opencorvus run "Summarize" --output-schema report.schema.json -o report.json
 | Options | Effect |
 | --- | --- |
 | `-c`, `--continue`, `--last` or `-s ID`, `--session ID` | Select the latest active assistant root or a specific session. |
-| `--fork`, `--worktree`, `--title [text]` | Fork the selected conversation, optionally in a new Git worktree. Omit the title value to derive it. |
+| `--fork`, `-w`, `--worktree`, `--title ""` | Fork a selected session, request a managed worktree, or derive the title from input. |
 | `-m`, `--model provider/model`, `--agent`, `--variant` | Select a model, primary assistant and reasoning variant. |
-| `-f`, `--file`, `-i`, `--image` | Attach local paths. Remote runs upload the bytes to the server. |
+| `-f`, `--file`, `-i`, `--image` | Each occurrence takes one local path. Repeat for multiple attachments. Attached runs upload local bytes. |
 | `--attach URL`, `--url URL`, `-C`, `--cd`, `--dir` | Use a running server and select its workspace. The directory defaults to the current working directory. |
 | `--command NAME` | Run a named command with the prompt as arguments. |
 | `--preset`, `--permission-mode`, `--sandbox` | Save a session override subject to managed policy. Presets are `read-only`, `auto`, `full-access`. Explicit authorization (`ask`, `workspace_auto`, `full_access`) and sandbox (`read-only`, `workspace-write`, `full-access`) fields take precedence. |
 | `--format default`, `--format json` | Write the final answer to standard output or emit one JSON event per line, ending in `result` or `error`. |
+| `--output-format default\|json`, `--timeout MS` | Alias for `--format` and the headless command deadline in milliseconds, including input, startup and settlement. |
+| `--request-id msg_…`, `--max-turns N`, `--append-system-prompt TEXT` | Reuse the same message ID and input for a retry in the same session. Limit the model steps for this input or append instructions for the turn. The existing agent step limit still applies. |
 | `--output-schema FILE`, `-o`, `--output-last-message FILE` | Validate a structured result against a JSON Schema or atomically save the final result. Schema output cannot be combined with `--command`. |
 | `--thinking`, `--show-usage`, `--no-stream`, `-q`, `--quiet` | Include reasoning or usage, hide intermediate updates, or silence discretionary progress on standard error. Model requests still stream. |
 | `--color auto\|always\|never` | Control terminal color. Automatic mode honors `NO_COLOR` and `FORCE_COLOR`. |
 
+Positional prompts resolve `@file` and `@directory/` on the target. Piped input stays literal. JSON Lines deltas contain the message and part IDs, sequence and incremental `delta`. Completed parts carry snapshots. The final `result` has `schemaVersion: 2`, `sessionID`, `inputMessageID`, `messageID`, `model`, `usage` (input, output, reasoning, cacheRead, cacheWrite), `costUSD`, `billingCoveragePct`, `durationMs`, `stepCount`, `finishReason` and `result`. Check coverage before interpreting a zero charge. A run without measured tokens has null coverage.
+
 ### Review, resume and fork
 
-- `opencorvus review [prompt..]` runs the review command. Choose one of `--uncommitted` (default), `--base BRANCH` (merge base through HEAD) or `--commit SHA`.
+- `opencorvus review [prompt..]` validates one of `--uncommitted` (default), `--staged`, `--unstaged`, `--base BRANCH` (merge base through HEAD) or `--commit SHA` (unique commit, first parent). It reports file and line counts first. Use `--print`, `--format json` or redirected streams for headless review.
 - `opencorvus resume [sessionID] [prompt..]` selects an active assistant conversation. Use the terminal picker, `--last`, or `--all` to search across projects. Use `-p` for headless output.
 - `opencorvus fork [sessionID] [prompt..]` accepts `--last`, `--through ID` (inclusive) or `--before ID` (exclusive), `--title`, `--worktree`, `--settled-only` and `--json`. In a terminal, resume and fork open the selected session. Headless calls without a prompt return its identity.
+- `resume --worktree` forks into a managed worktree. Without a prompt or attachments, headless resume and fork save the same identity to `-o FILE` that they print.
 
 These commands accept `--model`, `--variant`, `--format`, `--attach`, `--dir`, `--thinking`, `--color` and `-o`.
 
@@ -151,11 +171,11 @@ opencorvus mcp debug <name>
 | Command                         | Purpose                                                             |
 | ------------------------------- | ------------------------------------------------------------------- |
 | `opencorvus acp`                | Start the [Agent Client Protocol](/acp/) server                 |
-| `opencorvus db`                 | Open the SQLite shell, run a positional query, print path, or reset |
+| `opencorvus db "SELECT 1"` | Run a required read-only SQLite query. Use `--format tsv` (default) or `--format json`. `db path` prints the path. `db reset` resets the database. |
 | `opencorvus debug`              | Debug config, files, snapshots, skills, and paths                   |
 | `opencorvus doctor`             | Diagnose installation and runtime dependencies                      |
-| `opencorvus export [sessionID]` | Export session data as JSON                                         |
-| `opencorvus generate`           | Run configured generation                                           |
+| `opencorvus export [sessionID]` | Use `--format json\|md\|text` (default JSON), `--output FILE`, `--attach URL` and `--dir DIR`. Output defaults to standard output. |
+| `opencorvus generate` | Write the OpenAPI specification as JSON to standard output. |
 | `opencorvus github`             | GitHub Action runtime entrypoint                                    |
 | `opencorvus import`             | Import sessions or tasks                                            |
 | `opencorvus pr`                 | Pull-request helpers                                                |

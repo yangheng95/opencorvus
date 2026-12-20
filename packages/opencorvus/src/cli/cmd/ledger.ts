@@ -3,7 +3,7 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import type { WorkLedgerRow } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
-import { UI } from "../ui"
+import { local, stateLabel, number } from "../interactive/i18n"
 import { withAttachOptions } from "./attach-options"
 
 /**
@@ -20,16 +20,31 @@ export const LedgerCommand = cmd({
 
 const listOptions = <T>(yargs: Argv<T>) =>
   withAttachOptions(yargs)
-    .option("search", { type: "string", describe: "search titles, project context, identifiers, kinds, and Mission draft requests" })
-    .option("limit", { type: "number", describe: "maximum rows to return (1-200)" })
-    .option("cursor-updated", { type: "number", describe: "nextCursor.updated from the preceding page" })
-    .option("cursor-pinned", { type: "boolean", describe: "nextCursor.pinned from the preceding page" })
-    .option("cursor-row-key", { type: "string", describe: "nextCursor.rowKey from the preceding page" })
+    .option("search", {
+      type: "string",
+      describe: local(
+        "search titles, project context, identifiers, kinds, and Mission draft requests",
+        "搜索标题、项目、标识、类型和使命草稿",
+      ),
+    })
+    .option("limit", { type: "number", describe: local("maximum rows to return (1-200)", "返回行数上限（1 至 200）") })
+    .option("cursor-updated", {
+      type: "number",
+      describe: local("nextCursor.updated from the preceding page", "上一页 nextCursor.updated"),
+    })
+    .option("cursor-pinned", {
+      type: "boolean",
+      describe: local("nextCursor.pinned from the preceding page", "上一页 nextCursor.pinned"),
+    })
+    .option("cursor-row-key", {
+      type: "string",
+      describe: local("nextCursor.rowKey from the preceding page", "上一页 nextCursor.rowKey"),
+    })
 
 const LedgerListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list active Work Ledger rows",
+  describe: local("list active Work Ledger rows", "列出活动工作账本记录"),
   builder: (yargs: Argv) => listOptions(yargs),
   handler: async (args) => {
     const { attach } = await import("./attach")
@@ -51,25 +66,19 @@ const LedgerListCommand = cmd({
     }
 
     if (ledger.rows.length === 0) {
-      UI.println("Work Ledger is empty")
+      console.log(local("Work Ledger is empty", "工作账本为空，可新建会话或任务。"))
       return
     }
 
     const lines = ledger.rows.flatMap((row) => renderLedgerRow(row))
-    if (ledger.nextCursor) {
-      // The projection is cursor-paged; a truncated page must not be reported
-      // as the whole ledger.
-      lines.push(
-        `${EOL}nextCursor: ${JSON.stringify(ledger.nextCursor)} — continue with --cursor-updated, --cursor-pinned and --cursor-row-key`,
-      )
-    }
+    if (ledger.nextCursor) lines.push(EOL + cursorHint(ledger.nextCursor))
     console.log(lines.join(EOL))
   },
 })
 
 const LedgerArchiveCommand = cmd({
   command: "archive",
-  describe: "list archived Work Ledger rows",
+  describe: local("list archived Work Ledger rows", "列出已归档工作账本记录"),
   builder: (yargs: Argv) => listOptions(yargs),
   handler: async (args) => {
     const { attach } = await import("./attach")
@@ -91,31 +100,37 @@ const LedgerArchiveCommand = cmd({
     }
 
     if (ledger.rows.length === 0) {
-      UI.println("No archived Work Ledger rows")
+      console.log(local("No archived Work Ledger rows", "暂无已归档的工作账本记录。"))
       return
     }
 
     console.log(ledger.rows.flatMap((row) => renderLedgerRow(row)).join(EOL))
-    if (ledger.nextCursor)
-      console.log(
-        `nextCursor: ${JSON.stringify(ledger.nextCursor)} — continue with --cursor-updated, --cursor-pinned and --cursor-row-key`,
-      )
+    if (ledger.nextCursor) console.log(cursorHint(ledger.nextCursor))
   },
 })
 
+function cursorHint(cursor: { updated: number; pinned: boolean; rowKey: string }) {
+  return (
+    local("Next page · ", "下一页 · ") + JSON.stringify(cursor) + " · --cursor-updated --cursor-pinned --cursor-row-key"
+  )
+}
+
 function pendingSuffix(pending: number): string {
-  return pending > 0 ? `  ⚠ ${pending} pending interaction(s)` : ""
+  return pending > 0 ? local(`  ⚠ ${pending} pending interaction(s)`, `  ⚠ ${number(pending)} 项待处理`) : ""
 }
 
 export function renderLedgerRow(row: WorkLedgerRow, indent = ""): string[] {
   const pin = row.pinned ? "📌 " : ""
   switch (row.kind) {
     case "project":
-      return [`${indent}${pin}project  ${row.id}  ${row.title}`]
+      return [`${indent}${pin}${local("project", "项目")}  ${row.id}  ${row.title}`]
     case "mission": {
-      const stats = `${row.taskStats.running} running / ${row.taskStats.total} tasks`
+      const stats = local(
+        `${row.taskStats.running} running / ${row.taskStats.total} tasks`,
+        `${number(row.taskStats.running)} 运行中 / ${number(row.taskStats.total)} 个任务`,
+      )
       const lines = [
-        `${indent}${pin}mission  ${row.missionID}  ${row.productPillar}  ${stats}${pendingSuffix(
+        `${indent}${pin}${local("mission", "使命")}  ${row.missionID}  ${stateLabel(row.productPillar)}  ${stats}${pendingSuffix(
           row.pendingInteractions,
         )}  ${row.title}`,
       ]
@@ -125,14 +140,16 @@ export function renderLedgerRow(row: WorkLedgerRow, indent = ""): string[] {
       return lines
     }
     case "task": {
-      const cancelling = row.cancellationStatus === "none" ? "" : `  (${row.cancellationStatus})`
+      const cancelling = row.cancellationStatus === "none" ? "" : `  (${stateLabel(row.cancellationStatus)})`
       return [
-        `${indent}${pin}task     ${row.id}  ${row.activityStatus}${cancelling}${pendingSuffix(
+        `${indent}${pin}${local("task", "任务")}     ${row.id}  ${stateLabel(row.activityStatus)}${cancelling}${pendingSuffix(
           row.pendingInteractions,
         )}  ${row.title}`,
       ]
     }
     case "chat":
-      return [`${indent}${pin}${row.experience.padEnd(8)} ${row.id}  ${row.status}  ${row.title}`]
+      return [
+        `${indent}${pin}${stateLabel(row.experience).padEnd(8)} ${row.id}  ${stateLabel(row.status)}  ${row.title}`,
+      ]
   }
 }

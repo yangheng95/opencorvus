@@ -8,13 +8,16 @@ import type {
   UsageSummary,
   ToolPart,
 } from "@opencorvus-ai/sdk"
+import { Config as Configuration } from "../../config/config"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
 import { manageInbox } from "../execution/inbox"
 import { runErrorObject } from "../run-error"
 import { configure, type Policy } from "../execution/actions"
 import { isRunAgent } from "../execution/agent"
-import { candidates, type Selection } from "../execution/session"
+import { commandName } from "./commands"
+import { exportSession } from "../execution/export"
+import { pickSession, type Selection } from "../execution/session"
 import type { Target } from "../execution/target"
 import { profiles, type Profile } from "../terminal/theme"
 import { renderTool } from "../output/tools"
@@ -23,7 +26,7 @@ import type { Terminal } from "../terminal/capabilities"
 import type { Choice } from "./completion"
 import type { Dialogs } from "./dialogs"
 import { copy } from "./editor"
-import { language, t } from "./i18n"
+import { language, local, number, percent, stateLabel, t } from "./i18n"
 import { models } from "./onboarding"
 
 export type Workspace = {
@@ -33,11 +36,12 @@ export type Workspace = {
   origin: SessionConfig["origin"]
   agents: Agent[]
   agent: string
-  /** Explicit override for this session only. The effective default lives in config. */
+  /** Explicit terminal preference. The effective default lives in config. */
   modelOverride?: string
   variant?: string
   thinking: boolean
   showTodos?: boolean
+  previousPreset?: "auto" | "full-access"
   branch?: string
   inbox: SessionInboxView
   context?: SessionContextResponse
@@ -55,13 +59,23 @@ export function cost(usage?: UsageSummary) {
   if (!usage?.calls) return "—"
   const coverage = usage.billing.percent
   if (!coverage) return t("unpriced")
-  return "$" + usage.costUSD.toFixed(4) + (coverage < 100 ? " (" + t("partial") + ")" : "")
+  return "$" + number(usage.costUSD, 4) + (coverage < 100 ? " (" + t("partial") + ")" : "")
 }
 
 export function policy(config: Config) {
-  return (
-    [config.security_preset, config.permission_mode, config.sandbox?.mode].filter(Boolean).join("/") || t("default")
-  )
+  const preset = config.security_preset
+  const resolved = preset && Configuration.resolveSecurityPreset(preset)
+  const sandbox = config.sandbox?.mode ?? resolved?.sandbox.mode
+  const network = config.sandbox?.allow_network ?? resolved?.sandbox.allow_network
+  const permission = config.permission_mode ?? resolved?.permission_mode
+  return [
+    preset && stateLabel(preset),
+    local("Sandbox ", "沙箱 ") + (sandbox ? stateLabel(sandbox) : t("default")),
+    local("Permission ", "授权 ") + (permission ? stateLabel(permission) : t("default")),
+    local("Network ", "网络 ") + (network === undefined ? t("default") : t(network ? "on" : "off")),
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }
 export function effectiveModel(w: Workspace) {
   if (w.modelOverride) return w.modelOverride
@@ -87,11 +101,11 @@ export function contextStats(report?: SessionContextResponse) {
     label:
       t("context") +
       " " +
-      (pct === undefined ? "—" : pct + "%") +
+      (pct === undefined ? "—" : percent(pct)) +
       " · " +
       t("cache") +
       " " +
-      (cache === undefined ? "—" : cache.toFixed(1) + "%"),
+      (cache === undefined ? "—" : percent(cache, 1)),
   }
 }
 function describeContext(report: SessionContextResponse) {
@@ -101,7 +115,7 @@ function describeContext(report: SessionContextResponse) {
     "█".repeat(count) + "░".repeat(20 - count) + "  " + label,
     report.composition.totalTokens.toLocaleString(language()) + " " + t("tokenCount"),
     ...report.composition.categories.map(
-      (c) => t(c.key) + "  " + c.tokens.toLocaleString(language()) + "  " + c.sharePct.toFixed(1) + "%",
+      (c) => t(c.key) + "  " + c.tokens.toLocaleString(language()) + "  " + percent(c.sharePct, 1),
     ),
   ].join("\n")
 }
@@ -112,7 +126,10 @@ type Actions = {
   busy: boolean
   print: (line: string) => void
   applyTheme: (theme: Profile) => void
-  hasTodos: boolean
+  sideBusy?: boolean
+  rename: (session: Session) => void
+  sideChat: (session: Session, text: string) => Promise<void>
+  login: () => Promise<void>
   inspect: () => ToolPart[]
   reveal: () => void
   clear: () => void
@@ -124,7 +141,13 @@ type Actions = {
   signal: AbortSignal
 }
 
-export async function slash(w: Workspace, name: string, args: string, a: Actions) {
+export async function slash(w: Workspace, raw: string, args: string, a: Actions) {
+  const name = commandName(raw)
+  if (!name) {
+    if (a.busy) throw new Error(t("wait"))
+    if (!w.catalog.some((c) => c.value === raw)) unknown("/" + raw)
+    return a.command()
+  }
   const { sdk } = w.target
   const sessionID = w.session.id
   const input = { sessionID }
@@ -136,7 +159,6 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
   }
   switch (name) {
     case "exit":
-    case "quit":
       return a.exit()
     case "clear":
       return a.clear()
@@ -157,7 +179,7 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       return a.edit(name, args)
     case "copy":
       if (!w.last) return print(t("empty"))
-      await copy(w.last)
+      await copy(copyText(w.last, args))
       return print(t("copied"))
     case "theme": {
       const choice =
@@ -172,8 +194,56 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       return print(t("theme") + " · " + t(profile))
     }
     case "todos":
-      w.showTodos = !(w.showTodos ?? a.hasTodos)
-      return
+    case "tasks":
+    case "missions":
+    case "agents":
+    case "files":
+    case "ledger":
+    case "memory":
+    case "instructions":
+    case "config":
+    case "doctor":
+    case "keybindings":
+    case "mcp":
+    case "skills": {
+      const { inspect } = await import("./inspect")
+      return print(await inspect(w, name, args, a.signal))
+    }
+    case "review":
+    case "init":
+      idle()
+      return a.command()
+    case "login":
+      idle()
+      return a.login()
+    case "btw":
+      if (a.sideBusy) throw new Error(t("wait"))
+      if (!args.trim()) return print(local("/btw <question>", "/btw <问题>"))
+      return a.sideChat(
+        await runRequest("session.createSideChat", sdk.session.createSideChat(input, { signal: a.signal })),
+        args,
+      )
+    case "rename": {
+      if (!args.trim()) return print(local("/rename <title>", "/rename <标题>"))
+      w.session = await runRequest(
+        "session.update",
+        sdk.session.update({ sessionID, title: args.trim() }, { signal: a.signal }),
+      )
+      a.rename(w.session)
+      return print(w.session.title)
+    }
+    case "export": {
+      const format = id || "md"
+      if (format !== "md" && format !== "text" && format !== "json") unknown(format)
+      const path =
+        args
+          .trim()
+          .slice(format.length)
+          .trim()
+          .replace(/^"(.*)"$/, "$1") || sessionID + "." + (format === "text" ? "txt" : format)
+      await exportSession(w.target, sessionID, format, path, a.signal)
+      return print(local("Saved ", "已保存 ") + path)
+    }
     case "inspect": {
       const tools = a.inspect()
       if (!tools.length) return print(t("empty"))
@@ -194,6 +264,7 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
     }
     case "steer":
       if (!args.trim()) return print(t("steerUsage"))
+      if (!a.busy) print(local("Idle. Steering starts or queues a new turn.", "当前空闲，引导消息将启动新轮次或排队。"))
       return a.steer(args)
     case "queue": {
       const result = await manageInbox(sdk, w.inbox, args, a.signal)
@@ -209,7 +280,8 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       if (id && id !== "grants") unknown(args)
       const grants = await runRequest("permission.grants", sdk.permission.grants())
       return print(
-        grants.map((g) => [g.id, g.tool_name, g.summary, g.decision_scope].join(" · ")).join("\n") || t("empty"),
+        grants.map((g) => [g.id, g.tool_name, g.summary, stateLabel(g.decision_scope ?? "—")].join(" · ")).join("\n") ||
+          t("empty"),
       )
     }
     case "cost": {
@@ -219,7 +291,7 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
           calls: summary.calls,
           tokens: summary.tokens.total.toLocaleString(language()),
           cost: cost(summary),
-          coverage: summary.billing.percent === null ? "—" : summary.billing.percent.toFixed(1) + "%",
+          coverage: summary.billing.percent === null ? "—" : percent(summary.billing.percent, 1),
         }),
       )
     }
@@ -244,21 +316,28 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       )
       return
     }
-    case "mcp": {
-      const connections = await runRequest("mcp.status", sdk.mcp.status())
-      return print(
-        Object.entries(connections)
-          .map(([key, item]) => key + " · " + item.status)
-          .join("\n") || t("empty"),
-      )
-    }
-    case "skills": {
-      const skills = await runRequest("app.skills", sdk.app.skills())
-      return print(skills.map((s) => s.name + " · " + s.description).join("\n") || t("empty"))
+    case "effort": {
+      const current = effectiveModel(w)
+      const choice = (await models(sdk, a.signal)).find((c) => c.value === current) ?? unknown(current ?? "—")
+      const value =
+        id ||
+        (await pick(t("variant"), [
+          { value: "default", label: t("default") },
+          ...choice.variants.map((value) => ({ value })),
+        ]))
+      if (value === undefined) return
+      if (value !== "default" && !choice.variants.includes(value)) unknown(value)
+      w.variant = value === "default" ? undefined : value
+      return print(identity(w))
     }
     case "model": {
-      const choices = await models(sdk)
-      const value = id || (await pick(t("selectModel"), choices))
+      const choices = await models(sdk, a.signal)
+      const value = id || (await pick(t("selectModel"), [{ value: "default", label: t("default") }, ...choices]))
+      if (value === "default") {
+        w.modelOverride = undefined
+        w.variant = undefined
+        return print(identity(w))
+      }
       if (!value) return
       const choice = choices.find((c) => c.value === value) ?? unknown(value)
       const variant =
@@ -287,21 +366,33 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       w.agent = agents.find((item) => item.name === selected)?.name ?? unknown(selected)
       return print(identity(w))
     }
+    case "plan":
     case "mode": {
       idle()
+      if (name === "plan" && id && id !== "on" && id !== "off") unknown(id)
+      const planning = w.config.security_preset === "read-only"
+      if (name === "plan" && id === "off" && !planning) return print(policy(w.config))
       const selected =
-        id ||
-        (await pick(
-          t("selectMode"),
-          [...presets, ...modes].map((value) => ({ value })),
-        ))
+        name === "plan"
+          ? id === "on" || (!id && !planning)
+            ? "read-only"
+            : planning
+              ? (w.previousPreset ?? "auto")
+              : (w.config.security_preset ?? "auto")
+          : id ||
+            (await pick(
+              t("selectMode"),
+              [...presets, ...modes].map((value) => ({ value })),
+            ))
       if (!selected) return
       const overlay: Policy = {
         preset: presets.find((v) => v === selected),
         permissionMode: modes.find((v) => v === selected),
       }
       if (!overlay.preset && !overlay.permissionMode) unknown(selected)
+      const previous = w.config.security_preset
       const updated = await configure(sdk, sessionID, overlay, a.signal)
+      if (updated && selected === "read-only" && previous && previous !== "read-only") w.previousPreset = previous
       if (updated) Object.assign(w, updated)
       return print(t("policy") + " · " + policy(w.config))
     }
@@ -349,13 +440,9 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       })
     case "resume": {
       idle()
-      const session =
-        id ||
-        (await pick(
-          t("selectSession"),
-          (await candidates(w.target)).map((s) => ({ value: s.id, label: s.title, hint: s.id })),
-        ))
-      if (session) await a.open({ session })
+      if (id) return a.open({ session: id })
+      const item = await pickSession(w.target, false, a.signal, pick, (title) => pick(title, [], undefined, (q) => [q]))
+      if (item) await a.open({ session: item.id })
       return
     }
     case "rewind": {
@@ -423,14 +510,35 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
         return
       }
     }
-    default:
-      idle()
-      if (!w.catalog.some((c) => c.value === name)) unknown("/" + name)
-      return a.command()
+    default: {
+      const unhandled: never = name
+      return unknown(unhandled)
+    }
   }
 }
 
-export function nextMode(w: Workspace) {
-  const index = modes.findIndex((m) => m === w.config.permission_mode)
-  return modes[(index + 1) % modes.length]!
+export function nextPreset(w: Pick<Workspace, "config">) {
+  const index = presets.findIndex((m) => m === w.config.security_preset)
+  return presets[(index + 1) % presets.length]!
+}
+
+export function copyText(last: string, args: string) {
+  if (!args.trim()) return last
+  const match = /^code(?:\s+([1-9]\d*))?$/.exec(args.trim()) ?? unknown(args)
+  const blocks: string[] = []
+  let fence: string | undefined
+  let lines: string[] = []
+  for (const line of last.split(/\r?\n/)) {
+    if (!fence) {
+      fence = /^ {0,3}(```+|~~~+)/.exec(line)?.[1]
+      continue
+    }
+    const close = /^ {0,3}(```+|~~~+)\s*$/.exec(line)?.[1]
+    if (close?.startsWith(fence)) {
+      blocks.push(lines.join("\n"))
+      fence = undefined
+      lines = []
+    } else lines.push(line)
+  }
+  return (match[1] ? blocks[Number(match[1]) - 1] : blocks.at(-1)) ?? unknown(args)
 }

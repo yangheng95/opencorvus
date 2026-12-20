@@ -173,7 +173,6 @@ function session() {
       terminal.theme = theme
     },
     pick: async () => "light",
-    hasTodos: false,
   } as unknown as Parameters<typeof slash>[3]
   return { transcript, terminal, lines, actions, w }
 }
@@ -251,7 +250,7 @@ test("session replay retains shell provenance, evidence on error, sources and hi
 })
 
 test("live todo states, child progress and real completed-step telemetry are scoped to the active input", async () => {
-  const { transcript, terminal, actions, w } = session()
+  const { transcript, terminal } = session()
   const todos = (["completed", "in_progress", "pending", "cancelled"] as const).map(
     (status) => ({ content: status, status, priority: "medium" }) satisfies Todo,
   )
@@ -262,8 +261,7 @@ test("live todo states, child progress and real completed-step telemetry are sco
     "○ pending",
     "× cancelled",
   ])
-  await slash(w, "todos", "", { ...actions, hasTodos: true })
-  expect(w.showTodos).toBe(false)
+  expect(transcript.todos).toEqual(todos)
   transcript.begin("u", 0)
   const child = tool("delegate_agent", {
     status: "running",

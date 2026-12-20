@@ -1,5 +1,6 @@
 import {
   PLATFORM_ARTIFACT_DISCOVERY_TOOL_IDS,
+  PLATFORM_ARTIFACT_PUBLISH_TOOL_IDS,
   PLATFORM_ARTIFACT_TOOL_IDS,
 } from "./platform-artifact-tool-ids"
 import { WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"

@@ -366,7 +366,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
             },
             makeCtx(fullSurface, "call_ptc_ro"),
           ),
-        ).rejects.toThrow("Tool 'write' requires allow_mutations: true inside run_script.")
+        ).rejects.toThrow("Tool 'write' is denied by the current execution surface")
 
         // 2. Read-only subagent surface cannot escalate via allow_mutations: true
         const readOnlySubagentSurface = Tool.executionSurface(

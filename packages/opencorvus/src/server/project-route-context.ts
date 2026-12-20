@@ -22,6 +22,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "GET /session",
   "GET /vcs",
   "GET /vcs/branches",
+  "GET /vcs/review",
   "GET /vcs/diff",
   "GET /vcs/status",
   "GET /vcs/log",

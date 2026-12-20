@@ -2,7 +2,7 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { cmd } from "./cmd"
-import { UI } from "../ui"
+import { local, number, language } from "../interactive/i18n"
 import { withAttachOptions } from "./attach-options"
 import { Answer } from "../../question/types"
 
@@ -24,7 +24,7 @@ export const QuestionCommand = cmd({
 const QuestionListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list pending question requests",
+  describe: local("list pending question requests", "列出待回答的问题"),
   builder: (yargs: Argv) => withAttachOptions(yargs),
   handler: async (args) => {
     const { attach } = await import("./attach")
@@ -37,19 +37,19 @@ const QuestionListCommand = cmd({
     }
 
     if (questions.length === 0) {
-      UI.println("No pending questions")
+      console.log(local("No pending questions", "没有待回答的问题"))
       return
     }
 
     const lines: string[] = []
     for (const request of questions) {
-      lines.push(`${request.id}  session=${request.sessionID}`)
+      lines.push([request.id, local("Session", "会话"), request.sessionID].join("  "))
       request.questions.forEach((info, index) => {
-        const selection = info.multiple ? "multiple" : "single"
-        const custom = info.custom ? ", custom answers allowed" : ""
+        const selection = info.multiple ? local("multiple", "多选") : local("single", "单选")
+        const custom = info.custom ? local(", custom answers allowed", "，可自定义答案") : ""
         lines.push(`  [${index}] ${info.header}: ${info.question}  (${selection}${custom})`)
         for (const option of info.options) {
-          const disabled = option.disabled ? " (disabled)" : ""
+          const disabled = option.disabled ? local(" (disabled)", "（不可选）") : ""
           lines.push(`        ${option.value}${disabled} — ${option.label}: ${option.description}`)
         }
       })
@@ -57,10 +57,12 @@ const QuestionListCommand = cmd({
       // automatic contract answers on the operator's behalf, while an expiry
       // abandons the question with no decision attributed.
       if (request.automatic) {
-        lines.push(`  automatic answer at ${new Date(request.automatic.timeExpires).toISOString()}`)
+        lines.push(
+          local("Automatic reply ", "自动答复 ") + new Date(request.automatic.timeExpires).toLocaleString(language()),
+        )
       }
       if (request.expiry) {
-        lines.push(`  expires unanswered at ${new Date(request.expiry.timeExpires).toISOString()}`)
+        lines.push(local("Expires ", "到期 ") + new Date(request.expiry.timeExpires).toLocaleString(language()))
       }
     }
     console.log(lines.join(EOL))
@@ -69,17 +71,17 @@ const QuestionListCommand = cmd({
 
 const QuestionReplyCommand = cmd({
   command: "reply <requestID>",
-  describe: "answer a pending question request",
+  describe: local("answer a pending question request", "回答待处理的问题"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .positional("requestID", {
-        describe: "question request ID from `question list`",
+        describe: local("question request ID from `question list`", "question list 返回的问题标识"),
         type: "string",
         demandOption: true,
       })
       .option("answers", {
         type: "string",
-        describe: 'JSON array of answer arrays in question order, for example [["yes"],["postgres","redis"]]',
+        describe: local("JSON array of answers in question order", "按提问顺序提供 JSON 答案数组"),
         demandOption: true,
       }),
   handler: async (args) => {
@@ -90,16 +92,20 @@ const QuestionReplyCommand = cmd({
       "question reply",
       server.client.question.reply({ requestID: args.requestID, answers }),
     )
-    printAttachedResult(args.format, result, `Answered question ${args.requestID} with ${answers.length} answer(s)`)
+    printAttachedResult(
+      args.format,
+      result,
+      [local("Answered", "已回答"), args.requestID, number(answers.length)].join(" · "),
+    )
   },
 })
 
 const QuestionRejectCommand = cmd({
   command: "reject <requestID>",
-  describe: "reject a pending question request without answering it",
+  describe: local("reject a pending question request without answering it", "拒绝待处理的问题"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("requestID", {
-      describe: "question request ID from `question list`",
+      describe: local("question request ID from `question list`", "question list 返回的问题标识"),
       type: "string",
       demandOption: true,
     }),
@@ -107,7 +113,7 @@ const QuestionRejectCommand = cmd({
     const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result("question reject", server.client.question.reject({ requestID: args.requestID }))
-    printAttachedResult(args.format, result, `Rejected question ${args.requestID}`)
+    printAttachedResult(args.format, result, local("Rejected question ", "已拒绝问题 ") + args.requestID)
   },
 })
 

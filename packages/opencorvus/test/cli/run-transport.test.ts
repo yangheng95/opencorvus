@@ -1,3 +1,4 @@
+import {local} from "../../src/cli/interactive/i18n"
 import { expect, test } from "bun:test"
 import { t } from "../../src/cli/interactive/i18n"
 import path from "node:path"
@@ -203,7 +204,7 @@ for (const scenario of [
       if (scenario === "empty-input") {
         expect(exit).toBe(1)
         expect(events).toMatchObject([
-          { type: "error", error: { name: "Error", data: { message: "You must provide a message, a file, or a command" } } },
+          { type: "error", error: { name: "Error", data: { message: local("You must provide a message, a file, or a command", "请提供消息、文件或命令") } } },
         ])
       } else if (
         scenario === "session-stall" ||

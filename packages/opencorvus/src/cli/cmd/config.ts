@@ -1,4 +1,6 @@
 import type { Argv } from "yargs"
+import { local } from "../interactive/i18n"
+import { runErrorObject } from "../run-error"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { targetOptions } from "./run"
@@ -22,10 +24,11 @@ export const ConfigCommand = cmd({
       })
       .conflicts("global", "project")
       .check((args) => {
-        if (["get", "set", "unset"].includes(args.action) && !args.key) throw new Error("Supply a configuration key")
-        if (args.action === "set" && args.value === undefined) throw new Error("Supply a value")
+        if (["get", "set", "unset"].includes(args.action) && !args.key)
+          throw new Error(local("Supply a configuration key", "请提供配置键"))
+        if (args.action === "set" && args.value === undefined) throw new Error(local("Supply a value", "请提供配置值"))
         if (args.key?.split(".").some((s) => !s || ["__proto__", "prototype", "constructor"].includes(s)))
-          throw new Error("Invalid configuration path")
+          throw new Error(local("Invalid configuration path", "配置路径无效"))
         return true
       }),
   handler: async (args) => {
@@ -40,16 +43,20 @@ export const ConfigCommand = cmd({
         (!args.json && typeof value === "string" ? sanitize(value) : JSON.stringify(value ?? null, null, 2)) + "\n",
       )
     }
+    const scope = args.global ? "global" : args.project ? "project" : "effective"
+    let configPath: string | null = null
     try {
       await Instance.provideProjectIdentity({
         directory: resolve(args.dir ?? "."),
         fn: async () => {
           const file = args.global ? Config.globalConfigFile() : Config.projectConfigFile()
+          configPath = args.global || args.project ? file : null
           if (args.action === "path") return output(file)
           const keys = args.key?.split(".") ?? []
           if (args.action === "edit") {
             const editor = process.env.VISUAL || process.env.EDITOR
-            if (!editor) throw new Error("Set VISUAL or EDITOR to edit configuration")
+            if (!editor)
+              throw new Error(local("Set VISUAL or EDITOR to edit configuration", "请先设置 VISUAL 或 EDITOR"))
             const { mkdir } = await import("node:fs/promises")
             const { dirname } = await import("node:path")
             const { spawn } = await import("node:child_process")
@@ -59,7 +66,9 @@ export const ConfigCommand = cmd({
             await new Promise<void>((done, fail) => {
               const child = spawn(exe!, [...params, file], { stdio: "inherit" })
               child.once("error", fail)
-              child.once("exit", (code) => (code === 0 ? done() : fail(new Error("Editor exited with code " + code))))
+              child.once("exit", (code) =>
+                code === 0 ? done() : fail(new Error(local("Editor exited with code ", "编辑器退出码 ") + code)),
+              )
             })
           }
           if (args.action === "set" || args.action === "unset") {
@@ -79,19 +88,23 @@ export const ConfigCommand = cmd({
             else await Config.updateProjectPatch(patch)
             return output({ path: file, key: args.key, action: args.action })
           }
-          const config = args.global ? await Config.getGlobal() : await Config.get()
+          const config = args.global
+            ? await Config.getGlobal()
+            : args.project
+              ? await Config.getProject()
+              : await Config.get()
           if (args.action === "validate" || args.action === "edit") {
             const { validateConfigCandidate } = await import("../../config/candidate-validation")
             await validateConfigCandidate({
-              config,
+              config: Config.Info.parse(config),
               root: "config",
               projectDirectory: Instance.project.worktree,
               projectOwnedCapabilities: !args.global,
               providerScope: args.global ? "global" : "project",
             })
-            return output({ valid: true, path: file })
+            return output({ valid: true, scope, path: configPath })
           }
-          const data = args.project ? await Config.getProject() : config
+          const data = config
           // Redact the complete tree before selecting a leaf so get cannot expose
           // a secret by discarding its parent key.
           const safe = configForDisplay(data)
@@ -101,9 +114,28 @@ export const ConfigCommand = cmd({
     } catch (error) {
       const { FormatError } = await import("../error")
       const message = ProviderError.redactSensitiveProviderText(
-        FormatError(error) ?? (error instanceof Error ? error.message : "Configuration error"),
+        FormatError(error) ?? (error instanceof Error ? error.message : local("Configuration error", "配置错误")),
       )
-      process.stderr.write((args.json ? JSON.stringify({ valid: false, error: message }) : sanitize(message)) + "\n")
+      const { name, data } = runErrorObject(error)
+      if (args.json && args.action === "validate") {
+        const sourceIssues = error && typeof error === "object" && "issues" in error ? error.issues : data.issues
+        const issues = Array.isArray(sourceIssues)
+          ? sourceIssues.map(({ code, path, message }) => ({
+              code,
+              path,
+              message: ProviderError.redactSensitiveProviderText(String(message)),
+            }))
+          : []
+        output({
+          valid: false,
+          scope,
+          path: typeof data.path === "string" ? data.path : configPath,
+          name,
+          error: message,
+          issues,
+        })
+      } else
+        process.stderr.write((args.json ? JSON.stringify({ valid: false, error: message }) : sanitize(message)) + "\n")
       process.exitCode = 1
     }
   },
