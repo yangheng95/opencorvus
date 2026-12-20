@@ -3,6 +3,7 @@ import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { evaluateHabitDeliveryGuard } from "./habit-guard"
 import { completedControllerFrontier } from "@/continuous-goal/store"
 import { NotFoundError } from "@/storage/db"
 import { Session } from "."
@@ -577,6 +578,7 @@ export namespace SessionLoop {
     abort: AbortSignal,
     isLastStep: boolean,
     committedToolControl: boolean,
+    { session, config, model }: { session: Session.Info; config: Config.Info; model: Provider.Model },
   ): Promise<Session.PersistMessageInput | { reply: Message.TextPart[] } | undefined> {
     if (message.error || message.finish === "error" || message.summary || abort.aborted) return
     const missing = source.format?.type === "json_schema" && message.structured === undefined ? source.format : undefined
@@ -653,8 +655,28 @@ export namespace SessionLoop {
       stopControl.reason = error.reason
     }
     if (abort.aborted) return
-    if (!stopControl.blocked) return { reply }
-    if (stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS) {
+    const stopLimitReached = stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS
+    if (!stopControl.blocked) {
+      const result = await evaluateHabitDeliveryGuard({
+        session, config, model, message, source, abort, isLastStep, committedToolControl, stopLimitReached, replyText: text,
+      })
+      if (abort.aborted) return
+      if (result.action === "intercept") {
+        return continuation("hook", result.promptText, {
+          stop_hook: {
+            hook: "habit-delivery-guard",
+            block_count: stopHookBlockCount + 1,
+            habit_guard_block_count: result.review.attempt,
+            blocked_message_id: message.id,
+            origin_user_message_id: source.id,
+          },
+          habit_guard: result.review,
+        })
+      }
+      if (result.action === "attach") message.habitGuard = result.review
+      return { reply }
+    }
+    if (stopLimitReached) {
       log.warn("stop hook consecutive block cap reached; allowing turn completion", { sessionID, messageID: message.id, stopHookBlockCount })
       return { reply }
     }
@@ -824,7 +846,9 @@ export namespace SessionLoop {
               message.structured = localStructured
               if (message.finish === "tool-calls" && !message.error) message.finish = "stop"
             }
-            const plan = await prepareTurnCompletion(message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl)
+            const plan = await prepareTurnCompletion(
+              message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl, input,
+            )
             if (!plan || !("reply" in plan)) return plan
             if (!input.session.parentID) {
               citationText = plan.reply

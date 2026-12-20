@@ -130,6 +130,7 @@ export type AssistantMessage = {
     session_id: string
   }
   finish?: string
+  habitGuard?: HabitGuardReview
   id: string
   modelID: string
   observationFailures?: Array<{
@@ -1019,6 +1020,7 @@ export type Config = {
           timeout?: number
         }
       }
+  habit_guard?: HabitGuardConfig
   /**
    * Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events.
    */
@@ -3417,6 +3419,38 @@ export type GoogleChatChannelConfig = {
    * Optional Google Chat webhook port
    */
   webhookPort?: string
+}
+
+export type HabitGuardConfig = {
+  /**
+   * Maximum automatic rework interceptions per user turn before delivering honestly with remaining notes.
+   */
+  max_interceptions?: number
+  mode?: HabitGuardMode
+  /**
+   * Optional provider/model override ('provider/model') for the streaming Habit Delivery Guard reviewer.
+   */
+  model?: string
+}
+
+/**
+ * Habit-grounded delivery quality review mode: 'intercept' requests automatic repair before delivery, 'advisory' attaches a visible warning without auto-rework, 'off' disables review.
+ */
+export type HabitGuardMode = "intercept" | "advisory" | "off"
+
+export type HabitGuardReview = {
+  actionableFix: string
+  attempt: number
+  category: "habit_violation" | "unverified_completion" | "incomplete_request" | "scope_violation"
+  evidence: string
+  habitSources: Array<"global_memory" | "global_note" | "project_memory" | "workspace_memory">
+  maxAttempts: number
+  modelID?: string
+  providerID?: string
+  reviewedAt: number
+  summary: string
+  verdict: "intercepted" | "advisory" | "exhausted"
+  violatedHabit: string
 }
 
 export type HarnessLiveEvent =
@@ -8339,6 +8373,7 @@ export type VisibleMessage =
         session_id: string
       }
       finish?: string
+      habitGuard?: HabitGuardReview
       id: string
       modelID: string
       observationFailures?: Array<{
@@ -30423,6 +30458,7 @@ export type SessionCommandResponses = {
         session_id: string
       }
       finish?: string
+      habitGuard?: HabitGuardReview
       id: string
       modelID: string
       observationFailures?: Array<{
@@ -33150,6 +33186,7 @@ export type SessionPromptResponses = {
         session_id: string
       }
       finish?: string
+      habitGuard?: HabitGuardReview
       id: string
       modelID: string
       observationFailures?: Array<{

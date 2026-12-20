@@ -69,6 +69,29 @@ function replayToolInput(raw: unknown): Record<string, unknown> {
   return {}
 }
 
+export const HabitGuardCategorySchema = z.enum([
+  "habit_violation",
+  "unverified_completion",
+  "incomplete_request",
+  "scope_violation",
+])
+export const HabitGuardSourceSchema = z.enum(["global_memory", "global_note", "project_memory", "workspace_memory"])
+export const HabitGuardReviewSchema = z.object({
+  verdict: z.enum(["intercepted", "advisory", "exhausted"]),
+  category: HabitGuardCategorySchema,
+  violatedHabit: z.string().min(1).max(400),
+  summary: z.string().min(1).max(600),
+  evidence: z.string().min(1).max(1200),
+  actionableFix: z.string().min(1).max(800),
+  habitSources: z.array(HabitGuardSourceSchema).min(1),
+  attempt: z.number().int().min(1),
+  maxAttempts: z.number().int().min(1),
+  modelID: z.string().optional(),
+  providerID: z.string().optional(),
+  reviewedAt: z.number().int().nonnegative(),
+}).meta({ ref: "HabitGuardReview" })
+export type HabitGuardReview = z.infer<typeof HabitGuardReviewSchema>
+
 export namespace Message {
   export const OutputLengthError = NamedError.create(
     "MessageOutputLengthError",
@@ -829,6 +852,7 @@ export namespace Message {
     tokens: TokenUsage,
     billing: BillingCoverage.optional(),
     structured: z.any().optional(),
+    habitGuard: HabitGuardReviewSchema.optional(),
     variant: z.string().optional(),
     finish: z.string().optional(),
     /** Physical fencing token only. Business ingress identity is derived from

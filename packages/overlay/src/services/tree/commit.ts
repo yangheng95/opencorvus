@@ -518,7 +518,8 @@ export function handleMessageUpdated(event: any, options: { metadataOnly?: boole
   const displayRole = displayRoleForResolvedRole(rawResolvedRole)
   const qualification = actualMessageQualificationFacts(info)
   const settlement = assistantMessageSettlement(info)
-  const hasInfoDisplay = qualification.structuredResponse !== undefined || Boolean(settlement?.errorReason)
+  const hasInfoDisplay = qualification.structuredResponse !== undefined ||
+    qualification.habitGuard !== undefined || Boolean(settlement?.errorReason)
   const nextMessageInfo: MessageInfo = {
     ...qualification,
     stepParts: (existingMessage ?? pendingPartFirstMessage)?.stepParts,
@@ -599,6 +600,7 @@ export function handleMessageUpdated(event: any, options: { metadataOnly?: boole
   // Regroup ordinary cards from the authoritative message timeline; doing
   // that from live arrival order would make card identity arrival-dependent.
   const needsTimelineRegroup = priorMessageCount > 0 || insertsBeforeKnownTail
+  if (!needsTimelineRegroup) refreshCardMetadata(messageCardID, session, [nextMessageInfo])
   if (needsTimelineRegroup) {
     regroupTimelineSegments({ updatedMessageID: id })
   } else if (needsIntegrityHierarchyRebuild) {
@@ -612,8 +614,6 @@ export function handleMessageUpdated(event: any, options: { metadataOnly?: boole
   } else {
     rebuildTopLevelOrder()
   }
-
-  if (!needsTimelineRegroup) refreshCardMetadata(messageCardID, session, [nextMessageInfo])
 
   drainPendingSessionStatus(sessionID)
 }

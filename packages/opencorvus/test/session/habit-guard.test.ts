@@ -1,0 +1,393 @@
+import { expect, test } from "bun:test"
+import { mkdir, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { Config } from "@/config/config"
+import { mergeConfigConcatArrays } from "@/config/core"
+import { parseSourceLayer } from "@/config/parse"
+import { HabitGuardConfigSchema } from "@/config/schema"
+import { Identifier } from "@/id/id"
+import { GlobalUserMemory } from "@/memory/global-user-memory"
+import { ProjectMemory } from "@/memory/project-memory"
+import { insertEntry } from "@/memory/project-memory-entry"
+import { Instance } from "@/project/instance"
+import { ProjectTable } from "@/project/project.sql"
+import { settleOccurrence } from "@/rsi/occurrence"
+import { Session } from "@/session"
+import { continuationInputs } from "@/session/completed-reply"
+import {
+  collectHabitGuardEvidence,
+  collectUserHabitSources,
+  countHabitGuardBlocksInChain,
+  evaluateHabitDeliveryGuard,
+  evaluateHabitGuardEligibility,
+  isReplaySessionOrProject,
+  resolveHabitGuardPolicy,
+} from "@/session/habit-guard"
+import { Message, type HabitGuardReview } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
+import { SessionPrompt } from "@/session/prompt"
+import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { Database, sql } from "@/storage/db"
+import { defer } from "@/util/defer"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
+import { streamingModelMetadata as model } from "../fixture/streaming-language"
+
+const flag = {
+  decision: "flag",
+  category: "unverified_completion",
+  violatedHabit: "Verify changes",
+  summary: "A passing check was claimed.",
+  evidence: "The latest check exited with 1.",
+  actionableFix: "Verify the change and report the actual result.",
+  habitSources: ["workspace_memory"],
+} as const
+const flagged = async () => JSON.stringify(flag)
+const passed = async () => JSON.stringify({ decision: "pass" })
+const config = Config.Info.parse({})
+
+test("guard defaults and declared project fields merge with the global policy", () => {
+  expect(resolveHabitGuardPolicy(config)).toMatchObject({ mode: "intercept", maxInterceptions: 2 })
+  expect(HabitGuardConfigSchema.parse({})).toEqual({ mode: "intercept", max_interceptions: 2 })
+  const global = Config.Info.parse({ habit_guard: { mode: "advisory", model: "local/judge" } })
+  const layer = parseSourceLayer({ habit_guard: { max_interceptions: 3 } }, "project", global)
+  expect(resolveHabitGuardPolicy(mergeConfigConcatArrays(global, layer))).toEqual({
+    mode: "advisory", maxInterceptions: 3, model: "local/judge",
+  })
+  expect(HabitGuardConfigSchema.safeParse({ max_interceptions: 4 }).error?.issues[0]).toMatchObject({
+    code: "too_big", path: ["max_interceptions"], maximum: 3,
+  })
+  expect(HabitGuardConfigSchema.safeParse({ extra: true }).error?.issues[0].code).toBe("unrecognized_keys")
+})
+
+test("eligibility identifies each fast skip and the exact substantive delivery boundary", () => {
+  type Input = Parameters<typeof evaluateHabitGuardEligibility>[0]
+  const base: Input = {
+    mode: "intercept", message: { finish: "stop" }, session: { kind: "assistant" }, replyText: "Delivered.",
+    aborted: false, isLastStep: false, committedToolControl: false, isReplay: false, hasHabits: true,
+    completedQuestion: false, toolCount: 1, priorHabitBlocks: 0,
+  }
+  const cases: [Partial<Input>, string][] = [
+    [{ mode: "off" }, "off"],
+    [{ message: { error: new Message.AbortedError({ message: "Stopped" }).toObject() } }, "error"],
+    [{ message: { finish: "error" } }, "error"],
+    [{ message: { summary: true } }, "summary"],
+    [{ aborted: true }, "aborted"],
+    [{ isLastStep: true }, "last_step"],
+    [{ committedToolControl: true }, "tool_control"],
+    [{ session: { kind: "system" } }, "session_kind"],
+    [{ session: { kind: "root" } }, "session_kind"],
+    [{ session: { kind: "assistant", parentID: "parent" } }, "child"],
+    [{ isReplay: true }, "replay"],
+    [{ completedQuestion: true }, "question"],
+    [{ replyText: "  " }, "empty_reply"],
+    [{ hasHabits: false }, "no_habits"],
+    [{ toolCount: 0, replyText: "a".repeat(399) }, "short_chat"],
+    [{ toolCount: 0, replyText: "a".repeat(400) }, "eligible"],
+    [{ toolCount: 0, replyText: "```ts\nlet x = 1\n```" }, "eligible"],
+    [{ toolCount: 0, priorHabitBlocks: 1 }, "eligible"],
+    [{ mode: "advisory" }, "eligible"],
+    [{ session: { kind: "mission" } }, "eligible"],
+    [{ session: { kind: "orchestrator" } }, "eligible"],
+  ]
+  for (const [change, reason] of cases) expect(evaluateHabitGuardEligibility({ ...base, ...change })).toBe(reason)
+})
+
+async function withSession(run: (session: Session.Info) => Promise<void>) {
+  await resetMemoryDatabase()
+  await using project = await memoryDirectory()
+  await mkdir(path.join(project.path, ".opencorvus"), { recursive: true })
+  await writeFile(path.join(project.path, ".opencorvus", "MEMORY.md"), "Verify changes\npassword=example")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => run(await Session.create({ kind: "assistant", title: "Delivery review" })),
+  })
+}
+
+test("live memory documents and registered explicit notes contribute labeled, redacted evidence", async () => {
+  await withSession(async session => {
+    const { projectID } = session
+    const saved = GlobalUserMemory.readForPrompt()
+    const updated = GlobalUserMemory.updateContent({ content: "Be concise.", expectedRevision: saved.revision })
+    const note = GlobalUserMemory.addNote({ content: "Use metric units.", sourceProjectID: projectID })
+    try {
+      Database.immediateTransaction(db => {
+        const occurrenceID = "test-preference"
+        insertEntry(db, {
+          version: 1, projectID, occurrenceKind: "message", occurrenceID, ownerKind: "conversation",
+          ownerID: session.id, sessionID: session.id, ownerNameAtCapture: session.title, surface: "session.prompt",
+          timeCreated: Date.now(), text: "Check imports.", attachments: [], context: [],
+        })
+        const revision = ProjectMemory.readForPrompt(projectID).revision
+        ProjectMemory.beginOrganizerAttemptInTransaction(db, { projectID, leaseID: occurrenceID, expectedRevision: revision })
+        ProjectMemory.commitOrganizationInTransaction(db, {
+          projectID, leaseID: occurrenceID, baseRevision: revision, coveredOccurrenceIDs: [occurrenceID], markdown: "Check imports.",
+        })
+      })
+      const sources = await collectUserHabitSources({ projectID, workspaceRoot: session.directory, config })
+      expect(sources).toEqual([
+        { source: "global_memory", text: "Be concise." },
+        { source: "global_note", text: "Use metric units." },
+        { source: "project_memory", text: "Check imports." },
+        { source: "workspace_memory", text: "## Workspace .opencorvus/MEMORY.md\n\nVerify changes\npassword=<redacted>" },
+      ])
+      expect(isReplaySessionOrProject({ projectID, metadata: { rsiRunID: "replay" } })).toBe(true)
+      const replay = crypto.randomUUID()
+      Database.immediateTransaction(db => {
+        const op = settleOccurrence(db, {
+          kind: "task", projectID, sessionID: session.id, taskID: replay, ingressID: replay, dispositionID: replay,
+          terminal: "resolved",
+        })
+        db.run(sql`INSERT INTO rsi_family VALUES(${replay},'hot')`)
+        db.run(sql`INSERT INTO rsi_capsule_revision VALUES(${replay},'global',${replay},1,'{}','{}','eligible',${Date.now()})`)
+        db.run(sql`INSERT INTO rsi_evaluation_plan VALUES(${replay},${op},'qualification','{}',1,0,'running')`)
+        db.run(sql`INSERT INTO rsi_plan_member VALUES(${replay},${replay},${replay},'{}',1)`)
+        db.run(sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state)
+          VALUES(${replay},${replay},${replay},'base',1,1,'running')`)
+        db.insert(ProjectTable).values({
+          id: replay, worktree: path.join(session.directory, replay), sandboxes: [], replay_run_id: replay,
+        }).run()
+      })
+      expect(isReplaySessionOrProject({ projectID: replay })).toBe(true)
+    } finally {
+      GlobalUserMemory.removeNote(note.id)
+      GlobalUserMemory.updateContent({ content: saved.content, expectedRevision: updated.revision })
+    }
+  })
+}, 30_000)
+
+async function user(sessionID: string, text: string, extra?: Message.User["extra"]) {
+  const info: Message.User = {
+    sessionID, role: "user", author: extra ? "hook" : "user", id: Identifier.ascending("message"),
+    agent: "chat", model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() }, extra,
+  }
+  await Session.persistMessage({ info, parts: [{ type: "text", id: Identifier.ascending("part"), sessionID, messageID: info.id, text }] })
+  return info
+}
+
+async function draft(source: Message.User, accepted = continuationInputs(source) ?? [source.id]) {
+  const message: Message.Assistant = {
+    id: Identifier.ascending("message"), sessionID: source.sessionID, parentID: source.id,
+    acceptedInputMessageIDs: accepted, role: "assistant", author: "chat", agent: "chat",
+    path: { cwd: Instance.directory, root: Instance.worktree }, modelID: model.id, providerID: model.providerID,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    cost: 0, time: { created: Date.now() },
+  }
+  return Message.Assistant.parse(await Session.updateMessage(message))
+}
+
+async function tool(message: Message.Assistant, tool: string, input: Record<string, unknown>, output: string,
+  metadata: Record<string, unknown>, failed = false) {
+  const id = Identifier.ascending("part")
+  const part = { id, messageID: message.id, sessionID: message.sessionID, type: "tool" as const, callID: id, tool }
+  const start = Date.now()
+  await Session.updatePart({ ...part, state: { status: "running", input, time: { start } } })
+  const time = { start, end: start + 1 }
+  await Session.updatePart({ ...part, state: failed ? {
+    status: "error", input, metadata, time, failure: {
+      kind: "execution", name: "CheckError", originSite: "bash", classification: "tool-execution", message: output,
+    },
+  } : { status: "completed", input, metadata, time, output, title: tool } })
+}
+
+test("evidence retains steering, all tool totals, recent outcomes, exit codes, edits and redacted tails", async () => {
+  await withSession(async session => {
+    const original = await user(session.id, "Fix the build. token=example")
+    const first = await draft(original)
+    await tool(first, "bash", { command: "bun test" }, "failed", { exit: 1 })
+    await Session.updateMessage({ ...first, finish: "tool-calls", time: { ...first.time, completed: Date.now() } })
+    const source = await user(session.id, "Also check types.")
+    const message = await draft(source, [original.id, source.id])
+    for (let i = 0; i < 29; i++) await tool(message, "read", { filePath: "source.ts" }, "line", {})
+    await tool(message, "apply_patch", {}, "updated", { files: [{ filePath: "source.ts", type: "update" }] })
+    await tool(message, "bash", { command: "bun run --cwd app typecheck token=example" }, "x".repeat(500) + " passed", { exit: 0 })
+    await tool(message, "bash", { command: "bun run build" }, "failure password=example", { exit: 2 }, true)
+    const evidence = collectHabitGuardEvidence({ source, message, replyText: "Delivered. Bearer sample" })
+    expect(evidence.userRequest).toBe("Fix the build. token=<redacted>\n\nAlso check types.")
+    expect(evidence.reply).toBe("Delivered. Bearer <redacted>")
+    expect(evidence.summary).toEqual({ totalTools: 33, failedTools: 2, modifiedFiles: 1, checks: { passed: 1, failed: 2, unknown: 0 } })
+    expect(evidence.tools).toHaveLength(32)
+    expect(evidence.tools.slice(-3)).toMatchObject([
+      { tool: "apply_patch", modifiedFiles: ["source.ts"] },
+      { status: "completed", input: "command=bun run --cwd app typecheck token=<redacted>", exit: 0, outputTail: "x".repeat(393) + " passed" },
+      { status: "error", exit: 2, outputTail: "failure password=<redacted>" },
+    ])
+  })
+}, 30_000)
+
+function delivery(session: Session.Info, source: Message.User, message: Message.Assistant) {
+  return {
+    session, source, message, model, config,
+    replyText: "```text\nDone\n```",
+    abort: new AbortController().signal, isLastStep: false, committedToolControl: false,
+  }
+}
+
+test("reviewer routes pass, advisory, global exhaustion and malformed or unavailable reviews", async () => {
+  await withSession(async session => {
+    const source = await user(session.id, "Check this change.")
+    const input = delivery(session, source, await draft(source))
+    const advisory = Config.Info.parse({ habit_guard: { mode: "advisory" } })
+    let sent: unknown
+    const result = await evaluateHabitDeliveryGuard({
+      ...input, config: advisory,
+      reviewStream: async request => {
+        sent = JSON.parse(request.user)
+        return flagged()
+      },
+    })
+    expect(sent).toMatchObject({
+      userRequest: "Check this change.", reply: input.replyText,
+      habits: expect.arrayContaining([expect.objectContaining({ source: "workspace_memory" })]),
+    })
+    expect(result).toMatchObject({
+      action: "attach", review: { verdict: "advisory", attempt: 1, maxAttempts: 2, providerID: model.providerID, modelID: model.id },
+    })
+    expect(await evaluateHabitDeliveryGuard({
+      ...input, config: advisory,
+      reviewStream: async () => "```json\n" + await flagged() + "\n```",
+    })).toMatchObject({
+      action: "attach", review: { verdict: "advisory", attempt: 1, maxAttempts: 2 },
+    })
+    expect(await evaluateHabitDeliveryGuard({ ...input, stopLimitReached: true, reviewStream: flagged }))
+      .toMatchObject({ action: "attach", review: { verdict: "exhausted" } })
+    for (const reviewStream of [
+      passed, async () => "not JSON", async () => JSON.stringify({ ...flag, extra: 1 }),
+      async () => JSON.stringify({ ...flag, habitSources: ["project_memory"] }),
+      async () => { throw new Error("Provider unavailable") },
+      async () => { throw new DOMException("Review timeout", "TimeoutError") },
+    ]) {
+      expect(await evaluateHabitDeliveryGuard({ ...input, reviewStream })).toEqual({ action: "pass" })
+    }
+    expect(await evaluateHabitDeliveryGuard({ ...input, model: undefined, reviewStream: flagged })).toEqual({ action: "pass" })
+    const owner = new AbortController()
+    const cancelled = await evaluateHabitDeliveryGuard({
+      ...input, abort: owner.signal, reviewStream: async () => {
+        owner.abort()
+        return new Promise<string>(() => {})
+      },
+    })
+    expect(cancelled).toEqual({ action: "pass" })
+  })
+}, 30_000)
+
+async function block(message: Message.Assistant, count: number, review?: HabitGuardReview) {
+  await Session.updateMessage({ ...message, time: { ...message.time, completed: Date.now() } })
+  const source = await user(message.sessionID, review?.summary ?? "Regular Stop", {
+    stop_hook: {
+      hook: review ? "habit-delivery-guard" : "regular", block_count: count,
+      habit_guard_block_count: review?.attempt, blocked_message_id: message.id, origin_user_message_id: message.parentID,
+    },
+    habit_guard: review,
+  })
+  return Message.User.parse(MessageStore.info({ sessionID: message.sessionID, messageID: source.id }))
+}
+
+function recoveries(sessionID: string) {
+  return Database.use(db => db.all<{ kind: string; evidence: string }>(sql`
+    SELECT kind, evidence FROM rsi_friction_event WHERE session_id=${sessionID}
+      AND kind='verifier_rejection_recovery' ORDER BY rowid`))
+    .map(row => ({ kind: row.kind, ...JSON.parse(row.evidence) }))
+}
+
+test("interleaved Stop receipts survive reload, enforce per-turn repair limits and settle one recovery per habit", async () => {
+  await withSession(async session => {
+    const original = await user(session.id, "Fix the issue.")
+    const first = await draft(original)
+    const result = await evaluateHabitDeliveryGuard({ ...delivery(session, original, first), reviewStream: flagged })
+    expect(result).toMatchObject({ action: "intercept", review: { verdict: "intercepted", attempt: 1 } })
+    if (result.action !== "intercept") throw new Error("Expected a repair request")
+    expect(result.promptText).toContain(flag.actionableFix)
+    const hook = await block(first, 1, result.review)
+    const ordinary = await block(await draft(hook), 2)
+    expect(countHabitGuardBlocksInChain(session.id, ordinary)).toBe(1)
+    const second = await draft(ordinary)
+    const next = { ...delivery(session, ordinary, second), replyText: "Done" }
+    expect(collectHabitGuardEvidence(next)).toMatchObject({
+      userRequest: "Fix the issue.", priorHabitBlocks: 1,
+      previousInterception: { violatedHabit: flag.violatedHabit, actionableFix: flag.actionableFix },
+    })
+    const retry = await evaluateHabitDeliveryGuard({ ...next, reviewStream: flagged })
+    expect(retry).toMatchObject({ action: "intercept", review: { verdict: "intercepted", attempt: 2 } })
+    if (retry.action !== "intercept") throw new Error("Expected a second repair request")
+    const repeated = await block(second, 3, { ...retry.review, violatedHabit: " VERIFY   changes " })
+    const finalHook = await block(await draft(repeated), 4)
+    expect(countHabitGuardBlocksInChain(session.id, finalHook)).toBe(2)
+    const final = await draft(finalHook)
+    const review = delivery(session, finalHook, final)
+    expect(await evaluateHabitDeliveryGuard({ ...review, reviewStream: flagged })).toMatchObject({
+      action: "attach", review: { verdict: "exhausted", attempt: 2, maxAttempts: 2 },
+    })
+    expect(await evaluateHabitDeliveryGuard({ ...review, reviewStream: passed })).toEqual({ action: "pass" })
+    await Session.updateMessage({ ...final, finish: "stop", time: { ...final.time, completed: Date.now() } })
+    Database.immediateTransaction(db => settleOccurrence(db, {
+      kind: "session", projectID: session.projectID, sessionID: session.id,
+      userMessageID: finalHook.id, terminalAssistantMessageID: final.id,
+    }))
+    expect(recoveries(session.id)).toEqual([{
+      kind: "verifier_rejection_recovery", habit: flag.violatedHabit, category: flag.category,
+      messageID: hook.id, summary: flag.summary,
+    }])
+  })
+}, 30_000)
+
+test("real streaming completion commits visible repairs and the exhausted review on the delivered assistant", async () => {
+  await resetMemoryDatabase()
+  await using project = await memoryDirectory()
+  const reviewerID = "delivery-review"
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, memoryModelID: reviewerID, memoryReply: flagged,
+    promptDeltas: [{ content: "```text\nAll checks passed.\n```" }],
+  })
+  try {
+    const primary = { providerID: "local-guard", modelID: "session-prompt-owner-model" }
+    const definition = controlledProviderDefinition(primary.modelID, provider.apiURL)
+    const reviewer = controlledProviderDefinition(reviewerID, provider.apiURL)
+    const root = path.join(project.path, ".opencorvus")
+    await mkdir(root, { recursive: true })
+    await writeFile(path.join(root, "MEMORY.md"), flag.violatedHabit)
+    await writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify({
+      model: primary.providerID + "/" + primary.modelID,
+      enabled_providers: [primary.providerID], browser: { enabled: false }, computer: { enabled: false },
+      provider: { [primary.providerID]: { ...definition, models: { ...definition.models, ...reviewer.models } } },
+      habit_guard: { model: primary.providerID + "/" + reviewerID, max_interceptions: 1 },
+    }))
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Guard integration" })
+        // A successful chat delivery keeps its resident prompt in standby for later input.
+        await using cleanup = defer(async () => {
+          SessionPrompt.cancel(session.id, project.path, createExecutionCancellationOrigin({
+            actor: "runtime", source: "process.shutdown", surface: "habit-guard-test",
+            reason: "Release the test session after delivery", targetSessionID: session.id,
+          }))
+          await SessionPrompt.waitForFinish(session.id, project.path)
+        })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "chat", model: primary,
+          parts: [{ type: "text", text: "Deliver the change." }],
+        })
+        const transcript = await Session.messages({ sessionID: session.id })
+        const [request, draft, hook, delivered] = transcript
+        expect(transcript.map(row => row.info.author)).toEqual(["user", "chat", "hook", "chat"])
+        expect(hook.info).toMatchObject({ extra: {
+          stop_hook: { hook: "habit-delivery-guard", block_count: 1, habit_guard_block_count: 1,
+            blocked_message_id: draft.info.id, origin_user_message_id: request.info.id },
+          habit_guard: { verdict: "intercepted", attempt: 1, modelID: reviewerID },
+        } })
+        expect(hook.parts).toContainEqual(expect.objectContaining({ type: "text", text: expect.stringContaining(flag.evidence) }))
+        expect(delivered.info).toMatchObject({
+          id: reply.info.id, finish: "stop", acceptedInputMessageIDs: [request.info.id, hook.info.id],
+          habitGuard: { verdict: "exhausted", attempt: 1, maxAttempts: 1, modelID: reviewerID, summary: flag.summary },
+        })
+        expect(provider.requests.filter(row => row.kind === "memory").map(row => row.body)).toMatchObject([
+          { model: reviewerID, stream: true }, { model: reviewerID, stream: true },
+        ])
+        expect(recoveries(session.id)).toMatchObject([{ messageID: hook.info.id, habit: flag.violatedHabit }])
+      },
+    })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)

@@ -17,7 +17,8 @@ import {
   assistantStructuredResponseText,
 } from "../../utils/message-part"
 import { type TurnUsageContribution, aggregateTurnUsage } from "../../utils/turn-usage"
-import { setCardTreeStore, cardTreeStore } from "../../store/card-tree"
+import { setCardTreeStore, cardTreeStore, type CardNode } from "../../store/card-tree"
+import { extractAssistantHabitGuardReview, extractUserHabitGuardReview } from "../../utils/habit-guard"
 import { promptTokenCount } from "../../utils/format-usage"
 import { markCardStatsDirty } from "../../store/card-tree-stats"
 import { resolveStepThroughput } from "@opencorvus-ai/util/token-throughput"
@@ -117,9 +118,46 @@ export function retainMessageMetadata(session: SessionInfo, messageID: string, i
   else session.messageModels.delete(messageID)
 }
 
+export function habitGuardCardFields(owners: readonly Pick<MessageInfo, "id" | "role" | "habitGuard">[]) {
+  let habitGuard: CardNode["habitGuard"]
+  let habitGuardReviews: CardNode["habitGuardReviews"]
+  for (const owner of owners) {
+    if (!owner.habitGuard) continue
+    if (owner.role === "user") habitGuard = owner.habitGuard
+    if (owner.role === "assistant") {
+      habitGuardReviews ??= []
+      habitGuardReviews.push({ messageID: owner.id, review: owner.habitGuard })
+    }
+  }
+  return { habitGuard, habitGuardReviews }
+}
+
+function sameReview(left: CardNode["habitGuard"], right: CardNode["habitGuard"]): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  return left.verdict === right.verdict && left.category === right.category &&
+    left.violatedHabit === right.violatedHabit && left.summary === right.summary &&
+    left.evidence === right.evidence && left.actionableFix === right.actionableFix &&
+    left.attempt === right.attempt && left.maxAttempts === right.maxAttempts &&
+    left.modelID === right.modelID && left.providerID === right.providerID && left.reviewedAt === right.reviewedAt &&
+    left.habitSources.length === right.habitSources.length &&
+    left.habitSources.every((source, index) => source === right.habitSources[index])
+}
+
+export function sameHabitGuardCardFields(existing: CardNode, fields: Pick<CardNode, "habitGuard" | "habitGuardReviews">) {
+  if (!sameReview(existing.habitGuard, fields.habitGuard)) return false
+  const current = existing.habitGuardReviews ?? []
+  const next = fields.habitGuardReviews ?? []
+  return current.length === next.length && current.every((item, index) =>
+    item.messageID === next[index].messageID && sameReview(item.review, next[index].review),
+  )
+}
+
 // Each timeline segment already buckets its owners by Session and card, including
 // metadata-only messages. Read just those IDs, even during a full replay.
 export function refreshCardMetadata(cardID: string, session: SessionInfo, owners: readonly MessageInfo[]): void {
+  const guard = habitGuardCardFields(owners)
+  if (!sameHabitGuardCardFields(cardTreeStore.cards[cardID], guard)) setCardTreeStore("cards", cardID, guard)
   const contributions: TurnUsageContribution[] = []
   let sharedModel: MessageModelProjection | undefined
   let mixed = false
@@ -263,8 +301,8 @@ export function validateIncomingFullMessage(info: any, parts: any[], admittedSou
 export function actualMessageQualificationFacts(
   info: any,
 ): Pick<
-  ProjectedMessageFacts,
-  "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse"
+  MessageInfo,
+  "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse" | "habitGuard"
 > & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step"; summary: boolean } {
   const accepted = info.acceptedInputMessageIDs
   const completed = info.time?.completed
@@ -282,6 +320,7 @@ export function actualMessageQualificationFacts(
     finish: typeof info.finish === "string" ? info.finish : undefined,
     hasError: info.error !== undefined && info.error !== null,
     structuredResponse: assistantStructuredResponseText(info),
+    habitGuard: info.role === "user" ? extractUserHabitGuardReview(info) : extractAssistantHabitGuardReview(info),
   }
 }
 

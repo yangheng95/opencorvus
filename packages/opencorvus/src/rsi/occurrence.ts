@@ -1,4 +1,5 @@
 import path from "node:path"
+import { HabitGuardReviewSchema } from "@/session/message"
 import type { ToolOutcomePartData } from "@/session/session.sql"
 import { completedToolOutcomeOutputs } from "@/session/tool-outcome-facts"
 import { reviewJudgment } from "@/workbench/review-judgment"
@@ -112,6 +113,28 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
             ? "rejected"
             : undefined,
     }
+  })
+}
+
+function habitGuardInterceptions(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number) {
+  const rows = db.all<{ messageID: string; review: string }>(sql`
+    SELECT m.id messageID, json_extract(m.data,'$.extra.habit_guard') review
+    FROM session_event e JOIN message m ON m.session_id=e.session_id AND m.id=e.ref_id
+    WHERE e.session_id=${x.sessionID} AND e.kind='user_input' AND e.seq BETWEEN ${from} AND ${through}
+      AND json_extract(m.data,'$.role')='user' AND json_extract(m.data,'$.author')='hook'
+      AND json_type(m.data,'$.copySources') IS NULL
+      AND json_extract(m.data,'$.extra.habit_guard.verdict')='intercepted'
+    ORDER BY e.seq`)
+  const seen = new Set<string>()
+  return rows.flatMap(({ messageID, review }) => {
+    const parsed = HabitGuardReviewSchema.safeParse(JSON.parse(review))
+    if (!parsed.success) return []
+    const { violatedHabit: habit, category, summary } = parsed.data
+    const normalizedHabit = habit.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase()
+    const target = `habit_guard:${category}:${normalizedHabit}`
+    if (!normalizedHabit || seen.has(target)) return []
+    seen.add(target)
+    return [{ target, details: { habit, category, messageID, summary } }]
   })
 }
 
@@ -239,16 +262,25 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const session = db.get<{ kind: string; run: string | null }>(
     sql`SELECT s.kind,coalesce(json_extract(s.metadata,'$.rsiRunID'),p.replay_run_id) run FROM session s JOIN project p ON p.id=s.project_id WHERE s.id=${x.sessionID} AND s.project_id=${x.projectID}`,
   )
-  if (!session || session.run || (x.kind === "session" && ["root", "mission"].includes(session.kind))) return
+  if (!session || session.run != null || (x.kind === "session" && ["root", "mission"].includes(session.kind))) return
   const prior = db.get<{ id: string }>(sql`SELECT id FROM rsi_operation WHERE scope_key=${scope} AND idem=${id}`)
   if (prior) return prior.id
   const through = db.get<{ n: number }>(
     sql`SELECT coalesce(max(seq),0) n FROM session_event WHERE session_id=${x.sessionID}`,
   )!.n
+  // The final parent may itself be a later Stop or structured-output continuation.
+  // Include earlier guard receipts accepted by this exact terminal reply.
   const start =
     x.kind === "session"
       ? db.get<{ seq: number }>(
-          sql`SELECT seq FROM session_event WHERE session_id=${x.sessionID} AND kind='user_input' AND ref_id=${x.userMessageID}`,
+          sql`SELECT min(seq) seq FROM session_event WHERE session_id=${x.sessionID} AND kind='user_input'
+            AND (ref_id=${x.userMessageID} OR ref_id IN (
+              SELECT h.id FROM message a, json_each(a.data,'$.acceptedInputMessageIDs') i
+              JOIN message h ON h.id=i.value AND h.session_id=a.session_id
+              WHERE a.id=${x.terminalAssistantMessageID} AND a.session_id=${x.sessionID}
+                AND json_extract(h.data,'$.author')='hook'
+                AND json_extract(h.data,'$.extra.habit_guard.verdict')='intercepted'
+            ))`,
         )?.seq
       : 1
   if (!start) return
@@ -307,6 +339,11 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const review = x.kind === "task" ? taskReviews(db, x.taskID, scope) : undefined
   const signals = [...FrictionCollector.signals(rows), ...(review?.signals ?? [])]
   const identity = { ...x, occurrenceID: id }
+  if (successful) {
+    for (const { target, details } of habitGuardInterceptions(db, x, from, through)) {
+      FrictionCollector.append(db, identity, "verifier_rejection_recovery", target, details)
+    }
+  }
   for (const signal of signals)
     FrictionCollector.append(db, identity, signal.kind, signal.target, {
       parts: signal.parts,

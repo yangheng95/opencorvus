@@ -473,6 +473,9 @@
           "finish": {
             "type": "string"
           },
+          "habitGuard": {
+            "$ref": "#/components/schemas/HabitGuardReview"
+          },
           "id": {
             "type": "string"
           },
@@ -3613,6 +3616,9 @@
                 "type": "object"
               }
             ]
+          },
+          "habit_guard": {
+            "$ref": "#/components/schemas/HabitGuardConfig"
           },
           "hooks": {
             "additionalProperties": false,
@@ -12385,6 +12391,125 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "HabitGuardConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "max_interceptions": {
+            "default": 2,
+            "description": "Maximum automatic rework interceptions per user turn before delivering honestly with remaining notes.",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HabitGuardMode"
+          },
+          "model": {
+            "description": "Optional provider/model override ('provider/model') for the streaming Habit Delivery Guard reviewer.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "HabitGuardMode": {
+        "default": "intercept",
+        "description": "Habit-grounded delivery quality review mode: 'intercept' requests automatic repair before delivery, 'advisory' attaches a visible warning without auto-rework, 'off' disables review.",
+        "enum": [
+          "intercept",
+          "advisory",
+          "off"
+        ],
+        "type": "string"
+      },
+      "HabitGuardReview": {
+        "properties": {
+          "actionableFix": {
+            "maxLength": 800,
+            "minLength": 1,
+            "type": "string"
+          },
+          "attempt": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "category": {
+            "enum": [
+              "habit_violation",
+              "unverified_completion",
+              "incomplete_request",
+              "scope_violation"
+            ],
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 1200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "habitSources": {
+            "items": {
+              "enum": [
+                "global_memory",
+                "global_note",
+                "project_memory",
+                "workspace_memory"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxAttempts": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "modelID": {
+            "type": "string"
+          },
+          "providerID": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "summary": {
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "intercepted",
+              "advisory",
+              "exhausted"
+            ],
+            "type": "string"
+          },
+          "violatedHabit": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "category",
+          "violatedHabit",
+          "summary",
+          "evidence",
+          "actionableFix",
+          "habitSources",
+          "attempt",
+          "maxAttempts",
+          "reviewedAt"
+        ],
         "type": "object"
       },
       "HarnessLiveEvent": {
@@ -30069,6 +30194,9 @@
               },
               "finish": {
                 "type": "string"
+              },
+              "habitGuard": {
+                "$ref": "#/components/schemas/HabitGuardReview"
               },
               "id": {
                 "type": "string"
@@ -93923,6 +94051,9 @@
                         "finish": {
                           "type": "string"
                         },
+                        "habitGuard": {
+                          "$ref": "#/components/schemas/HabitGuardReview"
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -103896,6 +104027,9 @@
                         },
                         "finish": {
                           "type": "string"
+                        },
+                        "habitGuard": {
+                          "$ref": "#/components/schemas/HabitGuardReview"
                         },
                         "id": {
                           "type": "string"

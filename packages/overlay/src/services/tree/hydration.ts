@@ -130,8 +130,9 @@ export function prepareConversationView(view: any, transcript: any[]): PreparedC
         throw new Error(`hydrateConversationView: duplicate part ${partID} in session ${sessionID}`)
       partOwners.set(partOwnerKey, id)
     }
+    const qualification = actualMessageQualificationFacts(info)
     const metadata: MessageInfo = {
-      ...actualMessageQualificationFacts(info),
+      ...qualification,
       id,
       sessionID,
       sessionAgentID,
@@ -149,7 +150,8 @@ export function prepareConversationView(view: any, transcript: any[]): PreparedC
       parentMessageID: String(info.parentID || ""),
       serverTimeConfirmed: true,
       contextKind: messageContextKind(origin, info.extra),
-      metadataOnly: true,
+      // The server's view can omit a review-only message with no displayable parts.
+      metadataOnly: qualification.habitGuard === undefined,
       settlement: assistantMessageSettlement(info),
     }
     replaceActualPartFacts(metadata, payload.parts)

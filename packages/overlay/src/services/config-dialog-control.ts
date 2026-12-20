@@ -7,6 +7,7 @@ const CONFIG_DIALOG_TABS = new Set<ConfigDialogTab>(CONFIG_SECTIONS.map((section
 const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?: string }> = {
   mcp: { tab: "mcp", elementID: "mcpList" },
   "personal-preferences": { tab: "memory", elementID: "globalUserPreferencesSection" },
+  "habit-delivery-guard": { tab: "memory", elementID: "habitDeliveryGuardSection" },
 }
 
 let configSectionFocusFrame = 0

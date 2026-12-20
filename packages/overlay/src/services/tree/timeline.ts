@@ -21,7 +21,7 @@ import {
   type CardTerminalReason,
   setCardTreeStore,
 } from "../../store/card-tree"
-import { isGoalControllerMessage, roleLabel } from "../../utils/message"
+import { isGoalControllerMessage, roleLabel, userMessageAuthorLabel } from "../../utils/message"
 import { createRoot, createMemo } from "solid-js"
 import {
   messages,
@@ -39,7 +39,7 @@ import { isBoundaryMessagePart, countPendingUserInputs } from "../../utils/messa
 import { boardStore } from "../../store/board"
 import { interactionToCardSeeds } from "../../utils/interaction"
 import { stageAccent } from "../../utils/card-color"
-import { refreshCardMetadata } from "./message-facts"
+import { habitGuardCardFields, refreshCardMetadata, sameHabitGuardCardFields } from "./message-facts"
 import { rebuildCardHierarchy } from "./hierarchy"
 
 function timelineCardID(stage: string, sessionID: string, messageID: string): string {
@@ -52,6 +52,8 @@ function timelineSegmentKey(message: MessageInfo, session: SessionInfo, stage: s
     sessionID: message.sessionID,
     agentID: isUserStage(stage) ? "" : message.agentID,
     author: isUserStage(stage) ? message.author : undefined,
+    // A hook can share the receiving agent's stage. Its notice replaces only its own prompt.
+    guardContinuation: message.role === "user" && message.habitGuard ? message.id : undefined,
     stage,
     parentSessionID: message.parentSessionID || session.parentSessionID || "",
   })
@@ -167,6 +169,8 @@ function projectedCardIsUnchanged(
     collapsedContexts: NonNullable<CardNode["collapsedContexts"]>
     messageFailures: NonNullable<CardNode["messageFailures"]>
     structuredResponses: NonNullable<CardNode["structuredResponses"]>
+    habitGuard: CardNode["habitGuard"]
+    habitGuardReviews: CardNode["habitGuardReviews"]
     pendingInputCount: number
     steered: boolean
   },
@@ -225,6 +229,7 @@ function projectedCardIsUnchanged(
       next = fields.structuredResponses[index]
     if (current.messageID !== next.messageID || current.text !== next.text) return false
   }
+  if (!sameHabitGuardCardFields(existing, fields)) return false
   if (currentParts.length !== parts.length) return false
   for (let index = 0; index < currentParts.length; index += 1) {
     if (!projectedPartIsUnchanged(currentParts[index], parts[index])) return false
@@ -470,6 +475,7 @@ export function regroupTimelineSegments(
       terminalReason: settlement?.terminalReason ?? (hasCurrentAssistant ? undefined : existing?.terminalReason),
       errorReason: failure?.errorReason ?? (hasCurrentAssistant ? undefined : existing?.errorReason),
       errorDetails: failure ? failure.errorDetails : hasCurrentAssistant ? undefined : existing?.errorDetails,
+      ...habitGuardCardFields(displayMessages),
       collapsedContexts: displayMessages.flatMap(({ id, contextKind }) =>
         contextKind ? [{ messageID: id, kind: contextKind }] : [],
       ),
@@ -511,7 +517,7 @@ export function regroupTimelineSegments(
           messageID: message.id,
           role: message.stage,
           roleLabel:
-            isUserStage(message.stage) && message.author !== "user" ? message.author : roleLabel(message.stage),
+            isUserStage(message.stage) ? userMessageAuthorLabel(message.author) : roleLabel(message.stage),
           time: message.time > 0 ? message.time : undefined,
         }
         segment.session.partIndex.set(boundaryKey, {

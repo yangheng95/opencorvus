@@ -1,6 +1,7 @@
 # 2026-12 Records
 
 - [英文版 Office 场景自进化产品宣传片与英文官网主页更新方案](2026-12-21-english-office-rsi-video-and-homepage.md)
+- [基于用户习惯的智能体交付自动质检与拦截方案（Habit Delivery Guard）](2026-12-21-habit-delivery-guard.md)
 - [官网主页「首屏视频 + 真实成品案例」聚焦改版方案](2026-12-20-homepage-video-hero-and-cases-redesign.md)
 - [OpenCorvus 第七轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 34–39）](2026-12-20-round7-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus `0.3.0beta` 发布前全链路算法与前端深度审计及根因修复方案](2026-12-20-v0-3-0-beta-pre-release-audit-and-fixes.md)

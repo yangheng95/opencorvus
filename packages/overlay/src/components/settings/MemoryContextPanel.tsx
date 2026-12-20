@@ -1,6 +1,9 @@
 import { Feedback } from "../ui/Feedback"
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { patchGlobalConfig } from "../../services/config"
+import { loadConfigInfo } from "../../services/config-load"
+import { appStore } from "../../store/app"
 import { activeProjectDirectory } from "../../services/project-directory"
 import {
   addGlobalUserMemoryNote,
@@ -24,7 +27,8 @@ import {
 import { loadWorkLedger, type WorkLedgerCursor } from "../../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../../services/sse"
 import { matchesSearchTerms } from "../../services/text-search"
-import { formatErrorDetails } from "../../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
+import { normalizeHabitGuardConfig, type HabitGuardConfig, type HabitGuardMode } from "../../utils/habit-guard"
 import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../../utils/project-directory"
 import { localeTag, t } from "../../utils/i18n"
 import { MemoryPanel } from "../MemoryPanel"
@@ -35,8 +39,9 @@ import { Button } from "../ui/Button"
 import { ComboboxControl } from "../ui/ComboboxControl"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
+import { SegmentedControl } from "../ui/SegmentedControl"
 import { TextField } from "../ui/TextField"
-import { SettingsEmpty, SettingsGroup, SettingsPanel } from "./layout"
+import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 
 interface MemoryProjectOption {
   key: string
@@ -146,6 +151,45 @@ export function MemoryContextPanel() {
     return state.status === "error" || state.status === "retrying" ? state : undefined
   })
 
+  const guard = createMemo(() => normalizeHabitGuardConfig(appStore.config?.habit_guard))
+  const hasHabits = () => Boolean(globalValue()?.content?.trim() || globalValue()?.notes?.length)
+  const [savingGuard, setSavingGuard] = createSignal(false)
+  const [guardError, setGuardError] = createSignal<{ saved: boolean; message: string }>()
+  const guardDisabled = () => !appStore.connected || !appStore.config || savingGuard()
+  const guardModes = (["intercept", "advisory", "off"] as const).map((value) => ({
+    value,
+    get label() { return t(`habit_guard.settings.mode.${value}`) },
+    get disabled() { return guardDisabled() },
+  }))
+  const guardLimits = ["1", "2", "3"].map((value) => ({
+    value,
+    get label() { return t(`habit_guard.settings.limit.${value}`) },
+    get disabled() { return guardDisabled() },
+  }))
+
+  async function changeGuard(change: Pick<HabitGuardConfig, "mode" | "max_interceptions">) {
+    if (guardDisabled()) return
+    const authority = captureApiAuthority()
+    const nextConfig = { ...guard(), ...change }
+    let saved = false
+    setGuardError(undefined)
+    setSavingGuard(true)
+    try {
+      await patchGlobalConfig({ habit_guard: nextConfig }, { authority })
+      saved = true
+      // Global receipts cannot replace the active project's merged configuration.
+      if (isApiAuthorityCurrent(authority) && activeProjectDirectory()) {
+        const issues = await loadConfigInfo(undefined, { authority })
+        const failure = issues.find((issue) => issue.resource === "config")
+        if (failure) throw failure.cause
+      }
+    } catch (error) {
+      if (isApiAuthorityCurrent(authority)) setGuardError({ saved, message: formatErrorSummary(error) })
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setSavingGuard(false)
+    }
+  }
+
   // Project MEMORY.MD state
   const [documentState, setDocumentState] = createSignal<ProjectDocumentState>()
   const [projectDocRefreshToken, setProjectDocRefreshToken] = createSignal(0)
@@ -212,6 +256,8 @@ export function MemoryContextPanel() {
     setGlobalNoteDraft("")
     setEditingGlobal(false)
     setSavingGlobalEdit(false)
+    setSavingGuard(false)
+    setGuardError(undefined)
     setAddingGlobalNote(false)
     setOrganizingGlobal(false)
     setDeletingGlobalNotes(new Set<string>())
@@ -827,6 +873,63 @@ export function MemoryContextPanel() {
                 </Show>
               </div>
             </>
+          )}
+        </Show>
+      </SettingsGroup>
+
+      <SettingsGroup
+        id="habitDeliveryGuardSection"
+        class="habit-guard-settings"
+        title={t("habit_guard.settings.title")}
+        description={t("habit_guard.settings.description")}
+        aria-label={t("habit_guard.settings.title")}
+        aria-busy={savingGuard()}
+      >
+        <SettingsRow
+          title={t("habit_guard.settings.mode")}
+          desc={t(`habit_guard.settings.hint.${guard().mode}`)}
+          align="center"
+          actions={
+            <div data-ui="habit-guard-mode">
+              <SegmentedControl<HabitGuardMode>
+                size="sm"
+                ariaLabel={t("habit_guard.settings.mode")}
+                value={guard().mode}
+                options={guardModes}
+                onChange={(mode) => void changeGuard({ mode })}
+              />
+            </div>
+          }
+        />
+        <Show when={guard().mode === "intercept"}>
+          <SettingsRow
+            title={t("habit_guard.settings.limit")}
+            desc={t("habit_guard.settings.limit_hint")}
+            align="center"
+            actions={
+              <div data-ui="habit-guard-max">
+                <SegmentedControl
+                  size="sm"
+                  ariaLabel={t("habit_guard.settings.limit")}
+                  value={String(guard().max_interceptions)}
+                  options={guardLimits}
+                  onChange={(value) => void changeGuard({ max_interceptions: Number(value) })}
+                />
+              </div>
+            }
+          />
+        </Show>
+        <Show when={savingGuard() || (appStore.config && globalValue() && guard().mode !== "off")}>
+          <div class="habit-guard-settings__status" role="status">
+            <Icon name={savingGuard() ? "loading" : hasHabits() ? "status-completed" : "info-circle"} size="compact" />
+            {savingGuard() ? t("common.saving") : t(hasHabits() ? "habit_guard.settings.active" : "habit_guard.settings.empty")}
+          </div>
+        </Show>
+        <Show when={guardError()}>
+          {(failure) => (
+            <Feedback tone="error">
+              {t(failure().saved ? "habit_guard.settings.refresh_failed" : "settings.save_failed", { error: failure().message })}
+            </Feedback>
           )}
         </Show>
       </SettingsGroup>

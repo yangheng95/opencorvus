@@ -26,7 +26,7 @@ import { createStore, produce, reconcile } from "solid-js/store"
 import type { AgentRole } from "../utils/message"
 import type { ContextKind } from "../utils/message-origin"
 import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
-import type { SessionStatus, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
+import type { HabitGuardReview, SessionStatus, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
 
 export interface ScreenshotBrowserItem {
@@ -168,6 +168,9 @@ export interface CardNode {
   messageFailures?: Array<{ messageID: string; reason: string; details?: string; cancelled?: boolean }>
   /** Reading projection of each original assistant Message.structured. */
   structuredResponses?: Array<{ messageID: string; text: string }>
+  /** A hook continuation has its own card. Assistant segments can contain several reviewed replies. */
+  habitGuard?: HabitGuardReview
+  habitGuardReviews?: Array<{ messageID: string; review: HabitGuardReview }>
   /** Number of this card's canonical user inputs still awaiting delivery. */
   pendingInputCount?: number
   /** True when any canonical user input in this card was admitted via mid-turn next_step steering. */

@@ -28,6 +28,7 @@ import { Badge } from "./ui/Badge"
 import { Icon } from "./ui/Icon"
 import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
+import { HabitGuardNotice } from "./HabitGuardNotice"
 import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
 
 function UnsupportedChatBubbleChild(props: { child: CardNode; parentID: string }): null {
@@ -96,6 +97,11 @@ function ChatBubbleFailureState(props: { node: CardNode }) {
   )
 }
 
+// User-role hook continuations can be displayed on the receiving agent's channel.
+function hookReview(node: CardNode) {
+  return node.author === "hook" ? node.habitGuard : undefined
+}
+
 function ChatBubbleAgentChildBody(props: {
   child: CardNode
   depth: number
@@ -110,7 +116,10 @@ function ChatBubbleAgentChildBody(props: {
       <Show when={props.child.reviewStream}>
         <ReviewStreamSection reviewStream={props.child.reviewStream!} />
       </Show>
-      <Show when={props.child.parts.length > 0 || props.child.structuredResponses?.length}>
+      <Show when={hookReview(props.child)}>
+        {(review) => <HabitGuardNotice review={review()} compact />}
+      </Show>
+      <Show when={!hookReview(props.child) && (props.child.parts.length > 0 || props.child.structuredResponses?.length)}>
         <CardParts
           parts={props.child.parts}
           collapsedContexts={props.child.collapsedContexts}
@@ -138,6 +147,9 @@ function ChatBubbleAgentChildBody(props: {
           </For>
         </div>
       </Show>
+      <For each={props.child.habitGuardReviews}>
+        {(item) => <HabitGuardNotice review={item.review} compact />}
+      </For>
       <ChatBubbleFailureState node={props.child} />
       <Show when={steerTargetSessionID()}>
         <OperatorSteerBox
@@ -182,6 +194,9 @@ function ChatBubbleChild(props: {
         </div>
       </Show>
       <Switch fallback={<UnsupportedChatBubbleChild child={child()} parentID={props.parentID} />}>
+        <Match when={child().kind === "message" && hookReview(child())}>
+          {(review) => <HabitGuardNotice review={review()} compact />}
+        </Match>
         <Match when={child().kind === "message"}>
           <CardParts
             parts={child().parts}
@@ -214,16 +229,16 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
   const isUser = () => normalizedRole() === "user"
   const hiddenGoalController = () => isGoalControllerMessage(props.node)
   const collapsible = () => !isUser() && props.collapsible !== false
-  const defaultExpanded = () => defaultExpandedForNode(props.node)
+  const defaultExpanded = () => Boolean(hookReview(props.node) || props.node.habitGuardReviews?.length) || defaultExpandedForNode(props.node)
   const expanded = () => isUser() || !collapsible() || cardExpanded(props.node.id, defaultExpanded())
   const errorReason = () => (props.node.status === "error" ? String(props.node.errorReason || "").trim() : "")
   const collapsedPreview = createMemo(() => {
     if (expanded()) return ""
-    const text = collectLatestActivityText(props.node)
+    const text = hookReview(props.node)?.summary ?? collectLatestActivityText(props.node)
     return collapsedActivityPreviewText(text, props.node.title)
   })
   const visibleChildIDs = createMemo(() => visibleChildIDsForCard(props.node))
-  const answerText = createMemo(() => collectCardAnswerText(props.node))
+  const answerText = createMemo(() => hookReview(props.node)?.summary ?? collectCardAnswerText(props.node))
   const hasFinalTurnOutput = createMemo(() => {
     if (!answerText().trim()) return false
     if (isUser()) return true
@@ -364,7 +379,12 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           <Show when={expanded()}>
             <div class="chat-bubble__body">
               <div class="chat-bubble__body-inner">
-                <Show when={props.node.parts.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>
+                <Show
+                  when={hookReview(props.node)}
+                  fallback={<Show when={props.node.parts.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>}
+                >
+                  {(review) => <HabitGuardNotice review={review()} />}
+                </Show>
                 <Show when={props.node.reviewStream}>
                   <ReviewStreamSection reviewStream={props.node.reviewStream!} />
                 </Show>
@@ -384,6 +404,9 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                   </div>
                 </Show>
                 <Show when={!isUser()}>
+                  <For each={props.node.habitGuardReviews}>
+                    {(item) => <HabitGuardNotice review={item.review} />}
+                  </For>
                   <ChatBubbleFailureState node={props.node} />
                 </Show>
                 <Show when={steerTargetSessionID()}>

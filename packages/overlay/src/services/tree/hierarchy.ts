@@ -220,6 +220,7 @@ export function shouldHideSessionCard(card: CardNode | undefined): boolean {
   if (card.status === "error") return false
   if (card.terminalReason === "aborted" && Boolean(card.errorReason?.trim())) return false
   if (card.messageFailures?.length || card.structuredResponses?.length) return false
+  if (card.habitGuard || card.habitGuardReviews?.length) return false
   return true
 }
 

@@ -1,3 +1,4 @@
+import type { HabitGuardReview } from "@opencorvus-ai/sdk"
 import { type ResolvedStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { type ContextKind } from "../../utils/message-origin"
 import { type CardStatus, type CardTerminalReason } from "../../store/card-tree"
@@ -95,6 +96,7 @@ export interface ProjectedToolPartFacts {
 }
 
 export interface MessageInfo extends ProjectedMessageFacts {
+  habitGuard?: HabitGuardReview
   summary?: boolean
   /** Canonical pending-delivery fact, retained only for card presentation. */
   pendingDelivery?: boolean

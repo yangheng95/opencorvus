@@ -555,6 +555,30 @@ export type LocalEnvironment = z.infer<typeof LocalEnvironment>
 
 export const GlobalMemoryTokenLimit = z.number().int().min(100).max(4_000).default(1_500)
 
+export const HabitGuardModeSchema = z.enum(["intercept", "advisory", "off"]).meta({ ref: "HabitGuardMode" })
+export type HabitGuardMode = z.infer<typeof HabitGuardModeSchema>
+
+export const HabitGuardConfigSchema = z
+  .object({
+    mode: HabitGuardModeSchema.default("intercept").describe(
+      "Habit-grounded delivery quality review mode: 'intercept' requests automatic repair before delivery, 'advisory' attaches a visible warning without auto-rework, 'off' disables review.",
+    ),
+    max_interceptions: z
+      .number()
+      .int()
+      .min(1)
+      .max(3)
+      .default(2)
+      .describe("Maximum automatic rework interceptions per user turn before delivering honestly with remaining notes."),
+    model: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional provider/model override ('provider/model') for the streaming Habit Delivery Guard reviewer."),
+  })
+  .strict()
+  .meta({ ref: "HabitGuardConfig" })
+
 export const Info = z
   .object({
     $schema: z.string().optional().describe("JSON schema reference for configuration validation"),
@@ -757,6 +781,7 @@ export const Info = z
     hooks: DeclarativeHookMapSchema.optional().describe(
       "Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events.",
     ),
+    habit_guard: HabitGuardConfigSchema.optional(),
     trusted_hook_projects: z
       .array(z.string().min(1))
       .optional()

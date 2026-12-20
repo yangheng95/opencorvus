@@ -144,6 +144,7 @@ export function roleLabel(role: string): string {
 export function userMessageAuthorLabel(author: string | undefined): string {
   if (!author || author === "user") return roleLabel("user")
   if (author === "goal-controller") return t("continuous_goal.controller")
+  if (author === "hook") return t("habit_guard.author_hook")
   return author
 }
 
