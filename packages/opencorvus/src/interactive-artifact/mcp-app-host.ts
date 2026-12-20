@@ -28,6 +28,7 @@ import { projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-sc
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { findInteractiveArtifact } from "./persist"
+import { matchesMcpAppBinding } from "./mcp-app"
 import type { InteractiveArtifactRecord } from "./schema"
 import { EffectiveConfig } from "@/config/effective"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
@@ -186,13 +187,7 @@ async function withArtifactMcpClient<T>(
     forbidden("MCP App expert-squad authority is stale or no longer projected by the active runtime")
   }
   const binding = MCP.appToolBinding(runtimeTool)
-  if (
-    !binding ||
-    binding.serverID !== artifact.payload.server.id ||
-    binding.configDigest !== artifact.payload.server.configDigest ||
-    binding.tool.name !== artifact.payload.tool.name ||
-    binding.resourceURI !== artifact.payload.resource.uri
-  ) {
+  if (!binding || !matchesMcpAppBinding(artifact.payload, binding)) {
     forbidden("MCP App expert-squad runtime binding does not match the durable artifact authority")
   }
   return MCP.withBoundAppClient(binding, run)
@@ -249,7 +244,7 @@ async function updateModelContext(
   artifact: ReturnType<typeof requireMcpApp>,
   params: z.infer<typeof McpUiUpdateModelContextRequestSchema>["params"],
 ): Promise<Record<string, never>> {
-  const metadata = { origin: "mcp-app-context", artifactID: artifact.id }
+  const metadata = { origin: "mcp-app-context", artifactID: artifact.id, mcpToolCallID: artifact.mcpToolCallID }
   const existing = (await MessageStore.parts(artifact.messageID)).find(
     (part) =>
       part.type === "text" && part.metadata?.origin === metadata.origin && part.metadata?.artifactID === artifact.id,
@@ -298,6 +293,7 @@ async function callTool(input: {
   const source = {
     origin: "mcp-app",
     artifactID: input.artifact.id,
+    mcpToolCallID: input.artifact.mcpToolCallID,
     serverID: input.artifact.payload.server.id,
     toolName: currentTool.name,
   }

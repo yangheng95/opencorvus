@@ -14727,6 +14727,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "mcpToolCallID": {
+            "minLength": 1,
+            "type": "string"
+          },
           "messageID": {
             "minLength": 1,
             "type": "string"

@@ -209,27 +209,13 @@ export async function runWithMcpAppFailureGuard<T>(input: ToolHookInput & {
     input.args && typeof input.args === "object" && !Array.isArray(input.args)
       ? (input.args as Record<string, unknown>)
       : {}
-  if (input.assertExactMcpCurrent) {
-    try {
-      await input.assertExactMcpCurrent()
-    } catch (error) {
-      if (input.mcpAppLifecycle?.started(input.callID)) {
-        await input.mcpAppLifecycle.fail(input.callID, mcpInput, error)
-      }
-      throw error
-    }
-  }
+  await input.assertExactMcpCurrent?.()
   try {
     await input.mcpAppLifecycle?.input(input.callID, mcpInput)
     return await input.execute()
   } catch (error) {
-    if (input.mcpAppLifecycle) {
-      if (input.abortSignal?.aborted) {
-        await input.mcpAppLifecycle.cancel(input.callID, mcpInput, "Tool execution cancelled")
-      } else {
-        await input.mcpAppLifecycle.fail(input.callID, mcpInput, error)
-      }
-    }
+    // The processor first checks for an already committed execution receipt.
+    // A downstream exception alone cannot decide a Tool's terminal outcome.
     throw await dispatchPostToolFailureHook({ ...input, error })
   }
 }

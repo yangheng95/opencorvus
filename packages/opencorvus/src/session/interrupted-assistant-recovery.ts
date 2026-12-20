@@ -11,6 +11,7 @@ import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
 import { Session } from "@/session"
+import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -100,6 +101,9 @@ export async function terminalizeRecoveredIncompleteAssistant(
     }
   }
   if (candidates.length === 0) return false
+  // A streaming MCP App can exist before any durable Tool request. Verify
+  // ownership even for those turns before settling the Message and its Apps.
+  await Session.getInProject({ sessionID, projectID: Instance.project.id })
 
   const defaultCompletedAt = Date.now()
   for (const { message: recoveredCandidate, completedAt } of candidates) {

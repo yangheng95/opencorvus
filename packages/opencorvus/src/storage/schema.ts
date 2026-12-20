@@ -46,7 +46,6 @@ import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "../workspace/w
 import {
   MemoryFileTable,
   MemoryChunkTable,
-  MemoryEmbeddingTable,
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,
@@ -167,7 +166,6 @@ export {
   WorkspaceLifecycleAdmissionTable,
   MemoryFileTable,
   MemoryChunkTable,
-  MemoryEmbeddingTable,
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,
@@ -282,7 +280,6 @@ export const ApplicationSchema = {
   WorkspaceLifecycleAdmissionTable,
   MemoryFileTable,
   MemoryChunkTable,
-  MemoryEmbeddingTable,
   MemoryRolloutSummaryTable,
   GlobalUserMemoryTable,
   GlobalUserMemoryNoteTable,

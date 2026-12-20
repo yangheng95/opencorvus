@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`89db25b00`（第一轮 Wave 1–5、第二轮 Wave 6–10、第三轮 Wave 11–15 共 16 个治理提交已全部合入 `origin/main`）
-- **状态**：实施中（Wave 16–21 逐波次实施、独立复核验收与精准提交推送）
+- **状态**：已完成（Wave 16–21 全部 6 个波次已完成实施、主代理独立验收并合入 `main`）
 
 ---
 
@@ -185,7 +185,7 @@
   - `bun run --cwd packages/opencorvus typecheck`、`bun run api:routes-check`、`bun run docs:check`：全部退出码 0，零诊断。
   - 9 组核心控制面单测套件（`wave17-control-plane-recovery` 13/13、`dispatch-agents-tool`、`scheduler-tool-recovery`、`scheduler-automation-remediation`、`task-control-abandoned-dispatch`、`task-control-infra-budget`、`task-execution-activity`、`continuous-goal`、`orchestrator-streamed-dispatch-settlement`）：**140 pass, 0 fail**（1,191 断言；Astra 另跑全套 28 个文件共 220/220 通过）。
 
-### Wave 18 验收记录（2026-12-20）
+### Wave 18 验收记录（2026-12-20，提交 `d1f2d9c16`）
 
 - **交付范围（63 个核心/契约/锁文件：新增 `src/util/bounded-zip.ts`、`test/fixture/disabled-mcp-squad.ts`、`test/wave18-platform-security-config-provider.test.ts`，删除 `packages/opencorvus/bin/opencorvus`、`script/postinstall.mjs`、`script/published-package-bin.mjs`，修改 57 个含 `packages/sdk/**` 与中文 `reference/api.mdx`、`bun.lock` + 本方案，共 64 文件）**：
   - **P0 Panel 截图窗口身份收窄（`R4J-P0-01`）**：`gui/screenshot.ts`、`panel/capability.ts` 与 `tool/panel.ts` 严格限制截图对象为受管 OpenCorvus 宿主进程与产品窗口，`match` 仅用于受管产品窗口内部消歧；无受管窗口时返回 `PANEL_MANAGED_WINDOW_UNAVAILABLE` 且不再回显其他应用窗口标题。
@@ -196,3 +196,15 @@
   - `bun run api:routes-check`（41 文件、14 流）、`bun run docs:check`（465 ops, 28 groups）、`bun run check:sdk-imports`、`bun run check:package-topology`（10 包、锁一致）：全部通过。
   - 三包类型检查（`packages/opencorvus`、`packages/sdk/js`、`packages/overlay`）：全部退出码 0，零诊断。
   - 6 组核心测试套件（**`work-artifact/qualification.test.ts` 22/22 含第 485 行通过**、`wave18-platform-security-config-provider.test.ts` 17/17、`expert-squad/discovery-diagnostic`、`config-jsonc-diagnostics`、`declarative-hooks`、`gui/screenshot-cua`）：**104 pass, 0 fail**（321 断言；Astra 另跑全套 29 文件共 **334/334** 通过）。
+
+### Wave 19 验收记录（2026-12-20）
+
+- **交付范围（34 个核心/测试/架构/SDK 文件：新增 `src/storage/ocv2-v1-tables.ts`、`src/storage/migrations/mcp-app-call-binding-and-retire-memory-embedding-v23.ts`、`test/wave19-database-v23-mcp-app.test.ts`、`test/fixture/{mcp-app.ts,ocv2-v1.sqlite.gz,ocv2-v22.sqlite.gz}`，修改 28 个含 `specs/current/architecture/02-data.md` 与 `packages/sdk/**` + 本方案，共 35 文件；v1–v22 历史迁移脚本零改写）**：
+  - **固化已交付 v1 历史基线 DDL 与真实历史快照校验（`R4J-P1-13`）**：将 v1 历史表注册表解耦冻结为 `ocv2-v1-tables.ts`，`ddl.ts` 仅在对应迁移版本引入列之后才输出增量索引；新增真实冻结的 `ocv2-v1.sqlite.gz`（557 对象匹配）与 `ocv2-v22.sqlite.gz`（629 对象匹配）升级测试，覆盖备份、重开验证、数据完整性校验失败时完整回滚至 v22（原表与原向量字节完整保留）及保留既有 `memory_chunk` 与全文检索索引。
+  - **版本化增量迁移 v23（`R4J-P1-12`, `R4J-P1-13`）**：新增 `mcp-app-call-binding-and-retire-memory-embedding-v23.ts` 并注册于 `migrations/index.ts`（`ALTER TABLE interactive_artifact ADD COLUMN mcp_tool_call_id TEXT`、部分唯一索引 `interactive_artifact_mcp_call_idx(message_id, mcp_tool_call_id) WHERE mcp_tool_call_id IS NOT NULL`、`DROP TABLE IF EXISTS memory_embedding`），从 `memory.sql.ts` 与 `storage/schema.ts` 移除零消费者的 `MemoryEmbeddingTable`，并同步更新 `specs/current/architecture/02-data.md`。
+  - **MCP App 持久调用绑定、终态不可逆与全链路恢复/复制/导出（`R4J-P1-12` / `R3E-P1-06`）**：贯穿 `interactive-artifact/*`、`tool/{surface-resolver,dispatcher}.ts` 与 `session/{processor,index,interrupted-assistant-recovery,rollout-resources,event-log}.ts`——首次发布与显示 Part 同事务原子提交、同消息多同名工具调用并发重入精确绑定、事务内终态不可逆（完成态不被下游错误覆盖）、Session/Task/Mission 中断恢复收敛未终态产物、会话复制与 Rollout 导出恢复完整保留 `mcp_tool_call_id`，同步重生成 OpenAPI 与 JS SDK 类型。
+- **主代理独立复核与验证证据**：
+  - `bun run check:database-migrations`：**通过（OCV2 target version 23，内存 SQLite 重放与 `SCHEMA_DDL` 100% 匹配）**。
+  - `bun run check:architecture-index`、`bun run api:routes-check`、`bun run docs:check`、`bun run check:sdk-imports`：全部通过。
+  - 三包类型检查（`packages/opencorvus`、`packages/sdk/js`、`packages/overlay`）：全部退出码 0，零诊断。
+  - 7 组核心测试套件（`wave19-database-v23-mcp-app`、`mcp-app-lifecycle-owner`、`storage/bus-retention-migration`、`capability/native-mcp-search-execution`、`session/fork-interactive-artifact`、`session/tool-result-process-recovery`、`session/tool-result-recovery-scopes`）：**37 pass, 0 fail**（264 断言；Astra 另覆盖全 15 组共 **94 pass, 0 fail**、1,003 断言）。

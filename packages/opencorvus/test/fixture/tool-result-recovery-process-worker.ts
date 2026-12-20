@@ -12,6 +12,9 @@ import { PermissionAuthority } from "../../src/permission/authority"
 import { Database } from "../../src/storage/db"
 import { installDefaultControlPlaneToolLoaders } from "../../src/tool/control-plane-tool-composition"
 import { completedReadResult, openResultRecoveryMission } from "./completed-read-result"
+import { binding } from "./mcp-app"
+import { createMcpAppToolLifecycle } from "../../src/interactive-artifact/mcp-app-lifecycle"
+import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
 
 const [mode, directory, filePath, stateFile] = process.argv.slice(2)
 if (!mode || !directory || !filePath || !stateFile) throw new Error("Exact recovery process inputs required")
@@ -26,9 +29,12 @@ await Instance.provide({ directory, fn: async () => {
       if (!owner.acquired) throw new Error("Actual Mission prompt ownership required before process exit")
     }
     const value = await completedReadResult({ mode: "ask", filePath, session: mission })
+    const draft = mission && await createMcpAppToolLifecycle({
+      sessionID: mission.id, messageID: value.assistant.id, binding: binding("b".repeat(64)), authority: { kind: "configured" },
+    }).partial("mission-draft", { value: "incomplete" })
     const state = { sessionID: value.session.id, messageID: value.assistant.id, partID: value.part.id,
       callID: value.callID, output: value.result.output, sources: value.result.sources, executeCount: value.executeCount(),
-      mission: Boolean(mission) }
+      mission: Boolean(mission), artifactID: draft?.id }
     await fs.writeFile(stateFile, JSON.stringify(state), { flag: "wx" })
     if (mode === "receipt-cut" || mode === "mission-cut") {
       process.stdout.write(JSON.stringify({ mode, state }), () => process.exit(mode === "mission-cut" ? 88 : 86))
@@ -65,6 +71,9 @@ await Instance.provide({ directory, fn: async () => {
   if (!request) throw new Error("Recovered Tool requires its actual permission request")
   const events = history.filter((row) => row.request_id === request.request_id)
   process.stdout.write(JSON.stringify({ before, first, second, state, missionRecovery,
+    artifact: state.artifactID && findInteractiveArtifact({
+      projectID: Instance.project.id, sessionID: state.sessionID, artifactID: state.artifactID,
+    }),
     executionStarts: events.filter((row) => row.event_type === "execution_started").length,
     executionSuccesses: events.filter((row) => row.event_type === "execution_succeeded").length,
   }))

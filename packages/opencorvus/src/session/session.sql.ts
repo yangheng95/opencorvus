@@ -381,8 +381,14 @@ export const InteractiveArtifactTable = sqliteTable(
       .references(() => MessageTable.id, { onDelete: "cascade" }),
     payload: text({ mode: "json" }).notNull().$type<InteractiveArtifactPayload>(),
     ...Timestamps,
+    mcp_tool_call_id: text(),
   },
-  (table) => [index("interactive_artifact_message_idx").on(table.message_id)],
+  (table) => [
+    index("interactive_artifact_message_idx").on(table.message_id),
+    uniqueIndex("interactive_artifact_mcp_call_idx")
+      .on(table.message_id, table.mcp_tool_call_id)
+      .where(sql`${table.mcp_tool_call_id} IS NOT NULL`),
+  ],
 )
 
 export const compactionControlKinds = ["manual_summarize", "compaction_request"] as const

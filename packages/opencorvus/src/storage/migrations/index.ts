@@ -1,3 +1,4 @@
+import { MCP_APP_CALL_BINDING_AND_RETIRE_MEMORY_EMBEDDING_V23_DDL } from "./mcp-app-call-binding-and-retire-memory-embedding-v23"
 import { RSI_CONVERSATION_V22_DDL } from "./rsi-conversation-v22"
 import { BUS_RETENTION_V20_DDL } from "./bus-retention-v20"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./rsi-replay-ownership-v19"
@@ -137,4 +138,9 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     `,
   },
   { version: 22, name: "Add durable RSI Gateway evolution conversation transcript", sql: RSI_CONVERSATION_V22_DDL },
+  {
+    version: 23,
+    name: "Bind MCP App artifacts to tool calls and retire unused memory embeddings",
+    sql: MCP_APP_CALL_BINDING_AND_RETIRE_MEMORY_EMBEDDING_V23_DDL,
+  },
 ]

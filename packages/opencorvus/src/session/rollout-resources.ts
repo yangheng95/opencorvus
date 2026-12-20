@@ -21,6 +21,7 @@ export function invalidRollout(message: string): never {
 const Snapshot = z.object({
   id: z.string().min(1),
   message_id: z.string().min(1),
+  mcp_tool_call_id: z.string().min(1).nullish(),
   time_created: z.number().int(),
   time_updated: z.number().int(),
   payload: InteractiveArtifactPayload,
@@ -212,8 +213,14 @@ export async function prepareRolloutResources(
 ) {
   const owners = artifactOwners(messages)
   const artifacts = new Map<string, Snapshot>()
+  const calls = new Set<string>()
   for (const item of resources.artifacts) {
     if (artifacts.has(item.id) || owners.get(item.id) !== item.message_id) invalidRollout(`Invalid artifact owner for ${item.id}`)
+    if (item.mcp_tool_call_id != null) {
+      const key = JSON.stringify([item.message_id, item.mcp_tool_call_id])
+      if (item.payload.renderer !== "mcp-app@1" || calls.has(key)) invalidRollout(`Invalid MCP App call binding for ${item.id}`)
+      calls.add(key)
+    }
     artifacts.set(item.id, item)
   }
   if (artifacts.size !== owners.size) invalidRollout("Missing artifact snapshot")

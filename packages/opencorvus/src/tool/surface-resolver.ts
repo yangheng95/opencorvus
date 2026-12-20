@@ -14,6 +14,7 @@ import type { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { Shell } from "@/shell/shell"
 import { materializeMcpToolResult } from "@/mcp/materialize"
+import { McpAppResultFields } from "@/interactive-artifact/schema"
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
@@ -523,22 +524,20 @@ function wrapExtraTool(
         assertExactMcpCurrent,
         mcpAppLifecycle: ctx.mcpAppLifecycle,
         async execute() {
-          const result = await withTaskToolInvocation(invocationIdentity, ctx.executionSurface(), (invocationAuthority) =>
-            execute(args, {
+          const result = await withTaskToolInvocation(invocationIdentity, ctx.executionSurface(), async (invocationAuthority) => {
+            const value = await execute(args, {
               ...(options && typeof options === "object" ? (options as Record<string, unknown>) : {}),
               opencorvus: {
                 ...invocationIdentity,
                 visibleToolName: name,
                 invocationAuthority,
               },
-            }),
-            signal,
-          )
-          const rawMcpResult = result && typeof result === "object" ? MCP.appToolResult(result as object) : undefined
-          if (ctx.mcpAppLifecycle) {
-            if (!rawMcpResult) throw new Error(`${name}: scoped MCP App tool did not retain its protocol result`)
-            await ctx.mcpAppLifecycle.complete(toolCallID, toolInput, rawMcpResult)
-          }
+            })
+            if (!ctx.mcpAppLifecycle) return value
+            const protocol = value && typeof value === "object" ? MCP.appToolResult(value) : undefined
+            if (!protocol) throw new Error(`${name}: scoped MCP App tool did not retain its protocol result`)
+            return { ...value, ...McpAppResultFields.parse(protocol) }
+          }, signal)
           return finalizeStandardToolResult({
             projectID: invocationIdentity.projectID,
             sessionID: ctx.sessionID,
@@ -1069,7 +1068,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                 { tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs, abortSignal: opts.abortSignal },
                 result,
               )
-              await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
               const materialized = await materializeMcpToolResult({
                 projectID: Instance.project.id,
                 result,
@@ -1091,7 +1089,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                   sessionID: input.session.id,
                   messageID: input.processor.message.id,
                 }),
-                content: result.content,
+                ...(mcpAppLifecycle ? McpAppResultFields.parse(result) : { content: result.content }),
               }
             },
           }),

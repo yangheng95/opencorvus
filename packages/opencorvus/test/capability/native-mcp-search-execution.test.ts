@@ -20,7 +20,7 @@ import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { workRoutineNames } from "../fixture/capability-occurrence"
 import { call, serveModel } from "../fixture/streaming-language"
 import { controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -158,7 +158,7 @@ describe("native Session MCP search lifecycle", () => {
   }, 90_000)
 
   test.each(["direct", "script"] as const)("executes an exact Host-owned MCP leaf via %s in SessionLoop", async (via) => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -207,6 +207,17 @@ describe("native Session MCP search lifecycle", () => {
           expect(result).toMatchObject({
             tool: "run_script",
             state: { status: "completed", output: "Result:\n4096|记录-1|记录-4096" },
+          })
+        } else {
+          const messages = await Session.messages({ sessionID: session.id })
+          const displays = messages.flatMap(message => message.parts).filter(part => part.type === "interactive-artifact")
+          expect(displays).toHaveLength(1)
+          expect(findInteractiveArtifact({
+            sessionID: session.id, projectID: Instance.project.id, artifactID: displays[0]!.artifactID,
+          })).toMatchObject({
+            messageID: displays[0]!.messageID, mcpToolCallID: "call_exact_echo",
+            payload: { tool: { lifecycle: { status: "completed", input: { value: "ping" },
+              result: { content: [{ type: "text", text: "executed-v1" }] } } } },
           })
         }
         const config = await Config.get()
@@ -272,7 +283,7 @@ describe("native Session MCP search lifecycle", () => {
     { name: "after publishing one MCP App partial-input participant", partialInput: true },
   ] as const) {
     test(`terminalizes typed stale ${scenario.name}`, async () => {
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       await Instance.provide({
         directory: project.path,
         fn: async () => {

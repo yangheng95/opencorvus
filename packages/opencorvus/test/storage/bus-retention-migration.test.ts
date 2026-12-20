@@ -75,14 +75,15 @@ test("v19 upgrade keeps user history, active work and cursors while retiring old
     const upgrade = () => migrateSchema({ sqlite: db, databasePath: file, migrations: DATABASE_MIGRATIONS,
       applicationId: DATABASE_APPLICATION_ID, currentDDL: SCHEMA_DDL, validate: () => {} })
     const receipt = upgrade()
-    expect(receipt).toMatchObject({ from: 19, to: 20, action: "migrated" })
+    const currentVersion = DATABASE_MIGRATIONS.at(-1)!.version
+    expect(receipt).toMatchObject({ from: 19, to: currentVersion, action: "migrated" })
     const backup = new SQLite(receipt.backupPath!, { readonly: true })
     try {
       expect(schemaVersion(backup)).toBe(19)
       expect(read(backup)).toEqual(user)
       expect(backup.query("SELECT count(*) n FROM bus_publication_outbox").get()).toEqual({ n: 137 })
     } finally { backup.close() }
-    expect(upgrade()).toMatchObject({ from: 20, to: 20, action: "validated" })
+    expect(upgrade()).toMatchObject({ from: currentVersion, to: currentVersion, action: "validated" })
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
     const before = fs.statSync(file).size
     const beforeTip = db.query("SELECT max(rowid) AS tip FROM bus_publication_outbox").get()

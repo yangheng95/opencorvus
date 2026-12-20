@@ -36,9 +36,14 @@ import { sessionDirectoryFilterCondition } from "./directory-filter"
 import { Log } from "../util/log"
 import { Message } from "./message"
 import { MessageCopyEvidence } from "./copy-evidence"
-import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
+import { copiedMcpAppMetadata, prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
-import { copyMessageInteractiveArtifactsInTransaction, insertInteractiveArtifactInTransaction, interactivePublicationID } from "@/interactive-artifact/persist"
+import {
+  copyMessageInteractiveArtifactsInTransaction,
+  insertInteractiveArtifactInTransaction,
+  interactivePublicationID,
+  settleMcpAppsInTransaction,
+} from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { settleCompletedReply,assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -727,16 +732,22 @@ export namespace Session {
 
         for (const msg of msgs) {
           const newID = idMap.get(msg.info.id)!
+          const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(part =>
+            part.type === "interactive-artifact" ? [part.artifactID] : []))
+          const rebind = <T extends Record<string, unknown> | null | undefined>(metadata: T) =>
+            copiedMcpAppMetadata(metadata, artifacts)
           const partIDs = new Map<string, string>()
           for (const part of msg.parts) {
             const id = Identifier.ascending("part")
             partIDs.set(part.id, id)
             allPartIDMap.set(part.id, id)
             const tool = snapshot.tools.get(part.id)
-            if (tool) copiedTools.set(id, tool)
+            if (tool) copiedTools.set(id, !artifacts.size ? tool : {
+              request: { ...tool.request, metadata: rebind(tool.request.metadata) },
+              progress: tool.progress.map(row => ({ ...row, metadata: rebind(row.metadata) })),
+              ...(tool.failure && { failure: { ...tool.failure, metadata: rebind(tool.failure.metadata) } }),
+            })
           }
-          const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(part =>
-            part.type === "interactive-artifact" ? [part.artifactID] : []))
           if (artifacts.size) artifactCopies.push({ sourceMessageID: msg.info.id, messageID: newID, artifacts })
 
           const parentID =
@@ -790,7 +801,8 @@ export namespace Session {
               : undefined
             return {
               ...partInfo,
-              ...(completed && { state: completed }),
+              ...((part.type === "text" || part.type === "tool") && part.metadata && { metadata: rebind(part.metadata) }),
+              ...(completed && { state: { ...completed, metadata: rebind(completed.metadata) } }),
               id: partIDs.get(part.id)!,
               messageID: clonedInfo.id,
               sessionID: prepared.id,
@@ -2028,6 +2040,7 @@ export namespace Session {
       publishCreated: boolean
       publishUpdated: boolean | "changed"
       preserveCreated?: boolean
+      interruption?: Error
       inputContext?: readonly Message.TextPart[]
     },
     commitAcceptance?: (db: Database.TxOrDb, inputs: readonly Message.User[]) => void,
@@ -2187,6 +2200,10 @@ export namespace Session {
         commitAcceptance?.(db, inputs)
       }
       if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
+        settleMcpAppsInTransaction(db, { sessionID, messageID: id }, {
+          reason: options.interruption?.message ?? "Assistant finished before the MCP App tool call was accepted",
+          interrupted: !!options.interruption,
+        })
         settleCompletedReply(db,persistedMessage)
         PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
       }
@@ -2281,7 +2298,9 @@ export namespace Session {
     }
     info.finish = info.error ? "error" : "tool-calls"
     info.time.completed = now
-    const completed = upsertMessageRow(info, { publishCreated: false, publishUpdated: true }) as Message.Assistant
+    const completed = upsertMessageRow(info, {
+      publishCreated: false, publishUpdated: true, interruption: turn?.interruption,
+    }) as Message.Assistant
     return { status: "completed", info: completed, disposition }
   }
 
@@ -2807,6 +2826,7 @@ export namespace Session {
     part: Message.Part,
     options: TransactionPartWriteOptions & {
       completedCompactionCheckpoint?: boolean
+      mcpAppResult?: unknown
       settledToolPartID?: string
       operation?: "appendContext"
     },
@@ -2937,9 +2957,11 @@ export namespace Session {
           wrotePart = true
         }
         let outcome = options.copiedTool?.failure ?? toolOutcomeData(part)
+        let mcpAppResult = options.mcpAppResult
         if (outcome?.outcome === "completed" && part.state.status === "completed") {
           const resultReceipt = completedToolExecutionResult(db, part)
           if (resultReceipt) {
+            mcpAppResult = resultReceipt.value
             // The receipt is the sole authority for a permission-bearing Tool
             // output: the outcome fact below stores no `output`, and reads
             // project it back from this receipt. The caller's `part.state.output`
@@ -3030,6 +3052,9 @@ export namespace Session {
           existingToolRequest ?? db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, id)).get()!,
         )!
         outputPart = { ...outputPart, orderKey: canonicalOrderKey }
+        if (outcome && !options.copiedTool) {
+          settleMcpAppsInTransaction(db, { sessionID, messageID }, { tool: outputPart, result: mcpAppResult })
+        }
         if (wrotePart && publishAfterCommit) publishPartUpdated()
         return
       }
@@ -3155,6 +3180,7 @@ export namespace Session {
   /** Settle the complete result of one accepted Tool invocation in one commit. */
   export async function persistCompletedToolResult(input: {
     tool: Message.ToolPart
+    mcpAppResult?: unknown
     display?: readonly unknown[]
     sources?: readonly unknown[]
     publications?: unknown
@@ -3173,6 +3199,7 @@ export namespace Session {
       if (
         record.sessionID !== tool.sessionID ||
         record.messageID !== tool.messageID ||
+        record.mcpToolCallID !== undefined ||
         record.id !== interactivePublicationID(tool.id, index) ||
         part.artifactID !== record.id
       )
@@ -3201,11 +3228,13 @@ export namespace Session {
           .where(eq(ToolPartOutcomeTable.request_part_id, tool.id)).get()
         if (outcome?.data.outcome === "completed" && outcome.data.resultAttemptID === receipt.attemptID) {
           const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, tool.id)).get()!
-          return { tool: projectToolPartInTransaction(db, request)!, parts: [] }
+          const completed = projectToolPartInTransaction(db, request)!
+          settleMcpAppsInTransaction(db, completed, { tool: completed, result: receipt.value })
+          return { tool: completed, parts: [] }
         }
       }
       for (const record of publications) insertInteractiveArtifactInTransaction(db, record)
-      const completed = updatePartRow(tool, { publish: true }, db).outputPart as Message.ToolPart
+      const completed = updatePartRow(tool, { publish: true, mcpAppResult: input.mcpAppResult }, db).outputPart as Message.ToolPart
       const parts: Message.Part[] = []
       for (const part of display) {
         const written = updatePartRow({ ...part, toolPartID: tool.id }, { publish: true, settledToolPartID: tool.id }, db)

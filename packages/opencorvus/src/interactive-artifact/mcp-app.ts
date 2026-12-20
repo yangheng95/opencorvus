@@ -1,11 +1,21 @@
 import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { InteractiveArtifactTable } from "@/session/session.sql"
+import { Database, and, eq } from "@/storage/db"
 import { RESOURCE_MIME_TYPE, McpUiResourceMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge"
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js"
 import { MCP } from "@/mcp"
-import { publishInteractiveArtifact } from "./persist"
-import type { InteractiveArtifactRecord, McpAppToolLifecycle } from "./schema"
-import type z from "zod"
+import {
+  findInteractiveArtifact,
+  insertInteractiveArtifactInTransaction,
+  InteractiveArtifactConflictError,
+  prepareInteractiveArtifactRecord,
+} from "./persist"
+import type { McpAppAuthority } from "./mcp-app-lifecycle"
+import type { InteractiveArtifactRecord } from "./schema"
 
 const MAX_RESOURCE_PAGES = 100
 
@@ -82,36 +92,55 @@ async function findListedResourceMetadata(client: Client, timeout: number, resou
   throw new Error(`MCP App resource listing exceeded ${MAX_RESOURCE_PAGES} pages`)
 }
 
-export async function materializeMcpAppArtifact(input: {
+type McpAppCall = {
   sessionID: string
   messageID: string
+  mcpToolCallID: string
   binding: MCP.AppToolBinding
-  authority:
-    | { kind: "configured" }
-    | {
-        kind: "expert-squad"
-        taskID: string
-        expertSquadID: string
-        agentID: string
-        projectionHash: string
-        providerKind: "package-mcp-tool" | "default-mcp-tool"
-        toolRef: string
-        providerName: string
-        mcpServerConfigSHA256: string
-      }
-  lifecycle: z.input<typeof McpAppToolLifecycle>
-}): Promise<InteractiveArtifactRecord> {
+  authority: McpAppAuthority
+}
+
+export function matchesMcpAppBinding(
+  payload: Extract<InteractiveArtifactRecord["payload"], { renderer: "mcp-app@1" }>,
+  binding: MCP.AppToolBinding,
+) {
+  return payload.server.id === binding.serverID && payload.server.configDigest === binding.configDigest &&
+    payload.resource.uri === binding.resourceURI && payload.tool.name === binding.tool.name &&
+    isDeepStrictEqual(payload.tool.definition, JSON.parse(JSON.stringify(binding.tool)))
+}
+
+function existingCall(db: Database.TxOrDb, input: McpAppCall) {
+  const table = InteractiveArtifactTable
+  const row = db.select({ id: table.id }).from(table).where(and(
+    eq(table.message_id, input.messageID), eq(table.mcp_tool_call_id, input.mcpToolCallID),
+  )).get()
+  if (!row) return
+  const record = findInteractiveArtifact({
+    sessionID: input.sessionID, projectID: Instance.project.id, artifactID: row.id,
+  })
+  if (!record || record.payload.renderer !== "mcp-app@1" ||
+    !matchesMcpAppBinding(record.payload, input.binding) ||
+    !isDeepStrictEqual(record.payload.server.authority, input.authority)) {
+    throw new InteractiveArtifactConflictError({
+      artifactID: row.id, message: `Conflicting MCP App owner for call ${input.mcpToolCallID}`,
+    })
+  }
+  return record
+}
+
+export function findMcpAppCall(input: McpAppCall) {
+  return Database.use(db => existingCall(db, input))
+}
+
+export async function materializeMcpAppArtifact(input: McpAppCall): Promise<InteractiveArtifactRecord> {
+  if (!input.mcpToolCallID.trim()) throw new Error("MCP App requires a tool call ID")
+  const existing = findMcpAppCall(input)
+  if (existing) return existing
+  await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
   if (!input.binding.resourceURI.startsWith("ui://")) {
     throw new Error(`MCP App resource must use ui://: ${input.binding.resourceURI}`)
   }
   return MCP.withBoundAppClient(input.binding, async (client, timeout) => {
-    const lifecycle =
-      input.lifecycle.status === "completed"
-        ? {
-            ...input.lifecycle,
-            result: CallToolResultSchema.parse(input.lifecycle.result),
-          }
-        : input.lifecycle
     const capabilities = client.getServerCapabilities()
     if (!capabilities?.resources) {
       throw new Error(`MCP App server ${input.binding.serverID} does not expose resources`)
@@ -145,9 +174,11 @@ export async function materializeMcpAppArtifact(input: {
       csp: { ...(listed.csp ?? {}), ...(item.csp ?? {}) },
       permissions: { ...(listed.permissions ?? {}), ...(item.permissions ?? {}) },
     })
-    return publishInteractiveArtifact({
+    const record = await prepareInteractiveArtifactRecord({
+      id: Identifier.ascending("artifact"),
       sessionID: input.sessionID,
       messageID: input.messageID,
+      mcpToolCallID: input.mcpToolCallID,
       payload: {
         schemaVersion: "1",
         renderer: "mcp-app@1",
@@ -160,7 +191,7 @@ export async function materializeMcpAppArtifact(input: {
         tool: {
           name: input.binding.tool.name,
           definition: input.binding.tool,
-          lifecycle,
+          lifecycle: { status: "input-streaming", partialInput: {} },
         },
         resource: {
           uri: input.binding.resourceURI,
@@ -170,6 +201,21 @@ export async function materializeMcpAppArtifact(input: {
           metadata,
         },
       },
+    })
+    // Resource reads are asynchronous. A concurrent owner may have committed
+    // this exact call while the server was supplying the snapshot.
+    return Database.immediateTransaction(db => {
+      const prior = existingCall(db, input)
+      if (prior) return prior
+      insertInteractiveArtifactInTransaction(db, record)
+      Session.writePartInTransaction(db, {
+        type: "interactive-artifact",
+        artifactID: record.id,
+        id: Identifier.ascending("part"),
+        sessionID: record.sessionID,
+        messageID: record.messageID,
+      })
+      return record
     })
   })
 }

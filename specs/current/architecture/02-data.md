@@ -177,6 +177,8 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 19 版**追加可空的 `project.replay_run_id` 外键。仅当历史回放会话、运行、计划、工作树及独占关系一致时补录。启动、配置更新和普通列表只枚举正式项目。回放结束保留指向运行的证据，物化目录由运行所有者释放。
 - **OCV2 第 21 版**只修正历史文件资格。已合格样本的校准运行若有同一回放项目的 `QuestionUnavailableError` 工具失败回执，将该修订转为隔离状态。原提问、产物、操作结论、运行与用量记录保留。未提供该回执的样本保持原状态。
 - **OCV2 第 22 版**在 `storage/migrations/rsi-conversation-v22.ts` 中新增 `rsi_conversation_message` 表及按 `(correlation_id, seq)`、`(scope_key, time_created)` 与 `(operation_id, seq)` 组织的索引，持久化同一 `correlation_id` 关联下网关进化流水线的真实参与者消息（用户确认/补充说明、自动巡检触发、网关分析 `curator`、方案提案 `proposer`、技能沉淀 `crystallizer`、真实只读检查 `tool_call`、回放评测 `evaluation`、独立审核 `critic` 与网关结果 `outcome`），支持实时流式增量更新与历史审计回溯；新建库与存量 `OCV2` 升级共用同一增量 DDL，原有表与数据原样保留，超过 180 天的终态历史对话记录由 RSI 留存维护按有限批次清理。
+
+- **OCV2 第 23 版**在 `interactive_artifact` 增加可空的 `mcp_tool_call_id`。部分唯一索引 `interactive_artifact_mcp_call_idx` 仅约束调用编号非空的 `(message_id, mcp_tool_call_id)`。模型上下文协议（Model Context Protocol，MCP）应用首次发布时与显示 Part 同事务落库，重入时核对服务器、工具定义、授权和资源身份。工具结算与产物终态同事务提交，已确认终态不可逆。复制和 Rollout 重放保留调用编号，历史空值保持原样。升级在备份后删除已停用的 `memory_embedding` 表，保留 `memory_file`、`memory_chunk` 正文和 `memory_fts` 全文索引。第 1 版历史表和索引定义已独立冻结。
 - 第三阶段沿用第 18 版。元评测的两个后继代际由同一操作下的 `purpose=meta` 计划及冻结家族区分。行为精英档案根据完整计划、激活和逐调用费用派生。客户端以数据库实例、主体及订阅范围隔离 IndexedDB 收件箱，事务同时保存通知与扫描位置。它不决定部署状态。
 - 长期保留激活、审批、回滚、最低审计信封、费用关联、验收结论和引用中的胶囊及判据。终态运行的非必要轨迹字段保留 30 天，已拒绝候选的调试字段保留 90 天，其余诊断详情保留 180 天。清理不删除事件序号。启动时核对临时回放目录与本库终态运行身份，只回收匹配的已结束工作区。
 
@@ -857,7 +859,7 @@ Session 标题通过同一个事务 primitive 写入并发布真实 Updated 事�
 | `session`                | 会话树节点；关键列：`kind`、`parent_id`、`directory`、`permission`、`metadata`；不拥有 Goal lifecycle                                  |
 | `message`                | 持久化 user / assistant 消息                                                                                                           |
 | `part`                   | 消息分片（tool call / text / reasoning / …）                                                                                           |
-| `interactive_artifact`   | Session 内可交互 artifact                                                                                                              |
+| `interactive_artifact`   | 会话交互产物，MCP App 按消息和 `mcp_tool_call_id` 唯一绑定 |
 | `session_control_record` | durable compaction / summarize 等控制请求；记录请求事实，不证明当前 Runtime 存活                                                       |
 | `session_prompt_owner`   | Session 唯一物理 prompt loop 的 generation 与精确 OS process occurrence；仅在该 occurrence 已死或 PID 已复用后允许原子接管             |
 | `worker_turn_descriptor` | Projected worker 的不可变 Turn identity、模型、tool projection、Task、dispatch lineage、精确 package revision 与哈希；restart 恢复真源 |
@@ -1113,7 +1115,7 @@ Project、kind 与规范 key 更新原文件身份及全文内容；真正无 ke
 | ------------------------------------------------------------- | ---------------------------- | ----------------------------------------------- |
 | `decision_log`                                                | `decision-log/schema.ts`     | **全局共享上下文**，append-only，所有 agent R/W |
 | `workbench_brief_snapshot`                                    | `workbench/workbench.sql.ts` | 面板简报快照                                    |
-| `memory_file` · `memory_chunk` · `memory_embedding`           | `memory/memory.sql.ts`       | Project 级长期语义记忆                          |
+| `memory_file` · `memory_chunk`                                | `memory/memory.sql.ts`       | 项目级长期记忆文件与分块正文                    |
 | `task_plan`                                                   | `memory/task-plan.sql.ts`    | 任务计划记忆                                    |
 | `quick_note`                                                  | `quicknote/quicknote.sql.ts` | quicknote                                       |
 | `session_share`                                               | `share/share.sql.ts`         | 分享                                            |

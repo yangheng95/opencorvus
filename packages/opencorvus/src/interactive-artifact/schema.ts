@@ -624,14 +624,13 @@ const InteractiveArtifactModel3d = InteractiveArtifactBase.extend({
     path: ["poster", "mime"],
   })
 
-const McpAppToolResult = z
+export const McpAppResultFields = z
   .object({
     content: z.array(z.record(z.string(), z.unknown())),
     structuredContent: z.record(z.string(), z.unknown()).optional(),
     isError: z.boolean().optional(),
     _meta: z.record(z.string(), z.unknown()).optional(),
   })
-  .passthrough()
 
 export const McpAppToolLifecycle = z.discriminatedUnion("status", [
   z
@@ -650,7 +649,7 @@ export const McpAppToolLifecycle = z.discriminatedUnion("status", [
     .object({
       status: z.literal("completed"),
       input: z.record(z.string(), z.unknown()),
-      result: McpAppToolResult,
+      result: McpAppResultFields.passthrough(),
     })
     .strict(),
   z
@@ -862,6 +861,7 @@ export const InteractiveArtifactRecord = z
     id: z.string().min(1),
     sessionID: z.string().min(1),
     messageID: z.string().min(1),
+    mcpToolCallID: z.string().min(1).optional(),
     payload: InteractiveArtifactPayload,
     downloads: z
       .array(InteractiveArtifactAttachment.omit({ sha: true, size: true }))

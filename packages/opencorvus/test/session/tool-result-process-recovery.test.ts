@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory } from "../fixture/memory"
 
 for (const cut of ["receipt-cut", "transaction-cut", "mission-cut"] as const) {
   test(`an actual process exit at ${cut} recovers the original completed result once`, async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
     if (!processRoot) throw new Error("Isolated process root required")
     const scope = await createManagedTemporaryDirectory(processRoot, `result-process-${cut}-`)
@@ -34,7 +34,13 @@ for (const cut of ["receipt-cut", "transaction-cut", "mission-cut"] as const) {
       const original = await run(cut, cut === "receipt-cut" ? 86 : cut === "transaction-cut" ? 87 : 88)
       expect(original.state.executeCount).toBe(1)
       const recovered = await run("recover", 0)
-      if (cut === "mission-cut") expect(recovered.missionRecovery).toMatchObject({ status: "woken", sessionID: original.state.sessionID, attempt: 1 })
+      if (cut === "mission-cut") {
+        expect(recovered.missionRecovery).toMatchObject({ status: "woken", sessionID: original.state.sessionID, attempt: 1 })
+        expect(recovered.artifact).toMatchObject({
+          id: original.state.artifactID, messageID: original.state.messageID, mcpToolCallID: "mission-draft",
+          payload: { tool: { lifecycle: { status: "cancelled", input: { value: "incomplete" } } } },
+        })
+      }
       expect(recovered.before.parts.find((part: any) => part.type === "tool")).toMatchObject({ state: { status: "running" } })
       expect(recovered.first.parts.find((part: any) => part.type === "tool")).toMatchObject({
         id: original.state.partID, state: { status: "completed", output: original.state.output },

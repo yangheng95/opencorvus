@@ -3,6 +3,7 @@ import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from "drizzle-
 import { ENGINE_ARTIFACT_CATALOG_LABEL_INDEX_CODE_POINTS } from "@/engine/artifact-catalog-constants"
 import { ApplicationSchema } from "./schema"
 import { DERIVED_INDEX_DDL } from "./derived-index"
+import { OCV2_V1_TABLES_AND_INDEXES } from "./ocv2-v1-tables"
 
 type Column = ReturnType<typeof getTableConfig>["columns"][number]
 type IndexColumn = ReturnType<typeof getTableConfig>["indexes"][number]["config"]["columns"][number]
@@ -302,8 +303,7 @@ function renderIndex(
 
 function renderTable(table: unknown) {
   const config = getTableConfig(table as never)
-  // Version 1 is immutable. Columns delivered by ALTER TABLE are appended
-  // below for both new databases and upgrades.
+  // Execute ALTER TABLE on fresh databases too, preserving SQLite's stored SQL.
   const definitions = config.columns.filter((column) => !incrementalColumns.has(column)).map(renderColumn)
 
   for (const primaryKey of config.primaryKeys) {
@@ -328,7 +328,10 @@ function renderTable(table: unknown) {
     ");",
   ].join("\n")
 
-  const indexSql = config.indexes.map((index) => renderIndex(config, index))
+  // Only emit indexes once the corresponding revision has added their columns.
+  const indexSql = config.indexes
+    .filter(({ config }) => !config.columns.some(column => !isSql(column) && incrementalColumns.has(column)))
+    .map((index) => renderIndex(config, index))
 
   return [tableSql, ...indexSql].join("\n")
 }
@@ -4831,6 +4834,7 @@ const promptOwner = ApplicationSchema.SessionPromptOwnerTable
 const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
 const rsiGenerationVersionNotes = ApplicationSchema.RsiGenomeGenerationTable.version_notes
 const incrementalColumns = new Set<Column>([
+  ApplicationSchema.InteractiveArtifactTable.mcp_tool_call_id,
   ApplicationSchema.BusPublicationOwnerTable.retain_history,
   ApplicationSchema.ProjectTable.replay_run_id,
   promptOwner.inbox_wake_seq,
@@ -4866,9 +4870,9 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.RsiAuditLogTable,
 ])
 
-const SCHEMA_PREFIX = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_PREFIX}`
-// Keep the exact trigger text and position emitted by the shipped v1 baseline.
-export const OCV2_BASELINE_DDL = SCHEMA_PREFIX +
+// Only fresh databases read the live registry. Keep the original trigger text
+// and position alongside the frozen v1 tables, indexes and FTS definitions.
+export const OCV2_BASELINE_DDL = OCV2_V1_TABLES_AND_INDEXES + "\n\n" + STORAGE_EXTENSION_PREFIX +
   taskRootDispositionTrigger(request => `json_extract(${request}.data, '$.tool') = 'wait'`) +
   STORAGE_EXTENSION_SUFFIX
 
@@ -4931,16 +4935,18 @@ import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-histor
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-v19"
 import { BUS_RETENTION_V20_DDL } from "./migrations/bus-retention-v20"
 import { RSI_CONVERSATION_V22_DDL } from "./migrations/rsi-conversation-v22"
+import { MCP_APP_CALL_BINDING_DDL } from "./migrations/mcp-app-call-binding-and-retire-memory-embedding-v23"
 import { RSI_EVALUATION_V18_DDL } from "./migrations/rsi-evaluation-v18"
 import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
 export { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL }
 
 export const SCHEMA_DDL = [
-  SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
+  generatedSchemaDdl(), DERIVED_INDEX_DDL, STORAGE_EXTENSION_PREFIX + STORAGE_EXTENSION_SUFFIX,
   MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
   TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, WELCOME_SUGGESTION_CACHE_DDL, RSI_GENOME_DDL,
   RSI_AUDIT_AND_NOTES_DDL, RSI_AUTHORITY_V17_DDL, RSI_EVALUATION_V18_DDL, RSI_REPLAY_OWNERSHIP_V19_DDL,
   BUS_RETENTION_V20_DDL,
   RSI_CONVERSATION_V22_DDL,
+  MCP_APP_CALL_BINDING_DDL,
 ].join("\n\n")

@@ -15,6 +15,8 @@ import { acquireTaskRootIngressLease } from "../../src/engine/task-root-fact-sto
 import { releaseControlLease } from "../../src/engine/control-lease"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../../src/id/id"
+import { createMcpAppToolLifecycle } from "../../src/interactive-artifact/mcp-app-lifecycle"
+import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
 import { currentOrchestratorControlMessage } from "../../src/orchestrator/agent"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -23,7 +25,9 @@ import { SessionLoop } from "../../src/session/loop"
 import { Database, eq } from "../../src/storage/db"
 import { completedReadResult, resultRecoveryModel } from "../fixture/completed-read-result"
 import { persistEstablishedTask } from "../fixture/engine-task"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
+import { binding } from "../fixture/mcp-app"
 
 afterAll(resetMemoryDatabase)
 
@@ -43,7 +47,7 @@ async function expectResult(value: Awaited<ReturnType<typeof completedReadResult
   expect(message.info.time.completed).toBeNumber()
 }
 
-async function activatedAssistant(directory: string) {
+async function activatedAssistant(directory: string, prepareBinding = prepareTaskProcessBinding) {
   await Config.updateProjectPatch({ permission_mode: "ask", prompt_profile: { active: "base" } })
   const { schedulerCapability } = await PromptProfileResolver.resolveSchedulerTurnProjection({
     projectDirectory: directory, config: await Config.get(),
@@ -54,7 +58,7 @@ async function activatedAssistant(directory: string) {
   persistEstablishedTask({ taskID, rootSession: root, now, title: "Result recovery Task",
     request: "Inspect a recorded successful read", productPillar: "code", metadata: { actor: "user" },
     projectID: Instance.project.id, packageRevision: schedulerCapability.packageRevision,
-    executionCapsuleBinding: await prepareTaskProcessBinding({ mode: "native", taskID,
+    executionCapsuleBinding: await prepareBinding({ mode: "native", taskID,
       projectID: Instance.project.id, rootDirectory: directory,
       packageRevisionSHA256: schedulerCapability.packageRevision.packageDigest, timeCreated: now }),
   })
@@ -84,6 +88,33 @@ async function activatedAssistant(directory: string) {
       leaseID: activation.activationID, ownerOccurrenceID: owner, now: Date.now() }),
   }
 }
+
+test("Task-root recovery settles the exact MCP App after the activation lease is released", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { session, message, model, release } = await activatedAssistant(project.path, prepareDirectoryTaskBinding)
+    const sessionID = session.id
+    const processor = SessionProcessor.create({
+      assistantMessage: message, sessionID, model, abort: new AbortController().signal,
+    })
+    const app = createMcpAppToolLifecycle({
+      sessionID, messageID: message.id, binding: binding("a".repeat(64)), authority: { kind: "configured" },
+    })
+    const input = { value: "accepted" }
+    await processor.ensureToolPart("task-call", "render", input)
+    const artifact = await app.input("task-call", input)
+    expect(release()).toBe(true)
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID, undefined,
+      [{ messageID: message.id, completedAt: Date.now() }])
+    const part = MessageStore.toolPartByCall({ sessionID, messageID: message.id, callID: "task-call" })
+    if (part?.state.status !== "error") throw new Error("Expected the interrupted Task Tool receipt")
+    expect(part.state.failure.kind).toBe("process-execution-interrupted")
+    expect(findInteractiveArtifact({ sessionID, projectID: Instance.project.id, artifactID: artifact.id })).toMatchObject({
+      mcpToolCallID: "task-call", messageID: message.id,
+      payload: { tool: { lifecycle: { status: "error", input, message: part.state.failure.message } } },
+    })
+  } })
+}, 60_000)
 
 test("Task-root retry closes the retained attempt before reusing its stream identifiers", async () => {
   await scope(async (directory) => {

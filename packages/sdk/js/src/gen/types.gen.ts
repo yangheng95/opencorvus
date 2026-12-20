@@ -3936,6 +3936,7 @@ export type InteractiveArtifactRecord = {
     url: string
   }>
   id: string
+  mcpToolCallID?: string
   messageID: string
   payload: InteractiveArtifactPayload
   sessionID: string

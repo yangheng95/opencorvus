@@ -996,6 +996,7 @@ export namespace SessionProcessor {
             attachments: Array.isArray(attachments) ? attachments : undefined,
           } },
           publications: value.output.publications,
+          mcpAppResult: mcpAppToolLifecycles.has(match.tool) ? value.output : undefined,
           signal: value.signal ?? input.abort,
           display: Array.isArray(display) ? display : undefined,
           sources: Array.isArray(sources) ? sources : undefined,
@@ -2611,7 +2612,7 @@ export namespace SessionProcessor {
               original = new AggregateError([original, flushError], "Provider and streamed Part publication failed")
             }
             await Promise.allSettled(
-              [...mcpAppCalls].map(([toolCallID, lifecycle]) =>
+              [...mcpAppCalls].filter(([toolCallID]) => !persistedToolPart(toolCallID)).map(([toolCallID, lifecycle]) =>
                 lifecycle.cancel(
                   toolCallID,
                   (activeToolParts.get(toolCallID)?.state.input ?? {}) as Record<string, unknown>,

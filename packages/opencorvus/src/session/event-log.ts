@@ -18,7 +18,8 @@ import {
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { completedToolOutcomeOutputs, copiedToolResultBindings, toolOutcomePartIdentity } from "./tool-outcome-facts"
 import { fileSource } from "@/tool/source"
-import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
+import { copiedMcpAppMetadata, prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
+import { settleMcpAppsInTransaction } from "@/interactive-artifact/persist"
 import {
   invalidRollout,
   prepareRolloutResources,
@@ -622,6 +623,7 @@ function prepareRolloutMessages(
     const parts = msg.parts.map((part) => {
       const data = { ...part.data }
       if (checkpoint && data.type === "text") bindImportedAttachmentLocators(data, partIdMap)
+      if (data.type === "text" && data.metadata) data.metadata = copiedMcpAppMetadata(data.metadata, artifacts)
       if (data.type === "interactive-artifact") data.artifactID = artifacts.get(data.artifactID)!
       if (data.type === "file") data.url = resources.urls.get(data.url)!
       if (data.type === "source-file" && data.origin === "attachment") {
@@ -644,7 +646,8 @@ function prepareRolloutMessages(
     const requests = msg.tool_requests.map((req) => {
       const request = { ...req, id: partIdMap.get(req.id)! }
       const rebind = <T extends Record<string, unknown> | null | undefined>(metadata: T) =>
-        rebindRolloutMetadata(req.data.tool, metadata, resources.urls)
+        copiedMcpAppMetadata(rebindRolloutMetadata(req.data.tool, metadata, resources.urls), artifacts)
+      if (req.data.metadata) request.data = { ...req.data, metadata: copiedMcpAppMetadata(req.data.metadata, artifacts) }
       if (req.progress) request.progress = req.progress.map(row => ({ ...row, metadata: rebind(row.metadata) }))
       if (req.outcome) {
         let data = req.outcome.data
@@ -728,6 +731,11 @@ function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof 
     }
     for (const part of parts) {
       db.insert(PartTable).values({ ...part, message_id: id }).run()
+    }
+    if (artifacts.size) {
+      settleMcpAppsInTransaction(db, { sessionID, messageID: id }, {
+        reason: "Rollout restored without a live MCP App tool execution",
+      })
     }
     if (initial !== data) {
       db.update(MessageTable)

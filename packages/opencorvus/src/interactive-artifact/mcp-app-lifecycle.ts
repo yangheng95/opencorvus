@@ -1,13 +1,11 @@
-import { Identifier } from "@/id/id"
 import { MCP } from "@/mcp"
 import { Instance } from "@/project/instance"
-import { Session } from "@/session"
 import {
   projectedTaskToolRuntimeBindingOf,
   type ProjectedTaskToolRuntimeBinding,
 } from "@/tool/task-tool-execution-scope"
-import { materializeMcpAppArtifact } from "./mcp-app"
-import { updateMcpAppToolLifecycle } from "./persist"
+import { findMcpAppCall, materializeMcpAppArtifact } from "./mcp-app"
+import { boundedMcpAppMessage, updateMcpAppToolLifecycle } from "./persist"
 import { McpAppToolLifecycle, type InteractiveArtifactRecord } from "./schema"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 
@@ -77,16 +75,6 @@ type RunningArtifact = {
   input: Record<string, unknown>
 }
 
-function truncateUTF16Safe(value: string, maxLength: number): string {
-  if (value.length <= maxLength) return value
-  let end = maxLength
-  if (end > 0) {
-    const last = value.charCodeAt(end - 1)
-    if (last >= 0xd800 && last <= 0xdbff) end -= 1
-  }
-  return value.slice(0, end)
-}
-
 export function createMcpAppToolLifecycle(input: {
   sessionID: string
   messageID: string
@@ -103,6 +91,8 @@ export function createMcpAppToolLifecycle(input: {
     authority: Object.freeze({ ...input.authority }),
   })
   const identitySha256 = canonicalDigestSource("mcp-app-tool-lifecycle-identity-v1", identity).sha256
+  // Coalesce concurrent resource reads only. The Session outcome writer and
+  // other processes can settle a call without touching this controller.
   const calls = new Map<string, Promise<RunningArtifact>>()
   const updates = new Map<string, Promise<unknown>>()
 
@@ -110,29 +100,16 @@ export function createMcpAppToolLifecycle(input: {
     let pending = calls.get(toolCallID)
     if (pending) return pending
     pending = (async () => {
-      const artifact = await materializeMcpAppArtifact({
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        binding: input.binding,
-        authority: input.authority,
-        lifecycle: {
-          status: "input-streaming",
-          partialInput: {},
-        },
-      })
-      await Session.updatePart({
-        type: "interactive-artifact",
-        artifactID: artifact.id,
-        id: Identifier.ascending("part"),
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-      })
-      return { artifact, input: {} }
+      const artifact = await materializeMcpAppArtifact({ ...input, mcpToolCallID: toolCallID })
+      if (artifact.payload.renderer !== "mcp-app@1") throw new Error("Expected an MCP App snapshot")
+      const lifecycle = artifact.payload.tool.lifecycle
+      return { artifact, input: "input" in lifecycle ? lifecycle.input : lifecycle.partialInput }
     })()
     calls.set(toolCallID, pending)
-    pending.catch(() => {
+    const cleanup = () => {
       if (calls.get(toolCallID) === pending) calls.delete(toolCallID)
-    })
+    }
+    void pending.then(cleanup, cleanup)
     return pending
   }
 
@@ -150,10 +127,10 @@ export function createMcpAppToolLifecycle(input: {
       .catch(() => undefined)
       .then(async () => {
         const current = await start(toolCallID)
-        if ("input" in lifecycle) current.input = lifecycle.input
         return updateMcpAppToolLifecycle({
           sessionID: input.sessionID,
           artifactID: current.artifact.id,
+          mcpToolCallID: toolCallID,
           projectID: Instance.project.id,
           lifecycle: McpAppToolLifecycle.parse(lifecycle),
         })
@@ -170,7 +147,7 @@ export function createMcpAppToolLifecycle(input: {
     identity,
     identitySha256,
     started(toolCallID: string) {
-      return calls.has(toolCallID)
+      return calls.has(toolCallID) || !!findMcpAppCall({ ...input, mcpToolCallID: toolCallID })
     },
     start,
     partial(toolCallID: string, partialInput: Record<string, unknown>) {
@@ -186,7 +163,7 @@ export function createMcpAppToolLifecycle(input: {
       return update(toolCallID, {
         status: "cancelled",
         input: toolInput,
-        ...(reason?.trim() ? { reason: truncateUTF16Safe(reason.trim(), 2_000) } : {}),
+        ...(reason?.trim() ? { reason: boundedMcpAppMessage(reason) } : {}),
       })
     },
     fail(toolCallID: string, toolInput: Record<string, unknown>, error: unknown) {
@@ -194,7 +171,7 @@ export function createMcpAppToolLifecycle(input: {
       return update(toolCallID, {
         status: "error",
         input: toolInput,
-        message: truncateUTF16Safe(message.trim() || "MCP App tool execution failed", 2_000),
+        message: boundedMcpAppMessage(message),
       })
     },
   }

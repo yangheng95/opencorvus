@@ -14,7 +14,7 @@ import { InteractiveArtifactTable, MessageTable, PartTable, SessionTable } from 
 import { Server } from "../../src/server/server"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { Database, eq, sql } from "../../src/storage/db"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -135,7 +135,7 @@ test("a copied native delivery resolves original attachment bytes through its re
 }, 60_000)
 
 test("MCP copies retain verified resource snapshots and settle their own lifecycle", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const html = "<!doctype html><p>Original MCP resource</p>"
     const source = await delivery({

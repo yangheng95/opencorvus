@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, blob, primaryKey } from "drizzle-orm/sqlite-core"
+import { sqliteTable, text, integer, index, primaryKey } from "drizzle-orm/sqlite-core"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
@@ -46,15 +46,6 @@ export const MemoryChunkTable = sqliteTable(
   },
   (table) => [index("memory_chunk_file_idx").on(table.file_id), index("memory_chunk_project_idx").on(table.project_id)],
 )
-
-export const MemoryEmbeddingTable = sqliteTable("memory_embedding", {
-  chunk_id: text()
-    .primaryKey()
-    .references(() => MemoryChunkTable.id, { onDelete: "cascade" }),
-  embedding: blob().notNull(),
-  model: text().notNull(),
-  ...Timestamps,
-})
 
 export const MemoryRolloutSummaryTable = sqliteTable(
   "memory_rollout_summary",
