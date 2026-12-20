@@ -263,6 +263,7 @@ export function createFrontendDesignTool(dependencies: FrontendDesignToolDepende
             existingSessionID: execution.existingSessionID,
             continuationPrompt: dispatchAdapterContinuationPrompt(execution),
             dispatchTurn: execution.dispatch.turn,
+            teamCharter: execution.dispatch.teamCharter,
             taskID,
             attachments: designResourceManifest ? designResourceManifestFileRefs(designResourceManifest) : [],
             parentSessionID: input.agentSessionID,
@@ -292,7 +293,6 @@ export function createFrontendDesignTool(dependencies: FrontendDesignToolDepende
               observedArtifactLocators: provenance.observedArtifactLocators,
               sourceArtifactLocators: provenance.sourceArtifactLocators,
               factSnapshot: analysis.factSnapshot,
-              visualSpecs: analysis.specs,
               missing: analysis.missing,
               completenessFindings,
             })
@@ -304,10 +304,6 @@ export function createFrontendDesignTool(dependencies: FrontendDesignToolDepende
             })
           }
 
-          const countByCategory = analysis.specs.reduce<Record<string, number>>((acc, s) => {
-            acc[s.category] = (acc[s.category] ?? 0) + 1
-            return acc
-          }, {})
           recordFrontendDesignArtifact({
             taskID,
             artifact: {
@@ -318,15 +314,12 @@ export function createFrontendDesignTool(dependencies: FrontendDesignToolDepende
               observed_artifact_locators: provenance.observedArtifactLocators,
               source_artifact_locators: provenance.sourceArtifactLocators,
               design: analysis.artifact,
-              visual_specs: analysis.specs,
               completeness_findings: completenessFindings,
             },
           })
 
           log.info("frontend_design: complete", {
             taskID,
-            total: analysis.specs.length,
-            byCategory: countByCategory,
           })
 
           // Card terminal status flows through agent.execution.lifecycle; counts on

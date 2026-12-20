@@ -36,5 +36,3 @@ Fields named `fact_ids`, `based_on_fact_ids`, or `related_fact_ids` may cite onl
 `citation_map.claim_id` is a bundle-local citation key for the claim being cited; it does not need to equal a fact id, inference id, or document section id, but its `evidence_ids` must reference registered evidence.
 
 Do not submit raw markdown or JSON documents as string fields. Use `update_research_bundle_section` with short single-line points; split multiline notes into separate array items. The host renders durable bundle sections and serializes evidence notes and citation maps.
-
-Use `fact_check_items` only for factual claims in your visible final message that you did not verify through tools.

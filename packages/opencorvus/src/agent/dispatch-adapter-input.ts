@@ -114,17 +114,12 @@ const FrontendResearchInputSchema = z
       .describe(
         "Why frontend_research should publish source-backed interface investigation packets now. Name the source scope and the projected consumer contract that needs this evidence. This is not the frontend implementation template; use frontend_design for that. Do not use a new focus on an already-briefed source URL as a reason for a fresh frontend_research call.",
       ),
-    source_urls: z
-      .array(
-        z
-          .string()
-          .min(1)
-          .refine(isHttpWebpageUrl, "frontend_research source_urls entries must be HTTP(S) webpage URLs"),
-      )
-      .min(1)
-      .describe(
-        "Authorized frontend_research HTTP(S) source set for this bounded investigation responsibility. Use the plural field `source_urls`; do not send `url`, `source_url`, or URL fields to frontend_design. The active expert-squad worker acquires and partitions source-backed investigation evidence through visible tools. Choose a bounded source partition from actual evidence needs; continue the same responsibility or start independent investigations within granted capabilities.",
-      ),
+    primary_source_url: z.string().min(1).optional().describe(
+      "Exact source_urls member governing the webpage contract. Required when more than one URL is supplied.",
+    ),
+    source_urls: z.array(z.string().refine(isHttpWebpageUrl, "Expected an HTTP(S) webpage URL")).min(1).describe(
+      "Authorized source pages. Only the primary page governs the webpage contract. Other URLs supply supporting evidence.",
+    ),
     focus: z
       .string()
       .optional()
@@ -133,6 +128,26 @@ const FrontendResearchInputSchema = z
       ),
   })
   .strict()
+  .superRefine((input, ctx) => {
+    if (!resolveFrontendResearchPrimarySource(input)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["primary_source_url"],
+        message: "Select a primary_source_url from source_urls for the webpage contract.",
+      })
+    }
+  })
+
+export function resolveFrontendResearchPrimarySource(input: {
+  source_urls: readonly string[]
+  primary_source_url?: string
+}): string | undefined {
+  const sources = new Set(input.source_urls)
+  if (input.primary_source_url !== undefined) {
+    return sources.has(input.primary_source_url) ? input.primary_source_url : undefined
+  }
+  return sources.size === 1 ? sources.values().next().value : undefined
+}
 
 const DeepResearchInputSchema = z
   .object({
@@ -147,7 +162,7 @@ const DeepResearchInputSchema = z
       )
       .default([])
       .describe(
-        "Known exact HTTP(S) source pages the research agent must webfetch before broader discovery. Empty means no exact source page was supplied, so the research agent discovers candidates with websearch. Do not pass search-engine result pages.",
+        "Known exact HTTP(S) sources to investigate with the available evidence tools. Leave empty when no exact source was supplied.",
       ),
     focus: z.string().optional().describe("Optional narrow focus for the research agent."),
   })
@@ -184,7 +199,7 @@ const FactCheckInputSchema = z
       .string()
       .min(1)
       .describe(
-        "Exact stable assistant message ref selected from describe_task/read_agent_message. The Host does not substitute another message from the Session.",
+        "Exact stable assistant message ref selected from the dispatch settlement or read_agent_message. The Host does not substitute another message from the Session.",
       ),
     target_agent: z
       .string()

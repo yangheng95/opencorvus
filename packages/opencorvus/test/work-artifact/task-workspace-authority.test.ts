@@ -2,15 +2,16 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
-import { insertTaskProcessBinding, prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
+import { insertTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Database } from "../../src/storage/db"
 import { Process } from "../../src/util/process"
-import { assertWorkArtifactRuntimeIssues, workArtifactWorkspaceRoot } from "../../src/work-artifact/presentation"
+import { assertWorkArtifactRuntimeIssues, workArtifactWorkspaceRoot } from "../../src/work-artifact/office-runtime-base"
 import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-cause"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(async () => {
   await resetMemoryDatabase()
@@ -55,7 +56,7 @@ test("Task and conversation Work Artifact workspaces map to their project-scoped
 })
 
 test("Task Work Artifact runtime workspace is admitted by the immutable native process authority", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -63,7 +64,7 @@ test("Task Work Artifact runtime workspace is admitted by the immutable native p
       const sessionID = Identifier.ascending("session")
       const now = Date.now()
       const packageDigest = "a".repeat(64)
-      const binding = await prepareTaskProcessBinding({
+      const binding = await prepareDirectoryTaskBinding({
         mode: "native",
         taskID,
         projectID: Instance.project.id,

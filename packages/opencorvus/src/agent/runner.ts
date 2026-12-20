@@ -99,7 +99,6 @@ import { renderTeamMessagesForContinuation } from "@/engine/team-collaboration"
 import type { PromptInput as SessionPromptInput } from "@/session/prompt/schema"
 import {
   materializeUserMessage,
-  persistMaterializedUserMessage,
   persistMaterializedUserMessageInTransaction,
   preparedUserMessageFromPreflight,
   promptInputFingerprint,
@@ -115,7 +114,6 @@ import {
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
 } from "@/session/prompt/cancellation"
-import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { Message } from "@/session/message"

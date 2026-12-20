@@ -7,10 +7,9 @@ import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
-import { WORK_ARTIFACT_TOOL_IDS } from "../../src/work/harness"
-import { WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS } from "../../src/work-artifact/profile-registry"
+import { WORK_ARTIFACT_TOOL_IDS, WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS } from "../../src/work-artifact/profile-registry"
 import { toolSwitchAllows } from "../../src/tool/execution-surface"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { agentCapabilityGrants } from "./capability-grant-fixture"
 
 const packageRoot = path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", "office-delivery")
@@ -41,7 +40,7 @@ describe("Office Delivery Work Artifact production capability", () => {
       WORK_ARTIFACT_TOOL_IDS.map(() => true),
     )
 
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,

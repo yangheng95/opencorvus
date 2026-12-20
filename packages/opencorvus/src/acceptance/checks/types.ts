@@ -9,12 +9,3 @@ export type ProjectCheckCommand = {
   command: string
   cwd?: string
 }
-
-const MAX_OUTPUT = 12000
-
-export function clip(input: string, maxLength?: number): string {
-  const value = input.trim()
-  const limit = maxLength ?? MAX_OUTPUT
-  if (value.length <= limit) return value
-  return value.slice(0, limit) + "\n...[truncated]"
-}

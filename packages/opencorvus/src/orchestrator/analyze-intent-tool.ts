@@ -60,6 +60,7 @@ export function createAnalyzeIntentTool<TSchema extends z.ZodType<AnalyzeIntentI
             existingSessionID: execution.existingSessionID,
             continuationPrompt: dispatchAdapterContinuationPrompt(execution),
             dispatchTurn: execution.dispatch.turn,
+            teamCharter: execution.dispatch.teamCharter,
             instruction: reason,
             taskID: input.taskID,
             attachmentRefs: taskInputAttachmentRefs(task.attachments),

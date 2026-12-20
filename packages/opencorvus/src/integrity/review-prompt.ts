@@ -8,7 +8,7 @@
  * sharing a compilation unit.
  */
 import type { AcceptanceSpec } from "@/acceptance/types"
-import type { GoalContractFields } from "@/pipeline/types"
+import type { GoalContractFields } from "@/architect/goal-contract"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import type { ParsedRequirement } from "@/requirements/types"
 import { renderPromptSections, withAttachmentPromptSections } from "@/agent/prompt-projection"

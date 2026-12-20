@@ -30,7 +30,7 @@ import {
 } from "@/agent/runner"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { Log } from "@/util/log"
-import type { GoalContractFields } from "@/pipeline/types"
+import type { GoalContractFields } from "@/architect/goal-contract"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { parseAcceptanceSpecs } from "@/acceptance/types"
 import { architectDecisionSection } from "@/decision-log/bundle"
@@ -49,7 +49,6 @@ import {
   resolveCurrentGoalGraphProjectionArtifactLocator,
   resolveGoalMembershipForProjectionArtifact,
 } from "@/engine/store"
-import { Instance } from "@/project/instance"
 import { artifactReadLocatorKey } from "@opencorvus-ai/plugin/artifact-catalog"
 import { resolveArchitectSelectedArtifactRoles, type ArchitectSelectedArtifactRoles } from "./selected-artifact-roles"
 import { assertArchitectOutputToolTurnIdentity } from "./output-tool-turn-identity"
@@ -94,6 +93,7 @@ export namespace ArchitectAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     model?: { providerID: string; modelID: string }
     signal?: AbortSignal
     onStatus?: (summary: string) => void | Promise<void>
@@ -228,6 +228,7 @@ export namespace ArchitectAgent {
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,
+      teamCharter: input.teamCharter,
       parentSessionID: input.parentSessionID,
       taskID: input.taskID,
       model: input.model,

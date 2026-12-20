@@ -1,5 +1,5 @@
 import { Instance } from "@/project/instance"
-import { DispatchAdapterInputSchemas } from "./dispatch-adapter-input"
+import { DispatchAdapterInputSchemas, resolveFrontendResearchPrimarySource } from "./dispatch-adapter-input"
 import type { Tool as AITool } from "ai"
 import type { WorkerTurnDescriptor } from "./worker-turn-descriptor"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -104,20 +104,31 @@ export function createRecoveredDispatchStageToolFactory(input: {
   const collectorHistory = input.historyParts
     .filter(
       (part): part is Message.ToolPart & { state: Extract<Message.ToolPart["state"], { status: "completed" }> } =>
-        part.type === "tool" && part.state.status === "completed" && collectorByToolID.has(part.tool),
+        part.type === "tool" &&
+        part.state.status === "completed" &&
+        (collectorByToolID.has(part.tool) ||
+          (adapterID === "frontend_design" &&
+            part.tool === "capture_frontend_visual_evidence" &&
+            effectfulBindings.has(part.tool))),
     )
     .sort(compareDispatchStageCollectorHistory)
 
   const replayCollectorHistory = async (
     resolve: (toolID: string) => AITool | undefined | Promise<AITool | undefined>,
+    restoreCapture?: (output: string) => void,
   ) => {
     for (const part of collectorHistory) {
+      input.signal?.throwIfAborted()
+      if (part.tool === "capture_frontend_visual_evidence") {
+        if (!restoreCapture) return recoveryAuthorityError("Capture receipt has no frontend design collector.")
+        restoreCapture(rawToolResultOutput(part.state.output, part.state.metadata))
+        continue
+      }
       const exact = await resolve(part.tool)
       const execute = exact?.execute
       if (!execute) {
         return recoveryAuthorityError(`Dispatch-stage collector ${adapterID}:${part.tool} has no reducer execution.`)
       }
-      input.signal?.throwIfAborted()
       const replayed = await execute(part.state.input, {
         ...(adapterID === "architect" && {
           opencorvus: {
@@ -205,8 +216,14 @@ export function createRecoveredDispatchStageToolFactory(input: {
       case "frontend_research":
       case "deep_research": {
         const row = adapterID === "frontend_research" ? await lineage() : undefined
-        const expectedWebpageSourceUrl =
-          row && DispatchAdapterInputSchemas.frontend_research.parse(row.adapter_input).source_urls[0]
+        if (adapterID === "frontend_research" && !row) {
+          return recoveryAuthorityError(
+            "Frontend research recovery requires a dispatch lineage with primary source authority.",
+          )
+        }
+        const expectedWebpageSourceUrl = row
+          ? resolveFrontendResearchPrimarySource(DispatchAdapterInputSchemas.frontend_research.parse(row.adapter_input))
+          : undefined
         return (await import("@/research/output-tools")).createResearchOutputTools({ expectedWebpageSourceUrl })
       }
       case "requirements": {
@@ -253,7 +270,11 @@ export function createRecoveredDispatchStageToolFactory(input: {
   // Concurrent leaf requests must share the entire replay, including its failure.
   const collector = lazy(async () => {
     const factory = await createCollector()
-    if (factory) await replayCollectorHistory(factory.materializeExact)
+    if (factory)
+      await replayCollectorHistory(
+        factory.materializeExact,
+        "restoreCaptureReceipt" in factory ? factory.restoreCaptureReceipt : undefined,
+      )
     return factory
   })
 

@@ -1,15 +1,8 @@
 import stringify from "json-stringify-pretty-compact"
 import { prepareInteractiveArtifact } from "@/interactive-artifact/persist"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
-import {
-  AuthorWorkArtifactInput as AuthorPresentationInput,
-  DeliverWorkArtifactInput as DeliverPresentationInput,
-  authorWorkArtifactPresentation,
-  defaultWorkArtifactPresentationDependencies,
-  inspectWorkArtifactPresentation,
-  validateWorkArtifactPresentation,
-  type WorkArtifactPresentationDependencies,
-} from "@/work-artifact/presentation"
+import { AuthorWorkArtifactInput as AuthorPresentationInput, DeliverWorkArtifactInput as DeliverPresentationInput, authorWorkArtifactPresentation, inspectWorkArtifactPresentation, validateWorkArtifactPresentation } from "@/work-artifact/presentation"
+import { defaultOfficeRuntimeDependencies, type OfficeRuntimeDependencies } from "@/work-artifact/office-runtime-base"
 import { Tool } from "./tool"
 import {
   prepareAuthorizedOfficeDeliverable,
@@ -36,7 +29,7 @@ function formatInspection(value: unknown) {
 }
 
 export function createWorkArtifactTools(
-  dependencies: WorkArtifactPresentationDependencies = defaultWorkArtifactPresentationDependencies,
+  dependencies: OfficeRuntimeDependencies = defaultOfficeRuntimeDependencies,
 ) {
   const inspect = Tool.define<typeof OfficeSourceInput, Record<string, unknown>>("work_artifact_inspect", {
     description:

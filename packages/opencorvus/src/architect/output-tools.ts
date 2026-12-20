@@ -20,7 +20,7 @@ import {
   GoalContractFieldsSchema,
   GoalContractUpdateSchema,
   normalizeGoalContractFields,
-} from "@/pipeline/goal-contract.schema"
+} from "@/architect/goal-contract"
 import {
   AcceptanceSeverity,
   ContractAuditScorerSchema,
@@ -342,11 +342,6 @@ function unknownContractAuditContractIDs(collector: ArchitectCollector, specs: r
     }
   }
   return [...new Set(unknownIDs)]
-}
-
-function formatGoalCandidateList(goals: RegisteredGoal[]): string {
-  if (goals.length === 0) return "(none)"
-  return goals.map(formatGoalSnapshot).join(" | ")
 }
 
 function formatGoalSnapshot(goal: RegisteredGoal): string {
@@ -685,7 +680,7 @@ export function createArchitectOutputTools(input: {
 
     register_contract: () => tool({
       description:
-        "Register one Architect Contract Graph interface. producer_goal_id owns the interface and consumer_goal_ids name its consumers without creating execution order. Use type/function/enum with ir_json for typed contracts; use route/component/static_data/render_surface/behavior_inventory for non-IR surfaces. evidence_refs is projected only when exact ResearchEvidence refs exist; never put an Engine Artifact ID or locator there.",
+        "Register one Architect Contract Graph interface. producer_goal_id owns the interface and consumer_goal_ids name its consumers without creating execution order. Use type/function/enum with ir_json for typed contracts; use route/component/static_data/render_surface/behavior_inventory for non-IR surfaces. Use evidence_refs for exact ResearchEvidence IDs from completely read and selected artifacts.",
       inputSchema: registerContractInputSchema,
       execute: async (input, options) => {
         synchronizeSelectedExistingGoals(options, "register_contract")

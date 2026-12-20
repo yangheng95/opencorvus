@@ -2,7 +2,6 @@ import { tool } from "ai"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 import { z } from "zod"
 import { markdownList } from "@/util/markdown"
-import type { FactCheckItem } from "@/fact-check/schema"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import {
   RESEARCH_BUNDLE_LIMITS,
@@ -24,7 +23,7 @@ import {
   ResearchSubpageTaskSchema,
   ResearchUserNeedSchema,
   ResearchWebpageAcceptanceCriterionSchema,
-  ResearchWebpageContractSchema,
+  ResearchWebpagePartialContractSchema,
   ResearchWebpageDataInventorySchema,
   ResearchWebpageFidelityRiskSchema,
   ResearchWebpageFunctionalSurfaceSchema,
@@ -69,15 +68,11 @@ const ResearchBriefDraftSchema = ResearchBriefSchema.omit({
 })
 export const ResearchPartialDraftSchema = ResearchBriefDraftSchema.partial().extend({
   bundle: ResearchPartialBundleSchema.optional(),
+  webpage_contract: ResearchWebpagePartialContractSchema.optional(),
 })
 
 export type ResearchDraft = z.infer<typeof ResearchBriefDraftSchema>
 export type ResearchPartialDraft = z.infer<typeof ResearchPartialDraftSchema>
-
-export interface ResearchToolCallReplay {
-  toolName: string
-  input: unknown
-}
 
 export interface ResearchCollector {
   scope?: ResearchScope
@@ -101,7 +96,6 @@ export interface ResearchCollector {
   open_questions: ResearchOpenQuestion[]
   bundle: ResearchBundleInput
   draft?: ResearchDraft
-  fact_check_items: FactCheckItem[]
 }
 
 function emptyCollector(): ResearchCollector {
@@ -127,7 +121,6 @@ function emptyCollector(): ResearchCollector {
       evidence_notes: [],
       citation_map: [],
     },
-    fact_check_items: [],
   }
 }
 
@@ -195,8 +188,8 @@ function renderResearchBundleMarkdown(bundle: ResearchBundleInput): string {
     .join("\n\n")
 }
 
-function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraft {
-  const webpage = collector.webpage_contract_source && ResearchWebpageContractSchema.safeParse({
+function webpageFacts(collector: ResearchCollector) {
+  return {
     ...collector.webpage_contract_source,
     functional_surfaces: collector.webpage_functional_surfaces,
     visual_layout: collector.webpage_visual_layout,
@@ -205,7 +198,12 @@ function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraf
     data_content_inventory: collector.webpage_data_content_inventory,
     fidelity_acceptance: collector.webpage_fidelity_acceptance,
     fidelity_risks: collector.webpage_fidelity_risks,
-  })
+  }
+}
+
+function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraft {
+  const webpage = webpageFacts(collector)
+  const hasWebpage = Boolean(webpage.source_url) || Object.values(webpage).some(value => Array.isArray(value) && value.length > 0)
   const { full_markdown_sections, evidence_notes, citation_map } = collector.bundle
   const bundle = {
     ...(full_markdown_sections.length ? { full_markdown_sections } : {}),
@@ -214,7 +212,7 @@ function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraf
   }
   return ResearchPartialDraftSchema.parse({
     ...collector,
-    webpage_contract: webpage?.success ? webpage.data : undefined,
+    webpage_contract: hasWebpage ? webpage : undefined,
     bundle: Object.keys(bundle).length ? bundle : undefined,
   })
 }
@@ -229,7 +227,8 @@ function validateDraftForSubmit(draft: ResearchDraft): string | undefined {
 
 function researchMissingActions(
   collector: ResearchCollector,
-  options: { expectedWebpageSourceUrl?: string } = {},
+  options: { expectedWebpageSourceUrl?: string },
+  hasWebpage: boolean,
 ): string[] {
   const actions: string[] = []
   if (!collector.scope)
@@ -246,12 +245,12 @@ function researchMissingActions(
   if (collector.bundle.citation_map.length === 0) {
     actions.push("update_research_citation({ claim_id, evidence_ids, pointer, usage })")
   }
-  if (options.expectedWebpageSourceUrl && !collector.webpage_contract_source) {
+  if ((hasWebpage || options.expectedWebpageSourceUrl) && !collector.webpage_contract_source) {
     actions.push(
-      `update_webpage_contract_source({ source_url: "${options.expectedWebpageSourceUrl}", reference_image_evidence_ids })`,
+      `update_webpage_contract_source({ source_url: ${JSON.stringify(options.expectedWebpageSourceUrl) ?? "HTTP(S) URL"}, reference_image_evidence_ids })`,
     )
   }
-  if (collector.webpage_contract_source || options.expectedWebpageSourceUrl) {
+  if (hasWebpage || options.expectedWebpageSourceUrl) {
     if (collector.webpage_functional_surfaces.length === 0) {
       actions.push(
         "update_webpage_functional_surface({ id, title, user_visible_behavior, component_kind_hypothesis, required_interactions, evidence_ids })",
@@ -276,8 +275,8 @@ function researchMissingActions(
 }
 
 function researchSnapshot(collector: ResearchCollector, options: { expectedWebpageSourceUrl?: string }) {
-  const missing = researchMissingActions(collector, options)
   const partial = assemblePartialDraft(collector)
+  const missing = researchMissingActions(collector, options, Boolean(partial.webpage_contract))
   const incomplete = (error?: string) => ({ ok: false as const, missing, error, draft: partial })
   if (collector.bundle.full_markdown_sections.length > RESEARCH_BUNDLE_LIMITS.sections) {
     return incomplete(`full_markdown_sections exceeds ${RESEARCH_BUNDLE_LIMITS.sections} sections. Consolidate existing sections.`)
@@ -497,13 +496,13 @@ export function createResearchOutputTools(
     }),
 
     update_webpage_contract_source: () => tool({
-      description: "Set webpage contract source URL and visual reference evidence IDs.",
+      description: "Register the primary webpage URL and visual reference evidence IDs. Record supporting sources in the evidence index.",
       inputSchema: WebpageContractSourceInputSchema,
       execute: async (input) => {
         const parsed = WebpageContractSourceInputSchema.parse(input)
         if (options.expectedWebpageSourceUrl && parsed.source_url !== options.expectedWebpageSourceUrl) {
           return (
-            "Error: webpage_contract.source_url must match the prepared frontend_research source URL " +
+            "Error: webpage_contract.source_url must match the primary frontend_research source URL " +
             `${options.expectedWebpageSourceUrl}; received ${parsed.source_url}.`
           )
         }
@@ -721,27 +720,11 @@ export function createResearchOutputTools(
       execute: async () => researchResultStatus(collector, options),
     }),
   }
-  const nonReplayableToolNames = new Set(["inspect_research_result_status"])
-  function isResearchOutputMutationToolName(toolName: string): toolName is keyof typeof toolFactories {
-    return Object.prototype.hasOwnProperty.call(toolFactories, toolName) && !nonReplayableToolNames.has(toolName)
-  }
   return {
     materializeExact: (toolID: string) =>
       materializeExactTool(toolFactories, toolID, options.onToolMaterialized),
     getCollector: () => collector,
     snapshotDraft: () => researchSnapshot(collector, options),
-    async replayUpdateToolCalls(calls: Iterable<ResearchToolCallReplay>) {
-      let replayed = 0
-      for (const call of calls) {
-        if (!isResearchOutputMutationToolName(call.toolName)) continue
-        const outputTool = materializeExactTool(toolFactories, call.toolName, options.onToolMaterialized)!
-        const execute = outputTool.execute
-        if (!execute) throw new Error(`research output tool ${call.toolName} has no execute handler`)
-        await execute(call.input as never, {} as never)
-        replayed++
-      }
-      return replayed
-    },
     reset() {
       collector = emptyCollector()
       return collector

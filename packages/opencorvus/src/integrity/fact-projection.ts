@@ -8,7 +8,7 @@ import {
   viewBuildHostObservationArtifact,
   viewTask,
 } from "@/engine/store"
-import type { GoalContractFields } from "@/pipeline/types"
+import type { GoalContractFields } from "@/architect/goal-contract"
 import { requirementIDsFromAcceptanceSpecs } from "@/requirements/traceability"
 import type { ParsedRequirement } from "@/requirements/types"
 import type {

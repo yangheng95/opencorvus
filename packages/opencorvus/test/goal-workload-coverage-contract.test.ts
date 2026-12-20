@@ -51,7 +51,7 @@ import {
   createDispatchAgentTool,
   dispatchAgentExecutionContract,
 } from "@/orchestrator/dispatch-agent-tool"
-import { createOrchestratorTools } from "@/orchestrator/tools"
+import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import {
   createOperatorSteerCoordinationRequest,
   createAgentCoordinationResponse,
@@ -2102,13 +2102,13 @@ describe("production continuation workload selection", () => {
               ...(mode === "inherit" ? {} : { input: replacement }),
             },
           }
-          const surface = createOrchestratorTools({
+          const tool = createExactOrchestratorTool({
+            toolID: "dispatch_agent",
             taskID: task.taskID,
             agentSessionID: task.root.id,
             sendSchedulerMessage,
             dispatchAgents: [projectedWorkloadAgent],
           })
-          const tool = surface.tools.dispatch_agent!
           const parsed = dispatchAgentExecutionContract(tool).inputSchema.parse({ dispatch }) as { dispatch: typeof dispatch }
           expect(parsed.dispatch.turn).toEqual(dispatch.turn)
           const toolName = mode === "collection" ? "dispatch_agents" : "dispatch_agent"

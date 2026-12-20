@@ -124,16 +124,25 @@ export const ResearchWebpageFidelityRiskSchema = WebpageEvidenceBackedItemBase.e
 })
 export type ResearchWebpageFidelityRisk = z.infer<typeof ResearchWebpageFidelityRiskSchema>
 
-export const ResearchWebpageContractSchema = z.object({
-  source_url: z.string().min(1),
+export const ResearchWebpagePartialContractSchema = z.object({
+  source_url: z.string().min(1).optional(),
   reference_image_evidence_ids: z.array(z.string().min(1)).default([]),
-  functional_surfaces: z.array(ResearchWebpageFunctionalSurfaceSchema).min(1),
-  visual_layout: z.array(ResearchWebpageVisualLayoutSchema).min(1),
-  style_requirements: z.array(ResearchWebpageStyleRequirementSchema).min(1),
+  functional_surfaces: z.array(ResearchWebpageFunctionalSurfaceSchema).default([]),
+  visual_layout: z.array(ResearchWebpageVisualLayoutSchema).default([]),
+  style_requirements: z.array(ResearchWebpageStyleRequirementSchema).default([]),
   interaction_states: z.array(ResearchWebpageInteractionStateSchema).default([]),
-  data_content_inventory: z.array(ResearchWebpageDataInventorySchema).min(1),
-  fidelity_acceptance: z.array(ResearchWebpageAcceptanceCriterionSchema).min(1),
+  data_content_inventory: z.array(ResearchWebpageDataInventorySchema).default([]),
+  fidelity_acceptance: z.array(ResearchWebpageAcceptanceCriterionSchema).default([]),
   fidelity_risks: z.array(ResearchWebpageFidelityRiskSchema).default([]),
+})
+
+export const ResearchWebpageContractSchema = ResearchWebpagePartialContractSchema.extend({
+  source_url: z.string().min(1),
+  functional_surfaces: ResearchWebpagePartialContractSchema.shape.functional_surfaces.removeDefault().min(1),
+  visual_layout: ResearchWebpagePartialContractSchema.shape.visual_layout.removeDefault().min(1),
+  style_requirements: ResearchWebpagePartialContractSchema.shape.style_requirements.removeDefault().min(1),
+  data_content_inventory: ResearchWebpagePartialContractSchema.shape.data_content_inventory.removeDefault().min(1),
+  fidelity_acceptance: ResearchWebpagePartialContractSchema.shape.fidelity_acceptance.removeDefault().min(1),
 })
 type ResearchWebpageContract = z.infer<typeof ResearchWebpageContractSchema>
 

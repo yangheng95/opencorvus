@@ -40,7 +40,7 @@ import {
 } from "../../src/orchestrator/dispatch-agent-tool"
 import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
 import { requireOrchestratorToolExecutionContext } from "../../src/orchestrator/tool-execution-context"
-import { createOrchestratorTools } from "../../src/orchestrator/tools"
+import { createExactOrchestratorTool } from "../../src/orchestrator/tools"
 import { taskRequestSHA256 } from "../../src/orchestrator/dispatch-turn-projection"
 import { createDelegatedWorkerTool } from "../../src/orchestrator/delegated-worker-tool"
 import { Instance } from "../../src/project/instance"
@@ -449,19 +449,20 @@ describe("Light Expert Squad package", () => {
             parts: [],
           })
 
-          const rawSchedulerTools = createOrchestratorTools({
+          const schedulerTool = (toolID: string) => createExactOrchestratorTool({
+            toolID,
             taskID,
             agentSessionID: orchestrator.id,
             sendSchedulerMessage,
             dispatchAgents: [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents],
-          }).tools
+          })
           const capabilitySearch = await CapabilitySearchTool.init({ agentID: "orchestrator" })
           const projectedSchedulerTools: Record<string, AITool> = Object.fromEntries(
             schedulerCapability.builtInToolIDs.map((toolID) => [
               toolID,
               toolID === "capability_search"
                 ? { description: capabilitySearch.description, inputSchema: capabilitySearch.parameters }
-                  : (rawSchedulerTools[toolID] as AITool),
+                  : schedulerTool(toolID),
             ]),
           )
           const schedulerToolBudget = RequestBudget.estimateToolPayload(projectedSchedulerTools)

@@ -12,7 +12,6 @@
  */
 import { tool } from "ai"
 import z from "zod"
-import type { DecisionLog } from "@/decision-log"
 import {
   RequirementCoverageDeclarationSchema,
   RequirementSchema,
@@ -38,25 +37,26 @@ export type RegisteredRequirement = ParsedRequirement
 export type RegisteredDecision = RequirementsDecision
 
 export interface RequirementsOutputToolOptions {
-  taskID?: string
-  decisionLog?: DecisionLog
+  taskID: string
   decisionPhase?: string
 }
 
 export function materializeRequirementsRegisterDecisionTool(
   raw: Record<string, unknown>,
-  options?: { decisionLog?: DecisionLog; onDecision?: (decision: RegisteredDecision) => void },
+  onDecision?: (decision: RegisteredDecision) => void,
 ) {
-  const input = z.object({ taskID: z.string().min(1), decisionPhase: z.string().min(1) }).strict().parse(raw)
-  const decisionLog = options?.decisionLog ?? createDecisionLog(input.taskID)
+  const input = z
+    .object({ taskID: z.string().min(1), decisionPhase: z.string().min(1) })
+    .strict()
+    .parse(raw)
+  const decisionLog = createDecisionLog(input.taskID)
   return bindStageToolMaterializer(
     tool({
-      description:
-        "Register a foundational technical or scope-calibration decision in the Task Decision Log.",
+      description: "Register a foundational technical or scope-calibration decision in the Task Decision Log.",
       inputSchema: DecisionRegistrationSchema,
       execute: async ({ key, value, reason }) => {
         const stored = decisionLog.append({ phase: input.decisionPhase, key, value, reason })
-        options?.onDecision?.({ key: stored.key, value: stored.value, reason: stored.reason })
+        onDecision?.({ key: stored.key, value: stored.value, reason: stored.reason })
         return `OK: decision "${stored.key}=${stored.value}" registered`
       },
     }),
@@ -71,9 +71,11 @@ export const RequirementRegistrationSchema = z
     description: RequirementSchema.shape.description.describe("What the requirement asks for"),
     acceptance: RequirementSchema.shape.acceptance.describe("One observable success condition for this REQ-N"),
     non_goals: RequirementSchema.shape.non_goals.describe("One nearby behavior this REQ-N does not cover"),
-    evidence_refs: RequirementSchema.shape.evidence_refs.default([]).describe(
-      "Exact Task Artifact locators that support this requirement. Include only locators this Requirements Agent discovered with artifact_search, read completely with artifact_read, and declared with artifact_select. Empty when the requirement does not depend on another durable Artifact.",
-    ),
+    evidence_refs: RequirementSchema.shape.evidence_refs
+      .default([])
+      .describe(
+        "Exact Task Artifact locators that support this requirement. Include only locators this Requirements Agent discovered with artifact_search, read completely with artifact_read, and declared with artifact_select. Empty when the requirement does not depend on another durable Artifact.",
+      ),
   })
   .strict()
 
@@ -100,46 +102,47 @@ function emptyCollector(): RequirementsCollector {
 // Tool factory
 // ---------------------------------------------------------------------------
 
-export function createRequirementsOutputToolFactory(options: RequirementsOutputToolOptions = {}) {
+export function createRequirementsOutputToolFactory(options: RequirementsOutputToolOptions) {
+  const taskID = z.string().trim().min(1).parse(options.taskID)
   let collector = emptyCollector()
   const materializeExact = (toolID: string) => {
-    const exact = toolID === "register_requirement" ? tool({
-      description: "Register a parsed requirement from user input. Call once per requirement.",
-      inputSchema: RequirementRegistrationSchema,
-      execute: async ({ id, type, description, acceptance, non_goals, evidence_refs = [] }: z.infer<typeof RequirementRegistrationSchema>) => {
-        if (collector.requirements.some((r) => r.id === id)) return `Error: ${id} already registered`
-        collector.requirements.push({ id, type, description, acceptance, non_goals, evidence_refs })
-        return `OK: ${id} registered (${collector.requirements.length} total)`
-      },
-    }) : toolID === "register_decision" ? options.taskID
-      ? materializeRequirementsRegisterDecisionTool(
-          { taskID: options.taskID, decisionPhase: options.decisionPhase ?? "requirements" },
-          {
-            decisionLog: options.decisionLog,
-            onDecision: (decision) => collector.decisions.push(decision),
-          },
-        )
-      : tool({
-          description: "Register a foundational technical or scope-calibration decision.",
-          inputSchema: DecisionRegistrationSchema,
-          execute: async ({ key, value, reason }) => {
-            collector.decisions.push({ key, value, reason })
-            return `OK: decision "${key}=${value}" registered`
-          },
-        }) : toolID === "finalize_requirements" ? tool({
-      description:
-        "Finalize the typed Requirements coverage declaration exactly once after registering every requirement and decision. " +
-        "Bind the current request SHA-256, exact registered REQ-N identities, exact selected source Artifact locators, and every unresolved item. " +
-        "Declare complete only when no unresolved requirement-definition coverage remains. " +
-        "This does not accept the delivered product: preserve future implementation, browser, screenshot and external verification obligations in requirements and decisions with their owners and observation methods. Pending downstream evidence alone is not unresolved requirement coverage.",
-      inputSchema: RequirementCoverageDeclarationSchema,
-      execute: async (raw) => {
-        if (collector.finalization) return "Error: Requirements coverage was already finalized for this Turn"
-        collector.finalization = RequirementCoverageDeclarationSchema.parse(raw)
-        return `OK: Requirements coverage declared ${collector.finalization.status}`
-      },
-    }) : undefined
-    return exact
+    if (toolID === "register_requirement")
+      return tool({
+        description: "Register a parsed requirement from user input. Call once per requirement.",
+        inputSchema: RequirementRegistrationSchema,
+        execute: async ({
+          id,
+          type,
+          description,
+          acceptance,
+          non_goals,
+          evidence_refs = [],
+        }: z.infer<typeof RequirementRegistrationSchema>) => {
+          if (collector.requirements.some((r) => r.id === id)) return `Error: ${id} already registered`
+          collector.requirements.push({ id, type, description, acceptance, non_goals, evidence_refs })
+          return `OK: ${id} registered (${collector.requirements.length} total)`
+        },
+      })
+    if (toolID === "register_decision") {
+      return materializeRequirementsRegisterDecisionTool(
+        { taskID, decisionPhase: options.decisionPhase ?? "requirements" },
+        (decision) => collector.decisions.push(decision),
+      )
+    }
+    if (toolID === "finalize_requirements")
+      return tool({
+        description:
+          "Finalize the typed Requirements coverage declaration exactly once after registering every requirement and decision. " +
+          "Bind the current request SHA-256, exact registered REQ-N identities, exact selected source Artifact locators, and every unresolved item. " +
+          "Declare complete only when no unresolved requirement-definition coverage remains. " +
+          "This does not accept the delivered product: preserve future implementation, browser, screenshot and external verification obligations in requirements and decisions with their owners and observation methods. Pending downstream evidence alone is not unresolved requirement coverage.",
+        inputSchema: RequirementCoverageDeclarationSchema,
+        execute: async (raw) => {
+          if (collector.finalization) return "Error: Requirements coverage was already finalized for this Turn"
+          collector.finalization = RequirementCoverageDeclarationSchema.parse(raw)
+          return `OK: Requirements coverage declared ${collector.finalization.status}`
+        },
+      })
   }
 
   return {

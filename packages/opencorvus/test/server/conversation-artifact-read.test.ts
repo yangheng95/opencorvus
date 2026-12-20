@@ -3,7 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { exactEngineArtifactLocator } from "../../src/artifact-catalog"
 import { recordEngineArtifact } from "../../src/engine/artifact"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { Identifier } from "../../src/id/id"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import { ConfigPaths } from "../../src/config/paths"
@@ -14,9 +14,9 @@ import { createTaskArtifactStoreExecution } from "../../src/task-artifact/store"
 import { createToolExecutionSurface } from "../../src/tool/execution-surface"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
 import { persistEstablishedTask } from "../fixture/engine-task"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { configure as configureArtifactApi } from "../../../overlay/src/services/api"
-import { loadConversationArtifactContent } from "../../../overlay/src/services/conversation-artifact"
+import { loadConversationArtifactContent, parseContentRange } from "../../../overlay/src/services/conversation-artifact"
 import { setSettingsStore } from "../../../overlay/src/store/settings"
 
 let listener: ReturnType<typeof Server.listenPrepared> | undefined
@@ -79,7 +79,7 @@ async function createTask(directory: string, title: string): Promise<TaskFixture
         metadata: { actor: "user" },
         projectID: Instance.project.id,
         packageRevision,
-        executionCapsuleBinding: await prepareTaskProcessBinding({
+        executionCapsuleBinding: await prepareDirectoryTaskBinding({
           mode: "native",
           taskID,
           projectID: Instance.project.id,
@@ -171,6 +171,24 @@ async function readArtifact(
 }
 
 describe("Conversation Artifact byte route", () => {
+  test("an end offset round-trips an empty window with the verified resource length and digest", async () => {
+    await using project = await memoryDirectory()
+    const task = await createTask(project.path, "Terminal resource read")
+    const publication = await publishResources(task.scope, [
+      { path: "binary.bin", mediaType: "application/octet-stream", bytes: Buffer.from([253, 254, 255]) },
+      { path: "text.txt", mediaType: "text/plain", bytes: Buffer.from("end 终") },
+    ])
+    for (const ref of publication.artifacts) {
+      const locator = { source: "task_artifact_resource", ref }
+      const response = await readArtifact(project.path, task.taskID, locator, ref.bytes)
+      expect(response.headers.get("etag")).toBe(`"sha256:${ref.sha256}"`)
+      expect(parseContentRange(response.headers.get("content-range")!)).toEqual({
+        byteStart: ref.bytes, byteEnd: ref.bytes, totalBytes: ref.bytes,
+      })
+      expect((await response.arrayBuffer()).byteLength).toBe(0)
+    }
+  })
+
   test.each([
     {
       name: "UTF-16LE signature",
@@ -188,7 +206,7 @@ describe("Conversation Artifact byte route", () => {
     { name: "UTF-16LE empty body", bytes: Buffer.from([0xff, 0xfe]), mediaType: "text/plain", text: "" },
     { name: "malformed UTF-8 original", bytes: Buffer.from([0x61, 0xff, 0x62]), mediaType: "text/plain" },
   ])("transports exact original bytes and their display result for $name", async ({ name, bytes, mediaType, text }) => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const task = await createTask(project.path, name)
     const publication = await publishResources(task.scope, [{ path: "original.txt", mediaType, bytes }])
     const ref = publication.artifacts[0]!
@@ -220,8 +238,8 @@ describe("Conversation Artifact byte route", () => {
   })
 
   test("cold published resources retain exact bytes and Project authority with an unavailable execution model", async () => {
-    await using project = await memoryProject("artifact-cold-owner")
-    await using other = await memoryProject("artifact-cold-other")
+    await using project = await memoryDirectory()
+    await using other = await memoryDirectory()
     const task = await createTask(project.path, "Cold Artifact resource owner")
     const expected = "# 已发布成果\n\n真实发布的完整正文。\n"
     const publication = await publishResources(task.scope, [
@@ -278,7 +296,7 @@ describe("Conversation Artifact byte route", () => {
   })
 
   test("reads exact Engine Unicode bytes owned by each addressed Task through short windows", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const firstTask = await createTask(project.path, "First Artifact owner")
     const secondTask = await createTask(project.path, "Second Artifact owner")
     const [first, second] = await Instance.provide({
@@ -331,7 +349,7 @@ describe("Conversation Artifact byte route", () => {
   })
 
   test("reads a snapshot manifest and reconstructs its UTF-8 text resource from exact byte ranges", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const task = await createTask(project.path, "Snapshot and text resource")
     const expectedText = '{"message":"你好🙂","status":"complete"}'
     const publication = await publishResources(task.scope, [
@@ -375,7 +393,7 @@ describe("Conversation Artifact byte route", () => {
     { name: "three-byte character", boundaryText: "中", firstBytes: 65_535 },
     { name: "four-byte character", boundaryText: "🙂", firstBytes: 65_534 },
   ])("preserves large original Unicode bytes across transport boundaries at $name", async ({ name, boundaryText, firstBytes }) => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const task = await createTask(project.path, `Large Unicode ${name}`)
     // The source signature and later literal BOM remain in the original bytes.
     // Original-byte transport can split any code point at its 65536-byte budget.
@@ -454,7 +472,7 @@ describe("Conversation Artifact byte route", () => {
   })
 
   test("returns a binary resource as exact raw bytes with immutable metadata", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const task = await createTask(project.path, "Binary resource")
     const expected = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
     const publication = await publishResources(task.scope, [
@@ -479,7 +497,7 @@ describe("Conversation Artifact byte route", () => {
     expect(response.headers.get("content-type")).toBe("image/png")
     expect(response.headers.get("etag")).toBe(`"sha256:${resource.sha256}"`)
     expect(response.headers.get("access-control-expose-headers")).toBe(
-      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id,x-next-cursor-updated,x-next-cursor-session-id",
     )
   })
 })

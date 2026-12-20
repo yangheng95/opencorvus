@@ -13,7 +13,7 @@ import {
 } from "@/engine/task-root-ingress-delivery"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { createOrchestratorTools, OrchestratorToolsTestHooks } from "@/orchestrator/tools"
+import { createExactOrchestratorTool, OrchestratorToolsTestHooks } from "@/orchestrator/tools"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
@@ -293,14 +293,15 @@ async function run() {
                 if (mode === "execute-stale-opener") throw new Error("Late opener failure after peer takeover")
               })
             : undefined
-        const surface = createOrchestratorTools({
+        const select = (toolID: string) => createExactOrchestratorTool({
+          toolID,
           taskID: TASK_ID,
           agentSessionID: ORCHESTRATOR_SESSION_ID,
           sendSchedulerMessage,
           dispatchAgents: [worker],
         })
         if (mode === "execute-stale-preparation") {
-          const handle = await dispatchAgentExecutionContract(surface.tools.dispatch_agent!).openLineage({
+          const handle = await dispatchAgentExecutionContract(select("dispatch_agent")).openLineage({
             taskID: TASK_ID, targetAgentID: worker.identity.agentID, projectedAgent: worker, workScope: { kind: "task" },
             deliverySliceRevisionIDs: [], workflowBinding: selectedWorkflowBinding({ projection: { packageRevision: worker.packageRevision, virtualWorkflows: worker.virtualWorkflows }, workflowID: null }), workflowNodeID: null,
             adapterInput: input.dispatches[0].dispatch.turn.input,
@@ -317,7 +318,7 @@ async function run() {
             return { mode, fenceError: error instanceof Error ? error.name : String(error) }
           } finally { handle.releaseAdmission() }
         }
-        const frontier = surface.tools.dispatch_agents as {
+        const frontier = select("dispatch_agents") as {
           execute?: (frontierInput: unknown, options: unknown) => Promise<unknown>
         }
         if (!frontier.execute) throw new Error("Production dispatch_agents has no executor")

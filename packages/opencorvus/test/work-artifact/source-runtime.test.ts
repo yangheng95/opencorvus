@@ -6,7 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { defaultWorkArtifactPresentationDependencies } from "../../src/work-artifact/presentation"
+import { defaultOfficeRuntimeDependencies } from "../../src/work-artifact/office-runtime-base"
 import {
   currentWorkArtifactRuntimeTarget,
   readSourceWorkArtifactRuntimeLock,
@@ -32,10 +32,10 @@ test("source Office tools execute the prepared, manifest-verified pinned runtime
   expect(location).toEqual({ root, target: currentWorkArtifactRuntimeTarget(), sourceLock: lock })
   const manifest = await verifyWorkArtifactTargetPackageManifest({ root, target: location.target, lock })
   expect(manifest.phase).toBe("final")
-  const executable = await defaultWorkArtifactPresentationDependencies.officeCliPath()
+  const executable = await defaultOfficeRuntimeDependencies.officeCliPath()
   expect(executable).toBe(path.join(root, "bin", location.target.os === "win32" ? "officecli.exe" : "officecli"))
   const runtime = officeCliRuntime(lock)
-  const identity = await defaultWorkArtifactPresentationDependencies.runtimeIdentity()
+  const identity = await defaultOfficeRuntimeDependencies.runtimeIdentity()
   expect({ id: identity.id, version: identity.version }).toEqual({ id: "officecli", version: runtime.version })
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -43,7 +43,7 @@ test("source Office tools execute the prepared, manifest-verified pinned runtime
     const executionAuthority = await resolveSessionExecutionAuthority({
       sessionID: session.id, projectID: Instance.project.id, expected: { kind: "conversation" },
     })
-    const result = await defaultWorkArtifactPresentationDependencies.runOfficeCli({
+    const result = await defaultOfficeRuntimeDependencies.runOfficeCli({
       executionAuthority,
       args: runtime.smoke_argv,
       cwd: project.path,

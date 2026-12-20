@@ -103,7 +103,6 @@ complete current execution contract is
   [Extensions](04-extensions.md), [Permission authority](security-permission.md)
 - `packages/opencorvus/src/engine/model.ts`
 - `packages/opencorvus/src/engine/task-wait.ts`
-- `packages/opencorvus/src/work/harness.ts`
 - `packages/opencorvus/src/conversation/capability.ts`
 - `packages/opencorvus/src/agent/{primary-assistant-registry,tool-pool-data,role-contract}.ts`
 - `packages/sdk/js/src/expert-squad-manifest-v2.ts`

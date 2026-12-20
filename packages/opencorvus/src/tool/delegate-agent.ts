@@ -43,7 +43,7 @@ import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_INSPECT_TOOL_ID,
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
-} from "@/work/harness"
+} from "@/work-artifact/profile-registry"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"

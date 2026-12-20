@@ -48,7 +48,7 @@ export const OFFICE_DOCUMENT_PLAN_LIMITS = Object.freeze({
   cellCharacters: 2_000,
   maxColumnWidthTwips: 31_680,
 })
-export const OFFICE_PRESENTATION_PROFILE_LIMITS = Object.freeze({
+export const OFFICE_PROFILE_LIMITS = Object.freeze({
   inputBytes: 80 * 1024 * 1024,
   outputBytes: 80 * 1024 * 1024,
   pagesOrFrames: 40,
@@ -101,7 +101,7 @@ const officePresentationProfile: WorkArtifactProfile = Object.freeze({
   ]),
   qualification: "office-presentation-packaged-lifecycle@1",
   networkIsolation: "adapter_inputs_only",
-  limits: OFFICE_PRESENTATION_PROFILE_LIMITS,
+  limits: OFFICE_PROFILE_LIMITS,
 })
 
 const profiles = new Map<WorkArtifactProfileID, WorkArtifactProfile>([

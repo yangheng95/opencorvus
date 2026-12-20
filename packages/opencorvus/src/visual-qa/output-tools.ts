@@ -1,7 +1,7 @@
 import { tool } from "ai"
 import z from "zod"
 import type { ArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-catalog"
-import { FactCheckItemSchema } from "@/fact-check/schema"
+import { factCheckRegistrationTool, type FactCheckCollector } from "@/fact-check/registration"
 import {
   visualQaOpenBlockingFindings,
   visualQaReferenceRegionAuthorityIssues,
@@ -49,7 +49,7 @@ export interface VisualQaOutputToolContext {
   requiredReferenceRegions?: string[]
 }
 
-export interface VisualQaCollector {
+export interface VisualQaCollector extends FactCheckCollector {
   check_items: VisualReview["check_items"]
   coverage: VisualReview["coverage"]
   findings: VisualReview["findings"]
@@ -59,7 +59,6 @@ export interface VisualQaCollector {
   evidence: VisualReview["evidence"]
   reference_parity: VisualReview["reference_parity"]
   open_questions: VisualReview["open_questions"]
-  fact_check_items: VisualReview["fact_check_items"]
   judgment?: {
     accepted: boolean
     summary: string
@@ -798,15 +797,7 @@ export function createVisualQaOutputTools(
         return `OK: visual QA open question registered (${collector.open_questions.length} total)`
       },
     }),
-    register_visual_qa_fact_check_item: () => tool({
-      description: "Register one factual claim that Visual QA could not verify in-session.",
-      inputSchema: FactCheckItemSchema,
-      execute: async (raw) => {
-        const item = FactCheckItemSchema.parse(raw)
-        collector.fact_check_items.push(item)
-        return `OK: visual QA fact_check_item registered (${collector.fact_check_items.length} total)`
-      },
-    }),
+    register_visual_qa_fact_check_item: () => factCheckRegistrationTool("visual QA", collector),
     set_visual_qa_reference_parity: () => tool({
       description:
         "Set the Visual QA reference parity summary after registering per-region check items. Required regions must also have check_items with matching reference_region_key.",

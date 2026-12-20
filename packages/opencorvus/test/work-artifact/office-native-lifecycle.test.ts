@@ -17,11 +17,7 @@ import {
   validateOfficeArtifact,
   OfficeValidationReceiptPayload,
 } from "../../src/work-artifact/office-document"
-import {
-  prepareWorkArtifactRuntimeEnvironment,
-  WorkArtifactRuntimeError,
-  type WorkArtifactPresentationDependencies,
-} from "../../src/work-artifact/presentation"
+import { type OfficeRuntimeDependencies, prepareWorkArtifactRuntimeEnvironment, WorkArtifactRuntimeError } from "../../src/work-artifact/office-runtime-base"
 import {
   WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST,
   WorkArtifactTargetPackageManifestSchema,
@@ -56,7 +52,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
       await verifyWorkArtifactTargetPackageManifest({ root, target: manifest.target, lock })
       const entry = manifest.files.find((file) => file.kind === "executable")!
       const executable = path.join(root, entry.path)
-      const dependencies: WorkArtifactPresentationDependencies = {
+      const dependencies: OfficeRuntimeDependencies = {
         async officeCliPath() {
           return executable
         },

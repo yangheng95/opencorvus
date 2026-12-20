@@ -9,7 +9,7 @@ import {
   type ApplyGoalGraphMutationResult,
 } from "@/engine/persist"
 import { requireCurrentGoalContext, requireTask } from "@/engine/store"
-import { GoalContractFieldsSchema, GoalContractUpdateSchema } from "@/pipeline/goal-contract.schema"
+import { GoalContractFieldsSchema, GoalContractUpdateSchema } from "@/architect/goal-contract"
 import { requireTaskOrchestratorToolExecutionContext } from "./tool-execution-context"
 import { Database } from "@/storage/db"
 

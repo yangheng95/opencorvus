@@ -276,13 +276,12 @@ export namespace DispatchAdapterContractRegistry {
 
   /**
    * Version of the deterministic ToolPart-history reducer contract for the
-   * adapter's pure collector/control stage Tools. All current adapters share
-   * ABI v1; a future reducer semantic change must advance this value before a
-   * new occurrence can publish a different Catalog binding.
+   * adapter's collector tools. Revision 2 binds visual reviews to capture
+   * receipts and uses explicit webpage sources and partial research facts.
    */
-  export function collectorReducerVersion(id: string): 1 {
+  export function collectorReducerVersion(id: string): 1 | 2 {
     get(id)
-    return 1
+    return id === "frontend_design" || id === "frontend_research" || id === "deep_research" ? 2 : 1
   }
 
   export function coordinationHandoffToolID(id: string): "request_orchestrator_decision" {

@@ -56,6 +56,7 @@ export function createExploreTool(input: {
           existingSessionID: execution.existingSessionID,
           continuationPrompt: dispatchAdapterContinuationPrompt(execution),
           dispatchTurn: execution.dispatch.turn,
+          teamCharter: execution.dispatch.teamCharter,
           parentSessionID: input.agentSessionID,
           taskID: input.taskID,
           question,

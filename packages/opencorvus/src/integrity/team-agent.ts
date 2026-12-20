@@ -3,49 +3,31 @@ import z from "zod"
 import { agentCoordinationHandoffResult, runAgentSession, type AgentCoordinationHandoffResult } from "@/agent/runner"
 import { createAiSdkToolFromInfo } from "@/tool/ai-sdk-adapter"
 import type { Tool } from "@/tool/tool"
-import type { AcceptanceSpec } from "@/acceptance/types"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { FactCheckItemSchema } from "@/fact-check/schema"
-import { renderUserRequestSection } from "@/intent/request-prompt"
-import type { GoalContractFields } from "@/pipeline/types"
+import { factCheckRegistrationTool, type FactCheckCollector } from "@/fact-check/registration"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { Database, and, eq, sql } from "@/storage/db"
 import { createReviewReasoningForwarder, emitReviewStreamStarted, reviewIDForIntegrity } from "@/integrity/review-stream"
 import type { ParsedRequirement } from "@/requirements/types"
 import { completeArtifactReadLocatorsForSession } from "@/agent/artifact-read-facts"
-import { renderPromptSections, withAttachmentPromptSections } from "@/agent/prompt-projection"
 import { Log } from "@/util/log"
 import { createIntegrityAcceptanceToolFactory } from "./acceptance-tools"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
-import {
-  projectIntegrityPromptFacts,
-  type IntegrityFactSelection,
-  type IntegrityPromptProjection,
-} from "./fact-projection"
+import { projectIntegrityPromptFacts } from "./fact-projection"
 import { loadIntegrityPreviewToolInfos } from "./static-tools"
-import { integrityFindingFingerprint, stableList } from "./finding-manifest"
 import {
   integrityCheckGraphIssues,
   integrityRequirementCoverageIssues,
   integrityReviewerCheckIDRows,
-  integrityUnknownCheckIDIssues,
   unknownIntegrityCheckIDIssues,
   unknownIntegrityRepairFindingIDIssues,
   normalizeIntegrityReview,
-  unsupportedIntegrityEvidenceIssues,
 } from "./review-validation"
-import { sanitizeIntegrityPromptText } from "./shared-prompt"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
-import {
-  buildIntegrityEvidencePrompt,
-  buildSingleSessionIntegrityPrompt,
-  renderIntegrityEvidencePrompt,
-  renderSingleSessionIntegrityPrompt,
-  type IntegrityPromptRefs,
-} from "./review-prompt"
+import { buildIntegrityEvidencePrompt, buildSingleSessionIntegrityPrompt, renderSingleSessionIntegrityPrompt, type IntegrityPromptRefs } from "./review-prompt"
 import {
   IntegrityCheckItemSchema,
   IntegrityCoverageAuditRowSchema,
@@ -59,7 +41,6 @@ import {
   IntegrityUnresolvedDisagreementSchema,
   IntegrityUninspectedRiskSchema,
   type IntegrityFinding,
-  type IntegrityRequiredRepair,
   type IntegrityReviewerReview,
   type IntegrityReview,
   type IntegrityVerdict,
@@ -70,8 +51,7 @@ const log = Log.create({ service: "integrity-review" })
 export type { IntegrityFinding, IntegrityReviewerReview, IntegrityReview, IntegrityVerdict }
 export { buildIntegrityEvidencePrompt, buildSingleSessionIntegrityPrompt, type IntegrityPromptRefs }
 
-
-export type ConsensusCollector = {
+export type ConsensusCollector = FactCheckCollector & {
   checkItems: IntegrityReview["checkItems"]
   reviewers: IntegrityReview["reviewers"]
   coverageAudit: IntegrityReview["coverageAudit"]
@@ -80,7 +60,6 @@ export type ConsensusCollector = {
   rounds: IntegrityReview["rounds"]
   requiredRepairs: IntegrityReview["requiredRepairs"]
   unresolvedDisagreements: IntegrityReview["unresolvedDisagreements"]
-  fact_check_items: IntegrityReview["fact_check_items"]
   judgment?: z.infer<typeof IntegrityJudgmentSchema>
 }
 
@@ -163,7 +142,6 @@ function snapshotIntegrityReview(
   }
 }
 
-
 export type IntegrityReviewObservation = {
   sessionID: string
   finalMessageID: string
@@ -184,6 +162,7 @@ export async function reviewIntegrity(input: {
   existingSessionID?: string
   continuationPrompt?: string
   dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+  teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
   onSessionCreated?: (sessionID: string) => void | Promise<void>
   onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
   onRuntimeReady?: (sessionID: string) => void | Promise<void>
@@ -227,6 +206,7 @@ export async function reviewIntegrity(input: {
     existingSessionID: input.existingSessionID,
     continuationPrompt: input.continuationPrompt,
     dispatchTurn: input.dispatchTurn,
+    teamCharter: input.teamCharter,
     parentSessionID: input.parentSessionID,
     taskID: input.taskID,
     signal: input.signal,
@@ -429,15 +409,7 @@ export async function createSingleSessionIntegrityToolKit(input: {
         return `OK: integrity unresolvedDisagreement "${disagreement.id}" ${status} (${input.collector.unresolvedDisagreements.length} total)`
       },
     }),
-    register_integrity_fact_check_item: () => tool({
-      description: "Register one factual claim that the projected review could not verify in-session.",
-      inputSchema: FactCheckItemSchema,
-      execute: async (raw) => {
-        const item = FactCheckItemSchema.parse(raw)
-        input.collector.fact_check_items.push(item)
-        return `OK: integrity fact_check_item registered (${input.collector.fact_check_items.length} total)`
-      },
-    }),
+    register_integrity_fact_check_item: () => factCheckRegistrationTool("integrity", input.collector),
     update_integrity_judgment: () => tool({
       description: `Record or revise the reviewer's current verdict and concise summary. Registered checks, findings, coverage, repairs, disagreements, and risks remain valid whether or not this judgment exists. coverageAudit[].status must be exactly one of ${IntegrityCoverageStatusValues.join(", ")}.`,
       inputSchema: IntegrityJudgmentSchema,

@@ -1,5 +1,5 @@
 /**
- * The Orchestrator's public Tool surface is assembled by `createOrchestratorTools`,
+ * The Orchestrator's public Tool surface is assembled by `createExactOrchestratorTool`,
  * but two separate declarations describe it from the outside:
  *
  *  1. `ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS` tells expert-squad manifest
@@ -30,7 +30,7 @@ import { createDecisionLog, DecisionLogTable } from "../src/decision-log"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { Identifier } from "../src/id/id"
 import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
-import { createOrchestratorTools, OrchestratorToolsTestHooks } from "../src/orchestrator/tools"
+import { createExactOrchestratorTool, OrchestratorToolsTestHooks } from "../src/orchestrator/tools"
 import { dispatchAgentExecutionContract } from "../src/orchestrator/dispatch-agent-tool"
 import { Instance } from "../src/project/instance"
 import { sendSchedulerMessage } from "../src/protocol/scheduler-message"
@@ -42,7 +42,7 @@ import {
   toolDecisionDeclarationOf,
   toolExecutionModeOf,
 } from "../src/tool/execution-mode"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { ToolRegistry } from "../src/tool/registry"
 import { nativeTaskToolBindingOf } from "../src/tool/native-task-tool-binding"
 import { withTaskToolInvocation } from "../src/tool/task-tool-invocation"
@@ -76,11 +76,11 @@ async function orchestratorToolSurface(
       .run()
   })
 
-  const select = (toolID?: string) => createOrchestratorTools({
+  const exact = (toolID: string) => createExactOrchestratorTool({
     taskID,
     agentSessionID: root.id,
     sendSchedulerMessage: schedulerMessageSender,
-    exactToolID: toolID,
+    toolID,
     dispatchAgents: [
       {
         identity: {
@@ -108,12 +108,17 @@ async function orchestratorToolSurface(
         packageToolDescriptions: {},
       },
     ],
-  }).tools as Record<string, object>
+  })
+  const select = (toolID?: string): Record<string, object> => {
+    const ids = toolID ? [toolID] : [...new Set(ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS)]
+      .filter(id => !["capability_search", ...TASK_OWNER_REGISTRY_TOOL_IDS].includes(id))
+    return Object.fromEntries(ids.map(id => [id, exact(id)]))
+  }
   return { taskID, root, select, tools: select(exactToolID) }
 }
 
 test("materializes only the exact scheduler Tool leaf selected by its runtime factory", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -137,7 +142,7 @@ test("materializes only the exact scheduler Tool leaf selected by its runtime fa
 })
 
 test("single and collection dispatch bind the projected build adapter", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const bindings: { tools: string[]; factories: string[] }[] = []
     for (const id of ["dispatch_agent", "dispatch_agents"]) {
@@ -165,7 +170,7 @@ test("the scheduler base projects project memory through the shared registry", (
 })
 
 test("builds every scheduler-projectable built-in Tool an expert-squad manifest may declare", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -173,7 +178,7 @@ test("builds every scheduler-projectable built-in Tool an expert-squad manifest 
       using observer = OrchestratorToolsTestHooks.replaceToolFactoryObserver(toolID => factories.push(toolID))
       const { tools } = await orchestratorToolSurface("Scheduler projectable tool surface", sendSchedulerMessage)
       expect(factories.sort()).toEqual([
-        "build", "cancel_subagent", "question", "read_agent_message", "read_context",
+        "build", "build", "cancel_subagent", "question", "read_agent_message", "read_context",
         "read_task_message", "respond_agent_coordination", "scheduler_message", "skill", "wait",
       ])
       const built = new Set(Object.keys(tools))
@@ -188,7 +193,7 @@ test("builds every scheduler-projectable built-in Tool an expert-squad manifest 
 })
 
 test("exposes delivery slice management actions on the public management Tool", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -244,8 +249,8 @@ async function readDecisionPage(
 }
 
 test("read_context reopens decisions independently of a malformed dispatch acceptance ledger", async () => {
-  await using project = await memoryProject("decision owner")
-  await using peer = await memoryProject("other owner")
+  await using project = await memoryDirectory()
+  await using peer = await memoryDirectory()
   const surface = await Instance.provide({ directory: project.path, fn: async () => {
     const surface = await orchestratorToolSurface("Durable decision", sendSchedulerMessage, "read_context")
     createDecisionLog(surface.taskID).append({ phase: "plan", key: "scope", value: "local", reason: "chosen" })
@@ -265,7 +270,7 @@ test("read_context reopens decisions independently of a malformed dispatch accep
 })
 
 test("read_context pages the latest decisions and resumes inside a long entry after reopen", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -303,7 +308,7 @@ test("read_context pages the latest decisions and resumes inside a long entry af
 }, 60_000)
 
 test("read_context continues from the exact decision at a same-millisecond page boundary", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -325,7 +330,7 @@ test("read_context continues from the exact decision at a same-millisecond page 
 }, 45_000)
 
 test("retains Core origin on exact Task readers and executes persisted context in Ask mode", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -350,7 +355,7 @@ test("retains Core origin on exact Task readers and executes persisted context i
 })
 
 test("preserves Core mutation and same-name package permission effects", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -380,7 +385,7 @@ test("preserves Core mutation and same-name package permission effects", async (
 })
 
 test("keeps the decision declaration on every Orchestrator decision Tool on the assembled surface", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -395,7 +400,7 @@ test("keeps the decision declaration on every Orchestrator decision Tool on the 
 })
 
 test("refuses a wait decision that joins a dispatch_agent turn on the assembled surface", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -423,7 +428,7 @@ test("refuses a wait decision that joins a dispatch_agent turn on the assembled 
 })
 
 test("routes the scheduler_message Tool through the exact injected sender port", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {

@@ -33,6 +33,7 @@ export function createDeepResearchStageDispatcher(dependencies: DeepResearchStag
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     signal: AbortSignal
     onSessionCreated?: (sessionID: string) => void | Promise<void>
     onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
@@ -49,6 +50,7 @@ export function createDeepResearchStageDispatcher(dependencies: DeepResearchStag
         existingSessionID: dispatch.existingSessionID,
         continuationPrompt: dispatch.continuationPrompt,
         dispatchTurn: dispatch.dispatchTurn,
+        teamCharter: dispatch.teamCharter,
         title: dispatch.task.title,
         request: dispatch.task.request,
         targetDeliverable: dispatch.targetDeliverable,

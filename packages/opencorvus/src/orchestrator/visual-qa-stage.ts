@@ -30,6 +30,7 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     signal: AbortSignal
     goalIDs: string[]
     onSessionCreated?: (sessionID: string) => void | Promise<void>
@@ -63,6 +64,7 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
         existingSessionID: dispatch.existingSessionID,
         continuationPrompt: dispatch.continuationPrompt,
         dispatchTurn: dispatch.dispatchTurn,
+        teamCharter: dispatch.teamCharter,
         taskTitle: task.title,
         taskRequest: task.request,
         reason: dispatch.reason,

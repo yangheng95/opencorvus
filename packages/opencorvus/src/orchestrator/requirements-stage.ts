@@ -30,6 +30,7 @@ type RequirementsStageDispatch = {
   existingSessionID?: string
   continuationPrompt?: string
   dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+  teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
   signal: AbortSignal
   onSessionCreated?: (sessionID: string) => void | Promise<void>
   onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
@@ -55,6 +56,7 @@ export function createRequirementsStageDispatcher(dependencies: RequirementsStag
         existingSessionID: dispatch.existingSessionID,
         continuationPrompt: dispatch.continuationPrompt,
         dispatchTurn: dispatch.dispatchTurn,
+        teamCharter: dispatch.teamCharter,
         instruction:
           dispatch.reason ??
           "Discover the Task evidence catalog and extract requirements from the original request plus exact facts you read.",

@@ -6,8 +6,7 @@
  * produces a ContractGraph and goal set with requirement-derived acceptance coverage, fidelity coverage,
  * assembly ownership, and cross-goal interface contracts in one Task-scoped occurrence.
  */
-import type { GoalContractFields } from "@/pipeline/types"
-import type { ParsedRequirement, RequirementsDecision } from "@/requirements/types"
+import type { GoalContractFields } from "@/architect/goal-contract"
 import type { AssemblyOwnerEntry, ReferenceCoverageEntry, SourceCoverageEntry } from "./fidelity"
 import type { ArchitectContractGraph } from "./contract-graph"
 import type { GoalGraphRemoval } from "@/engine/goal-graph-projection"

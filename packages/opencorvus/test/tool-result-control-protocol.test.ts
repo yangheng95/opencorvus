@@ -45,7 +45,7 @@ import { Identifier } from "../src/id/id"
 import { MCP } from "../src/mcp"
 import {
   createExactOrchestratorTool,
-  createOrchestratorTools,
+  createExactOrchestratorTool,
   AgentCoordinationToolTestHooks,
   OrchestratorToolsTestHooks,
 } from "../src/orchestrator/tools"
@@ -736,7 +736,8 @@ async function productionCoordinationResponder(input: {
     state: { status: "running", input: args, time: { start: Date.now() } },
   })
   if (part.type !== "tool") throw new Error("Expected the coordination request")
-  const surface = createOrchestratorTools({
+  const respond = createExactOrchestratorTool({
+    toolID: "respond_agent_coordination",
     taskID: input.worker.taskID,
     agentSessionID: orchestrator.id,
     sendSchedulerMessage,
@@ -744,8 +745,7 @@ async function productionCoordinationResponder(input: {
       ...input.worker.scheduler.skillProjection.schedulerOnlyAgents,
       ...input.worker.scheduler.skillProjection.projectedAgents,
     ],
-  }).tools as Record<string, any>
-  const respond = surface.respond_agent_coordination
+  }) as any
   if (!respond?.execute) throw new Error("respond_agent_coordination is unavailable")
   return {
     orchestrator,
@@ -1380,7 +1380,8 @@ describe("single Tool-result turn-control protocol", () => {
           ...worker.scheduler.skillProjection.schedulerOnlyAgents,
           ...worker.scheduler.skillProjection.projectedAgents,
         ]
-        const surface = createOrchestratorTools({
+        const select = (toolID: string) => createExactOrchestratorTool({
+          toolID,
           taskID: worker.taskID,
           agentSessionID: orchestrator.id,
           sendSchedulerMessage,
@@ -1423,7 +1424,8 @@ describe("single Tool-result turn-control protocol", () => {
           "call_coordination_redispatch",
           responseArgs,
         )
-        const respond = (surface.tools as Record<string, any>).respond_agent_coordination
+        const surface = { tools: { dispatch_agent: select("dispatch_agent") } }
+        const respond = select("respond_agent_coordination") as any
         const pendingReceipt = JSON.parse(await respond.execute(responseArgs, responseExecution.options))
         const { action } = exactCoordinationForRequest(worker.taskID, requestControl.request_id)
         expect(pendingReceipt).toMatchObject({

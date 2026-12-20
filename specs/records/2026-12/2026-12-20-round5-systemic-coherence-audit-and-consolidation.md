@@ -115,7 +115,7 @@
   - 7 包 `typecheck`（`transport-protocol`、`channel-config`、`util`、`plugin`、`opencorvus`、`sdk/js`、`overlay`）：全部退出码 0，零诊断。
   - 共享包与核心测试：`transport-protocol` 99/99、`channel-config` 1/1、9 组核心 MCP/Question/Shell 套件 **91/91 通过**（343 断言，含 `wave22-mcp-shell-question-protocol.test.ts` 12/12）；沙箱外实跑 22 组 Shell/PTY/ProcessSupervisor/WSL 套件 **221/223 通过**（仅 2 项无关历史用例失败：`webfetch` 描述长度与 `run_script` 报错措辞）。
 
-### Wave 23 验收记录（2026-12-20）
+### Wave 23 验收记录（2026-12-20，提交 `1999dc72a`）
 
 - **交付范围（58 文件：新增 `src/session/subagent-apply.ts`、`src/session/subagent-worktree-cleanup.ts`、`test/wave23-session-runtime-bus-memory.test.ts`；删除 `src/platform/capability.ts`；修改 53 个含 `bus`/`session`/`runtime`/`llm`/`memory`/`project`/`integrity`/`plugin`/`cli`/`server/routes/session.ts`/`task-api`/`03-control.md`/`05-config.md`/`packages/sdk/**` + 本方案）**：
   - **四项 P0 根治（`R5N-P0-01`～`04`）**：`session/shell-exec.ts` 执行前统一进入持久化 `session.directory` 并校验执行授权目录；`session/subagent-apply.ts` 复用文件变更事务实现多文件回写逆序回滚与符号链接/普通文件安全替换；`bus/index.ts` 与 `project/bootstrap.ts` 使精简配置（`!profile.features.taskControlPlane`）不提前结算未装载业务订阅阶段；将流式准备阶段与异步插件订阅者纳入可取消、独立 5 秒结算期限的所有权，令取消与总超时穿透挂起订阅者并阻止迟到写入。
@@ -123,5 +123,17 @@
   - **基础设施生命周期、记忆一致性与清理（`R5N-P1-09`～`14`, `R5N-P2-01`～`06`, `D01`–`D16`）**：`bus/index.ts` 启动恢复改用游标分页与有界窗口；`ExtensionHost` 原子占位在途注册并纳入销毁/逆序聚合回滚；`Instance` 延迟初始化失败先排空其他服务租约再销毁状态；重放项目热缓存与重入统一复验 `replayRunID`；`subagent-worktree-cleanup.ts` 将子代理工作树纳入会话树可恢复删除清理；消息/部件删除同事务推进对话版本并失效 `memory/rollout-summary.ts` 派生摘要、提交时重验版本；接通 `integrity/review-stream.ts` `onAbort` 冲洗与真实审查编号；合并 `platform/capability.ts` 至 `cli/execution/diagnostics.ts`；修正 `03-control.md` 与 `05-config.md` 并清理实证零引用死代码。
 - **主代理独立复核与验证证据**：
   - 6 项仓库契约检查全部通过：`api:routes-check`、`docs:check`、`check:sdk-imports`、`check:control-lease-owners`、`check:architecture-index`、`check:package-topology`。
+  - `module-topology` 验证：**1,418 模块、7,899 运行时边、0 环、11 clean imports 全通**。
   - 三包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`）：全部退出码 0，零诊断。
   - 5 组核心套件（`wave23-session-runtime-bus-memory` 22/22、`bus-durable-outbox`、`runtime/extension-host`、`session/completed-failure-write`、`llm/activity`）：**77 pass, 0 fail**（290 断言；Astra 另覆盖总计 **101/101 通过**）。
+
+### Wave 24 验收记录（2026-12-20）
+
+- **交付范围（101 文件：新增 `src/agent/message-worker.ts`、`src/architect/goal-contract.ts`、`src/fact-check/registration.ts`、`src/work-artifact/office-runtime-base.ts`、`test/wave24-domain-agents-and-office.test.ts`；删除 `src/work/harness.ts`、`src/frontend-design/{browser-proxy,types}.ts`、`src/frontend-research/agent.ts`、`src/pipeline/{goal-contract.schema,types}.ts`；修改 89 个领域/Office/产物/Overlay/架构文档与测试文件 + 本方案）**：
+  - **`teamCharter` 全角色透传与研究/事实核查/前端设计根治（`R5O-P1-01`～`06`）**：`orchestrator/tools.ts:stageDispatchBinding` 与全部 11 组漏传专业适配器统一透传 `teamCharter`（覆盖 122 专家团、585 角色、13 适配器）；新增 `ResearchWebpagePartialContractSchema` 完整保留前端研究部分网页事实，初始执行与恢复共用显式 `primary_source_url` 解析；抽取 `fact-check/registration.ts` 统一结构化事实核查注册并清除伪空数组；解耦 `capture_frontend_visual_evidence` 与 `update_frontend_visual_evidence` 并将 `analyzeFrontendDesignSnapshot` 改为逐条结构化证据归约（移除英文关键词正则覆盖终态）。
+  - **Office 文档修复、共享基础抽离与产物读取收敛（`R5O-P1-07`, `R5O-P1-08`, `R5O-P1-12`）**：统一 `office-document.ts` 标题/标题层级/正文共享段落映射保留 `footnote` 与 `first_line_indent_pt`；抽取 `kpi_strip` 纯行计数函数令 3 行备注预算与原生编译一致；抽离 `work-artifact/office-runtime-base.ts` 消除 `office-document.ts` 对 `presentation.ts` 的反向依赖；复用已验证摘要避免重复全量哈希，统一服务端与 Overlay 对非空资源末尾偏移（`offset === totalBytes`）的分块范围契约。
+  - **死领域壳与 20 处零引用符号清理（`R5O-P2-01`～`07`）**：删除 `work/harness.ts`（同步 `17-code-work-agent-platform.md`）与 5 个转发/旧壳文件，合并 `frontend-research` 至 `research/`、`pipeline/` 至 `architect/goal-contract.ts`、共享 `agent/message-worker.ts`；退役 7 个不可达视觉规格工具与旧同步校验/9 个死渲染器，修正 5 处过期提示词，统一编排器精确工具工厂与 `orchestratorDecisionToolAllowsMultiple`，要求 `requirements/output-tools.ts` 具备真实 `taskID`，清理 20 处零引用符号及未使用导入。
+- **主代理独立复核与验证证据**：
+  - 6 项仓库契约检查与双包 `typecheck`（`opencorvus`、`overlay`）：全部通过，零诊断。
+  - Overlay 产物测试（`conversation-artifact-{scope,compound-authority}`）：**17 pass, 0 fail**（42 断言）。
+  - 核心 6 组套件（`wave24-domain-agents-and-office` 9/9、`office-document-plan`、`qualification` 22/22、`research-runtime-path-contract`、`orchestrator-tool-surface-contract`、`conversation-artifact-read`）：**79 pass, 0 fail**（978 断言；Astra 另覆盖全套 233+ 通过及 Office profile 检查全绿）。

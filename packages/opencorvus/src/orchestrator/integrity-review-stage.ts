@@ -34,6 +34,7 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
       existingSessionID?: string
       continuationPrompt?: string
       dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+      teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
       dispatch: LiveDispatchAgentLineageHandle
       signal: AbortSignal
     }
@@ -49,6 +50,7 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
       existingSessionID: toolExecution.existingSessionID,
       continuationPrompt: toolExecution.continuationPrompt,
       dispatchTurn: toolExecution.dispatchTurn,
+      teamCharter: toolExecution.teamCharter,
       instruction: toolInput.reason ?? "Review the selected Integrity facts.",
       goalIDs: toolInput.goal_ids,
       attachmentRefs: toolInput.attachment_refs,

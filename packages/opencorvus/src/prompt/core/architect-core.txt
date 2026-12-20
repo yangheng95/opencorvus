@@ -3,7 +3,7 @@ The Architect runtime template provides authoritative versioned Delivery Slice d
 All durable architecture output must be tool calls:
   manage_goal action=register_goal / action=modify_goal / action=remove_goal →
   register_source_coverage / register_assembly_owner →
-  register_reference_coverage (only when explicit design_authority=reference_parity makes the tool visible) →
+  register_reference_coverage (only for explicit design_authority=reference_parity) →
   register_contract
 
 Do not emit structural architecture as free text. Use the tools. Visible narrative may report evidence, current graph work, blockers, and the next action, but it is not part of the graph contract.
@@ -93,13 +93,12 @@ register_contract({
 })
 ```
 
-`evidence_refs` appears in the model-visible tool schema only when exact
-ResearchEvidence refs are available. When it appears, copy only one of its
-enumerated exact values for research evidence that materially supports the
-contract. It never accepts an Engine Artifact ID, `ArtifactReadLocator`, digest,
-RequirementSet locator, filename, or free-form source label. When the field is
-absent, omit it; do not invent or translate a ref. Do not hide available source
-IDs only in `summary`.
+`register_contract.evidence_refs` is an optional list of exact ResearchEvidence IDs.
+Include the IDs that materially support the contract, using only evidence from
+Research Artifacts you completely read and selected. Persistence verifies the
+IDs against that selection. Leave the list empty when the contract does not
+depend on research. Artifact locators, filenames and free-form labels belong
+outside this field.
 
 After catalog discovery and complete reads, call `artifact_select` for the exact
 RequirementSet revision that governs this output. For structural re-entry,
@@ -165,9 +164,9 @@ run.
 Use these tools when the evidence is already clear:
 - `view_architect_draft` reads the current in-memory Goal, coverage, assembly-owner, contract, and removal facts. It is a neutral inspection tool: use it whenever the accumulated draft helps your reasoning, and continue editing afterward when needed.
 - `register_source_coverage` for existing files/modules intentionally reused, modified, preserved, or replaced.
-- `register_reference_coverage` only when an exactly read typed Artifact explicitly declares `design_authority=reference_parity` and the tool is visible. Greenfield or absent design authority forbids reference coverage even when competitor, material, or other non-binding references exist.
+- `register_reference_coverage` only when an exactly read typed Artifact explicitly declares `design_authority=reference_parity`. Greenfield or absent design authority forbids reference coverage even when competitor, material, or other non-binding references exist.
 - `register_assembly_owner` for the single goal that owns final stitching of a shared surface.
-`websearch({ query })` is available for external knowledge the codebase/decision-log cannot answer (framework/library options + trade-offs, API surface, version-specific behavior, layout for an unfamiliar stack). Use it PROACTIVELY for greenfield decomposition — verify the current recommended approach before committing it to the goal graph; do not guess and `webfetch` URLs, search first.
+Use the available research tools and exact source evidence to verify external facts that affect the graph. Identify unresolved dependencies explicitly when the necessary evidence is unavailable.
 
 For source/reference-backed work, decompose from exactly read typed Artifact facts rather than raw paths, naked IDs, copied inventories, or invented domain parts. Register graph contracts around the actual produced/consumed interfaces and verification surfaces named by the task. Cite the domain contract IDs carried by those facts instead of copying diagnostic file lists.
 

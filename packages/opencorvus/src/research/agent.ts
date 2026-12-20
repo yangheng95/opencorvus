@@ -1,3 +1,4 @@
+import { resolveFrontendResearchPrimarySource } from "@/agent/dispatch-adapter-input"
 import { randomUUID } from "node:crypto"
 import { Filesystem } from "@/util/filesystem"
 import path from "node:path"
@@ -11,7 +12,6 @@ import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Log } from "@/util/log"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { renderUserRequestSection } from "@/intent/request-prompt"
-import type { FactCheckItem } from "@/fact-check/schema"
 import { clarificationTranscriptSection } from "@/engine/helpers"
 import { WebpageCompileTool, WebpageExtractTool, WebpageRuntimeStateTool } from "@/frontend-design/tools"
 import {
@@ -29,9 +29,8 @@ import { researchRequestHashInput } from "./staleness"
 const log = Log.create({ service: "deep-research-agent" })
 export type ResearchLikeAgentKind = "deep-research" | "frontend-research"
 
-export interface ResearchSessionConfig {
+interface ResearchSessionConfig {
   kind: ResearchLikeAgentKind
-  bundlePathKind: "deep-research" | "frontend-research"
   delegation: string
 }
 
@@ -41,6 +40,7 @@ export namespace DeepResearchAgent {
     request: string
     targetDeliverable?: "prd" | "spec" | "research_report" | "implementation_input" | "mixed"
     sourceUrls?: string[]
+    primarySourceUrl?: string
     focus?: string
     reason?: string
     contextSections?: string[]
@@ -53,6 +53,7 @@ export namespace DeepResearchAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     model?: { providerID: string; modelID: string }
     signal?: AbortSignal
     onStatus?: (summary: string) => void | Promise<void>
@@ -65,7 +66,6 @@ export namespace DeepResearchAgent {
     outcome: "complete"
     brief: ResearchBrief
     bundle: ResearchBundle
-    factCheckItems: FactCheckItem[]
     sessionID: string
   }
 
@@ -83,7 +83,6 @@ export namespace DeepResearchAgent {
   ): Promise<RunResult | IncompleteRunResult | AgentCoordinationHandoffResult> {
     return runResearchSession(input, {
       kind: "deep-research",
-      bundlePathKind: "deep-research",
       delegation:
         "Gather durable multi-source evidence and prepare PRD/SPEC/report input material. " +
         "Return source-backed evidence, problem statements, user needs, constraints, document outline, and open questions only. " +
@@ -92,11 +91,16 @@ export namespace DeepResearchAgent {
   }
 }
 
-export async function runResearchSession(
+async function runResearchSession(
   input: DeepResearchAgent.RunInput,
   config: ResearchSessionConfig,
 ): Promise<DeepResearchAgent.RunResult | DeepResearchAgent.IncompleteRunResult | AgentCoordinationHandoffResult> {
-  const expectedWebpageSourceUrl = config.kind === "frontend-research" ? input.sourceUrls?.[0] : undefined
+  const expectedWebpageSourceUrl = config.kind === "frontend-research"
+    ? resolveFrontendResearchPrimarySource({ source_urls: input.sourceUrls ?? [], primary_source_url: input.primarySourceUrl })
+    : undefined
+  if (config.kind === "frontend-research" && !expectedWebpageSourceUrl) {
+    throw new Error("Frontend research requires one authorized primary webpage")
+  }
   const outputToolKit = createResearchOutputTools({ expectedWebpageSourceUrl })
   const materializeExact = async (toolID: string) =>
     outputToolKit.materializeExact(toolID) ??
@@ -120,6 +124,7 @@ export async function runResearchSession(
     existingSessionID: input.existingSessionID,
     continuationPrompt: input.continuationPrompt,
     dispatchTurn: input.dispatchTurn,
+    teamCharter: input.teamCharter,
     parentSessionID: input.parentSessionID,
     taskID: input.taskID,
     workScope: input.workScope,
@@ -140,7 +145,7 @@ export async function runResearchSession(
       materializeExact,
       getCollector: () => outputToolKit.getCollector(),
     },
-    buildUserPrompt: () => buildUserPrompt(input, config),
+    buildUserPrompt: () => buildUserPrompt(input, config, expectedWebpageSourceUrl),
   })
 
   const coordinationHandoff = agentCoordinationHandoffResult(out)
@@ -163,7 +168,7 @@ export async function runResearchSession(
     taskID: input.taskID,
     sessionID: out.session.id,
     bundle,
-    kind: config.bundlePathKind,
+    kind: config.kind,
   })
   const createdAt = new Date()
   const requestHashInput = researchRequestHashInput({
@@ -183,7 +188,6 @@ export async function runResearchSession(
     },
     bundlePaths,
   })
-  const factCheckItems: FactCheckItem[] = []
   log.info(`${config.kind} finished`, {
     sessionID: out.session.id,
     sources: brief.evidence_index.length,
@@ -195,7 +199,6 @@ export async function runResearchSession(
     outcome: "complete",
     brief,
     bundle,
-    factCheckItems,
     sessionID: out.session.id,
   }
 }
@@ -213,7 +216,7 @@ export async function createResearchWebpageEvidenceToolExact(
     : undefined
 }
 
-function buildUserPrompt(input: DeepResearchAgent.RunInput, config: ResearchSessionConfig): string {
+function buildUserPrompt(input: DeepResearchAgent.RunInput, config: ResearchSessionConfig, primary?: string): string {
   const sections: string[] = []
   sections.push(
     `# Delegation\n\nProjected agent "${input.agentID}" is asked through the ${config.kind} adapter. ${config.delegation}`,
@@ -227,8 +230,10 @@ function buildUserPrompt(input: DeepResearchAgent.RunInput, config: ResearchSess
   )
   if (input.reason?.trim()) sections.push(`# Why Research Was Requested\n\n${input.reason.trim()}`)
   if (input.targetDeliverable) sections.push(`# Target Deliverable\n\n${input.targetDeliverable}`)
-  if (input.sourceUrls && input.sourceUrls.length > 0) {
-    sections.push(`# Source URLs\n\n${input.sourceUrls.map((url) => `- ${url}`).join("\n")}`)
+  if (primary) sections.push(`# Primary webpage contract source\n\n${primary}`)
+  const sources = input.sourceUrls?.filter(url => url !== primary)
+  if (sources?.length) {
+    sections.push(`# ${primary ? "Supporting evidence only" : "Source URLs"}\n\n${sources.map(url => `- ${url}`).join("\n")}`)
   }
   const contextSection = renderPromptSections(input.contextSections)
   if (contextSection) sections.push(contextSection)
@@ -245,7 +250,7 @@ export async function writeResearchBundle(input: {
   taskID?: string
   sessionID: string
   bundle: ResearchBundle
-  kind: ResearchSessionConfig["bundlePathKind"]
+  kind: ResearchLikeAgentKind
 }): Promise<ResearchBrief["bundle"]> {
   if (!input.taskID) {
     throw new Error("research bundle persistence requires taskID")
@@ -271,4 +276,27 @@ export async function writeResearchBundle(input: {
 
 function researchTaskProjectRoot(taskID: string): string {
   return taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
+}
+
+export namespace FrontendResearchAgent {
+  export type RunInput = DeepResearchAgent.RunInput & { sourceUrls: string[] }
+  export type RunResult = DeepResearchAgent.RunResult
+  export type IncompleteRunResult = DeepResearchAgent.IncompleteRunResult
+
+  export async function run(
+    input: RunInput,
+  ): Promise<RunResult | IncompleteRunResult | AgentCoordinationHandoffResult> {
+    return runResearchSession(input, frontendResearchSessionConfig())
+  }
+}
+
+function frontendResearchSessionConfig(): ResearchSessionConfig {
+  return {
+    kind: "frontend-research",
+    delegation:
+      "Publish webpage investigation work packets for projected consumers whose active-package contracts require source-backed interface evidence. " +
+      "Use only the tools projected by the active expert-squad package; source acquisition is an explicit visible tool action, never an adapter precondition. " +
+      "Include a source-backed interface-contract handoff for page interface verification and API adaptation documentation when the evidence shows page data or interface obligations. " +
+      "Do not create the frontend implementation template, do not build source, do not produce final REQ-N, acceptance specs, goal graph, implementation plan, or next-tool routing instructions.",
+  }
 }

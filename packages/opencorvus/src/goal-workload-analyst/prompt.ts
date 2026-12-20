@@ -13,23 +13,14 @@ interface GoalWorkloadGoalInput {
   title: string
   objective: string
   acceptance_specs: string[]
-  acceptance_spec_ids: string[]
   owned_paths: string[]
   kind: string
-}
-
-interface ReferenceCoverageInput {
-  id: string
-  surface: string
-  visual_spec_ids: string[]
-  expectation: string
 }
 
 export interface WorkloadPromptInput {
   taskTitle: string
   taskRequest: string
   goals: GoalWorkloadGoalInput[]
-  referenceCoverage?: ReferenceCoverageInput[]
   observationSections: string[]
 }
 
@@ -60,16 +51,6 @@ export function buildWorkloadUserPrompt(input: WorkloadPromptInput): string {
     })
     .join("\n\n")
   sections.push(`# Delivery Slice graph under review (${input.goals.length} Slices)\n\n${goalText}`)
-
-  if (input.referenceCoverage && input.referenceCoverage.length > 0) {
-    const rcText = input.referenceCoverage
-      .map((r) => {
-        const vis = r.visual_spec_ids.length > 0 ? ` visual_specs=[${r.visual_spec_ids.join(", ")}]` : ""
-        return `- **${r.id}** surface=${r.surface}${vis} — ${r.expectation}`
-      })
-      .join("\n")
-    sections.push(`# Reference coverage (REFERENCE these ids — do not restate the surfaces)\n\n${rcText}`)
-  }
 
   sections.push(
     [

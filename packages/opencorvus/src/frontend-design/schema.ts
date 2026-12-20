@@ -1,11 +1,10 @@
 /**
  * Frontend Design Agent schema and output types.
  *
- * Mirrors frontend-research: Zod schemas live in this module, while
+ * Zod schemas live in this module, while
  * output-tools.ts owns collection, normalization, and report rendering.
  */
 import { z } from "zod"
-import { FactCheckItemListSchema } from "@/fact-check/schema"
 import { VisualRegionBindingManifestSchema } from "./visual-region-binding-schema"
 
 export const FrontendDesignModeSchema = z.enum(["greenfield_original", "reference_parity"])
@@ -83,7 +82,7 @@ export const VisualValidationDiffArtifactSchema = z
   })
   .default("")
 
-export const VisualSpecCategory = z.enum([
+const VisualSpecCategory = z.enum([
   "color",
   "typography",
   "spacing",
@@ -92,10 +91,8 @@ export const VisualSpecCategory = z.enum([
   "interaction",
   "responsive",
 ])
-export type VisualSpecCategory = z.infer<typeof VisualSpecCategory>
 
-export const VisualSpecSeverity = z.enum(["must", "should"])
-export type VisualSpecSeverity = z.infer<typeof VisualSpecSeverity>
+const VisualSpecSeverity = z.enum(["must", "should"])
 
 export const VisualSpecSchema = z.object({
   id: z.string().min(1).describe("Stable spec id, e.g. 'vis-color-primary', 'vis-comp-nav-button'"),
@@ -109,7 +106,6 @@ export const VisualSpecSchema = z.object({
   severity: VisualSpecSeverity,
   rationale: z.string().optional().describe("Why this matters (only if non-obvious from the constraint itself)"),
 })
-export type VisualSpec = z.infer<typeof VisualSpecSchema>
 
 const FlexibleStringListSchema = z.preprocess(
   (value) => {
@@ -124,7 +120,7 @@ const FlexibleStringListSchema = z.preprocess(
   z.array(z.string().min(1)).default([]),
 )
 
-const ComponentReusePlanItemSchema = z
+export const ComponentReusePlanItemSchema = z
   .object({
     family_id: z
       .string()
@@ -183,7 +179,7 @@ const ComponentReusePlanItemSchema = z
   })
   .strict()
 
-const BaselineReplacementPlanItemSchema = z
+export const BaselineReplacementPlanItemSchema = z
   .object({
     boundary_id: z
       .string()
@@ -262,7 +258,7 @@ const CompactTemplateItemSchema = z
   })
   .strict()
 
-const MaterialInventoryItemSchema = z
+export const MaterialInventoryItemSchema = z
   .object({
     title: z
       .string()
@@ -320,7 +316,7 @@ const ImplementationPhase = z.enum([
 ])
 type ImplementationPhase = z.infer<typeof ImplementationPhase>
 
-const ImplementationPhaseOutcomeSchema = z
+export const ImplementationPhaseOutcomeSchema = z
   .object({
     id: z.string().min(1).describe("Stable phase outcome id, e.g. phase-evidence-lock."),
     phase: ImplementationPhase.describe(
@@ -651,102 +647,25 @@ export const FrontendDesignPayloadSchema = z
     open_questions: FlexibleStringListSchema.default([]).describe(
       "Only truly unobservable product/API facts that downstream agents must not hallucinate.",
     ),
-    // Optional fact-check registration: missing means no items registered.
-    fact_check_items: FactCheckItemListSchema.default([]).describe(
-      "Every factual claim (third-party design system name, API behaviour, library version) you have NOT verified via tool calls in this session. Empty when only design observations or in-session-verified statements.",
-    ),
   })
   .strict()
 export type FrontendDesignPayload = z.infer<typeof FrontendDesignPayloadSchema>
 
-const ToolCompactTemplateItemSchema = z
-  .object({
-    title: z.string().min(1),
-    detail: z.string().min(1),
-    source_refs: SourceReferenceListSchema.default([]),
-  })
-  .strict()
+export const ToolDesignDirectionSelectionSchema = DesignDirectionSchema.pick({ id: true })
 
-export const ToolMaterialInventoryItemSchema = z
-  .object({
-    title: z.string().min(1),
-    detail: z.string().min(1),
-    source_refs: SourceReferenceListSchema.default([]),
-  })
-  .strict()
+export const FrontendVisualReviewSchema = VisualValidationEvidenceBaseSchema.pick({
+  id: true,
+  screenshot_sha256: true,
+  review_status: true,
+  review_summary: true,
+})
 
-export const ToolDesignDirectionSelectionSchema = z
-  .object({
-    id: z
-      .string()
-      .min(1)
-      .regex(/^direction-[a-z0-9][a-z0-9-]*$/, "id must start with 'direction-' and contain only [a-z0-9-]"),
-  })
-  .strict()
-export const ToolImplementationPhaseOutcomeSchema = z
-  .object({
-    id: z.string().min(1),
-    phase: ImplementationPhase,
-    title: z.string().min(1),
-    deliverable: z.string().min(1),
-    source_refs: SourceReferenceListSchema.min(1),
-    acceptance: z.string().min(1),
-  })
-  .strict()
-
-export const ToolComponentReusePlanItemSchema = z
-  .object({
-    family_id: z.string().min(1),
-    name: z.string().min(1),
-    observed_surface: z.string().min(1),
-    source_refs: SourceReferenceListSchema.default([]),
-    implementation_strategy: z.enum([
-      "existing_project_component",
-      "mature_library",
-      "extracted_baseline_defer",
-      "project_specific_component",
-    ]),
-    reuse_source: z
-      .string()
-      .min(1)
-      .describe(
-        "Concrete reuse target: installed package, existing project/source file path, or inspected design-system primitive identifier. Explanatory prose belongs in project_specific_reason, parity_guard, or notes.",
-      ),
-    mature_library_candidates: z.array(z.string().min(1)).default([]),
-    props_states: z.string().min(1),
-    replacement_boundary: z.string().min(1),
-    parity_guard: z.string().min(1),
-    project_specific_reason: z.string().default(""),
-  })
-  .strict()
-
-export const ToolBaselineReplacementPlanItemSchema = z
-  .object({
-    boundary_id: z.string().min(1),
-    source_region: z.string().min(1),
-    action: z.enum(["replace_generated_baseline", "delete_generated_region", "defer_baseline_until_parity"]),
-    component_family_id: z.string().min(1),
-    replacement_strategy: z.enum([
-      "existing_project_component",
-      "mature_library",
-      "extracted_baseline_defer",
-      "project_specific_component",
-    ]),
-    reuse_source: z
-      .string()
-      .min(1)
-      .describe(
-        "Concrete reuse target for this boundary: installed package, existing project/source file path, or inspected design-system primitive identifier. Explanatory prose belongs in project_specific_reason, deletion_rule, parity_guard, or notes.",
-      ),
-    mature_library_candidates: z.array(z.string().min(1)).default([]),
-    deletion_rule: z.string().min(1),
-    source_refs: SourceReferenceListSchema.default([]),
-    parity_guard: z.string().min(1),
-    project_specific_reason: z.string().default(""),
-  })
-  .strict()
-
-export const ToolVisualValidationEvidenceSchema = VisualValidationEvidenceSchema
+const pendingReview = { review_status: z.literal("unreviewed") }
+export const CapturedVisualEvidenceSchema = z.discriminatedUnion("kind", [
+  GreenfieldVisualValidationEvidenceSchema.omit({ review_summary: true }).extend(pendingReview),
+  ReferenceVisualValidationEvidenceSchema.omit({ review_summary: true }).extend(pendingReview),
+])
+export type CapturedVisualEvidence = z.infer<typeof CapturedVisualEvidenceSchema>
 
 const FrontendVisualEvidenceCaptureBaseSchema = z
   .object({
@@ -760,15 +679,8 @@ const FrontendVisualEvidenceCaptureBaseSchema = z
         label: z.string().min(1).default("desktop"),
       })
       .strict(),
-    location_hash: z
-      .string()
-      .refine((value) => value === "" || (value.startsWith("#") && !/[\r\n]/.test(value)), {
-        message: "location_hash must be empty or a single URL hash beginning with #",
-      })
-      .default(""),
-    capture_mode: z.enum(["viewport", "full_page"]),
-    review_status: z.enum(["reviewed_no_blocking_debt", "reviewed_with_blocking_debt"]),
-    review_summary: z.string().min(1),
+    location_hash: VisualValidationEvidenceBaseSchema.shape.location_hash,
+    capture_mode: VisualValidationEvidenceBaseSchema.shape.capture_mode,
   })
   .strict()
 
@@ -787,13 +699,11 @@ export const FrontendVisualEvidenceCaptureToolInputSchema = z.discriminatedUnion
   FrontendReferenceComparisonCaptureToolInputSchema,
 ])
 
-export const FrontendDesignBasicsToolInputSchema = z
-  .object({
-    design_system: z.string().min(1),
-    tech_stack: z.array(z.string().min(1)).min(1),
-    final_acceptance_mode: z.enum(["visual_baseline_allowed", "maintainable_replacement_required"]),
-  })
-  .strict()
+export const FrontendDesignBasicsToolInputSchema = FrontendDesignPayloadSchema.pick({
+  design_system: true,
+  tech_stack: true,
+  final_acceptance_mode: true,
+})
 
 const FrontendDesignMarkdownSectionNameSchema = z.enum([
   "frontend_template",
@@ -824,28 +734,11 @@ const FrontendTemplateCompactItemTargetSchema = z.enum([
 export const FrontendDesignCompactItemToolInputSchema = z
   .object({
     target: FrontendTemplateCompactItemTargetSchema,
-    item: ToolCompactTemplateItemSchema,
+    item: CompactTemplateItemSchema,
   })
   .strict()
 
-export const FrontendProjectToolInputSchema = z
-  .object({
-    status: z.enum(["created", "not_created", "blocked"]).default("not_created"),
-    role: z
-      .enum(["source_baseline_input", "implementation_target", "visual_baseline_input", "blocked"])
-      .default("source_baseline_input"),
-    project_root: z.string().default(""),
-    source_package: z.string().default(""),
-    entrypoints: z
-      .array(FrontendProjectEntrypointStringSchema)
-      .default([])
-      .describe(
-        "Role-specific entrypoint paths. For role=implementation_target, every item must be a real project-root-relative file under project_root. For role=visual_baseline_input, name source-editable visual-html-skeleton entry files only. Rendered screenshots, preview captures, and diff outputs belong in visual_validation_evidence. Do not put .opencorvus report paths or prose here.",
-      ),
-    generation_tool: z.string().default(""),
-    notes: z.array(z.string().min(1)).default([]),
-  })
-  .strict()
+export const FrontendProjectToolInputSchema = FrontendDesignPayloadSchema.shape.frontend_project.removeDefault()
 
 export const FrontendDesignStringItemToolInputSchema = z
   .object({
@@ -867,195 +760,8 @@ export const FrontendVisualRegionBindingManifestToolInputSchema = z
   })
   .strict()
 
-export const FrontendDesignDraftSchema = z
-  .object({
-    design_system: z.string().min(1),
-    tech_stack: z.array(z.string().min(1)).min(1),
-    final_acceptance_mode: z.enum(["visual_baseline_allowed", "maintainable_replacement_required"]),
-    frontend_template: z.string().default(""),
-    frontend_template_sections: z.array(ToolCompactTemplateItemSchema).default([]),
-    design_directions: z.array(DesignDirectionSchema).default([]),
-    selected_design_direction_id: z.string().default(""),
-    anti_slop_review: z.array(AntiSlopReviewItemSchema).default([]),
-    competitor_reference_evidence: z.array(CompetitorReferenceEvidenceSchema).default([]),
-    fillable_modules: z.string().default(""),
-    fillable_module_items: z.array(ToolCompactTemplateItemSchema).default([]),
-    component_inventory: z.string().default(""),
-    component_reuse_plan: z.array(ToolComponentReusePlanItemSchema).min(1),
-    baseline_replacement_plan: z.array(ToolBaselineReplacementPlanItemSchema).default([]),
-    quality_project_contract: z.string().default(""),
-    quality_project_items: z.array(ToolCompactTemplateItemSchema).default([]),
-    implementation_phase_outcomes: z.array(ToolImplementationPhaseOutcomeSchema).default([]),
-    material_inventory: z.string().default(""),
-    material_inventory_items: z.array(ToolMaterialInventoryItemSchema).min(1),
-    frontend_project: FrontendProjectToolInputSchema.default({
-      status: "not_created",
-      role: "source_baseline_input",
-      project_root: "",
-      source_package: "",
-      entrypoints: [],
-      generation_tool: "",
-      notes: [],
-    }),
-    visual_consistency_contract: z.string().default(""),
-    visual_consistency_items: z.array(ToolCompactTemplateItemSchema).default([]),
-    visual_validation_evidence: z
-      .array(ToolVisualValidationEvidenceSchema)
-      .default([])
-      .describe(VisualValidationEvidenceListDescription),
-    visual_region_bindings: z.array(VisualRegionBindingManifestSchema).default([]),
-    ui_data_contract: z.string().default(""),
-    ui_data_contract_items: z.array(ToolCompactTemplateItemSchema).default([]),
-    template_iteration_notes: z.array(z.string().min(1)).default([]),
-    completeness_review: z.string().default(""),
-    reference_artifacts: SourceReferenceListSchema.default([]),
-    open_questions: FlexibleStringListSchema,
-  })
-  .strict()
-
-const IdField = z
-  .string()
-  .min(1)
-  .regex(/^vis-[a-z0-9][a-z0-9-]*$/, "id must start with 'vis-' and contain only [a-z0-9-]")
-  .describe("Stable spec id, e.g. 'vis-color-primary', 'vis-comp-nav-button'")
-
-const AppliesToField = z
-  .string()
-  .min(1)
-  .describe("Target description — component id, CSS selector, or section reference the constraint applies to")
-
-const SeverityField = z
-  .enum(["must", "should"])
-  .describe("'must' for exact visual contracts; 'should' for lower-specificity constraints acceptance still verifies")
-
-const RationaleField = z
-  .string()
-  .optional()
-  .describe("Why this matters (include only when non-obvious from the constraint itself)")
-
-// ---------------------------------------------------------------------------
-// Per-category tool input schemas — each compiles to the same VisualSpec row
-// ---------------------------------------------------------------------------
-
-export const ColorSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Primary button background'"),
-  hex: z
-    .string()
-    .regex(/^#[0-9a-fA-F]{3,8}$/, "hex must be #rgb, #rgba, #rrggbb, or #rrggbbaa")
-    .describe("Exact color value in hex"),
-  role: z
-    .enum([
-      "primary",
-      "secondary",
-      "accent",
-      "background",
-      "surface",
-      "text",
-      "border",
-      "error",
-      "success",
-      "warning",
-      "other",
-    ])
-    .describe("Semantic role of the color"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const TypographySchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Page heading', 'Body text'"),
-  font_family: z.string().min(1).describe("e.g. 'Inter', 'SF Pro Display'"),
-  font_size_px: z.number().positive().describe("Font size in px"),
-  font_weight: z.number().int().min(100).max(900).describe("Font weight, 100-900"),
-  line_height_px: z.number().positive().optional().describe("Line height in px, if discernible"),
-  letter_spacing: z.string().optional().describe("Letter spacing, e.g. '-0.01em', '0.5px'"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const SpacingSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Card inner padding', 'Section gap'"),
-  property: z.enum(["margin", "padding", "gap", "inset"]).describe("Which spacing property"),
-  value_px: z.number().nonnegative().describe("Value in px"),
-  side: z.enum(["all", "top", "right", "bottom", "left", "vertical", "horizontal"]).default("all"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const LayoutSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Header bar', 'Left sidebar'"),
-  section_role: z
-    .enum([
-      "header",
-      "nav",
-      "sidebar",
-      "hero",
-      "content",
-      "card-grid",
-      "list",
-      "form",
-      "footer",
-      "modal",
-      "toolbar",
-      "panel",
-      "other",
-    ])
-    .describe("Semantic section role"),
-  position: z.string().min(1).describe("e.g. 'top fixed', 'left 280px', 'centered below hero'"),
-  dimensions: z.string().min(1).describe("e.g. 'full-width 64px height', '280px width 100vh'"),
-  layout_method: z.enum(["flex", "grid", "absolute", "fixed", "sticky", "flow"]),
-  coordinate_space: z.enum(["implementation_layout", "source_capture_viewport_px"]),
-  implementation_use: z.enum(["visible_layout_constraint", "evidence_only"]),
-  parent_id: z.string().optional().describe("Parent layout spec id if this section nests inside another"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const ComponentSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Primary CTA button'"),
-  component_type: z.string().min(1).describe("Stable user-interface component type."),
-  variant: z.string().default("default").describe("e.g. 'primary', 'ghost', 'outlined'"),
-  within_layout_id: z
-    .string()
-    .optional()
-    .describe("Layout spec id this component sits inside (should reference a register_layout_spec id)"),
-  visual_refs: z
-    .array(z.string().min(1))
-    .default([])
-    .describe("Other spec ids this component MUST satisfy — e.g. color/typography/spacing ids that style it"),
-  props: z.string().min(1).describe("Key props / states / slots this component needs"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const InteractionSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Card hover shadow', 'Dropdown on click'"),
-  trigger: z.enum(["hover", "click", "focus", "scroll", "drag", "resize", "keypress"]),
-  effect: z.string().min(1).describe("e.g. 'shadow lifts to md', 'dropdown expands 240px', 'card scales 1.02'"),
-  target_component_ids: z.array(z.string().min(1)).min(1).describe("Component spec ids affected"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
-})
-
-export const ResponsiveSchema = z.object({
-  id: IdField,
-  title: z.string().min(1).describe("Human label, e.g. 'Mobile sidebar collapse'"),
-  breakpoint: z.string().min(1).describe("e.g. '< 768px', '768px-1024px', '>= 1280px'"),
-  change: z.string().min(1).describe("What changes at this breakpoint"),
-  affected_layout_ids: z.array(z.string().min(1)).min(1).describe("Layout spec ids that change"),
-  applies_to: AppliesToField,
-  severity: SeverityField,
-  rationale: RationaleField,
+export const FrontendDesignDraftSchema = FrontendDesignPayloadSchema.extend({
+  visual_validation_evidence: z.array(z.union([CapturedVisualEvidenceSchema, VisualValidationEvidenceSchema])).default([]),
+  template_iteration_notes: z.array(z.string().min(1)).default([]),
+  completeness_review: z.string().default(""),
 })

@@ -1,19 +1,13 @@
 /**
  * Orchestrator tools — AI SDK tool() definitions wrapping existing services.
  *
- * Created per-task via createOrchestratorTools({ taskID }).
+ * Created per-task via createExactOrchestratorTool({ taskID, toolID, ... }).
  * The taskID is captured in the closure — no global registry needed.
  */
 import type { AgentDispatchAuthorityCommit } from "@/agent/runner"
-import { parseAcceptanceSpecs } from "@/acceptance/types"
 import { isDeepStrictEqual } from "node:util"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import {
-  ProjectedWorkerBindingSchema,
-  materializeProjectedWorkerBinding,
-  sameProjectedWorkerBinding,
-  type ProjectedWorkerBinding,
-} from "@/agent/projected-worker-binding"
+import { materializeProjectedWorkerBinding, sameProjectedWorkerBinding, type ProjectedWorkerBinding } from "@/agent/projected-worker-binding"
 import {
   assertProjectedWorkerContinuationCompatible,
   sameProjectedWorkerIdentity,
@@ -21,7 +15,6 @@ import {
 import { requirePromptAttachments } from "@/agent/prompt-projection"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { createPublishInteractiveArtifactAiTool } from "@/tool/publish-interactive-artifact"
 import {
@@ -30,11 +23,9 @@ import {
   createArtifactSelectAiTool,
   createArtifactSnapshotAiTool,
 } from "@/tool/artifact-catalog"
-import type { DecisionEntry } from "@/decision-log"
 import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
-import { DecisionLogTable } from "@/decision-log/schema"
 import {
   bindAgentCoordinationRedispatchSuccessorInTransaction,
   agentCoordinationQuestionID,
@@ -63,7 +54,6 @@ import {
   resolveDispatchContinuationSourceID,
   findDispatchLineageByArtifactID,
   findDispatchLineageByDispatchID,
-  findDispatchLineageBySession,
   findDispatchLineageByToolExecution,
   findDispatchLineageByCollectionMember,
   listDispatchLineage,
@@ -74,17 +64,10 @@ import type { DispatchLineageRow } from "@/engine/dispatch-lineage-facts"
 import { findDispatchSettlementByDispatchID, settleDispatchPreparationFailure } from "@/engine/dispatch-settlement"
 import { ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
-import { abortChildExecutionForSession } from "@/engine/execution-abort"
-import { clarificationTranscriptSection } from "@/engine/helpers"
-import { Event as EngineEvent } from "@/engine/model"
-import { EngineProtocol } from "@/engine/protocol"
-import { findGoal, findInteractionByExternal, listGoals, requireTask, type TaskRow } from "@/engine/store"
+import { findInteractionByExternal, requireTask } from "@/engine/store"
 import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import type { DesignResourceManifest } from "@/frontend-design/design-resource-manifest"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { publishFailedAgentCoordinationTurnStatus } from "@/orchestrator/agent-coordination-session-lifecycle"
-import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
 import { owningMissionSchedulerEndpoint, taskSchedulerEndpoint } from "@/protocol/delivery"
 import type { sendSchedulerMessage as sendSchedulerMessageContract } from "@/protocol/scheduler-message"
@@ -92,7 +75,6 @@ import {
   runWithIndependentProjectIdentity,
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-owner"
-import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Session } from "@/session"
 import type { TaskRootMessageKind } from "@/protocol/task-root-message-schema"
@@ -105,32 +87,23 @@ import {
   type ProjectedWorkerRuntimeContract,
 } from "@/session/runtime-contract"
 import { validateSessionRuntimeContractForContinuation } from "@/session/runtime-contract-validation"
-import { sessionLifecycleOrderKey, SessionStatus } from "@/session/status"
 import { bindToolDecisionDeclaration, bindToolExecutionMode } from "@/tool/execution-mode"
 import { and, Database, eq, NotFoundError } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartRequestTable } from "@/session/session.sql"
-import { timelineOrderKey } from "@/timeline/order"
 import { executeWait } from "@/tool/wait"
 import { WaitToolDescription, WaitToolParameters } from "@/tool/wait-contract"
 import { Log } from "@/util/log"
 import { tool, type Tool as AITool } from "ai"
-import fs from "node:fs/promises"
 import z from "zod"
-import { ArtifactReadLocatorSchema, type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
+import { type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { AgentCoordinationActionSupersededError } from "@/engine/agent-coordination-errors"
 
 import { Question } from "@/question"
-import { isHttpWebpageUrl } from "@/util/web-url"
 import { createAnalyzeIntentTool } from "./analyze-intent-tool"
 import { createArchitectStageDispatcher } from "./architect-stage"
 import { createBuildTool } from "./build-tool"
 import { createDeepResearchStageDispatcher } from "./deep-research-stage"
-import {
-  createDispatchAdapterExecutionContext,
-  dispatchAdapterContinuationPrompt,
-  requireDispatchAdapterExecutionContext,
-  type DispatchAdapterExecutionContext,
-} from "./dispatch-adapter-execution-context"
+import { dispatchAdapterContinuationPrompt, requireDispatchAdapterExecutionContext, type DispatchAdapterExecutionContext } from "./dispatch-adapter-execution-context"
 import {
   createDispatchAgentTool,
   dispatchAgentExecutionContract,
@@ -170,11 +143,12 @@ import {
 import { createVisualQaStageDispatcher } from "./visual-qa-stage"
 import { createWorkloadAnalysisTool } from "./workload-analysis-tool"
 import {
-  ORCHESTRATOR_DECISION_TOOL_NAMES,
+  isOrchestratorDecisionToolName,
+  orchestratorDecisionToolAllowsMultiple,
   orchestratorDecisionToolCompletionEffect,
   orchestratorDecisionToolResultCommits,
 } from "@/engine/decision-tool-names"
-import { sameSelectedWorkflowBinding, workflowProjectionFromProjectedAgents } from "@/engine/workflow-binding"
+import { sameSelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { currentTaskAcceptanceRepair, openAcceptanceCriteria } from "@/mission/acceptance-ledger"
 import type { MissionAcceptanceOpenCriterion } from "@/mission/acceptance-gap"
 import {
@@ -185,7 +159,6 @@ import {
   type AcceptanceRepairDispatch,
   type TaskAuthorityAnchor,
 } from "./dispatch-turn-projection"
-
 
 type AgentCoordinationEffectAdmissionHook = (input: {
   taskID: string
@@ -506,8 +479,6 @@ async function resolveFactCheckTargetScope(input: {
   }
 }
 
-type IntegrityToolInput = z.infer<typeof IntegrityInputSchema>
-
 const ManageTaskActionInputSchemas = {
   add_goal: AddGoalInputSchema,
   modify_goal: ModifyGoalInputSchema,
@@ -533,7 +504,7 @@ const ManageTaskInputSchema = z.discriminatedUnion(
       action: z
         .literal(action)
         .describe(
-          `Task lifecycle or Delivery Slice contract action to execute through the single scheduler task-management tool. ` +
+          `Delivery Slice contract action to execute through manage_task. ` +
             `When action=${action}, provide exactly these non-action fields: ${MANAGE_TASK_ACTION_FIELDS[action].join(", ") || "(none)"}.`,
         ),
     }),
@@ -934,22 +905,7 @@ async function waitForQuestionInteraction(input: { questionID: string; taskID: s
   )
 }
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-// ---------------------------------------------------------------------------
-// Tool factory
-// ---------------------------------------------------------------------------
-
-/**
- * The part of a stage dispatch that is the same for every stage.
- *
- * Five call sites each unpacked the very same nine fields out of the typed
- * `DispatchAdapterExecutionContext` they already held — including two closures
- * over `execution.dispatch` written out identically each time. Adding a stage
- * meant copying them again, and changing one meant finding all five.
- */
+/** Shared session and member authority for specialized dispatch stages. */
 function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
   return {
     agentID: execution.agentID,
@@ -959,6 +915,7 @@ function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
     existingSessionID: execution.existingSessionID,
     continuationPrompt: dispatchAdapterContinuationPrompt(execution),
     dispatchTurn: execution.dispatch.turn,
+    teamCharter: execution.dispatch.teamCharter,
     signal: execution.signal,
     onSessionCreated: async (sessionID: string) => {
       execution.dispatch.observeSession(sessionID)
@@ -1010,7 +967,7 @@ const agentCoordinationResponseInputSchema = z
 
 const INTERNAL_ONLY_TOOL_IDS = new Set<string>([...DispatchAdapterContractRegistry.ids, ...MANAGE_TASK_ACTION_NAMES])
 
-export function createOrchestratorTools(input: {
+export function createExactOrchestratorTool(input: {
   taskID: string
   agentSessionID: string
   sendSchedulerMessage: typeof sendSchedulerMessageContract
@@ -1025,10 +982,10 @@ export function createOrchestratorTools(input: {
     messageID: string
   }
   /** Materialize one exact public scheduler leaf without constructing the rest of the surface. */
-  exactToolID?: string
-}) {
+  toolID: string
+}): AITool {
   if (!Array.isArray(input.dispatchAgents)) {
-    throw new Error("createOrchestratorTools requires the exact turn-owned dynamic-agent projection.")
+    throw new Error("createExactOrchestratorTool requires the exact turn-owned dynamic-agent projection.")
   }
   const { taskID } = input
   const taskProjectDirectory = taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
@@ -1153,7 +1110,7 @@ export function createOrchestratorTools(input: {
     skill: () =>
       tool({
       description:
-        "Search/load surface for production skills granted to the Task's immutable Orchestrator scheduler projection. The session loop replaces this placeholder with the exact turn-scoped scheduler SkillTool before the model can call it.",
+        "Search granted skills by query or load one by its exact mounted name.",
       inputSchema: z
         .object({
           query: z
@@ -1163,7 +1120,7 @@ export function createOrchestratorTools(input: {
           name: z
             .string()
             .optional()
-            .describe("Exact mounted Orchestrator expert-squad skill name to load after search identifies it."),
+            .describe("Exact mounted Orchestrator expert-squad skill name to load."),
         })
         .strict(),
       execute: async (_input): Promise<string> => {
@@ -1265,7 +1222,7 @@ export function createOrchestratorTools(input: {
         "Dedicated frontend visual GUI and functional product review agent. GUI means Graphical User Interface. " +
         "It can perform screenshot comparison, screen-by-screen desktop screenshots, explicitly requested non-desktop screenshots, " +
         "interaction-state checks, console/network review, and evidence-backed localization of visual or functional defects. " +
-        "It consumes scheduler-provided task facts and references and reviews coarse-to-fine: component truth and visible functionality first, layout/composition second, micro-style polish last. " +
+        "It discovers and reads its own Task artifacts, uses the supplied preview context and reviews coarse-to-fine: component truth and visible functionality first, layout/composition second, micro-style polish last. " +
         "It reviews from a picky professional design QA perspective, lists production_blockers when the product cannot generate or ship, and does not use visual scores, one-shot whole-page screenshots, or judge verdicts as the verdict. " +
           "Its blocking product findings identify actual same-Task repair needs; advisory-only findings remain residual-risk evidence. The scheduler inspects real dispatch lineage and assigns a capable package-owned producer or continues its existing responsibility. Repair consumes existing canonical evidence and preserves independent verification. Moving HEAD, extra commits, and commit count mismatch require repository/runtime inspection and are not product failures by themselves. " +
         "It may use skills and task-scoped browser_preview evidence, but it is review-only and does not edit files or run shell repair commands. " +
@@ -1300,34 +1257,15 @@ export function createOrchestratorTools(input: {
         const execution = requireDispatchAdapterExecutionContext(executionInput)
         return {
           ...requireOrchestratorToolExecutionContext(execution.toolOptions, "integrity"),
-          agentID: execution.agentID,
-          packageRevision: execution.projectedAgent.packageRevision,
-          workScope: execution.workScope,
+          ...stageDispatchBinding(execution),
           dispatch: execution.dispatch,
-          newSessionID: execution.newSessionID,
-          existingSessionID: execution.existingSessionID,
-          continuationPrompt: dispatchAdapterContinuationPrompt(execution),
-          dispatchTurn: execution.dispatch.turn,
-          signal: execution.signal,
         }
       },
       runReview: runIntegrityReview,
     }),
 
     // -----------------------------------------------------------------------
-    // Fact-check — verifies factual claims registered by a worker agent's
-    // visible final message or domain artifact. Specs: fact-check agent contract §4.3.
-    //
-    // Trigger rule (rule 13 — you, the orchestrator LLM, decide):
-    //   You MAY call fact_check after the current task evidence is otherwise
-    //   ready for completion when
-    //   the upstream worker registered fact_check_items.length > 0
-    //   OR the worker's narrative makes load-bearing factual claims about
-    //   external systems.  The tool dedupes automatically across repeats;
-    //   if the target session is still streaming, the tool will reject —
-    //   retry after it finishes.
-    // -----------------------------------------------------------------------
-
+    // Fact checks target the exact visible assistant message selected by the scheduler.
     fact_check: () =>
       createFactCheckTool({
       inputSchema: FactCheckInputSchema,
@@ -1357,15 +1295,16 @@ export function createOrchestratorTools(input: {
     frontend_research: () =>
       tool({
       description:
-          "OPTIONAL interface investigation publisher. Pass the authorized HTTP(S) source set for this bounded responsibility; the active expert-squad projection decides how its dynamic worker acquires and partitions evidence through visible tools. Persist one structured brief Artifact built from small update_* result tools, not a giant terminal payload. Partition independent investigations or continue the exact existing responsibility according to actual source needs and capability authority. Consume existing frontend_research and frontend_design Artifacts through exact catalog locators. It does not own the frontend implementation template, route selection, implementation, or final acceptance; projected consumers use its Artifact only when their declared contracts require it.",
+          "OPTIONAL interface investigation publisher. Name the primary_source_url among authorized source_urls when multiple pages supply evidence; the active expert-squad projection decides how its dynamic worker acquires and partitions evidence through visible tools. Persist one structured brief Artifact built from small update_* result tools, not a giant terminal payload. Partition independent investigations or continue the exact existing responsibility according to actual source needs and capability authority. Consume existing frontend_research and frontend_design Artifacts through exact catalog locators. It does not own the frontend implementation template, route selection, implementation, or final acceptance; projected consumers use its Artifact only when their declared contracts require it.",
       inputSchema: FrontendResearchInputSchema,
-      execute: async ({ reason, source_urls, focus, goal_ids }: z.infer<typeof FrontendResearchInputSchema>, executionInput) => {
+      execute: async ({ reason, source_urls, primary_source_url, focus, goal_ids }: z.infer<typeof FrontendResearchInputSchema>, executionInput) => {
         const execution = requireDispatchAdapterExecutionContext(executionInput)
         const task = requireTask(taskID)
         const dispatch = await dispatchFrontendResearchStage({
           task,
           reason,
           sourceUrls: source_urls,
+          primarySourceUrl: primary_source_url,
           focus,
           deliverySliceRevisionIDs: goal_ids,
           ...stageDispatchBinding(execution),
@@ -2703,49 +2642,24 @@ export function createOrchestratorTools(input: {
     return undefined
   }
 
-  const publicTools: Record<string, unknown> = input.exactToolID
-    ? { [input.exactToolID]: materializePublicTool(input.exactToolID) }
-    : {
-        ...Object.fromEntries(CONTINUOUS_GOAL_TOOL_IDS.map((id) => [id, materializePublicTool(id)])),
-        ...Object.fromEntries(Object.keys(toolFactories).filter(isPublicFactory).map(id => [id, internalTool(id)])),
-        ...createMulticaImportTools({ taskID: input.taskID, sessionID: input.agentSessionID }),
-        expert_squad_author: materializePublicTool("expert_squad_author"),
-        artifact_search: materializePublicTool("artifact_search"),
-        artifact_read: materializePublicTool("artifact_read"),
-        artifact_select: materializePublicTool("artifact_select"),
-        artifact_snapshot: materializePublicTool("artifact_snapshot"),
-        publish_interactive_artifact: materializePublicTool("publish_interactive_artifact"),
-        dispatch_agent: materializePublicTool("dispatch_agent"),
-        dispatch_agents: materializePublicTool("dispatch_agents"),
-        manage_task: materializePublicTool("manage_task"),
-      }
-  if (input.exactToolID && publicTools[input.exactToolID] === undefined) {
-    throw new Error(`Orchestrator public Tool ${JSON.stringify(input.exactToolID)} is unavailable.`)
+  const toolName = input.toolID
+  const selected = materializePublicTool(toolName)
+  if (!selected || typeof selected !== "object") {
+    throw new Error(`Orchestrator public Tool ${JSON.stringify(toolName)} is unavailable.`)
   }
-  for (const [toolName, tool] of Object.entries(publicTools)) {
-    const providerKind = nativeTaskToolProviderKind(toolName)
-    if (providerKind && tool && typeof tool === "object") {
-      bindNativeTaskTool(tool, { taskID: input.taskID, sessionID: input.agentSessionID, toolName, providerKind })
-    }
+  const providerKind = nativeTaskToolProviderKind(toolName)
+  if (providerKind) {
+    bindNativeTaskTool(selected, { taskID, sessionID: input.agentSessionID, toolName, providerKind })
   }
-  for (const decisionToolName of ORCHESTRATOR_DECISION_TOOL_NAMES) {
-    const decisionTool = publicTools[decisionToolName]
-    if (!decisionTool) {
-      if (input.exactToolID) continue
-      throw new Error(`Orchestrator decision Tool ${decisionToolName} is absent from the public Tool surface`)
-    }
-    // The reduction accepts a `dispatch_agent` fan-out or exactly one other
-    // decision per assistant turn; a mixed set is an absorbing integrity
-    // conflict. Declaring the contract here lets the turn coordinator refuse
-    // the combination while it is still only a call.
-    bindToolDecisionDeclaration(decisionTool as object, {
-      command: decisionToolName,
-      allowMultipleSameCommand: decisionToolName === "dispatch_agent",
-      completionCommits: (args, result) => orchestratorDecisionToolResultCommits(decisionToolName, args, result),
+  if (isOrchestratorDecisionToolName(toolName)) {
+    bindToolDecisionDeclaration(selected, {
+      command: toolName,
+      allowMultipleSameCommand: orchestratorDecisionToolAllowsMultiple(toolName),
+      completionCommits: (args, result) => orchestratorDecisionToolResultCommits(toolName, args, result),
       commits: (args) => {
         try {
           return (
-            orchestratorDecisionToolCompletionEffect({ tool: decisionToolName, stateInput: args }) !==
+            orchestratorDecisionToolCompletionEffect({ tool: toolName, stateInput: args }) !==
             "requires_followup_decision"
           )
         } catch {
@@ -2755,21 +2669,5 @@ export function createOrchestratorTools(input: {
     })
   }
 
-  // A terminal conversation (a cancelled Task, or a coordination request that
-  // reached a Task after it settled) gets a projected Tool table, not a
-  // wrapped one: the read-only surface plus the one decision Tool its ingress
-  // kind authorizes. An absent Tool cannot be called, so there is no refusal
-  // path for the model to loop on — and no re-wrap, so WeakMap-bound
-  // coordination state never needs copying. Everywhere else the Task's status
-  // is a projection, never a per-call gate: a stray lifecycle call lands on
-  // the engine's own existing_terminal invariant and returns a model-visible
-  // rejection with the actual status.
-  return { tools: publicTools }
-}
-
-export function createExactOrchestratorTool(
-  input: Omit<Parameters<typeof createOrchestratorTools>[0], "exactToolID"> & { toolID: string },
-): AITool {
-  const { toolID, ...surfaceInput } = input
-  return createOrchestratorTools({ ...surfaceInput, exactToolID: toolID }).tools[toolID] as AITool
+  return selected as AITool
 }

@@ -165,7 +165,6 @@ export const AcceptanceSpecSchema = z
   .strict()
 
 export type AcceptanceSpec = z.infer<typeof AcceptanceSpecSchema>
-type AcceptanceScorer = z.infer<typeof ScorerSchema>
 
 export function parseAcceptanceSpecs(input: unknown, context: string): AcceptanceSpec[] {
   let decoded = input

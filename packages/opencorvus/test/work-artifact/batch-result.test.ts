@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test"
-import {
-  assertCompleteWorkArtifactBatch,
-  WorkArtifactBatchError,
-  WorkArtifactRuntimeError,
-  parseWorkArtifactRuntimeJson,
-  assertWorkArtifactRuntimeIssues,
-  assertZeroWorkArtifactRuntimeIssueCount,
-} from "../../src/work-artifact/presentation"
+import { assertCompleteWorkArtifactBatch, WorkArtifactBatchError, WorkArtifactRuntimeError, parseWorkArtifactRuntimeJson, assertWorkArtifactRuntimeIssues, assertZeroWorkArtifactRuntimeIssueCount } from "../../src/work-artifact/office-runtime-base"
 import {
   ToolFailureCause,
   renderToolFailureCause,

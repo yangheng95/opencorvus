@@ -14,7 +14,7 @@ import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { Process } from "../../src/util/process"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import sharp from "sharp"
-import { prepareWorkArtifactRuntimeEnvironment, type WorkArtifactPresentationDependencies } from "../../src/work-artifact/presentation"
+import { type OfficeRuntimeDependencies, prepareWorkArtifactRuntimeEnvironment } from "../../src/work-artifact/office-runtime-base"
 import { WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, WorkArtifactTargetPackageManifestSchema, verifyWorkArtifactTargetPackageManifest } from "../../src/work-artifact/runtime/package-manifest"
 import { officeCliRuntime, parseWorkArtifactRuntimeLock, WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH } from "../../src/work-artifact/runtime/runtime-lock"
 import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/validation-authority"
@@ -39,7 +39,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
   const runtime = officeCliRuntime(lock)
   const executableEntry = manifest.files.find((file) => file.kind === "executable")!
   const executable = path.join(root, ...executableEntry.path.split("/"))
-  const dependencies: WorkArtifactPresentationDependencies = {
+  const dependencies: OfficeRuntimeDependencies = {
     async officeCliPath() {
       return executable
     },

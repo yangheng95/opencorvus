@@ -4,7 +4,7 @@ import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
-import { WORK_PARENT_ONLY_TOOL_IDS } from "@/work/harness"
+import { WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS } from "@/work-artifact/profile-registry"
 import { AgentRoleContract, type AgentRoleID } from "./role-contract"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import { RuntimeTemplateRegistry } from "./runtime-template-registry"
@@ -73,7 +73,7 @@ const DELEGATED_BASE_DISABLED_TOOLS: readonly string[] = Object.freeze([
   "mission_state",
   "question",
   "memory",
-  ...WORK_PARENT_ONLY_TOOL_IDS,
+  ...WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS,
 ])
 
 const DELEGATED_READ_ONLY_DISABLED_TOOLS: readonly string[] = Object.freeze([

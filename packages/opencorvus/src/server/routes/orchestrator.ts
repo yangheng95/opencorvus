@@ -60,7 +60,7 @@ import {
   UpdateGoalTitleInput,
 } from "@/engine/model"
 import { ArtifactInlineReadInputSchema } from "@opencorvus-ai/plugin/artifact-catalog"
-import { artifactCatalogAuthority, readTaskArtifactBytes } from "@/artifact-catalog"
+import { artifactCatalogAuthority, artifactContentRange, readTaskArtifactBytes } from "@/artifact-catalog"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
 import { RewindTaskInput, taskRewindCursor } from "@/engine/rewind"
 import { requireTask } from "@/engine/store"
@@ -919,10 +919,7 @@ export const EngineRoutes = lazy(() =>
             `Conversation Artifact byte response expected ${expectedBytes} bytes, received ${bytes.byteLength}`,
           )
         }
-        const contentRange =
-          read.totalBytes === 0
-            ? "bytes */0"
-            : `bytes ${read.byteStart}-${read.byteEnd - 1}/${read.totalBytes}`
+        const contentRange = artifactContentRange(read)
         const disposition = read.filename
           ? `attachment; filename*=UTF-8''${encodeURIComponent(read.filename)}`
           : "inline"

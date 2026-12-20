@@ -4,13 +4,12 @@ import { persistTaskFrontendResearchBrief, persistTaskResearchPartial } from "@/
 import { artifactProvenanceForAgentTurn } from "@/agent/artifact-read-facts"
 import { ProjectedAgentWorkScope } from "@/agent/projected-agent-work-scope"
 import type { TaskRow } from "@/engine/store"
-import { isHttpWebpageUrl } from "@/util/web-url"
 import { Log } from "@/util/log"
 import { persistCompleteResearchBrief, persistPartialResearchBrief } from "./research-persistence"
 import { publishFrontendResearchArtifactResources } from "@/research/frontend-research-resources"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { discardEngineArtifactResources, withTaskArtifactPublication } from "@/task-artifact/store"
-import { FrontendResearchAgent } from "@/frontend-research/agent"
+import { FrontendResearchAgent } from "@/research/agent"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 
 const log = Log.create({ service: "frontend-research-stage" })
@@ -27,7 +26,8 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
   return async function dispatchFrontendResearchStage(dispatch: {
     task: TaskRow
     reason: string
-    sourceUrls?: string[]
+    sourceUrls: string[]
+    primarySourceUrl?: string
     focus?: string
     deliverySliceRevisionIDs: string[]
     agentID: string
@@ -37,6 +37,7 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     signal: AbortSignal
     onSessionCreated?: (sessionID: string) => void | Promise<void>
     onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
@@ -44,7 +45,6 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
   }): Promise<DispatchOutcomeResult> {
     const dispatchID = dispatch.dispatchTurn?.current_dispatch_id
     if (!dispatchID) throw new Error("Frontend Research dispatch requires current dispatch authority")
-    const sourceUrls = dispatch.sourceUrls?.filter(isHttpWebpageUrl)
     try {
       const result = await runResearch({
         agentID: dispatch.agentID,
@@ -54,10 +54,12 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
         existingSessionID: dispatch.existingSessionID,
         continuationPrompt: dispatch.continuationPrompt,
         dispatchTurn: dispatch.dispatchTurn,
+        teamCharter: dispatch.teamCharter,
         title: dispatch.task.title,
         request: dispatch.task.request,
         targetDeliverable: "implementation_input",
-        sourceUrls: sourceUrls?.length ? sourceUrls : undefined,
+        sourceUrls: dispatch.sourceUrls,
+        primarySourceUrl: dispatch.primarySourceUrl,
         focus: dispatch.focus,
         reason: dispatch.reason,
         contextSections: [

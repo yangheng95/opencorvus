@@ -46,6 +46,7 @@ export function createWorkloadAnalysisTool<TSchema extends z.ZodType<WorkloadAna
             existingSessionID: execution.existingSessionID,
             continuationPrompt: dispatchAdapterContinuationPrompt(execution),
             dispatchTurn: execution.dispatch.turn,
+            teamCharter: execution.dispatch.teamCharter,
             instruction: reason,
             goalIDs: goal_ids,
             taskID: input.taskID,

@@ -102,6 +102,7 @@ export function createFactCheckTool(dependencies: FactCheckToolDependencies) {
         existingSessionID: execution.existingSessionID,
         continuationPrompt: dispatchAdapterContinuationPrompt(execution),
         dispatchTurn: execution.dispatch.turn,
+        teamCharter: execution.dispatch.teamCharter,
         targetSessionID: resolvedArgs.target_session_id,
         targetAgent: resolvedArgs.target_agent,
         targetMessageID: resolvedArgs.target_message_id,

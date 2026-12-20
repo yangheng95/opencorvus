@@ -1,8 +1,7 @@
 import { Identifier } from "@/id/id"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "./control-lease"
+import { releaseControlLeaseInTransaction } from "./control-lease"
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
-import { Log } from "@/util/log"
+import { Database, and, eq, sql } from "@/storage/db"
 import { Event } from "./model"
 import {
   EngineArtifactTable,
@@ -17,12 +16,7 @@ import type { IntegrityReview } from "@/integrity/team-schema"
 import { EngineProtocol } from "./protocol"
 import { insertEngineArtifact, recordEngineArtifact } from "./artifact"
 import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
-import {
-  assertCurrentDeliverySliceRevisionIDs,
-  findGoal,
-  type GoalRow,
-  type TaskRow,
-} from "./store"
+import { assertCurrentDeliverySliceRevisionIDs, findGoal, type GoalRow } from "./store"
 import type { BuildFileObservation } from "@/snapshot/types"
 import {
   ArchitectContractGraphSchema,
@@ -50,7 +44,6 @@ import {
   type ResearchBrief,
 } from "@/research/schema"
 import { ResearchPartialDraftSchema, type ResearchPartialDraft } from "@/research/output-tools"
-import { renderSpecsAsText } from "@/acceptance/types"
 import {
   RequirementCoverageDeclarationSchema,
   RequirementCoverageReceiptSchema,
@@ -87,8 +80,6 @@ import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 
 type EngineDatabaseConnection = Parameters<Parameters<typeof Database.transaction>[0]>[0]
-
-const log = Log.create({ service: "engine-transition" })
 
 function artifactConsumptionProvenance(input: {
   observedArtifactLocators?: readonly ArtifactReadLocator[]

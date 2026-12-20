@@ -10,11 +10,8 @@ import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { Identifier } from "../src/id/id"
 import { MCP } from "../src/mcp"
-import {
-  authorWorkArtifactPresentation,
-  defaultWorkArtifactPresentationDependencies,
-  type WorkArtifactPresentationDependencies,
-} from "../src/work-artifact/presentation"
+import { authorWorkArtifactPresentation } from "../src/work-artifact/presentation"
+import { defaultOfficeRuntimeDependencies, type OfficeRuntimeDependencies } from "../src/work-artifact/office-runtime-base"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { runFormatterProcess } from "../src/format/process"
@@ -358,7 +355,7 @@ describe("explicit conversation and Task execution authority", () => {
         }
 
         const officeCalls: Array<{ owner: string; cwd: string; operation: string }> = []
-        const officeDependencies: WorkArtifactPresentationDependencies = {
+        const officeDependencies: OfficeRuntimeDependencies = {
           async officeCliPath() {
             return process.execPath
           },
@@ -432,7 +429,7 @@ describe("explicit conversation and Task execution authority", () => {
 
         const officeCliExecutable = path.join(project.path, "officecli-authority")
         const defaultOfficeSpawns: Array<{ cwd?: string; executable: string; args: string[] }> = []
-        const originalOfficeCliPath = defaultWorkArtifactPresentationDependencies.officeCliPath
+        const originalOfficeCliPath = defaultOfficeRuntimeDependencies.officeCliPath
         const restoreProcessFactory = ProcessSupervisor.setCommandFactoryForTest(async (options) => {
           defaultOfficeSpawns.push({ cwd: options.cwd, executable: options.executable, args: options.args })
           const stdout = new PassThrough()
@@ -454,9 +451,9 @@ describe("explicit conversation and Task execution authority", () => {
             unref() {},
           }
         })
-        defaultWorkArtifactPresentationDependencies.officeCliPath = async () => officeCliExecutable
+        defaultOfficeRuntimeDependencies.officeCliPath = async () => officeCliExecutable
         try {
-          const defaultOfficeResult = await defaultWorkArtifactPresentationDependencies.runOfficeCli({
+          const defaultOfficeResult = await defaultOfficeRuntimeDependencies.runOfficeCli({
             executionAuthority: taskAuthority,
             args: ["validate", "authority.pptx", "--json"],
             cwd: project.path,
@@ -478,7 +475,7 @@ describe("explicit conversation and Task execution authority", () => {
             ],
           })
         } finally {
-          defaultWorkArtifactPresentationDependencies.officeCliPath = originalOfficeCliPath
+          defaultOfficeRuntimeDependencies.officeCliPath = originalOfficeCliPath
           restoreProcessFactory()
         }
 

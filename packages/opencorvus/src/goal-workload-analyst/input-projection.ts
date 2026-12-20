@@ -46,9 +46,6 @@ export function projectWorkloadInput(input: WorkloadInputRefs): WorkloadPromptIn
         acceptance_specs: AcceptanceSpecSchema.array()
           .parse(goal.acceptance_specs)
           .map((spec) => renderSpecsAsText([spec])),
-        acceptance_spec_ids: AcceptanceSpecSchema.array()
-          .parse(goal.acceptance_specs)
-          .map((spec) => spec.id),
         owned_paths: StringArraySchema.parse(goal.owned_paths),
         kind: goal.kind,
       },

@@ -20,7 +20,7 @@ import {
   TEAM_COLLAB_TOOL_ID,
   WORKER_COMMUNICATION_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
-import { WORK_ARTIFACT_TOOL_IDS } from "@/work/harness"
+import { WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
 import {
   EXPLORE_PANEL_LEAF_TOOL_IDS,
   MISSION_PANEL_LEAF_TOOL_IDS,

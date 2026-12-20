@@ -41,7 +41,7 @@ const definitions = {
   "intent-analysis": {
     adapterID: "analyze_intent",
     corePromptSeed: () =>
-      withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/intent-analysis-core.txt")),
+      withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/intent-analysis-core.txt"), "intent"),
     description: "Structured request-intent and missing-input analysis runtime.",
     skillMountable: true,
     exactRuntimeContract: true,
@@ -126,7 +126,7 @@ const definitions = {
   },
   "visual-qa": {
     adapterID: "visual_qa",
-    corePromptSeed: () => withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/visual-qa-core.txt")),
+    corePromptSeed: () => withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/visual-qa-core.txt"), "visual"),
     description: "Rendered interface evidence and VisualReview runtime.",
     skillMountable: true,
     exactRuntimeContract: true,
@@ -135,7 +135,7 @@ const definitions = {
   integrity: {
     adapterID: "integrity",
     corePromptSeed: () =>
-      withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/integrity-team-core.txt")),
+      withFactCheckRegistration(EffectiveGenome.resolvePrompt("prompts/core/integrity-team-core.txt"), "integrity"),
     description: "Session-bound integrity evidence and consensus review runtime.",
     skillMountable: true,
     exactRuntimeContract: false,

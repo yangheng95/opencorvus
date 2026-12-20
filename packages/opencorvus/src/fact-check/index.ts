@@ -124,6 +124,7 @@ export namespace FactCheckAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     signal?: AbortSignal
     onSessionCreated?: (sessionID: string) => void | Promise<void>
     onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
@@ -158,6 +159,7 @@ export namespace FactCheckAgent {
         existingSessionID: input.existingSessionID,
         continuationPrompt: input.continuationPrompt,
         dispatchTurn: input.dispatchTurn,
+        teamCharter: input.teamCharter,
         parentSessionID: input.orchestratorSessionID,
         taskID: input.taskID,
         workScope: input.workScope,

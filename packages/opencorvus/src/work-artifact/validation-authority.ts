@@ -4,8 +4,8 @@ import type { Message } from "@/session/message"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "./profile-registry"
 import z from "zod"
-import { WORK_ARTIFACT_VALIDATION_RECEIPT_MIME, WorkArtifactValidationReceiptPayload } from "./presentation"
-import { prepareWorkArtifactPresentationDeliverable, type WorkArtifactPresentationDependencies } from "./presentation"
+import { prepareWorkArtifactPresentationDeliverable, WorkArtifactValidationReceiptPayload } from "./presentation"
+import { type OfficeRuntimeDependencies, WORK_ARTIFACT_VALIDATION_RECEIPT_MIME } from "./office-runtime-base"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { OfficeValidationReceiptPayload, prepareOfficeDeliverable } from "./office-document"
 import { OfficeSourceInput, officeDisplaySource } from "./office-source"
@@ -92,7 +92,7 @@ export async function prepareAuthorizedWorkArtifactPresentationDeliverable(input
   executionAuthority: SessionExecutionAuthority
   abort: AbortSignal
   extra?: Record<string, unknown>
-  dependencies?: WorkArtifactPresentationDependencies
+  dependencies?: OfficeRuntimeDependencies
   deadline?: number
 }) {
   const raw = z

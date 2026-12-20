@@ -4,10 +4,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { authorOfficeArtifact, inspectOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
-import {
-  defaultWorkArtifactPresentationDependencies,
-  WorkArtifactRuntimeError,
-} from "../../src/work-artifact/presentation"
+import { defaultOfficeRuntimeDependencies, WorkArtifactRuntimeError } from "../../src/work-artifact/office-runtime-base"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-runtime"
 import { prepareNativeOfficeBrowser } from "../fixture/office-native-browser"
@@ -16,8 +13,8 @@ import { observedNativeOfficeCli } from "../fixture/office-native-process"
 await prepareWorkArtifactRuntime()
 await prepareNativeOfficeBrowser(process.env.OPENCORVUS_TEST_PROCESS_ROOT!)
 const dependencies = {
-  ...defaultWorkArtifactPresentationDependencies,
-  runOfficeCli: observedNativeOfficeCli(await defaultWorkArtifactPresentationDependencies.officeCliPath()),
+  ...defaultOfficeRuntimeDependencies,
+  runOfficeCli: observedNativeOfficeCli(await defaultOfficeRuntimeDependencies.officeCliPath()),
 }
 
 afterAll(resetMemoryDatabase)

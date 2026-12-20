@@ -3,12 +3,6 @@
  *
  * Single source of truth for Goal-contract constraints. Projected planning
  * capabilities and operator tools both submit through this boundary.
- *
- * The TypeScript `GoalContractFields` interface in pipeline/types.ts
- * intentionally stays looser (e.g. `kind: string`) so existing call sites
- * that pass through runtime values from the database don't break.
- * Validation happens at the input boundaries (tool inputs) where
- * strictness is meaningful.
  */
 import { z } from "zod"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
@@ -52,18 +46,13 @@ export const GoalContractFieldsSchema = z
   })
   .strict()
 
-/**
- * Strict TypeScript type derived from the schema. Use at runtime input
- * boundaries; the looser `GoalContractFields` interface in pipeline/types.ts
- * stays the canonical type for downstream consumers.
- */
 export type GoalContractFieldsParsed = z.infer<typeof GoalContractFieldsSchema>
 
+/** Persisted Goal kinds may be broader than those accepted for new registrations. */
+export type GoalContractFields = Omit<GoalContractFieldsParsed, "kind"> & { kind: string }
+
 export function normalizeGoalContractFields(input: z.input<typeof GoalContractFieldsSchema>): GoalContractFieldsParsed {
-  const withDefaults = { ...input }
-  if (withDefaults.priority === undefined) withDefaults.priority = "blocking"
-  if (withDefaults.kind === undefined) withDefaults.kind = "feature"
-  return GoalContractFieldsSchema.parse(withDefaults)
+  return GoalContractFieldsSchema.parse(input)
 }
 
 /**

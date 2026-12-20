@@ -15,9 +15,9 @@ import {
   WorkArtifactProfileRegistry,
 } from "./profile-registry"
 import {
-  defaultWorkArtifactPresentationDependencies,
+  defaultOfficeRuntimeDependencies,
   inspectOfficePackage,
-  parseWorkArtifactRuntimeJson,
+  createOfficeRunner,
   assertCompleteWorkArtifactBatch,
   assertZeroWorkArtifactRuntimeIssueCount,
   assertWorkArtifactRuntimeIssues,
@@ -29,8 +29,8 @@ import {
   withOfficeWorkspace,
   WORK_ARTIFACT_VALIDATION_RECEIPT_MIME,
   WorkArtifactRuntimeError,
-  type WorkArtifactPresentationDependencies,
-} from "./presentation"
+  type OfficeRuntimeDependencies,
+} from "./office-runtime-base"
 import { renderOfficeHtml } from "./office-html-render"
 import { excelTextLiteral, validateSafeExcelFormula } from "./office-formula-safety"
 import {
@@ -184,6 +184,17 @@ const DocumentKpiStrip = z
       .max(4),
   })
   .strict()
+function kpiStripGrid({ items }: z.output<typeof DocumentKpiStrip>) {
+  const columns = items.map(item => item.label)
+  const rows = [items.map(item => item.value)]
+  if (items.some(item => item.note !== undefined)) rows.push(items.map(item => item.note ?? ""))
+  return { columns, rows }
+}
+
+function gridCells(grid: { columns: string[]; rows: string[][] }) {
+  return grid.columns.length * (1 + grid.rows.length)
+}
+
 const ChartReferenceLine = z
   .object({
     value: z.number().finite(),
@@ -470,9 +481,9 @@ export const AuthorOfficeDocumentInput = z
       (count, block) =>
         count +
         (block.kind === "table"
-          ? (block.rows.length + 1) * block.columns.length
+          ? gridCells(block)
           : block.kind === "kpi_strip"
-            ? block.items.length * 2
+            ? gridCells(kpiStripGrid(block))
             : 0),
       0,
     )
@@ -573,7 +584,7 @@ export function fitDocumentColumnWidths(widths: readonly number[], orientation: 
   })
 }
 
-function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
+export function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
   return plan.paragraphs.flatMap<DocumentNativeBlock>((block, group) => {
     if (block.kind === "list") {
       return block.items.map((text, index) => ({
@@ -583,29 +594,15 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         list: { group, type: block.list_type, first: index === 0 },
       }))
     }
-    if (block.kind === "title") {
-      return [{ kind: "paragraph", semantic: "title", text: block.text!, align: block.align, page_break_before: block.page_break_before }]
-    }
     if (block.kind === "subtitle") {
       return [{ kind: "paragraph", semantic: "subtitle", text: block.text, align: block.align, page_break_before: block.page_break_before }]
     }
-    if (block.kind === "heading") {
-      const level = block.level ?? 1
+    if (block.kind === "title" || block.kind === "heading" || block.kind === "paragraph") {
+      const semantic = block.kind === "heading" ? `heading${block.level ?? 1}` as const : block.kind
       return [{
         kind: "paragraph",
-        semantic: level === 2 ? "heading2" : level === 3 ? "heading3" : "heading1",
-        text: block.text!,
-        align: block.align,
-        footnote: block.footnote,
-        page_break_before: block.page_break_before,
-      }]
-    }
-    if (block.kind === "paragraph") {
-      const text = block.runs ? block.runs.map((run) => run.text).join("") : block.text!
-      return [{
-        kind: "paragraph",
-        semantic: "paragraph",
-        text,
+        semantic,
+        text: block.runs ? block.runs.map(run => run.text).join("") : block.text!,
         runs: block.runs,
         align: block.align,
         first_line_indent_pt: block.first_line_indent_pt,
@@ -651,14 +648,10 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
       }]
     }
     if (block.kind === "kpi_strip") {
-      const hasNotes = block.items.some((item) => item.note !== undefined)
       return [{
         kind: "table",
         variant: "kpi",
-        columns: block.items.map((item) => item.label),
-        rows: hasNotes
-          ? [block.items.map((item) => item.value), block.items.map((item) => item.note ?? "")]
-          : [block.items.map((item) => item.value)],
+        ...kpiStripGrid(block),
         kpi_notes: block.items.map((item) => item.note),
         kpi_tones: block.items.map((item) => item.tone),
       }]
@@ -1432,7 +1425,7 @@ type Operation = {
   executionAuthority: SessionExecutionAuthority
   abort: AbortSignal
   extra?: Record<string, unknown>
-  dependencies?: WorkArtifactPresentationDependencies
+  dependencies?: OfficeRuntimeDependencies
   deadline?: number
 }
 function format(profile: z.output<typeof Profile>) {
@@ -1446,34 +1439,6 @@ function documentText(text: string) {
   return text.replace(/\r\n?|\v/g, "\n")
 }
 
-function runner(input: Operation, directory: string, deadline: number, outputLimit: number, wallClockMs: number) {
-  let bytes = 0
-  return {
-    get bytes() {
-      return bytes
-    },
-    async run(args: string[]) {
-      const maxOutputBytes = outputLimit - bytes
-      if (maxOutputBytes < 1) throw new Error(`Work Artifact operation output exceeded ${outputLimit} bytes`)
-      const result = await (input.dependencies ?? defaultWorkArtifactPresentationDependencies).runOfficeCli({
-        executionAuthority: input.executionAuthority,
-        args,
-        cwd: directory,
-        abort: input.abort,
-        timeoutMs: requireOperationBudget(deadline, wallClockMs, input.abort),
-        maxOutputBytes,
-      })
-      bytes += result.stdout.byteLength + result.stderr.byteLength
-      if (bytes > outputLimit) throw new Error(`Work Artifact operation output exceeded ${outputLimit} bytes`)
-      requireOperationBudget(deadline, wallClockMs, input.abort)
-      return result
-    },
-    async json(args: string[]) {
-      return parseWorkArtifactRuntimeJson((await this.run(args)).stdout, "OfficeCLI")
-    },
-  }
-}
-
 const NativeWorkbook = z.object({
   path: z.literal("/"),
   type: z.literal("workbook"),
@@ -1481,7 +1446,7 @@ const NativeWorkbook = z.object({
   children: z.array(z.unknown()),
 })
 
-async function readOfficeWorkbook(native: ReturnType<typeof runner>, filename: string, scope: "dates" | "sheets") {
+async function readOfficeWorkbook(native: ReturnType<typeof createOfficeRunner>, filename: string, scope: "dates" | "sheets") {
   // One root read keeps all sheets and their chart inventories on the same
   // workbook revision. Validation only needs the date system.
   const result = await native.json(["get", filename, "/", ...(scope === "sheets" ? ["--depth", "3"] : []), "--json"])
@@ -1520,7 +1485,7 @@ const NativeSheet = z.object({
 })
 
 async function readOfficeSpreadsheetSheet(
-  native: ReturnType<typeof runner>,
+  native: ReturnType<typeof createOfficeRunner>,
   filename: string,
   sheetName: string,
   node: unknown,
@@ -1606,7 +1571,7 @@ function spreadsheetChartReferenceMatches(value: unknown, sheetName: string, col
   return sheet === sheetName && match[3] === letter && match[5] === letter && Number(match[4]) === startRow && Number(match[6]) === endRow
 }
 
-async function readOfficeDocumentCharts(native: ReturnType<typeof runner>, filename: string) {
+async function readOfficeDocumentCharts(native: ReturnType<typeof createOfficeRunner>, filename: string) {
   const query = await native.json(["query", filename, "chart", "--json"])
   const { matches, results } = z.object({
     matches: z.number().int().nonnegative(),
@@ -1646,7 +1611,7 @@ function verifyDocumentCharts(
 }
 
 async function readOfficeDocumentBody(
-  native: ReturnType<typeof runner>,
+  native: ReturnType<typeof createOfficeRunner>,
   filename: string,
   elements: readonly { type: string; path: string }[],
 ) {
@@ -1758,7 +1723,7 @@ export async function authorOfficeArtifact(input: Operation) {
   return withOfficeWorkspace(
     { executionAuthority: input.executionAuthority, projectID: currentProjectID },
     async (directory) => {
-      const native = runner(input, directory, deadline, profile.limits.outputBytes, profile.limits.wallClockMs)
+      const native = createOfficeRunner(input, directory, deadline, profile.limits)
       const output = path.join(directory, `candidate.${format(plan.profile)}`)
       await native.json(["create", output, "--type", format(plan.profile), "--locale", plan.locale, "--json"])
       const commands: Array<Record<string, unknown>> = []
@@ -3113,7 +3078,7 @@ export async function inspectOfficeArtifact(input: Operation) {
     async (directory) => {
       const sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
-      const native = runner(input, directory, deadline, limits.outputBytes, limits.wallClockMs)
+      const native = createOfficeRunner(input, directory, deadline, limits)
       const content = await native.json(["view", sourcePath, "text", "--json"])
       if (parsed.profile === "office.document@1") {
         const elements = z
@@ -3167,7 +3132,7 @@ export async function validateOfficeArtifact(input: Operation) {
   return withOfficeWorkspace(
     { executionAuthority: input.executionAuthority, projectID: currentProjectID },
     async (directory) => {
-      const native = runner(input, directory, deadline, limits.outputBytes, limits.wallClockMs),
+      const native = createOfficeRunner(input, directory, deadline, limits),
         sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
       if (parsed.profile === "office.spreadsheet@1") {
@@ -3245,7 +3210,7 @@ export async function validateOfficeArtifact(input: Operation) {
         "application/pdf",
         `${path.parse(source.filename ?? "office").name}-preview.pdf`,
       )
-      const runtime = await (input.dependencies ?? defaultWorkArtifactPresentationDependencies).runtimeIdentity()
+      const runtime = await (input.dependencies ?? defaultOfficeRuntimeDependencies).runtimeIdentity()
       const resourceUsage = {
         input_bytes: snapshot.bytes.byteLength,
         runtime_output_bytes: native.bytes,

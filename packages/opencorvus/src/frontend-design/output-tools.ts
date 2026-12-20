@@ -16,8 +16,6 @@ import { requireRuntimePackage } from "@/runtime/package-require"
 import {
   RenderedSkeletonPreviewArtifactSchema,
   VisualValidationDiffArtifactSchema,
-  ColorSchema,
-  ComponentSchema,
   CompetitorReferenceEvidenceSchema,
   DesignDirectionSchema,
   FrontendDesignPayloadSchema,
@@ -33,23 +31,18 @@ import {
   FrontendVisualEvidenceCaptureToolInputSchema,
   FrontendVisualRegionBindingManifestToolInputSchema,
   FrontendProjectToolInputSchema,
-  InteractionSchema,
-  LayoutSchema,
-  ResponsiveSchema,
-  SpacingSchema,
   AntiSlopReviewItemSchema,
-  ToolBaselineReplacementPlanItemSchema,
-  ToolComponentReusePlanItemSchema,
+  BaselineReplacementPlanItemSchema,
+  ComponentReusePlanItemSchema,
   ToolDesignDirectionSelectionSchema,
-  ToolImplementationPhaseOutcomeSchema,
-  ToolMaterialInventoryItemSchema,
-  ToolVisualValidationEvidenceSchema,
-  TypographySchema,
+  ImplementationPhaseOutcomeSchema,
+  MaterialInventoryItemSchema,
+  CapturedVisualEvidenceSchema,
+  type CapturedVisualEvidence,
+  FrontendVisualReviewSchema,
   type FrontendDesignPayload,
   type FrontendDesignMode,
   type VisualValidationEvidence,
-  type VisualSpec,
-  type VisualSpecCategory,
 } from "./schema"
 import { VisualRegionBindingManifestSchema, type VisualRegionBindingManifest } from "./visual-region-binding-schema"
 import { markdownList } from "@/util/markdown"
@@ -247,12 +240,10 @@ function decodePayload() {
 
 export interface FrontendDesignCollector {
   mode: FrontendDesignMode
-  specs: VisualSpec[]
   draft: FrontendDesignDraftState
   semantic_error?: string
 }
 
-const VISUAL_ANCHOR_BUDGET = 80
 const REQUIRED_IMPLEMENTATION_PHASES = [
   "evidence_lock",
   "implementation_scaffold",
@@ -260,91 +251,9 @@ const REQUIRED_IMPLEMENTATION_PHASES = [
   "runtime_visual_verification",
   "source_quality_cleanup",
 ] as const
-const artifactValidatedVisualDesigns = new WeakSet<FrontendDesignPayload>()
 
 function emptyCollector(mode: FrontendDesignMode): FrontendDesignCollector {
-  return { mode, specs: [], draft: {} }
-}
-
-function titleFromMarkdown(text: string): string | undefined {
-  const line = text
-    .split("\n")
-    .map((item) => item.trim())
-    .find((item) => item.startsWith("# "))
-  return line?.replace(/^#+\s*/, "").trim()
-}
-
-function renderComponentReusePlan(items: readonly FrontendDesignPayload["component_reuse_plan"][number][]): string {
-  if (items.length === 0) return "- no component reuse plan recorded"
-  return items
-    .map((item) => {
-      const lines = [
-        `- ${item.family_id} — ${item.name}`,
-        `  - strategy: ${item.implementation_strategy}`,
-        `  - surface: ${item.observed_surface}`,
-        `  - reuse_source: ${item.reuse_source}`,
-        `  - props_states: ${item.props_states}`,
-        `  - replacement_boundary: ${item.replacement_boundary}`,
-        `  - parity_guard: ${item.parity_guard}`,
-      ]
-      if (item.mature_library_candidates.length > 0) {
-        lines.push(`  - mature_library_candidates: ${item.mature_library_candidates.join(", ")}`)
-      }
-      if (item.source_refs.length > 0) {
-        lines.push(`  - source_refs: ${item.source_refs.join(", ")}`)
-      }
-      if (item.project_specific_reason) {
-        lines.push(`  - project_specific_reason: ${item.project_specific_reason}`)
-      }
-      return lines.join("\n")
-    })
-    .join("\n")
-}
-
-function renderBaselineReplacementPlan(
-  items: readonly FrontendDesignPayload["baseline_replacement_plan"][number][],
-): string {
-  if (items.length === 0) return "- no source-region evolution plan recorded"
-  return items
-    .map((item) => {
-      const lines = [
-        `- ${item.boundary_id} — ${item.source_region}`,
-        `  - action: ${item.action}`,
-        `  - component_family_id: ${item.component_family_id}`,
-        `  - replacement_strategy: ${item.replacement_strategy}`,
-        `  - reuse_source: ${item.reuse_source}`,
-        `  - deletion_rule: ${item.deletion_rule}`,
-        `  - parity_guard: ${item.parity_guard}`,
-      ]
-      if (item.mature_library_candidates.length > 0) {
-        lines.push(`  - mature_library_candidates: ${item.mature_library_candidates.join(", ")}`)
-      }
-      if (item.source_refs.length > 0) {
-        lines.push(`  - source_refs: ${item.source_refs.join(", ")}`)
-      }
-      if (item.project_specific_reason) {
-        lines.push(`  - project_specific_reason: ${item.project_specific_reason}`)
-      }
-      return lines.join("\n")
-    })
-    .join("\n")
-}
-
-function renderImplementationPhaseOutcomes(
-  items: readonly FrontendDesignPayload["implementation_phase_outcomes"][number][],
-): string {
-  if (items.length === 0) return "- no implementation phase outcomes recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.id} — ${item.title}`,
-        `  - phase: ${item.phase}`,
-        `  - deliverable: ${item.deliverable}`,
-        `  - acceptance: ${item.acceptance}`,
-        `  - source_refs: ${item.source_refs.join(", ")}`,
-      ].join("\n"),
-    )
-    .join("\n")
+  return { mode, draft: {} }
 }
 
 function renderNamedItems(
@@ -364,110 +273,6 @@ function renderNamedItems(
     }
   }
   return lines.join("\n")
-}
-
-function renderDesignDirections(items: readonly FrontendDesignPayload["design_directions"][number][]): string {
-  if (items.length === 0) return "- no competing design directions recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.id} — ${item.name}`,
-        `  - concept: ${item.concept}`,
-        `  - tradeoffs: ${item.tradeoffs}`,
-        `  - implementation_notes: ${item.implementation_notes}`,
-        item.evidence_refs.length > 0 ? `  - evidence_refs: ${item.evidence_refs.join(", ")}` : undefined,
-      ]
-        .filter((line): line is string => typeof line === "string")
-        .join("\n"),
-    )
-    .join("\n")
-}
-
-function renderAntiSlopReview(items: readonly FrontendDesignPayload["anti_slop_review"][number][]): string {
-  if (items.length === 0) return "- no rejected generic traits review rows recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.id}: ${item.rejected_trait}`,
-        `  - evidence: ${item.evidence}`,
-        `  - correction: ${item.correction}`,
-      ].join("\n"),
-    )
-    .join("\n")
-}
-
-function renderCompetitorReferenceEvidence(
-  items: readonly FrontendDesignPayload["competitor_reference_evidence"][number][],
-): string {
-  if (items.length === 0) return "- no competitor/reference webpage screenshot evidence recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.id}: ${item.competitor_url}`,
-        `  - evidence_source: ${item.evidence_source}`,
-        `  - source_page_ref: ${item.source_page_ref}`,
-        `  - screenshot_artifact: ${item.screenshot_artifact}`,
-        `  - screenshot_sha256: ${item.screenshot_sha256}`,
-        `  - viewport: ${item.viewport}`,
-        `  - inspected_elements: ${item.inspected_elements.join(", ")}`,
-        `  - influence_on_selected_direction: ${item.influence_on_selected_direction}`,
-        `  - source_refs: ${item.source_refs.join(", ")}`,
-      ].join("\n"),
-    )
-    .join("\n")
-}
-
-function renderVisualValidationEvidence(
-  items: readonly FrontendDesignPayload["visual_validation_evidence"][number][],
-): string {
-  if (items.length === 0) return "- no structured rendered screenshot evidence recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.id}: ${item.review_status}`,
-        `  - render_target: ${item.render_target}`,
-        `  - rendered_entrypoint: ${item.rendered_entrypoint}`,
-        `  - renderer: ${item.renderer}`,
-        `  - viewport: ${item.viewport}`,
-        `  - location_hash: ${item.location_hash || "(none)"}`,
-        `  - capture_mode: ${item.capture_mode}`,
-        `  - rendered_skeleton_preview_artifact: ${item.screenshot_artifact}`,
-        `  - evidence_kind: ${item.kind}`,
-        `  - screenshot_sha256: ${item.screenshot_sha256}`,
-        item.kind === "reference_comparison"
-          ? `  - source_reference_artifact: ${item.source_reference_artifact}`
-          : undefined,
-        item.kind === "reference_comparison"
-          ? `  - source_reference_sha256: ${item.source_reference_sha256}`
-          : undefined,
-        item.kind === "reference_comparison" && item.diff_artifact
-          ? `  - diff_artifact: ${item.diff_artifact}`
-          : undefined,
-        `  - review_summary: ${item.review_summary}`,
-      ]
-        .filter((line): line is string => typeof line === "string")
-        .join("\n"),
-    )
-    .join("\n")
-}
-
-function renderVisualRegionBindings(items: readonly VisualRegionBindingManifest[]): string {
-  if (items.length === 0) return "- no structured VisualRegionBinding manifests recorded"
-  return items
-    .map((item) =>
-      [
-        `- ${item.manifest_path}: ${item.slicing_strategy}`,
-        `  - source_image: ${item.source_image}`,
-        `  - bbox_overlay_artifact: ${item.bbox_overlay_artifact}`,
-        `  - contact_sheet_artifact: ${item.contact_sheet_artifact}`,
-        `  - regions: ${item.regions
-          .map(
-            (region) => `${region.source_order}:${region.reference_region_key} -> ${region.source_reference_artifact}`,
-          )
-          .join(", ")}`,
-      ].join("\n"),
-    )
-    .join("\n")
 }
 
 function renderComponentInventoryFromReusePlan(
@@ -730,25 +535,33 @@ function frontendDraftMissingActions(collector: FrontendDesignCollector): string
     actions.push("update_frontend_iteration_note({ value })")
   }
   actions.push(...requiredImplementationPhaseMissingActions(draft))
-  if (draft.frontend_project?.role === "visual_baseline_input" && !hasItems(draft.visual_validation_evidence)) {
+  if ((draft.frontend_project?.role === "visual_baseline_input" || collector.mode === "reference_parity") && !hasItems(draft.visual_validation_evidence)) {
     actions.push(
       collector.mode === "greenfield_original"
-        ? 'capture_frontend_visual_evidence({ kind: "render_review", id, rendered_entrypoint, screenshot_artifact, viewport: { width, height, label }, location_hash, capture_mode, review_status, review_summary })'
-        : 'capture_frontend_visual_evidence({ kind: "reference_comparison", id, rendered_entrypoint, screenshot_artifact, source_reference_artifact, viewport: { width, height, label }, location_hash, capture_mode, review_status, review_summary })',
+        ? 'capture_frontend_visual_evidence({ kind: "render_review", id, rendered_entrypoint, screenshot_artifact, viewport: { width, height, label }, location_hash, capture_mode })'
+        : 'capture_frontend_visual_evidence({ kind: "reference_comparison", id, rendered_entrypoint, screenshot_artifact, source_reference_artifact, viewport: { width, height, label }, location_hash, capture_mode })',
     )
+  }
+  for (const evidence of draft.visual_validation_evidence ?? []) {
+    if (evidence.review_status === "unreviewed") {
+      actions.push(`update_frontend_visual_evidence({ id: ${JSON.stringify(evidence.id)}, screenshot_sha256: "${evidence.screenshot_sha256}", review_status, review_summary })`)
+    }
   }
   return actions
 }
 
+type FrontendSnapshotContext = {
+  artifactRoot: string
+  artifactRootRelative?: string
+  workspaceRoot: string
+  mode: FrontendDesignMode
+  processIdentity: Readonly<{ taskID: string; cwd: string }>
+  renderScreenshot: typeof renderVisualHtmlSkeletonScreenshotForValidation
+}
+
 async function frontendDesignFactStatus(
   collector: FrontendDesignCollector,
-  options: {
-    artifactRoot: string
-    artifactRootRelative?: string
-    workspaceRoot: string
-    mode: FrontendDesignMode
-    processIdentity: Readonly<{ taskID: string; cwd: string }>
-  },
+  options: FrontendSnapshotContext,
 ): Promise<string> {
   const { missing, status, error } = await analyzeFrontendDesignSnapshot({ ...options, collector })
   const draft = collector.draft
@@ -767,38 +580,7 @@ async function frontendDesignFactStatus(
   return lines.join("\n")
 }
 
-function assertVisualEvidenceAuthority(design: FrontendDesignPayload, mode: FrontendDesignMode): void {
-  if (mode === "greenfield_original") {
-    const comparison = design.visual_validation_evidence.find((item) => item.kind === "reference_comparison")
-    if (comparison) {
-      throw new Error(
-        `greenfield_original visual evidence must use kind=render_review; ${comparison.id} claims undeclared reference parity`,
-      )
-    }
-    return
-  }
-  const comparisons = design.visual_validation_evidence.filter((item) => item.kind === "reference_comparison")
-  if (comparisons.length === 0) {
-    throw new Error("reference_parity requires at least one kind=reference_comparison visual evidence row")
-  }
-  const declared = new Set(design.reference_artifacts.map(normalizeReportPath))
-  for (const comparison of comparisons) {
-    if (!declared.has(normalizeReportPath(comparison.source_reference_artifact))) {
-      throw new Error(
-        `reference_parity visual evidence ${comparison.id} must cite a source_reference_artifact declared in reference_artifacts`,
-      )
-    }
-  }
-}
-
-async function analyzeFrontendDesignSnapshot(input: {
-  collector: FrontendDesignCollector
-  artifactRoot: string
-  artifactRootRelative?: string
-  workspaceRoot: string
-  mode: FrontendDesignMode
-  processIdentity: Readonly<{ taskID: string; cwd: string }>
-}) {
+async function analyzeFrontendDesignSnapshot(input: FrontendSnapshotContext & { collector: FrontendDesignCollector }) {
   const missing = frontendDraftMissingActions(input.collector)
   const result = (
     status: "incomplete" | "snapshot_validation_findings" | "complete",
@@ -812,40 +594,20 @@ async function analyzeFrontendDesignSnapshot(input: {
 
   let design: FrontendDesignPayload
   try {
-    const parsed = FrontendDesignDraftSchema.parse(normalizeFrontendDesignDraft(input.collector.draft))
     design = normalizeFrontendDesignPayload(
-      FrontendDesignPayloadSchema.parse({
-        ...parsed,
-        fact_check_items: [],
-      }),
+      FrontendDesignPayloadSchema.parse(normalizeFrontendDesignDraft(input.collector.draft)),
       input.mode,
     )
-    assertVisualEvidenceAuthority(design, input.mode)
-    await inspectFrontendDesignSnapshot(design, {
-      artifactRoot: input.artifactRoot,
-      artifactRootRelative: input.artifactRootRelative,
-      workspaceRoot: input.workspaceRoot,
-      mode: input.mode,
-      processIdentity: input.processIdentity,
-    })
+    await inspectFrontendDesignSnapshot(design, input)
   } catch (err) {
     return result("snapshot_validation_findings", err instanceof Error ? err.message : String(err))
-  }
-  if (design.frontend_project.role === "visual_baseline_input") {
-    artifactValidatedVisualDesigns.add(design)
   }
   return result("complete", undefined, design)
 }
 
 async function inspectFrontendDesignSnapshot(
   design: FrontendDesignPayload,
-  options: {
-    artifactRoot: string
-    artifactRootRelative?: string
-    workspaceRoot: string
-    mode: FrontendDesignMode
-    processIdentity: Readonly<{ taskID: string; cwd: string }>
-  },
+  options: FrontendSnapshotContext,
 ): Promise<void> {
   const requiredRenderedFields = [
     ["frontend_template", design.frontend_template],
@@ -903,30 +665,8 @@ async function inspectFrontendDesignSnapshot(
         "do not record traversed paths, evidence packages, or unrelated source roots as the visual baseline project root.",
     )
   }
-  if (design.frontend_project.role === "visual_baseline_input") {
-    const quality = await inspectVisualBaselineQualityForSnapshot(design, {
-      ...options,
-      requireArtifactVerification: true,
-    })
-    if (quality.status === "evidence_missing") {
-      const diagnostic = quality.diagnostic ? ` ${formatVisualEvidenceDiagnostic(quality.diagnostic)}.` : ""
-      throw new Error(
-        "frontend_project.role=visual_baseline_input requires artifact-backed rendered screenshot review evidence for the visual-html-skeleton output; " +
-          (options.mode === "reference_parity"
-            ? "record structured reference_comparison evidence whose rendered_entrypoint, screenshot_artifact, source_reference_artifact, optional diff_artifact, viewport, capture_mode, and SHA-256 digests match real files under the task artifact root, or preserve the missing source evidence as a completeness finding."
-            : "record structured render_review evidence whose rendered_entrypoint, screenshot_artifact, viewport, capture_mode, and SHA-256 digest match real files under the task artifact root, or preserve the missing rendered evidence as a completeness finding.") +
-          diagnostic,
-      )
-    }
-    if (quality.status === "incomplete_visual_fidelity") {
-      const diagnostic = quality.diagnostic ? ` ${formatVisualEvidenceDiagnostic(quality.diagnostic)}.` : ""
-      throw new Error(
-        "frontend_project.role=visual_baseline_input facts contain blocking visual debt; " +
-          "repair the visual-html-skeleton or preserve the named unfinished visual debt in the current snapshot." +
-          diagnostic,
-      )
-    }
-  }
+  const findings = await inspectVisualEvidence(design, options)
+  if (findings.length) throw new Error(findings.map(formatVisualEvidenceDiagnostic).join("\n"))
   if (design.final_acceptance_mode === "maintainable_replacement_required") {
     assertMaintainablePhaseOutcomes(design)
   }
@@ -1092,182 +832,40 @@ function visualEvidenceLabel(item: VisualValidationEvidence): string {
   return `visual_validation_evidence[${item.id}]`
 }
 
-async function inspectVisualBaselineQualityForSnapshot(
+async function inspectVisualEvidence(
   design: FrontendDesignPayload,
-  options: {
-    artifactRoot: string
-    artifactRootRelative?: string
-    requireArtifactVerification: boolean
-    processIdentity: Readonly<{ taskID: string; cwd: string }>
-  },
-): Promise<{
-  status: "high_fidelity_evidence_reported" | "incomplete_visual_fidelity" | "evidence_missing"
-  hasRemainingDebt: boolean
-  diagnostic?: VisualEvidenceValidationDiagnostic
-}> {
-  const text = collectVisualBaselineText(design)
-  const hasRemainingDebt = hasBlockingVisualDebt(text)
-  const renderedScreenshotEvidence = await inspectStructuredRenderedScreenshotEvidenceForSnapshot(design, options)
-  const hasStructuredDebt = design.visual_validation_evidence.some(
-    (item) => item.review_status === "reviewed_with_blocking_debt",
-  )
-
-  if (hasRemainingDebt) {
-    return {
-      status: "incomplete_visual_fidelity",
-      hasRemainingDebt: true,
-      diagnostic: visualEvidenceDiagnostic(
-        "visual_debt_reported",
-        "recorded visual baseline text still names blocking, remaining, unresolved, open, or deferred visual debt",
-      ),
-    }
-  }
-  if (hasStructuredDebt) {
-    const item = design.visual_validation_evidence.find(
-      (candidate) => candidate.review_status === "reviewed_with_blocking_debt",
-    )
-    return {
-      status: "incomplete_visual_fidelity",
-      hasRemainingDebt: true,
-      diagnostic: visualEvidenceDiagnostic(
-        "visual_review_blocking_debt",
-        `${item ? visualEvidenceLabel(item) : "visual_validation_evidence"} has review_status=reviewed_with_blocking_debt`,
-      ),
-    }
-  }
-  if (renderedScreenshotEvidence.ok) return { status: "high_fidelity_evidence_reported", hasRemainingDebt }
-  return {
-    status: "evidence_missing",
-    hasRemainingDebt,
-    diagnostic: renderedScreenshotEvidence.diagnostic,
-  }
-}
-
-function inspectVisualBaselineQuality(
-  design: FrontendDesignPayload,
-  options: { artifactRoot: string; artifactRootRelative?: string; requireArtifactVerification: boolean },
-): {
-  status: "high_fidelity_evidence_reported" | "incomplete_visual_fidelity" | "evidence_missing"
-  hasRemainingDebt: boolean
-  diagnostic?: VisualEvidenceValidationDiagnostic
-} {
-  const text = collectVisualBaselineText(design)
-  const hasRemainingDebt = hasBlockingVisualDebt(text)
-  const renderedScreenshotEvidence = inspectStructuredRenderedScreenshotEvidence(design, options)
-  const hasStructuredDebt = design.visual_validation_evidence.some(
-    (item) => item.review_status === "reviewed_with_blocking_debt",
-  )
-
-  if (hasRemainingDebt) {
-    return {
-      status: "incomplete_visual_fidelity",
-      hasRemainingDebt: true,
-      diagnostic: visualEvidenceDiagnostic(
-        "visual_debt_reported",
-        "recorded visual baseline text still names blocking, remaining, unresolved, open, or deferred visual debt",
-      ),
-    }
-  }
-  if (hasStructuredDebt) {
-    const item = design.visual_validation_evidence.find(
-      (candidate) => candidate.review_status === "reviewed_with_blocking_debt",
-    )
-    return {
-      status: "incomplete_visual_fidelity",
-      hasRemainingDebt: true,
-      diagnostic: visualEvidenceDiagnostic(
-        "visual_review_blocking_debt",
-        `${item ? visualEvidenceLabel(item) : "visual_validation_evidence"} has review_status=reviewed_with_blocking_debt`,
-      ),
-    }
-  }
-  if (renderedScreenshotEvidence.ok) return { status: "high_fidelity_evidence_reported", hasRemainingDebt }
-  return { status: "evidence_missing", hasRemainingDebt, diagnostic: renderedScreenshotEvidence.diagnostic }
-}
-
-function hasBlockingVisualDebt(text: string): boolean {
-  const positiveText = text
-    .replace(
-      /\b(?:no|none|without|not|zero|0)\s+(?:blocking|remaining|unresolved|open|deferred)\s+(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\b/gi,
-      "",
-    )
-    .replace(
-      /\b(?:no|none|without|not|zero|0)\s+(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\s+(?:remain(?:s|ing)?|blocking|unresolved|open|deferred)\b/gi,
-      "",
-    )
-  const labelDebt =
-    /\b(?:remaining|blocking|unresolved|open|deferred)\s+(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\s*[:\-]\s*(?!\s*(?:none|no|0|n\/a|\(\s*none\s*\))\b)/i.test(
-      positiveText,
-    )
-  const reversedLabelDebt =
-    /\b(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\s+(?:remain(?:s|ing)?|blocking|unresolved|open|deferred)\s*[:\-]\s*(?!\s*(?:none|no|0|n\/a|\(\s*none\s*\))\b)/i.test(
-      positiveText,
-    )
-  const sentenceDebt =
-    /\b(?:rendered screenshot|screenshot review|task-scoped preview|preview evidence|visual diff)\b[^\n.]{0,160}\b(?:blocking|remaining|unresolved|open|deferred)\s+(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\b/i.test(
-      positiveText,
-    )
-  const reversedSentenceDebt =
-    /\b(?:rendered screenshot|screenshot review|task-scoped preview|preview evidence|visual diff)\b[^\n.]{0,160}\b(?:visual\s+)?(?:debt|mismatch(?:es)?|gap(?:s)?|defect(?:s)?|blocker(?:s)?)\s+(?:remain(?:s|ing)?|blocking|unresolved|open|deferred)\b/i.test(
-      positiveText,
-    )
-  return labelDebt || reversedLabelDebt || sentenceDebt || reversedSentenceDebt
-}
-
-function inspectStructuredRenderedScreenshotEvidence(
-  design: FrontendDesignPayload,
-  options: { artifactRoot: string; artifactRootRelative?: string; requireArtifactVerification: boolean },
-): VisualEvidenceValidationResult {
-  let firstDiagnostic: VisualEvidenceValidationDiagnostic | undefined
+  options: FrontendSnapshotContext,
+): Promise<VisualEvidenceValidationDiagnostic[]> {
+  const findings: VisualEvidenceValidationDiagnostic[] = []
+  const declared = new Set(design.reference_artifacts.map(normalizeReportPath))
   for (const item of design.visual_validation_evidence) {
-    const result = validateRenderedScreenshotEvidenceMetadata(item, options)
-    if (result.ok) return result
-    firstDiagnostic ??= result.diagnostic
+    const label = visualEvidenceLabel(item)
+    if ((item.kind === "reference_comparison") !== (options.mode === "reference_parity")) {
+      findings.push(visualEvidenceDiagnostic("visual_evidence_mode", `${label} conflicts with ${options.mode}`))
+    }
+    if (item.kind === "reference_comparison" && !declared.has(normalizeReportPath(item.source_reference_artifact))) {
+      findings.push(visualEvidenceDiagnostic("undeclared_reference", `${label} must cite a declared reference_artifact`))
+    }
+    if (item.review_status === "reviewed_with_blocking_debt") {
+      findings.push(visualEvidenceDiagnostic("visual_review_blocking_debt", `${label}: ${item.review_summary}`))
+    }
+    try {
+      const result = await validateRenderedScreenshotEvidenceForSnapshot(item, options)
+      if (!result.ok) findings.push(result.diagnostic)
+    } catch (error) {
+      findings.push(visualEvidenceDiagnostic("visual_verification_failed", `${label}: ${error instanceof Error ? error.message : String(error)}`))
+    }
   }
-  return firstDiagnostic
-    ? { ok: false, diagnostic: firstDiagnostic }
-    : visualEvidenceFailure(
-        "visual_validation_evidence_empty",
-        "no structured rendered screenshot evidence was recorded",
-      )
+  return findings
 }
 
-async function inspectStructuredRenderedScreenshotEvidenceForSnapshot(
-  design: FrontendDesignPayload,
-  options: {
-    artifactRoot: string
-    artifactRootRelative?: string
-    requireArtifactVerification: boolean
-    processIdentity: Readonly<{ taskID: string; cwd: string }>
-  },
-): Promise<VisualEvidenceValidationResult> {
-  let firstDiagnostic: VisualEvidenceValidationDiagnostic | undefined
-  for (const item of design.visual_validation_evidence) {
-    const result = await validateRenderedScreenshotEvidenceForSnapshot(item, options)
-    if (result.ok) return result
-    firstDiagnostic ??= result.diagnostic
-  }
-  return firstDiagnostic
-    ? { ok: false, diagnostic: firstDiagnostic }
-    : visualEvidenceFailure(
-        "visual_validation_evidence_empty",
-        "no structured rendered screenshot evidence was recorded",
-      )
-}
-
-function validateRenderedScreenshotEvidenceMetadata(
+async function validateRenderedScreenshotEvidenceForSnapshot(
   item: VisualValidationEvidence,
-  options: { artifactRoot: string; artifactRootRelative?: string; requireArtifactVerification: boolean },
-): VisualEvidenceValidationResult {
+  options: FrontendSnapshotContext,
+): Promise<VisualEvidenceValidationResult> {
   const label = visualEvidenceLabel(item)
   if (item.render_target !== "visual-html-skeleton") {
     return visualEvidenceFailure("render_target_invalid", `${label} render_target must be visual-html-skeleton`)
-  }
-  if (item.review_status !== "reviewed_no_blocking_debt") {
-    return visualEvidenceFailure(
-      "review_status_blocking",
-      `${label} review_status must be reviewed_no_blocking_debt before claiming a positive visual-baseline judgment`,
-    )
   }
   if (
     item.kind === "reference_comparison" &&
@@ -1330,48 +928,6 @@ function validateRenderedScreenshotEvidenceMetadata(
       `${label} diff_artifact must be a rendered visual diff/comparison artifact`,
     )
   }
-  if (options.requireArtifactVerification) {
-    return visualEvidenceFailure(
-      "artifact_verification_required",
-      `${label} metadata is structurally valid, but artifact verification is required before treating the visual baseline as ready`,
-    )
-  }
-  return { ok: true }
-}
-
-async function validateRenderedScreenshotEvidenceForSnapshot(
-  item: VisualValidationEvidence,
-  options: {
-    artifactRoot: string
-    artifactRootRelative?: string
-    requireArtifactVerification: boolean
-    processIdentity: Readonly<{ taskID: string; cwd: string }>
-  },
-): Promise<VisualEvidenceValidationResult> {
-  const label = visualEvidenceLabel(item)
-  const metadata = validateRenderedScreenshotEvidenceMetadata(item, { ...options, requireArtifactVerification: false })
-  if (!metadata.ok) return metadata
-
-  const entrypoint = resolveEvidenceArtifactPath(options, item.rendered_entrypoint, "visual-html-skeleton")
-  const screenshot = resolveEvidenceArtifactPath(options, item.screenshot_artifact, "visual-html-skeleton")
-  const sourceReference =
-    item.kind === "reference_comparison"
-      ? resolveEvidenceArtifactPath(options, item.source_reference_artifact)
-      : undefined
-  const diff = item.kind === "reference_comparison" && item.diff_artifact
-    ? resolveEvidenceArtifactPath(options, item.diff_artifact, "visual-html-skeleton")
-    : undefined
-  if (
-    !entrypoint ||
-    !screenshot ||
-    (item.kind === "reference_comparison" && (!sourceReference || (item.diff_artifact && !diff)))
-  ) {
-    return visualEvidenceFailure(
-      "visual_evidence_path_recheck_failed",
-      `${label} failed artifact path recheck during snapshot validation`,
-    )
-  }
-  if (!options.requireArtifactVerification) return { ok: true }
 
   const verifiedEntrypoint = verifyEvidenceFile(options.artifactRoot, entrypoint, "visual-html-skeleton")
   const verifiedScreenshot = verifyEvidenceFile(options.artifactRoot, screenshot, "visual-html-skeleton")
@@ -1440,13 +996,14 @@ async function validateRenderedScreenshotEvidenceForSnapshot(
   }
 
   const rendered = await renderedEntrypointScreenshotHash({
+    renderScreenshot: options.renderScreenshot,
     processIdentity: options.processIdentity,
     entrypointFile: verifiedEntrypoint,
     viewportLabel: item.viewport,
     captureMode: item.capture_mode,
     locationHash: item.location_hash,
   })
-  if (!rendered.ok) return rendered
+  if (!rendered.ok) return visualEvidenceFailure(rendered.diagnostic.code, `${label}: ${rendered.diagnostic.message}`)
   if (rendered.sha256 !== screenshotSha) {
     return visualEvidenceFailure(
       "rendered_entrypoint_hash_mismatch",
@@ -1604,6 +1161,7 @@ type RenderedEntrypointScreenshotHashResult =
     }
 
 async function renderedEntrypointScreenshotHash(input: {
+  renderScreenshot: FrontendSnapshotContext["renderScreenshot"]
   processIdentity: Readonly<{ taskID: string; cwd: string }>
   entrypointFile: string
   viewportLabel: string
@@ -1621,7 +1179,7 @@ async function renderedEntrypointScreenshotHash(input: {
         ),
       }
     }
-    const rendered = await renderVisualHtmlSkeletonScreenshotForValidation({
+    const rendered = await input.renderScreenshot({
       processIdentity: input.processIdentity,
       entrypointFile: input.entrypointFile,
       viewport,
@@ -1730,76 +1288,6 @@ export function frontendVisualEvidenceToolchainFailureResult(error: unknown): st
   })
 }
 
-function collectVisualBaselineText(design: FrontendDesignPayload): string {
-  return [
-    design.frontend_template,
-    design.fillable_modules,
-    design.component_inventory,
-    design.quality_project_contract,
-    design.material_inventory,
-    design.visual_consistency_contract,
-    design.ui_data_contract,
-    design.completeness_review,
-    ...design.design_directions.map(
-      (item) =>
-        `${item.id}: ${item.name}\n${item.concept}\n${item.tradeoffs}\n${item.implementation_notes}\n${item.evidence_refs.join("\n")}`,
-    ),
-    design.selected_design_direction_id,
-    ...design.anti_slop_review.map((item) => `${item.id}: ${item.rejected_trait}\n${item.evidence}\n${item.correction}`),
-    ...design.competitor_reference_evidence.map(
-      (item) =>
-        `${item.id}: ${item.competitor_url}\n${item.screenshot_artifact}\n${item.influence_on_selected_direction}\n${item.source_refs.join("\n")}`,
-    ),
-    ...design.frontend_project.entrypoints,
-    ...design.frontend_project.notes,
-    ...design.visual_validation_evidence.map((item) => `${item.review_status}: ${item.review_summary}`),
-    ...design.visual_region_bindings.map(
-      (item) =>
-        `${item.manifest_path}\n${item.bbox_overlay_artifact}\n${item.contact_sheet_artifact}\n${item.regions.map((region) => region.reference_region_key).join("\n")}`,
-    ),
-    ...design.template_iteration_notes,
-    ...design.reference_artifacts,
-    ...design.open_questions,
-  ].join("\n")
-}
-
-// Row builders — each flattens its category-specific schema into a VisualSpec
-// ---------------------------------------------------------------------------
-
-function buildRequirement(category: VisualSpecCategory, input: Record<string, unknown>): string {
-  switch (category) {
-    case "color":
-      return `${input.role} = ${input.hex}`
-    case "typography": {
-      const lh = input.line_height_px ? `/${input.line_height_px}px` : ""
-      const ls = input.letter_spacing ? ` ${input.letter_spacing}` : ""
-      return `${input.font_family} ${input.font_weight} ${input.font_size_px}px${lh}${ls}`
-    }
-    case "spacing":
-      return `${input.property}-${input.side} = ${input.value_px}px`
-    case "layout": {
-      const parent = input.parent_id ? ` inside ${input.parent_id}` : ""
-      return `${input.section_role} [${input.layout_method}] @ ${input.position}, ${input.dimensions}${parent} · geometry=${input.coordinate_space}/${input.implementation_use}`
-    }
-    case "component": {
-      const refs =
-        Array.isArray(input.visual_refs) && input.visual_refs.length > 0
-          ? ` · refs=[${(input.visual_refs as string[]).join(", ")}]`
-          : ""
-      const layout = input.within_layout_id ? ` · in=${input.within_layout_id}` : ""
-      return `${input.component_type}/${input.variant} — ${input.props}${layout}${refs}`
-    }
-    case "interaction":
-      return `${input.trigger} → ${input.effect} on [${(input.target_component_ids as string[]).join(", ")}]`
-    case "responsive":
-      return `${input.breakpoint}: ${input.change} (layouts=[${(input.affected_layout_ids as string[]).join(", ")}])`
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Tool factory
-// ---------------------------------------------------------------------------
-
 const FrontendCaptureMaterializerInput = z
   .object({
     mode: FrontendDesignModeSchema,
@@ -1812,7 +1300,7 @@ const FrontendCaptureMaterializerInput = z
 
 export function materializeFrontendCaptureVisualEvidenceTool(
   raw: Record<string, unknown>,
-  onEvidence?: (evidence: VisualValidationEvidence) => "registered" | "overwritten",
+  onEvidence?: (evidence: CapturedVisualEvidence) => void,
   dependencies: {
     renderScreenshot?: typeof renderVisualHtmlSkeletonScreenshotForValidation
   } = {},
@@ -1888,29 +1376,28 @@ export function materializeFrontendCaptureVisualEvidenceTool(
       location_hash: input.location_hash,
       capture_mode: input.capture_mode,
       screenshot_sha256: screenshotSha256,
-      review_status: input.review_status,
-      review_summary: input.review_summary,
+      review_status: "unreviewed",
     }
-    const evidence: VisualValidationEvidence = input.kind === "render_review"
-      ? ToolVisualValidationEvidenceSchema.parse({ ...base, kind: input.kind })
-      : ToolVisualValidationEvidenceSchema.parse({
+    const evidence: CapturedVisualEvidence = input.kind === "render_review"
+      ? CapturedVisualEvidenceSchema.parse({ ...base, kind: input.kind })
+      : CapturedVisualEvidenceSchema.parse({
           ...base,
           kind: input.kind,
           source_reference_artifact: input.source_reference_artifact,
           source_reference_sha256: sha256File(verifiedSourceReference!),
           diff_artifact: input.diff_artifact,
         })
-    const updateMode = onEvidence?.(evidence) ?? "registered"
-    return `OK: canonical visual evidence "${input.id}" ${updateMode}; screenshot_artifact=${input.screenshot_artifact}; screenshot_sha256=${screenshotSha256}`
+    onEvidence?.(evidence)
+    return JSON.stringify({ ok: true, evidence })
   }
   const runtimeTool = mode === "greenfield_original"
     ? tool({
-        description: "Render a visual-html-skeleton entrypoint with the canonical task-scoped Node/Playwright browser, atomically write the screenshot artifact, derive its SHA-256 digest, and register a greenfield render_review row.",
+        description: "Render a visual-html-skeleton entrypoint with the canonical task-scoped Node/Playwright browser, atomically write the screenshot artifact, derive its SHA-256 digest, and record an unreviewed render_review. Inspect the screenshot before calling update_frontend_visual_evidence.",
         inputSchema: FrontendRenderReviewCaptureToolInputSchema,
         execute: async (value) => execute(FrontendRenderReviewCaptureToolInputSchema.parse(value)),
       })
     : tool({
-        description: "Render a visual-html-skeleton entrypoint with the canonical task-scoped Node/Playwright browser, atomically write the screenshot artifact, derive its SHA-256 digest, and register a reference_comparison row against declared source evidence.",
+        description: "Render a visual-html-skeleton entrypoint with the canonical task-scoped Node/Playwright browser, atomically write the screenshot artifact, derive its SHA-256 digest, and record an unreviewed reference_comparison. Inspect the capture and reference before calling update_frontend_visual_evidence.",
         inputSchema: FrontendReferenceComparisonCaptureToolInputSchema,
         execute: async (value) => execute(FrontendReferenceComparisonCaptureToolInputSchema.parse(value)),
       })
@@ -1926,171 +1413,30 @@ export function createFrontendDesignOutputTools(
     taskID: string
   },
   onMaterialize?: (toolID: string) => void,
+  renderScreenshot = renderVisualHtmlSkeletonScreenshotForValidation,
 ) {
   const mode = FrontendDesignModeSchema.parse(options.mode)
   const artifactRoot = path.resolve(options.artifactRoot ?? process.cwd())
   const artifactRootRelative = options.artifactRootRelative
   const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd())
   const processIdentity = Object.freeze({ taskID: options.taskID, cwd: workspaceRoot })
+  const context = { artifactRoot, artifactRootRelative, workspaceRoot, mode, processIdentity, renderScreenshot }
   let collector = emptyCollector(mode)
 
-  function assertIdFree(id: string): string | null {
-    if (collector.specs.some((s) => s.id === id)) return `Error: spec id "${id}" already registered`
-    return null
-  }
-
-  function assertIdsExist(ids: readonly string[], label: string): string | null {
-    const missing = ids.filter((id) => !collector.specs.some((s) => s.id === id))
-    if (missing.length === 0) return null
-    return `Error: ${label} not registered: [${missing.join(", ")}] — register them first`
-  }
-
-  function push(category: VisualSpecCategory, input: any): string {
-    if (collector.specs.length >= VISUAL_ANCHOR_BUDGET) {
-      return (
-        `VISUAL_ANCHOR_BUDGET_REACHED: ${VISUAL_ANCHOR_BUDGET} visual anchors are already registered. ` +
-        "Stop registering per-item visual rows; consolidate remaining detail in frontend_template/fillable_modules/completeness_review/material_inventory/visual_consistency_contract/ui_data_contract, " +
-        "record the frontend template review findings, then finish the visible Turn."
-      )
-    }
-    const spec: VisualSpec = {
-      id: input.id,
-      category,
-      title: input.title,
-      requirement: buildRequirement(category, input),
-      applies_to: input.applies_to,
-      severity: input.severity,
-      rationale: input.rationale,
-    }
-    collector.specs.push(spec)
-    return `OK: ${category} spec "${input.id}" registered (${collector.specs.length} total)`
+  function registerCapture(evidence: CapturedVisualEvidence) {
+    const items = arrayField<VisualValidationEvidence | CapturedVisualEvidence>(collector.draft, "visual_validation_evidence")
+    upsertByStringKey(items, evidence, "id")
+    collector.semantic_error = undefined
   }
 
   const materializeCaptureFrontendVisualEvidenceTool = () =>
     materializeFrontendCaptureVisualEvidenceTool(
       { mode, artifactRoot, artifactRootRelative, workspaceRoot, taskID: options.taskID },
-      (evidence) => {
-        const items = arrayField<VisualValidationEvidence>(collector.draft, "visual_validation_evidence")
-        const updateMode = upsertByStringKey(items, evidence, "id")
-        collector.semantic_error = undefined
-        return updateMode
-      },
+      registerCapture,
+      { renderScreenshot },
     )
 
   const toolFactories = {
-    register_color_spec: () => tool({
-      description:
-        "Register an exact reusable color constraint from the visual input. Use exact hex values and consolidate repeated rows/items under one role spec instead of per-item specs.",
-      inputSchema: ColorSchema,
-      execute: async (input) => assertIdFree(input.id) ?? push("color", input),
-    }),
-
-    register_typography_spec: () => tool({
-      description:
-        "Register an exact reusable typography constraint (font family + size + weight, plus line-height and letter-spacing when discernible). Register roles, not every repeated text instance.",
-      inputSchema: TypographySchema,
-      execute: async (input) => assertIdFree(input.id) ?? push("typography", input),
-    }),
-
-    register_spacing_spec: () => tool({
-      description:
-        "Register an exact reusable spacing constraint (margin / padding / gap / inset). Use declared evidence when applicable and consolidate repeated surfaces under one spacing role.",
-      inputSchema: SpacingSchema,
-      execute: async (input) => assertIdFree(input.id) ?? push("spacing", input),
-    }),
-
-    register_layout_spec: () => tool({
-      description:
-        "Register a reusable layout section with position, dimensions, and layout method. Register parents before children and avoid one spec per repeated item.",
-      inputSchema: LayoutSchema,
-      execute: async (input) => {
-        const existErr = assertIdFree(input.id)
-        if (existErr) return existErr
-        if (input.coordinate_space === "source_capture_viewport_px") {
-          return (
-            "Error: source_capture_viewport_px geometry is source evidence, not an implementable layout spec. " +
-            "Keep source-capture x/y/width/height in reference evidence or visual consistency notes; register_layout_spec only accepts implementation_layout visible layout constraints."
-          )
-        }
-        if (
-          input.coordinate_space === "implementation_layout" &&
-          input.implementation_use !== "visible_layout_constraint"
-        ) {
-          return "Error: implementation_layout geometry must be registered as visible_layout_constraint."
-        }
-        if (input.parent_id) {
-          const parentErr = assertIdsExist([input.parent_id], "parent layout")
-          if (parentErr) return parentErr
-          const parent = collector.specs.find((s) => s.id === input.parent_id)
-          if (parent && parent.category !== "layout") {
-            return `Error: parent_id "${input.parent_id}" is category "${parent.category}" — must be a layout spec`
-          }
-        }
-        return push("layout", input)
-      },
-    }),
-
-    register_component_spec: () => tool({
-      description:
-        "Register a reusable user-interface component. Reference the layout it lives in and avoid one spec per repeated data item.",
-      inputSchema: ComponentSchema,
-      execute: async (input) => {
-        const existErr = assertIdFree(input.id)
-        if (existErr) return existErr
-        if (input.within_layout_id) {
-          const layoutErr = assertIdsExist([input.within_layout_id], "within_layout_id")
-          if (layoutErr) return layoutErr
-          const layout = collector.specs.find((s) => s.id === input.within_layout_id)
-          if (layout && layout.category !== "layout") {
-            return `Error: within_layout_id "${input.within_layout_id}" is category "${layout.category}" — must be a layout spec`
-          }
-        }
-        if (input.visual_refs.length > 0) {
-          const refErr = assertIdsExist(input.visual_refs, "visual_refs")
-          if (refErr) return refErr
-        }
-        return push("component", input)
-      },
-    }),
-
-    register_interaction_spec: () => tool({
-      description:
-        "Register an interaction pattern (hover / click / focus / scroll effect). target_component_ids must all reference registered component specs.",
-      inputSchema: InteractionSchema,
-      execute: async (input) => {
-        const existErr = assertIdFree(input.id)
-        if (existErr) return existErr
-        const refErr = assertIdsExist(input.target_component_ids, "target_component_ids")
-        if (refErr) return refErr
-        for (const cid of input.target_component_ids) {
-          const comp = collector.specs.find((s) => s.id === cid)
-          if (comp && comp.category !== "component") {
-            return `Error: target_component_id "${cid}" is category "${comp.category}" — must be a component spec`
-          }
-        }
-        return push("interaction", input)
-      },
-    }),
-
-    register_responsive_spec: () => tool({
-      description:
-        "Register an explicitly authorized non-desktop or breakpoint rule. Use only when the current operator asked for tablet/mobile/responsive/multi-end migration as a separate task scope; affected_layout_ids must reference registered layout specs.",
-      inputSchema: ResponsiveSchema,
-      execute: async (input) => {
-        const existErr = assertIdFree(input.id)
-        if (existErr) return existErr
-        const refErr = assertIdsExist(input.affected_layout_ids, "affected_layout_ids")
-        if (refErr) return refErr
-        for (const lid of input.affected_layout_ids) {
-          const layout = collector.specs.find((s) => s.id === lid)
-          if (layout && layout.category !== "layout") {
-            return `Error: affected_layout_id "${lid}" is category "${layout.category}" — must be a layout spec`
-          }
-        }
-        return push("responsive", input)
-      },
-    }),
-
     update_frontend_basics: () => tool({
       description:
         "Update the required top-level frontend result basics: design system, implementation stack hints, and acceptance mode.",
@@ -2188,9 +1534,9 @@ export function createFrontendDesignOutputTools(
     update_frontend_material: () => tool({
       description:
         "Update one material/asset inventory item. Include CSS/tokens, assets, data fixtures, text samples, icons, fonts, or dense resources needed for reproduction.",
-      inputSchema: ToolMaterialInventoryItemSchema,
+      inputSchema: MaterialInventoryItemSchema,
       execute: async (rawInput) => {
-        const input = ToolMaterialInventoryItemSchema.parse(rawInput)
+        const input = MaterialInventoryItemSchema.parse(rawInput)
         const items = arrayField<typeof input>(collector.draft, "material_inventory_items")
         const mode = upsertByStringKey(items, input, "title")
         collector.semantic_error = undefined
@@ -2211,9 +1557,9 @@ export function createFrontendDesignOutputTools(
 
     update_frontend_component_reuse: () => tool({
       description: "Update one structured component-family reuse plan item. Items are keyed by family_id.",
-      inputSchema: ToolComponentReusePlanItemSchema,
+      inputSchema: ComponentReusePlanItemSchema,
       execute: async (rawInput) => {
-        const input = ToolComponentReusePlanItemSchema.parse(rawInput)
+        const input = ComponentReusePlanItemSchema.parse(rawInput)
         const items = arrayField<typeof input>(collector.draft, "component_reuse_plan")
         const mode = upsertByStringKey(items, input, "family_id")
         collector.semantic_error = undefined
@@ -2223,9 +1569,9 @@ export function createFrontendDesignOutputTools(
 
     update_frontend_baseline: () => tool({
       description: "Update one source-region baseline replacement/evolution plan item. Items are keyed by boundary_id.",
-      inputSchema: ToolBaselineReplacementPlanItemSchema,
+      inputSchema: BaselineReplacementPlanItemSchema,
       execute: async (rawInput) => {
-        const input = ToolBaselineReplacementPlanItemSchema.parse(rawInput)
+        const input = BaselineReplacementPlanItemSchema.parse(rawInput)
         const items = arrayField<typeof input>(collector.draft, "baseline_replacement_plan")
         const mode = upsertByStringKey(items, input, "boundary_id")
         collector.semantic_error = undefined
@@ -2236,9 +1582,9 @@ export function createFrontendDesignOutputTools(
     update_frontend_phase: () => tool({
       description:
         "Update one maintainable-replacement implementation phase outcome. Required phases are keyed by phase.",
-      inputSchema: ToolImplementationPhaseOutcomeSchema,
+      inputSchema: ImplementationPhaseOutcomeSchema,
       execute: async (rawInput) => {
-        const input = ToolImplementationPhaseOutcomeSchema.parse(rawInput)
+        const input = ImplementationPhaseOutcomeSchema.parse(rawInput)
         const items = arrayField<typeof input>(collector.draft, "implementation_phase_outcomes")
         const mode = upsertByStringKey(items, input, "phase")
         collector.semantic_error = undefined
@@ -2250,20 +1596,19 @@ export function createFrontendDesignOutputTools(
 
     update_frontend_visual_evidence: () => tool({
       description:
-        "Update one structured rendered screenshot validation evidence row for a visual HTML skeleton. Include capture_mode=viewport for viewport crops or capture_mode=full_page for complete document screenshots. Items are keyed by id.",
-      inputSchema: ToolVisualValidationEvidenceSchema,
-      execute: async (rawInput) => {
-        const input = ToolVisualValidationEvidenceSchema.parse(rawInput)
-        if (mode === "greenfield_original" && input.kind !== "render_review") {
-          return "Error: greenfield_original accepts only kind=render_review visual evidence."
+        "Record your review of an inspected capture. Copy id and screenshot_sha256 from the latest capture receipt. Recapturing resets review.",
+      inputSchema: FrontendVisualReviewSchema,
+      execute: async rawInput => {
+        const review = FrontendVisualReviewSchema.parse(rawInput)
+        const rows = collector.draft.visual_validation_evidence ?? []
+        const item = rows.find(candidate => candidate.id === review.id)
+        if (!item) return `Error: capture visual evidence "${review.id}" before reviewing it.`
+        if (item.screenshot_sha256 !== review.screenshot_sha256) {
+          return `Error: visual evidence "${review.id}" review does not match the current screenshot_sha256.`
         }
-        if (mode === "reference_parity" && input.kind !== "reference_comparison") {
-          return "Error: reference_parity accepts only kind=reference_comparison visual evidence."
-        }
-        const items = arrayField<typeof input>(collector.draft, "visual_validation_evidence")
-        const updateMode = upsertByStringKey(items, input, "id")
+        upsertByStringKey(rows, { ...item, ...review }, "id")
         collector.semantic_error = undefined
-        return `OK: visual validation evidence "${input.id}" ${updateMode} (${items.length} total)`
+        return `OK: visual evidence "${review.id}" ${review.review_status} (${review.screenshot_sha256})`
       },
     }),
 
@@ -2281,7 +1626,7 @@ export function createFrontendDesignOutputTools(
 
     update_frontend_reference: () => tool({
       description:
-        "Update one canonical source/reference artifact path or id used as evidence. Repeated identical references are ignored. Rendered skeleton screenshots/previews must first be materialized under visual-html-skeleton/... and then registered only through update_frontend_visual_evidence.screenshot_artifact.",
+        "Update one canonical source/reference artifact path or id used as evidence. Repeated identical references are ignored. Use capture_frontend_visual_evidence for skeleton previews and update_frontend_visual_evidence for the review of that version.",
       inputSchema: FrontendReferenceArtifactToolInputSchema,
       execute: async (rawInput) => {
         const input = FrontendReferenceArtifactToolInputSchema.parse(rawInput)
@@ -2322,14 +1667,7 @@ export function createFrontendDesignOutputTools(
       description:
         "Inspect the current frontend fact snapshot after update_* calls, including missing fragments and validation findings.",
       inputSchema: z.object({}).strict(),
-      execute: async () =>
-        frontendDesignFactStatus(collector, {
-          artifactRoot,
-          artifactRootRelative,
-          workspaceRoot,
-          mode,
-          processIdentity,
-        }),
+      execute: async () => frontendDesignFactStatus(collector, context),
     }),
 
   }
@@ -2338,24 +1676,19 @@ export function createFrontendDesignOutputTools(
     materializeExact: (toolID: string) => materializeExactTool(toolFactories, toolID, onMaterialize),
     getCollector(): FrontendDesignCollector {
       return {
-        specs: [...collector.specs],
         mode,
-        draft: { ...collector.draft },
+        draft: structuredClone(collector.draft),
         semantic_error: collector.semantic_error,
       }
     },
     async snapshotCurrent() {
-      return analyzeFrontendDesignSnapshot({
-        collector,
-        artifactRoot,
-        artifactRootRelative,
-        workspaceRoot,
-        mode,
-        processIdentity,
-      })
+      return analyzeFrontendDesignSnapshot({ ...context, collector })
     },
-    getSpecs(): VisualSpec[] {
-      return [...collector.specs]
+    restoreCaptureReceipt(output: string) {
+      // Replaying the renderer would replace the exact file that the reviewer inspected.
+      if (!output.startsWith("{")) return
+      const receipt = JSON.parse(output)
+      if (receipt.ok === true) registerCapture(CapturedVisualEvidenceSchema.parse(receipt.evidence))
     },
     reset() {
       collector = emptyCollector(mode)

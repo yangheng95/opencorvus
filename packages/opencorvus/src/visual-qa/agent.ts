@@ -39,6 +39,7 @@ export namespace VisualQaAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     model?: { providerID: string; modelID: string }
     signal?: AbortSignal
     onStatus?: (summary: string) => void | Promise<void>
@@ -87,6 +88,7 @@ export namespace VisualQaAgent {
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,
+      teamCharter: input.teamCharter,
       parentSessionID: input.parentSessionID,
       taskID: input.taskID,
       model: input.model,

@@ -25,7 +25,7 @@ describe("Frontend visual sidecar contract", () => {
       const input = FrontendRenderReviewCaptureToolInputSchema.parse({
         kind: "render_review", id: "desktop", rendered_entrypoint: "visual-html-skeleton/index.html",
         screenshot_artifact: screenshot, viewport: { width: 1440, height: 900 },
-        capture_mode: "viewport", review_status: "reviewed_with_blocking_debt", review_summary: "Awaiting rendered inspection",
+        capture_mode: "viewport",
       })
       expect(input.screenshot_artifact).toBe(screenshot)
     }
@@ -42,7 +42,7 @@ describe("Frontend visual sidecar contract", () => {
       kind: "reference_comparison", id: "alias", rendered_entrypoint: "visual-html-skeleton/index.html",
       screenshot_artifact: "visual-html-skeleton/desktop.png", source_reference_artifact: "visual-html-skeleton/desktop.png",
       diff_artifact: "", viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
-      capture_mode: "viewport", review_status: "reviewed_with_blocking_debt", review_summary: "Awaiting inspection",
+      capture_mode: "viewport",
     }, { toolCallId: "alias", messages: [] } as any)
     expect(result).toBe("Error: screenshot_artifact must have a distinct path from the declared source_reference_artifact.")
   })
@@ -61,7 +61,7 @@ describe("Frontend visual sidecar contract", () => {
     const result = await capture.execute?.({
       kind: "render_review", id: "path", rendered_entrypoint: "visual-html-skeleton/index.html",
       screenshot_artifact: "visual-html-skeleton/output/new/desktop.png", viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
-      capture_mode: "viewport", review_status: "reviewed_with_blocking_debt", review_summary: "Awaiting inspection",
+      capture_mode: "viewport",
     }, { toolCallId: "path", messages: [] } as any)
     expect(result).toBe("Error: screenshot_artifact output parent must resolve inside the Task visual-html-skeleton root.")
   })
@@ -140,8 +140,6 @@ process.stdout.write(JSON.stringify({ payload, playwrightAuthority: chromium.aut
         viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
         location_hash: "",
         capture_mode: "full_page",
-        review_status: "reviewed_with_blocking_debt",
-        review_summary: "Renderer infrastructure is unavailable, so visual review remains blocked.",
       },
       { toolCallId: "capture-fixture", messages: [] } as any,
     )
@@ -190,8 +188,6 @@ process.stdout.write(JSON.stringify({ payload, playwrightAuthority: chromium.aut
         viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
         location_hash: "",
         capture_mode: "full_page",
-        review_status: "reviewed_with_blocking_debt",
-        review_summary: "Page validation must remain actionable.",
       },
       { toolCallId: "capture-page-validation", messages: [] } as any,
     )

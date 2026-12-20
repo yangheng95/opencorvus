@@ -12,8 +12,8 @@ import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
 import { composeSystemPrompt } from "@/session/prompt-assembler"
 import PROMPT_SYSTEM from "@/session/prompt/system.txt"
-import { WORK_RUNTIME_PROMPT } from "@/work/harness"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { factoryPrompt } from "@/config/prompt-resolution"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel = {
   id: "claude-sonnet-4",
@@ -56,7 +56,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
     expect(codingPrompt.split("\n")[0]).toBe("You are the `coding` agent — the direct interactive coding assistant in OpenCorvus.")
     expect(chatPrompt.split("\n")[0]).toBe("You are the project-bound `chat` assistant in the OpenCorvus right sidebar.")
     expect(workPrompt.split("\n").filter((line) => line.startsWith("# "))).toEqual(["# Work"])
-    expect(workPrompt).toBe(WORK_RUNTIME_PROMPT)
+    expect(workPrompt).toBe(factoryPrompt({ path: "prompts/modes/work.txt" }))
     expect(codingPrompt).toContain(SOFTWARE_ENGINEERING_DISCIPLINE)
     expect(chatPrompt).toContain(SOFTWARE_ENGINEERING_DISCIPLINE)
     expect(missionPrompt).toContain("Mission")
@@ -152,7 +152,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
   })
 
   test("applies config.prompt.core_header across coding, chat, and work and preserves Layer 3 when agent prompt is overridden", async () => {
-    await using project = await memoryProject("p1-core-header-override")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -195,7 +195,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
   }, 60_000)
 
   test("delivers slim, tool-accurate prompts to a real local streaming provider for both cli-minimal and work", async () => {
-    await using project = await memoryProject("p1-streaming-prompt-check")
+    await using project = await memoryDirectory()
     const captured: Array<{ label: string; system: string; tools: string[]; updateGoal?: string }> = []
     let currentLabel = "cli-minimal"
 

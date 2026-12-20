@@ -5,7 +5,7 @@ import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
 import { describeTask } from "@/engine/describe"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
-import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { requireTask } from "@/engine/store"
 import { appendTaskAttachment } from "@/engine/task-file-reference"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -22,7 +22,7 @@ import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -93,7 +93,7 @@ async function createTask(input: { title: string }) {
     metadata: {},
     projectID: Instance.project.id,
     packageRevision,
-    executionCapsuleBinding: await prepareTaskProcessBinding({
+    executionCapsuleBinding: await prepareDirectoryTaskBinding({
       mode: "native",
       taskID,
       projectID: Instance.project.id,
@@ -198,8 +198,7 @@ async function workerTurn(input: { rootSessionID: string; taskID: string; outcom
       dispatchID,
       sessionID: session.id,
       finalMessageID: final.id,
-      specs: [],
-      factSnapshot: { mode: "greenfield_original" as const, specs: [], draft: {} },
+      factSnapshot: { mode: "greenfield_original" as const, draft: {} },
       missing: ["update_frontend_basics", "update_frontend_project"],
       completenessFindings: ["Required structured completion snapshot was not published"],
     }
@@ -229,7 +228,6 @@ async function workerTurn(input: { rootSessionID: string; taskID: string; outcom
     dispatchID,
     sessionID: session.id,
     finalMessageID: final.id,
-    specs: [],
     designSystem: "",
     techStack: [],
     frontendTemplate: "",
@@ -342,7 +340,7 @@ async function executeFrontendDesign(input: {
 
 describe("Frontend Design domain-incomplete settlement", () => {
   test("the adapter verifies original bytes and hands the worker the requested filename and full media declaration", async () => {
-    await using project = await memoryProject("design-file-identity")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -375,7 +373,7 @@ describe("Frontend Design domain-incomplete settlement", () => {
   })
 
   test("real adapter execute persists one partial Artifact and returns its exact non-success locator", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -437,7 +435,7 @@ describe("Frontend Design domain-incomplete settlement", () => {
   }, 30_000)
 
   test("real adapter catch maps partial Artifact persistence failure to post-Turn partial", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -466,7 +464,7 @@ describe("Frontend Design domain-incomplete settlement", () => {
   }, 30_000)
 
   test("real complete adapter branch persists its Artifact and records its successful settlement", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

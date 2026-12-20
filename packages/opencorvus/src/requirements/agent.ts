@@ -25,7 +25,6 @@ import { renderPromptSections, withAttachmentPromptSections } from "@/agent/prom
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import type { RequirementCoverageDeclaration, RequirementSet } from "./types"
 import { createRequirementsOutputToolFactory, type RequirementsCollector } from "./output-tools"
-import { createDecisionLog } from "@/decision-log"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import {
@@ -53,6 +52,7 @@ export namespace RequirementsAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     model?: { providerID: string; modelID: string }
     signal?: AbortSignal
     onStatus?: (summary: string) => void | Promise<void>
@@ -81,7 +81,6 @@ export namespace RequirementsAgent {
     const projection = projectRequirementsInput(input)
     const outputFactory = createRequirementsOutputToolFactory({
       taskID: input.taskID,
-      decisionLog: createDecisionLog(input.taskID),
     })
     const stageOwnedToolIDs = DispatchAdapterContractRegistry.privateStageToolIDs("requirements")
 
@@ -94,6 +93,7 @@ export namespace RequirementsAgent {
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,
+      teamCharter: input.teamCharter,
       parentSessionID: input.parentSessionID,
       taskID: input.taskID,
       model: input.model,

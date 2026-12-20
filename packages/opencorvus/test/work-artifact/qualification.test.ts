@@ -12,11 +12,8 @@ import { Instance } from "../../src/project/instance"
 import { Identifier } from "../../src/id/id"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
-import {
-  secureWorkArtifactPrivateDirectory,
-  type WorkArtifactPresentationDependencies,
-} from "../../src/work-artifact/presentation"
-import { inspectOfficePackage, inspectPptxPackage } from "../../src/work-artifact/presentation"
+import { type OfficeRuntimeDependencies, inspectOfficePackage, secureWorkArtifactPrivateDirectory } from "../../src/work-artifact/office-runtime-base"
+import { inspectPptxPackage } from "../../src/work-artifact/presentation"
 import {
   WorkArtifactTargetPackageManifestSchema,
   verifyWorkArtifactTargetPackageManifest,
@@ -81,7 +78,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
       </style></head><body><div class="main"><div class="slide-container"><div class="slide-wrapper">
         <div class="slide"><div class="title">Qualified</div></div>
       </div></div></div></body></html>`)
-      const dependencies: WorkArtifactPresentationDependencies = {
+      const dependencies: OfficeRuntimeDependencies = {
         async officeCliPath() {
           return process.execPath
         },

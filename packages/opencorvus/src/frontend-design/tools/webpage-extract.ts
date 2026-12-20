@@ -22,7 +22,7 @@ import { Log } from "../../util/log"
 import { extractPage } from "@/browser/webpage/extract"
 import { DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT } from "@/browser/webpage/default-viewport"
 import { resolveWebpageEvidenceOutputDir } from "./output-dir"
-import { resolveFrontendDesignBrowserProxy } from "../browser-proxy"
+import { resolveWebResearchBrowserProxy } from "@/browser/proxy"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { executionFiles, taskExecutionProcessIdentity } from "@/tool/execution-files"
 
@@ -75,7 +75,7 @@ Use this only when URL evidence is missing for the current task. Do not rerun it
       height: params.viewport_height ?? DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.height,
     }
     const keepImages = params.keep_images ?? true
-    const browserProxy = await resolveFrontendDesignBrowserProxy()
+    const browserProxy = await resolveWebResearchBrowserProxy()
 
     log.info("extracting webpage", { url: params.url, outputDir })
     const captureHtmlPath = path.join(outputDir, "capture.html")

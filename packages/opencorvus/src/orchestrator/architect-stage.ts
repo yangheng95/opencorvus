@@ -75,6 +75,7 @@ export function createArchitectStageDispatcher(dependencies: ArchitectStageDepen
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     signal: AbortSignal
     onSessionCreated?: (sessionID: string) => void | Promise<void>
     onDispatchAuthorityCommit?: import("@/agent/runner").AgentDispatchAuthorityCommit
@@ -404,6 +405,7 @@ export function createArchitectStageDispatcher(dependencies: ArchitectStageDepen
         existingSessionID: dispatch.existingSessionID,
         continuationPrompt: dispatch.continuationPrompt,
         dispatchTurn: dispatch.dispatchTurn,
+        teamCharter: dispatch.teamCharter,
         instruction: dispatch.reason ?? "Produce or reassess the exact selected architecture facts.",
         taskID,
         attachmentRefs: taskInputAttachmentRefs(task.attachments),

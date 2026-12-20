@@ -7,7 +7,7 @@ import { describeTask } from "@/engine/describe"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
-import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { listRequirementSetArtifacts, requireTask } from "@/engine/store"
 import type { SelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { Identifier } from "@/id/id"
@@ -29,7 +29,7 @@ import { createRequirementsOutputToolFactory } from "@/requirements/output-tools
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { Database, DatabaseUnavailableError, and, eq, sql } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -92,7 +92,7 @@ async function fixture(title: string, withEvidence = false) {
     metadata: {},
     projectID: Instance.project.id,
     packageRevision,
-    executionCapsuleBinding: await prepareTaskProcessBinding({
+    executionCapsuleBinding: await prepareDirectoryTaskBinding({
       mode: "native",
       taskID,
       projectID: Instance.project.id,
@@ -318,7 +318,7 @@ async function run(input: {
 
 describe("Requirements domain-incomplete settlement", () => {
   test("rolls back the RequirementSet when canonical task.updated publication is rejected", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -352,7 +352,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("missing and decisions-only coverage remain exact incomplete evidence with exact incomplete settlement", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -398,7 +398,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("a forged complete declaration is recomputed from durable request and remains incomplete", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -429,7 +429,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("one exact finalized RequirementSet succeeds and records successful Requirements settlement", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -447,12 +447,12 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("wire-valid collector facts are writer-valid at the production adapter boundary", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const task = await fixture("Wire-valid Requirements")
-        const output = createRequirementsOutputToolFactory()
+        const output = createRequirementsOutputToolFactory({ taskID: task.taskID })
         await executeTool(output.materializeExact("register_requirement"), { ...requirement, acceptance: "x" }, "requirement")
         await executeTool(output.materializeExact("register_decision"), { key: "runtime", value: "Bun", reason: "" }, "decision")
         await executeTool(output.materializeExact("finalize_requirements"), completeDeclaration(task), "finalization")
@@ -475,12 +475,12 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("defined future implementation and external verification obligations complete requirement coverage", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const task = await fixture("Requirement definitions before product acceptance")
-        const output = createRequirementsOutputToolFactory()
+        const output = createRequirementsOutputToolFactory({ taskID: task.taskID })
         const obligations = [
           {
             description: "Implement the game from the original PRD.",
@@ -524,7 +524,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("durable read and selection facts are the only source and evidence authority", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -577,7 +577,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("identity, unresolved, and declared-incomplete coverage remain fail-closed", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -621,7 +621,7 @@ describe("Requirements domain-incomplete settlement", () => {
   }, 30_000)
 
   test("a completed stale Turn in the same reused Session cannot publish for the current dispatch", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

@@ -1,4 +1,4 @@
-import { inspectOfficePackageUnsafe } from "./presentation"
+import { inspectOfficePackageUnsafe } from "./office-runtime-base"
 
 if (process.env.OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR !== "1") {
   throw new Error("Work Artifact inspector process requires internal authority")

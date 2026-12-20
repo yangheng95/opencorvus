@@ -8,7 +8,7 @@ import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
 import { describeTask } from "@/engine/describe"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
-import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { requireTask } from "@/engine/store"
 import type { SelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { Identifier } from "@/id/id"
@@ -22,7 +22,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { buildResearchBriefFromDraft } from "@/research/output-tools"
 import { Session } from "@/session"
 import { Database, and, eq } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -97,7 +97,7 @@ async function createTask(mode: Mode) {
     metadata: {},
     projectID: Instance.project.id,
     packageRevision,
-    executionCapsuleBinding: await prepareTaskProcessBinding({
+    executionCapsuleBinding: await prepareDirectoryTaskBinding({
       mode: "native",
       taskID,
       projectID: Instance.project.id,
@@ -218,7 +218,7 @@ function stageDispatch(task: Awaited<ReturnType<typeof createTask>>, mode: Mode)
   return {
     task: requireTask(task.taskID),
     reason: "Produce research evidence",
-    ...(mode === "frontend" ? { deliverySliceRevisionIDs: [] } : {}),
+    ...(mode === "frontend" ? { deliverySliceRevisionIDs: [], sourceUrls: ["https://example.org/"] } : {}),
     agentID: agentID(mode),
     packageRevision,
     workScope: { kind: "task" as const },
@@ -301,7 +301,6 @@ function completeResult(task: Awaited<ReturnType<typeof createTask>>) {
     outcome: "complete" as const,
     brief,
     bundle: { full_markdown: "research", evidence_json: "{}", citation_map_json: "{}" },
-    factCheckItems: [],
     sessionID: task.child.id,
   }
 }
@@ -323,7 +322,7 @@ function artifactByID(taskID: string, artifactID: string) {
 
 describe("Research domain-incomplete settlement", () => {
   test("two publications in one research Session keep both complete bundles readable", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({ directory: project.path, fn: async () => {
       const task = await createTask("deep")
       const publish = (version: string) => writeResearchBundle({
@@ -341,12 +340,23 @@ describe("Research domain-incomplete settlement", () => {
 
   for (const mode of ["deep", "frontend"] as const) {
     test(`${mode} production stage persists one partial Artifact and records its exact incomplete settlement`, async () => {
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       await Instance.provide({
         directory: project.path,
         fn: async () => {
           const task = await createTask(mode)
+          const webpage = {
+            source_url: "https://example.org/",
+            style_requirements: [{ id: "style", token_or_selector: "h1", requirement: "Retain hierarchy", evidence_ids: ["page"] }],
+          }
           const result = incompleteResult(task)
+          if (mode === "frontend") {
+            Object.assign(result.partialDraft, {
+              webpage_contract: webpage,
+              evidence_index: [{ id: "page", kind: "user", pointer: "request", title: "Page", retrieved_at: "today", reliability: "primary", excerpt: "Layout" }],
+            })
+            result.missing = ["summary", "webpage_contract.visual_layout"]
+          }
           const outcome =
             mode === "deep"
               ? await createDeepResearchStageDispatcher({
@@ -382,7 +392,8 @@ describe("Research domain-incomplete settlement", () => {
               label: "partial",
               payload: {
                 status: "partial",
-                missing: ["summary", "evidence_index"],
+                missing: mode === "frontend" ? ["summary", "webpage_contract.visual_layout"] : ["summary", "evidence_index"],
+                ...(mode === "frontend" && { draft: { webpage_contract: webpage } }),
               },
             },
             workflow: { dispatches: [{ settlement: { outcome_kind: "domain_incomplete" } }] },
@@ -412,7 +423,7 @@ describe("Research domain-incomplete settlement", () => {
   })
 
   test("complete Deep Research persists its canonical Artifact and records its successful settlement", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

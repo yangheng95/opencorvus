@@ -46,6 +46,7 @@ export namespace IntentAnalysisAgent {
     existingSessionID?: string
     continuationPrompt?: string
     dispatchTurn?: import("@/orchestrator/dispatch-turn-projection").DispatchTurn
+    teamCharter?: import("@/engine/dispatch-collection-contract").DynamicTeamMemberCharter
     agentID: string
     packageRevision: PromptProfileResolver.ResolvedPackageRevision
     model?: { providerID: string; modelID: string }
@@ -76,6 +77,7 @@ export namespace IntentAnalysisAgent {
       existingSessionID: input.existingSessionID,
       continuationPrompt: input.continuationPrompt,
       dispatchTurn: input.dispatchTurn,
+      teamCharter: input.teamCharter,
       parentSessionID: input.parentSessionID,
       taskID: input.taskID,
       model: input.model,

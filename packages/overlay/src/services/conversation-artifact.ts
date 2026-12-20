@@ -31,7 +31,7 @@ export type ConversationArtifactContent = {
 
 const READ_CHUNK_BYTES = 64 * 1024
 const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(\d+)$/
-const EMPTY_CONTENT_RANGE = "bytes */0"
+const EMPTY_CONTENT_RANGE = /^bytes \*\/(\d+)$/
 const SHA256_ETAG = /^"sha256:([a-f0-9]{64})"$/
 const ATTACHMENT_FILENAME = /^attachment; filename\*=UTF-8''(.+)$/
 
@@ -41,8 +41,13 @@ function responseHeader(headers: Record<string, string>, name: string): string {
   return entry[1]
 }
 
-function parseContentRange(value: string): { byteStart: number; byteEnd: number; totalBytes: number } {
-  if (value === EMPTY_CONTENT_RANGE) return { byteStart: 0, byteEnd: 0, totalBytes: 0 }
+export function parseContentRange(value: string): { byteStart: number; byteEnd: number; totalBytes: number } {
+  const empty = EMPTY_CONTENT_RANGE.exec(value)
+  if (empty) {
+    const totalBytes = Number(empty[1])
+    if (!Number.isSafeInteger(totalBytes)) throw new Error("Artifact byte response Content-Range is inconsistent")
+    return { byteStart: totalBytes, byteEnd: totalBytes, totalBytes }
+  }
   const match = CONTENT_RANGE.exec(value)
   if (!match) throw new Error("Artifact byte response has an invalid Content-Range")
   const byteStart = Number(match[1])

@@ -1,6 +1,5 @@
 import { FrontendDesignModeSchema } from "@/frontend-design/schema"
 import type { FrontendDesignCollector } from "@/frontend-design/output-tools"
-import type { VisualSpec } from "@/frontend-design/types"
 import { recordFrontendDesignArtifact } from "./artifact"
 import { z } from "zod"
 import type { ArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -15,7 +14,6 @@ export function recordPartialFrontendDesignFacts(input: {
   observedArtifactLocators: ArtifactReadLocator[]
   sourceArtifactLocators: ArtifactReadLocator[]
   factSnapshot: FrontendDesignCollector
-  visualSpecs: VisualSpec[]
   completenessFindings: string[]
   missing?: string[]
 }): EngineArtifactLocator {
@@ -29,7 +27,6 @@ export function recordPartialFrontendDesignFacts(input: {
       observed_artifact_locators: input.observedArtifactLocators,
       source_artifact_locators: input.sourceArtifactLocators,
       facts: input.factSnapshot,
-      visual_specs: input.visualSpecs,
       missing: input.missing ?? [],
       completeness_findings: input.completenessFindings,
     },

@@ -10,7 +10,7 @@ import { AttachmentStore } from "../storage/attachment-store"
 import { Tool } from "../tool/tool"
 import { createWorkArtifactTools } from "../tool/work-artifact"
 import type { WorkArtifactProfileID } from "./profile-registry"
-import type { WorkArtifactPresentationDependencies } from "./presentation"
+import type { OfficeRuntimeDependencies } from "./office-runtime-base"
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
@@ -51,7 +51,7 @@ export async function prepareAcceptanceDelivery(
 
 export async function runPackagedWorkArtifactAcceptance(input: {
   profile: WorkArtifactProfileID
-  dependencies?: WorkArtifactPresentationDependencies
+  dependencies?: OfficeRuntimeDependencies
 }): Promise<{
   source_sha: string
   receipt_sha: string

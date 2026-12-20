@@ -1412,7 +1412,7 @@ async function readVerifiedTaskArtifactRef(
   scope: TaskArtifactReadAuthority,
   refInput: TaskArtifactRef,
   validateScope: () => void,
-): Promise<Uint8Array> {
+) {
   const ref = TaskArtifactRefSchema.parse(refInput)
   const before = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
   assertArtifactRef(before.manifest, ref)
@@ -1427,10 +1427,15 @@ async function readVerifiedTaskArtifactRef(
   }
   const after = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
   assertArtifactRef(after.manifest, ref)
-  return bytes
+  return { bytes, sha256: ref.sha256 }
 }
 
 export async function readTaskArtifactRef(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }) {
+  return (await readTaskArtifactContent(input)).bytes
+}
+
+/** The digest belongs to these verified in-memory bytes, never to a subsequent file read. */
+export async function readTaskArtifactContent(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }) {
   const lock = await Lock.read(catalogLockKey(input))
   try {
     return await readVerifiedTaskArtifactRef(input, input.ref, () => assertTaskArtifactReadAuthority(input))
@@ -2332,7 +2337,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
     },
 
     read(refInput: TaskArtifactRef): Promise<Uint8Array> {
-      return track(() => readVerifiedTaskArtifactRef(scope, refInput, () => assertTaskScope(scope)))
+      return track(async () => (await readVerifiedTaskArtifactRef(scope, refInput, () => assertTaskScope(scope))).bytes)
     },
 
     async close(): Promise<void> {
