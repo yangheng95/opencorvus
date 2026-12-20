@@ -12,6 +12,11 @@ export const IncompleteSessionForkError = NamedError.create(
   z.object({ message: z.string(), sessionID: Identifier.schema("session"), messageID: Identifier.schema("message") }),
 )
 
+export const RewindPreviewStaleError = NamedError.create(
+  "RewindPreviewStaleError",
+  z.object({ message: z.string(), sessionID: Identifier.schema("session"), targetMessageID: Identifier.schema("message") }),
+)
+
 export const SessionRewindApplyError = NamedError.create(
   "SessionRewindApplyError",
   z.object({ message: z.string(), sessionID: Identifier.schema("session"), forkedSessionID: Identifier.schema("session") }),

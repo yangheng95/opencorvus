@@ -1,4 +1,6 @@
 import { cmd } from "./cmd"
+import { ExitCode } from "../exit"
+import { t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { UI } from "../ui"
@@ -27,24 +29,24 @@ export const UninstallCommand = cmd({
       .option("keep-config", {
         alias: "c",
         type: "boolean",
-        describe: "keep configuration files",
+        describe: t("keepConfig"),
         default: false,
       })
       .option("keep-data", {
         alias: "d",
         type: "boolean",
-        describe: "keep session data and snapshots",
+        describe: t("keepData"),
         default: false,
       })
       .option("dry-run", {
         type: "boolean",
-        describe: "show what would be removed without removing",
+        describe: t("dryRemove"),
         default: false,
       })
       .option("force", {
         alias: "f",
         type: "boolean",
-        describe: "skip confirmation prompts",
+        describe: t("skipConfirm"),
         default: false,
       }),
 
@@ -54,10 +56,10 @@ export const UninstallCommand = cmd({
     UI.empty()
     UI.println(UI.logo("  "))
     UI.empty()
-    prompts.intro("Uninstall OpenCorvus")
+    prompts.intro(t("uninstallTitle"))
 
     const method = await Installation.method()
-    prompts.log.info(`Installation method: ${method}`)
+    prompts.log.info(t("installMethod", { method }))
 
     const targets = await collectRemovalTargets(args, method)
 
@@ -65,38 +67,37 @@ export const UninstallCommand = cmd({
 
     if (!args.force && !args.dryRun) {
       const confirm = await prompts.confirm({
-        message: "Are you sure you want to uninstall?",
+        message: t("uninstallConfirm"),
         initialValue: false,
       })
       if (!confirm || prompts.isCancel(confirm)) {
-        prompts.outro("Cancelled")
+        prompts.outro(t("cancel"))
         return
       }
     }
 
     if (args.dryRun) {
-      prompts.log.warn("Dry run - no changes made")
-      prompts.outro("Done")
+      prompts.log.warn(t("dryRun"))
+      prompts.outro(t("done"))
       return
     }
 
-    await executeUninstall(method, targets)
-
-    prompts.outro("Done")
+    const removed = await executeUninstall(method, targets)
+    prompts.outro(removed ? t("done") : t("uninstallFailed"))
   },
 })
 
 async function collectRemovalTargets(args: UninstallArgs, method: Installation.Method): Promise<RemovalTargets> {
   const { Global } = await import("../../global")
   const directories: RemovalTargets["directories"] = [
-    { path: Global.Path.data, label: "Data", keep: args.keepData },
-    { path: Global.Path.cache, label: "Cache", keep: false },
-    { path: Global.Path.config, label: "Config", keep: args.keepConfig },
-    { path: Global.Path.state, label: "State", keep: false },
-    { path: Global.Path.log, label: "Logs", keep: false },
-    { path: Global.Path.temporary, label: "Temporary files", keep: false },
-    { path: Global.Path.overlay, label: "Overlay runtime", keep: false },
-    { path: Global.Path.bin, label: "Binaries", keep: false },
+    { path: Global.Path.data, label: t("removeData"), keep: args.keepData },
+    { path: Global.Path.cache, label: t("cacheDir"), keep: false },
+    { path: Global.Path.config, label: t("removeConfig"), keep: args.keepConfig },
+    { path: Global.Path.state, label: t("removeState"), keep: false },
+    { path: Global.Path.log, label: t("removeLogs"), keep: false },
+    { path: Global.Path.temporary, label: t("temporary"), keep: false },
+    { path: Global.Path.overlay, label: t("overlay"), keep: false },
+    { path: Global.Path.bin, label: t("binaries"), keep: false },
   ]
 
   const shellConfig = method === "native" ? await getShellConfigFile() : null
@@ -107,7 +108,7 @@ async function collectRemovalTargets(args: UninstallArgs, method: Installation.M
 
 async function showRemovalSummary(targets: RemovalTargets, method: Installation.Method) {
   const prompts = await import("@clack/prompts")
-  prompts.log.message("The following will be removed:")
+  prompts.log.message(t("toRemove"))
 
   for (const dir of targets.directories) {
     const exists = await fs
@@ -118,22 +119,22 @@ async function showRemovalSummary(targets: RemovalTargets, method: Installation.
 
     const size = await getDirectorySize(dir.path)
     const sizeStr = formatSize(size)
-    const status = dir.keep ? UI.Style.TEXT_DIM + "(keeping)" : ""
+    const status = dir.keep ? UI.Style.TEXT_DIM + t("kept") : ""
     const prefix = dir.keep ? "○" : "✓"
 
     prompts.log.info(`  ${prefix} ${dir.label}: ${shortenPath(dir.path)} ${UI.Style.TEXT_DIM}(${sizeStr})${status}`)
   }
 
   if (targets.binary) {
-    prompts.log.info(`  ✓ Binary: ${shortenPath(targets.binary)}`)
+    prompts.log.info(t("binaryPath", { path: shortenPath(targets.binary) }))
   }
 
   if (targets.shellConfig) {
-    prompts.log.info(`  ✓ Shell PATH in ${shortenPath(targets.shellConfig)}`)
+    prompts.log.info(t("shellPath", { path: shortenPath(targets.shellConfig) }))
   }
 }
 
-async function executeUninstall(method: Installation.Method, targets: RemovalTargets) {
+export async function executeUninstall(method: Installation.Method, targets: RemovalTargets) {
   const prompts = await import("@clack/prompts")
   const { Global } = await import("../../global")
   const spinner = prompts.spinner()
@@ -141,40 +142,34 @@ async function executeUninstall(method: Installation.Method, targets: RemovalTar
 
   for (const dir of targets.directories) {
     if (dir.keep) {
-      prompts.log.step(`Skipping ${dir.label} (--keep-${dir.label.toLowerCase()})`)
+      prompts.log.step(t("skipRemove", { name: dir.label }))
       continue
     }
 
-    const exists = await fs
-      .access(dir.path)
-      .then(() => true)
-      .catch(() => false)
-    if (!exists) continue
-
-    spinner.start(`Removing ${dir.label}...`)
+    spinner.start(t("removing", { name: dir.label }))
     const err = await fs.rm(dir.path, { recursive: true, force: true }).catch((e) => e)
     if (err) {
-      spinner.stop(`Failed to remove ${dir.label}`, 1)
+      spinner.stop(t("removeError", { name: dir.label }), 1)
       errors.push(`${dir.label}: ${err.message}`)
       continue
     }
-    spinner.stop(`Removed ${dir.label}`)
+    spinner.stop(t("removed", { name: dir.label }))
   }
 
   if (targets.shellConfig) {
-    spinner.start("Cleaning shell config...")
+    spinner.start(t("cleaning"))
     const err = await cleanShellConfig(targets.shellConfig).catch((e) => e)
     if (err) {
-      spinner.stop("Failed to clean shell config", 1)
-      errors.push(`Shell config: ${err.message}`)
+      spinner.stop(t("cleanError"), 1)
+      errors.push(t("cleanError") + " · " + err.message)
     } else {
-      spinner.stop("Cleaned shell config")
+      spinner.stop(t("cleaned"))
     }
   }
 
   if (method === "native" && targets.binary) {
     UI.empty()
-    prompts.log.message("To finish removing the binary, run:")
+    prompts.log.message(t("binaryHint"))
     prompts.log.info(`  rm "${targets.binary}"`)
 
     const binDir = path.dirname(targets.binary)
@@ -185,14 +180,17 @@ async function executeUninstall(method: Installation.Method, targets: RemovalTar
 
   if (errors.length > 0) {
     UI.empty()
-    prompts.log.warn("Some operations failed:")
+    process.exitCode = ExitCode.FAILURE
+    prompts.log.warn(t("uninstallFailed"))
     for (const err of errors) {
       prompts.log.error(`  ${err}`)
     }
+    return false
   }
 
   UI.empty()
-  prompts.log.success("Thank you for using OpenCorvus!")
+  prompts.log.success(t("uninstalled"))
+  return true
 }
 
 async function getShellConfigFile(): Promise<string | null> {

@@ -9,13 +9,15 @@ import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
 import { Snapshot } from "@/snapshot"
+import { sha256 } from "@/snapshot/rewind-target"
 import { FileCheckpoints, type FileCheckpointRecord, type RewindFile } from "@/snapshot/checkpoint"
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
-import { SessionRewindApplyError } from "./fork-errors"
+import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
 
 const SessionRewindResultSchema = z.object({
+  previewToken: z.string().min(1),
   sessionID: z.string(),
   targetMessageID: z.string(),
   messagesAfterTarget: z.number().int().nonnegative(),
@@ -28,6 +30,7 @@ const SessionRewindResultSchema = z.object({
 })
 
 interface SessionRewindPlan {
+  previewToken: string
   sessionID: string
   targetMessageID: string
   messagesAfterTarget: number
@@ -113,7 +116,14 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
     }
   }
 
+  // Bind the inclusive fork boundary and every later message (including
+  // copied messages), even when a new turn has no file changes.
+  const previewToken = sha256(Buffer.from(JSON.stringify([
+    sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
+    matched.map(record => record.id), steps,
+  ])))
   return {
+    previewToken,
     sessionID,
     targetMessageID,
     messagesAfterTarget: after.length,
@@ -149,7 +159,16 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
   }
 }
 
-async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>) {
+function verifyPreview(plan: SessionRewindPlan, expected?: string) {
+  if (expected === undefined || plan.previewToken === expected) return
+  throw new RewindPreviewStaleError({
+    sessionID: plan.sessionID,
+    targetMessageID: plan.targetMessageID,
+    message: "The rewind boundary changed. Review a new preview before continuing.",
+  })
+}
+
+async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>, expected?: string) {
   const { worktree } = ProjectInstanceContext.use()
   const patches: Snapshot.StepPatch[] = []
   const files: RewindFile[] = []
@@ -179,6 +198,8 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
     const { revertedFiles, skippedFiles } = await FileCheckpoints.revertFiles(plan.sessionID, files, {
       paths,
       async apply() {
+        // Staging and file-lock acquisition can span further conversation writes.
+        if (expected !== undefined) verifyPreview(await preview(plan.sessionID, plan.targetMessageID), expected)
         // The Git trees and checkpoint bytes are verified. Only the real copy
         // transaction can admit this boundary and its current execution owner.
         forkedSession = await fork?.()
@@ -223,15 +244,18 @@ async function rewindAndFork(input: {
   targetMessageID: string
   applyFiles?: boolean
   forkConversation?: boolean
+  expectedPreviewToken?: string
 }) {
   const plan = await preview(input.sessionID, input.targetMessageID)
+  if (input.applyFiles || input.forkConversation) verifyPreview(plan, input.expectedPreviewToken)
   const fork = input.forkConversation
     ? () => Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })
     : undefined
   const { applied, skippedFiles, forkedSession } = input.applyFiles
-    ? await applyRewindPlan(plan, fork)
+    ? await applyRewindPlan(plan, fork, input.expectedPreviewToken)
     : { applied: false, skippedFiles: [], forkedSession: await fork?.() }
   return {
+    previewToken: plan.previewToken,
     sessionID: plan.sessionID,
     targetMessageID: plan.targetMessageID,
     messagesAfterTarget: plan.messagesAfterTarget,

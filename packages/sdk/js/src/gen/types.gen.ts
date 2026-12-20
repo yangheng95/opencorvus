@@ -5954,6 +5954,15 @@ export type RetryPart = {
   type: "retry"
 }
 
+export type RewindPreviewStaleError = {
+  data: {
+    message: string
+    sessionID: string
+    targetMessageID: string
+  }
+  name: "RewindPreviewStaleError"
+}
+
 export type RsiConversationListResponse = {
   conversations: Array<RsiConversationSummary>
 }
@@ -29712,6 +29721,7 @@ export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateRe
 export type SessionAbortData = {
   body?: {
     clearInbox?: boolean
+    expectedInputMessageID?: string
   }
   path: {
     sessionID: string
@@ -29761,7 +29771,7 @@ export type SessionAbortError = SessionAbortErrors[keyof SessionAbortErrors]
 
 export type SessionAbortResponses = {
   /**
-   * Aborted session
+   * True on abort admission, false if the expected input is no longer executing
    */
   200: boolean
 }
@@ -32907,6 +32917,7 @@ export type SessionNativeControlEventsResponse =
 export type SessionRewindData = {
   body: {
     applyFiles?: boolean
+    expectedPreviewToken?: string
     forkConversation?: boolean
     targetMessageID: string
   }
@@ -32940,9 +32951,9 @@ export type SessionRewindErrors = {
     name: "NotFoundError"
   }
   /**
-   * The target reply is unfinished or the source is owned by a Task or Mission
+   * The preview changed or the requested fork conflicts with the session state
    */
-  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError | RewindPreviewStaleError
   /**
    * File rewind failed
    */
@@ -32962,6 +32973,7 @@ export type SessionRewindResponses = {
     forkedSession?: Session
     messagesAfterTarget: number
     patchCount: number
+    previewToken: string
     sessionID: string
     skippedFiles?: Array<string>
     targetMessageID: string

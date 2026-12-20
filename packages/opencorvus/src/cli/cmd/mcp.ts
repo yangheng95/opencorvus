@@ -1,3 +1,5 @@
+import { ExitCode } from "../exit"
+import { language, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
@@ -19,11 +21,11 @@ function getAuthStatusIcon(status: MCP.AuthStatus): string {
 function getAuthStatusText(status: MCP.AuthStatus): string {
   switch (status) {
     case "authenticated":
-      return "authenticated"
+      return t("authenticated")
     case "expired":
-      return "expired"
+      return t("expired")
     case "not_authenticated":
-      return "not authenticated"
+      return t("notAuthenticated")
   }
 }
 
@@ -37,7 +39,7 @@ export function mcpDebugCredentialStatus(entry: McpAuth.Entry | undefined) {
 }
 
 export function mcpDebugClientInformationLine(clientInfo: { client_id: string } | undefined) {
-  return clientInfo ? "Client ID available: present" : "No client ID - dynamic registration will be attempted"
+  return clientInfo ? t("clientKnown") : t("clientUnknown")
 }
 
 type McpEntry = NonNullable<Config.Info["mcp"]>[string]
@@ -160,11 +162,11 @@ const McpListCommand = cmd({
 
 const McpAuthCommand = cmd({
   command: "auth [name]",
-  describe: "authenticate with an OAuth-enabled MCP server",
+  describe: t("mcpAuthHelp"),
   builder: (yargs) =>
     yargs
       .positional("name", {
-        describe: "name of the MCP server",
+        describe: t("mcpName"),
         type: "string",
       })
       .command(McpAuthListCommand),
@@ -178,7 +180,7 @@ const McpAuthCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("MCP OAuth Authentication")
+        prompts.intro(t("mcpAuth"))
 
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
@@ -189,8 +191,9 @@ const McpAuthCommand = cmd({
         )
 
         if (oauthServers.length === 0) {
-          prompts.log.warn("No OAuth-capable MCP servers configured")
-          prompts.log.info("Remote MCP servers support OAuth by default. Add a remote server in opencorvus.jsonc:")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpNoServers"))
+          prompts.log.info(t("mcpSetup"))
           prompts.log.info(`
   "mcp": {
     "my-server": {
@@ -199,7 +202,7 @@ const McpAuthCommand = cmd({
       "transport": "streamable-http"
     }
   }`)
-          prompts.outro("Done")
+          prompts.outro(t("mcpFailed"))
           return
         }
 
@@ -221,7 +224,7 @@ const McpAuthCommand = cmd({
           )
 
           const selected = await prompts.select({
-            message: "Select MCP server to authenticate",
+            message: t("mcpChoose"),
             options,
           })
           if (prompts.isCancel(selected)) throw new UI.CancelledError()
@@ -230,14 +233,16 @@ const McpAuthCommand = cmd({
 
         const serverConfig = mcpServers[serverName]
         if (!serverConfig) {
-          prompts.log.error(`MCP server not found: ${serverName}`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpMissing", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
         if (!isMcpRemote(serverConfig) || serverConfig.oauth === false) {
-          prompts.log.error(`MCP server ${serverName} is not an OAuth-capable remote server`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpNoOAuth", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
@@ -245,38 +250,39 @@ const McpAuthCommand = cmd({
         const authStatus = await MCP.getAuthStatus(serverName)
         if (authStatus === "authenticated") {
           const confirm = await prompts.confirm({
-            message: `${serverName} already has valid credentials. Re-authenticate?`,
+            message: t("mcpAgain", { name: serverName }),
           })
           if (prompts.isCancel(confirm) || !confirm) {
-            prompts.outro("Cancelled")
+            prompts.outro(t("cancel"))
             return
           }
         } else if (authStatus === "expired") {
-          prompts.log.warn(`${serverName} has expired credentials. Re-authenticating...`)
+          prompts.log.warn(t("mcpExpired", { name: serverName }))
         }
 
         const spinner = prompts.spinner()
-        spinner.start("Starting OAuth flow...")
+        spinner.start(t("mcpStart"))
 
         // Subscribe to browser open failure events to show URL for manual opening
         const unsubscribe = Bus.subscribe(MCP.BrowserOpenFailed, (evt) => {
           if (evt.properties.mcpName === serverName) {
-            spinner.stop("Could not open browser automatically")
-            prompts.log.warn("Please open this URL in your browser to authenticate:")
+            spinner.stop(t("browserFailed"))
+            prompts.log.warn(t("browserManual"))
             prompts.log.info(evt.properties.url)
-            spinner.start("Waiting for authorization...")
+            spinner.start(t("authorize"))
           }
         })
 
         try {
           const status = await MCP.authenticate(serverName)
+          if (status.status !== "connected") process.exitCode = ExitCode.FAILURE
 
           if (status.status === "connected") {
-            spinner.stop("Authentication successful!")
+            spinner.stop(t("mcpOK"))
           } else if (status.status === "needs_client_registration") {
-            spinner.stop("Authentication failed", 1)
+            spinner.stop(t("mcpAuthFailed"), 1)
             prompts.log.error(status.error)
-            prompts.log.info("Add clientId to your MCP server config:")
+            prompts.log.info(t("clientSetup"))
             prompts.log.info(`
   "mcp": {
     "${serverName}": {
@@ -290,19 +296,20 @@ const McpAuthCommand = cmd({
     }
   }`)
           } else if (status.status === "failed") {
-            spinner.stop("Authentication failed", 1)
+            spinner.stop(t("mcpAuthFailed"), 1)
             prompts.log.error(status.error)
           } else {
-            spinner.stop("Unexpected status: " + status.status, 1)
+            spinner.stop(t("mcpStatus", { status: status.status }), 1)
           }
         } catch (error) {
-          spinner.stop("Authentication failed", 1)
+          process.exitCode = ExitCode.FAILURE
+          spinner.stop(t("mcpAuthFailed"), 1)
           prompts.log.error(error instanceof Error ? error.message : String(error))
         } finally {
           unsubscribe()
         }
 
-        prompts.outro("Done")
+        prompts.outro(process.exitCode === ExitCode.FAILURE ? t("mcpFailed") : t("done"))
       },
     })
   },
@@ -311,7 +318,7 @@ const McpAuthCommand = cmd({
 const McpAuthListCommand = cmd({
   command: "list",
   aliases: ["ls"],
-  describe: "list OAuth-capable MCP servers and their auth status",
+  describe: t("mcpAuthList"),
   async handler() {
     const prompts = await import("@clack/prompts")
     const { MCP } = await import("../../mcp")
@@ -321,7 +328,7 @@ const McpAuthListCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("MCP OAuth Status")
+        prompts.intro(t("mcpAuthTitle"))
 
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
@@ -332,8 +339,8 @@ const McpAuthListCommand = cmd({
         )
 
         if (oauthServers.length === 0) {
-          prompts.log.warn("No OAuth-capable MCP servers configured")
-          prompts.outro("Done")
+          prompts.log.warn(t("mcpNoServers"))
+          prompts.outro(t("done"))
           return
         }
 
@@ -346,7 +353,7 @@ const McpAuthListCommand = cmd({
           prompts.log.info(`${icon} ${name} ${UI.Style.TEXT_DIM}${statusText}\n    ${UI.Style.TEXT_DIM}${url}`)
         }
 
-        prompts.outro(`${oauthServers.length} OAuth-capable server(s)`)
+        prompts.outro(t("mcpServerCount", { count: oauthServers.length }))
       },
     })
   },
@@ -354,10 +361,10 @@ const McpAuthListCommand = cmd({
 
 const McpLogoutCommand = cmd({
   command: "logout [name]",
-  describe: "remove OAuth credentials for an MCP server",
+  describe: t("mcpLogoutHelp"),
   builder: (yargs) =>
     yargs.positional("name", {
-      describe: "name of the MCP server",
+      describe: t("mcpName"),
       type: "string",
     }),
   async handler(args) {
@@ -369,7 +376,7 @@ const McpLogoutCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("MCP OAuth Logout")
+        prompts.intro(t("mcpLogout"))
 
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
@@ -380,23 +387,24 @@ const McpLogoutCommand = cmd({
           .filter((name) => credentials.has(name))
 
         if (serverNames.length === 0) {
-          prompts.log.warn("No MCP OAuth credentials stored")
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpNoCredentials"))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
         let serverName = args.name
         if (!serverName) {
           const selected = await prompts.select({
-            message: "Select MCP server to logout",
+            message: t("mcpLogoutChoose"),
             options: serverNames.map((name) => {
               const entry = credentials.get(name)
               const hasTokens = !!entry?.tokens
               const hasClient = !!entry?.clientInfo
               let hint = ""
-              if (hasTokens && hasClient) hint = "tokens + client"
-              else if (hasTokens) hint = "tokens"
-              else if (hasClient) hint = "client registration"
+              if (hasTokens && hasClient) hint = t("mcpTokens")
+              else if (hasTokens) hint = t("tokenCount")
+              else if (hasClient) hint = t("mcpClientReg")
               return {
                 label: name,
                 value: name,
@@ -409,14 +417,15 @@ const McpLogoutCommand = cmd({
         }
 
         if (!credentials.has(serverName)) {
-          prompts.log.error(`No credentials found for: ${serverName}`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpNoEntry", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
         await MCP.removeAuth(serverName)
-        prompts.log.success(`Removed OAuth credentials for ${serverName}`)
-        prompts.outro("Done")
+        prompts.log.success(t("mcpRemoved", { name: serverName }))
+        prompts.outro(t("done"))
       },
     })
   },
@@ -664,10 +673,10 @@ const McpAddCommand = cmd({
 
 export const McpDebugCommand = cmd({
   command: "debug <name>",
-  describe: "debug OAuth connection for an MCP server",
+  describe: t("mcpDebugHelp"),
   builder: (yargs) =>
     yargs.positional("name", {
-      describe: "name of the MCP server",
+      describe: t("mcpName"),
       type: "string",
       demandOption: true,
     }),
@@ -681,7 +690,7 @@ export const McpDebugCommand = cmd({
       directory: process.cwd(),
       async fn() {
         UI.empty()
-        prompts.intro("MCP OAuth Debug")
+        prompts.intro(t("mcpDebug"))
 
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
@@ -689,53 +698,56 @@ export const McpDebugCommand = cmd({
 
         const serverConfig = mcpServers[serverName]
         if (!serverConfig) {
-          prompts.log.error(`MCP server not found: ${serverName}`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpMissing", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
         if (!isMcpRemote(serverConfig)) {
-          prompts.log.error(`MCP server ${serverName} is not a remote server`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpLocal", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
         if (serverConfig.oauth === false) {
-          prompts.log.warn(`MCP server ${serverName} has OAuth explicitly disabled`)
-          prompts.outro("Done")
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("mcpNoOAuth", { name: serverName }))
+          prompts.outro(t("mcpFailed"))
           return
         }
 
-        prompts.log.info(`Server: ${serverName}`)
-        prompts.log.info(`URL: ${serverConfig.url}`)
+        prompts.log.info(t("mcpServer", { name: serverName }))
+        prompts.log.info(t("scopeUrl") + " · " + serverConfig.url)
 
         // Check stored auth status
         const authStatus = await MCP.getAuthStatus(serverName)
-        prompts.log.info(`Auth status: ${getAuthStatusIcon(authStatus)} ${getAuthStatusText(authStatus)}`)
+        prompts.log.info(t("mcpAuthTitle") + " · " + getAuthStatusIcon(authStatus) + " " + getAuthStatusText(authStatus))
 
         const entry = (await MCP.projectAuthEntries()).get(serverName)
         if (entry?.tokens) {
           const credentialStatus = mcpDebugCredentialStatus(entry)
-          prompts.log.info(`  Access token: ${credentialStatus.accessToken}`)
+          prompts.log.info(t("mcpAccess") + " · " + t(credentialStatus.accessToken))
           if (entry.tokens.expiresAt) {
             const expiresDate = new Date(entry.tokens.expiresAt * 1000)
             const isExpired = entry.tokens.expiresAt < Date.now() / 1000
-            prompts.log.info(`  Expires: ${expiresDate.toISOString()} ${isExpired ? "(EXPIRED)" : ""}`)
+            prompts.log.info(t("mcpExpires") + " · " + expiresDate.toLocaleString(language()) + (isExpired ? " · " + t("expired") : ""))
           }
-          prompts.log.info(`  Refresh token: ${credentialStatus.refreshToken}`)
+          prompts.log.info(t("mcpRefresh") + " · " + t(credentialStatus.refreshToken))
         }
         if (entry?.clientInfo) {
           const credentialStatus = mcpDebugCredentialStatus(entry)
-          prompts.log.info(`  Client ID: ${credentialStatus.clientID}`)
-          prompts.log.info(`  Client secret: ${credentialStatus.clientSecret}`)
+          prompts.log.info(t("mcpClientID") + " · " + t(credentialStatus.clientID))
+          prompts.log.info(t("mcpClientSecret") + " · " + t(credentialStatus.clientSecret))
           if (entry.clientInfo.clientSecretExpiresAt) {
             const expiresDate = new Date(entry.clientInfo.clientSecretExpiresAt * 1000)
-            prompts.log.info(`  Client secret expires: ${expiresDate.toISOString()}`)
+            prompts.log.info(t("mcpSecretExpires") + " · " + expiresDate.toLocaleString(language()))
           }
         }
 
         const spinner = prompts.spinner()
-        spinner.start("Testing connection...")
+        spinner.start(t("mcpTesting"))
         const debugTimeout = MCP.effectiveTimeout(serverConfig, config.experimental?.mcp_timeout)
 
         // Test basic HTTP connectivity first
@@ -759,7 +771,7 @@ export const McpDebugCommand = cmd({
             }),
           })
 
-          spinner.stop(`HTTP response: ${response.status} ${response.statusText}`)
+          spinner.stop("HTTP " + response.status + " " + response.statusText)
 
           // Check for WWW-Authenticate header
           const wwwAuth = response.headers.get("www-authenticate")
@@ -768,44 +780,50 @@ export const McpDebugCommand = cmd({
           }
 
           if (response.status === 401) {
-            prompts.log.warn("Server returned 401 Unauthorized")
+            prompts.log.warn(t("mcpUnauthorized"))
 
-            prompts.log.info("Testing OAuth flow (without completing authorization)...")
+            prompts.log.info(t("mcpProbe"))
             try {
               const probe = await MCP.debugAuthProbe(serverName)
               if (probe.status === "already_authenticated") {
-                prompts.log.success("Connection successful (already authenticated)")
+                prompts.log.success(t("mcpConnected"))
               } else {
-                prompts.log.info("OAuth authorization is required")
+                prompts.log.info(t("mcpRequired"))
                 prompts.log.info(mcpDebugClientInformationLine(probe.clientInformation))
               }
             } catch (error) {
-              prompts.log.error(`Connection error: ${error instanceof Error ? error.message : String(error)}`)
+              process.exitCode = ExitCode.FAILURE
+              prompts.log.error(t("error", { message: error instanceof Error ? error.message : String(error) }))
             }
           } else if (response.status >= 200 && response.status < 300) {
-            prompts.log.success("Server responded successfully (no auth required or already authenticated)")
             const body = await response.text()
             try {
               const json = JSON.parse(body)
-              if (json.result?.serverInfo) {
-                prompts.log.info(`Server info: ${JSON.stringify(json.result.serverInfo)}`)
+              if (json.error) {
+                process.exitCode = ExitCode.FAILURE
+                prompts.log.error(t("error", { message: json.error.message ?? t("mcpConnectFailed") }))
+              } else if (json.result?.serverInfo) {
+                prompts.log.info(t("mcpInfo") + " · " + JSON.stringify(json.result.serverInfo))
               }
             } catch {
-              // Not JSON, ignore
+              // The transport may also return an event stream.
             }
+            if (process.exitCode !== ExitCode.FAILURE) prompts.log.success(t("mcpResponded"))
           } else {
-            prompts.log.warn(`Unexpected status: ${response.status}`)
+            process.exitCode = ExitCode.FAILURE
+            prompts.log.error(t("mcpStatus", { status: response.status }))
             const body = await response.text().catch(() => "")
             if (body) {
-              prompts.log.info(`Response body: ${body.substring(0, 500)}`)
+              prompts.log.info(t("mcpBody") + " · " + body.substring(0, 500))
             }
           }
         } catch (error) {
-          spinner.stop("Connection failed", 1)
-          prompts.log.error(`Error: ${error instanceof Error ? error.message : String(error)}`)
+          process.exitCode = ExitCode.FAILURE
+          spinner.stop(t("mcpConnectFailed"), 1)
+          prompts.log.error(t("error", { message: error instanceof Error ? error.message : String(error) }))
         }
 
-        prompts.outro("Debug complete")
+        prompts.outro(process.exitCode === ExitCode.FAILURE ? t("mcpFailed") : t("done"))
       },
     })
   },

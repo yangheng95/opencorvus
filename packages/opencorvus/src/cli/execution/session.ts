@@ -63,7 +63,12 @@ async function pick(sessions: Session[]) {
   return sessions.find((s) => s.id === selected)!
 }
 
-export async function selectSession(target: Target, options: Selection, signal?: AbortSignal) {
+export async function selectSession(
+  target: Target,
+  options: Selection,
+  signal?: AbortSignal,
+  beforeCreate?: (target: Target) => Promise<void>,
+) {
   let source: Session | undefined
   if (options.continue || options.last || options.pick || options.all) {
     const choices = await candidates(target, options.all, signal)
@@ -80,6 +85,8 @@ export async function selectSession(target: Target, options: Selection, signal?:
     if (source.directory !== target.directory) target = target.at(source.directory)
   }
   if (!source) {
+    await beforeCreate?.(target)
+    signal?.throwIfAborted()
     const session = await runRequest(
       "session.create",
       target.sdk.session.create({ kind: "assistant", title: options.title }, { signal }),

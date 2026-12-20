@@ -1,70 +1,85 @@
 import { ExitCode } from "../exit"
+import { t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { UI } from "../ui"
 import { cmd } from "./cmd"
 import { $ } from "bun"
 
+function fail(message: string) {
+  process.exitCode = ExitCode.FAILURE
+  UI.error(message)
+}
+
+export function allowCheckout(branch: string, count: number, force: boolean) {
+  if (force || count === 0) return true
+  fail(t("prDiverged", { branch, count }))
+  return false
+}
+
 export const PrCommand = cmd({
   ...commands.pr,
   builder: (yargs) =>
-    yargs.positional("number", {
-      type: "number",
-      describe: "PR number to checkout",
-      demandOption: true,
-    }),
+    yargs
+      .positional("number", {
+        type: "number",
+        describe: t("prNumber"),
+        demandOption: true,
+      })
+      .option("force", { type: "boolean", default: false, describe: t("prForce") }),
   async handler(args) {
     const { Instance } = await import("@/project/instance")
     const { Project } = await import("@/project/project")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
-        if (!Project.isGitRepo(Instance.directory)) {
-          UI.error("Could not find git repository. Please run this command from a git repository.")
-          process.exit(ExitCode.FAILURE)
-        }
+        if (!Project.isGitRepo(Instance.directory)) return fail(t("prRepo"))
+        const id = args.number
+        const branch = "pr/" + id
+        const failed = (step: string) => fail(t("prFailed", { id, step }))
+        UI.println(t("prStart", { id }))
+        const info =
+          await $`gh pr view ${id} --json headRefOid,headRepository,headRepositoryOwner,isCrossRepository,headRefName,url`
+            .quiet()
+            .nothrow()
+        if (info.exitCode) return failed("gh pr view")
+        const pr = info.json()
+        if (!pr?.headRefOid || !pr.url) return failed("gh pr view")
+        const ref = "refs/heads/" + branch
+        const exists = await $`git show-ref --quiet --verify ${ref}`.quiet().nothrow()
+        if (exists.exitCode === 0) {
+          // A PR head may not have been fetched. Read it without touching
+          // the local branch, and count against the exact head reported by gh.
+          const base = pr.url.replace(/\/pull\/\d+\/?$/, ".git")
+          const fetched = await $`git fetch --no-tags --no-write-fetch-head ${base} refs/pull/${id}/head`
+            .quiet()
+            .nothrow()
+          if (fetched.exitCode) return failed("git fetch")
+          const divergence = await $`git rev-list --count ${pr.headRefOid}..${ref} --`.quiet().nothrow()
+          if (divergence.exitCode || !/^\d+$/.test(divergence.text().trim())) return failed("git rev-list")
+          if (!allowCheckout(branch, Number(divergence.text().trim()), args.force)) return
+        } else if (exists.exitCode !== 1) return failed("git show-ref")
 
-        const prNumber = args.number
-        const localBranchName = `pr/${prNumber}`
-        UI.println(`Fetching and checking out PR #${prNumber}...`)
-
-        // Use gh pr checkout with custom branch name
-        const result = await $`gh pr checkout ${prNumber} --branch ${localBranchName} --force`.nothrow()
-
-        if (result.exitCode !== 0) {
-          UI.error(`Failed to checkout PR #${prNumber}. Make sure you have gh CLI installed and authenticated.`)
-          process.exit(ExitCode.FAILURE)
-        }
-
-        // Fetch PR info for fork handling
-        const prInfoResult =
-          await $`gh pr view ${prNumber} --json headRepository,headRepositoryOwner,isCrossRepository,headRefName`.nothrow()
-
-        if (prInfoResult.exitCode === 0) {
-          const prInfoText = prInfoResult.text()
-          if (prInfoText.trim()) {
-            const prInfo = JSON.parse(prInfoText)
-
-            // Handle fork PRs
-            if (prInfo && prInfo.isCrossRepository && prInfo.headRepository && prInfo.headRepositoryOwner) {
-              const forkOwner = prInfo.headRepositoryOwner.login
-              const forkName = prInfo.headRepository.name
-              const remoteName = forkOwner
-
-              // Check if remote already exists
-              const remotes = (await $`git remote`.nothrow().text()).trim()
-              if (!remotes.split("\n").includes(remoteName)) {
-                await $`git remote add ${remoteName} https://github.com/${forkOwner}/${forkName}.git`.nothrow()
-                UI.println(`Added fork remote: ${remoteName}`)
-              }
-
-              // Set upstream to the fork so pushes go there
-              const headRefName = prInfo.headRefName
-              await $`git branch --set-upstream-to=${remoteName}/${headRefName} ${localBranchName}`.nothrow()
-            }
+        const result = await $`gh pr checkout ${id} --branch ${branch} ${args.force ? ["--force"] : []}`.nothrow()
+        if (result.exitCode) return failed("gh pr checkout")
+        if (pr.isCrossRepository) {
+          const owner = pr.headRepositoryOwner?.login
+          const repo = pr.headRepository?.name
+          if (!owner || !repo || !pr.headRefName) return failed("gh pr view")
+          const remotes = await $`git remote`.quiet().nothrow()
+          if (remotes.exitCode) return failed("git remote")
+          if (!remotes.text().trim().split(/\r?\n/).includes(owner)) {
+            const url = new URL("/" + owner + "/" + repo + ".git", pr.url).href
+            const added = await $`git remote add ${owner} ${url}`.nothrow()
+            if (added.exitCode) return failed("git remote add")
           }
+          const upstream = owner + "/" + pr.headRefName
+          const tracking =
+            await $`git fetch --no-tags ${owner} refs/heads/${pr.headRefName}:refs/remotes/${upstream}`.nothrow()
+          if (tracking.exitCode) return failed("git fetch " + owner)
+          const linked = await $`git branch --set-upstream-to=${upstream} ${branch}`.nothrow()
+          if (linked.exitCode) return failed("git branch --set-upstream-to")
         }
-
-        UI.println(`Successfully checked out PR #${prNumber} as branch '${localBranchName}'`)
+        UI.println(t("prSuccess", { id, branch }))
       },
     })
   },

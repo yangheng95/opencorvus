@@ -1,5 +1,6 @@
 import type {
   Event,
+  PermissionRequest,
   ToolPart,
   VisibleMessageWithParts,
   VisibleMessage,
@@ -9,7 +10,7 @@ import type {
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
 import { projection } from "../execution/events"
 import type { RunEvent } from "../output/jsonl"
-import { renderTool } from "../output/tools"
+import { redactInvocation, renderTool } from "../output/tools"
 import { MarkdownStream, renderMarkdown, sanitize } from "../terminal/markdown"
 import type { Screen } from "../terminal/screen"
 import { t } from "./i18n"
@@ -104,7 +105,7 @@ export class Transcript {
     if (event.type === "text_delta" || event.type === "reasoning_delta") {
       if (this.finished.has(event.partID)) return
       const prev = this.live.get(event.partID)
-      if (prev?.text === event.value) return
+      if (prev?.text.startsWith(event.value)) return
       const thinking = event.type === "reasoning_delta"
       const markdown = thinking ? undefined : (prev?.markdown ?? new MarkdownStream(this.screen.terminal))
       if (markdown && event.value.startsWith(prev?.text ?? "")) {
@@ -125,10 +126,38 @@ export class Transcript {
             const text = formatShellOutput(part.state.output, part.state.metadata?.exit)
             if (text) this.print(text)
           }
-        } else this.tools.set(part.id, part)
+        } else this.remember(part)
       } else if (part.type === "file") {
         this.finished.add(part.id)
         this.print("@" + (part.filename ?? part.mime))
+      }
+    }
+  }
+  remember = (part: ToolPart) => {
+    this.tools.set(part.id, part)
+  }
+  releaseChildTool({ messageID, callID }: { messageID?: string; callID?: string }) {
+    for (const [id, tool] of this.tools) {
+      if (tool.sessionID !== this.workspace.session.id && tool.messageID === messageID && tool.callID === callID)
+        this.tools.delete(id)
+    }
+  }
+  invocation = (permission: PermissionRequest) => {
+    for (const tool of this.tools.values()) {
+      if (tool.messageID !== permission.messageID || tool.callID !== permission.toolCallID) continue
+      if (!tool.state.input || typeof tool.state.input !== "object") continue
+      const input = tool.state.input as Record<string, unknown>
+      for (const value of [
+        input.command,
+        input.url,
+        input.endpoint,
+        input.host,
+        input.filePath,
+        input.path,
+        input.target,
+      ]) {
+        if (typeof value === "string" && value.trim()) return redactInvocation(value)
+        if (Array.isArray(value) && value.every((v) => typeof v === "string")) return redactInvocation(value.join(" "))
       }
     }
   }
@@ -140,7 +169,8 @@ export class Transcript {
         if (preview) rows.push(preview)
       } else if (this.workspace.thinking) rows.push(this.style("2", t("thinking") + " · " + sanitize(part.text)))
     }
-    for (const tool of this.tools.values()) rows.push(renderTool(tool, this.screen.terminal))
+    for (const tool of this.tools.values())
+      if (tool.sessionID === this.workspace.session.id) rows.push(renderTool(tool, this.screen.terminal))
     return rows
   }
 }

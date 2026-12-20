@@ -1,32 +1,60 @@
-import type { Event, OpenCorvusClient, Part } from "@opencorvus-ai/sdk"
+import { setTimeout as delay } from "node:timers/promises"
+import type { Event, OpenCorvusClient, Part, SessionStatus, SessionConversationResponse } from "@opencorvus-ai/sdk"
+import { compareTimelineOrderKeys } from "../../timeline/order"
+import { runRequest } from "../cmd/run-client"
+import type { interactions } from "./interactions"
+import { t } from "../interactive/i18n"
 import type { RunEvent } from "../output/jsonl"
 
 type Observe = (event: Event) => Promise<void>
+type Connection = "connected" | "reconnecting"
+type Options = { reconnect?: boolean; onState?: (state: Connection) => void }
 type Channel = {
   controller: AbortController
   connected?: Event
-  readers: Set<Observe>
+  readers: Map<Observe, Options>
   done: Promise<void>
 }
 
 // Each directory-bound SDK client owns a single live connection. A second
 // observer joins that connection and reconciles its own snapshot before
-// consuming subsequent events. An observer failure only releases its reader.
+// consuming subsequent events. Interactive snapshot failures reconnect the
+// channel. A headless observer releases only its own reader on failure.
 const channels = new WeakMap<OpenCorvusClient, Channel>()
 
-export async function subscribe(sdk: OpenCorvusClient, signal: AbortSignal, observe: Observe) {
+export async function subscribe(sdk: OpenCorvusClient, signal: AbortSignal, observe: Observe, options: Options = {}) {
   signal.throwIfAborted()
   let channel = channels.get(sdk)
   if (!channel) {
     const controller = new AbortController()
-    const readers = new Set<Observe>()
+    const readers = new Map<Observe, Options>()
     const opened: Channel = {
       controller,
       readers,
-      done: readStream(sdk, controller.signal, async (event) => {
-        if (event.type === "server.connected") opened.connected = event
-        await Promise.all([...readers].map((read) => read(event)))
-      }),
+      done: listen(),
+    }
+    async function listen() {
+      let retry = 250
+      while (!controller.signal.aborted) {
+        const attempt = new AbortController()
+        try {
+          await readStream(sdk, AbortSignal.any([controller.signal, attempt.signal]), async (event) => {
+            if (event.type === "server.connected") opened.connected = event
+            await Promise.all([...readers.keys()].map((read) => read(event)))
+            if (event.type === "server.connected") {
+              for (const reader of readers.values()) reader.onState?.("connected")
+            } else retry = 250
+          })
+        } catch (error) {
+          if (controller.signal.aborted) return
+          if (![...readers.values()].some((reader) => reader.reconnect)) throw error
+          attempt.abort()
+          opened.connected = undefined
+          for (const reader of readers.values()) reader.onState?.("reconnecting")
+          await delay(retry, undefined, { signal: controller.signal }).catch(() => {})
+          retry = Math.min(4000, retry * 2)
+        }
+      }
     }
     channel = opened
     channels.set(sdk, channel)
@@ -40,11 +68,19 @@ export async function subscribe(sdk: OpenCorvusClient, signal: AbortSignal, obse
       await initial
       if (!signal.aborted) await observe(event)
     } catch (error) {
+      if (options.reconnect && !signal.aborted) throw error
       closed.reject(error)
     }
   }
-  channel.readers.add(receive)
-  if (channel.connected) initial = receive(channel.connected)
+  channel.readers.set(receive, options)
+  if (channel.connected) {
+    const snapshot = channel.connected
+    initial = observe(snapshot)
+      .then(() => {
+        if (channel.connected === snapshot && !signal.aborted) options.onState?.("connected")
+      })
+      .catch((error) => closed.reject(error))
+  }
   try {
     await Promise.race([channel.done, closed.promise])
   } finally {
@@ -73,13 +109,57 @@ async function readStream(sdk: OpenCorvusClient, signal: AbortSignal, observe: O
     if (signal.aborted) return
     await observe(event)
   }
-  if (!signal.aborted) throw new Error("Event stream ended before the run settled")
+  if (!signal.aborted) throw new Error(t("streamClosed"))
 }
 
 export function sessionOf(event: Event) {
   if (event.type === "message.updated") return event.properties.info.sessionID
   if (event.type === "message.part.updated") return event.properties.part.sessionID
   if ("sessionID" in event.properties) return event.properties.sessionID
+}
+
+export async function reconcile(
+  sdk: OpenCorvusClient,
+  sessionID: string,
+  signal: AbortSignal,
+  pending: ReturnType<typeof interactions>,
+) {
+  const [messages, statuses, inbox, tree] = await Promise.all([
+    runRequest("session.messages", sdk.session.messages({ sessionID }, { signal })),
+    runRequest("session.status", sdk.session.status({}, { signal })),
+    runRequest("session.inbox.get", sdk.session.inbox.get({ sessionID }, { signal })),
+    pending.snapshot(),
+  ])
+  signal.throwIfAborted()
+  return { messages, status: statuses[sessionID], inbox, events: tree?.events ?? [] }
+}
+
+export class Activity {
+  private order?: string
+  // null means a busy status snapshot whose input isn't in the retained tail.
+  inputMessageID?: string | null
+  get busy() {
+    return this.inputMessageID !== undefined
+  }
+  snapshot(sessionID: string, status: SessionStatus | undefined, events: SessionConversationResponse["events"]) {
+    const latest = events.findLast(
+      (event) => event.session_id === sessionID && event.type === "agent.execution.lifecycle",
+    )
+    const id = latest?.payload.inputMessageID
+    this.order = latest?.orderKey
+    this.inputMessageID =
+      status?.type === "streaming" || status?.type === "retry" ? (typeof id === "string" ? id : null) : undefined
+  }
+  observe({ inputMessageID, orderKey, status }: Extract<Event, { type: "agent.execution.lifecycle" }>["properties"]) {
+    if (this.order && compareTimelineOrderKeys(orderKey, this.order) < 0) return false
+    if (status.type === "streaming" || status.type === "retry") this.inputMessageID = inputMessageID
+    else {
+      if (this.inputMessageID && this.inputMessageID !== inputMessageID) return false
+      this.inputMessageID = undefined
+    }
+    this.order = orderKey
+    return true
+  }
 }
 
 export function projection(inputID: string | undefined, emit: (event: RunEvent) => void) {

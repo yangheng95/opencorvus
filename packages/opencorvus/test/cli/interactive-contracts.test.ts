@@ -15,9 +15,16 @@ import { turn } from "../../src/cli/execution/turn"
 import { enqueue } from "../../src/cli/execution/actions"
 import { references } from "../../src/cli/execution/attachments"
 import { models } from "../../src/cli/interactive/onboarding"
+import { interactions } from "../../src/cli/execution/interactions"
+import { inboxSequence, manageInbox } from "../../src/cli/execution/inbox"
+import { Bus } from "../../src/bus"
+import { PermissionAuthority } from "../../src/permission/authority"
+import { Session, SessionStatus } from "../../src/session"
+import { FileCheckpoints } from "../../src/snapshot/checkpoint"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Server } from "../../src/server/server"
+import { SessionInboxRunner } from "../../src/session/inbox-runner"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { UsageLedger } from "../../src/usage"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -33,9 +40,11 @@ test("fragmented UTF-8 and bracketed paste form atomic input records", async () 
   await Bun.sleep(50)
   expect(events).toEqual([
     { name: "paste", text: "中文 👩‍💻\n\nA\nB" },
-    ...["up", "left", "newline", "newline", "newline", "newline", "backtab", "tab", "enter", "escape"].map((name) => ({
-      name,
-    })),
+    ...(["up", "left", "newline", "newline", "newline", "newline", "backtab", "tab", "enter", "escape"] as const).map(
+      (name) => ({
+        name,
+      }),
+    ),
   ])
   parser.close()
 })
@@ -467,3 +476,194 @@ test("root prompt, piped input and JSON use the shared execution protocol", asyn
     else expect(out.trim()).toBe("headless result")
   }
 }, 90000)
+
+test("reviewed rewind binds later messages and separates fork from file restore", async () => {
+  await using h = await host()
+  const { sdk, sessionID } = h
+  const first = await h.submit()
+  const second = await h.submit()
+  const filePath = path.join(h.project.path, "review.txt")
+  await fs.writeFile(filePath, "changed")
+  await Instance.provide({
+    directory: h.project.path,
+    fn: () =>
+      FileCheckpoints.record({
+        sessionID,
+        messageID: second.info.id,
+        tool: "write",
+        files: [
+          { filePath, existedBefore: true, beforeBytes: Buffer.from("original"), afterBytes: Buffer.from("changed") },
+        ],
+      }),
+  })
+  const target = { sessionID, targetMessageID: first.info.id }
+  const preview = async () =>
+    (await sdk.session.rewind({ ...target, applyFiles: false, forkConversation: false }, strict)).data
+  const previous = await preview()
+  expect(previous.affectedFiles).toEqual([filePath])
+  await h.submit()
+  const stale = await sdk.session.rewind({ ...target, applyFiles: true, expectedPreviewToken: previous.previewToken })
+  expect([stale.response?.status, stale.error]).toMatchObject([409, { name: "RewindPreviewStaleError" }])
+  const expectedPreviewToken = (await preview()).previewToken
+  const fork = await sdk.session.rewind(
+    { ...target, expectedPreviewToken, applyFiles: false, forkConversation: true },
+    strict,
+  )
+  expect(fork.data.forkedSession?.id).toStartWith("ses_")
+  expect(await fs.readFile(filePath, "utf8")).toBe("changed")
+  const restored = await sdk.session.rewind(
+    { ...target, expectedPreviewToken, applyFiles: true, forkConversation: false },
+    strict,
+  )
+  expect(restored.data).toMatchObject({ filesReverted: true, affectedFiles: [filePath] })
+  expect(await fs.readFile(filePath, "utf8")).toBe("original")
+}, 90000)
+
+test("scoped cancellation preserves a successor until its own input is interrupted", async () => {
+  await using h = await host({ autoRelease: false })
+  const { sessionID, sdk, provider } = h
+  async function accepted(index: number) {
+    while (!provider.promptRequests()[index]) {
+      h.signal.throwIfAborted()
+      await Bun.sleep(25)
+    }
+    return provider.promptRequests()[index]!
+  }
+  const first = h.submit()
+  ;(await accepted(0)).release()
+  const previous = (await first).info.parentID
+  const messageID = Identifier.ascending("message")
+  const current = sdk.session.prompt({ sessionID, messageID, model, parts: [{ type: "text", text: "successor" }] })
+  await accepted(1)
+  const cancel = async (expectedInputMessageID: string) =>
+    (await sdk.session.abort({ sessionID, expectedInputMessageID }, strict)).data
+  const parked = await enqueue(sdk, {
+    sessionID,
+    lane: "next_turn",
+    model,
+    parts: [{ type: "text", text: "resume me" }],
+  })
+  expect(await cancel(previous)).toBe(false)
+  expect(SessionStatus.executionOccurrence(sessionID)).toMatchObject({
+    inputMessageID: messageID,
+    status: { type: "streaming" },
+  })
+  expect(await cancel(messageID)).toBe(true)
+  await current
+  expect(await cancel(messageID)).toBe(false)
+  const view = (await sdk.session.inbox.get({ sessionID }, strict)).data
+  expect(view).toMatchObject({ parked: true, nextTurn: [{ id: parked.item.id }] })
+  expect((await manageInbox(sdk, view, "resume", h.signal)).message).toBe(t("resumed"))
+  ;(await accepted(2)).release()
+  await SessionInboxRunner.waitForDrainForTest(sessionID)
+  const messages = (await sdk.session.messages({ sessionID }, strict)).data
+  expect(
+    messages
+      .flatMap((row) => row.parts)
+      .filter((part) => part.type === "text")
+      .map((part) => part.text),
+  ).toContain("resume me")
+}, 60000)
+
+test("the interactive tree observer presents the child’s own durable request and decision", async () => {
+  await using h = await host()
+  const { sessionID, sdk, signal } = h
+  await sdk.config.update({ body: { permission_mode: "ask" } }, strict)
+  await Instance.provide({
+    directory: h.project.path,
+    fn: async () => {
+      const child = await Session.create({ kind: "assistant", title: "Delegate", parentID: sessionID })
+      const asked = Promise.withResolvers<PermissionAuthority.Request>()
+      const off = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === child.id) asked.resolve(properties)
+      })
+      const execution = PermissionAuthority.authorizeAndExecute(
+        {
+          sessionID: child.id,
+          projectID: child.projectID,
+          messageID: Identifier.ascending("message"),
+          toolCallID: Identifier.ascending("part"),
+          providerID: "builtin",
+          providerKind: "builtin",
+          toolName: "write",
+          args: { filePath: path.join(h.project.path, "child.txt"), content: "delegated" },
+        },
+        async () => "delegated",
+      )
+      try {
+        const request = await asked.promise
+        const presented: string[] = []
+        const pending = interactions(
+          sdk,
+          sessionID,
+          signal,
+          () => {},
+          () => true,
+          (r) => presented.push(r.sessionID, r.id),
+        )
+        await pending.observe({ type: "permission.asked", properties: request })
+        await pending.snapshot()
+        expect(presented).toEqual([child.id, request.id])
+        await decide(sdk, request, "allow_once")
+        expect(await execution).toBe("delegated")
+      } finally {
+        off()
+        await PermissionAuthority.cancelPendingForSession(child.id, "test complete")
+        await Promise.allSettled([execution])
+      }
+    },
+  })
+}, 60000)
+
+test("serialized inbox commands preserve request identities, literal edits, neighbor order and lane transitions", async () => {
+  await using h = await host()
+  const { sdk, sessionID, signal } = h
+  await Instance.provide({
+    directory: h.project.path,
+    fn: async () => {
+      const owner = SessionPromptState.start(sessionID, h.project.path)!
+      const sequence = inboxSequence()
+      let view = (await sdk.session.inbox.get({ sessionID }, strict)).data
+      const add = (text: string, delay: number) =>
+        sequence(async () => {
+          await Bun.sleep(delay)
+          const result = await enqueue(
+            sdk,
+            { sessionID, lane: "next_turn", model, parts: [{ type: "text", text }] },
+            signal,
+          )
+          view = result.view
+          return result.item
+        })
+      const run = (action: string) =>
+        sequence(async () => {
+          view = (await manageInbox(sdk, view, action, signal)).view
+          return view
+        })
+      try {
+        const [one, two, three, edited] = await Promise.all([
+          add("one", 80),
+          add("two", 5),
+          add("three", 1),
+          run("edit 2 new text"),
+        ])
+        expect([one, two, three].map((item) => item.requestID)).toEqual([
+          expect.any(String),
+          expect.any(String),
+          expect.any(String),
+        ])
+        expect(edited.nextTurn.map((item) => item.textPreview)).toEqual(["one", "new text", "three"])
+        expect((await run("move 2 up")).nextTurn.map((item) => item.id)).toEqual([two.id, one.id, three.id])
+        expect((await run("remove " + three.id)).nextTurn.map((item) => item.id)).toEqual([two.id, one.id])
+        expect((await run("promote 1")).nextStep.map((item) => item.id)).toEqual([two.id])
+        expect((await run("send " + one.id)).nextStep.map((item) => item.id)).toEqual([two.id, one.id])
+        const [, cleared] = await Promise.all([add("four", 30), run("clear")])
+        expect(cleared.revision).toBeGreaterThan(edited.revision)
+        expect((await manageInbox(sdk, cleared, "resume", signal)).message).toBe(t("noResume"))
+      } finally {
+        await sdk.session.inbox.clear({ sessionID }, strict)
+        await SessionPromptState.finish(sessionID, owner, h.project.path)
+      }
+    },
+  })
+}, 60000)

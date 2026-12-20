@@ -194,6 +194,7 @@ describe("Harness Round 3: full closure verification", () => {
 
   test("SessionRewind.ResultSchema validates combined rewindAndFork output cleanly", () => {
     const parsed = SessionRewind.ResultSchema.parse({
+      previewToken: "reviewed-boundary",
       sessionID: "ses_demo",
       targetMessageID: "msg_1",
       messagesAfterTarget: 2,

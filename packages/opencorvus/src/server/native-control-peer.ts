@@ -45,6 +45,7 @@ const Control = z.discriminatedUnion("kind", [
     kind: z.literal("abort"), sessionID: z.string().min(1),
     surface: z.enum(["session", "chat", "work"]),
     clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
+    expectedInputMessageID: z.string().min(1).optional(),
   }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
   z.strictObject({ kind: z.literal("browserOperator"), sessionID: z.string().min(1), command: BrowserCommand }),
@@ -127,7 +128,7 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
     headers.set(inputHeader, control.inputMessageID ?? "")
     if (control.surface === "session") {
       headers.set("content-type", "application/json")
-      body = JSON.stringify({ clearInbox: control.clearInbox })
+      body = JSON.stringify({ clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID })
     }
   } else if (control.kind === "computer") {
     headers.set("content-type", "application/json")
@@ -290,8 +291,10 @@ function unavailable() {
   return Response.json({ success: false, data: { message }, error: [{ code: "NATIVE_CONTROL_UNAVAILABLE", message }] }, { status: 400 })
 }
 
-export function sessionAbortPeer(request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false) {
-  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null })
+export function sessionAbortPeer(
+  request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string,
+) {
+  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID })
 }
 
 export function nativeControlPeer(request: Request, control: Control) {
@@ -307,6 +310,8 @@ export function nativeControlPeer(request: Request, control: Control) {
     if (generation && control.kind === "abort") {
       const expected = request.headers.get(inputHeader)
       const current = SessionStatus.executionOccurrence(control.sessionID)
+      if (control.expectedInputMessageID && current?.inputMessageID !== control.expectedInputMessageID)
+        return Response.json(false)
       // The same standby owner can run several inputs. A delayed interrupt
       // must never cross that boundary or clear a successor's queue.
       if (expected === null || (expected
@@ -321,6 +326,8 @@ export function nativeControlPeer(request: Request, control: Control) {
   if (observation === "unknown_live") return unavailable()
   if (control.kind === "abort") {
     const active = SessionPromptOwner.activeExecution(control.sessionID)
+    if (control.expectedInputMessageID && active?.inputMessageID !== control.expectedInputMessageID)
+      return Response.json(false)
     if (active && (active.authority.generation !== owner.generation || !active.inputMessageID)) return unavailable()
     control = { ...control, inputMessageID: active?.inputMessageID ?? null }
   }

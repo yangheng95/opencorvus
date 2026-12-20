@@ -1,4 +1,4 @@
-import type { AssistantMessage, FilePartInput, Session, SessionStatus } from "@opencorvus-ai/sdk"
+import type { AssistantMessage, FilePartInput, Session } from "@opencorvus-ai/sdk"
 import { ExitCode } from "../exit"
 import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
@@ -7,7 +7,9 @@ import { runRequest } from "../cmd/run-client"
 import { enqueue, interrupt } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
 import { attachments, references } from "../execution/attachments"
-import { sessionOf, subscribe } from "../execution/events"
+import { randomUUID } from "node:crypto"
+import { inboxLines, inboxSequence, laneName } from "../execution/inbox"
+import { Activity, reconcile, sessionOf, subscribe } from "../execution/events"
 import { interactions } from "../execution/interactions"
 import type { Options } from "../execution/run"
 import { selectSession, type Selection } from "../execution/session"
@@ -26,7 +28,7 @@ import { Dialogs, menu } from "./dialogs"
 import { editDraft } from "./editor"
 import { History } from "./history"
 import { slashHelp, t } from "./i18n"
-import { sessionSettings } from "./onboarding"
+import { ensureProviderModel, sessionSettings } from "./onboarding"
 import { contextStats, cost, identity, nextMode, slash, type Workspace } from "./slash"
 import { Transcript } from "./transcript"
 
@@ -45,8 +47,11 @@ export async function start(options: Options) {
   process.on("SIGTERM", interrupt)
   try {
     await withTarget(options, async (initial) => {
-      let selected = await selectSession(initial, options, root.signal)
-      let args = options
+      let args = { ...options }
+      let selected = await selectSession(initial, options, root.signal, async (target) => {
+        const selected = await ensureProviderModel(target, args, root.signal)
+        if (args.model) args.model = selected
+      })
       for (;;) {
         const { target, session } = selected
         root.signal.throwIfAborted()
@@ -77,20 +82,23 @@ async function runSession(target: Target, session: Session, args: Options, root:
   const lifetime = new AbortController()
   const signal = AbortSignal.any([root, lifetime.signal])
   const completeSession = Promise.withResolvers<Switch | undefined>()
-  const { config, modelOverride } = await sessionSettings(target, sessionID, args, signal)
-  const [inbox, vcs, history, catalog, files, schema] = await Promise.all([
+  const { config, modelOverride, origin } = await sessionSettings(target, sessionID, args, signal)
+  const [inbox, vcs, history, catalog, files, schema, agents] = await Promise.all([
     runRequest("session.inbox.get", sdk.session.inbox.get(request, { signal })),
     runRequest("vcs.get", sdk.vcs.get({}, { signal })),
     History.open(session.projectID),
     commands(sdk, slashHelp()),
     attachments(target, args.file ?? [], args.image ?? [], signal),
     args.outputSchema ? outputSchema(args.outputSchema) : undefined,
+    runRequest("app.agents", sdk.app.agents({}, { signal })),
   ])
   signal.throwIfAborted()
   const w: Workspace = {
     target,
     session,
     config,
+    origin,
+    agents,
     inbox,
     branch: vcs.branch,
     modelOverride,
@@ -103,7 +111,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   const screen = new Screen(args.color)
   const transcript = new Transcript(screen, w)
   const draft = new Composer()
-  const dialogs = new Dialogs(sdk, draw, transcript.print)
+  const dialogs = new Dialogs(sdk, draw, transcript.print, sessionID, transcript.invocation)
   const pending = interactions(
     sdk,
     sessionID,
@@ -111,11 +119,18 @@ async function runSession(target: Target, session: Session, args: Options, root:
     () => {},
     () => true,
     dialogs.present,
+    (id, item) => {
+      dialogs.remove(id)
+      transcript.releaseChildTool(item)
+    },
+    transcript.remember,
   )
   const ready = Promise.withResolvers<void>()
   let active: AbortController | undefined
-  let owned: Promise<void> | undefined
-  let running = false,
+  const owned = new Set<Promise<unknown>>()
+  const sequence = inboxSequence()
+  const activity = new Activity()
+  let reconnecting = false,
     editing = false,
     initialized = false
   let dirty = true,
@@ -125,13 +140,20 @@ async function runSession(target: Target, session: Session, args: Options, root:
   let lastInterrupt = 0
   let lastReply: AssistantMessage | undefined
   let metrics = 0
-  const busy = () => !!active || running
+  const busy = () => !!active || activity.busy
   const queued = () => w.inbox.nextStep.length + w.inbox.nextTurn.length
   function fail(error: unknown) {
     if (!signal.aborted) {
       transcript.print(errorText(error))
       draw()
     }
+  }
+  function own(promise: Promise<unknown>) {
+    owned.add(promise)
+    void promise.catch(fail).finally(() => {
+      owned.delete(promise)
+      draw()
+    })
   }
   function exit(next?: Switch) {
     if (exiting) return
@@ -142,7 +164,9 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
   async function open(selection: Selection) {
     if (busy()) throw new Error(t("wait"))
-    const selected = await selectSession(target, selection, signal)
+    const selected = await selectSession(target, selection, signal, async (next) => {
+      await ensureProviderModel(next, {}, signal)
+    })
     const { agent, thinking } = w
     exit({ selected, preferences: { agent, thinking } })
   }
@@ -176,9 +200,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (view.revision >= w.inbox.revision) w.inbox = view
     draw()
   }
-  function activity(status?: SessionStatus) {
-    running = status?.type === "streaming" || status?.type === "retry"
-    if (running) draft.cancel()
+  function activityChanged() {
+    if (activity.busy) draft.cancel()
     else if (initialized && !active) {
       void refresh()
         .then(() => predict("live"))
@@ -189,7 +212,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     dirty = true
   }
   function render() {
-    if (editing || !terminal.active || (!dirty && !busy())) return
+    if (editing || !terminal.active || (!dirty && !busy() && !dialogs.current)) return
     dirty = false
     const { width, height } = screen.terminal
     const card = dialogs.current
@@ -206,15 +229,18 @@ async function runSession(target: Target, session: Session, args: Options, root:
       t("queued") +
       " " +
       queued()
-    const hint = !initialized ? t("starting") : busy() ? t("busy") : t("idle")
+    const hint = reconnecting ? t("reconnecting") : !initialized ? t("starting") : busy() ? t("busy") : t("idle")
     const footer = [
       transcript.style("2", truncateCells(sanitize(stats), width)),
       transcript.style("2", truncateCells(hint, width)),
     ]
     if (busy()) live.push(transcript.style("36", "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(Date.now() / 100) % 10] + " " + t("working")))
+    if (queued()) {
+      for (const line of inboxLines(w.inbox, true))
+        live.push(transcript.style("2", truncateCells(sanitize(line), width)))
+    }
     live.push(transcript.style("2", "─".repeat(Math.min(width, 96))))
-    if (card) live.push(...card.lines(width, Math.max(4, height - 8)))
-    else if (popup)
+    if (!card && popup)
       live.push(
         ...menu(
           popup.kind === "/"
@@ -224,10 +250,17 @@ async function runSession(target: Target, session: Session, args: Options, root:
           width,
         ),
       )
-    const input = card?.input ?? draft
+    const input = dialogs.input(draft)
     const before = (dialogs.prompt ? dialogs.prompt + "  " : "") + input.before
     const ghost = !card && draft.ghost ? transcript.style("2", sanitize(draft.ghost)) : ""
-    screen.draw({ live, before, after: sanitize(input.after) + ghost, footer })
+    const visible = screen.draw({
+      live,
+      card: card?.lines(width, Math.max(4, height - 8)),
+      before,
+      after: sanitize(input.after) + ghost,
+      footer,
+    })
+    if (card?.id) dialogs.markRendered(visible ? card.id : undefined)
   }
   function dismiss() {
     completion?.abort()
@@ -263,27 +296,36 @@ async function runSession(target: Target, session: Session, args: Options, root:
       draw()
     }
   }
-  async function queue(text: string, lane: "next_step" | "next_turn", extra: FilePartInput[] = []) {
-    const files = [...extra, ...(await references(target, text))]
-    const result = await enqueue(
-      sdk,
-      {
-        sessionID,
-        lane,
-        agent: w.agent,
-        model: w.modelOverride ? parseModelReference(w.modelOverride) : undefined,
-        variant: w.variant,
-        parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
-      },
-      signal,
-    )
-    if (result.view.revision >= w.inbox.revision) w.inbox = result.view
-    transcript.print(
-      t("receipt", { lane: result.item.lane, position: result.position, revision: result.view.revision }) +
-        " · " +
-        text,
-    )
-    draw()
+  function queue(text: string, lane: "next_step" | "next_turn", extra: FilePartInput[] = []) {
+    const requestID = randomUUID()
+    const { agent, modelOverride, variant } = w
+    return sequence(async () => {
+      const files = [...extra, ...(await references(target, text))]
+      const result = await enqueue(
+        sdk,
+        {
+          sessionID,
+          lane,
+          requestID,
+          agent,
+          variant,
+          model: modelOverride ? parseModelReference(modelOverride) : undefined,
+          parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
+        },
+        signal,
+      )
+      if (result.view.revision >= w.inbox.revision) w.inbox = result.view
+      transcript.print(
+        t("receipt", {
+          lane: laneName(result.item.lane),
+          position: result.position + 1,
+          revision: result.view.revision,
+        }) +
+          " · " +
+          text,
+      )
+      draw()
+    })
   }
   async function send(text: string, command?: string, extra: FilePartInput[] = [], shell = false) {
     if (busy()) throw new Error(t("wait"))
@@ -301,25 +343,33 @@ async function runSession(target: Target, session: Session, args: Options, root:
         shell,
       )
       if (shell) {
+        let stopping: Promise<boolean | void> | undefined
         const cancel = () => {
-          void interrupt(sdk, sessionID).catch(fail)
+          stopping = interrupt(sdk, sessionID, messageID).catch(fail)
         }
         controller.signal.addEventListener("abort", cancel, { once: true })
         try {
           const result = await runRequest(
             "session.shell",
-            sdk.session.shell({
-              sessionID,
-              messageID,
-              agent,
-              model: model ? parseModelReference(model) : undefined,
-              command: text,
-            }),
+            sdk.session.shell(
+              {
+                sessionID,
+                messageID,
+                agent,
+                model: model ? parseModelReference(model) : undefined,
+                command: text,
+              },
+              { signal: controller.signal },
+            ),
           )
           transcript.snapshot(result)
           if (result.info.error) throw result.info.error
         } finally {
           controller.signal.removeEventListener("abort", cancel)
+          if (stopping) {
+            const stopped = await stopping
+            if (stopped !== undefined) transcript.print(t(stopped ? "stopped" : "notActive"))
+          }
         }
       } else {
         const reply = await turn(
@@ -328,7 +378,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
           {},
           transcript.emit,
           controller.signal,
-          dialogs.present,
+          pending,
         )
         lastReply = reply.info
         const result = finalResult(reply, schema)
@@ -337,8 +387,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
         if (schema) transcript.print(JSON.stringify(result))
       }
     } catch (error) {
-      if (controller.signal.aborted) transcript.print(t("stopped"))
-      else throw error
+      if (!controller.signal.aborted) throw error
+      if (!shell) transcript.print(t("stopped"))
     } finally {
       active = undefined
       draw()
@@ -362,7 +412,6 @@ async function runSession(target: Target, session: Session, args: Options, root:
       steer: (msg) => queue(msg, "next_step"),
       command: () => send(args, name, files),
     })
-    if (name === "compact") await refresh()
     draw()
   }
   async function submit(text: string, tab = false, initial?: FilePartInput[]) {
@@ -370,19 +419,16 @@ async function runSession(target: Target, session: Session, args: Options, root:
     const action = instruction(text)
     if (action.kind !== "shell" && action.kind !== "slash") void history.add(text).catch(fail)
     if (initial && args.command) return send(text, args.command, initial)
-    if (action.kind === "slash") return control(action.name, action.args, initial)
+    if (action.kind === "slash") {
+      const run = () => control(action.name, action.args, initial)
+      return action.name === "queue" ? sequence(run) : run()
+    }
     if (action.kind === "shell") return send(action.command, undefined, [], true)
     if (busy()) return queue(text, tab ? "next_turn" : "next_step", initial)
     return send(text, undefined, initial)
   }
   function launch(text: string, tab = false, initial?: FilePartInput[]) {
-    const promise = submit(text, tab, initial).catch(fail).finally(draw)
-    if (active && !owned) {
-      owned = promise
-      void promise.finally(() => {
-        owned = undefined
-      })
-    }
+    own(submit(text, tab, initial))
   }
   async function key(key: Key) {
     if (editing || exiting) return
@@ -392,7 +438,10 @@ async function runSession(target: Target, session: Session, args: Options, root:
       if (key.name === "escape" && (popup || draft.ghost)) return dismiss()
       if (busy()) {
         if (active) active.abort()
-        else await interrupt(sdk, sessionID)
+        else if (activity.inputMessageID) {
+          const stopped = await interrupt(sdk, sessionID, activity.inputMessageID)
+          transcript.print(t(stopped ? "stopped" : "notActive"))
+        } else transcript.print(t("wait"))
         return
       }
       if (dialogs.current) return dialogs.key({ name: "escape" })
@@ -454,7 +503,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
 
   const input = new Input((k) => {
-    void key(k).catch(fail).finally(draw)
+    own(key(k))
   })
   const data = (chunk: Buffer) => {
     if (!editing) input.feed(chunk)
@@ -473,46 +522,45 @@ async function runSession(target: Target, session: Session, args: Options, root:
     transcript.print(target.directory + " · " + (w.branch ?? t("branch")) + "\n" + identity(w) + "\n" + t("welcome"))
     render()
     timer = setInterval(render, 60)
-    stream = subscribe(sdk, signal, async (event) => {
-      if (event.type === "server.connected") {
-        const [messages, status] = await Promise.all([
-          runRequest("session.messages", sdk.session.messages(request, { signal })),
-          runRequest("session.status", sdk.session.status({}, { signal })),
-          pending.snapshot(),
-        ])
-        if (signal.aborted) return
-        for (const row of messages) transcript.snapshot(row)
-        const tail = messages.at(-1)?.info
-        if (tail?.role === "assistant") lastReply = tail
-        activity(status[sessionID])
-        initialized = true
-        ready.resolve()
+    stream = subscribe(
+      sdk,
+      signal,
+      async (event) => {
+        if (event.type === "server.connected") {
+          const { messages, status, inbox, events } = await reconcile(sdk, sessionID, signal, pending)
+          if (inbox.revision >= w.inbox.revision) w.inbox = inbox
+          for (const row of messages) transcript.snapshot(row)
+          const tail = messages.at(-1)?.info
+          if (tail?.role === "assistant") lastReply = tail
+          activity.snapshot(sessionID, status, events)
+          activityChanged()
+          initialized = true
+          ready.resolve()
+          draw()
+          return
+        }
+        await pending.observe(event)
+        if (sessionOf(event) !== sessionID) return
+        transcript.observe(event)
+        if (event.type === "message.updated" && event.properties.info.role === "assistant") {
+          lastReply = event.properties.info
+          if (!lastReply.time.completed) draft.cancel()
+        }
+        if (event.type === "agent.execution.lifecycle" && activity.observe(event.properties)) activityChanged()
+        if (event.type === "session.inbox.updated" && event.properties.view.revision >= w.inbox.revision) {
+          w.inbox = event.properties.view
+          if (queued()) draft.cancel()
+        }
         draw()
-        return
-      }
-      if (sessionOf(event) !== sessionID) return
-      transcript.observe(event)
-      if (event.type === "message.updated" && event.properties.info.role === "assistant") {
-        lastReply = event.properties.info
-        if (!lastReply.time.completed) draft.cancel()
-      }
-      if (event.type === "agent.execution.lifecycle") activity(event.properties.status)
-      if (event.type === "session.inbox.updated" && event.properties.view.revision >= w.inbox.revision) {
-        w.inbox = event.properties.view
-        if (queued()) draft.cancel()
-      }
-      if (
-        event.type === "permission.replied" ||
-        event.type === "permission.terminated" ||
-        event.type === "question.replied" ||
-        event.type === "question.rejected" ||
-        event.type === "question.abandoned" ||
-        event.type === "question.expired"
-      )
-        dialogs.remove(event.properties.requestID)
-      await pending.observe(event)
-      draw()
-    }).catch((error) => {
+      },
+      {
+        reconnect: true,
+        onState(state) {
+          reconnecting = state === "reconnecting"
+          draw()
+        },
+      },
+    ).catch((error) => {
       if (!signal.aborted) {
         fail(error)
         process.exitCode = 1
@@ -538,12 +586,13 @@ async function runSession(target: Target, session: Session, args: Options, root:
     input.close()
     dismiss()
     dialogs.close()
+    await Promise.allSettled([...owned, history.flush()])
     lifetime.abort()
     try {
       if (terminal.active) screen.draw()
     } finally {
       terminal.close()
     }
-    await Promise.allSettled([stream, owned, history.flush()])
+    await stream
   }
 }

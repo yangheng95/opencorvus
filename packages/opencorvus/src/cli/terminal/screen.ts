@@ -6,7 +6,7 @@ function up(rows: number) {
   return rows > 0 ? "\x1b[" + rows + "A" : ""
 }
 
-type View = { live: string[]; before: string; after: string; footer: string[] }
+type View = { live: string[]; card?: string[]; before: string; after: string; footer: string[] }
 
 /** Only the current frame is addressable. A committed line leaves the frame forever. */
 export class Screen {
@@ -36,6 +36,7 @@ export class Screen {
     const { width, height, synchronized } = this.terminal
     const physical = (block: string) => wrapCells(block.replaceAll("\t", "    "), width)
     const rows: string[] = []
+    let cardVisible = false
     let cursor = 0,
       column = 0
     if (view) {
@@ -52,10 +53,15 @@ export class Screen {
       }
       const footer = view.footer.flatMap(physical).slice(0, Math.max(0, height - 3))
       const space = Math.max(1, height - footer.length - 1)
-      const cap = Math.max(1, space - (view.live.length ? Math.min(6, Math.floor(space / 2)) : 0))
+      // Keep the whole decision card above the editor even when feedback
+      // wraps. An undersized viewport cannot arm a clipped request.
+      const card = view.card?.flatMap(physical) ?? []
+      const reserved = card.length || (view.live.length ? Math.min(6, Math.floor(space / 2)) : 0)
+      const cap = Math.max(1, space - reserved)
       const start = Math.max(0, line - cap + 1)
       const visible = draft.slice(start, start + cap)
-      const live = view.live.flatMap(physical)
+      const live = view.live.flatMap(physical).concat(card)
+      cardVisible = card.length > 0 && card.length <= space - visible.length && width > displayWidth(leader)
       rows.push(...live.slice(Math.max(0, live.length - space + visible.length)))
       cursor = rows.length + line - start
       rows.push(...visible, ...footer)
@@ -66,7 +72,7 @@ export class Screen {
     if (!resized && !this.committed.length && !this.clearRequested) {
       while (common < rows.length && rows[common] === this.previous[common]) common++
       if (common === rows.length && common === this.previous.length && cursor === this.cursor && column === this.column)
-        return
+        return cardVisible
     }
     let from = this.cursor
     if (resized && width < this.columns) {
@@ -96,6 +102,7 @@ export class Screen {
     this.previous = rows
     this.cursor = cursor
     this.column = column
+    return cardVisible
   }
   private column = 0
 }

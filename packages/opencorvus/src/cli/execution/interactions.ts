@@ -1,6 +1,7 @@
-import type { Event, OpenCorvusClient, PermissionRequest, QuestionRequest } from "@opencorvus-ai/sdk"
+import type { Event, OpenCorvusClient, PermissionRequest, QuestionRequest, ToolPart } from "@opencorvus-ai/sdk"
 import { durablePendingPermissionsForSession } from "@/permission/pending-projection"
 import type { RunEvent } from "../output/jsonl"
+import { t } from "../interactive/i18n"
 import { runRequest } from "../cmd/run-client"
 
 export type Pending = PermissionRequest | QuestionRequest
@@ -17,6 +18,8 @@ export function interactions(
   emit: (event: RunEvent) => void,
   owns: (id: string) => boolean,
   present?: (request: Pending) => void,
+  dismiss?: (requestID: string, item: Owner) => void,
+  tool?: (part: ToolPart) => void,
 ) {
   const waiting = new Map<string, Owner>()
   const reported = new Set<string>()
@@ -27,7 +30,7 @@ export function interactions(
     if (reported.has(request.id)) return
     reported.add(request.id)
     const { messageID, callID } = owner(request)
-    if (existing) waiting.set(request.id, { messageID, callID })
+    if (existing || present) waiting.set(request.id, { messageID, callID })
     const requestID = request.id
     if ("toolName" in request)
       emit({
@@ -44,16 +47,42 @@ export function interactions(
         sessionID,
         requestID,
         kind,
-        message: `${kind} ${requestID} requires input. Resume session ${sessionID} with an interactive client.`,
+        message: t(kind === "permission" ? "pendingPermission" : "pendingQuestion", { requestID, sessionID }),
       },
     }
   }
+  function resolved(id: string) {
+    const item = waiting.get(id)
+    if (!item) return
+    waiting.delete(id)
+    dismiss?.(id, item)
+  }
   async function snapshot() {
+    if (present) {
+      const tree = await runRequest("session.conversation", sdk.session.conversation({ sessionID }, { signal }))
+      const requests = [...tree.pendingPermissions, ...tree.pendingQuestions]
+      const ids = new Set(requests.map((r) => r.id))
+      if (tool && requests.length) {
+        const owners = requests.map(owner)
+        for (const row of tree.transcript) {
+          for (const part of row.parts) {
+            if (part.type !== "tool") continue
+            if (owners.some((item) => item.messageID === part.messageID && item.callID === part.callID)) tool(part)
+          }
+        }
+      }
+      for (const id of waiting.keys()) if (!ids.has(id)) resolved(id)
+      for (const request of requests.sort((a, b) => a.timeCreated - b.timeCreated)) report(request, true)
+      return tree
+    }
     const [p, q] = await Promise.all([permissions(), questions()])
     for (const request of [...p, ...q]) report(request, true)
   }
   async function observe(event: Event) {
     if (event.type === "permission.asked" || event.type === "question.asked") {
+      // The directory stream also carries siblings. Only the server's tree
+      // projection can admit a newly delegated child to this observer.
+      if (present) return snapshot()
       const id = event.properties.id
       const pending = event.type === "permission.asked" ? await permissions() : await questions()
       const current = pending.find((item) => item.id === id)
@@ -62,23 +91,23 @@ export function interactions(
       report(current, !messageID || !owns(messageID))
     } else if (
       event.type === "permission.terminated" ||
-      (event.type === "permission.replied" && event.properties.decision === "deny") ||
+      (event.type === "permission.replied" && (!!present || event.properties.decision === "deny")) ||
       event.type === "question.rejected" ||
       event.type === "question.expired" ||
       event.type === "question.abandoned" ||
       event.type === "question.replied"
     ) {
-      waiting.delete(event.properties.requestID)
+      resolved(event.properties.requestID)
     } else if (event.type === "message.part.updated") {
       const { part } = event.properties
       if (part.type === "tool" && ["completed", "error"].includes(part.state.status)) {
         for (const [id, item] of waiting)
-          if (item.messageID === part.messageID && item.callID === part.callID) waiting.delete(id)
+          if (item.messageID === part.messageID && item.callID === part.callID) resolved(id)
       }
     } else if (event.type === "message.updated") {
       const { info } = event.properties
       if (info.role === "assistant" && info.time.completed !== undefined) {
-        for (const [id, item] of waiting) if (item.messageID === info.id) waiting.delete(id)
+        for (const [id, item] of waiting) if (item.messageID === info.id) resolved(id)
       }
     }
   }

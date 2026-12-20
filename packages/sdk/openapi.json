@@ -20971,6 +20971,41 @@
         ],
         "type": "object"
       },
+      "RewindPreviewStaleError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "targetMessageID": {
+                "format": "starts_with",
+                "pattern": "^msg.*",
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "targetMessageID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "RewindPreviewStaleError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "RsiConversationListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -91651,6 +91686,11 @@
                 "properties": {
                   "clearInbox": {
                     "type": "boolean"
+                  },
+                  "expectedInputMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -91668,7 +91708,7 @@
                 }
               }
             },
-            "description": "Aborted session"
+            "description": "True on abort admission, false if the expected input is no longer executing"
           },
           "400": {
             "content": {
@@ -102808,6 +102848,10 @@
                   "applyFiles": {
                     "type": "boolean"
                   },
+                  "expectedPreviewToken": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "forkConversation": {
                     "type": "boolean"
                   },
@@ -102858,6 +102902,10 @@
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "previewToken": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "sessionID": {
                       "type": "string"
                     },
@@ -102872,6 +102920,7 @@
                     }
                   },
                   "required": [
+                    "previewToken",
                     "sessionID",
                     "targetMessageID",
                     "messagesAfterTarget",
@@ -102935,12 +102984,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/IncompleteSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RewindPreviewStaleError"
                     }
                   ]
                 }
               }
             },
-            "description": "The target reply is unfinished or the source is owned by a Task or Mission"
+            "description": "The preview changed or the requested fork conflicts with the session state"
           },
           "500": {
             "content": {

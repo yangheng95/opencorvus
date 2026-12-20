@@ -985,7 +985,6 @@ export namespace SessionPromptState {
 
   function cancelMatch(
     sessionID: string,
-    directory: string | undefined,
     match: NonNullable<PromptState[string]>,
     options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
   ): CancellationReceipt {
@@ -1023,11 +1022,12 @@ export namespace SessionPromptState {
     SessionPromptOwner.beginInboxClose(sessionID, generation, stop ? "stop" : "finish", (db, executingID) => {
       if (executingID === inputMessageID) recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
     })
-    match.cancellation = error
     const resourceSettlement = createFinishSignal()
     const reuseSettlement = createFinishSignal()
     const receipt: CancellationReceipt = {
-      directory: directoryKey(directory),
+      // A detached stop can run outside any Instance or inside a different
+      // Project. The matched generation already owns its resolved directory.
+      directory: match.durableOwner.directory,
       owner: match.abort.signal,
       inputMessageID,
       error,
@@ -1043,6 +1043,7 @@ export namespace SessionPromptState {
       },
       settlementRequired: options.settlementRequired === true,
     }
+    match.cancellation = error
     cancellationReceipts.set(sessionID, receipt)
     const now = Date.now()
     match.timeCancelled = now
@@ -1073,7 +1074,7 @@ export namespace SessionPromptState {
   ): CancellationReceipt | undefined {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match) return undefined
-    return cancelMatch(sessionID, directory, match, options)
+    return cancelMatch(sessionID, match, options)
   }
 
   export function cancelOwned(
@@ -1084,7 +1085,7 @@ export namespace SessionPromptState {
   ): CancellationReceipt | undefined {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match || match.abort.signal !== owner) return undefined
-    return cancelMatch(sessionID, directory, match, options)
+    return cancelMatch(sessionID, match, options)
   }
 
   /** A detached reply can reject before the loop has persisted its abort and released its owner. */

@@ -1,4 +1,5 @@
 import { ExitCode } from "../exit"
+import { language, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { ZodError } from "zod"
@@ -23,7 +24,7 @@ export const ExportCommand = cmd({
   ...commands.export,
   builder: (yargs: Argv) => {
     return yargs.positional("sessionID", {
-      describe: "session id to export",
+      describe: t("exportID"),
       type: "string",
     })
   },
@@ -36,29 +37,30 @@ export const ExportCommand = cmd({
 
       if (!sessionID) {
         UI.empty()
-        prompts.intro("Export session", {
+        prompts.intro(t("exportSession"), {
           output: process.stderr,
         })
 
         const sessions = [...Session.list()]
 
         if (sessions.length === 0) {
-          prompts.log.error("No sessions found", {
+          process.exitCode = ExitCode.FAILURE
+          prompts.log.error(t("exportEmpty"), {
             output: process.stderr,
           })
-          prompts.outro("Done", {
+          prompts.outro(t("done"), {
             output: process.stderr,
           })
           return
         }
 
         const selectedSession = await prompts.autocomplete({
-          message: "Select session to export",
+          message: t("exportChoose"),
           maxItems: 10,
           options: sessions.map((session) => ({
             label: session.title,
             value: session.id,
-            hint: `${new Date(session.time.updated).toLocaleString()} • ${session.id.slice(-8)}`,
+            hint: `${new Date(session.time.updated).toLocaleString(language())} • ${session.id.slice(-8)}`,
           })),
           output: process.stderr,
         })
@@ -69,12 +71,12 @@ export const ExportCommand = cmd({
 
         sessionID = selectedSession as string
 
-        prompts.outro("Exporting session...", {
+        prompts.outro(t("exporting"), {
           output: process.stderr,
         })
       }
 
-      process.stderr.write(`Exporting session: ${sessionID}${EOL}`)
+      process.stderr.write(t("exportingID", { id: sessionID }) + EOL)
       const info = await sessionForExport(sessionID)
       if (!info) return
       const messages = await Session.messages({ sessionID })

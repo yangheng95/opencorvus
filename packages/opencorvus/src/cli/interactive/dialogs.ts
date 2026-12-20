@@ -1,9 +1,10 @@
 import type { OpenCorvusClient, PermissionRequest, PermissionDecision, QuestionRequest } from "@opencorvus-ai/sdk"
+import { redactInvocation } from "../output/tools"
 import { runRequest } from "../cmd/run-client"
 import type { Pending } from "../execution/interactions"
 import type { Key } from "../terminal/input"
 import { sanitize } from "../terminal/markdown"
-import { truncateCells, wrapCells } from "../terminal/width"
+import { displayWidth, truncateCells, wrapCells } from "../terminal/width"
 import { Composer } from "./composer"
 import { rank, type Choice } from "./completion"
 import { t } from "./i18n"
@@ -29,13 +30,23 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function strings(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item) : []
 }
-function stripHashes(value: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(value).filter(([key]) => !/(?:sha256|digest|grant_key)$/i.test(key)),
-  )
+function endpoint(value: unknown) {
+  if (typeof value === "string") return value
+  const address = record(value)
+  if (!address || typeof address.hostname !== "string") return
+  const scheme = typeof address.scheme === "string" ? address.scheme : ""
+  const port = address.port ? String(address.port) : ""
+  const standard = (scheme === "https" && port === "443") || (scheme === "http" && port === "80")
+  const path = typeof address.pathname === "string" ? address.pathname : ""
+  return (scheme ? scheme + "://" : "") + address.hostname + (port && !standard ? ":" + port : "") + path
 }
-export function permissionPreview(permission: PermissionRequest) {
+
+function stripHashes(value: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !/(?:sha256|digest|grant_key)$/i.test(key)))
+}
+export function permissionPreview(permission: PermissionRequest, invocation?: string) {
   const details: string[] = [permission.summary]
+  if (invocation) details.push(t("invocation") + ": " + invocation)
   const resource = record(permission.scope.resource)
   if (resource) {
     const paths = strings(resource.paths)
@@ -47,7 +58,8 @@ export function permissionPreview(permission: PermissionRequest) {
           ? resource.commands
               .map((entry) => {
                 const item = record(entry)
-                return [item?.executable, item?.subcommand]
+                const subcommand = item?.subcommand
+                return [item?.executable, ...(Array.isArray(subcommand) ? strings(subcommand) : [subcommand])]
                   .filter((part): part is string => typeof part === "string" && !!part)
                   .join(" ")
               })
@@ -58,7 +70,7 @@ export function permissionPreview(permission: PermissionRequest) {
     if (typeof resource.working_directory === "string" && resource.working_directory)
       details.push(t("scopeDir") + ": " + resource.working_directory)
     const urls = [
-      ...(typeof resource.url === "string" && resource.url ? [resource.url] : []),
+      ...strings([resource.url, endpoint(resource.endpoint), endpoint(resource.host)]),
       ...strings(resource.urls),
       ...strings(resource.origins),
     ]
@@ -78,7 +90,7 @@ export function permissionPreview(permission: PermissionRequest) {
     const fallback = stripHashes(resource ?? permission.scope)
     if (Object.keys(fallback).length) details.push(JSON.stringify(fallback, null, 2))
   }
-  return details.join("\n")
+  return redactInvocation(details.join("\n"))
 }
 
 export function menu(items: Choice[], index: number, width: number, size = 6, selected?: Set<string>) {
@@ -86,7 +98,12 @@ export function menu(items: Choice[], index: number, width: number, size = 6, se
   const result = items.slice(start, start + size).map((item, i) => {
     const marker = start + i === index ? "› " : "  "
     const check = selected ? (selected.has(item.value) ? "[✓] " : "[ ] ") : ""
-    const line = [item.label ?? item.value, item.hint, item.disabled && t("disabled")].filter(Boolean).join("  ·  ")
+    let label = sanitize(item.label ?? item.value).replace(/\s+/gu, " ")
+    if (item.disabled) {
+      const suffix = " " + t("disabled")
+      label = truncateCells(label, width - displayWidth(marker + check + suffix) - 1) + suffix
+    }
+    const line = [label, item.hint].filter(Boolean).join("  ·  ")
     return truncateCells(marker + check + sanitize(line).replace(/\s+/gu, " "), width)
   })
   return result.length ? result : [t("matches")]
@@ -112,7 +129,11 @@ class Card {
   constructor(
     readonly request?: Pending,
     readonly picker?: Picker,
+    readonly context?: () => { origin: string; invocation?: string },
   ) {}
+  get id() {
+    return this.request?.id
+  }
   get question() {
     if (this.request && "questions" in this.request) return this.request.questions[this.answers.length]
   }
@@ -138,7 +159,8 @@ class Card {
   get title() {
     if (this.picker) return this.picker.title
     const r = this.request!
-    if ("toolName" in r) return t("approval") + " · " + r.toolName + " · " + r.mode
+    if ("toolName" in r)
+      return t("approval") + " · " + [r.toolName, r.providerKind, r.effectClass, r.mode].filter(Boolean).join(" · ")
     return this.sending
       ? t("working")
       : t("question") + " " + (this.answers.length + 1) + "/" + r.questions.length + " · " + this.question?.header
@@ -147,23 +169,41 @@ class Card {
     const r = this.request
     const permission = r && "toolName" in r ? r : undefined
     const q = this.question
-    const hint = permission ? t("approveKeys") : q ? t(q.multiple ? "multiple" : "questionKeys") : t("choose")
+    const context = this.context?.()
+    const deadline = r && "questions" in r ? (r.automatic ?? r.expiry) : undefined
+    const countdown =
+      deadline && r && "questions" in r
+        ? t(r.automatic ? "automatic" : "expires", {
+            s: Math.max(0, Math.ceil((deadline.timeExpires - Date.now()) / 1000)),
+          })
+        : ""
+    const hint = this.editing
+      ? t("editKeys")
+      : permission
+        ? permission.choices.includes("deny")
+          ? t("approveKeys")
+          : t("selectKeys")
+        : q
+          ? t(q.multiple ? "multiple" : "questionKeys")
+          : t("choose")
     const items = this.sending ? [] : this.choices
     const preview = permission
-      ? permissionPreview(permission)
+      ? permissionPreview(permission, context?.invocation)
       : (this.picker?.preview ?? q?.question ?? "")
     const lines = preview ? wrapCells(sanitize(preview), width) : []
     const size = Math.max(1, Math.min(items.length, 6, Math.floor(height / 2)))
-    const available = Math.max(1, height - size - 3)
+    const source = [context?.origin, countdown].filter(Boolean).join(" · ")
+    const available = Math.max(1, height - size - (source ? 4 : 3))
     this.page = Math.max(0, Math.min(this.page, Math.ceil(lines.length / available) - 1))
     const shown = lines.slice(this.page * available, (this.page + 1) * available)
     const pages =
-      lines.length > available ? " · PgUp/PgDn " + (this.page + 1) + "/" + Math.ceil(lines.length / available) : ""
+      lines.length > available ? "PgUp/PgDn " + (this.page + 1) + "/" + Math.ceil(lines.length / available) : ""
     return [
+      ...(source ? [truncateCells(sanitize(source), width)] : []),
       truncateCells("◆ " + sanitize(this.title).replace(/\s+/g, " "), width),
       ...shown,
       ...menu(items, this.index, width, size, q?.multiple ? this.selected : undefined),
-      truncateCells((this.sending ? t("working") : hint) + pages, width),
+      truncateCells((pages ? pages + " · " : "") + (this.sending ? t("working") : hint), width),
     ]
   }
 }
@@ -171,13 +211,26 @@ class Card {
 export class Dialogs {
   private cards = new Map<string, Card>()
   private picker?: Card
+  private renderedRequestID?: string
+  private closed = false
   constructor(
     private sdk: OpenCorvusClient,
     private draw: () => void,
     private commit: (line: string) => void,
+    private rootSessionID: string,
+    private invocation: (permission: PermissionRequest) => string | undefined,
   ) {}
   get current(): Card | undefined {
     return this.cards.values().next().value ?? this.picker
+  }
+  input(draft: Composer) {
+    return this.current?.input ?? draft
+  }
+  get armed() {
+    return !!this.current?.id && this.renderedRequestID === this.current.id
+  }
+  markRendered(id: string | undefined) {
+    this.renderedRequestID = this.current?.id === id ? id : undefined
   }
   get prompt() {
     const card = this.current
@@ -186,8 +239,16 @@ export class Dialogs {
     return ""
   }
   present = (request: Pending) => {
-    if (this.cards.has(request.id)) return
-    const card = new Card(request)
+    if (this.closed || this.cards.has(request.id)) return
+    const card = new Card(request, undefined, () => ({
+      origin: [
+        this.cards.size > 1 && "[1/" + this.cards.size + "]",
+        request.sessionID !== this.rootSessionID && t("child", { id: request.sessionID }),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      invocation: "toolName" in request ? this.invocation(request) : undefined,
+    }))
     card.index = Math.max(
       0,
       card.choices.findIndex((c) => !c.disabled),
@@ -195,14 +256,18 @@ export class Dialogs {
     this.cards.set(request.id, card)
     this.draw()
   }
-  remove(id: string) {
+  remove = (id: string) => {
+    if (this.renderedRequestID === id) this.renderedRequestID = undefined
     if (this.cards.delete(id)) this.draw()
   }
   close() {
+    this.closed = true
+    this.renderedRequestID = undefined
     this.picker?.picker?.finish()
     this.cards.clear()
   }
   pick = (title: string, items: Choice[], preview?: string, search?: Picker["search"]) => {
+    if (this.closed) return Promise.resolve(undefined)
     if (this.picker) throw new Error(t("wait"))
     if (!items.length && !search) throw new Error(t("empty"))
     return new Promise<string | undefined>((resolve) => {
@@ -223,7 +288,7 @@ export class Dialogs {
   }
   async key(key: Key) {
     const card = this.current
-    if (!card || card.sending) return
+    if (!card || card.sending || (card.request && !this.armed)) return
     const { request: r, picker } = card
     const items = card.choices
     const chosen = items[card.index]
@@ -276,7 +341,7 @@ export class Dialogs {
       card.sending = true
       try {
         const result = await decide(this.sdk, r, decision, card.input.text || undefined)
-        this.commit(t("decision", { tool: result.request.toolName, decision: result.decision, id: result.eventID }))
+        this.commit(t("decision", { tool: result.request.toolName, decision: t(result.decision), id: result.eventID }))
         this.remove(r.id)
       } finally {
         card.sending = false
@@ -284,11 +349,16 @@ export class Dialogs {
       return
     }
     const q = card.question!
+    if (key.name === "escape" && card.editing) {
+      card.editing = false
+      card.input.set("")
+      return
+    }
     const reject = key.name === "escape"
     if (!reject) {
       if (card.editing && key.name !== "enter") return card.input.edit(key)
       if (!card.editing && (!chosen || chosen.disabled)) return
-      const toggle = key.name === "text" && key.text === " "
+      const toggle = q.multiple && key.name === "text" && key.text === " " && !!chosen?.value
       if (key.name !== "enter" && !toggle) return
       if (!chosen?.value && !card.editing) {
         card.editing = true
@@ -303,6 +373,7 @@ export class Dialogs {
       if (!card.selected.size || card.editing) card.selected.add(value)
       card.answers.push([...card.selected])
       if (card.answers.length < r.questions.length) {
+        this.renderedRequestID = undefined
         card.selected.clear()
         card.input.set("")
         card.editing = false
@@ -320,7 +391,10 @@ export class Dialogs {
       this.commit(t(reject ? "rejected" : "answered", { id: r.id }))
       this.remove(r.id)
     } catch (error) {
-      if (!reject) card.answers.pop()
+      if (!reject) {
+        card.answers.pop()
+        if (!q.multiple) card.selected.clear()
+      }
       throw error
     } finally {
       card.sending = false

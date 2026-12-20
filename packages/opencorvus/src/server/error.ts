@@ -4,7 +4,7 @@ import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
 import { SkillMarket } from "../skill/market"
 import { MissionSessionAuthorityError } from "../mission/public-session-authority"
 import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
-import { IncompleteSessionForkError, TaskBoundSessionForkError } from "../session/fork-errors"
+import { IncompleteSessionForkError, RewindPreviewStaleError, TaskBoundSessionForkError } from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
 
 function namedErrorSchema(name: string) {
@@ -218,15 +218,24 @@ export const TaskCreationBadRequest = badRequestOrNamedErrorResponse(
   "ProviderModelNotFoundError",
 )
 
+const forkConflicts = [
+  MissionSessionAuthorityError.Schema,
+  TaskBoundSessionForkError.Schema,
+  IncompleteSessionForkError.Schema,
+] as const
+
+export const SessionRewindConflict = {
+  description: "The preview changed or the requested fork conflicts with the session state",
+  content: {
+    "application/json": { schema: resolver(z.union([...forkConflicts, RewindPreviewStaleError.Schema])) },
+  },
+}
+
 export const SessionForkConflict = {
   description: "The target reply is unfinished or the source is owned by a Task or Mission",
   content: {
     "application/json": {
-      schema: resolver(z.union([
-        MissionSessionAuthorityError.Schema,
-        TaskBoundSessionForkError.Schema,
-        IncompleteSessionForkError.Schema,
-      ])),
+      schema: resolver(z.union(forkConflicts)),
     },
   },
 }

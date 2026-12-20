@@ -74,15 +74,18 @@ export async function submit(sdk: OpenCorvusClient, input: Submission, signal: A
       { signal },
     ),
   )
-  if (reply.info.role !== "assistant") throw new Error("Turn completed without an assistant reply")
+  if (reply.info.role !== "assistant") throw new Error(t("noAssistant"))
   return { info: reply.info, parts: reply.parts }
 }
 
-export function interrupt(sdk: OpenCorvusClient, sessionID: string, clearInbox?: boolean) {
+export function interrupt(sdk: OpenCorvusClient, sessionID: string, expectedInputMessageID: string) {
   return runRequest(
     "session.abort",
-    sdk.session.abort(clearInbox === undefined ? { sessionID } : { sessionID, clearInbox }, {
-      signal: AbortSignal.timeout(10000),
-    }),
+    sdk.session.abort(
+      { sessionID, expectedInputMessageID },
+      {
+        signal: AbortSignal.timeout(10000),
+      },
+    ),
   )
 }

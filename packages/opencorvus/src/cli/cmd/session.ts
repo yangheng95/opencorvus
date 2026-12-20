@@ -1,3 +1,4 @@
+import { t } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import { displayWidth, padCells } from "../terminal/width"
@@ -384,62 +385,74 @@ const SessionForkCommand = cmd({
 
 const SessionRewindCommand = cmd({
   command: "rewind <sessionID>",
-  describe: "preview or revert workspace file snapshots made after a target message",
+  describe: t("rewindHelp"),
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
-        describe: "session ID to rewind",
+        describe: t("rewindID"),
         type: "string",
         demandOption: true,
       })
       .option("to", {
         type: "string",
-        describe: "target message ID whose post-turn file patches should be reverted",
+        describe: t("rewindTarget"),
         demandOption: true,
       })
+      .option("preview-token", { type: "string", describe: t("previewFlag") })
       .option("apply", {
         type: "boolean",
-        describe: "apply file rewind (omit for dry-run preview)",
+        describe: t("rewindApply"),
         default: false,
       })
       .option("fork", {
         type: "boolean",
-        describe: "also fork the conversation at targetMessageID without mutating audit history",
+        describe: t("rewindFork"),
         default: false,
       })
       .option("json", {
         type: "boolean",
-        describe: "output rewind plan as JSON",
+        describe: t("rewindJSON"),
         default: false,
       }),
   handler: async (args) => {
     const { SessionRewind } = await import("../../session/rewind")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
+      if ((args.apply || args.fork) && !args.previewToken) {
+        process.exitCode = ExitCode.FAILURE
+        return UI.error(t("needPreview"))
+      }
       const result = await SessionRewind.rewindAndFork({
+        expectedPreviewToken: args.previewToken,
         sessionID: args.sessionID,
         targetMessageID: args.to,
         applyFiles: Boolean(args.apply),
         forkConversation: Boolean(args.fork),
+      }).catch(error => {
+        if (error?.name !== "RewindPreviewStaleError") throw error
+        process.exitCode = ExitCode.FAILURE
+        UI.error(t("stalePreviewFlag"))
       })
+      if (!result) return
       if (args.json) {
         process.stdout.write(JSON.stringify(result, null, 2) + EOL)
         return
       }
-      const status = !args.apply ? "DRY-RUN PREVIEW" : result.filesReverted ? "FILES REVERTED" : "NO FILES REVERTED"
-      process.stdout.write(`Session Rewind (${status}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`)
-      process.stdout.write(
-        `Messages after target: ${result.messagesAfterTarget} | Patches: ${result.patchCount} | Files: ${result.affectedFiles.length}${EOL}`,
-      )
+      const status = args.apply ? t(result.filesReverted ? "restored" : "unchanged")
+        : args.fork ? t("forkOnly") : t("dryPreview")
+      process.stdout.write(status + " · " + result.sessionID + " → " + result.targetMessageID + EOL)
+      process.stdout.write(t("rewindCounts", {
+        count: result.messagesAfterTarget, patches: result.patchCount, files: result.affectedFiles.length,
+      }) + EOL)
       const skipped = new Set(result.skippedFiles)
       for (const file of result.affectedFiles) {
-        process.stdout.write(`  - ${file}${skipped.has(file) ? " (skipped)" : ""}${EOL}`)
+        process.stdout.write(`  - ${file}${skipped.has(file) ? " " + t("fileSkipped") : ""}${EOL}`)
       }
       if (result.forkedSession) {
-        process.stdout.write(`Forked conversation session: ${result.forkedSession.id}${EOL}`)
+        process.stdout.write(t("forkedID", { id: result.forkedSession.id }) + EOL)
       }
-      if (!args.apply && result.affectedFiles.length > 0) {
-        process.stdout.write(`Re-run with --apply to restore these files from durable Snapshot history.${EOL}`)
+      if (!args.apply && !args.fork) {
+        process.stdout.write(t("previewKey", { token: result.previewToken }) + EOL + t("needPreview") + EOL)
       }
     })
   },

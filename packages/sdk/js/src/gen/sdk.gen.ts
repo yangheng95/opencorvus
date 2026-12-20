@@ -16468,6 +16468,7 @@ export class Session4 extends HeyApiClient {
       sessionID: string
       directory?: string
       clearInbox?: boolean
+      expectedInputMessageID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -16479,6 +16480,7 @@ export class Session4 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "clearInbox" },
+            { in: "body", key: "expectedInputMessageID" },
           ],
         },
       ],
@@ -17119,6 +17121,7 @@ export class Session4 extends HeyApiClient {
       sessionID: string
       directory?: string
       applyFiles?: boolean
+      expectedPreviewToken?: string
       forkConversation?: boolean
       targetMessageID: string
     },
@@ -17132,6 +17135,7 @@ export class Session4 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "applyFiles" },
+            { in: "body", key: "expectedPreviewToken" },
             { in: "body", key: "forkConversation" },
             { in: "body", key: "targetMessageID" },
           ],

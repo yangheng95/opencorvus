@@ -1,4 +1,5 @@
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { t } from "../interactive/i18n"
 import { type Submission, configure, interrupt, submit, type Policy } from "./actions"
 import type { RunEvent } from "../output/jsonl"
 import { projection, sessionOf, subscribe } from "./events"
@@ -17,15 +18,20 @@ export async function turn(
   policy: Policy,
   emit: (event: RunEvent) => void,
   signal: AbortSignal,
-  present?: (request: Pending) => void,
+  present?: ((request: Pending) => void) | Pick<ReturnType<typeof interactions>, "waiting">,
 ) {
   const { sessionID, messageID } = input
   const events = new AbortController()
   const request = new AbortController()
   const ready = Promise.withResolvers<void>()
   const output = projection(messageID, emit)
-  const pending = interactions(sdk, sessionID, events.signal, emit, output.owns, present)
+  // An interactive workspace already owns the session-tree observer.
+  const local =
+    typeof present === "object" ? undefined : interactions(sdk, sessionID, events.signal, emit, output.owns, present)
+  const waiting = typeof present === "object" ? present.waiting : local!.waiting
+  let disconnected = false
   let last = Date.now()
+  let submitted = false
   let active = false
   let connected = false
   let settled = false
@@ -35,8 +41,9 @@ export async function turn(
   function stop(reason: unknown) {
     if (failure) return
     failure = reason
-    if (active && !settled) {
-      stopping = interrupt(sdk, sessionID).catch((error) => {
+    const needsInput = reason && typeof reason === "object" && "name" in reason && reason.name === "InteractionRequired"
+    if (((signal.aborted && submitted) || (needsInput && active)) && !settled) {
+      stopping = interrupt(sdk, sessionID, messageID).catch((error) => {
         if (
           reason &&
           typeof reason === "object" &&
@@ -59,12 +66,16 @@ export async function turn(
   const timer = timeout
     ? setInterval(
         () => {
+          if (present && (waiting.size || disconnected)) {
+            last = Date.now()
+            return
+          }
           const age = Date.now() - last
           if (age >= timeout)
             stop({
               name: "event_stream_stalled",
               data: {
-                message: `Event stream stalled for ${Math.floor(age / 1000)}s (timeout ${Math.floor(timeout / 1000)}s)`,
+                message: t("streamStall", { age: Math.floor(age / 1000), timeout: Math.floor(timeout / 1000) }),
                 elapsed: Math.floor(age / 1000),
                 timeout: Math.floor(timeout / 1000),
               },
@@ -74,45 +85,65 @@ export async function turn(
       )
     : undefined
   timer?.unref()
-  const stream = subscribe(sdk, events.signal, async (event) => {
-    if (event.type === "server.connected") {
-      await pending.snapshot()
-      connected = true
-    } else {
-      if (sessionOf(event) !== sessionID) return
-      output.observe(event)
-      if (
-        event.type === "message.updated" &&
-        (event.properties.info.id === messageID || output.owns(event.properties.info.id))
-      )
-        active = true
-      if (event.type === "agent.execution.lifecycle" && event.properties.inputMessageID === messageID) {
-        active = true
-        const status = event.properties.status
-        if (status.type === "terminal" || status.type === "idle") {
-          if (status.type === "terminal" && (status.reason === "error" || status.reason === "aborted")) {
-            lifecycleError = new Error(status.error ?? "Run " + status.reason)
+  const stream = subscribe(
+    sdk,
+    events.signal,
+    async (event) => {
+      if (event.type === "server.connected") {
+        await local?.snapshot()
+        connected = true
+      } else {
+        if (sessionOf(event) !== sessionID) {
+          if (present && local) {
+            await local.observe(event)
+            if (connected && !waiting.size) ready.resolve()
           }
-          settled = true
-          events.abort()
+          return
         }
+        output.observe(event)
+        if (
+          event.type === "message.updated" &&
+          (event.properties.info.id === messageID || output.owns(event.properties.info.id))
+        )
+          active = true
+        if (event.type === "agent.execution.lifecycle" && event.properties.inputMessageID === messageID) {
+          active = true
+          const status = event.properties.status
+          if (status.type === "terminal" || status.type === "idle") {
+            if (status.type === "terminal" && (status.reason === "error" || status.reason === "aborted")) {
+              lifecycleError = new Error(status.error ?? t(status.reason === "error" ? "runFailed" : "runAborted"))
+            }
+            settled = true
+            events.abort()
+          }
+        }
+        await local?.observe(event)
       }
-      await pending.observe(event)
-    }
-    last = Date.now()
-    if (connected && !pending.waiting.size) ready.resolve()
-  }).catch((error) => {
+      last = Date.now()
+      if (connected && (!local || !waiting.size)) ready.resolve()
+    },
+    {
+      reconnect: !!present,
+      onState(state) {
+        disconnected = state === "reconnecting"
+        last = Date.now()
+      },
+    },
+  ).catch((error) => {
     if (!events.signal.aborted) stop(error)
   })
   try {
     await ready.promise
     await configure(sdk, sessionID, policy, request.signal)
+    request.signal.throwIfAborted()
+    submitted = true
     const reply = await submit(sdk, input, request.signal)
     if (reply.info.error) throw reply.info.error
     if (reply.info.parentID !== messageID && !reply.info.acceptedInputMessageIDs?.includes(messageID))
-      throw new Error("Reply belongs to another input")
-    // A completed HTTP reply is also a canonical snapshot. The lifecycle
-    // receipt closes the live subscription in event order before reconciliation.
+      throw new Error(t("wrongReply"))
+    // A reconnect can miss the terminal event entirely. The HTTP response
+    // above is already correlated with this input and includes its final parts.
+    if (present) events.abort()
     await stream
     if (failure) throw failure
     if (lifecycleError) throw lifecycleError

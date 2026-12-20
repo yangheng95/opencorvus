@@ -1,5 +1,6 @@
 import * as prompts from "@clack/prompts"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { runErrorObject } from "../run-error"
 import { runRequest } from "../cmd/run-client"
 import { configure, type Policy } from "../execution/actions"
 import type { Target } from "../execution/target"
@@ -21,6 +22,17 @@ export async function models(sdk: OpenCorvusClient, signal?: AbortSignal) {
     )
 }
 
+export async function ensureProviderModel(target: Target, options: { model?: string }, signal: AbortSignal) {
+  // The project read is available before a session exists. Unlike the
+  // effective session read it does not first validate model references.
+  const config = await runRequest("config.get", target.sdk.config.get({}, { signal }))
+  if (config.model && options.model && config.model !== options.model) {
+    // A valid override cannot bypass validation of a broken project base.
+    await onboard(target, config.model, signal)
+  }
+  return onboard(target, options.model ?? config.model, signal)
+}
+
 export async function sessionSettings(
   target: Target,
   sessionID: string,
@@ -29,16 +41,26 @@ export async function sessionSettings(
 ) {
   const { sdk } = target
   const load = () => runRequest("session.config.get", sdk.session.config.get({ sessionID }, { signal }))
-  const { config } = (await configure(sdk, sessionID, options, signal)) ?? (await load())
-  const requested = options.model ?? config.model
-  const selected = await onboard(target, requested, signal)
-  // Onboarding can change a project default. Only the effective session read
-  // can tell whether that also changed this session's default.
-  const effective = selected === requested ? config : (await load()).config
-  return { config: effective, modelOverride: options.model === undefined ? undefined : selected }
+  let current = await load().catch(async (error) => {
+    const { name } = runErrorObject(error)
+    if (name !== "ProviderModelNotFoundError" && name !== "ProviderInvalidModelReferenceError") throw error
+    await ensureProviderModel(target, {}, signal)
+    return load()
+  })
+  const requested = options.model ?? current.config.model
+  const selected = await onboard(
+    target,
+    requested,
+    signal,
+    !options.model && current.origin?.model === "session" ? sessionID : undefined,
+  )
+  if (selected !== requested) current = await load()
+  const effective = (await configure(sdk, sessionID, options, signal)) ?? current
+  if (!options.model && effective.config.model !== selected) throw new Error(t("missing", { id: selected }))
+  return { ...effective, modelOverride: options.model ? selected : undefined }
 }
 
-async function onboard(target: Target, requested: string | undefined, signal: AbortSignal) {
+async function onboard(target: Target, requested: string | undefined, signal: AbortSignal, sessionID?: string) {
   const { sdk } = target
   let choices = await models(sdk, signal)
   if (requested && choices.some((m) => m.value === requested)) return requested
@@ -64,7 +86,10 @@ async function onboard(target: Target, requested: string | undefined, signal: Ab
     const selected = options.find((item) => item.id === id)
     if (selected?.action.kind === "activate") {
       const ok = await prompts.confirm({
-        message: t("activate", { name: sanitize(selected.providerName) }),
+        message: t("activate", {
+          name: sanitize(selected.providerName),
+          host: sanitize(target.host ?? t("localHost")),
+        }),
         initialValue: false,
       })
       if (ok !== true) throw new UI.CancelledError()
@@ -93,11 +118,15 @@ async function onboard(target: Target, requested: string | undefined, signal: Ab
   if (requested && !choices.some((m) => m.value === requested))
     prompts.log.warn(t("missing", { id: sanitize(requested) }))
   const model = await prompts.autocomplete({
-    message: t("saveModel"),
+    message: t(sessionID ? "saveSessionModel" : "saveModel"),
     options: choices.map(({ value, label }) => ({ value, label: sanitize(label) })),
     maxItems: 8,
   })
   if (prompts.isCancel(model)) throw new UI.CancelledError()
+  if (sessionID) {
+    await runRequest("session.config.update", sdk.session.config.update({ sessionID, model }, { signal }))
+    return model
+  }
   await runRequest("config.update", sdk.config.update({ body: { model } }, { signal }))
   const effective = await runRequest("config.get", sdk.config.get({}, { signal }))
   if (effective.model !== model || !(await models(sdk, signal)).some((m) => m.value === model))

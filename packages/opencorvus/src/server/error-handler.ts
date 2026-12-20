@@ -96,6 +96,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["SideChatSourceError", 400],
   ["TaskBoundSessionForkError", 409],
   ["IncompleteSessionForkError", 409],
+  ["RewindPreviewStaleError", 409],
   ["WorktreeNotGitError", 412],
   ["VcsPrerequisiteError", 412],
   ["OperatorSteerTargetError", 400],

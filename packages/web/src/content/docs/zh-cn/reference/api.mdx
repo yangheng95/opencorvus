@@ -259,7 +259,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/session/{sessionID}` | 删除会话 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
 | GET | `/session/{sessionID}` | 读取会话 错误: `BadRequestError`, `NotFoundError`. | `session.get` |
 | PATCH | `/session/{sessionID}` | 更新会话 请求体: `time`, `title`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
-| POST | `/session/{sessionID}/abort` | 中止会话 请求体: `clearInbox`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
+| POST | `/session/{sessionID}/abort` | 中止会话 请求体: `clearInbox`, `expectedInputMessageID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
 | GET | `/session/{sessionID}/children` | 列出子会话 错误: `BadRequestError`, `NotFoundError`. | `session.children` |
 | POST | `/session/{sessionID}/command` | 发送命令 请求体: `agent`, `arguments`, `command`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
 | POST | `/session/{sessionID}/composer-prediction` | 为已完成的对话预测下一条可选消息 请求体: `assistantMessageID`, `inputMessageID`, `trigger`; 错误: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
@@ -291,7 +291,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | 读取消息片段 错误: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | 更新消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
 | GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 | `session.nativeControlEvents` |
-| POST | `/session/{sessionID}/rewind` | 预览或应用会话文件回退和对话分支 请求体: `applyFiles`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
+| POST | `/session/{sessionID}/rewind` | 预览或应用会话文件回退和对话分支 请求体: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | 运行终端命令 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | 列出旁支对话 错误: `NotFoundError`. | `session.sideChats` |
 | POST | `/session/{sessionID}/side-chat` | 打开旁支对话 错误: `BadRequestError`, `NotFoundError`, `SideChatSourceError`. | `session.createSideChat` |

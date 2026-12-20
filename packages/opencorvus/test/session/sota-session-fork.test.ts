@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import {
@@ -422,7 +422,7 @@ describe("SOTA Session Fork contracts", () => {
   }, 90_000)
 
   test("combined rewind identifies a committed fork when checkout fails and supports a files-only retry", async () => {
-    await using project = await memoryProject("rewind-locked-index")
+    await using project = await memoryProject("rewind-unreadable-attributes")
     await Instance.provide({ directory: project.path, fn: async () => {
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Locked snapshot" })
       const start = makeUserMessage(sessionID, "start", 100)
@@ -435,8 +435,11 @@ describe("SOTA Session Fork contracts", () => {
       await Session.persistMessage(start)
       await Session.persistMessage(later)
       const input = { sessionID, targetMessageID: start.info.id, applyFiles: true }
-      const lock = path.join(ProjectRuntimePaths.snapshotCacheRoot(Instance.project.worktree, Instance.project.id), "index.lock")
-      await writeFile(lock, "held", { flag: "wx" })
+      // Checkout uses a private temporary index. Its attributes file is read
+      // after fork admission, so a directory in its place fails the real apply.
+      const attributes = path.join(ProjectRuntimePaths.snapshotCacheRoot(Instance.project.worktree, Instance.project.id), "info", "attributes")
+      await rename(attributes, attributes + ".saved")
+      await mkdir(attributes)
       try {
         const result = await SessionRewind.rewindAndFork({ ...input, forkConversation: true }).catch((error: unknown) => error)
         const [fork] = await Session.forks(sessionID)
@@ -445,7 +448,8 @@ describe("SOTA Session Fork contracts", () => {
         })
         expect(await readFile(file, "utf8")).toBe("written")
       } finally {
-        await unlink(lock)
+        await rmdir(attributes)
+        await rename(attributes + ".saved", attributes)
       }
       expect(await SessionRewind.rewindAndFork(input)).toMatchObject({ filesReverted: true })
       expect(await readFile(file, "utf8")).toBe("original")

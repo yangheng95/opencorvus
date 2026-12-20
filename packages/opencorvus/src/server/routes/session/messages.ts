@@ -9,7 +9,7 @@ import { SessionSummary } from "@/session/summary"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { Snapshot } from "@/snapshot"
-import { badRequestBody, errors, namedErrorResponse, SessionForkConflict } from "@/server/error"
+import { badRequestBody, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -351,7 +351,7 @@ export function SessionMessageRoutes() {
             },
           },
           ...errors(400, 404),
-          409: SessionForkConflict,
+          409: SessionRewindConflict,
           500: {
             description: "File rewind failed",
             content: {
@@ -377,6 +377,7 @@ export function SessionMessageRoutes() {
         z
           .object({
             targetMessageID: z.string().min(1),
+            expectedPreviewToken: z.string().min(1).optional(),
             applyFiles: z.boolean().optional(),
             forkConversation: z.boolean().optional(),
           })
@@ -388,6 +389,7 @@ export function SessionMessageRoutes() {
         const result = await SessionRewind.rewindAndFork({
           sessionID,
           targetMessageID: body.targetMessageID,
+          expectedPreviewToken: body.expectedPreviewToken,
           applyFiles: body.applyFiles === true,
           forkConversation: body.forkConversation === true,
         })

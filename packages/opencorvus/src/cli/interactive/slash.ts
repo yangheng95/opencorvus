@@ -1,6 +1,16 @@
-import type { Config, Session, SessionContextResponse, SessionInboxView, UsageSummary } from "@opencorvus-ai/sdk"
+import type {
+  Agent,
+  Config,
+  SessionConfig,
+  Session,
+  SessionContextResponse,
+  SessionInboxView,
+  UsageSummary,
+} from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
+import { manageInbox } from "../execution/inbox"
+import { runErrorObject } from "../run-error"
 import { configure, type Policy } from "../execution/actions"
 import { isRunAgent } from "../execution/agent"
 import { candidates, type Selection } from "../execution/session"
@@ -17,6 +27,8 @@ export type Workspace = {
   target: Target
   session: Session
   config: Config
+  origin: SessionConfig["origin"]
+  agents: Agent[]
   agent: string
   /** Explicit override for this session only. The effective default lives in config. */
   modelOverride?: string
@@ -47,8 +59,19 @@ export function policy(config: Config) {
     [config.security_preset, config.permission_mode, config.sandbox?.mode].filter(Boolean).join("/") || t("default")
   )
 }
+export function effectiveModel(w: Workspace) {
+  if (w.modelOverride) return w.modelOverride
+  const agent = w.config.agent?.[w.agent]
+  const configured = agent && "model" in agent ? agent.model : undefined
+  const origins = w.origin.agent as Record<string, { model?: string }> | undefined
+  if (origins?.[w.agent]?.model === "session") return configured
+  if (w.origin.model === "session") return w.config.model
+  const projected = w.agents.find((a) => a.name === w.agent)?.model
+  return configured ?? (projected ? projected.providerID + "/" + projected.modelID : w.config.model)
+}
+
 export function identity(w: Workspace) {
-  return [w.agent, (w.modelOverride ?? w.config.model ?? "—") + (w.variant ? " (" + w.variant + ")" : ""), policy(w.config)].join(" · ")
+  return [w.agent, (effectiveModel(w) ?? "—") + (w.variant ? " (" + w.variant + ")" : ""), policy(w.config)].join(" · ")
 }
 export function contextStats(report?: SessionContextResponse) {
   const composition = report?.composition
@@ -132,22 +155,12 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       w.thinking = id ? id === "on" : !w.thinking
       return print(t("thinking") + " · " + t(w.thinking ? "on" : "off"))
     case "steer":
-      if (!args.trim()) return print("/steer <msg>")
+      if (!args.trim()) return print(t("steerUsage"))
       return a.steer(args)
     case "queue": {
-      if (id === "clear") {
-        const result = await runRequest("session.inbox.clear", sdk.session.inbox.clear(input))
-        if (result.view.revision >= w.inbox.revision) w.inbox = result.view
-        return print(t("cleared", { count: result.removedCount }))
-      }
-      if (id && id !== "list") unknown(id)
-      const view = await runRequest("session.inbox.get", sdk.session.inbox.get(input))
-      if (view.revision >= w.inbox.revision) w.inbox = view
-      return print(
-        [...view.nextStep, ...view.nextTurn]
-          .map((item) => item.lane + " · " + item.id + " · " + item.textPreview)
-          .join("\n") || t("empty"),
-      )
+      const result = await manageInbox(sdk, w.inbox, args, a.signal)
+      if (result.view.revision >= w.inbox.revision) w.inbox = result.view
+      return print(result.message)
     }
     case "permissions": {
       if (id === "revoke" && words[1]) {
@@ -220,7 +233,8 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       return print(identity(w))
     }
     case "agent": {
-      const agents = (await runRequest("app.agents", sdk.app.agents())).filter((agent) => !agent.hidden && isRunAgent(agent.name))
+      w.agents = await runRequest("app.agents", sdk.app.agents())
+      const agents = w.agents.filter((agent) => !agent.hidden && isRunAgent(agent.name))
       const selected =
         id ||
         (await pick(
@@ -246,18 +260,39 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       }
       if (!overlay.preset && !overlay.permissionMode) unknown(selected)
       const updated = await configure(sdk, sessionID, overlay, a.signal)
-      if (updated) w.config = updated.config
+      if (updated) Object.assign(w, updated)
       return print(t("policy") + " · " + policy(w.config))
     }
     case "compact": {
       idle()
-      const model = w.modelOverride ?? w.config.model
+      const model = effectiveModel(w)
       if (!model) throw new Error(t("missing", { id: "—" }))
-      await runRequest(
+      const context = () => runRequest("session.context", sdk.session.context(input, { signal: a.signal }))
+      const before = (await context()).composition.totalTokens
+      const summarized = await runRequest(
         "session.summarize",
-        sdk.session.summarize({ ...input, ...parseModelReference(model), focus: args || undefined }),
+        sdk.session.summarize(
+          { ...input, ...parseModelReference(model), focus: args || undefined },
+          { signal: a.signal },
+        ),
       )
-      return print(t("compressed"))
+      if (!summarized) throw new Error(t("compactFailed"))
+      w.context = await context()
+      const after = w.context.composition.totalTokens
+      const delta = before
+        ? ((after - before) / before).toLocaleString(language(), {
+            style: "percent",
+            signDisplay: "exceptZero",
+            maximumFractionDigits: 2,
+          })
+        : "—"
+      return print(
+        t("compressed", {
+          before: before.toLocaleString(language()),
+          after: after.toLocaleString(language()),
+          delta,
+        }),
+      )
     }
     case "new":
       idle()
@@ -301,28 +336,50 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
         ))
       if (!targetMessageID) return
       const params = { sessionID, targetMessageID }
-      const preview = await runRequest(
-        "session.rewind",
-        sdk.session.rewind({ ...params, applyFiles: false, forkConversation: false }),
-      )
-      const confirm = await pick(
-        t("confirmRewind", { id: targetMessageID }),
-        [
-          { value: "cancel", label: t("cancel") },
-          { value: "restore", label: t("restore") },
-        ],
-        [t("preview", { count: preview.messagesAfterTarget }), preview.affectedFiles.join("\n") || t("noFiles")].join(
-          "\n",
-        ),
-      )
-      if (confirm !== "restore") return
-      const applied = await runRequest(
-        "session.rewind",
-        sdk.session.rewind({ ...params, applyFiles: true, forkConversation: true }),
-      )
-      if (applied.skippedFiles?.length) print(t("error", { message: applied.skippedFiles.join(", ") }))
-      if (applied.forkedSession) await a.open({ session: applied.forkedSession.id })
-      return
+      for (;;) {
+        const preview = await runRequest(
+          "session.rewind",
+          sdk.session.rewind({ ...params, applyFiles: false, forkConversation: false }, { signal: a.signal }),
+        )
+        const action = await pick(
+          t("confirmRewind", { id: targetMessageID }),
+          [
+            { value: "cancel", label: t("cancel") },
+            { value: "both", label: t("restore") },
+            { value: "fork", label: t("forkOnly") },
+            { value: "files", label: t("filesOnly") },
+          ],
+          [t("preview", { count: preview.messagesAfterTarget }), preview.affectedFiles.join("\n") || t("noFiles")].join(
+            "\n",
+          ),
+        )
+        if (!action || action === "cancel") return
+        const applyFiles = action === "both" || action === "files"
+        let applied
+        try {
+          applied = await runRequest(
+            "session.rewind",
+            sdk.session.rewind(
+              {
+                ...params,
+                applyFiles,
+                forkConversation: action === "both" || action === "fork",
+                expectedPreviewToken: preview.previewToken,
+              },
+              { signal: a.signal },
+            ),
+          )
+        } catch (error) {
+          const conflict = runErrorObject(error)
+          if (conflict.name !== "RewindPreviewStaleError" || conflict.data.statusCode !== 409) throw error
+          print(t("stale"))
+          continue
+        }
+        if (applied.skippedFiles?.length) print(t("skipped", { files: applied.skippedFiles.join(", ") }))
+        if (applyFiles) print(t(applied.filesReverted ? "restored" : "unchanged"))
+        if (applied.forkedSession) await a.open({ session: applied.forkedSession.id })
+        return
+      }
     }
     default:
       idle()

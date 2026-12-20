@@ -1,8 +1,15 @@
 import type { ToolPart } from "@opencorvus-ai/sdk"
+import { ProviderError } from "../../provider/error"
 import { localized, t } from "../interactive/i18n"
 import { renderDiff, unifiedDiff } from "../terminal/diff"
 import { sanitize } from "../terminal/markdown"
 import { truncateCells } from "../terminal/width"
+
+export function redactInvocation(text: string) {
+  return ProviderError.redactSensitiveProviderText(text)
+    .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1<redacted>@")
+    .replace(/(--(?:api[-_]?key|password|secret|token)\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, "$1<redacted>")
+}
 
 type Fields = Record<string, unknown>
 function fields(value: unknown): Fields {
@@ -139,7 +146,7 @@ export function renderTool(
         : "✗"
   const icon = options.color ? `\x1b[${state.status === "error" ? 31 : running ? 36 : 32}m${marker}\x1b[0m` : marker
   const label = summary(tool, fields(state.input), meta, "title" in state ? (state.title ?? "") : "")
-  const rows = [truncateCells(words(icon, elapsed, sanitize(label).replace(/\s+/g, " ")), width)]
+  const rows = [truncateCells(words(icon, elapsed, sanitize(redactInvocation(label)).replace(/\s+/g, " ")), width)]
   if (state.status === "error") rows.push(truncateCells(sanitize(state.failure.message).replace(/\s+/g, " "), width))
   if (running && (tool === "bash" || tool === "process") && typeof meta.tail === "string") {
     const tail = sanitize(meta.tail).trimEnd().split("\n").slice(-3)

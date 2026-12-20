@@ -7,7 +7,7 @@ import {
   terminateOwnedSessionPromptInScope,
 } from "@/engine/cancellation-scope"
 import { Identifier } from "@/id/id"
-import { Instance } from "@/project/instance"
+import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
@@ -53,6 +53,25 @@ async function ownedInput(status?: SessionStatus.Info, finishOnAbort = true) {
   if (finishOnAbort) owner.addEventListener("abort", () => void complete(), { once: true })
   return { session, input, owner, finish: () => finish, complete }
 }
+
+test("an interrupt outside the project context keeps the identified prompt owner's directory and input", async () => {
+  await using project = await memoryProject("scoped-interrupt-owner")
+  const owned = await Instance.provide({ directory: project.path, fn: () => ownedInput({ type: "streaming" }, false) })
+  const { session, input, owner } = owned
+  try {
+    const receipt = runOutsideInstanceContext(() => SessionPromptState.cancelOwned(session.id, undefined, owner, {
+      origin: createExecutionCancellationOrigin({
+        actor: "runtime", source: "runtime.prompt_owner", surface: "session",
+        targetSessionID: session.id, reason: "Close the identified occurrence",
+      }),
+    }))
+    expect(receipt).toMatchObject({ directory: session.directory, inputMessageID: input.id })
+    expect(SessionPromptState.cancellationReceipt(session.id, session.directory, owner)).toBe(receipt)
+    expect(owner.reason).toMatchObject({ origin: { targetSessionID: session.id } })
+  } finally {
+    await Instance.provide({ directory: project.path, fn: owned.complete })
+  }
+}, 60_000)
 
 function inputFact(sessionID: string, inputMessageID: string) {
   const event = ProtocolStore.latestSessionOccurrenceEvent(sessionID, SessionStatus.Event.Status.type, inputMessageID)

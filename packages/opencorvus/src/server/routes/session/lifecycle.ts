@@ -4,7 +4,7 @@ import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { Session } from "@/session"
+import { Session, SessionStatus } from "@/session"
 import { Plugin } from "@/plugin"
 import { Todo } from "@/session/todo"
 import { TodoStore } from "@/session/todo-store"
@@ -36,7 +36,10 @@ const SessionCopyBadRequest = {
   },
 }
 
-const AbortBody = z.object({ clearInbox: z.boolean().optional() }).strict()
+const AbortBody = z.object({
+  clearInbox: z.boolean().optional(),
+  expectedInputMessageID: Identifier.schema("message").optional(),
+}).strict()
 
 export function SessionLifecycleRoutes() {
   return new Hono()
@@ -357,7 +360,7 @@ export function SessionLifecycleRoutes() {
         },
         responses: {
           200: {
-            description: "Aborted session",
+            description: "True on abort admission, false if the expected input is no longer executing",
             content: { "application/json": { schema: resolver(z.boolean()) } },
           },
           ...errors(400, 404),
@@ -389,15 +392,23 @@ export function SessionLifecycleRoutes() {
         }
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
-        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", parsedAbortBody.data.clearInbox)
+        const { clearInbox, expectedInputMessageID } = parsedAbortBody.data
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
+        // Opening the port yields. Check the physical occurrence afterwards,
+        // in the same synchronous pass as the driver's interrupt admission.
+        if (expectedInputMessageID !== undefined) {
+          const current = SessionStatus.executionOccurrence(session.id)
+          if (current?.inputMessageID !== expectedInputMessageID || !current.status || !SessionStatus.isExecuting(current.status))
+            return c.json(false)
+        }
         await port.submit({
           type: "interrupt",
           submissionID: resolveRequestID(c),
           surface: "session",
           reason: "session aborted",
-          clearInbox: parsedAbortBody.data.clearInbox === true,
+          clearInbox: clearInbox === true,
         })
         return c.json(true)
       },
