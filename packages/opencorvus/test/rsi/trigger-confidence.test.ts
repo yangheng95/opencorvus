@@ -394,6 +394,98 @@ test("runtime settlements are strictly observe-only and the 24-hour preset windo
   expect(whileStaged).toMatchObject({ ready: false, reason: "staged_approval_pending" })
 }, 30000)
 
+test("project patrol detects recurring exit sequences from ordinary work with only status evidence", async () => {
+  await using project = await rsiProject("operational-evidence")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const scope = { scope: "project" as const, projectID }
+      const ptr = await GenomeRepository.ensureInitialized(scope)
+      const now = Date.now()
+      const before = now - 25 * HOUR_MS
+      Database.immediateTransaction((db) => {
+        const record = (id: string, kind: "session" | "task" | "mission", createdAt: number, overlap = false) => {
+          const sessionID = "ses_" + id
+          seedObservation(db, { projectID, sessionID, kind, occurrenceID: id, createdAt })
+          const user = "input-" + id
+          const info = { role: "assistant", parentID: user, author: "work", time: { created: 1 } }
+          db.run(sql`INSERT INTO message(id,session_id,time_created,time_updated,data)
+            VALUES(${id},${sessionID},1,1,${JSON.stringify(info)})`)
+          for (const seq of [1, 2]) {
+            const ref = id + "-" + seq
+            const start = seq === 1 ? 2 : overlap ? 3 : 5
+            const end = seq === 1 ? 4 : 6
+            const request = { type: "tool-request", tool: "bash", input: { command: id }, time: { start }, callID: ref }
+            const outcome = { outcome: "completed", title: "Check", output: id, metadata: { exit: seq === 1 ? 127 : 0 }, time: { end } }
+            db.run(sql`INSERT INTO tool_part_request(id,message_id,data,time_created)
+              VALUES(${ref},${id},${JSON.stringify(request)},${start})`)
+            db.run(sql`INSERT INTO tool_part_outcome(id,request_part_id,data,time_created)
+              VALUES(${"end-" + ref},${ref},${JSON.stringify(outcome)},${end})`)
+            db.run(sql`INSERT INTO session_event(session_id,seq,kind,ref_id,payload,time_created)
+              VALUES(${sessionID},${seq},'tool_result',${ref},'{}',${end})`)
+          }
+          db.run(sql`UPDATE rsi_operation SET request=json_set(request,'$.userMessageID',${user}),
+            result=json_set(result,'$.from_seq',1,'$.through_seq',2,'$.failed',json_array(${id + "-1"}),
+              '$.verified',json_array(${id + "-2"})) WHERE kind='observe' AND idem=${id}`)
+        }
+        record("ordinary", "session", before)
+        record("task-work", "task", before + 4)
+        record("mission-work", "mission", now - 10)
+        record("new-day", "session", now - 8)
+        record("parallel", "session", now - 6, true)
+        record("cancelled", "mission", now - 5)
+        db.run(sql`UPDATE rsi_operation SET result=json_set(result,'$.terminal','cancelled') WHERE idem='cancelled'`)
+        record("withheld", "session", now - 4)
+        db.run(sql`INSERT INTO rsi_family VALUES('withheld','anchor_holdout')`)
+        db.run(sql`INSERT INTO rsi_capsule_revision VALUES('withheld',${ptr.scopeKey},'withheld',1,
+          '{"sourceOccurrenceIDs":["withheld"]}','{}','eligible',${now + HOUR_MS})`)
+        for (let i = 0; i < 9; i++)
+          seedObservation(db, { projectID, kind: "session", occurrenceID: "normal-" + i, createdAt: now - 3 })
+      })
+      const patrol = Database.immediateTransaction(db => scheduleGatewayCuration(db, { ...scope, now }))
+      expect(patrol.readiness).toMatchObject({ reason: "ready", newOccurrences: 15, recurringSignals: 4, signalSessions: 4 })
+      expect(patrol.scheduled?.request).toMatchObject({ mode: "curate", automatic: true })
+      const digest = RsiRuntimeCurator.buildWindowDigest({
+        ...scope, activeActivationID: ptr.deployment.activationID, allowBuiltinToolEvolution: false, now,
+        windowOperationID: patrol.scheduled!.id,
+      })
+      expect(digest.evidence.map(row => row.occurrenceID).sort()).toEqual(["mission-work", "new-day", "ordinary", "task-work"])
+      expect(digest.evidence[0]).toMatchObject({
+        kind: "observed_command_exits", turns: [],
+        parts: [{ tool: "bash", outcome: "completed", exit: 127 }, { tool: "bash", outcome: "completed", exit: 0 }],
+      })
+      expect(digest.workflowPatterns).toEqual([{
+        toolSequence: "bash (exit 127) -> bash (exit 0)", occurrences: 4, kinds: ["observed_command_exits"],
+      }])
+      const after = developmentEvidence({ ...scope, window: { sinceMs: before + 4, throughMs: now } })
+      expect(after.map(row => row.occurrenceID).sort()).toEqual(["mission-work", "new-day"])
+    },
+  })
+}, 30000)
+
+test("a checked first delivery informs a project without a second request or a failure label", async () => {
+  const projectID = "prj_daily"
+  const scope = { scope: "project" as const, projectID }
+  const now = Date.now()
+  const turns = [{ text: "Prepare the daily inventory review." }]
+  Database.immediateTransaction(db => {
+    db.insert(ProjectTable).values({ id: projectID, worktree: "/tmp/daily", sandboxes: [] }).run()
+    seedObservation(db, { projectID, kind: "session", occurrenceID: "inventory", createdAt: now - 10 })
+    const spec = {
+      sourceOccurrenceIDs: ["inventory"], turns,
+      transition: { failure: { pass: false }, success: { pass: true, checks: [{ path: "items", pass: true }] } },
+    }
+    db.run(sql`INSERT INTO rsi_family VALUES('daily','hot')`)
+    db.run(sql`INSERT INTO rsi_capsule_revision VALUES('daily',${"project:" + projectID},'daily',1,${JSON.stringify(spec)},
+      '{"kind":"workspace","proof":"snapshot_transition"}','eligible',${now + HOUR_MS})`)
+  })
+  expect(developmentEvidence(scope)).toEqual([{
+    id: "daily", projectID, sessionID: "ses_inventory", occurrenceID: "inventory", kind: "verified_workspace_delivery",
+    fingerprint: null, turns, parts: [],
+  }])
+})
+
 test("an authorized revised delivery reaches learning without inflating the recurring signal count", async () => {
   const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
   const now = Date.now()

@@ -27,6 +27,7 @@ import { Session } from "../../src/session"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SessionLoop } from "../../src/session/loop"
 import { SessionPrompt } from "../../src/session/prompt"
+import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { SystemPrompt } from "../../src/session/system"
 import { MessageTable } from "../../src/session/session.sql"
@@ -360,6 +361,48 @@ describe("Codex V2 progressive cross-session memory", () => {
       },
     })
   })
+
+  test.each(["assistant", "root", "mission"] as const)(
+    "a standby %s transfers completed work while preserving its prompt generation across turns",
+    async kind => {
+      await using project = await memoryProject()
+      const reply = Promise.withResolvers<string>()
+      const provider = startControlledStreamingProvider({ memoryReply: () => reply.promise })
+      try {
+        await configurePermissionProject(project.path, { providerID: "rollout-standby", modelID: "session-prompt-owner-model" }, provider.apiURL)
+        await Instance.provide({ directory: project.path, fn: async () => {
+          const sessionID = await reviewSession(kind)
+          const input = (await Session.messages({ sessionID })).find(row => row.info.role === "user")!.info
+          const owner = SessionPromptState.start(sessionID, project.path)!
+          const extract = () => SessionRolloutMemory.extractEligibleForProject({ sessionID, minIdleMs: 0 })
+          try {
+            await SessionPromptState.enterStandby(sessionID, owner, { idle: true })
+            const pending = extract()
+            await waitFor(() => provider.requests.length === 1, "Expected extraction in standby", 30_000)
+            SessionPromptState.leaveStandby(sessionID, owner)
+            SessionPromptState.beginExecutionOccurrence(sessionID, input.id, owner)
+            reply.resolve(JSON.stringify({ noop: true }))
+            const superseded = await pending
+            const executing = await extract()
+            await SessionPromptState.enterStandby(sessionID, owner, { idle: true })
+            const next = await extract()
+            expect({ superseded, executing, next }).toMatchObject({
+              superseded: { claimed: 1, ready: 0, noop: 0, failed: 0 },
+              executing: { claimed: 0 },
+              next: { claimed: 1, noop: 1 },
+            })
+            expect(SessionPromptState.promptOwner(sessionID)).toBe(owner)
+          } finally {
+            await SessionPromptState.finish(sessionID, owner, project.path)
+          }
+        } })
+      } finally {
+        reply.resolve(JSON.stringify({ noop: true }))
+        await provider.server.stop(true)
+      }
+    },
+    90_000,
+  )
 
   test("durable extraction backoff covers new and readable rollouts before the claim limit", async () => {
     await using project = await memoryProject()

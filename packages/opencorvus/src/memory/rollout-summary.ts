@@ -836,6 +836,20 @@ export namespace SessionRolloutMemory {
     existingPreferenceSignals: string[] | null
   }
 
+  // A root can keep its prompt generation for the next turn while idle.
+  // Use the same execution boundary at discovery, claim and settlement.
+  function settledForExtraction(sessionID: string | SQL, companion?: SQL) {
+    const sessions = companion ? sql`(${sessionID}, ${companion})` : sql`(${sessionID})`
+    return sql`NOT EXISTS (
+      SELECT 1 FROM ${SessionPromptOwnerTable} spo
+      WHERE spo.session_id IN ${sessions}
+        AND (spo.active_input_message_id IS NOT NULL OR spo.inbox_closing = 1)
+    ) AND NOT EXISTS (
+      SELECT 1 FROM ${MessageTable} open_m
+      WHERE open_m.session_id IN ${sessions} AND ${unfinishedLocalAssistantSql(sql`open_m.data`)}
+    )`
+  }
+
   interface ExtractionScope {
     projectID: string
     sessionID?: string
@@ -882,15 +896,7 @@ export namespace SessionRolloutMemory {
               AND mt.source = 'mission'
               AND json_extract(mt.metadata, '$.actor') = 'mission'
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM ${SessionPromptOwnerTable} spo
-            WHERE spo.session_id = s.id OR spo.session_id = ${orchExpr}
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM ${MessageTable} open_m
-            WHERE (open_m.session_id = s.id OR open_m.session_id = ${orchExpr})
-              AND ${unfinishedLocalAssistantSql(sql`open_m.data`)}
-          )
+          AND ${settledForExtraction(sql`s.id`, orchExpr)}
           AND EXISTS (
             SELECT 1 FROM ${MessageTable} user_m
             WHERE (user_m.session_id = s.id OR user_m.session_id = ${orchExpr})
@@ -994,6 +1000,7 @@ export namespace SessionRolloutMemory {
     const companion = candidate.kind === "root" ? latestOrchestratorSessionSql(candidate.sessionID, candidate.projectID) : undefined
     const active = (now: number) => and(
       owned, gt(table.lease_expires_at, now), sessionNotDeletedSql(table.session_id),
+      settledForExtraction(candidate.sessionID, companion),
       sql`${latestMessageActivity(candidate.sessionID, companion)} = ${candidate.latestActivityAt}`,
       companion ? sql`${companion} IS ${candidate.orchestratorSessionID}` : undefined,
     )

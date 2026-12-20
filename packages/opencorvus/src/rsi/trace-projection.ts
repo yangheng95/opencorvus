@@ -64,6 +64,36 @@ const revisedDelivery = sql`EXISTS (
     AND max(turn.occurrence=last.occurrence)=1
 )`
 
+// A failed command and the next completed command may have different arguments
+// or even use different programs. Only expose their exit statuses, never either
+// command. Their order alone cannot prove a repair or a correct deliverable.
+const commandSequences = sql`
+  SELECT s.observation_id,s.occurrence,s.session_id,s.project,s.at_ms,
+    json_extract(t.data,'$.metadata.exit') status, q.time_created started,
+    lag(json_extract(t.data,'$.metadata.exit')) OVER steps previous,
+    lag(t.time_created) OVER steps previous_end
+  FROM successful s JOIN session owner ON owner.id=s.session_id AND owner.project_id=s.project
+  JOIN session_event e ON e.session_id=s.session_id AND e.kind='tool_result'
+    AND e.seq BETWEEN json_extract(s.result,'$.from_seq') AND json_extract(s.result,'$.through_seq')
+  JOIN tool_part_request q ON q.id=e.ref_id AND json_extract(q.data,'$.tool')='bash'
+  JOIN message m ON m.id=q.message_id AND m.session_id=s.session_id
+  JOIN tool_part_outcome t ON t.request_part_id=q.id
+  WHERE json_array_length(s.result,'$.failed')>0 AND json_array_length(s.result,'$.verified')>0
+    AND json_extract(owner.metadata,'$.rsiRunID') IS NULL AND json_type(m.data,'$.copySources') IS NULL
+    AND (s.kind!='session' OR json_extract(m.data,'$.parentID')=s.user_message_id)
+    AND q.id IN (SELECT value FROM json_each(s.result,
+      CASE WHEN json_extract(t.data,'$.metadata.exit')=0 THEN '$.verified' ELSE '$.failed' END))
+    AND json_extract(t.data,'$.outcome')='completed' AND json_type(t.data,'$.metadata.exit')='integer'
+    AND coalesce(json_extract(t.data,'$.metadata.background'),0)=0
+    AND coalesce(json_extract(t.data,'$.metadata.yielded'),0)=0
+    AND coalesce(json_extract(t.data,'$.metadata.refused'),0)=0
+    AND NOT EXISTS (
+      SELECT 1 FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id,
+        json_each(r.spec_ref,'$.sourceOccurrenceIDs') source
+      WHERE f.bucket!='hot' AND source.value=s.occurrence
+    )
+  WINDOW steps AS (PARTITION BY s.observation_id ORDER BY e.seq)`
+
 // Prior windows without an admission receipt keep their original exclusive lower bound.
 export function observationWindow(scopeKey: string, sinceMs: number, throughMs: number, operationID?: string) {
   return sql`prior_window AS (
@@ -72,7 +102,7 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
       ${operationID ? sql`AND rowid < (SELECT rowid FROM rsi_operation WHERE id=${operationID})` : sql.empty()}
     ORDER BY rowid DESC LIMIT 1
   ), observations AS (
-    SELECT o.idem occurrence, p.id project, o.created_ms at_ms, o.result,
+    SELECT o.id observation_id, o.idem occurrence, p.id project, o.created_ms at_ms, o.result,
       json_extract(o.request,'$.kind') kind, json_extract(o.request,'$.sessionID') session_id,
       json_extract(o.request,'$.userMessageID') user_message_id,
       coalesce(json_extract(o.result,'$.terminal'),'unknown') terminal
@@ -109,10 +139,12 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
     -- A verified conversation can contain procedural feedback even when all
     -- tools succeeded. A delivery is evidence, not a new friction event.
     SELECT r.revision,last.project,last.session_id,last.occurrence,
-      CASE WHEN ${scopeKey === "global" ? sql`0` : revisedDelivery} THEN 'verified_workspace_revision'
+      CASE WHEN json_array_length(r.spec_ref,'$.sourceOccurrenceIDs')=1 THEN 'verified_workspace_delivery'
+        WHEN ${scopeKey === "global" ? sql`0` : revisedDelivery} THEN 'verified_workspace_revision'
         ELSE 'verified_multi_turn_delivery' END,NULL,NULL,last.at_ms
     FROM development r JOIN successful last ON last.occurrence=json_extract(r.spec_ref,'$.sourceOccurrenceIDs[#-1]')
-    WHERE last.kind='session' AND json_array_length(r.spec_ref,'$.sourceOccurrenceIDs')>1
+    WHERE last.kind='session' AND (json_array_length(r.spec_ref,'$.sourceOccurrenceIDs')>1
+      OR (${scopeKey}!='global' AND json_array_length(r.spec_ref,'$.transition.success.checks')>0))
       AND json_extract(r.verifier_ref,'$.kind')='workspace'
       AND json_extract(r.verifier_ref,'$.proof')='snapshot_transition'
       AND json_extract(r.spec_ref,'$.transition.failure.pass')=0
@@ -124,6 +156,15 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
           AND turn.session_id=last.session_id AND turn.kind='session'
         WHERE turn.occurrence IS NULL
       )
+  ), commands AS (
+    SELECT * FROM (${commandSequences}) WHERE ${scopeKey}!='global'
+  ), command_pairs AS (
+    SELECT DISTINCT observation_id,occurrence,session_id,project,at_ms,previous FROM commands
+    WHERE previous!=0 AND status=0 AND previous_end<=started
+  ), repeated_commands AS (
+    SELECT * FROM command_pairs WHERE previous IN (
+      SELECT previous FROM command_pairs GROUP BY previous HAVING count(DISTINCT session_id)>1
+    )
   ), signal_occurrences AS (
     -- Raw observations and qualified evidence overlap. Consumers count
     -- distinct occurrences and measure persistence on qualified rows only.
@@ -131,6 +172,8 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
     UNION ALL
     SELECT occurrence,session_id,at_ms,1 FROM development_sources
     WHERE signal_id IS NOT NULL OR kind='verified_workspace_revision'
+    UNION ALL
+    SELECT occurrence,session_id,at_ms,1 FROM repeated_commands
   )`
 }
 
@@ -145,8 +188,8 @@ export interface PublicDevelopmentEvidence {
   parts: { tool: string; outcome: string; exit: number | null }[]
 }
 
-// Only the authorized development turns are public. Verifiers, solutions,
-// unrelated messages and the rest of the source Session stay in the Kernel.
+// Only authorized development sources carry text. Repeated project telemetry
+// has no user turns, command strings, output or authority to replay a workspace.
 export function developmentEvidence(input: {
   scope: RsiScope
   projectID?: string | null
@@ -164,7 +207,7 @@ export function developmentEvidence(input: {
         parts: string
       }>(
         sql`
- WITH ${observationWindow(key, window.sinceMs, window.throughMs, window.operationID)}
+ WITH ${observationWindow(key, window.sinceMs, window.throughMs, window.operationID)}, evidence AS (
  SELECT DISTINCT r.revision id,e.project projectID,
  (SELECT json_group_array(json_object('text',json_extract(t.value,'$.text')) ORDER BY t.key)
   FROM json_each(r.spec_ref,'$.turns') t
@@ -176,11 +219,18 @@ export function developmentEvidence(input: {
   FROM json_each(event.evidence,'$.parts') part JOIN tool_part_request q ON q.id=part.value JOIN tool_part_outcome o ON o.request_part_id=q.id) parts
  FROM development_sources e JOIN development r USING(revision)
  LEFT JOIN rsi_friction_event event ON event.id=e.signal_id
- WHERE (${input.sessionID ?? null} IS NULL OR e.session_id=${input.sessionID ?? null})
- AND (${input.occurrenceID ?? null} IS NULL OR e.occurrence=${input.occurrenceID ?? null})
- AND (${input.projectID ?? null} IS NULL OR e.project=${input.projectID ?? null})
- ORDER BY e.fingerprint IN (SELECT value FROM json_each(${JSON.stringify(input.focusFingerprints ?? [])})) DESC,
-   r.revision,e.occurrence,e.signal_id LIMIT 20`,
+ UNION ALL
+ SELECT observation_id,project,'[]','observed_command_exits',NULL,session_id,occurrence,
+   json_array(json_object('tool','bash','outcome','completed','exit',previous),
+              json_object('tool','bash','outcome','completed','exit',0))
+ FROM repeated_commands
+ )
+ SELECT * FROM evidence
+ WHERE (${input.sessionID ?? null} IS NULL OR sessionID=${input.sessionID ?? null})
+ AND (${input.occurrenceID ?? null} IS NULL OR occurrenceID=${input.occurrenceID ?? null})
+ AND (${input.projectID ?? null} IS NULL OR projectID=${input.projectID ?? null})
+ ORDER BY fingerprint IN (SELECT value FROM json_each(${JSON.stringify(input.focusFingerprints ?? [])})) DESC,
+   kind='observed_command_exits',id,occurrenceID,parts LIMIT 20`,
       )
       .map(({ turns, parts, ...row }) => ({
         ...row,

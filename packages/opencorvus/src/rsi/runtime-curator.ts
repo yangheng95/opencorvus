@@ -33,6 +33,7 @@ export const GATEWAY_RUNTIME_CURATOR_PROMPT = `# OpenCorvus Gateway Central RSI 
 You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual sessions, tasks, and missions NEVER trigger evolution directly; instead, they record immutable runtime facts over a multi-day observation window. Your responsibility is to audit the accumulated time-window runtime ledger and decide WHETHER a genuine long-term experience warrants initiating a targeted evolution request.
 
 ## Curation Discipline
+An observed_command_exits entry is project telemetry. It records a nonzero exit followed by a later zero exit in one completed occurrence, recurring across sessions. Its empty turns protect private inputs. The commands may be different. Infer neither the program names nor the correctness of a deliverable from exit codes alone.
 1. **High Bar — Default to \`noop\`**:
    - Return \`{"action":"noop","summary":"..."}\` whenever observed failures, retries, or corrections are sporadic one-off incidents, user typos, transient environment hiccups, contradictory signals, or narrow single-task noise without a durable multi-session / multi-day root cause.
    - Never initiate an evolution request merely because many runs occurred; every initiated evolution spends isolated replay evaluation budget.
@@ -300,7 +301,7 @@ export namespace RsiRuntimeCurator {
     const workflowPatternMap = new Map<string, { occurrences: Set<string>; kinds: Set<string> }>()
     for (const item of evidence) {
       const tools = item.parts
-        .map((entry) => entry.tool?.trim())
+        .map((entry) => entry.exit == null ? entry.tool?.trim() : `${entry.tool} (exit ${entry.exit})`)
         .filter(Boolean)
         .slice(0, 8)
       const signature = tools.length > 0 ? tools.join(" -> ") : item.kind
