@@ -349,7 +349,7 @@ export async function selectConversationSession(options: SelectConversationSessi
       })
       assertNotAborted(options.signal)
       if (!stale() && isConversationSource(source)) {
-        startSSE(source, 0, { directory, authority })
+        startSSE(source, 0, { directory, authority, refreshComposerModelOnConnect: false })
         replaceWorkspaceLocation({ kind: "conversation", sessionID, directory, experience: options.experience })
         void projectComposerModelFromSession(
           { sessionID, directory, authority },

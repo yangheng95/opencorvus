@@ -254,9 +254,13 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       if (stale()) return
 
       selectedDirectory = taskOwningDirectory(nextTaskID)
-      startSSE({ kind: "task", id: nextTaskID }, lastSequence, { directory: selectedDirectory, authority })
       const rootSessionID = rootTaskSessionID()
       if (!rootSessionID) throw new Error(`selectTask: task ${nextTaskID} has no root session`)
+      startSSE({ kind: "task", id: nextTaskID }, lastSequence, {
+        directory: selectedDirectory,
+        authority,
+        refreshComposerModelOnConnect: false,
+      })
       void projectComposerModelFromSession(
         { sessionID: rootSessionID, directory: selectedDirectory, authority },
         () => !stale() && ownsWorkspaceSelection(epoch) && activeTaskID() === nextTaskID,

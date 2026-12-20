@@ -6,6 +6,7 @@ import { Hono } from "hono"
 import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { Auth } from "@/auth"
 import { Bus } from "@/bus"
+import { Config } from "@/config/config"
 import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
 import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
 import { settleIdleTaskInTransaction } from "@/engine/task-idle-settlement"
@@ -658,6 +659,50 @@ describe("post-refactor two-arm stability fixes", () => {
         }
       } finally {
         provider.server.stop(true)
+      }
+    }))
+
+  test("Provider.validationCatalog reuses committed warm state read-only and invalidates immediately on auth change", () =>
+    projectTest(async () => {
+      const providerID = "openai"
+      const originalAuth = await Auth.get(providerID)
+      const originalEnvKey = process.env.OPENAI_API_KEY
+      delete process.env.OPENAI_API_KEY
+      try {
+        const baseCatalog = await ModelsDev.get()
+        const modelID = Object.keys(baseCatalog[providerID]?.models ?? {})[0]
+        if (!modelID) throw new Error("Expected at least one OpenAI model in ModelsDev catalog")
+        await Auth.set(providerID, { type: "api", key: "test-key-v1" })
+        await Provider.resetAll()
+
+        const committedConfig = await Config.get()
+        // Warm the default project provider cache (as GET /provider does).
+        const warmCatalog = await Provider.catalog()
+        expect(warmCatalog.providers[providerID]?.models[modelID]?.id).toBe(modelID)
+
+        // Read-only validation against the exact committed config reuses the warm ProviderState snapshot directly.
+        const reusedValidation = await Provider.validationCatalog(committedConfig, "project")
+        expect(reusedValidation.database).toBe(warmCatalog.database)
+        expect(reusedValidation.providers[providerID]?.models[modelID]?.id).toBe(modelID)
+
+        // An uncommitted candidate with a distinct config builds an isolated snapshot without mutating committed state.
+        const candidateValidation = await Provider.validationCatalog(
+          { ...committedConfig, disabled_providers: [...(committedConfig.disabled_providers ?? []), providerID] },
+          "project",
+        )
+        expect(candidateValidation.providers[providerID]).toBeUndefined()
+        expect((await Provider.catalog()).providers[providerID]?.models[modelID]?.id).toBe(modelID)
+
+        // Removing auth immediately invalidates the cache digest and reflects the new auth state.
+        await Auth.remove(providerID)
+        const postRemoveValidation = await Provider.validationCatalog(committedConfig, "project")
+        expect(postRemoveValidation.providers[providerID]).toBeUndefined()
+      } finally {
+        if (originalEnvKey === undefined) delete process.env.OPENAI_API_KEY
+        else process.env.OPENAI_API_KEY = originalEnvKey
+        if (originalAuth) await Auth.set(providerID, originalAuth)
+        else await Auth.remove(providerID)
+        await Provider.resetAll()
       }
     }))
 })

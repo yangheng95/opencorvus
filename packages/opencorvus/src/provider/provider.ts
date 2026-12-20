@@ -737,29 +737,52 @@ export namespace Provider {
     "provider",
   )
 
-  async function cachedState(
-    states: CanonicalCache<Promise<ProviderState>>,
+  async function stateCacheSource(
     snapshot: Config.Info,
     configAvailable: boolean,
-    init: () => Promise<ProviderState>,
-  ): Promise<ProviderState> {
-    if (containsRuntimeCapability(snapshot)) return init()
+  ) {
+    if (containsRuntimeCapability(snapshot)) return undefined
     // A sibling process may replace auth.json without triggering this process's route invalidation.
     // On a read error, build an uncached projection carrying the normal auth.read issue.
     const auth = await Auth.generations().catch((error) => {
       if (!Auth.findReadError(error)) throw error
       return undefined
     })
-    if (!auth) return init()
+    if (!auth) return undefined
     let catalog: string
     try {
       catalog = ModelsDev.revision()
     } catch {
       // Preserve the normal catalog.read issue on a stat failure.
-      return init()
+      return undefined
     }
-    const source = canonicalDigestSource("opencorvus.provider.config-state.v4", { config: snapshot, configAvailable, auth, catalog })
-    const existing = states.get(source)
+    return canonicalDigestSource("opencorvus.provider.config-state.v4", { config: snapshot, configAvailable, auth, catalog })
+  }
+
+  async function readCachedState(
+    caches: ReadonlyArray<CanonicalCache<Promise<ProviderState>>>,
+    snapshot: Config.Info,
+    configAvailable: boolean,
+  ): Promise<ProviderState | undefined> {
+    const source = await stateCacheSource(snapshot, configAvailable)
+    if (!source) return undefined
+    for (const cache of caches) {
+      const existing = cache.get(source)
+      if (existing) return existing
+    }
+    return undefined
+  }
+
+  async function cachedState(
+    states: CanonicalCache<Promise<ProviderState>>,
+    snapshot: Config.Info,
+    configAvailable: boolean,
+    init: () => Promise<ProviderState>,
+    readThrough?: CanonicalCache<Promise<ProviderState>>,
+  ): Promise<ProviderState> {
+    const source = await stateCacheSource(snapshot, configAvailable)
+    if (!source) return init()
+    const existing = states.get(source) ?? readThrough?.get(source)
     if (existing) return existing
     const next = init().then((state) => {
       if (state.issues.some((issue) => issue.phase === "catalog.read")) states.delete(source, next)
@@ -777,7 +800,13 @@ export namespace Provider {
     if (!config) config = await Config.get()
     const snapshot = Config.Info.parse(config)
     const init = () => buildState(snapshot, { configAvailable })
-    return cachedState(isDefault ? defaultStates() : scopedStates(), snapshot, configAvailable, init)
+    return cachedState(
+      isDefault ? defaultStates() : scopedStates(),
+      snapshot,
+      configAvailable,
+      init,
+      isDefault ? scopedStates() : defaultStates(),
+    )
   }
 
   function globalBuildOptions(configAvailable = true) {
@@ -989,9 +1018,19 @@ export namespace Provider {
     return globalStateFor(config, configAvailable).then(catalogFromState)
   }
 
-  /** An uncommitted candidate owns one current projection and never publishes into runtime state. */
+  /** An uncommitted candidate owns one current projection and never publishes into runtime state.
+   *  When no custom plugin modules are referenced, an exact digest hit against already-committed
+   *  runtime state (matching config, auth generations, and catalog revision) is reused read-only. */
   export async function validationCatalog(config: Config.Info, scope: "project" | "global" = "project") {
     const snapshot = Config.Info.parse(config)
+    if (!snapshot.plugin?.length) {
+      const existing = await readCachedState(
+        scope === "global" ? [globalScopedStates] : [defaultStates(), scopedStates()],
+        snapshot,
+        true,
+      )
+      if (existing) return catalogFromState(existing)
+    }
     return catalogFromState(await buildState(snapshot, scope === "global" ? globalBuildOptions() : {}))
   }
 

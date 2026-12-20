@@ -80,6 +80,11 @@ export interface SseStartOptions {
   replayLive?: boolean
   directory?: string
   connectionStatus?: Extract<SseConnectionStatus, "connecting" | "reconnecting">
+  /** Initial selection opens already launch `projectComposerModelFromSession`
+   *  concurrently; skip the redundant handshake refresh so `task.connected` /
+   *  `session.connected` does not abort that in-flight projection. Reconnects
+   *  and explicit stream reopens leave this true (default). */
+  refreshComposerModelOnConnect?: boolean
 }
 
 function ssePayloadSample(data: string): string {
@@ -489,7 +494,9 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
               }
               mergeSessionConnectionSnapshot(source, event.payload)
             }
-            void refreshActiveComposerModelFromSession()
+            if (options.refreshComposerModelOnConnect !== false) {
+              void refreshActiveComposerModelFromSession()
+            }
             return
           }
           recordSelectedTaskSseUpdate(event, taskID)

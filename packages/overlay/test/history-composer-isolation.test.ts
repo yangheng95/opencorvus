@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, configure } from "../src/services/api"
 import { selectTask } from "../src/services/task"
 import { beginWorkspaceSelection } from "../src/services/workspace"
-import { stopSSE } from "../src/services/sse"
+import { startSSE, stopSSE } from "../src/services/sse"
 import { resetConversationProjection, retireConversationSource } from "../src/services/conversation"
 import { clearComposerModelProjection } from "../src/services/composer-model"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   HOST_CAPABILITIES,
+  transportRequestSignal,
   type HostTransport,
   type StreamHandlers,
   type StreamOpenRequest,
@@ -247,4 +248,87 @@ test("a typed historical load failure retains the original Task selection error 
   expect(error).toMatchObject({ status: 409, body: historyFailure, requestID: "history-request" })
   expect(boardStore.taskSelectionError).toMatchObject({ taskID, directory, title: "Owned history" })
   expect(boardStore.taskSwitching).toBe(false)
+})
+
+test("initial Task selection settles its single session config projection across task.connected, while reconnect refreshes", async () => {
+  const opens: Array<{ request: StreamOpenRequest; handlers: StreamHandlers; closed: boolean }> = []
+  const configSignals: Array<AbortSignal | undefined> = []
+  let releaseFirstConfig!: (response: TransportResponse) => void
+  let configCallCount = 0
+
+  const transport: HostTransport = {
+    kind: "browser",
+    capabilities: HOST_CAPABILITIES.browser,
+    async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+      if (request.path === `task/${taskID}/conversation`) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { "x-opencorvus-request-id": "history-request" },
+          body: history() as T,
+        }
+      }
+      if (request.path === `session/${sessionID}/config`) {
+        configCallCount += 1
+        configSignals.push(transportRequestSignal(request))
+        if (configCallCount === 1) {
+          return (await new Promise<TransportResponse>((resolve) => {
+            releaseFirstConfig = resolve
+          })) as TransportResponse<T>
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { "x-opencorvus-request-id": "config-reconnect" },
+          body: { config: { model: "openai/reconnected-model" }, origin: {} } as T,
+        }
+      }
+      throw new Error(`Unexpected service request ${request.path}`)
+    },
+    openStream(request, handlers) {
+      const entry = { request, handlers, closed: false }
+      opens.push(entry)
+      return {
+        close() {
+          entry.closed = true
+        },
+      }
+    },
+    async native(command) {
+      if (command.kind === "settings.save") return command.payload
+      throw new Error(`Unexpected native service ${command.kind}`)
+    },
+  }
+  __setHostTransportForTest(transport)
+
+  await selectTask(taskID, { selectionEpoch: beginWorkspaceSelection() })
+  settleFrames()
+  expect(opens).toHaveLength(1)
+  expect(configCallCount).toBe(1)
+
+  // Initial task.connected arrives while the initial session config projection is still in flight.
+  opens[0]!.handlers.onOpen?.()
+  opens[0]!.handlers.onEvent?.(JSON.stringify({ type: "task.connected", payload: {} }))
+  await Promise.resolve()
+  expect(configCallCount).toBe(1)
+  expect(configSignals[0]?.aborted).toBe(false)
+
+  releaseFirstConfig({
+    ok: true,
+    status: 200,
+    headers: { "x-opencorvus-request-id": "config-initial" },
+    body: { config: { model: "openai/gpt-6.2-sol" }, origin: {} },
+  })
+  for (let i = 0; i < 40 && appStore.composerModel !== "openai/gpt-6.2-sol"; i++) await Promise.resolve()
+  expect(appStore.composerModel).toBe("openai/gpt-6.2-sol")
+  expect(appStore.composerModelIssue).toBeNull()
+
+  // Subsequent stream reconnect (default refreshComposerModelOnConnect=true) refreshes canonical config.
+  startSSE({ kind: "task", id: taskID }, 7, { directory, connectionStatus: "reconnecting" })
+  expect(opens).toHaveLength(2)
+  opens[1]!.handlers.onOpen?.()
+  opens[1]!.handlers.onEvent?.(JSON.stringify({ type: "task.connected", payload: {} }))
+  for (let i = 0; i < 40 && appStore.composerModel !== "openai/reconnected-model"; i++) await Promise.resolve()
+  expect(configCallCount).toBe(2)
+  expect(appStore.composerModel).toBe("openai/reconnected-model")
 })

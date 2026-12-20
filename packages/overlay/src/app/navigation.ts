@@ -279,7 +279,7 @@ export async function openMissionSession(
       authority,
     })
     if (!owns()) return false
-    startSSE(source, 0, { directory: missionDirectory, authority })
+    startSSE(source, 0, { directory: missionDirectory, authority, refreshComposerModelOnConnect: false })
     void projectComposerModelFromSession(
       { sessionID: result.sessionID, directory: missionDirectory, authority },
       () =>
