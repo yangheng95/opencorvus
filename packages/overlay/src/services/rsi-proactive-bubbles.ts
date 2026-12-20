@@ -7,6 +7,8 @@ import { isManualWindowReady, pending, summarizeRsiReadiness } from "../componen
 import {
   rsiDockProjection,
   type RsiDockLiveStatus,
+  type RsiProactiveOpportunity,
+  type RsiProactiveScenarioId,
   rsiDockOpen,
   rsiProactiveBubblesEnabled,
   setRsiDockProjection,
@@ -14,11 +16,7 @@ import {
 } from "../store/rsi-dock"
 import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "./rsi-genome"
 
-export type RsiProactiveScenarioId =
-  | "crystallize_skill"
-  | "distill_expert_squad"
-  | "optimize_workflow"
-  | "prune_degraded_skill"
+export type { RsiProactiveOpportunity } from "../store/rsi-dock"
 
 export type RsiProactiveMotif =
   | "orbit-crystal"
@@ -101,22 +99,6 @@ const SCENARIO_BY_ID = new Map<RsiProactiveScenarioId, RsiProactiveScenarioSpec>
 
 export function proactiveScenarioSpec(id: RsiProactiveScenarioId): RsiProactiveScenarioSpec {
   return SCENARIO_BY_ID.get(id)!
-}
-
-export interface RsiProactiveOpportunity {
-  id: RsiProactiveScenarioId
-  signature: string
-  scope: RsiScope
-  scopeKey: string
-  projectID: string | null
-  projectDirectory: string
-  metrics: {
-    occurrences: number
-    signals: number
-    frictionCount: number
-    pruneCount: number
-    skillName?: string
-  }
 }
 
 export function detectProactiveOpportunities(

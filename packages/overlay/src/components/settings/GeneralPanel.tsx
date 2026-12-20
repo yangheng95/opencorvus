@@ -1,8 +1,8 @@
 import { Feedback } from "../ui/Feedback"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
-import { ensureDesktopNotificationPermission } from "../../services/desktop-notifications"
+import { ensureDesktopNotificationPermission, type DesktopNotificationIssue } from "../../services/desktop-notifications"
 import { logExportOutcome, startLogSupportBundleExport } from "../../services/log-export"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, patchGlobalConfig } from "../../services/config"
@@ -24,11 +24,19 @@ const projectReadSummaries = [
 ] as const
 
 let desktopNotificationAction = 0
-let persistedDesktopNotificationError = ""
-const desktopNotificationErrorSubscribers = new Set<(value: string) => void>()
+const [desktopNotificationIssue, setDesktopNotificationIssue] = createSignal<DesktopNotificationIssue>()
+
+function notificationMessage(issue: DesktopNotificationIssue) {
+  if (issue.kind === "save") return t("settings.save_failed", { error: formatErrorSummary(issue.error) })
+  if (issue.kind === "permission-error") {
+    return t("settings.notification_permission_failed", { error: formatErrorSummary(issue.error) })
+  }
+  return t("settings.desktop_notifications_permission_unavailable", {
+    permission: t(`settings.notification_permission.${issue.permission}`),
+  })
+}
 
 export default function GeneralPanel() {
-  const [desktopNotificationError, setDesktopNotificationError] = createSignal(persistedDesktopNotificationError)
   const [gitPreferenceError, setGitPreferenceError] = createSignal("")
   const [savingPrediction, setSavingPrediction] = createSignal(false)
   const [predictionError, setPredictionError] = createSignal("")
@@ -60,17 +68,6 @@ export default function GeneralPanel() {
           details: formatErrorDetails(notice.error),
         }
   })
-  const receiveDesktopNotificationError = (value: string) => setDesktopNotificationError(value)
-  desktopNotificationErrorSubscribers.add(receiveDesktopNotificationError)
-  onCleanup(() => desktopNotificationErrorSubscribers.delete(receiveDesktopNotificationError))
-
-  // ── Handlers ──
-
-  function writeDesktopNotificationError(value: string): void {
-    persistedDesktopNotificationError = value
-    for (const subscriber of desktopNotificationErrorSubscribers) subscriber(value)
-  }
-
   async function handleDesktopNotificationsChange(enabled: boolean) {
     const action = ++desktopNotificationAction
     const ownsAction = () => desktopNotificationAction === action && settingsStore.desktopNotifications === enabled
@@ -81,22 +78,22 @@ export default function GeneralPanel() {
         onFailure({ error, confirmed }) {
           if (!ownsAction()) return
           setSettingsStore("desktopNotifications", confirmed.desktopNotifications)
-          writeDesktopNotificationError(formatErrorSummary(error))
+          setDesktopNotificationIssue({ kind: "save", error })
         },
       })
     } catch {
       return
     }
     if (!ownsAction()) return
-    writeDesktopNotificationError("")
+    setDesktopNotificationIssue(undefined)
     if (!enabled) return
     try {
       const permission = await ensureDesktopNotificationPermission()
       if (!ownsAction() || permission === "granted") return
-      writeDesktopNotificationError(t("settings.desktop_notifications_permission_unavailable", { permission }))
+      setDesktopNotificationIssue({ kind: "permission", permission })
     } catch (permissionError) {
       if (!ownsAction()) return
-      writeDesktopNotificationError(formatErrorSummary(permissionError))
+      setDesktopNotificationIssue({ kind: "permission-error", error: permissionError })
     }
   }
 
@@ -138,11 +135,13 @@ export default function GeneralPanel() {
             />
           }
         />
-        {desktopNotificationError() ? (
-          <Feedback tone="error" data-ui="settings-desktop-notification-status">
-            {t("settings.save_failed", { error: desktopNotificationError() })}
-          </Feedback>
-        ) : null}
+        <Show when={desktopNotificationIssue()}>
+          {(issue) => (
+            <Feedback tone={issue().kind === "permission" ? "warning" : "error"} data-ui="settings-desktop-notification-status">
+              {notificationMessage(issue())}
+            </Feedback>
+          )}
+        </Show>
         <SettingsRow
           title={<label for="settings-offer-git-init">{t("settings.offer_git_init")}</label>}
           desc={t("settings.offer_git_init_hint")}

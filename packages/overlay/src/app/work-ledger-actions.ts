@@ -15,6 +15,7 @@ import {
   openMissionWithUILifecycle,
 } from "./navigation"
 import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, apiJson } from "../services/api"
+import type { MissionDeletion } from "../services/mission-deletion"
 import { t, localeTag } from "../utils/i18n"
 import { appStore } from "../store/app"
 import { showAppDialog } from "../services/app-dialog"
@@ -445,10 +446,12 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
 }
 
 export async function confirmDeleteMissionBoardMission(
-  mission: MissionRecord,
+  mission: MissionDeletion,
   opener: HTMLButtonElement | undefined,
+  signal: AbortSignal,
 ): Promise<boolean> {
   const confirmation = await showAppDialog({
+    signal,
     title: t("mission_board.delete.title"),
     message: t("mission_board.delete.confirm", { title: mission.title || mission.missionID }),
     cancel: true,
@@ -459,8 +462,9 @@ export async function confirmDeleteMissionBoardMission(
   return confirmation.confirmed
 }
 
-export async function deleteMissionBoardMission(mission: MissionRecord): Promise<boolean> {
-  const authority = captureApiAuthority()
+export async function deleteMissionBoardMission(mission: MissionDeletion): Promise<boolean> {
+  const { authority } = mission
+  assertApiAuthorityCurrent(authority)
   const deleted = await deleteMission(
     { missionID: mission.missionID, directory: mission.directory, authority },
     {

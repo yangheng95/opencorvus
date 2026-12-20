@@ -2,31 +2,11 @@ import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-p
 import { isStoredAttachmentUrl } from "./attachment-resource"
 import { normalizeAgentRole, type AgentRole } from "./message"
 import { isBoundaryMessagePart, toolAttachments } from "./message-part"
-import type { CardNode } from "../store/card-tree"
+import type { CardNode, ScreenshotBrowserItem } from "../store/card-tree"
 
 export const SCREENSHOT_BROWSER_ITEM_LIMIT = 120
 
-export interface ScreenshotBrowserItem {
-  id: string
-  role: AgentRole
-  ownerKey: string
-  ownerID: string
-  ownerRole: AgentRole
-  ownerSessionID: string
-  ownerMessageID: string
-  ownerTime: number
-  ownerLabel: string
-  src: string
-  thumbnailSrc: string
-  alt: string
-  filename?: string
-  title: string
-  detail: string
-  time: number
-  messageID: string
-  partID: string
-  source: "file" | "tool-browser-evidence" | "tool-attachment"
-}
+export type { ScreenshotBrowserItem } from "../store/card-tree"
 
 export { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT }
 

@@ -2,7 +2,6 @@ import { apiJson } from "./api"
 import type { MailboxListResponse } from "@opencorvus-ai/sdk"
 import { subscribeMailboxChanges } from "./sse"
 
-export type MailboxCategory = "progress" | "status" | "notification"
 export type MailboxView = "active" | "archived"
 export type MailboxAction = "read" | "archive" | "restore"
 

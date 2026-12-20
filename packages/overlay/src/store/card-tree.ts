@@ -23,11 +23,33 @@
 // fine-grained reactivity handles the rest.
 
 import { createStore, produce, reconcile } from "solid-js/store"
-import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
+import type { AgentRole } from "../utils/message"
 import type { ContextKind } from "../utils/message-origin"
 import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
 import type { SessionStatus, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
+
+export interface ScreenshotBrowserItem {
+  id: string
+  role: AgentRole
+  ownerKey: string
+  ownerID: string
+  ownerRole: AgentRole
+  ownerSessionID: string
+  ownerMessageID: string
+  ownerTime: number
+  ownerLabel: string
+  src: string
+  thumbnailSrc: string
+  alt: string
+  filename?: string
+  title: string
+  detail: string
+  time: number
+  messageID: string
+  partID: string
+  source: "file" | "tool-browser-evidence" | "tool-attachment"
+}
 
 export type CardKind =
   | "agent" // per-session agent card (orchestrator, build worker, planner, ...)

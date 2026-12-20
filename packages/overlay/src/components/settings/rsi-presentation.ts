@@ -8,8 +8,7 @@ import type {
   RsiScope,
   RsiSkillItem,
 } from "../../services/rsi-genome"
-import type { RsiProactiveOpportunity } from "../../services/rsi-proactive-bubbles"
-import type { RsiDockSubTab } from "../../store/rsi-dock"
+import type { RsiProactiveOpportunity, RsiDockSubTab } from "../../store/rsi-dock"
 
 export type RsiMainSection = "insights" | "capabilities" | "history"
 export type RsiDevToolSection = "assets" | "operations" | "logs"

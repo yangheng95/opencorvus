@@ -551,7 +551,7 @@ export function PermissionsSettingsGroup() {
                                 <li>
                                   <div>
                                     <span>{eventLabel(event)}</span>
-                                    <time title={new Date(event.time_created).toISOString()}>
+                                    <time title={new Date(event.time_created).toLocaleString(localeTag())} dateTime={new Date(event.time_created).toISOString()}>
                                       {new Date(event.time_created).toLocaleTimeString(localeTag())}
                                     </time>
                                   </div>

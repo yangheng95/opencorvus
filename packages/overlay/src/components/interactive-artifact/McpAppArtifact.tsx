@@ -9,7 +9,8 @@ import {
   type McpUiStyles,
 } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createUniqueId, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createLifecycleRefresh } from "./lifecycle-refresh"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import {
   loadSessionInteractiveArtifact,
@@ -29,7 +30,7 @@ import { promptSessionMessage } from "../../services/chat"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { AppLog } from "../../utils/log"
 import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-layer"
-import { getLocale, t } from "../../utils/i18n"
+import { getLocale, localeTag, t } from "../../utils/i18n"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -76,7 +77,7 @@ function hostErrorDetail(error: unknown): string {
       if (typeof message === "string" && message.trim()) return message.trim()
     }
   }
-  return `MCP App request failed with HTTP ${error.status}`
+  return t("artifact.mcp_app.http_failed", { status: String(error.status) })
 }
 
 function hostStyleContext(): McpUiHostContext["styles"] {
@@ -134,7 +135,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const owns = () => !disposed && isApiAuthorityCurrent(authority)
   const assertCurrent = () => {
     assertApiAuthorityCurrent(authority)
-    if (disposed || teardownPromise) throw new DOMException("MCP App view retired", "AbortError")
+    if (disposed || teardownPromise) throw new DOMException(t("artifact.mcp_app.retired"), "AbortError")
   }
   let frame!: HTMLIFrameElement
   let shell!: HTMLElement
@@ -146,7 +147,15 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   let lifecycleQueue = Promise.resolve()
   let lifecycleFingerprint = ""
   let fullInputSent = false
-  let lifecycleTimeUpdated = 0
+  const refreshLifecycle = createLifecycleRefresh(() => owns() && !teardownPromise)
+  const [refreshError, setRefreshError] = createSignal<{ cause: unknown }>()
+  const [delivery, setDelivery] = createSignal<
+    { status: "pending" | "delivered" } | { status: "failed"; cause: unknown }
+  >()
+  const deliveryFailure = () => {
+    const result = delivery()
+    return result?.status === "failed" ? result : undefined
+  }
   let appInitialized = false
   const [lifecyclePayload, setLifecyclePayload] = createSignal(props.payload)
   const [availableModes, setAvailableModes] = createSignal<McpUiDisplayMode[]>(["inline"])
@@ -156,6 +165,9 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const [closed, setClosed] = createSignal(false)
   const [bridgeConnected, setBridgeConnected] = createSignal(false)
   const [confirmation, setConfirmation] = createSignal<Confirmation>()
+  const descriptionID = createUniqueId()
+  let cancelButton: HTMLButtonElement | undefined
+  let returnFocus: HTMLElement | undefined
   const [hostError, setHostError] = createSignal("")
   const [hostTheme, setHostTheme] = createSignal<"light" | "dark">(appliedColorScheme())
 
@@ -206,6 +218,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const askConfirmation = (input: Omit<Confirmation, "resolve">): Promise<boolean> => {
     assertCurrent()
     if (confirmation()) return Promise.resolve(false)
+    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : frame
     return new Promise<boolean>((resolve) => setConfirmation({ ...input, resolve }))
   }
 
@@ -213,8 +226,20 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     const pending = confirmation()
     if (!pending) return
     setConfirmation(undefined)
+    const target = returnFocus
+    returnFocus = undefined
+    queueMicrotask(() => {
+      if (owns() && !confirmation() && target?.isConnected) target.focus({ preventScroll: true })
+    })
     pending.resolve(approved)
   }
+
+  createEffect(() => {
+    const pending = confirmation()
+    if (pending) queueMicrotask(() => {
+      if (owns() && confirmation() === pending) cancelButton?.focus({ preventScroll: true })
+    })
+  })
 
   const leaveTopLayer = async () => {
     closeArtifactWorkspace(shell)
@@ -262,7 +287,11 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         if (!bridge || !owns() || teardownPromise) return
         const lifecycle = payload.tool.lifecycle
         const fingerprint = JSON.stringify(lifecycle)
-        if (fingerprint === lifecycleFingerprint) return
+        if (fingerprint === lifecycleFingerprint) {
+          setDelivery({ status: "delivered" })
+          return
+        }
+        setDelivery({ status: "pending" })
         if (lifecycle.status === "input-streaming") {
           await bridge.sendToolInputPartial({ arguments: lifecycle.partialInput })
         } else {
@@ -276,14 +305,17 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
           } else if (lifecycle.status === "cancelled") {
             await bridge.sendToolCancelled({ reason: lifecycle.reason })
           } else if (lifecycle.status === "error") {
-            setHostError(lifecycle.message)
             await bridge.sendToolCancelled({ reason: lifecycle.message })
           }
         }
-        if (owns() && !teardownPromise) lifecycleFingerprint = fingerprint
+        if (owns() && !teardownPromise) {
+          lifecycleFingerprint = fingerprint
+          setDelivery({ status: "delivered" })
+        }
       })
       .catch((error) => {
         if (!owns() || teardownPromise) return
+        setDelivery({ status: "failed", cause: error })
         AppLog.error("mcp-app", "Tool lifecycle delivery failed", {
           artifactID: props.artifactID,
           error: String(error),
@@ -320,14 +352,14 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const download = async (contents: McpUiDownloadFileRequest["params"]["contents"]): Promise<void> => {
     assertCurrent()
     if (contents.length === 0 || contents.length > MCP_APP_MAX_DOWNLOAD_FILES) {
-      throw new Error(`MCP App downloads must contain 1-${MCP_APP_MAX_DOWNLOAD_FILES} resources`)
+      throw new Error(t("artifact.mcp_app.download_count", { limit: MCP_APP_MAX_DOWNLOAD_FILES }))
     }
     const approved = await askConfirmation({
       kind: "download",
       title: t("artifact.mcp_app.confirm_download_title"),
-      detail: t("artifact.mcp_app.confirm_download_detail", { count: contents.length }),
+      detail: t("artifact.mcp_app.confirm_download_detail", { count: contents.length.toLocaleString(localeTag()) }),
     })
-    if (!approved) throw new Error("MCP App download was rejected")
+    if (!approved) throw new DOMException(t("artifact.mcp_app.download_rejected"), "AbortError")
     assertCurrent()
 
     let totalBytes = 0
@@ -347,7 +379,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         const payload = mcpAppDownloadBytes(resource, MCP_APP_MAX_DOWNLOAD_BYTES - totalBytes)
         totalBytes += payload.byteLength
         if (totalBytes > MCP_APP_MAX_DOWNLOAD_BYTES) {
-          throw new Error(`MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes`)
+          throw new Error(t("artifact.mcp_app.download_limit", { limit: MCP_APP_MAX_DOWNLOAD_BYTES.toLocaleString(localeTag()) }))
         }
         await downloadBlob(
           new Blob([new Uint8Array(payload).buffer], { type: mimeType }),
@@ -449,7 +481,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     bridge.onopenlink = async ({ url }) => {
       try {
         assertCurrent()
-        if (!canOpenLinks) throw new Error("This OpenCorvus Host cannot open external links")
+        if (!canOpenLinks) throw new Error(t("artifact.mcp_app.links_unsupported"))
         const parsed = externalUrl(url)
         const approved = await askConfirmation({
           kind: "link",
@@ -462,6 +494,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         return {}
       } catch (error) {
         if (!owns()) return { isError: true }
+        setHostError(hostErrorDetail(error))
         AppLog.warn("mcp-app", "Open-link request rejected", {
           artifactID: props.artifactID,
           error: String(error),
@@ -475,6 +508,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         return {}
       } catch (error) {
         if (!owns()) return { isError: true }
+        if (!(error instanceof DOMException && error.name === "AbortError")) setHostError(hostErrorDetail(error))
         AppLog.warn("mcp-app", "Download request rejected", {
           artifactID: props.artifactID,
           error: String(error),
@@ -524,28 +558,27 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         if (!owns() || teardownPromise) return
         if (event.type === "mcp-app.connected" || event.type === "mcp-app.lifecycle_changed") {
           if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== props.artifactID) return
-          void loadSessionInteractiveArtifact({
-            authority,
-            sessionID: props.sessionID,
-            artifactID: props.artifactID,
-            directory: props.directory,
-          })
-            .then((artifact) => {
-              if (!owns() || teardownPromise || artifact.timeUpdated < lifecycleTimeUpdated) return
+          void refreshLifecycle(
+            () => loadSessionInteractiveArtifact({
+              authority,
+              sessionID: props.sessionID,
+              artifactID: props.artifactID,
+              directory: props.directory,
+            }),
+            (artifact) => {
               if (artifact.payload.renderer === "mcp-app@1") {
-                lifecycleTimeUpdated = artifact.timeUpdated
-                setHostError("")
+                setRefreshError(undefined)
                 deliverToolLifecycle(artifact.payload)
               }
-            })
-            .catch((error) => {
-              if (!owns() || teardownPromise) return
-              setHostError(hostErrorDetail(error))
+            },
+            (error) => {
+              setRefreshError({ cause: error })
               AppLog.warn("mcp-app", "Tool lifecycle refresh failed", {
                 artifactID: props.artifactID,
                 error: String(error),
               })
-            })
+            },
+          )
           return
         }
         if (event.type === "mcp-app.heartbeat" || event.serverID !== props.payload.server.id) return
@@ -711,19 +744,55 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
       <Show when={!closed()} fallback={<div class="msg-artifact-state">{t("artifact.mcp_app.closed")}</div>}>
         <Show when={confirmation()}>
           {(pending) => (
-            <div class="msg-artifact-app__confirmation" role="alertdialog" aria-label={pending().title}>
+            <div
+              class="msg-artifact-app__confirmation"
+              role="alertdialog"
+              aria-label={pending().title}
+              aria-describedby={descriptionID}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.preventDefault()
+                event.stopPropagation()
+                answerConfirmation(false)
+              }}
+            >
               <div>
                 <strong>{pending().title}</strong>
-                <p>{pending().detail}</p>
+                <p id={descriptionID}>{pending().detail}</p>
               </div>
               <div class="msg-artifact-app__confirmation-actions">
-                <Button variant="ghost" size="sm" tone="neutral" onClick={() => answerConfirmation(false)}>
+                <Button ref={cancelButton} variant="ghost" size="sm" tone="neutral" onClick={() => answerConfirmation(false)}>
                   {t("common.cancel")}
                 </Button>
                 <Button variant="solid" size="sm" tone="accent" onClick={() => answerConfirmation(true)}>
                   {t("common.continue")}
                 </Button>
               </div>
+            </div>
+          )}
+        </Show>
+        <Show when={(() => {
+          const lifecycle = lifecyclePayload().tool.lifecycle
+          return lifecycle.status === "error" && lifecycle.message
+        })()}>
+          {(message) => <div class="msg-artifact-app__error" role="alert">{message()}</div>}
+        </Show>
+        <Show when={refreshError()}>
+          {(issue) => (
+            <div class="msg-artifact-app__error" role="alert">
+              <strong>{t("artifact.mcp_app.refresh_failed")}</strong>
+              <span>{hostErrorDetail(issue().cause)}</span>
+            </div>
+          )}
+        </Show>
+        <Show when={deliveryFailure()}>
+          {(issue) => (
+            <div class="msg-artifact-app__error" role="alert">
+              <strong>{t("artifact.mcp_app.delivery_failed")}</strong>
+              <span>{hostErrorDetail(issue().cause)}</span>
+              <Button variant="outline" size="sm" tone="neutral" onClick={() => deliverToolLifecycle(lifecyclePayload())}>
+                {t("artifact.mcp_app.redeliver")}
+              </Button>
             </div>
           )}
         </Show>

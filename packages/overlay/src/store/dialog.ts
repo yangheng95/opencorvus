@@ -1,5 +1,38 @@
 import { createStore } from "solid-js/store"
-import type { AppDialogOptions } from "../services/app-dialog"
+
+export type AppDialogOptions = {
+  title?: string
+  message?: string
+  details?: string
+  kind?: string
+  okLabel?: string
+  submittingLabel?: string
+  /** An in-flight read may be abandoned without waiting for a write receipt. */
+  cancelWhileSubmitting?: boolean
+  okTone?: "accent" | "danger"
+  cancelLabel?: string
+  cancel?: boolean
+  input?: boolean
+  inputType?: "text" | "password"
+  inputLabel?: string
+  inputPlaceholder?: string
+  inputValue?: string
+  inputRequired?: boolean
+  inputRequiredMessage?: string
+  inputMaxLength?: number
+  inputError?: string
+  returnFocusTarget?: () => HTMLElement | null
+  select?: boolean
+  selectLabel?: string
+  selectValue?: string
+  selectOptions?: Array<{ value: string; label?: string }>
+  /**
+   * An external URL offered as a button in the dialog footer. The open happens
+   * inside that click, which is the only way a browser will allow it — a flow
+   * that opens after an await has already lost its user activation.
+   */
+  link?: { url: string; label: string }
+}
 
 export type ConfigDialogTab =
   | "general"

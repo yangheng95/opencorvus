@@ -13,14 +13,14 @@ export interface ProviderSaveFollowup {
   run(): Promise<readonly ProviderSaveIssue[] | void>
 }
 
-/** Preserve each stage's result while observing the provider after writes settle. */
+/** A dispatched write belongs to its connection. Hiding the form only retires its UI receipt. */
 export async function settleProviderSaveFollowups(
   operations: readonly ProviderSaveFollowup[],
-  owns: () => boolean,
+  ownsTransaction: () => boolean,
 ): Promise<ProviderSaveIssue[]> {
   const issues: ProviderSaveIssue[] = []
   for (const operation of operations) {
-    if (!owns()) break
+    if (!ownsTransaction()) break
     try {
       const result = await operation.run()
       if (result) {

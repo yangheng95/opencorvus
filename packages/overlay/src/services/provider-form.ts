@@ -7,7 +7,6 @@ export const CUSTOM_PROVIDER_PROTOCOLS = [
   "@ai-sdk/google",
 ] as const
 
-export type CustomProviderProtocol = (typeof CUSTOM_PROVIDER_PROTOCOLS)[number]
 
 export interface ProviderFormValues {
   name: string

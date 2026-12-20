@@ -1,5 +1,25 @@
-import type { WorkspaceSearchFileGroup } from "../services/workspace-search"
 import { isWindowsPath, normalizeProjectFilePath } from "./server-path"
+
+export interface WorkspaceSearchSubmatch {
+  startByte: number
+  endByte: number
+  text: string
+}
+
+export interface WorkspaceSearchMatch {
+  path: string
+  lineNumber: number
+  lineText: string
+  submatches: WorkspaceSearchSubmatch[]
+  firstColumn: number
+}
+
+export interface WorkspaceSearchFileGroup {
+  path: string
+  fileName: string
+  directory: string
+  matches: WorkspaceSearchMatch[]
+}
 
 export function searchPathKey(path: string, directory: string): string {
   const normalized = normalizeProjectFilePath(path, directory)

@@ -338,6 +338,7 @@ export function FileEditorPane(props: {
   } | undefined
   let decisionRevision = 0
   let loadGeneration = 0
+  let primaryRead: AbortController | undefined
   let adoptedComparisonGeneration: number | undefined
   const [draftRevision, bumpDraftRevision] = createSignal(0)
   const [pendingCell, setPendingCell] = createSignal<() => boolean>()
@@ -1254,6 +1255,7 @@ export function FileEditorPane(props: {
       }
       activeTargetIdentity = identity
       contentAuthority = authority
+      primaryRead?.abort()
       const generation = ++loadGeneration
       saveGeneration += 1
       reloadGeneration += 1
@@ -1270,12 +1272,15 @@ export function FileEditorPane(props: {
       if (!file) return
       const focusOrigin = revealRequested ? revealFocusOrigin() : null
       setLoading(true)
-      const current = () => generation === loadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
-      void readFileContent(file, authority).then((next) => {
+      const controller = primaryRead = new AbortController()
+      const current = () => !controller.signal.aborted && generation === loadGeneration &&
+        ownsFileTarget(file) && isApiAuthorityCurrent(authority)
+      void readFileContent(file, authority, controller.signal).then((next) => {
         if (current()) applyContent(next && { value: next, target: file, readerAuthority: authority }, observed)
       }, (cause) => {
         if (current()) setLoadFailure({ error: cause })
       }).finally(() => {
+        if (primaryRead === controller) primaryRead = undefined
         if (!current()) return
         setLoading(false)
         const action = loadFailure() ? loadRetryButton : originalDownloadOnly() ? binaryDownloadButton : undefined
@@ -1436,6 +1441,7 @@ export function FileEditorPane(props: {
     retireComparison()
     retireDownload()
     draftCopyDialog?.abort()
+    primaryRead?.abort()
     loadGeneration += 1
     reloadGeneration += 1
     saveGeneration += 1
@@ -1494,6 +1500,7 @@ export function FileEditorPane(props: {
         return
       }
       setLoadFailure(null)
+      primaryRead?.abort()
       loadGeneration++
       applyContent(next && { value: next, target: file, readerAuthority: authority }, observed)
     } catch (cause) {

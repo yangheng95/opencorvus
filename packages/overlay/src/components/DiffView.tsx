@@ -28,7 +28,8 @@ import {
   type RichDiffLine,
   type SplitDiffRow,
 } from "../utils/inline-diff"
-import type { ConversationDeferredToolState, ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
+import type { FileChange } from "../utils/file-change"
+import type { ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
 import { storedFilePresentation } from "./FilePart"
@@ -42,61 +43,7 @@ const ComparisonCodeEditor = lazy(async () => ({ default: (await import("./ui/Co
 
 // ── Types ──
 
-export type FileChangeReceipt =
-  | {
-      sessionID: string
-      messageID: string
-      partID: string
-      fileIndex?: number
-      directory?: string
-      deferredState?: ConversationDeferredToolState
-    }
-  | { artifactID: string; fileIndex: number }
-  | { sessionID: string; fileIndex: number }
-
-export type FileChangeIncompleteReason =
-  | "binary_versions"
-  | "excerpt"
-  | "missing_endpoints"
-  | "saved_session_flags_missing"
-  | "path_only"
-  | "deferred"
-  | "missing_message_facts"
-  | "ambiguous_tool_step"
-  | "non_normal_step"
-  | "intervening_tool"
-  | "changed_input_batch"
-  | "endpoint_discontinuity"
-  | "unsupported_lifecycle"
-  | "conflicting_receipt"
-  | "unknown_resource"
-
-export type FileChangeEvidence =
-  | { kind: "complete"; receipts: readonly FileChangeReceipt[] }
-  | { kind: "incomplete"; reason: FileChangeIncompleteReason; receipts: readonly FileChangeReceipt[] }
-
-export interface FileChange {
-  gitPatch?: string
-  /** Comparison identity; a rename includes both original and target labels. */
-  file: string
-  /** Actual current-file destination, resolved within the owning project. */
-  openPath: string
-  /** Recorded source path when the Tool moved this file. */
-  previousPath?: string
-  status?: "added" | "deleted" | "modified"
-  additions: number | null
-  deletions: number | null
-  evidence: FileChangeEvidence
-  before?: string
-  after?: string
-  isText?: boolean
-  beforeObject?: { oid: string; bytes: number } | null
-  afterObject?: { oid: string; bytes: number } | null
-  /** Exact immutable versions recorded by one attachment write. */
-  beforeAttachment?: StoredAttachmentReference
-  afterAttachment?: StoredAttachmentReference
-  excerpt?: ToolTextExcerpt
-}
+export type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../utils/file-change"
 
 const LONG_DIFF_RUN = 80
 const DIFF_VIEW_MODE_STORAGE_KEY = "opencorvus.diff.viewMode"

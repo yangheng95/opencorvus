@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 import type { HostPermission } from "@opencorvus-ai/transport-protocol"
 import { settingsStore } from "../store/settings"
 import { formatErrorDetails } from "../utils/error-details"
@@ -6,6 +7,11 @@ import { getHostTransport } from "./host-transport-runtime"
 import { loadMailbox, type MailboxItem, type MailboxPage, type MailboxView } from "./mailbox"
 
 const MAILBOX_NOTIFICATION_PAGE_SIZE = 100
+
+export type DesktopNotificationIssue =
+  | { kind: "save"; error: unknown }
+  | { kind: "permission-error"; error: unknown }
+  | { kind: "permission"; permission: Exclude<HostPermission, "granted"> }
 
 let permissionRequestPending: Promise<HostPermission> | undefined
 
@@ -24,7 +30,7 @@ async function readHostPermission(): Promise<HostPermission> {
   try {
     return await transport.native({ kind: "notification.permission" })
   } catch (error) {
-    reportDesktopNotificationFailure("Desktop notification permission check failed", error)
+    reportDesktopNotificationFailure(t("settings.notification_check_failed"), error)
     throw error
   }
 }
@@ -35,7 +41,7 @@ async function requestHostPermission(): Promise<HostPermission> {
   try {
     return await transport.native({ kind: "notification.requestPermission" })
   } catch (error) {
-    reportDesktopNotificationFailure("Desktop notification permission request failed", error)
+    reportDesktopNotificationFailure(t("settings.notification_request_failed"), error)
     throw error
   }
 }
@@ -56,7 +62,7 @@ async function sendHostNotification(item: MailboxItem): Promise<NotificationDeli
     })
     return accepted === true ? "delivered" : "deferred"
   } catch (error) {
-    reportDesktopNotificationFailure("Desktop notification send failed", error)
+    reportDesktopNotificationFailure(t("settings.notification_send_failed"), error)
     throw error
   }
 }
@@ -191,6 +197,6 @@ export async function projectMailboxNotifications(input: {
     if (input.signal.aborted) return
     await projector.project(items, () => !input.signal.aborted)
   } catch (error) {
-    if (!input.signal.aborted) reportDesktopNotificationFailure("Agent mailbox notification projection failed", error)
+    if (!input.signal.aborted) reportDesktopNotificationFailure(t("settings.notification_mailbox_failed"), error)
   }
 }

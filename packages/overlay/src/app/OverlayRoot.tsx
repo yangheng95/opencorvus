@@ -213,7 +213,7 @@ export function OverlayRoot() {
             return title
           }}
           onConfirmDeleteMission={confirmDeleteMissionBoardMission}
-          onDeleteMission={deleteMissionBoardMission}
+          onDeleteConfirmedMission={deleteMissionBoardMission}
         />
       }
       composerDraftKey={panelComposerDraftKey()}

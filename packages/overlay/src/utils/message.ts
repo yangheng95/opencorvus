@@ -162,29 +162,3 @@ export function agentIdentityLabel(agentID: string | undefined, role: AgentRole)
   if (!exactAgentID) throw new Error(`agentIdentityLabel: non-user ${role} card missing exact agentID`)
   return exactAgentID
 }
-
-// ── Agent stage label ──
-
-/** Get the display label for an agent stage used in card headers. */
-export function agentStageLabel(stage: string): string {
-  const role = normalizeAgentRole(stage)
-  if (role === "spec") return t("chat.role.spec")
-  if (role === "orchestrator") return t("chat.role.orchestrator")
-  if (role === "mission") return t("chat.role.mission")
-  if (role === "intent-analysis") return t("chat.role.intent-analysis")
-  if (role === "requirements") return t("chat.role.requirements")
-  if (role === "frontend-design") return t("chat.role.frontend-design")
-  if (role === "frontend-research") return t("chat.role.frontend-research")
-  if (role === "visual-qa") return t("chat.role.visual-qa")
-  if (role === "architect") return t("chat.role.architect")
-  if (role === "goal-workload-analyst") return t("chat.role.goal-workload-analyst")
-  if (role === "planner") return t("chat.role.planner")
-  if (role === "executor") return t("chat.role.executor")
-  if (role === "build") return t("chat.role.build")
-  if (role === "explore") return t("chat.role.explore")
-  if (role === "deep-research") return t("chat.role.deep-research")
-  if (role === "integrity") return t("chat.role.integrity")
-  if (role === "fact-check") return t("chat.role.fact-check")
-  if (role === "system") return t("chat.role.system")
-  return t("chat.role.assistant")
-}

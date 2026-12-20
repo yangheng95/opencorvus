@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Show } from "solid-js"
-import type { InteractionData } from "./InteractionCard"
+import type { InteractionData } from "../services/interaction-reply"
 import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { t } from "../utils/i18n"

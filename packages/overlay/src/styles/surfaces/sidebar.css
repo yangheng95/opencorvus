@@ -285,8 +285,10 @@ body .sidebar-header.oc-surface-header {
   display: inline-flex;
 }
 
-.sidebar-update[data-busy="true"] .sidebar-update__icon {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-update[data-busy="true"] .sidebar-update__icon {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .conn-badge[data-ui="connection-badge"] {
@@ -497,65 +499,6 @@ body .sidebar-header.oc-surface-header {
   pointer-events: none;
 }
 
-/* Tree lineage children toggle — sits at the start of .task-row-right
-   and shows the direct-child count plus a chevron the user clicks to
-   expand/collapse the subtree. data-has-active triggers a subtle pulse
-   when any direct child is mid-run; data-has-failed paints the chip in
-   the danger tone so red bubbles up to the parent. */
-.oc-button[data-ui="task-row-children-toggle"] {
-  --oc-button-height: calc(18px * var(--ui-scale));
-  --oc-button-padding-x: calc(5px * var(--ui-scale));
-  --oc-button-padding-y: 0;
-  --oc-button-gap: calc(2px * var(--ui-scale));
-  --oc-button-color: var(--text-soft);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-bg: transparent;
-  --oc-button-shadow: none;
-
-  flex: 0 0 auto;
-  pointer-events: auto;
-}
-
-.oc-button[data-ui="task-row-children-toggle"][data-has-active="true"] {
-  --oc-button-color: var(--accent-fg);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, transparent);
-}
-
-.oc-button[data-ui="task-row-children-toggle"][data-has-active="true"]::before {
-  content: "";
-  display: block;
-  width: calc(6px * var(--ui-scale));
-  height: calc(6px * var(--ui-scale));
-  border-radius: var(--oc-radius-pill);
-  background: var(--accent);
-  animation: task-row-children-pulse var(--ui-duration-loop-connection-pulse) var(--ui-timing-standard) infinite;
-}
-
-@keyframes task-row-children-pulse {
-  0%,
-  100% {
-    opacity: var(--ui-opacity-faint);
-    transform: scale(1);
-  }
-  50% {
-    opacity: var(--ui-opacity-full);
-    transform: scale(1.25);
-  }
-}
-
-/* Failed beats active — if both are present, failed colour wins so
-   the user is not lulled by the active accent on a row that already
-   has a broken descendant. */
-.oc-button[data-ui="task-row-children-toggle"][data-has-failed="true"] {
-  --oc-button-color: var(--bad);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 32%, transparent);
-  --oc-button-bg: color-mix(in srgb, var(--bad) 8%, transparent);
-}
-
-.oc-button[data-ui="task-row-children-toggle"][data-has-failed="true"]::before {
-  background: var(--bad);
-}
-
 /* Cross-directory nested children — drag is disabled (canDrag returns
    false); fade the row slightly so the user understands it's borrowed
    from another project rather than queued in this group. */
@@ -675,8 +618,10 @@ body .sidebar-header.oc-surface-header {
   color: var(--text-soft);
 }
 
-.project-group-loading-icon > .oc-icon {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .project-group-loading-icon > .oc-icon {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .project-group-unread-dot::after {

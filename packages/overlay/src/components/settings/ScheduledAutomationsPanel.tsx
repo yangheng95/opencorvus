@@ -25,6 +25,8 @@ import {
   hasPendingAutomationRun,
   listAutomationRuns,
   listAutomations,
+  automationErrorName,
+  manualRunFailure,
   runAutomationNow,
   type AutomationExecutionMode,
   type AutomationScope,
@@ -251,12 +253,6 @@ function outcomeTone(outcome: AutomationRunView["outcome"]): BadgeTone {
   if (outcome === "failed") return "bad"
   if (outcome === "disposition") return "neutral"
   return "accent"
-}
-
-function automationErrorName(error: unknown): unknown {
-  return error instanceof ApiError && error.body && typeof error.body === "object"
-    ? (error.body as { name?: unknown }).name
-    : undefined
 }
 
 function automationFailure(error: unknown, operationKey: string): AutomationError {
@@ -1052,8 +1048,11 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
       if (isApiAuthorityCurrent(authority)) await loadRuns(id)
     } catch (cause) {
       if (!isApiAuthorityCurrent(authority)) return
-      if (hasPendingAutomationRun(id)) {
-        setError({ ...automationFailure(cause, automationErrorName(cause) === "AutomationManualRunPendingError"
+      const failure = manualRunFailure(cause)
+      if (failure === "conflict") {
+        setError(automationFailure(cause, "automations.error.run_conflict"))
+      } else if (hasPendingAutomationRun(id)) {
+        setError({ ...automationFailure(cause, failure === "pending"
           ? "automations.error.run_pending" : "automations.error.run_unconfirmed"), tone: "warning" })
       } else {
         setError(automationFailure(cause, "automations.error.run_failed"))

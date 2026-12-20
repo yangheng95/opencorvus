@@ -1,5 +1,5 @@
 import { createStore, reconcile } from "solid-js/store"
-import type { InteractionData } from "../components/InteractionCard"
+import type { InteractionData } from "../services/interaction-reply"
 import { captureApiAuthority, onAuthChange } from "../services/api-state"
 import type { InteractionReplyEndpoint, InteractionReplyTarget } from "../services/interaction-reply"
 

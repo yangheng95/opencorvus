@@ -1,5 +1,27 @@
 import { batch, createSignal } from "solid-js"
-import type { RsiProactiveOpportunity } from "../services/rsi-proactive-bubbles"
+import type { RsiScope } from "../services/rsi-genome"
+
+export type RsiProactiveScenarioId =
+  | "crystallize_skill"
+  | "distill_expert_squad"
+  | "optimize_workflow"
+  | "prune_degraded_skill"
+
+export interface RsiProactiveOpportunity {
+  id: RsiProactiveScenarioId
+  signature: string
+  scope: RsiScope
+  scopeKey: string
+  projectID: string | null
+  projectDirectory: string
+  metrics: {
+    occurrences: number
+    signals: number
+    frictionCount: number
+    pruneCount: number
+    skillName?: string
+  }
+}
 
 export type RsiDockSubTab =
   | "skills"

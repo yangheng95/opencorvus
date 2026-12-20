@@ -9,9 +9,9 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, on, onClea
 import { t, tc } from "../../utils/i18n"
 import { preciseStamp } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
-import { appStore, dismissProviderAuth, setAppStore, type ProviderLoadIssue } from "../../store/app"
+import { appStore, dismissProviderAuth, type ProviderLoadIssue } from "../../store/app"
 import { committedConfigFromError, updateConfig, updateGlobalConfig } from "../../services/config"
-import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { boardStore } from "../../store/board"
 import { loadProviderInfo } from "../../services/config-load"
 import { requestProviderCatalogRefresh, requestProviderModelsRefresh } from "../../services/provider-refresh"
@@ -738,6 +738,7 @@ export default function ProvidersPanel() {
   }
 
   function startAdd(trigger: HTMLButtonElement) {
+    if (saving()) return
     resetForm()
     setFormDirectory(activeDirectory().trim())
     setEditing(null)
@@ -745,6 +746,7 @@ export default function ProvidersPanel() {
   }
 
   function startEdit(id: string, trigger: HTMLButtonElement) {
+    if (saving()) return
     const p = configProviders()[id]
     if (!p) return
     resetForm()
@@ -766,6 +768,7 @@ export default function ProvidersPanel() {
   }
 
   async function handleDiscoverModels() {
+    if (saving()) return
     if (discoveringModels()) return
     setFormError(null)
     setDiscoveredModelCount(null)
@@ -901,7 +904,7 @@ export default function ProvidersPanel() {
         )
       }
       followups.push({ phase: "provider.reload", run: () => refreshProviderDetails(options) })
-      issues.push(...(await settleProviderSaveFollowups(followups, ownsForm)))
+      issues.push(...(await settleProviderSaveFollowups(followups, () => isApiAuthorityCurrent(options.authority))))
 
       if (!ownsForm()) return
       closeProviderForm(hadFormFocus || providerForm?.contains(document.activeElement))
@@ -1456,6 +1459,7 @@ export default function ProvidersPanel() {
                 size="control"
                 tone="accent"
                 data-ui="provider-add"
+                disabled={saving()}
                 onClick={(event) => startAdd(event.currentTarget)}
               >
                 <Icon name="plus" />
@@ -1811,6 +1815,7 @@ export default function ProvidersPanel() {
                             aria-label={t("provider.form.edit_title", { id: providerID })}
                             aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
                             onKeyDown={providerNavigation.handleResultKeyDown}
+                            disabled={saving()}
                             onClick={(event) => startEdit(providerID, event.currentTarget)}
                           >
                             {t("common.edit")}
@@ -1869,7 +1874,7 @@ export default function ProvidersPanel() {
 
         {/* ── Add / Edit Form ── */}
         <Show when={showAdd()}>
-          <div class="provider-add-card" ref={providerForm}>
+          <div class="provider-add-card" ref={providerForm} aria-busy={saving() || undefined}>
             <h4 class="provider-add-title oc-section-heading">
               {editing() ? t("provider.form.edit_title", { id: editing() ?? "" }) : t("provider.form.add_title")}
             </h4>
@@ -1877,6 +1882,7 @@ export default function ProvidersPanel() {
             <TextField.Root as="label" invalid={apiInvalid()}>
               <TextField.Label>{t("provider.form.api_label")}</TextField.Label>
               <TextField.Input
+                disabled={saving()}
                 ref={providerFormApiInput}
                 type="url"
                 required={formApiValidation().changed}
@@ -1895,6 +1901,7 @@ export default function ProvidersPanel() {
             <TextField.Root>
               <TextField.Label>{t("provider.form.protocol_label")}</TextField.Label>
               <SelectField
+                disabled={saving()}
                 value={formNpm() || DEFAULT_CUSTOM_PROVIDER_PROTOCOL}
                 options={protocolOptions()}
                 ariaLabel={t("provider.form.protocol_label")}
@@ -1910,6 +1917,7 @@ export default function ProvidersPanel() {
             <TextField.Root as="label">
               <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
               <TextField.Input
+                disabled={saving()}
                 type="password"
                 autocomplete="off"
                 placeholder={apiKeyPlaceholder(editing() ?? undefined)}
@@ -1934,6 +1942,7 @@ export default function ProvidersPanel() {
                   <TextField.Root as="label">
                     <TextField.Label>{t("provider.form.id_label")}</TextField.Label>
                     <TextField.Input
+                      disabled={saving()}
                       type="text"
                       placeholder={t("provider.form.id_placeholder", { value: "opentoken" })}
                       value={formId()}
@@ -1948,6 +1957,7 @@ export default function ProvidersPanel() {
                 <TextField.Root as="label">
                   <TextField.Label>{t("provider.form.name_label")}</TextField.Label>
                   <TextField.Input
+                    disabled={saving()}
                     type="text"
                     placeholder={t("provider.form.name_placeholder", { value: "OpenToken CN2" })}
                     value={formName()}
@@ -1961,6 +1971,7 @@ export default function ProvidersPanel() {
                 <TextField.Root as="label">
                   <TextField.Label>{t("provider.form.env_label")}</TextField.Label>
                   <TextField.Input
+                    disabled={saving()}
                     type="text"
                     placeholder={t("provider.form.env_placeholder", { value: "OPENTOKEN_API_KEY" })}
                     value={formEnvKey()}
@@ -1982,7 +1993,7 @@ export default function ProvidersPanel() {
                   size="sm"
                   tone="neutral"
                   onClick={() => void handleDiscoverModels()}
-                  disabled={discoveringModels() || !validateProviderFormApi(formApi()).ok}
+                  disabled={saving() || discoveringModels() || !validateProviderFormApi(formApi()).ok}
                   data-testid="provider-discover-models"
                 >
                   <Icon name="refresh" />
@@ -1991,6 +2002,7 @@ export default function ProvidersPanel() {
               </div>
               <TextField.Description class="provider-form-hint">{t("provider.form.models_hint")}</TextField.Description>
               <AutoGrowTextarea
+                disabled={saving()}
                 class="provider-models-textarea"
                 aria-labelledby={modelsLabelID}
                 rows={4}
@@ -2010,7 +2022,7 @@ export default function ProvidersPanel() {
             <Show when={formError()}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
 
             <div class="dialog-actions compact provider-form-actions">
-              <Button type="button" variant="outline" size="md" tone="neutral" onClick={() => closeProviderForm(true)}>
+              <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={() => closeProviderForm(true)}>
                 {t("common.cancel")}
               </Button>
               <Button

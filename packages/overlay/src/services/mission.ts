@@ -370,7 +370,7 @@ export async function abortMission(
 }
 
 export async function deleteMission(
-  target: MissionActionTarget,
+  target: MissionActionTarget & { authority: ApiAuthority },
   provenance: TaskCancellationRequestBodyValue,
 ): Promise<boolean> {
   const body = TaskCancellationRequestBody.parse(provenance)
@@ -385,7 +385,7 @@ export async function deleteMission(
       }),
     )) as boolean
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return true
+    if (body.surface === "overlay.archive_panel" && error instanceof ApiError && error.status === 404) return true
     throw error
   }
 }

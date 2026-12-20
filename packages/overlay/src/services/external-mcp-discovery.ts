@@ -57,6 +57,7 @@ export interface ExternalMcpDiscoveryReport {
 export interface ExternalMcpImportResult {
   imported: Array<{ targetID: string; name: string; targetScope: "global" | "project" }>
   skipped: Array<{ targetID: string; reason: string }>
+  refreshIssues: string[]
 }
 
 interface ExternalMcpSnapshot {
@@ -71,6 +72,8 @@ const [scanningExternalMcp, setScanningExternalMcp] = discoverySignal(false)
 const [busyExternalMcpIDs, setBusyExternalMcpIDs] = discoverySignal<Set<string>>(new Set())
 const [importingAllExternalMcp, setImportingAllExternalMcp] = discoverySignal(false)
 const [externalMcpError, setExternalMcpError] = discoverySignal<string | null>(null)
+const [externalMcpScanError, setExternalMcpScanError] = discoverySignal<string | null>(null)
+export { externalMcpScanError }
 
 let mcpScanSequence = 0
 
@@ -180,11 +183,12 @@ export async function scanExternalMcp(options?: {
         directoryEpoch,
         report,
       })
-      setExternalMcpError(null)
+      setExternalMcpScanError(report.issues.map(issue => `${issue.sourcePath}: ${issue.message}`).join("\n") || null)
     })
     return report
   } catch (error) {
     if (owns()) {
+      setExternalMcpScanError(formatErrorDetails(error))
       AppLog.warn("external-mcp-discovery", "external MCP scan failed", {
         error: formatErrorDetails(error),
       })
@@ -258,18 +262,18 @@ export async function importDiscoveredExternalMcp(input: {
         items: input.items,
         ...(input.targetScope ? { targetScope: input.targetScope } : {}),
       }),
-    })) as ExternalMcpImportResult
+    })) as Omit<ExternalMcpImportResult, "refreshIssues">
 
     if (!owns()) return null
     const owner = { directory, authority, isCurrentDirectory: owns }
-    await Promise.allSettled([
-      ...(directory
-        ? [loadProjectMcpStatus(owner), loadMcpStatus(owner)]
-        : []),
+    const [statuses] = await Promise.all([
+      Promise.allSettled(directory ? [loadProjectMcpStatus(owner), loadMcpStatus(owner)] : []),
       scanExternalMcp({ refresh: true, directory, authority }),
     ])
-
-    return result
+    if (!owns()) return null
+    const refreshIssues = statuses.flatMap(status =>
+      status.status === "rejected" ? [formatErrorDetails(status.reason)] : [])
+    return { ...result, refreshIssues }
   } catch (error) {
     if (owns()) {
       setExternalMcpError(formatErrorDetails(error))

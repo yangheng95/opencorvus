@@ -16,7 +16,10 @@
  */
 
 import type { StreamCloseInitiator } from "@opencorvus-ai/transport-protocol"
-import type { ApiAuthority } from "./api-state"
+
+export interface ApiAuthority {
+  readonly revision: number
+}
 
 export type HostKind = "tauri" | "browser"
 

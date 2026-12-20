@@ -7,7 +7,6 @@ import { externalUrl } from "../utils/external-url"
 import { localeTag } from "../utils/i18n"
 import { isMcpConnectionStatus } from "../utils/settings-status-labels"
 import { apiJson, ApiError, type ApiAuthority } from "./api"
-import type { ConfigRequestOptions } from "./config"
 
 export type RemoteMcpTransport = "streamable-http" | "sse"
 export type RemoteMcpCredentialType = "none" | "query" | "bearer" | "header"
@@ -51,7 +50,7 @@ type McpAddRequest =
     }
   | { name: string; config: { type: "local"; command: string[] } }
 
-type McpRequestOptions = ConfigRequestOptions
+type McpRequestOptions = { authority?: ApiAuthority; directory?: string }
 
 function mcpPath(path: string, options: McpRequestOptions = {}): string {
   const directory = options.directory?.trim()

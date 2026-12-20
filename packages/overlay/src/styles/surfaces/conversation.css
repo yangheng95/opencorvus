@@ -1047,10 +1047,13 @@
   border-color: transparent;
   border-radius: 0;
   background: transparent;
-  color: var(--text-muted);
   font-family: var(--font);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-body);
+}
+
+.conversation-artifact-summary .change-status:not([data-status="deleted"]) {
+  color: var(--text-muted);
 }
 
 .conversation-artifact-summary .change-status[data-status="deleted"] {
@@ -1742,7 +1745,12 @@
 
 .chat-task-status .task-status-spinner {
   color: var(--text-soft);
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-task-status .task-status-spinner {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .chat-task-status .status-copy {
@@ -2031,11 +2039,13 @@
   color: var(--text-strong);
 }
 
-.project-worktree-head-actions .oc-button[data-busy="true"] svg,
-.project-runtime-project-row .oc-button[data-ui="project-runtime-meta-refresh"][data-busy="true"] svg,
-.project-runtime-info-row .oc-button[data-ui="project-init-git"][data-busy="true"] svg,
-.project-worktree-row .oc-button[data-ui="project-worktree-remove"][data-busy="true"] svg {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .project-worktree-head-actions .oc-button[data-busy="true"] svg,
+  .project-runtime-project-row .oc-button[data-ui="project-runtime-meta-refresh"][data-busy="true"] svg,
+  .project-runtime-info-row .oc-button[data-ui="project-init-git"][data-busy="true"] svg,
+  .project-worktree-row .oc-button[data-ui="project-worktree-remove"][data-busy="true"] svg {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .project-runtime-panel-shell {
@@ -3363,10 +3373,12 @@
   border-top: var(--oc-border-width) solid var(--border);
 }
 
-.dialog-form.project-runtime-git-dialog-form
-  .oc-button[data-ui="project-runtime-regenerate-commit-message"][data-busy="true"]
-  svg {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-form.project-runtime-git-dialog-form
+    .oc-button[data-ui="project-runtime-regenerate-commit-message"][data-busy="true"]
+    svg {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .project-runtime-git-dialog-action.oc-button {
@@ -3464,13 +3476,6 @@
   object-fit: cover;
 }
 
-.project-runtime-source-thumb :is(.msg-file, .msg-file-link, .msg-file-fallback) {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-
 /* Sub-agents render as whisper-quiet borderless inline chips showing only the
    unified agent glyph and sub-agent identity, without an enclosing sub-session
    card box, group header, objective preview, or inline progress footer. */
@@ -3556,8 +3561,10 @@
   color: currentColor;
 }
 
-.subagent-progress-card[data-status="running"] .subagent-progress-card__glyph > .oc-icon {
-  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .subagent-progress-card[data-status="running"] .subagent-progress-card__glyph > .oc-icon {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
 }
 
 .subagent-progress-card__role {

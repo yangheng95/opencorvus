@@ -143,6 +143,8 @@ type BrowserPreviewNativeLease = {
   logicalTargetKey: string
   scope: BrowserPreviewNativeScope
   commandTail: Promise<void>
+  readingPage?: boolean
+  pendingPageRead?: () => void
   nextRequestID: number
   navigationOwner: number
   activeRequest: Partial<Record<BrowserPreviewNativeRequestKind, number>>
@@ -1498,6 +1500,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     }
     let disposed = false
     const poll = () => {
+      if (disposed || activeNativeLease !== lease) return
+      if (lease.readingPage) {
+        lease.pendingPageRead = poll
+        return
+      }
+      lease.readingPage = true
       const result = runNativeLeaseCommand(
         lease,
         "current-page",
@@ -1518,12 +1526,18 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           },
         },
       )
-      observeSettledNativeLeaseCommand(result)
+      observeSettledNativeLeaseCommand(result.finally(() => {
+        lease.readingPage = false
+        const pending = lease.pendingPageRead
+        lease.pendingPageRead = undefined
+        pending?.()
+      }))
     }
     poll()
     const handle = window.setInterval(poll, 1000)
     onCleanup(() => {
       disposed = true
+      if (lease.pendingPageRead === poll) lease.pendingPageRead = undefined
       window.clearInterval(handle)
     })
   })

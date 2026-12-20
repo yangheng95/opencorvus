@@ -21,6 +21,8 @@ import { boardStore, loadBoard } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   type InteractionReplyEndpoint,
+  type InteractionQuestion,
+  type InteractionData,
   type InteractionReplyTarget,
   type PermissionDecision,
   replyInteraction,
@@ -33,38 +35,7 @@ import { Radio, RadioGroup } from "./ui/RadioGroup"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
-export interface InteractionQuestion {
-  header?: string
-  question?: string
-  multiple?: boolean
-  custom?: boolean
-  options?: Array<{ value: string; label: string; description?: string; disabled?: boolean }>
-}
-
-export interface InteractionData {
-  id: string
-  type: string
-  title?: string
-  body?: string
-  status: string
-  sessionID?: string
-  payload?: {
-    mode?: string
-    toolName?: string
-    effectClass?: string
-    scope?: Record<string, unknown>
-    tool?: { messageID: string; callID: string }
-    choices?: Array<PermissionDecision | "deny">
-    questions?: InteractionQuestion[]
-    automatic?: {
-      answers?: string[][]
-      timeoutMs?: number
-      timeExpires?: number
-    }
-  }
-  replyEndpoint?: InteractionReplyEndpoint
-  directory?: string
-}
+export type { InteractionData } from "../services/interaction-reply"
 
 export interface InteractionCardProps {
   interaction: InteractionData

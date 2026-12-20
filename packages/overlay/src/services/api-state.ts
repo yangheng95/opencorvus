@@ -1,6 +1,6 @@
 import { encodeBasicAuthHeader, joinServerBaseUrl, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { DEFAULT_SERVER } from "./default-server"
-import type { StreamCloseInfo, TransportResponse } from "./host-transport"
+import type { ApiAuthority, StreamCloseInfo, TransportResponse } from "./host-transport"
 import { batch, createSignal, untrack } from "solid-js"
 
 let serverUrl = DEFAULT_SERVER
@@ -8,9 +8,7 @@ let authCredentials = { username: "opencorvus", password: "" }
 let directoryContext = ""
 const [authorityRevision, setAuthorityRevision] = createSignal(0)
 
-export interface ApiAuthority {
-  readonly revision: number
-}
+export type { ApiAuthority } from "./host-transport"
 
 export type ApiAuthorityOutcome =
   | { phase: "before_dispatch" }

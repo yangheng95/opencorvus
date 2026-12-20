@@ -60,11 +60,6 @@ export interface AgentActivityStack {
   records: AgentActivityRecord[]
 }
 
-export interface AgentActivityProjection {
-  records: AgentActivityRecord[]
-  stacks: AgentActivityStack[]
-}
-
 export function groupAdjacentAgentActivityRecordsByIdentity(records: AgentActivityRecord[]): AgentActivityRecord[][] {
   const groups: AgentActivityRecord[][] = []
   for (const record of records) {

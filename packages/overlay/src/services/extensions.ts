@@ -15,6 +15,7 @@ import type {
 import { appStore, setSkills, setMcp, setSkillMounts } from "../store/app"
 import { apiJson, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { isMcpServerStatus } from "./mcp"
+import { createSkillMatrixOrder } from "./skill-matrix-order"
 
 // ── Types ──
 
@@ -136,14 +137,19 @@ function ownsDirectoryRequest(options: DirectoryOwnedRequestOptions): boolean {
   return !directory || !options.isCurrentDirectory || options.isCurrentDirectory(directory)
 }
 
-function commitOwnedSkillMountMatrix(
-  matrix: AgentSkillMountMatrix,
-  options: Pick<SkillMountRequestOptions, "directory" | "isCurrentDirectory" | "authority">,
-): AgentSkillMountMatrix {
-  if (!ownsDirectoryRequest(options)) return matrix
-  const directory = String(options.directory || "").trim()
-  if (directory && options.isCurrentDirectory && !options.isCurrentDirectory(directory)) return matrix
-  return commitSkillMountMatrix(matrix)
+const observeMatrix = createSkillMatrixOrder()
+
+function requestSkillMatrix(
+  options: SkillMountRequestOptions,
+  kind: "read" | "write",
+  request: () => Promise<AgentSkillMountMatrix>,
+) {
+  const key = JSON.stringify([options.authority!.revision, options.directory?.trim() ?? ""])
+  return observeMatrix(key, kind, () => {
+    assertApiAuthorityCurrent(options.authority!)
+    if (!ownsDirectoryRequest(options)) throw new DOMException("Skill scope retired", "AbortError")
+    return request()
+  }, (matrix) => options.commit !== false && ownsDirectoryRequest(options) ? commitSkillMountMatrix(matrix) : matrix)
 }
 
 /**
@@ -241,9 +247,8 @@ export async function loadSkillIssues(options: DirectoryOwnedRequestOptions = {}
 
 export async function loadSkillMountMatrix(options: SkillMountRequestOptions = {}): Promise<AgentSkillMountMatrix> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
-  const matrix = await apiJson<AgentSkillMountMatrix>(skillMountPath("skill/mounts", options), { authority: options.authority })
-  if (options.commit === false) return matrix
-  return commitOwnedSkillMountMatrix(matrix, options)
+  return requestSkillMatrix(options, "read", () =>
+    apiJson<AgentSkillMountMatrix>(skillMountPath("skill/mounts", options), { authority: options.authority }))
 }
 
 export async function batchMountSkillToSquad(
@@ -252,17 +257,17 @@ export async function batchMountSkillToSquad(
 ): Promise<AgentSkillMountMatrix> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
   const defaultSkillRef = `default/skill/${input.skillName.trim()}`
-  const matrix = await apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount/batch", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      defaultSkillRef,
-      ...(input.expertSquadID ? { expertSquadID: input.expertSquadID } : {}),
-      override: input.override === undefined ? true : input.override,
-    }),
-  })
-  return options.commit === false ? matrix : commitOwnedSkillMountMatrix(matrix, options)
+  return requestSkillMatrix(options, "write", () =>
+    apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount/batch", options), {
+      authority: options.authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        defaultSkillRef,
+        ...(input.expertSquadID ? { expertSquadID: input.expertSquadID } : {}),
+        override: input.override === undefined ? true : input.override,
+      }),
+    }))
 }
 
 export async function loadMcpStatus(options: DirectoryOwnedRequestOptions = {}): Promise<Record<string, any>> {

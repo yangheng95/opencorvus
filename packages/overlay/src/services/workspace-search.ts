@@ -2,31 +2,12 @@ import type {
   FileReadData, FileReadResponse, FileWriteData, FileWriteResponse, FindTextData, FindTextResponse,
 } from "@opencorvus-ai/sdk"
 import { normalizeProjectFilePath } from "../utils/server-path"
-import { searchPathKey } from "../utils/workspace-search-filter"
+import { searchPathKey, type WorkspaceSearchSubmatch, type WorkspaceSearchMatch, type WorkspaceSearchFileGroup } from "../utils/workspace-search-filter"
 import { createSignal } from "solid-js"
 import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 
-export interface WorkspaceSearchSubmatch {
-  startByte: number
-  endByte: number
-  text: string
-}
-
-export interface WorkspaceSearchMatch {
-  path: string
-  lineNumber: number
-  lineText: string
-  submatches: WorkspaceSearchSubmatch[]
-  firstColumn: number
-}
-
-export interface WorkspaceSearchFileGroup {
-  path: string
-  fileName: string
-  directory: string
-  matches: WorkspaceSearchMatch[]
-}
+export type { WorkspaceSearchSubmatch, WorkspaceSearchMatch, WorkspaceSearchFileGroup } from "../utils/workspace-search-filter"
 
 export interface WorkspaceSearchResult {
   groups: WorkspaceSearchFileGroup[]

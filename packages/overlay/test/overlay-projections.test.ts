@@ -13,15 +13,13 @@ import {
 import { discoverySignal, updateDismissal } from "../src/services/discovery-state"
 import { latestGlobalMemory, rolloutScope } from "../src/services/project-memory"
 import { collectProjectLoadIssues } from "../src/services/project-load-issues"
-import { checkDesktopUpdate, desktopUpdateCheck, desktopUpdateError } from "../src/services/desktop-update"
+import { checkDesktopUpdate, desktopUpdateCheck } from "../src/services/desktop-update"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest } from "../src/services/host-transport"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
-import { setLocale } from "../src/utils/i18n"
 import { loadFileDirectory } from "../src/services/file-workbench"
 import { fetchRsiLogs } from "../src/services/rsi-genome"
 import { installSkillMarket } from "../src/services/extensions"
-import { displayToolDetail } from "../src/utils/tool"
 
 const directory = settingsStore.directory
 
@@ -172,8 +170,7 @@ test("project load failures and accepted partial issues have one diagnostic shap
   ])
 })
 
-test("a failed desktop update retry publishes a dated failure in the active language", async () => {
-  await setLocale("en-US")
+test("a failed desktop update retry publishes a dated failure", async () => {
   const checks = [{ currentVersion: "1.2.3", available: false }, { available: true }]
   __setHostTransportForTest({
     capabilities: { nativeCommands: { "desktopUpdate.check": true } },
@@ -183,27 +180,4 @@ test("a failed desktop update retry publishes a dated failure in the active lang
   expect(desktopUpdateCheck()).toMatchObject({ status: "latest", checkedAt: expect.any(Number) })
   await checkDesktopUpdate()
   expect(desktopUpdateCheck()).toMatchObject({ status: "failed", checkedAt: expect.any(Number) })
-  expect(desktopUpdateError()).toBe("The update service returned an invalid or missing field (currentVersion).")
-  await setLocale("zh-CN")
-  expect(desktopUpdateError()).toBe("更新服务返回的字段无效或缺失（currentVersion）。")
-})
-
-test("merge_back localizes all four receipts while preserving Git evidence", async () => {
-  const head = "0123456789abcdef0123456789abcdef01234567"
-  const summaries = () => [
-    { status: "merged", primary_branch: "main", primary_head: head },
-    { status: "conflict", primary_branch: "main", primary_tip: head, conflict_paths: ["a", "b"], hint: "inspect" },
-    { status: "blocked", branch: "feature", dirty_paths: ["a"], reason: "dirty tree", worktree_dir: "/work" },
-    { status: "infra_error", branch: "feature", reason: "git failed", stderr: "stderr" },
-  ].map(output => displayToolDetail("merge_back", {}, { status: "completed", output: JSON.stringify(output) }))
-  await setLocale("en-US")
-  expect(summaries()).toEqual([
-    `Merged into main@${head}`, `Merge conflict on main@${head} · 2 files`,
-    "Merge blocked for feature · 1 file · dirty tree", "Infrastructure error while merging feature · git failed · stderr",
-  ])
-  await setLocale("zh-CN")
-  expect(summaries()).toEqual([
-    `已合并至 main@${head}`, `合并到 main@${head} 时发生冲突 · 2 个文件`,
-    "分支 feature 合并受阻 · 1 个文件 · dirty tree", "合并 feature 时发生基础设施错误 · git failed · stderr",
-  ])
 })

@@ -189,8 +189,11 @@
 .s-detail-section {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-md);
   min-width: 0;
+}
+
+.s-detail-section {
+  gap: var(--ui-gap-md);
 }
 
 .s-group {
@@ -1316,12 +1319,6 @@ button.mission-skill-item:focus-visible {
   flex-shrink: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-#channelFields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-md);
 }
 
 /* Channel-doc card: borderless inset card carrying the channel's
@@ -2547,9 +2544,13 @@ button.release-notes-row:focus-visible {
 .about-hero__eyebrow,
 .about-hero__version,
 .about-hero__byline {
-  color: var(--text-muted);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
+}
+
+.about-hero__eyebrow,
+.about-hero__byline {
+  color: var(--text-muted);
 }
 
 .about-hero__eyebrow {
@@ -3398,7 +3399,6 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-overview-note h3,
-.expert-squad-capability-head h3,
 .expert-squad-section-head h3 {
   margin: 0;
   color: var(--text-strong);
@@ -3442,7 +3442,6 @@ button.release-notes-row:focus-visible {
 .expert-squad-configuration-field,
 .expert-squad-configuration-boolean {
   display: flex;
-  align-items: flex-end;
   gap: var(--ui-gap-lg);
 }
 
@@ -3450,6 +3449,10 @@ button.release-notes-row:focus-visible {
 .expert-squad-configuration-boolean > div {
   flex: 1;
   min-width: 0;
+}
+
+.expert-squad-configuration-field {
+  align-items: flex-end;
 }
 
 .expert-squad-configuration-boolean {
@@ -3604,6 +3607,7 @@ button.release-notes-row:focus-visible {
   color: var(--text-strong);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
 }
 
 .expert-squad-capability-group[data-empty="true"] .expert-squad-capability-head h3 {
@@ -3743,12 +3747,16 @@ button.release-notes-row:focus-visible {
 .expert-squad-source-grid > div > time {
   min-width: 0;
   justify-self: end;
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.expert-squad-technical-value,
+.expert-squad-source-grid > div > time {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .expert-squad-source-grid > div > code,
@@ -6151,11 +6159,14 @@ button.release-notes-row:focus-visible {
   font-size: var(--ui-font-caption);
 }
 
+.rsi-genome-code-block {
+  max-height: calc(320px * var(--ui-scale));
+}
+
 .rsi-genome-code-block,
 .rsi-gw-body pre {
   margin: 0;
   padding: var(--ui-gap-md);
-  max-height: calc(320px * var(--ui-scale));
   overflow: auto;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);

@@ -1,4 +1,5 @@
-import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js"
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js"
+import { captureMissionDeletion, confirmMissionDeletion, type MissionDeletion } from "../services/mission-deletion"
 import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome } from "../services/expert-squad"
 import {
@@ -55,8 +56,8 @@ export interface MissionBoardProps {
   onCreateWithAI: (input: MissionCreateRequest) => Promise<void>
   onDispatchMission: (mission: MissionRecord) => Promise<void>
   onEditMissionDraft: (input: MissionDraftEditInput) => Promise<string>
-  onConfirmDeleteMission: (mission: MissionRecord, opener: HTMLButtonElement | undefined) => Promise<boolean>
-  onDeleteMission: (mission: MissionRecord) => Promise<boolean>
+  onConfirmDeleteMission: (target: MissionDeletion, opener: HTMLButtonElement | undefined, signal: AbortSignal) => Promise<boolean>
+  onDeleteConfirmedMission: (target: MissionDeletion) => Promise<boolean>
 }
 
 function taskStatusTone(status: MissionTask["activityStatus"]): BadgeTone {
@@ -557,27 +558,31 @@ export function MissionBoard(props: MissionBoardProps) {
     }
   }
 
+  let deletion: AbortController | undefined
+  onCleanup(() => deletion?.abort())
+
   async function deleteMission(mission: MissionRecord, opener: HTMLButtonElement | undefined): Promise<void> {
-    if (pendingAction()) return
+    if (pendingAction() || deletion) return
+    const target = captureMissionDeletion(mission)
+    const lifetime = deletion = new AbortController()
+    const current = () => !lifetime.signal.aborted && isApiAuthorityCurrent(target.authority)
     setActionError("")
     try {
-      if (!(await props.onConfirmDeleteMission(mission, opener))) return
-    } catch (nextError) {
-      setActionError(nextError instanceof Error ? nextError.message : String(nextError))
-      return
-    }
-    if (pendingAction()) return
-    const generation = ++actionGeneration
-    setPendingAction({ kind: "delete", missionID: mission.missionID })
-    try {
-      const deleted = await props.onDeleteMission(mission)
-      if (deleted && savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
-    } catch (nextError) {
-      if (generation === actionGeneration) {
-        setActionError(nextError instanceof Error ? nextError.message : String(nextError))
+      const approved = await confirmMissionDeletion(target, lifetime, (signal) =>
+        props.onConfirmDeleteMission(target, opener, signal))
+      if (!approved || !current() || pendingAction()) return
+      const generation = ++actionGeneration
+      setPendingAction({ kind: "delete", missionID: target.missionID })
+      try {
+        const deleted = await props.onDeleteConfirmedMission(target)
+        if (current() && deleted && savedDraftReceipt()?.sessionID === target.sessionID) setSavedDraftReceipt(null)
+      } finally {
+        if (generation === actionGeneration) setPendingAction(null)
       }
+    } catch (error) {
+      if (current()) setActionError(error instanceof Error ? error.message : String(error))
     } finally {
-      if (generation === actionGeneration) setPendingAction(null)
+      deletion = undefined
     }
   }
 

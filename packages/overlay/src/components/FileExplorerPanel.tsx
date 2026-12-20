@@ -21,7 +21,8 @@ import { DropdownMenu } from "./ui/DropdownMenu"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
 import { Virtualizer, type VirtualizerHandle, type CustomContainerComponentProps, type CustomItemComponentProps } from "virtua/solid"
 import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { copyText } from "../services/clipboard"
+import { createClipboardCopy } from "./ui/clipboard-copy"
+import { createVisibilityInterval } from "../utils/visibility-interval"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import {
   EMPTY_PROJECT_GIT_STATUS,
@@ -96,6 +97,7 @@ const FILE_EXPLORER_ROW_PADDING_END_PX = 8
 const SEARCH_LIMIT = 80
 const INITIAL_DIRECTORY_LOAD_DELAY_MS = 250
 const ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS = 15_000
+const DIRECTORY_REFRESH_CONCURRENCY = 4
 const GIT_STATUS_REFRESH_DEBOUNCE_MS = 200
 const EXPLORER_SELECTION_MIME = "application/x-opencorvus-explorer-selection"
 const EXPLORER_ROW_KEY_SHORTCUTS = "PageUp PageDown Control+Space Shift+Space"
@@ -153,7 +155,6 @@ type ExplorerFeedback =
   | { kind: "validation"; reason: ExplorerValidation }
   | { kind: "failure"; operation: ExplorerFailureOperation; error: unknown }
 
-type PathCopyState = { kind: "pending" } | { kind: "copied" } | { kind: "failure"; error: unknown }
 
 type ExplorerDropStatus = "move" | "upload" | "invalid"
 
@@ -531,11 +532,13 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   const [dropStatus, setDropStatus] = createSignal<ExplorerDropStatus>("move")
   const [mutationOperation, setMutationOperation] = createSignal<FileMutationOperation | null>(null)
   const [mutationFeedback, setMutationFeedback] = createSignal<ExplorerFeedback | null>(null)
-  const [pathCopyState, setPathCopyState] = createSignal<PathCopyState | null>(null)
-  const pathCopyFeedback = () => {
-    const state = pathCopyState()
-    return state?.kind === "pending" ? null : state
-  }
+  const [copyPath, setCopyPath] = createSignal<{ text: string; relative: boolean }>()
+  const pathClipboard = createClipboardCopy({
+    text: () => copyPath()?.text ?? "",
+    label: () => t(copyPath()?.relative ? "explorer.copy_relative_path" : "explorer.copy_full_path"),
+    diagnosticID: "explorer-path",
+  })
+  const pathCopyFeedback = () => pathClipboard.copied() || pathClipboard.failure()
   const active = createMemo(() => props.active?.() ?? true)
   const directory = createMemo(() => (props.directory ? props.directory().trim() : ""))
   const projectName = () => projectDisplayName({
@@ -830,7 +833,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     setExpandedPaths(new Set<string>([""]))
     setMutationOperation(null)
     setMutationFeedback(null)
-    setPathCopyState(null)
+    setCopyPath(undefined)
     mutationOperationSequence += 1
   })
 
@@ -1017,15 +1020,24 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     }
     const visiblePaths = [...expanded].filter((path) =>
       (poll || !changedParents || changedParents.has(path)) &&
+      (!poll || changedParents?.has(path) || parentDirectoryPaths(path).every((parent) => expanded.has(parent))) &&
       (path === "" || childrenByPath().has(path) || directoryErrors().has(path) ||
         (target !== undefined && directoryLoadTokens.has(path))),
     )
     const hasUnobservedParent = changedParents && [...changedParents].some((path) =>
       !visiblePaths.includes(path) || !childrenByPath().has(path),
     )
-    const reads = batch(() => visiblePaths.map((path) => loadDirectory(path, { force: true, scope })))
+    const results: (ExplorerDirectoryReadState | undefined)[] = []
+    const queue = visiblePaths.values()
+    const worker = async () => {
+      for (const path of queue) {
+        if (!active() || !ownsExplorerOperation(scope)) return
+        if (!target && (document.hidden || (path && !expandedPaths().has(path)))) continue
+        results.push(await loadDirectory(path, { force: true, scope }))
+      }
+    }
     void loadGitStatus(scope)
-    const results = await Promise.all(reads)
+    await Promise.all(Array.from({ length: Math.min(DIRECTORY_REFRESH_CONCURRENCY, visiblePaths.length) }, worker))
     const membershipChanged = results.some((result) => result?.status === "loaded" && result.membershipChanged)
     const needsSearch = target === "project" || membershipChanged || hasUnobservedParent ||
       (changedParents && results.some((result) => result?.status !== "loaded"))
@@ -1068,10 +1080,10 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       })
       untrack(() => void refreshActiveDirectoryListings(scope, target, poll).finally(() => setRefreshing(false)))
     })
-    const interval = window.setInterval(() => {
-      setPollDue(true)
-    }, ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS)
-    onCleanup(() => window.clearInterval(interval))
+    const poll = () => setPollDue(true)
+    const interval = createVisibilityInterval(poll, ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS, { onVisible: poll })
+    interval.start()
+    onCleanup(() => interval.dispose())
   })
 
   createEffect(() => {
@@ -1741,35 +1753,17 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     })
   }
 
-  async function copyFullPath(item: ExplorerSelection): Promise<void> {
+  function copyItemPath(item: ExplorerSelection, relative: boolean) {
     const scope = currentOperationScope()
-    if (!scope || !ownsExplorerOperation(scope) || pathCopyState()?.kind === "pending") return
+    if (!scope || !ownsExplorerOperation(scope) || pathClipboard.pending()) return
     const location = projectFileLocation({ directory: scope.directory, path: item.path })
-    const text = isWindowsPath(scope.directory) ? location.replaceAll("/", "\\") : location
-    const attempt: PathCopyState = { kind: "pending" }
-    setPathCopyState(attempt)
-    const ownsCopy = () => pathCopyState() === attempt && ownsExplorerOperation(scope)
-    try {
-      await copyText(text)
-      if (ownsCopy()) setPathCopyState({ kind: "copied" })
-    } catch (error) {
-      if (ownsCopy()) setPathCopyState({ kind: "failure", error })
-    }
-  }
-
-  async function copyRelativePath(item: ExplorerSelection): Promise<void> {
-    const scope = currentOperationScope()
-    if (!scope || !ownsExplorerOperation(scope) || pathCopyState()?.kind === "pending") return
-    const text = normalizeExplorerPath(item.path)
-    const attempt: PathCopyState = { kind: "pending" }
-    setPathCopyState(attempt)
-    const ownsCopy = () => pathCopyState() === attempt && ownsExplorerOperation(scope)
-    try {
-      await copyText(text)
-      if (ownsCopy()) setPathCopyState({ kind: "copied" })
-    } catch (error) {
-      if (ownsCopy()) setPathCopyState({ kind: "failure", error })
-    }
+    const text = relative ? normalizeExplorerPath(item.path) :
+      isWindowsPath(scope.directory) ? location.replaceAll("/", "\\") : location
+    const request = { text, relative }
+    setCopyPath(request)
+    queueMicrotask(() => {
+      if (copyPath() === request && ownsExplorerOperation(scope)) void pathClipboard.copy()
+    })
   }
 
   async function runMutation(
@@ -2508,14 +2502,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             <FileExplorerContextMenuItem
               dataUi="file-explorer-context-copy-relative-path"
               label={t("explorer.copy_relative_path")}
-              disabled={pathCopyState()?.kind === "pending"}
-              onSelect={() => void copyRelativePath(item())}
+              disabled={pathClipboard.pending()}
+              onSelect={() => copyItemPath(item(), true)}
             />
             <FileExplorerContextMenuItem
               dataUi="file-explorer-context-copy-full-path"
               label={t("explorer.copy_full_path")}
-              disabled={pathCopyState()?.kind === "pending"}
-              onSelect={() => void copyFullPath(item())}
+              disabled={pathClipboard.pending()}
+              onSelect={() => copyItemPath(item(), false)}
             />
             <FileExplorerContextMenuItem
               dataUi="file-explorer-context-reference-chat"
@@ -3125,16 +3119,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           <Show when={mutationFeedback()}>
             {(feedback) => <ExplorerActionFeedback feedback={feedback()} dataUI="file-explorer-command-message" />}
           </Show>
-          <Show when={pathCopyFeedback()} keyed>
-            {(feedback) => (
-              <Feedback
-                class="file-explorer-feedback"
-                tone={feedback.kind === "copied" ? "success" : "error"}
-                details={feedback.kind === "failure" ? formatErrorDetails(feedback.error) || undefined : undefined}
-              >
-                {feedback.kind === "copied" ? t("explorer.full_path_copied") : t("cwd.copy_failed")}
-              </Feedback>
-            )}
+          <Show when={pathCopyFeedback()}>
+            <Feedback
+              class="file-explorer-feedback"
+              tone={pathClipboard.copied() ? "success" : "error"}
+              details={pathClipboard.failure()?.details}
+            >
+              {pathClipboard.copied() ? pathClipboard.label() : t("cwd.copy_failed")}
+            </Feedback>
           </Show>
           <For each={visibleDirectoryFailurePaths()}>
             {(path) => (

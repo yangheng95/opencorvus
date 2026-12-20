@@ -1,5 +1,5 @@
 import type { QuestionRequest } from "@opencorvus-ai/sdk"
-import type { InteractionData } from "../components/InteractionCard"
+import type { InteractionData } from "../services/interaction-reply"
 import { requireTimelineOrderKeyDomain, timelineOrderKeyTime } from "./timeline-order"
 
 export interface QuestionInteraction extends InteractionData {

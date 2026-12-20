@@ -25,10 +25,8 @@ export type AutomationTarget = AutomationView["target"]
 export type AutomationScope = AutomationTarget["scope"]
 export type AutomationStatus = AutomationView["status"]
 export type AutomationExecutionMode = AutomationView["executionMode"]
-export type AutomationModel = NonNullable<AutomationView["model"]>
 export type AutomationRunView = GlobalAutomationsRunResponses[200][number]
 export type AutomationRunSession = NonNullable<AutomationRunView["session"]>
-export type AutomationRunOutcome = AutomationRunView["outcome"]
 export type AutomationInput = GlobalAutomationsCreateData["body"]
 export type AutomationUpdate = GlobalAutomationsUpdateData["body"]
 
@@ -138,6 +136,20 @@ export function changeAutomationStatus(
   })
 }
 
+export function automationErrorName(error: unknown): unknown {
+  return error instanceof ApiError && error.body && typeof error.body === "object"
+    ? (error.body as { name?: unknown }).name
+    : undefined
+}
+
+export function manualRunFailure(error: unknown): "pending" | "conflict" | "unconfirmed" | "failed" {
+  const name = automationErrorName(error)
+  if (name === "AutomationRunningConflictError") return "conflict"
+  if (name === "AutomationManualRunPendingError") return "pending"
+  if (typeof name === "string" && name.length > 0) return "failed"
+  return isUncertainMutationReceipt(error) ? "unconfirmed" : "failed"
+}
+
 function manualRunStorageKey(id: string): string {
   const server = new URL(getServerUrl())
   return JSON.stringify(["opencorvus.automation-manual-run.v1", server.origin, server.pathname, id])
@@ -175,8 +187,8 @@ export async function runAutomationNow(id: string): Promise<AutomationRunView[]>
     retire()
     return runs
   } catch (error) {
-    if (error instanceof ApiError && error.body && typeof error.body === "object" &&
-      (error.body as { name?: unknown }).name === "AutomationManualRunReceiptUnavailableError") retire()
+    const failure = manualRunFailure(error)
+    if (failure === "failed" || failure === "conflict") retire()
     throw error
   }
 }

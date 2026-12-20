@@ -4,6 +4,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { activeProjectDirectory } from "../../services/project-directory"
 import {
   addGlobalUserMemoryNote,
+  captureProjectOrganization,
   deleteGlobalUserMemoryNote,
   deleteProjectRollout,
   fetchGlobalUserMemory,
@@ -148,7 +149,8 @@ export function MemoryContextPanel() {
   // Project MEMORY.MD state
   const [documentState, setDocumentState] = createSignal<ProjectDocumentState>()
   const [projectDocRefreshToken, setProjectDocRefreshToken] = createSignal(0)
-  const [organizingProject, setOrganizingProject] = createSignal(false)
+  const [projectOperation, setProjectOperation] = createSignal<ReturnType<typeof captureProjectOrganization>["owner"]>()
+  const organizingProject = () => !!projectOperation()
   const [projectOrganizeError, setProjectOrganizeError] = createSignal<unknown>()
   const documentValue = createMemo(() => {
     const state = documentState()
@@ -400,7 +402,8 @@ export function MemoryContextPanel() {
   createEffect(() => {
     selectedDirectory()
     captureApiAuthority()
-    setOrganizingProject(false)
+    setProjectOperation(undefined)
+    onCleanup(() => setProjectOperation(undefined))
     batch(() => {
       setRolloutSearchInput("")
       setSubmittedRolloutQuery("")
@@ -509,23 +512,24 @@ export function MemoryContextPanel() {
   async function handleOrganizeProject() {
     const directory = selectedDirectory()
     if (!directory || organizingProject()) return
-    const authority = captureApiAuthority()
-    setOrganizingProject(true)
+    const { owner, current } = captureProjectOrganization(directory)
+    setProjectOperation(owner)
+    const owns = () => current(projectOperation(), selectedDirectory())
     setProjectOrganizeError(undefined)
     try {
-      const updated = await organizeProjectMemory({ authority, directory })
-      if (!isApiAuthorityCurrent(authority) || selectedDirectory() !== directory) return
+      const updated = await organizeProjectMemory({ ...owner, ownsResponse: owns })
+      if (!owns()) return
       batch(() => {
         setDocumentState({ status: "ready", value: updated })
         setRolloutRefreshToken((v) => v + 1)
         setGlobalRefreshToken((v) => v + 1)
       })
     } catch (cause) {
-      if (isApiAuthorityCurrent(authority) && selectedDirectory() === directory) {
+      if (owns()) {
         setProjectOrganizeError(cause)
       }
     } finally {
-      if (isApiAuthorityCurrent(authority)) setOrganizingProject(false)
+      if (owns()) setProjectOperation(undefined)
     }
   }
 

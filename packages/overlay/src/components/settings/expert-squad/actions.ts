@@ -1,0 +1,445 @@
+import { squadSelectionKey, squadInstallationKey } from "../../../services/expert-squad-selection"
+import { batch } from "solid-js"
+import { t } from "../../../utils/i18n"
+import {
+  clearSessionExpertSquadOverride,
+  exportExpertSquadArchive,
+  updateExpertSquadPackage,
+  uninstallExpertSquadPackage,
+  loadExpertSquadConfiguration,
+  setProjectExpertSquadActive,
+  setSessionExpertSquadActive,
+  updateExpertSquadConfiguration,
+  type ExpertSquadConfiguration,
+  type ExpertSquadMarketItem,
+  type ExpertSquadInstallationScope,
+  type ExpertSquadUpdateSource,
+} from "../../../services/expert-squad"
+import { showAppDialog } from "../../../services/app-dialog"
+import { type SquadCatalog } from "./catalog"
+import { type MarketInstallation, type InstalledSquadSection } from "./model"
+import { saveBase64Archive } from "./presentation"
+
+export function createSquadActions(scope: SquadCatalog) {
+  const {
+    setBusy,
+    setMarketBusy,
+    setActionError,
+    configuration,
+    setConfiguration,
+    configurationValues,
+    setConfigurationValues,
+    configurationClears,
+    setConfigurationClears,
+    setConfigurationLoading,
+    setConfigurationSaving,
+    configurationFeedback,
+    setConfigurationFeedback,
+    configurationBusy,
+    setInstalledSquadSection,
+    configurationRequests,
+    currentScopeIdentity,
+    captureCatalogActionScope,
+    activeBusy,
+    isMarketInstallationBusy,
+    projectActiveID,
+    sessionOverrideID,
+    selectedDetailKey,
+    currentSquad,
+    canActivateProject,
+    canActivateSession,
+    canClearSessionOverride,
+    refreshCatalog,
+    refreshMarket,
+    showNotice,
+  } = scope
+  async function runBusy(key: string, fn: () => Promise<void>, expectedScopeIdentity = currentScopeIdentity()) {
+    if (activeBusy()) return
+    setBusy({ key, scopeIdentity: expectedScopeIdentity })
+    setActionError("")
+    try {
+      await fn()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
+    } finally {
+      setBusy((current) => (current?.key === key && current.scopeIdentity === expectedScopeIdentity ? null : current))
+    }
+  }
+
+  async function runMarketBusy(
+    itemID: string,
+    installationScope: ExpertSquadInstallationScope,
+    key: string,
+    fn: () => Promise<void>,
+    expectedScopeIdentity = currentScopeIdentity(),
+  ) {
+    if (isMarketInstallationBusy(itemID, installationScope)) return
+    const action = { key, scopeIdentity: expectedScopeIdentity, itemID, installationScope }
+    setMarketBusy((current) => [...current, action])
+    setActionError("")
+    try {
+      await fn()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
+    } finally {
+      setMarketBusy((current) =>
+        current.filter((candidate) => candidate.key !== key || candidate.scopeIdentity !== expectedScopeIdentity),
+      )
+    }
+  }
+
+  async function activateProject() {
+    if (!canActivateProject()) return
+    const squad = currentSquad()
+    const captured = captureCatalogActionScope()
+    if (!captured) return
+    const actionScope = captured.scope
+    const actionScopeIdentity = captured.identity
+    const directory = actionScope.directory
+    if (!squad || !directory || projectActiveID() === squad.id) return
+    await runBusy(
+      "activate-project",
+      async () => {
+        await setProjectExpertSquadActive(squad.id, directory, {
+          authority: actionScope.authority,
+          isCurrentDirectory: () => currentScopeIdentity() === actionScopeIdentity,
+        })
+        if (!captured.current()) return
+        await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        if (!captured.current()) return
+        showNotice(t("expert_squad.activated_project"), "active")
+      },
+      actionScopeIdentity,
+    )
+  }
+
+  async function activateSession() {
+    if (!canActivateSession()) return
+    const squad = currentSquad()
+    const captured = captureCatalogActionScope()
+    if (!captured) return
+    const actionScope = captured.scope
+    const actionScopeIdentity = captured.identity
+    const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
+    const directory = actionScope.directory
+    if (!squad || !sessionID || !directory || sessionOverrideID() === squad.id) return
+    await runBusy(
+      "activate-session",
+      async () => {
+        await setSessionExpertSquadActive(sessionID, squad.id, directory, actionScope.authority)
+        if (!captured.current()) return
+        await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
+        if (!captured.current()) return
+        showNotice(t("expert_squad.activated_session"), "active")
+      },
+      actionScopeIdentity,
+    )
+  }
+
+  async function clearSessionOverride() {
+    if (!canClearSessionOverride()) return
+    const captured = captureCatalogActionScope()
+    if (!captured) return
+    const actionScope = captured.scope
+    const actionScopeIdentity = captured.identity
+    const sessionID = actionScope.kind === "session" ? actionScope.sessionID : ""
+    const directory = actionScope.directory
+    if (!sessionID || !directory || !sessionOverrideID()) return
+    await runBusy(
+      "clear-session-override",
+      async () => {
+        await clearSessionExpertSquadOverride(sessionID, directory, actionScope.authority)
+        if (!captured.current()) return
+        await refreshCatalog({ kind: "effective" }, actionScope, actionScopeIdentity)
+        if (!captured.current()) return
+        showNotice(t("expert_squad.cleared_session_override"), "active")
+      },
+      actionScopeIdentity,
+    )
+  }
+
+  async function updateMarketItem(item: ExpertSquadMarketItem, installation: MarketInstallation) {
+    const captured = captureCatalogActionScope()
+    const installedScope = installation.installation_scope
+    if (!captured) return
+    await runMarketBusy(
+      item.id,
+      installedScope,
+      `update-market:${item.id}:${installedScope}`,
+      async () => {
+        const result = await updateExpertSquadPackage(
+          captured.scope.directory,
+          item.id,
+          installedScope,
+          "builtin",
+          installation.installed_package_digest,
+          captured.scope.authority,
+        )
+        if (!captured.current()) return
+        await refreshMarket(item.id, captured.scope, captured.identity)
+        await refreshCatalog(
+          { kind: "installation", key: squadInstallationKey(result.receipt.after) },
+          captured.scope,
+          captured.identity,
+        )
+        if (!captured.current()) return
+        showNotice(
+          t("expert_squad.updated", {
+            id: result.receipt.after.id,
+            version: result.receipt.after.version ?? "",
+          }),
+          "active",
+        )
+      },
+      captured.identity,
+    )
+  }
+
+  async function exportCurrent() {
+    const squad = currentSquad()
+    const captured = captureCatalogActionScope()
+    if (!squad || !captured || squad.built_in || squad.source.kind !== "installed_package") return
+    const installationScope = squad.source.installation_scope
+    await runBusy(
+      `export:${installationScope}:${squad.id}`,
+      async () => {
+        const result = await exportExpertSquadArchive(
+          captured.scope.directory,
+          squad.id,
+          installationScope,
+          captured.scope.authority,
+        )
+        if (!captured.current()) return
+        const saved = await saveBase64Archive(result.filename, result.archiveBase64)
+        if (saved && captured.current()) {
+          showNotice(t("expert_squad.exported", { id: result.id, count: result.fileCount }), "active")
+        }
+      },
+      captured.identity,
+    )
+  }
+
+  async function updateCurrent(source: ExpertSquadUpdateSource) {
+    const squad = currentSquad()
+    const captured = captureCatalogActionScope()
+    if (!squad || !captured || squad.built_in || squad.source.kind !== "installed_package") return
+    const installationScope = squad.source.installation_scope
+    const expectedCurrentPackageDigest = squad.source.package_digest
+    await runBusy(
+      `update:${installationScope}:${squad.id}:${source}`,
+      async () => {
+        const result = await updateExpertSquadPackage(
+          captured.scope.directory,
+          squad.id,
+          installationScope,
+          source,
+          expectedCurrentPackageDigest,
+          captured.scope.authority,
+        )
+        if (!captured.current()) return
+        await Promise.all([
+          refreshCatalog(
+            { kind: "installation", key: squadInstallationKey(result.receipt.after) },
+            captured.scope,
+            captured.identity,
+          ),
+          refreshMarket(result.receipt.after.id, captured.scope, captured.identity),
+        ])
+        if (!captured.current()) return
+        showNotice(
+          t("expert_squad.updated", {
+            id: result.receipt.after.id,
+            version: result.receipt.after.version ?? "",
+          }),
+          "active",
+        )
+      },
+      captured.identity,
+    )
+  }
+
+  async function uninstallInstalledSquad(
+    id: string,
+    installedScope: ExpertSquadInstallationScope,
+    busyKey: string,
+  ): Promise<void> {
+    const captured = captureCatalogActionScope()
+    if (!captured) return
+    const dialog = await showAppDialog({
+      title: t("expert_squad.uninstall"),
+      message: t("expert_squad.uninstall_confirm_replace", { id }),
+      cancel: true,
+      okLabel: t("expert_squad.uninstall"),
+      okTone: "danger",
+    })
+    if (!dialog.confirmed || !captured.current()) return
+    const action = async () => {
+      await uninstallExpertSquadPackage(captured.scope.directory, id, installedScope, captured.scope.authority)
+      if (!captured.current()) return
+      await Promise.all([
+        refreshCatalog(undefined, captured.scope, captured.identity),
+        refreshMarket(undefined, captured.scope, captured.identity),
+      ])
+    }
+    await runBusy(busyKey, action, captured.identity)
+  }
+
+  async function uninstallCurrent(): Promise<void> {
+    const squad = currentSquad()
+    if (!squad || squad.built_in || squad.source.kind !== "installed_package") return
+    await uninstallInstalledSquad(
+      squad.id,
+      squad.source.installation_scope,
+      `uninstall:${squad.source.installation_scope}:${squad.id}`,
+    )
+  }
+
+  function acceptConfiguration(next: ExpertSquadConfiguration): void {
+    const values: Record<string, string | boolean> = {}
+    for (const field of next.fields) {
+      values[field.key] = field.value ?? (field.type === "boolean" ? false : "")
+    }
+    batch(() => {
+      setConfigurationValues(values)
+      setConfigurationClears({})
+      setConfiguration(next)
+    })
+  }
+
+  async function openConfiguration(): Promise<void> {
+    const squad = currentSquad()
+    const captured = captureCatalogActionScope()
+    if (!squad?.configuration || !captured || squad.source.kind !== "installed_package" || configurationBusy()) return
+    const selection = selectedDetailKey()
+    const sequence = ++configurationRequests.load
+    const owns = () =>
+      sequence === configurationRequests.load &&
+      captured.current() &&
+      selectedDetailKey() === selection &&
+      Boolean(currentSquad())
+    setConfigurationLoading(true)
+    setConfigurationFeedback(undefined)
+    setActionError("")
+    try {
+      const next = await loadExpertSquadConfiguration(
+        captured.scope.directory,
+        squad.id,
+        squad.source.installation_scope,
+        captured.scope.authority,
+      )
+      if (owns()) acceptConfiguration(next)
+    } catch (error) {
+      if (owns()) setConfigurationFeedback({ kind: "failed", operation: "load", error })
+    } finally {
+      if (owns()) setConfigurationLoading(false)
+    }
+  }
+
+  function selectInstalledSquadSection(value: string): void {
+    const section = value as InstalledSquadSection
+    setInstalledSquadSection(section)
+    if (section === "configuration" && currentSquad()?.configuration && !configuration()) {
+      void openConfiguration()
+    }
+  }
+
+  function updateConfigurationValue(key: string, value: string | boolean): void {
+    if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
+    setConfigurationValues((current) => ({ ...current, [key]: value }))
+    setConfigurationClears((current) => ({ ...current, [key]: false }))
+  }
+
+  function toggleConfigurationClear(key: string): void {
+    if (configurationFeedback()?.kind === "saved") setConfigurationFeedback(undefined)
+    setConfigurationClears((current) => ({ ...current, [key]: !current[key] }))
+    setConfigurationValues((current) => ({ ...current, [key]: "" }))
+  }
+
+  function configurationInvalid(): boolean {
+    const current = configuration()
+    if (!current) return true
+    return current.fields.some((field) => {
+      if (!field.required || field.type === "boolean") return false
+      if (configurationClears()[field.key] === true) return false
+      const value = configurationValues()[field.key]
+      if (field.type === "secret") return !field.configured && value === ""
+      return value === ""
+    })
+  }
+
+  async function saveConfiguration(): Promise<void> {
+    const current = configuration()
+    const scope = captureCatalogActionScope()
+    const selectedInstallation = currentSquad()
+    const configurationInstallation = current ? squadInstallationKey(current) : ""
+    if (
+      !current ||
+      !scope ||
+      !selectedInstallation ||
+      squadSelectionKey(selectedInstallation) !== configurationInstallation ||
+      configurationBusy() ||
+      configurationInvalid()
+    ) {
+      return
+    }
+    const selection = selectedDetailKey()
+    const sequence = ++configurationRequests.save
+    const owns = () =>
+      sequence === configurationRequests.save &&
+      scope.current() &&
+      selectedDetailKey() === selection &&
+      Boolean(currentSquad())
+    const updates: Record<string, string | boolean | null> = {}
+    for (const field of current.fields) {
+      const value = configurationValues()[field.key]
+      if (configurationClears()[field.key]) {
+        updates[field.key] = null
+      } else if (field.type === "secret") {
+        if (typeof value === "string" && value.length > 0) updates[field.key] = value
+      } else if (field.type === "boolean") {
+        if (value !== field.value) updates[field.key] = Boolean(value)
+      } else if (value !== field.value) {
+        updates[field.key] = typeof value === "string" && value.length > 0 ? value : null
+      }
+    }
+    setConfigurationSaving(true)
+    setConfigurationFeedback(undefined)
+    try {
+      const next = await updateExpertSquadConfiguration(
+        scope.scope.directory,
+        current.id,
+        current.installationScope,
+        updates,
+        scope.scope.authority,
+      )
+      if (!owns()) return
+      acceptConfiguration(next)
+      setConfigurationFeedback({ kind: "saved" })
+    } catch (error) {
+      if (owns()) setConfigurationFeedback({ kind: "failed", operation: "save", error })
+    } finally {
+      if (owns()) setConfigurationSaving(false)
+    }
+  }
+
+  return {
+    ...scope,
+    activateProject,
+    activateSession,
+    clearSessionOverride,
+    updateMarketItem,
+    exportCurrent,
+    updateCurrent,
+    uninstallCurrent,
+    openConfiguration,
+    selectInstalledSquadSection,
+    updateConfigurationValue,
+    toggleConfigurationClear,
+    configurationInvalid,
+    saveConfiguration,
+  }
+}
+
+export type ExpertSquadModel = ReturnType<typeof createSquadActions>

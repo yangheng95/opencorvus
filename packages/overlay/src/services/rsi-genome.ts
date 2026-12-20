@@ -30,11 +30,8 @@ export type {
 } from "@opencorvus-ai/sdk"
 
 export type RsiOverviewResponse = GlobalRsiOverviewResponse
-export type RsiPlanSummary = GlobalRsiOverviewResponse["plans"][number]
 export type RsiPointerSummary = GlobalRsiOverviewResponse["global"]
-export type RsiAssetInventoryCounts = GlobalRsiOverviewResponse["globalInventory"]
 export type RsiFrictionCluster = GlobalRsiOverviewResponse["frictionClusters"][number]
-export type RsiEvalBankSummary = GlobalRsiOverviewResponse["evalBank"]
 export type RsiSkillItem = GlobalRsiOverviewResponse["skills"][number]
 export type RsiExpertSquadItem = GlobalRsiOverviewResponse["expertSquads"][number]
 export type RsiGenerationItem = GlobalRsiOverviewResponse["recentGenerations"][number]

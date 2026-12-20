@@ -188,12 +188,6 @@
   }
 }
 
-.goal-dialog-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-lg);
-}
-
 /* ─────────────────────────────────────────────────────────────
    App-dialog body + input shells (.app-dialog-body / -input)
    The free-form prompt dialogs invoked via App.dialog() — used by

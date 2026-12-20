@@ -1,0 +1,253 @@
+import { For, Show } from "solid-js"
+import { triggerRsiEvolution, updateRsiPolicy } from "../../../services/rsi-genome"
+import RsiLineageView from "../RsiLineageView"
+import RsiQualification from "../RsiQualification"
+import { localeTag, t } from "../../../utils/i18n"
+import { Button } from "../../ui/Button"
+import { Disclosure } from "../../ui/Disclosure"
+import { Icon } from "../../ui/Icon"
+import { TextField } from "../../ui/TextField"
+import { type GenomeModel } from "./controller"
+import { AssetEditor } from "./AssetEditor"
+import { OperationHistory } from "./OperationHistory"
+import { AuditLog } from "./AuditLog"
+import { ALL_MODULES, triggerFields } from "./model"
+import { moduleLabel, tierLabel } from "./presentation"
+
+export function DeveloperOptions(input: { model: GenomeModel }) {
+  const {
+    activePointer,
+    effectiveScope,
+    refresh,
+    busyAction,
+    runAction,
+    identity,
+    devOpen,
+    setDevOpen,
+    maxTier,
+    setMaxTier,
+    selectedModules,
+    setTriggerDrafts,
+    triggerKey,
+    toggleTargetModule,
+    triggerText,
+    triggerAmount,
+    triggerValues,
+    inspectGenerationDiff,
+    currentReadiness,
+    pointer,
+    data,
+    targetModules,
+  } = input.model
+  const unavailable = () => {
+    const state = currentReadiness()?.state
+    return !!busyAction() || state === "locked" || state === "staged" || state === "running"
+  }
+  return (
+    <Disclosure.Root
+      variant="surface"
+      size="sm"
+      class="rsi-sub-disclosure"
+      open={devOpen()}
+      onOpenChange={setDevOpen}
+      data-ui="rsi-dev-options"
+    >
+      <Disclosure.Trigger indicatorPosition="end">
+        <span>{t("rsi.settings.developer")}</span>
+      </Disclosure.Trigger>
+      <Disclosure.Content class="rsi-sub-disclosure__body">
+        <div class="rsi-options-group">
+          <span class="rsi-options-label">{t("rsi.settings.manual")}</span>
+          <div class="rsi-genome-item-actions">
+            <Button
+              type="button"
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              disabled={unavailable()}
+              data-ui="rsi-trigger-evolve"
+              onClick={() =>
+                void runAction("evolve", () =>
+                  triggerRsiEvolution({
+                    ...identity(),
+                    mode: "evolve",
+                    maxTier: maxTier(),
+                    targetModules: targetModules(),
+                  }),
+                )
+              }
+            >
+              {t("rsi.action.evolve")}
+            </Button>
+            <Show when={pointer().scope === "project"}>
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="sm"
+                disabled={unavailable()}
+                data-ui="rsi-trigger-crystallize"
+                onClick={() =>
+                  void runAction("crystallize", () => triggerRsiEvolution({ ...identity(), mode: "crystallize" }))
+                }
+              >
+                {t("rsi.action.crystallize")}
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              disabled={unavailable()}
+              data-ui="rsi-trigger-prune"
+              onClick={() => void runAction("prune", () => triggerRsiEvolution({ ...identity(), mode: "prune" }))}
+            >
+              {t("rsi.action.prune")}
+            </Button>
+          </div>
+        </div>
+        <div class="rsi-options-group" data-ui="rsi-module-selector">
+          <span class="rsi-options-label">{t("rsi.action.target_modules")}</span>
+          <div class="rsi-chip-group" role="group" aria-label={t("rsi.action.target_modules")}>
+            <For each={ALL_MODULES}>
+              {(mod) => {
+                const active = () => selectedModules().includes(mod)
+                return (
+                  <button
+                    type="button"
+                    class="rsi-filter-chip"
+                    data-active={active() ? "true" : "false"}
+                    data-ui={`rsi-module-${mod}`}
+                    aria-pressed={active()}
+                    onClick={() => toggleTargetModule(mod)}
+                  >
+                    <Show when={active()}>
+                      <Icon name="check" size="compact" />
+                    </Show>
+                    <span>{moduleLabel(mod)}</span>
+                  </button>
+                )
+              }}
+            </For>
+          </div>
+        </div>
+
+        <div class="rsi-options-group">
+          <span class="rsi-options-label">{t("rsi.controls.max_tier_label")}</span>
+          <div class="rsi-segmented rsi-segmented--compact" role="group" aria-label={t("rsi.action.max_tier_aria")}>
+            <For each={[1, 2, 3, 4] as const}>
+              {(tierOpt) => (
+                <button
+                  type="button"
+                  class="rsi-segmented__item"
+                  data-active={maxTier() === tierOpt ? "true" : "false"}
+                  aria-pressed={maxTier() === tierOpt}
+                  title={tierLabel(tierOpt)}
+                  data-ui={`rsi-tier-${tierOpt}`}
+                  onClick={() => setMaxTier(tierOpt)}
+                >
+                  {`T${tierOpt}`}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+
+        <div class="rsi-trigger-settings" data-ui="rsi-trigger-cadence-row">
+          <span class="rsi-options-label">{t("rsi.policy.trigger_cadence_label")}</span>
+          <div class="rsi-trigger-fields">
+            <For each={triggerFields}>
+              {(field) => (
+                <label class="rsi-trigger-field">
+                  <span>{t(field.label)}</span>
+                  <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerAmount(field.key) === undefined}>
+                    <TextField.Input
+                      inputMode="numeric"
+                      disabled={busyAction() === "save-trigger-policy"}
+                      value={triggerText(field.key)}
+                      aria-label={t(field.label)}
+                      data-ui={field.control}
+                      onInput={(e) => setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })}
+                    />
+                  </TextField.Root>
+                </label>
+              )}
+            </For>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              tone="neutral"
+              disabled={Boolean(busyAction()) || triggerValues() === undefined}
+              data-ui="rsi-save-trigger-policy"
+              onClick={() =>
+                void runAction("save-trigger-policy", async () => {
+                  const key = triggerKey()
+                  const parsed = triggerValues()
+                  if (!parsed) return
+                  const op = await updateRsiPolicy({
+                    ...identity(effectiveScope()),
+                    minTriggerOccurrences: parsed.minOccurrences,
+                    minTriggerSignals: parsed.minSignals,
+                    cooldownHours: parsed.cooldownHours,
+                  })
+                  if (op.state === "done") setTriggerDrafts(key, undefined)
+                  return op
+                })
+              }
+            >
+              {t("common.save")}
+            </Button>
+          </div>
+          <For each={triggerFields}>
+            {(field) => (
+              <Show when={triggerAmount(field.key) === undefined}>
+                <span class="rsi-qualify-error" role="alert">
+                  {t("rsi.policy.trigger_invalid", {
+                    field: t(field.label),
+                    minimum: pointer().triggerLimits.minimum[field.key].toLocaleString(localeTag()),
+                    maximum: pointer().triggerLimits.maximum[field.key].toLocaleString(localeTag()),
+                  })}
+                </span>
+              </Show>
+            )}
+          </For>
+        </div>
+        <div class="rsi-disclosure-stack">
+          <Show when={pointer().scope === "project"}>
+            <RsiQualification
+              sources={data().replaySources}
+              operations={data().operations}
+              scope={effectiveScope()}
+              busyAction={busyAction()}
+              submit={(qualification) =>
+                runAction("qualify", () => triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }))
+              }
+            />
+          </Show>
+
+          <AssetEditor model={input.model} />
+          <Show when={data().lineage.length > 0}>
+            <Disclosure.Root variant="surface" size="sm" class="rsi-sub-disclosure">
+              <Disclosure.Trigger indicatorPosition="end">
+                <span>{t("rsi.history.advanced_lineage")}</span>
+              </Disclosure.Trigger>
+              <Disclosure.Content class="rsi-sub-disclosure__body">
+                <RsiLineageView
+                  pointer={activePointer()!}
+                  lineage={data().lineage}
+                  compare={inspectGenerationDiff}
+                  refresh={refresh}
+                />
+              </Disclosure.Content>
+            </Disclosure.Root>
+          </Show>
+
+          <OperationHistory model={input.model} />
+          <AuditLog model={input.model} />
+        </div>
+      </Disclosure.Content>
+    </Disclosure.Root>
+  )
+}

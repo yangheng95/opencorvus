@@ -4,12 +4,25 @@
 
 import { createStore, reconcile } from "solid-js/store"
 import { batch } from "solid-js"
-import type { ApiAuthority } from "../services/api"
-import type { ProjectMemoryProjection } from "../services/project-memory"
+import type { ApiAuthority } from "../services/host-transport"
+import type { EventProjectMemoryNoticeChanged, ExperimentalProjectMemoryGetResponse } from "@opencorvus-ai/sdk"
 import type { SkillInstalledResponse, SkillMountsResponse } from "@opencorvus-ai/sdk"
 import type { OverlayThemeID } from "@opencorvus-ai/transport-protocol"
 
 // ── Types ──
+
+export type ProjectMemoryNotice = Omit<EventProjectMemoryNoticeChanged["properties"], "projectID">
+
+export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "notice"> & {
+  notice?: ProjectMemoryNotice
+}
+
+export interface ProjectMemoryProjection {
+  directory: string
+  directoryEpoch: number
+  authorityRevision: number
+  document: ProjectMemoryDocument
+}
 
 export type LogLevel = "debug" | "info" | "warn" | "error"
 export type LogSource = "overlay" | "server"

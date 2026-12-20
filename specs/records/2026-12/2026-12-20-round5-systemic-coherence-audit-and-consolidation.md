@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`335e6603f`（前四轮 Wave 1–21 共 23 个治理提交已全部通过完整 pre-push 门禁并合入 `origin/main`）
-- **状态**：实施中（Wave 22–27 逐波次实施、独立复核验收与精准提交推送）
+- **状态**：已完成（Wave 22–27 全部 6 个波次已完成实施、主代理独立验收并合入 `main`）
 
 ---
 
@@ -150,7 +150,7 @@
   - 4 包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`、`channel-runtime`）：全部退出码 0，零诊断。
   - 4 组核心套件（`wave25-server-contracts-and-task-api` 10/10、`server/registry-and-gateway-routes`、`mailbox-protocol-envelope-projection`、`server/conversation-artifact-read`）：**27 pass, 0 fail**（312 断言；Astra 另覆盖全套 **88/88 通过**、518 断言）。
 
-### Wave 26 验收记录（2026-12-20）
+### Wave 26 验收记录（2026-12-20，提交 `6806c7513`）
 
 - **交付范围（66 文件次变更：新增 4 个测试/辅助模块 + 12 份按原日期归档至 `specs/records/2026-08/` 的历史文档；删除原根目录 `docs/` 下 12 份已归档历史文档仅保留修正后的 `docs/packaging.md`；修改 38 个含 `packages/inspect-benchmark/**`、`script/check-packaged-first-run.ts`、`packages/opencorvus/script/benchmark/{external-agent,harbor}/**`、`packages/script/**`、`packages/opencorvus/script/build.ts`、`packages/web` 5 处归档路径引用、`specs/current/architecture/inspect-benchmark.md` 与各级索引 + 本方案）**：
   - **Inspect 普通 Task 全契约迁移（`R5P-P1-01`, `R5P-P1-02`）**：彻底移除 `lifecycleStatus` 与 `completionDecision` 依赖，基于当前 `status: running | inactive`、执行轮次、停止边界、权威助手消息与真实产物证据完成轮询、提取与评分（取消与基础设施失败不计分），同步修订 `specs/current/architecture/inspect-benchmark.md` 与全部测试夹具。
@@ -161,3 +161,15 @@
   - Harbor 清理 `pytest`：**3 passed, 0 failed**。
   - `bun run check:architecture-index`（21 篇全绿）与 `bun run --cwd packages/script typecheck`（0 诊断）；Astra 另验证 `packages/web check`（106 文件 0 errors / 0 warnings）。
   - `packages/script` 与 `external-agent/mission-activity.test.ts`：**20 pass, 0 fail**（43 断言；Astra 另覆盖全 5 组 78/78 通过）；全 `packages/web/src` 旧 `docs/website-restyle-plan.md` 引用清零（`0`）。
+
+### Wave 27 验收记录（2026-12-20）
+
+- **交付范围（98 文件：新增 37 个含 `skill-market/` 10 模块、`rsi-genome/` 12 模块、`expert-squad/` 9 模块、`interactive-artifact/lifecycle-refresh.ts`、`services/{mission-deletion,skill-matrix-order}.ts`、`utils/{file-change,operation-revision}.ts` 与 `test/wave27-overlay-authority-and-state.test.ts`；修改 60 个 Overlay 源码/样式/双语/单测文件含 `SkillMarketPanel.tsx` 2,572→41 行、`RsiGenomePanel.tsx` 2,791→7 行、`ExpertSquadPanel.tsx` 2,357→9 行；修改本方案）**：
+  - **P0 Mission 永久删除跨连接冻结（`R5P-P0-01`）**：新增 `services/mission-deletion.ts`，在弹出删除确认前冻结 `(authority, missionID, directory)`，连接退役时中止待决确认并在调用 `deleteMission` 前重验连接身份。
+  - **设置、市场、自动化、MCP App 与工作区异步可靠性（`R5P-P1-05`～`14`, `R5P-P2-01`～`04`）**：技能批量挂载按真实生效授权校验、引入 `skill-matrix-order.ts` 串行写与显式读取错误；`skillForm` 与原生目录选择绑定 `skillOwner`；外部 MCP 导入完整呈现 `imported`/`skipped`/扫描与刷新错误；分离 `ProvidersPanel` 在途保存事务与表单关闭；为 `ChannelsPanel` 与 `RsiGenomePanel` 引入 `utils/operation-revision.ts` 编辑修订冻结与即时 `saving` 状态；修复 `ExpertSquadPanel` 读取失败伪造零计数详情与刷新后作用域复核；`ScheduledAutomationsPanel` 准确分类 `AutomationRunningConflictError`；`McpAppArtifact` 独立可见展示生命周期投递失败并引入 `lifecycle-refresh.ts` 请求序列守卫；修复 `MemoryContextPanel` A→B→A 整理竞态、`FileEditorPane` `AbortSignal`、`FileExplorerPanel`/`BrowserPreviewPanel` 轮询积压并统一复用 `createClipboardCopy`。
+  - **双语、无障碍、死 CSS/导出清理、残余 UI 文案断言删除与视觉复核补修（`R5P-P2-05`～`09`）**：删除 `packages/overlay/test/overlay-projections.test.ts` 中 2 组残余中英文 UI 文案逐字断言（保留纯状态与时间戳契约）；修复 `GeneralPanel` 通知权限文案与语言、`McpAppArtifact` 双语兜底错误与 `alertdialog` 焦点管理、`PermissionsPanel` 本地化悬浮日期与 `prefers-reduced-motion` 覆盖；删除 5 个死 CSS 类、2 组死选择器、7 处同优先级重复覆盖与 10 个零引用导出；人工复核通道截图时发现 `ChannelsPanel.tsx` 硬编码 `"OpenClaw Docs"`（与 Wave 22 已迁至 `opencorvus.ai` 的 11 个原生通道地址矛盾），当场改为按 `docs_url` 域名动态解析为 `OpenCorvus Docs`/`OpenClaw Docs` 并重新构建复拍验证。
+  - **三大巨型设置面板无环拆分**：将 `SkillMarketPanel.tsx`（2,572 → 41 行，10 模块）、`RsiGenomePanel.tsx`（2,791 → 7 行，12 模块）、`ExpertSquadPanel.tsx`（2,357 → 9 行，9 模块）拆分为单向分层模块并消除既有纯类型循环（全 `packages/overlay/src` 674 模块、4,246 条静态边、0 环、0 未解析导入）。
+- **主代理独立复核与真实视觉验收证据**：
+  - 静态与构建门禁全通：`check:css-tokens`（14,041 引用、268 无环 token、60 样式表、645 TS/TSX 文件）、`check:i18n`（2 语言、5,293 键对称）、`tsc --noEmit`（0 诊断）、`vite build`、`check:renderer-surface`（1 assignment、1 declared global）。
+  - 非 UI 聚焦状态契约单测：`wave27-overlay-authority-and-state.test.ts`（11/11）+ `overlay-projections.test.ts`（8/8）= **19 pass, 0 fail**（52 断言；Astra 另覆盖全套 54/54 通过）。
+  - **真实隔离开发服务 + Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语视觉验收**：实测覆盖 `en-US` 浅色（`Evolution`、`General`、`Skill Library`、`MCP Connections`、`Installed Expert Squads`、`Channel` 列表与 `Slack Channel` 编辑弹窗）及 `zh-CN` 深色（`技能库`、`已安装专家团`、`定时任务`、`记忆与上下文`、`通道`、`自进化`）共 **13 张实页截图** 全部经主代理 `read_file` 逐张人工视觉核查，确认排版清晰、双语一致、`Powered by OpenCorvus Docs` / `由 OpenCorvus Docs 提供支持` 渲染准确，且全流程 **0 console errors、0 page errors、0 HTTP ≥ 400 响应**。

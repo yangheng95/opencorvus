@@ -1,4 +1,4 @@
-import type { InteractionData } from "../components/InteractionCard"
+import type { InteractionData } from "../services/interaction-reply"
 import type { PermissionDecision } from "../services/interaction-reply"
 import { requireTimelineOrderKeyDomain, timelineOrderKeyTime } from "./timeline-order"
 

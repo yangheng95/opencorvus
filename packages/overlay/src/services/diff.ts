@@ -1,7 +1,7 @@
 // Observed comparison evidence and immutable content authority.
 import type { VcsDiffData, VcsDiffResponse, VcsStageData } from "@opencorvus-ai/sdk"
 import { boardStore } from "../store/board"
-import type { FileChange, FileChangeReceipt } from "../components/DiffView"
+import type { FileChange, FileChangeReceipt } from "../utils/file-change"
 import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 import { taskScopedPath } from "./task-path"

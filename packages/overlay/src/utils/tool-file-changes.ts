@@ -1,4 +1,4 @@
-import type { FileChange, FileChangeReceipt } from "../components/DiffView"
+import type { FileChange, FileChangeReceipt } from "./file-change"
 import {
   conversationAttachmentWriteChange,
   conversationDeferredToolState,

@@ -1,3 +1,4 @@
+import { createRevision } from "../../utils/operation-revision"
 import { Feedback } from "../ui/Feedback"
 import type { ChannelListResponse } from "@opencorvus-ai/sdk"
 // Solid.js component for channel configuration.
@@ -48,6 +49,17 @@ type ChannelNoticeTone = "success" | "warning" | "error"
 function configuredPublicUrl(config: typeof appStore.config): string {
   const server = config?.server as { publicUrl?: string } | undefined
   return server?.publicUrl ?? ""
+}
+
+function channelDocsSourceLabel(docsUrl: string): string {
+  try {
+    const hostname = new URL(docsUrl).hostname.toLowerCase()
+    if (hostname === "opencorvus.ai" || hostname.endsWith(".opencorvus.ai")) return "OpenCorvus Docs"
+    if (hostname === "openclaw.ai" || hostname.endsWith(".openclaw.ai")) return "OpenClaw Docs"
+    return hostname
+  } catch {
+    return "OpenCorvus Docs"
+  }
 }
 
 interface ChannelNotice {
@@ -179,6 +191,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   const [publicUrlDraft, setPublicUrlDraft] = createSignal<string>()
   const localPublicUrl = () => publicUrlDraft() ?? publicUrl()
   const [publicUrlInvalid, setPublicUrlInvalid] = createSignal(false)
+  const channelEdits = createRevision()
   let publicUrlEditRevision = 0
   let publicUrlInput: HTMLInputElement | undefined
 
@@ -236,6 +249,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   }
 
   function closeEdit() {
+    if (savePending("channel", editingID() ?? "")) return
     invalidateSaveOwner()
     invalidateTutorialOwner()
     clearNotice()
@@ -301,6 +315,7 @@ export default function ChannelsPanel(props: { directory: string }) {
       closeEdit()
       return
     }
+    if (savePending("channel", entry.id)) return
     const values: Record<string, any> = {}
     const currentValues = fieldValues()
     for (const field of entry.fields) {
@@ -311,6 +326,7 @@ export default function ChannelsPanel(props: { directory: string }) {
         if (value) values[field.key] = value
       }
     }
+    const { revision, submitted } = channelEdits.snapshot({ submitted: values })
     const owner = beginSave("channel", configOwner.directory, entry.id, configOwner.authority)
     const requestOptions = {
       ...configOwner,
@@ -319,16 +335,23 @@ export default function ChannelsPanel(props: { directory: string }) {
     try {
       await updateConfig((config) => {
         config.channel = config.channel || {}
-        config.channel[entry.id] = structuredClone(values)
+        config.channel[owner.channelID] = structuredClone(submitted)
       }, requestOptions)
       if (!ownsSave(owner)) return
+      if (!channelEdits.current(revision)) {
+        showNotice({ key: "settings.earlier_saved" }, "warning", `channel:${entry.id}`)
+        return
+      }
       showNotice({ key: "common.saved" }, "success", "catalog")
+      setSavingOwner(null)
       closeEditWithoutInvalidation()
     } catch (e) {
       if (ownsSave(owner)) {
         showNotice(
           {
-            key: committedConfigFromError(e) ? "channel.config_saved_with_issues" : "channel.save_failed",
+            key: committedConfigFromError(e)
+              ? channelEdits.current(revision) ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning"
+              : "channel.save_failed",
             variables: { name: entry.name },
             details: formatErrorDetails(e),
           },
@@ -470,6 +493,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   }
 
   function handleFieldChange(key: string, value: any) {
+    channelEdits.advance()
     setFieldValues((prev) => ({ ...prev, [key]: value }))
   }
 
@@ -595,7 +619,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                       desc={t(`channel.description.${item.status}`)}
                       meta={
                         <small class="channel-doc-credit">
-                          {t("channel.tutorial_credit", { source: "OpenClaw Docs" })}
+                          {t("channel.tutorial_credit", { source: channelDocsSourceLabel(item.docs_url) })}
                         </small>
                       }
                       interactive
@@ -702,7 +726,9 @@ export default function ChannelsPanel(props: { directory: string }) {
               <div class="channel-doc-card">
                 <div class="channel-doc-copy">
                   <span class="channel-doc-title">{t("channel.tutorial_hint")}</span>
-                  <small class="channel-doc-credit">{t("channel.tutorial_credit", { source: "OpenClaw Docs" })}</small>
+                  <small class="channel-doc-credit">
+                    {t("channel.tutorial_credit", { source: channelDocsSourceLabel(entry().docs_url) })}
+                  </small>
                 </div>
                 <Show when={canOpenTutorialDocs()}>
                   <Button

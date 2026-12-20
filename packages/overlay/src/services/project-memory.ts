@@ -1,16 +1,24 @@
-import { setAppStore } from "../store/app"
+import { setAppStore, type ProjectMemoryDocument } from "../store/app"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
 import type {
-  EventProjectMemoryNoticeChanged,
-  ExperimentalProjectMemoryGetResponse,
   ExperimentalProjectMemoryRolloutGetResponse,
   ExperimentalProjectMemoryRolloutListResponse,
   GlobalUserMemoryGetResponse,
 } from "@opencorvus-ai/sdk"
 
-export interface ProjectMemoryOptions { authority?: ApiAuthority; directory?: string }
+export interface ProjectMemoryOptions { authority?: ApiAuthority; directory?: string; ownsResponse?: () => boolean }
+
+export function captureProjectOrganization(directory: string) {
+  const authority = captureApiAuthority()
+  const owner = Object.freeze({ directory, authority })
+  return {
+    owner,
+    current: (active: typeof owner | undefined, selected: string | undefined) =>
+      active === owner && selected === directory && isApiAuthorityCurrent(authority),
+  }
+}
 function memoryScope(options: ProjectMemoryOptions) {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
@@ -20,14 +28,12 @@ function memoryScope(options: ProjectMemoryOptions) {
     authority,
     directory,
     directoryEpoch,
-    owns: () => isApiAuthorityCurrent(authority) && directoryEpoch === settingsStore.directoryEpoch && directory === activeProjectDirectory(),
+    owns: () => isApiAuthorityCurrent(authority) && directoryEpoch === settingsStore.directoryEpoch &&
+      directory === activeProjectDirectory() && (options.ownsResponse?.() ?? true),
   }
 }
 
-export type ProjectMemoryNotice = Omit<EventProjectMemoryNoticeChanged["properties"], "projectID">
-export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "notice"> & {
-  notice?: ProjectMemoryNotice
-}
+export type { ProjectMemoryNotice, ProjectMemoryDocument } from "../store/app"
 export type GlobalUserMemoryDocument = GlobalUserMemoryGetResponse & {
   tokenLimit?: number
 }
@@ -42,13 +48,6 @@ export function rolloutScope(authority: ApiAuthority, directory: string | undefi
 export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
 export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
 export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse
-
-export interface ProjectMemoryProjection {
-  directory: string
-  directoryEpoch: number
-  authorityRevision: number
-  document: ProjectMemoryDocument
-}
 
 function publishProjectMemory(scope: ReturnType<typeof memoryScope>, document: ProjectMemoryDocument) {
   if (!scope.owns()) return

@@ -7,7 +7,7 @@ import { collectCardText } from "../utils/card-tree"
 import { t } from "../utils/i18n"
 import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
-import { copyText } from "../services/clipboard"
+import { createClipboardCopy } from "../components/ui/clipboard-copy"
 
 export interface UseCardHeadActionsInput {
   node: () => CardNode
@@ -42,12 +42,6 @@ function isStageCard(node: CardNode): boolean {
   return node.kind === "agent"
 }
 
-async function writeClipboard(text: string): Promise<boolean> {
-  if (!text) return false
-  await copyText(text)
-  return true
-}
-
 function cardHeadActionErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -70,7 +64,11 @@ function runCardHeadAction(owner: string, nodeID: string, action: () => void | P
 }
 
 export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadActionsOutput {
-  const [copied, setCopied] = createSignal(false)
+  const clipboard = createClipboardCopy({
+    text: () => collectCardText(input.node()),
+    label: () => t("common.copy"),
+    diagnosticID: "card-head",
+  })
   const [rewinding, setRewinding] = createSignal(false)
   const [cancelling, setCancelling] = createSignal(false)
 
@@ -83,14 +81,7 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
 
   const onCopy = (event?: Event) => {
     event?.stopPropagation()
-    runCardHeadAction("copy", input.node().id, async () => {
-      const text = collectCardText(input.node())
-      if (!text) return
-      const ok = await writeClipboard(text)
-      if (!ok) return
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    })
+    if (canCopy()) void clipboard.copy()
   }
 
   const onRewind = (event?: Event) => {
@@ -141,7 +132,7 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
 
   return {
     state: {
-      copied,
+      copied: clipboard.copied,
       rewinding,
       cancelling,
     },
