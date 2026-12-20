@@ -62,11 +62,11 @@ export interface EmbeddedScenario {
   phase1ToolsSummary: string
   phase1Tools: EmbeddedToolStep[]
   phase1Text: string
-  auditReject: EmbeddedAuditCall
+  initialCheck: EmbeddedAuditCall
   phase2ToolsSummary: string
   phase2Tools: EmbeddedToolStep[]
   phase2Text: string
-  auditPass: EmbeddedAuditCall
+  finalCheck: EmbeddedAuditCall
   diffFile: string
   diffStats: string
   diffLines: EmbeddedDiffLine[]
@@ -85,6 +85,7 @@ export interface EmbeddedWorkbenchCopy {
     contractHeading: string
     envButtonLabel: string
     dockButtonLabel: string
+    dockTabsLabel: string
     envWorkspaceHeading: string
     envWorktreeLabel: string
     envModelsHeading: string
@@ -100,9 +101,7 @@ export interface EmbeddedWorkbenchCopy {
     verdictPassed: string
     steerBarLabel: string
     steerResetLabel: string
-    steerInjectedBadge: string
-    composerPlaceholder: string
-    composerSendLabel: string
+    followUpLabel: string
     modePill: string
     sandboxPill: string
     contractPill: string
@@ -115,42 +114,41 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
 
   if (zh) {
     return {
-      eyebrow: "网页内嵌真实 v0.2 工作台 · 零安装直接体验",
-      title: "亲手试一下：从 35 秒本地日常快活，到数小时复杂闭环交付",
+      eyebrow: "交互式模拟演示 · 预录场景",
+      title: "从修复一处错误到交付整个项目",
       lead:
-        "下方就是 OpenCorvus v0.2 本地工作台的真实界面。在左侧自由切换「短程编码 / 短程敏感表格办公 / 长程研发攻坚 / 长程跨界交付」，点开右上角查看本地沙箱与离线模型状态，或在底部随时追问与补充要求。",
+        "选择一个预录示例，逐步查看对话、文件变更和检查结果。这里展示的是模拟工作台，网页不会访问你的工作区、执行命令或运行验证。",
       guidePills: [
-        "1. 左侧切换「⚡ 短程日常即办」与「🏁 长程闭环项目」",
-        "2. 点击对话中的子 Agent 芯片，在右侧查看安全审计、变更 Diff 与产出文件",
-        "3. 点右上角环境按钮看本地沙箱与离线模型，或在底部输入补充指令",
+        "1. 在左侧选择编码、报表或长期项目",
+        "2. 点击对话中的智能体，查看示例检查结果和文件变更",
+        "3. 在右上角查看示例环境，或在底部选择预录追问",
       ],
       chrome: {
-        workbenchName: "OpenCorvus · v0.2",
-        scenariosHeading: "长短程工作与编码场景",
-        contractHeading: "本地安全与验收边界",
-        envButtonLabel: "查看本地沙箱、离线模型与 Worktree",
+        workbenchName: "OpenCorvus · 演示",
+        scenariosHeading: "演示场景",
+        contractHeading: "场景约束",
+        envButtonLabel: "查看示例工作区与模型配置",
+        dockTabsLabel: "场景详情",
         dockButtonLabel: "展开或收起右侧检视面板",
-        envWorkspaceHeading: "LOCAL WORKSPACE",
+        envWorkspaceHeading: "示例工作区",
         envWorktreeLabel: "目录与工作树边界",
-        envModelsHeading: "LOCAL PRIVACY & MODEL",
-        envSandboxLabel: "OS 级写沙箱已锁定 · 敏感文件零第三方云上传",
+        envModelsHeading: "模型与隐私设置",
+        envSandboxLabel: "模拟环境 · 未连接你的设备",
         tabAudit: "安全与核验",
         tabDiff: "变更 Diff",
         tabDeliverables: "产出文件",
-        auditTrapHeading: "为什么本地安全底座至关重要？",
-        auditVerdictHeading: "本地核验详情",
-        auditLogHeading: "实跑检查输出",
-        auditStatusHeading: "当前状态",
-        verdictRejected: "拦截隐患 · 自动打回",
-        verdictPassed: "本地核验通过",
-        steerBarLabel: "试试继续追问或中途补充一条要求（无需重开任务）：",
-        steerResetLabel: "清除追加演示",
-        steerInjectedBadge: "已在本地会话平滑接续",
-        composerPlaceholder: "输入下一条日常指令或中途补充要求，按回车发送…",
-        composerSendLabel: "发送指令",
+        auditTrapHeading: "本步骤的检查目的",
+        auditVerdictHeading: "示例核验详情",
+        auditLogHeading: "示例输出（预录）",
+        auditStatusHeading: "场景进展",
+        verdictRejected: "示例 · 退回修改",
+        verdictPassed: "示例 · 通过",
+        steerBarLabel: "选择一条预录追问，查看后续步骤",
+        steerResetLabel: "返回原场景",
+        followUpLabel: "预录追问示例",
         modePill: "Chat ↔ Mission",
-        sandboxPill: "数据不出本机",
-        contractPill: "OS 级写沙箱",
+        sandboxPill: "模拟演示",
+        contractPill: "仅供查看",
       },
       scenarios: [
         {
@@ -158,17 +156,17 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           categoryPill: "⚡ 短程编码 · 35s",
           project: "corp-sso-core",
           sidebarTitle: "私有仓库 Token 刷新 Bug 秒级修复",
-          sidebarCatch: "直连内网/本地模型，源码零外传秒过单测",
+          sidebarCatch: "本机模型 · 定位时钟偏差并补充边界测试",
           sessionTitle: "Chat 模式 · 定位并修复企业私有 SSO 并发刷新 401 报错",
-          statusBadge: "35 秒即办完成 · 源码零外传 · 18/18 单测通过",
+          statusBadge: "编码示例 · 18/18 项测试通过",
           branch: "fix/token-refresh-skew",
-          worktreeName: "本机当前工作区 · 仅允许写入 src/auth/**",
-          worktreeState: "仅修改 1 个本地文件 (+9 -3) · 随时可查看或撤回",
-          worktreeDetail: "连接本地/内网模型 · 0 字节发往公网第三方",
-          modelMix: "本地/内网直连: Ollama Qwen3-Coder-32B (离线安全模式)",
+          worktreeName: "本机当前工作区 · 仅修改指定源码与测试文件",
+          worktreeState: "示例改动 · 刷新逻辑与边界测试",
+          worktreeDetail: "示例配置采用本机回环地址",
+          modelMix: "Ollama · 本机离线推理",
           pinnedItems: [
-            "私有核心鉴权源码 100% 留在本机，零公网传输",
-            "OS 写沙箱禁止触碰 .env 与生产密钥文件",
+            "使用本机模型处理私有代码",
+            "仅修改指定源码和测试文件，保留 .env 原样",
             "修改后自动运行关联单测确认零回归",
           ],
           userPrompt:
@@ -179,21 +177,21 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase1Text:
             "定位到了：isAccessTokenValid 把 JWT 的秒级 exp 乘 1000 后未预留网关时钟偏移（Clock Skew），容器间相差 300ms 时就会提前触发 401。",
-          auditReject: {
+          initialCheck: {
             id: "audit-short-code-1",
             agent: "sandbox-guard",
             verdict: "passed",
-            chipSummary: "本地隐私与沙箱核验：离线模型直连，.env 凭据受保护，0 公网流量",
-            roundLabel: "本地数据安全边界实时守护",
+            chipSummary: "示例检查 · 确认本机模型地址与变更范围",
+            roundLabel: "模型与文件范围",
             traditionalTrap:
-              "使用纯云端托管 Agent 查一个 30 秒的小 Bug，也得把整个私有鉴权仓库打包同步到外部服务器，触发企业安全合规红线。",
-            findingCode: "LOCAL-ONLY · 零公网数据出境",
-            findingLocation: "OS Sandbox Policy · corp-sso-core",
+              "即使工作区保存在本机，远程模型仍会收到请求上下文。这个场景要求使用本机模型。",
+            findingCode: "本机推理 · 限定修改范围",
+            findingLocation: "corp-sso-core · 场景配置",
             findingSummary:
-              "本次会话全程在本地回环（127.0.0.1:11434）完成推理；OS 写沙箱已拦截对工作区外及敏感凭据文件的访问权限。",
+              "本例使用本机模型地址 127.0.0.1:11434，变更范围为刷新逻辑和对应的边界测试。",
             evidenceOutput:
-              "[SANDBOX] Egress policy: loopback/intranet only (0 external bytes)\n[SANDBOX] Write scope locked to D:/work/corp-sso-core/src/auth/**",
-            resolutionNote: "隐私边界核验通过，允许在本地应用最小补丁并执行单测。",
+              "模型地址  127.0.0.1:11434\n文件范围  src/auth/refresh.ts、tests/auth-refresh.test.ts",
+            resolutionNote: "下一步是调整时钟偏差容限并运行边界测试。",
           },
           phase2ToolsSummary: "Edit src/auth/refresh.ts (+9 -3) · Bash bun test auth (18/18 通过 · 142ms)",
           phase2Tools: [
@@ -202,20 +200,20 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase2Text:
             "已修复时间戳单位与 5 秒时钟偏移容差，并补了一条跨边界回归用例，18 项本地鉴权单测全部秒过，右侧可直接审阅 12 行变更 Diff。",
-          auditPass: {
+          finalCheck: {
             id: "audit-short-code-2",
             agent: "quick-test-check",
             verdict: "passed",
             chipSummary: "35 秒闭环 · 18/18 本地单测全绿，最小化变更 +9 -3 行",
-            roundLabel: "短程编码即办回执",
+            roundLabel: "编码示例 · 边界测试",
             traditionalTrap:
-              "短任务无需启动笨重的项目向导：打开 Chat 即问即改，同时享受完整的本地沙箱保护与单测实跑验证。",
-            findingCode: "18 / 18 UNIT TESTS PASSED (142ms)",
+              "短任务也可以检查改动范围和测试用例。这里展示了一个令牌刷新边界测试。",
+            findingCode: "18 项单元测试全部通过（142 毫秒）",
             findingLocation: "src/auth/refresh.ts & tests/auth-refresh.test.ts",
             findingSummary: "仅改动目标函数 12 行，无多余样板代码注入，git diff 干净清晰。",
             evidenceOutput:
               "$ bun test tests/auth-refresh.test.ts\n✓ handles +/-5s gateway clock skew without spurious 401 [4.1ms]\n18 pass, 0 fail [142ms]",
-            resolutionNote: "短程修复已完成，可随时继续追问或直接提交本地 Git。",
+            resolutionNote: "查看下方的预录追问，了解如何把容差改为可配置参数。",
           },
           diffFile: "src/auth/refresh.ts",
           diffStats: "+9 -3 · 统一秒级时间戳与时钟容差",
@@ -259,7 +257,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           worktreeName: "本机文件夹 D:/Finance/Q4-Weekly (无需 Git 也能用)",
           worktreeState: "已在本机生成 .xlsx 与 .pptx · 原 CSV 只读未改动",
           worktreeDetail: "原始客户名与毛利明细全程留在本机磁盘",
-          modelMix: "企业自有密钥 / 本地模型混合 · 原始表格本机脚本聚合",
+          modelMix: "本机离线模型 · 使用本机脚本汇总原始表格",
           pinnedItems: [
             "客户明细与回款原表严禁上传外部网盘或第三方 SaaS",
             "Excel 汇总页必须使用 SUMIFS / XLOOKUP 活公式，禁填死数字",
@@ -273,7 +271,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase1Text:
             "已在本机完成三区 12,480 条回款记录口径对齐（单独剥离 14 条退货冲红避免虚增营收），正在生成带动态税率单元格的原生 Excel 与 5 页管理层 PPTX。",
-          auditReject: {
+          initialCheck: {
             id: "audit-short-office-1",
             agent: "office-formula-check",
             verdict: "passed",
@@ -281,13 +279,13 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
             roundLabel: "本地 Office 质量与隐私双检",
             traditionalTrap:
               "网页聊天框传大表格不仅有泄密风险，导出的往往还是没有公式的死表格，老板现场让改个税率假设就得全部重算。",
-            findingCode: "48 LIVE FORMULAS · 0 #REF! / #VALUE!",
+            findingCode: "48 条动态公式 · 0 处 #REF! / #VALUE!",
             findingLocation: "Q4_三区经营回款汇总.xlsx & Q4_管理层周报.pptx",
             findingSummary:
               "税率与坏账计提比例设为独立蓝色输入格（B2:B3），毛利、净回款与账龄占比全部由原生 SUMIFS 公式实时驱动联动。",
             evidenceOutput:
               "[PRIVACY] 12,480 customer rows processed locally on disk\n[XLSX] 4 sheets built, 48 formulas evaluated: 0 errors, cross-sheet totals reconciled.",
-            resolutionNote: "活公式工作簿与 5 页原生图表 PPTX 已直接写入你的本地目录。",
+            resolutionNote: "示例目录中包含带公式的工作簿与 5 页演示文稿。",
           },
           phase2ToolsSummary: "生成 Q4_三区经营回款汇总.xlsx (4 表活公式) + Q4_管理层周报.pptx (5 页)",
           phase2Tools: [
@@ -296,7 +294,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase2Text:
             "已在当前文件夹生成 Q4_三区经营回款汇总.xlsx 与 Q4_管理层周报.pptx：修改 Excel 顶部税率参数即可全表自动重算。",
-          auditPass: {
+          finalCheck: {
             id: "audit-short-office-2",
             agent: "cross-doc-check",
             verdict: "passed",
@@ -308,8 +306,8 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
             findingLocation: "D:/Finance/Q4-Weekly/",
             findingSummary: "三区净回款合计、逾期 60 天以上占比（6.42%）在 Excel 与 PPTX 图表间零偏差。",
             evidenceOutput:
-              "$ opencorvus office-verify Q4_三区经营回款汇总.xlsx Q4_管理层周报.pptx\n[PASS] 0 formula errors; 24/24 KPI figures match identically.",
-            resolutionNote: "文件已保存在本地目录，可直接双击打开汇报。",
+              "示例对账结果 · 公式错误 0 项，工作簿与汇报中的 24 项指标全部一致。",
+            resolutionNote: "在「产出文件」中查看示例文件清单。",
           },
           diffFile: "Q4_三区经营回款汇总.xlsx (公式结构预览)",
           diffStats: "4 张工作表 · 48 条原生动态公式",
@@ -366,7 +364,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase1Text:
             "初版幂等封装已完成，14 项常规单测全部通过。按 Mission 验收契约自动移交独立 code-reviewer 进行高并发对抗核验。",
-          auditReject: {
+          initialCheck: {
             id: "audit-pay-1",
             agent: "code-reviewer",
             verdict: "rejected",
@@ -389,7 +387,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           ],
           phase2Text:
             "已根治先查后写竞态并固化 64 并发回归测试，二次独立复审已通过，隔离 Worktree 随时可一键合入你的主分支。",
-          auditPass: {
+          finalCheck: {
             id: "audit-pay-2",
             agent: "code-reviewer",
             verdict: "passed",
@@ -445,7 +443,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           sidebarTitle: "数小时跨专家团：在线应用 + 628K 公式 Excel + 论文",
           sidebarCatch: "点击右侧直接在线试玩或下载真实成品验货",
           sessionTitle: "Mission 多专家团协同 · 本地打通数据建模、独立审计、Web 应用与出版级文档",
-          statusBadge: "多专家团实跑闭环 · 网页 / 628K 活公式 Excel / PPTX / PDF 同源直出",
+          statusBadge: "多个项目示例 · 网页、工作簿、演示文稿与论文",
           branch: "mission/verified-deliverables",
           worktreeName: "多专家团独立工作树协同 · SQLite 事件流断点可续跑",
           worktreeState: "94.8% 提示词缓存命中率 · 断网或重启原地恢复",
@@ -463,40 +461,40 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
             { tool: "Bash", target: "Research & Engineering Squads", detail: "在各自隔离 Worktree 内完成数据冻结、引擎编码与单测验证" },
           ],
           phase1Text:
-            "无论是构建 104 KB 零依赖游戏、14 只跨资产 ETF 量化系统，还是撰写 19 页双栏论文，各研发专家团完成后均强制移交独立审计专家团挑刺。",
-          auditReject: {
+            "本示例汇集三个项目的评审步骤，分别检查数据划分、游戏画面和论文中的引用。",
+          initialCheck: {
             id: "audit-flagship-1",
             agent: "adversarial-auditor",
             verdict: "rejected",
-            chipSummary: "真实长程拦截记录：抓出 MR-GOV-01 跨折样本泄漏、4 处界面遮挡与 13 项引用漂移",
+            chipSummary: "示例检查 · MR-GOV-01 跨折样本泄漏、4 处界面遮挡与 13 项引用漂移",
             roundLabel: "多维度独立审计 · 拒绝带病交付",
             traditionalTrap:
-              "长任务最怕“跑了几个小时交出一堆漂亮垃圾”。独立审计专家团在实跑中真实拦下了统计泄漏、UI 遮挡和行号漂移，全部在同一次运行内自动返工修好。",
+              "长任务的评审需要覆盖数据、界面和引用。本例展示如何发现这些问题并把结果交给对应角色复核。",
             findingCode: "MR-GOV-01 / UX-CHROME-04 / CLM-104",
             findingLocation: "跨量化、前端视觉与学术审稿三大实测案例",
             findingSummary:
               "量化案例拦截 CPCV 跨折状态泄漏并诚实给出 DO NOT ALLOCATE；游戏案例通过 22 张 Chrome 截图修好 4 处 HUD 细节；论文案例闭环全部 13 项同行审稿意见。",
             evidenceOutput:
-              "[QUANT AUDIT] Caught MR-GOV-01 split leakage -> Upstream commit d7bc7be verified\n[VISUAL QA] 22 Chrome screenshots reviewed -> 4 HUD fixes verified\n[FACT CHECK] 9,061/9,061 claims pinned to primary coordinates",
+              "Meridian Quant → MR-GOV-01\nObsidian Bastion → UX-CHROME-04\nOpenCorvus → CLM-104",
             resolutionNote: "点击右侧「产出文件」标签页，即可直接在线打开这三套成品亲自体验！",
           },
           phase2ToolsSummary: "自动返工闭环 · 同源直出在线终端、104 KB 游戏、628K 活公式 Excel 与 19 页 PDF",
           phase2Tools: [
-            { tool: "Write", target: "Web Apps + 628K-Formula XLSX + 15p PPTX + 19p PDF", detail: "零手工补丁直出全部可交互、可下载核验成品" },
+            { tool: "Write", target: "Web Apps + 628K-Formula XLSX + 15p PPTX + 19p PDF", detail: "整理示例中的交互页面与可下载文件" },
           ],
           phase2Text:
-            "全部隐患闭环清零后封版交付。现在点击右侧面板中的「产出文件」，就能直接在线试玩游戏、拖动量化回测滑块、下载 62.8 万条活公式 Excel 或点查论文出处。",
-          auditPass: {
+            "点击右侧面板中的「产出文件」，就能直接在线试玩游戏、拖动量化回测滑块、下载 62.8 万条活公式 Excel 或点查论文出处。",
+          finalCheck: {
             id: "audit-flagship-2",
             agent: "delivery-verifier",
             verdict: "passed",
             chipSummary: "三套公开旗舰成品全部在线可点开、可下载、可逐项核对",
-            roundLabel: "长程交付能力上限实证",
+            roundLabel: "查看公开项目产物",
             traditionalTrap:
               "平时当轻快安全的本地编码与办公助手用；关键时刻交办大项目，它能稳稳扛住数小时多角色闭环。",
-            findingCode: "ZERO MANUAL PATCHING · LIVE VERIFIABLE",
+            findingCode: "公开案例 · 可在线查看",
             findingLocation: "opencorvus.com 在线实证库",
-            findingSummary: "所有在线演示与 Office / PDF 下载件均来自真实本地运行产物。",
+            findingSummary: "三个链接分别打开量化终端、游戏和论文阅读器。请在对应项目中查看实际产物。",
             evidenceOutput:
               "[LIVE] /demos/meridian-quant/ (Zero-CDN terminal + 628,442-formula XLSX)\n[LIVE] /games/obsidian-bastion/ (104 KB 60fps tactical game)\n[LIVE] /papers/self-authored-paper/ (9,061-claim interactive reader + 19p PDF)",
             resolutionNote: "立即切换到右侧「产出文件」点击体验。",
@@ -551,42 +549,41 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
   }
 
   return {
-    eyebrow: "Embedded Real v0.2 Workbench · Zero Install, Try It Live",
-    title: "Experience both speeds: 35-second local errands and multi-hour verified projects",
+    eyebrow: "Interactive simulation · Pre-recorded walkthroughs",
+    title: "Explore a quick fix or follow a project through delivery",
     lead:
-      "Below is the actual OpenCorvus v0.2 local workbench. Switch on the left between instant daily Chat tasks (private repo bugfixes & confidential local spreadsheets) and deep multi-hour Missions, inspect the local OS sandbox in the top-right popover, or send a follow-up instruction below.",
+      "Choose a curated scenario to inspect conversations, file changes and sample checks. This simulation plays back pre-recorded examples. It never connects to your workspace, runs shell commands or performs verification.",
     guidePills: [
-      "1. Switch between ⚡ Quick Daily Tasks and 🏁 Long-Horizon Missions on the left",
-      "2. Click any inline subagent chip to inspect privacy checks, diffs, and outputs on the right",
-      "3. Open the top-right Workspace Popover to inspect local sandbox & offline model routing",
+      "1. Pick a coding, spreadsheet or project scenario",
+      "2. Select an agent in the conversation to inspect sample checks and changes",
+      "3. Inspect the example environment or choose a pre-recorded follow-up below",
     ],
     chrome: {
-      workbenchName: "OpenCorvus · v0.2",
-      scenariosHeading: "Short & Long Local Jobs",
-      contractHeading: "Local Privacy & Scope Rules",
-      envButtonLabel: "Inspect local sandbox, offline models & worktree",
+      workbenchName: "OpenCorvus · Demo",
+      scenariosHeading: "Scenarios",
+      contractHeading: "Scenario constraints",
+      envButtonLabel: "Inspect example workspace and model settings",
+      dockTabsLabel: "Scenario details",
       dockButtonLabel: "Toggle right inspector dock",
-      envWorkspaceHeading: "LOCAL WORKSPACE",
+      envWorkspaceHeading: "EXAMPLE WORKSPACE",
       envWorktreeLabel: "Directory & Worktree Scope",
-      envModelsHeading: "LOCAL PRIVACY & MODEL",
-      envSandboxLabel: "OS write sandbox active · Zero forced third-party cloud upload",
+      envModelsHeading: "MODEL & PRIVACY SETTINGS",
+      envSandboxLabel: "Simulation · No device connected",
       tabAudit: "Security & QA",
       tabDiff: "File Diff",
       tabDeliverables: "Outputs",
-      auditTrapHeading: "Why local-first execution matters here",
-      auditVerdictHeading: "Verification Detail",
-      auditLogHeading: "Executed Check Output",
-      auditStatusHeading: "Current Disposition",
-      verdictRejected: "Caught · Bounced for Repair",
-      verdictPassed: "Verified Locally",
-      steerBarLabel: "Try a quick follow-up or mid-run constraint without restarting:",
-      steerResetLabel: "Clear follow-up",
-      steerInjectedBadge: "Applied seamlessly in local session",
-      composerPlaceholder: "Type a follow-up task or mid-run constraint and press Enter…",
-      composerSendLabel: "Send instruction",
+      auditTrapHeading: "Why this step matters",
+      auditVerdictHeading: "Example check",
+      auditLogHeading: "Pre-recorded sample output",
+      auditStatusHeading: "Scenario progress",
+      verdictRejected: "Example · Revise",
+      verdictPassed: "Example · Passed",
+      steerBarLabel: "Choose a pre-recorded follow-up to see the next steps",
+      steerResetLabel: "Back to scenario",
+      followUpLabel: "Pre-recorded follow-up",
       modePill: "Chat ↔ Mission",
-      sandboxPill: "100% Local Data",
-      contractPill: "OS Write Sandbox",
+      sandboxPill: "Simulation",
+      contractPill: "View only",
     },
     scenarios: [
       {
@@ -594,17 +591,17 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         categoryPill: "⚡ Quick Code · 35s",
         project: "corp-sso-core",
         sidebarTitle: "35-Second Fix in Private Auth Repo",
-        sidebarCatch: "Local/intranet model, zero cloud upload, 18/18 tests green",
+        sidebarCatch: "Local model · Clock skew and boundary tests",
         sessionTitle: "Chat Mode · Pinpoint and fix sporadic 401 TokenExpired on private SSO repo",
-        statusBadge: "Done in 35s · 0 bytes uploaded to cloud · 18/18 tests green",
+        statusBadge: "Coding example · 18/18 tests passed",
         branch: "fix/token-refresh-skew",
-        worktreeName: "Local working tree · Write-scoped to src/auth/**",
-        worktreeState: "1 local file modified (+9 -3) · Instant review or undo",
-        worktreeDetail: "Connected to local/intranet model · Zero external egress",
-        modelMix: "Local / Intranet: Ollama Qwen3-Coder-32B (100% Offline Mode)",
+        worktreeName: "Local working tree · Scoped to the source and test files",
+        worktreeState: "Example edits · Refresh logic and boundary test",
+        worktreeDetail: "Example configured for loopback inference",
+        modelMix: "Ollama · Offline on this device",
         pinnedItems: [
-          "Proprietary auth code stays 100% on-device with zero external egress",
-          "OS sandbox blocks writes outside src/auth/** and protects .env secrets",
+          "Use a local model for proprietary code",
+          "Edit only the specified source and test files and leave .env unchanged",
           "Run local auth unit tests automatically before reporting completion",
         ],
         userPrompt:
@@ -615,21 +612,21 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase1Text:
           "Found it: isTokenFresh multiplies JWT exp by 1000 with zero clock-skew leeway, so a 300ms drift between gateway containers triggers premature 401s.",
-        auditReject: {
+        initialCheck: {
           id: "audit-short-code-1",
           agent: "sandbox-guard",
           verdict: "passed",
-          chipSummary: "Local privacy verified: offline loopback inference, .env protected, 0 external bytes",
-          roundLabel: "On-Device Data Security Guard",
+          chipSummary: "Example check · Model endpoint and file scope",
+          roundLabel: "Model and file scope",
           traditionalTrap:
-            "Cloud-hosted coding agents make you sync an entire proprietary repository to an external VM just to fix a 30-second bug—tripping enterprise security policies.",
-          findingCode: "LOCAL-ONLY · 0 EXTERNAL EGRESS",
-          findingLocation: "OS Sandbox Policy · corp-sso-core",
+            "Even with a local workspace, a remote model receives request context. This scenario calls for a model on the same device.",
+          findingCode: "LOCAL INFERENCE · SCOPED EDITS",
+          findingLocation: "corp-sso-core · Scenario settings",
           findingSummary:
-            "Inference ran strictly over local loopback (127.0.0.1:11434); OS write sandbox blocked access to .env credentials and parent directories.",
+            "The example uses the loopback model endpoint (127.0.0.1:11434) and limits changes to the refresh logic and its boundary test.",
           evidenceOutput:
-            "[SANDBOX] Egress policy: loopback/intranet only (0 external bytes)\n[SANDBOX] Write scope locked to /work/corp-sso-core/src/auth/**",
-          resolutionNote: "Privacy boundary verified; applying minimal 12-line patch and running local tests.",
+            "Model endpoint  127.0.0.1:11434\nFile scope  src/auth/refresh.ts, tests/auth-refresh.test.ts",
+          resolutionNote: "Next, adjust the clock-skew tolerance and run the boundary tests.",
         },
         phase2ToolsSummary: "Edit src/auth/refresh.ts (+9 -3) · Bash bun test auth (18/18 passed · 142ms)",
         phase2Tools: [
@@ -638,20 +635,20 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase2Text:
           "Normalized timestamp comparison with a 5-second clock-skew buffer and added a boundary regression test. All 18 local auth tests pass in 142ms.",
-        auditPass: {
+        finalCheck: {
           id: "audit-short-code-2",
           agent: "quick-test-check",
           verdict: "passed",
           chipSummary: "Finished in 35s · 18/18 local unit tests green, clean +9 -3 diff",
-          roundLabel: "Quick Coding Turn Receipt",
+          roundLabel: "Coding example · Boundary tests",
           traditionalTrap:
-            "No heavy project wizard needed for everyday fixes—just ask in Chat, get an instant patch, and keep full local sandbox safety.",
+            "Even a quick fix benefits from a focused review. This example checks the token refresh boundary.",
           findingCode: "18 / 18 UNIT TESTS PASSED (142ms)",
           findingLocation: "src/auth/refresh.ts & tests/auth-refresh.test.ts",
           findingSummary: "Minimal surgical edit with zero boilerplate bloat; ready to commit locally.",
           evidenceOutput:
             "$ bun test tests/auth-refresh.test.ts\n✓ handles +/-5s gateway clock skew without spurious 401 [4.1ms]\n18 pass, 0 fail [142ms]",
-          resolutionNote: "Ready in your local working tree—ask a quick follow-up anytime.",
+          resolutionNote: "Explore the pre-recorded follow-up below to make the tolerance configurable.",
         },
         diffFile: "src/auth/refresh.ts",
         diffStats: "+9 -3 · Epoch seconds & 5s clock-skew buffer",
@@ -695,7 +692,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         worktreeName: "Local folder ~/Finance/Q4-Weekly (works without Git too)",
         worktreeState: "Generated .xlsx & .pptx locally · Source CSVs untouched",
         worktreeDetail: "12,480 confidential customer rows processed strictly on disk",
-        modelMix: "Private Enterprise Gateway / Local Model · On-device aggregation",
+        modelMix: "Offline local model · On-device aggregation",
         pinnedItems: [
           "Raw customer names and margin CSVs never leave local disk",
           "Excel summary must use native SUMIFS formulas—no dead pasted numbers",
@@ -709,7 +706,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase1Text:
           "Consolidated all 12,480 collection rows locally on disk (separating 14 refund memos so revenue isn't overstated). Generating the live-formula Excel workbook and 5-slide executive PPTX now.",
-        auditReject: {
+        initialCheck: {
           id: "audit-short-office-1",
           agent: "office-formula-check",
           verdict: "passed",
@@ -723,7 +720,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
             "Tax and bad-debt assumptions sit in editable input cells (B2:B3), driving every regional margin and aging ratio via live SUMIFS formulas.",
           evidenceOutput:
             "[PRIVACY] 12,480 customer rows processed locally on disk\n[XLSX] 4 tabs built, 48 native formulas evaluated: 0 errors.",
-          resolutionNote: "Both Office files written directly to your local folder.",
+          resolutionNote: "The example folder contains a workbook and a five-slide presentation.",
         },
         phase2ToolsSummary: "Write Q4_Regional_Summary.xlsx (4 formula tabs) + Q4_Exec_Update.pptx (5 slides)",
         phase2Tools: [
@@ -732,7 +729,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase2Text:
           "Saved Q4_Regional_Summary.xlsx and Q4_Exec_Update.pptx in your folder—change cell B2 in Excel anytime to recalculate every region live.",
-        auditPass: {
+        finalCheck: {
           id: "audit-short-office-2",
           agent: "cross-doc-check",
           verdict: "passed",
@@ -744,8 +741,8 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           findingLocation: "~/Finance/Q4-Weekly/",
           findingSummary: "Regional net totals and >60d overdue share (6.42%) match identically across XLSX and PPTX.",
           evidenceOutput:
-            "$ opencorvus office-verify Q4_Regional_Summary.xlsx Q4_Exec_Update.pptx\n[PASS] 0 formula errors; 24/24 KPI figures match identically.",
-          resolutionNote: "Ready on your local drive to open in Excel and PowerPoint.",
+            "Sample reconciliation · 0 formula errors. All 24 figures agree across the workbook and slides.",
+          resolutionNote: "See the example file list in Outputs.",
         },
         diffFile: "Q4_Regional_Summary.xlsx (Formula Preview)",
         diffStats: "4 sheets · 48 live recalculating formulas",
@@ -802,7 +799,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase1Text:
           "Initial idempotency wrapper is complete and 14/14 unit tests pass. Handing off automatically to independent code-reviewer per Mission rules.",
-        auditReject: {
+        initialCheck: {
           id: "audit-pay-1",
           agent: "code-reviewer",
           verdict: "rejected",
@@ -825,7 +822,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         ],
         phase2Text:
           "Eliminated the race using a single-statement unique-constraint UPSERT lease and locked in a 64-worker regression test. Ready to merge into your branch.",
-        auditPass: {
+        finalCheck: {
           id: "audit-pay-2",
           agent: "code-reviewer",
           verdict: "passed",
@@ -881,7 +878,7 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
         sidebarTitle: "Apps, 628K-Formula Excel & 19p PDFs",
         sidebarCatch: "Open the real shipped deliverables on the right",
         sessionTitle: "Multi-Squad Missions · Local data modeling, adversarial audit, web apps & Office packs",
-        statusBadge: "Multi-squad closure · Web app, 628K-formula XLSX, PPTX & PDF in sync",
+        statusBadge: "Project examples · Web app, workbook, slides and paper",
         branch: "mission/verified-deliverables",
         worktreeName: "Coordinated squad worktrees · Durable local SQLite event ledger",
         worktreeState: "94.8% prompt-cache hit rate · Resumes cleanly across restarts",
@@ -899,40 +896,40 @@ export function getEmbeddedWorkbenchCopy(locale: SiteLocale): EmbeddedWorkbenchC
           { tool: "Bash", target: "Research & Engineering Squads", detail: "Built engines, datasets, and drafts inside isolated worktrees" },
         ],
         phase1Text:
-          "Whether shipping a 104 KB tactical game, a 14-ETF quant system, or a 19-page LaTeX paper, every Mission hands its draft to independent auditors before sealing.",
-        auditReject: {
+          "This walkthrough combines review steps from three projects. Inspect how each team checks data splits, game visuals or paper references.",
+        initialCheck: {
           id: "audit-flagship-1",
           agent: "adversarial-auditor",
           verdict: "rejected",
-          chipSummary: "Real mid-run catches: MR-GOV-01 split leakage, 4 Chrome HUD flaws & 13 anchor drifts",
+          chipSummary: "Example review · MR-GOV-01 split leakage, 4 visual overlaps and 13 citation issues",
           roundLabel: "Multi-Domain Independent Audits · Caught & Repaired In-Run",
           traditionalTrap:
-            "Multi-hour runs only matter if you can trust the output. Independent squads caught partition leakage, visual overlaps, and line-anchor drift—fixing every one automatically.",
+            "The sample review covers data, layout and citations. Each finding goes back to the team responsible for that part of the work.",
           findingCode: "MR-GOV-01 / UX-CHROME-04 / CLM-104",
           findingLocation: "Across Quant, Playable Game, and Systems Paper flagship runs",
           findingSummary:
             "Quant audit caught CPCV split leakage and issued an honest DO NOT ALLOCATE; Chrome QA fixed 4 HUD details across 22 screenshots; Paper review closed 13/13 findings.",
           evidenceOutput:
-            "[QUANT AUDIT] Caught MR-GOV-01 split leakage -> Upstream commit d7bc7be verified\n[VISUAL QA] 22 Chrome screenshots reviewed -> 4 HUD fixes verified\n[FACT CHECK] 9,061/9,061 claims pinned to primary coordinates",
+            "Meridian Quant → MR-GOV-01\nObsidian Bastion → UX-CHROME-04\nOpenCorvus → CLM-104",
           resolutionNote: "Switch to the Outputs tab on the right to launch all three deliverables live!",
         },
         phase2ToolsSummary: "In-run remediation · Shipped live terminal, 104 KB game, 628K-formula XLSX & 19p PDF",
         phase2Tools: [
-          { tool: "Write", target: "Live Web Apps + 628K-Formula XLSX + 15p PPTX + 19p PDF", detail: "Shipped with zero manual post-patching" },
+          { tool: "Write", target: "Live Web Apps + 628K-Formula XLSX + 15p PPTX + 19p PDF", detail: "Collect the example pages and downloadable files" },
         ],
         phase2Text:
-          "All findings resolved and sealed. Open the Outputs tab on the right to play the game, drag the quant backtest sliders, download the 628K-formula Excel workbook, or inspect the paper.",
-        auditPass: {
+          "Open the Outputs tab on the right to play the game, drag the quant backtest sliders, download the 628K-formula Excel workbook, or inspect the paper.",
+        finalCheck: {
           id: "audit-flagship-2",
           agent: "delivery-verifier",
           verdict: "passed",
           chipSummary: "All 3 public flagship deliverables live and downloadable for inspection",
-          roundLabel: "Proof of Upper-Bound Local Capability",
+          roundLabel: "Inspect published projects",
           traditionalTrap:
             "Use OpenCorvus every day for fast, private coding and spreadsheets—and know the exact same workbench scales up to multi-hour missions whenever you need it.",
-          findingCode: "ZERO MANUAL PATCHING · LIVE VERIFIABLE",
+          findingCode: "PUBLIC PROJECTS · AVAILABLE ONLINE",
           findingLocation: "opencorvus.com live showcase",
-          findingSummary: "Every linked demo and downloadable workbook/PDF comes straight from local Mission output.",
+          findingSummary: "The three links open the quant terminal, game and paper reader. Inspect the published outputs in each project.",
           evidenceOutput:
             "[LIVE] /demos/meridian-quant/ (Zero-CDN terminal + 628,442-formula XLSX)\n[LIVE] /games/obsidian-bastion/ (104 KB 60fps tactical game)\n[LIVE] /papers/self-authored-paper/ (9,061-claim interactive reader + 19p PDF)",
           resolutionNote: "Click Outputs at the top of this dock to try them live.",

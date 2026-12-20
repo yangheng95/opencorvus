@@ -4,11 +4,10 @@ import OcHeroBackdrop from "./OcHeroBackdrop.astro"
 import OcEmbeddedWorkbench from "./OcEmbeddedWorkbench.astro"
 import OcCaseGallery from "./OcCaseGallery.astro"
 import { landingCopy } from "../content/landing-copy"
-import { generatedPlatformFacts } from "../content/platform-facts.generated"
-import { generatedExpertSquadDistribution } from "../content/expert-squad-distribution.generated"
+import { releaseHistory } from "../lib/changelog"
+import type { WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
 import { publicPath, type PublicLocale } from "../content/public-market"
-import config from "../../config.mjs"
-import { readDownloadManifest, formatBytes } from "../lib/landing-downloads"
+import { resolveLandingDownloads, formatBytes } from "../lib/landing-downloads"
 
 type Props = {
   locale: PublicLocale
@@ -22,13 +21,12 @@ const languageHref = zh ? publicPath("root") : publicPath("zh-cn")
 /** Copy holds bare hrefs; anything site-local has to be run through the locale-aware base. */
 const resolve = (href: string) => (href.startsWith("/") ? publicPath(locale, href) : href)
 
-const downloads = readDownloadManifest()
-
-const formatMetricValue = (raw: string) =>
-  raw
-    .replace("{squads}", String(generatedExpertSquadDistribution.total))
-    .replace("{providers}", String(generatedPlatformFacts.modelProviders))
-
+// Deployment supplies a versioned manifest. Local source builds may have none.
+const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downloads/latest.json", {
+  eager: true,
+  import: "default",
+})
+const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version)
 
 ---
 
@@ -69,20 +67,20 @@ const formatMetricValue = (raw: string) =>
             class="oc-download"
             data-oc-download
             data-download-verb={copy.hero.download.verb}
-            data-download-version={downloads?.version ?? ""}
+            data-download-version={downloads.version ?? ""}
           >
             <a
               class="oc-btn oc-btn-primary oc-btn-m oc-download-primary"
-              href={downloads?.releaseUrl ?? config.github}
+              href={downloads.releaseUrl}
               data-oc-download-primary
             >
               <span data-oc-download-label>
-                {copy.hero.download.label}{downloads?.version && ` · ${downloads.version}`}
+                {copy.hero.download.label}{downloads.version && ` · ${downloads.version}`}
               </span>
             </a>
 
             {
-              downloads && (
+              downloads.version && (
                 <details class="oc-download-menu" data-oc-download-menu>
                   <summary
                     class="oc-btn oc-btn-primary oc-btn-m oc-download-toggle"
@@ -244,7 +242,7 @@ const formatMetricValue = (raw: string) =>
         {
           copy.hero.metrics.map((metric) => (
             <li class="oc-metric-cell">
-              <span class="oc-metric-value">{formatMetricValue(metric.value)}</span>
+              <span class="oc-metric-value">{metric.value}</span>
               <span class="oc-metric-label">{metric.label}</span>
               <span class="oc-metric-detail">{metric.detail}</span>
             </li>
@@ -323,13 +321,13 @@ const formatMetricValue = (raw: string) =>
   <section class="oc-section oc-anchor" id="start">
     <div class="oc-container">
       <p class="oc-eyebrow">{zh ? "立即在本地开始" : "Get started locally"}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "数据留在自己电脑上，从小事到大事随时开干" : "Keep your data on your machine—start with a 1-minute task today"}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "接入本地离线模型（Ollama / vLLM）或你已有的模型 API Key，打开任意代码目录或办公文件夹，短任务即问即办，长任务稳步闭环。" : "Connect a local offline model (Ollama / vLLM) or your own API keys, open any repo or document folder, and move effortlessly from quick daily errands to multi-hour missions."}</p>
+      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "打开本地工作区，选择模型" : "Open a local workspace and choose a model"}</h2>
+      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "选择代码仓库或文档目录。用本机 Ollama 或 LM Studio 离线推理，模型输入会留在本机。" : "Choose a repository or document folder. Run Ollama or LM Studio offline on your computer to keep model inputs on-device."}</p>
       <div class="oc-btn-group oc-reading-links">
         <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/start/quickstart/")}>{zh ? "3 分钟快速开始" : "3-Minute Quickstart"}</a>
         <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/market/")}>{zh ? "浏览即用型专家团" : "Browse Expert Squads"}</a>
       </div>
-      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "100% 本地优先：源码、办公表格与对话历史保存在你的设备上，目录写沙箱与发布权限始终归你掌控。" : "100% local-first: repositories, spreadsheets, and session history stay on your hardware under OS sandbox boundaries you control."}</p>
+      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "工作区文件和会话记录保存在本机。选用云端模型时，请求中的提示词和相关上下文会发往你配置的服务商。" : "Workspace files and session history are stored locally. When you select a cloud model, OpenCorvus sends prompts and relevant context to the provider you configure."}</p>
     </div>
   </section>
   <section class="oc-section-tight" id="reading">

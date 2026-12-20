@@ -1,11 +1,6 @@
+import { compareChangelogVersions } from "@opencorvus-ai/util/changelog"
+import config from "../../config.mjs"
 import type { WebsiteDownloadAsset, WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
-
-// The deployment workflow publishes this file before Astro runs. A source build
-// without a release has no installer menu and never emits a synthetic release.
-const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downloads/latest.json", {
-  eager: true,
-  import: "default",
-})
 
 export type DownloadAsset = WebsiteDownloadAsset
 
@@ -15,8 +10,8 @@ export type DownloadGroup = {
   readonly assets: readonly DownloadAsset[]
 }
 
-export type DownloadManifest = {
-  readonly version: string
+type LandingDownloads = {
+  readonly version: string | null
   readonly releaseUrl: string
   readonly groups: readonly DownloadGroup[]
 }
@@ -34,12 +29,19 @@ const FORMAT_ORDER: Record<DownloadAsset["platform"], string[]> = {
   linux: ["AppImage", "DEB", "RPM"],
 }
 
-export function readDownloadManifest(): DownloadManifest | null {
-  const [parsed] = Object.values(manifests)
-  if (!parsed) return null
+const releaseIndex: LandingDownloads = { version: null, releaseUrl: `${config.github}/releases`, groups: [] }
+
+/** A local, ignored manifest can outlive its release. Offer installers only for a current manifest. */
+export function resolveLandingDownloads(
+  parsed: WebsiteDownloadManifest | undefined,
+  latestVersion: string,
+): LandingDownloads {
+  if (!parsed) return releaseIndex
   if (parsed.protocol !== "opencorvus/website-downloads@1" || !parsed.version || !parsed.releaseUrl || !Array.isArray(parsed.assets)) {
     throw new Error("Invalid public/downloads/latest.json. Regenerate it with script/generate-website-download-manifest.ts")
   }
+
+  if (compareChangelogVersions(parsed.version, latestVersion) < 0) return releaseIndex
 
   const desktop = parsed.assets.filter((asset) => asset.product === "desktop")
   const groups = (["windows", "macos", "linux"] as const)
@@ -57,7 +59,7 @@ export function readDownloadManifest(): DownloadManifest | null {
     }))
     .filter((group) => group.assets.length > 0)
 
-  if (groups.length === 0) return null
+  if (groups.length === 0) return releaseIndex
   return { version: parsed.version, releaseUrl: parsed.releaseUrl, groups }
 }
 

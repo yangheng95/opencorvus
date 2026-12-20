@@ -54,7 +54,7 @@ produced by the native matrix through `packages/overlay/script/build.ts`.
 
 | Panel               | Role                                                              | File                                 |
 | ------------------- | ----------------------------------------------------------------- | ------------------------------------ |
-| **Board**           | Task lifecycle plus fact-derived Delivery Slice revision progress | `src/components/Board.tsx`           |
+| **Board** | Shows Task lifecycle, requirements and acceptance evidence. Goal progress is derived from the current Delivery Slice revision, Sessions and reviews. | `src/components/Board.tsx` |
 | **WorkLedger**      | Left-hand project, Mission, Task, and chat ledger                 | `src/components/WorkLedger.tsx`      |
 | **Conversation**    | Agent dialogue / tool calls / reasoning                           | `src/components/Conversation.tsx`    |
 | **ChatComposer**    | Input with attachments                                            | `src/components/ChatComposer.tsx`    |
@@ -81,10 +81,10 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
 | Event                                         | Sink                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------- |
-| `message.updated / part.updated / part.delta` | messageStore batch                                                  |
-| `agent.updated`                               | agentEvents                                                         |
-| `config.changed`                              | reload config                                                       |
-| Per-task `task.* / goal.* / plan.*`           | `handleEventStreamEvent` + debounced Board refresh                  |
+| `message.updated`, `message.part.updated`, `message.part.delta` | The tree writer updates the conversation tree. The selected conversation’s agent projections receive the same message and part events. |
+| `agent.updated` | The router consumes this as a no-op and tracks stream progress. |
+| `config.changed` | Mark the configuration for `properties.sessionID` stale and refresh the active composer model from the Session, preserving its override of the project default. |
+| `goal.*`, `artifact.persisted`, `task.message` | For the selected Task, `handleEventStreamEvent()` debounces Board refreshes. |
 | `work-ledger.changed` with a task ID | `handleTaskListNotification()` refreshes that task in the sidebar |
 
 ## Rust-side native capabilities

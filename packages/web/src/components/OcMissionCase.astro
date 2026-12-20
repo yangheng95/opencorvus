@@ -32,7 +32,7 @@ const { study, caseLabel, copy } = Astro.props
       <section class="oc-mission-requirements">
         <header>
           <h4 class="oc-eyebrow">{copy.requirementsLabel}</h4>
-          <span aria-hidden="true">INPUT</span>
+          <span aria-hidden="true">{copy.inputLabel}</span>
         </header>
         <ol>
           {study.requirements.map((requirement) => (

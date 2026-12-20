@@ -1,15 +1,12 @@
 ---
-title: QQ Bot
-description: 通过 OpenClaw 官方 channel 插件接入 QQ Bot。
+title: QQ Bot（计划中）
+description: QQ Bot 在 OpenCorvus 渠道目录中标记为 planned，当前没有可用的原生适配器。
 ---
 
-OpenCorvus 直接使用已发布的 `@openclaw/qqbot` 实现。平台配置、路由能力和限制见 [OpenClaw 官方 QQ Bot 文档](https://docs.openclaw.ai/channels/qqbot)。
+**当前状态为计划中（`planned`）。** OpenCorvus 运行时尚不能通过 `qqbot` 收发消息。请选择[渠道总览](../overview/)中已支持的原生适配器。
 
-## 环境变量
+## 上游配置参考
 
-```bash
-export QQBOT_APP_ID=...           # 必填：QQ Bot 应用 ID
-export QQBOT_CLIENT_SECRET=...    # 必填：QQ Bot client secret
-```
+候选插件 `@openclaw/qqbot` 依赖 OpenClaw 应用运行时。渠道目录保留了应用标识 `QQBOT_APP_ID` 和密钥 `QQBOT_CLIENT_SECRET` 的字段说明。设置这些变量无法在 OpenCorvus 中启用 QQ Bot。
 
-旧的 `qq` adapter 和 `QQ_BOT_*` 环境变量已删除；`qqbot` 是 catalog 与运行时的唯一身份。
+[OpenClaw 的 QQ Bot 指南](https://docs.openclaw.ai/channels/qqbot)介绍了上游插件的配置与限制。

@@ -15,7 +15,7 @@ Worker sessions follow the **standard agentic loop**: LLM emits tool-call → to
 
 Each tool-call returned by the LLM is routed by `SessionLoop.resolveTools`:
 
-1. **Filter** — `resolveTools()` applies the `input.tools` allow-list so DashScope isn't bombarded with 30+ tools.
+1. **Filter tools**. The runtime starts with tools granted for execution and available to the model. By default, `input.tools` allows unspecified tools. Set a tool to `false` to disable it. With `"*": false`, only tools explicitly set to `true` pass the switch filter. Capability rules can still deny them.
 2. **Permission check** — the central invocation authorizer applies the Session's frozen `Full access` or `Ask me` policy (see [Permissions](../../permissions/)).
 3. **Execute** — dispatch to the tool handler.
 4. **Write back** — the result becomes a `tool-result` part on the session message stream.
@@ -49,9 +49,9 @@ Reasoning models must use `toolChoice: "auto"`, not `"required"`. With `required
 
 Tool-call timeouts are **inactivity timeouts**: long-running build/test calls are fine as long as stdout/stderr keeps flowing. Bash uses the bash tool inactivity timeout, and `opencorvus run` event-stream stalls can be tuned with `OPENCORVUS_RUN_STALL_TIMEOUT_MS`. Wall-clock timeouts are wrong.
 
-### 4. Tool-call outputs are JSON strings
+### 4. Read each tool’s output according to its contract
 
-Tool `output` fields are **JSON strings**, not objects. Consumers must `JSON.parse`. Parse failure → let it crash. No silent fallback.
+`glob` returns newline-separated paths in `output`, and `read` returns formatted text. Use structured fields directly when a tool provides them. Apply `JSON.parse` only to a string that the tool specifies as JavaScript Object Notation (JSON).
 
 ## Doom-loop detection
 

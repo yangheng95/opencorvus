@@ -82,10 +82,6 @@
   padding-block: var(--oc-space-9);
 }
 
-.oc-section-wide {
-  padding-block: var(--oc-space-11);
-}
-
 /* ------------------------------------------------------------ typography */
 
 .oc-text-hero,
@@ -279,52 +275,6 @@
   border-color: var(--oc-btn-ghost-hover-border);
 }
 
-/* "static" variants sit on the shader hero, which keeps its own colour in both themes. */
-.oc-btn-ghost-static {
-  background: var(--oc-btn-ghost-static-bg);
-  color: var(--oc-btn-ghost-static-text);
-  border: 1px solid var(--oc-btn-ghost-static-border);
-  transition: border-color 0.35s ease;
-}
-
-.oc-btn-ghost-static::after {
-  background: var(--oc-btn-ghost-static-hover-bg);
-}
-
-.oc-btn-ghost-static:hover {
-  border-color: var(--oc-btn-ghost-static-hover-border);
-}
-
-.oc-btn-liquid {
-  border: none;
-  background: var(--oc-btn-liquid-bg);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  color: var(--oc-color-static-black);
-  box-shadow:
-    0 2px 8px rgba(41, 70, 211, 0.1),
-    inset 0 1px 1px hsla(0, 0%, 100%, 0.6);
-  transition: box-shadow 0.2s ease;
-}
-
-.oc-btn-liquid::after {
-  background: var(--oc-btn-liquid-hover-bg);
-}
-
-.oc-btn-text {
-  padding: var(--oc-space-3) var(--oc-space-4);
-  background: transparent;
-  color: var(--oc-color-brand-medium);
-  border: 1px solid transparent;
-  transition:
-    color 0.35s ease,
-    border-color 0.35s ease;
-}
-
-.oc-btn-text::after {
-  background: var(--oc-btn-secondary-hover-bg);
-}
-
 .oc-btn-group {
   display: flex;
   flex-wrap: wrap;
@@ -354,16 +304,6 @@
   padding: var(--oc-space-5);
 }
 
-.oc-card-glass {
-  border-radius: var(--oc-radius-card);
-  border: 1px solid var(--oc-color-border-default);
-  background: var(--oc-color-bg-surface-1);
-  -webkit-backdrop-filter: blur(var(--oc-blur-glass));
-  backdrop-filter: blur(var(--oc-blur-glass));
-  padding: var(--oc-space-5);
-  box-shadow: var(--oc-shadow-card);
-}
-
 .oc-card-raised {
   border-radius: var(--oc-radius-card);
   border: 1px solid var(--oc-color-border-subtle);
@@ -377,19 +317,6 @@
   border: 1px solid var(--oc-color-border-subtle);
   background: var(--oc-color-bg-surface-4);
   padding: var(--oc-space-4);
-}
-
-.oc-media {
-  border-radius: var(--oc-radius-media);
-  overflow: hidden;
-  border: 1px solid var(--oc-color-border-subtle);
-  background: var(--oc-color-bg-surface-4);
-}
-
-.oc-media img {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 
 .oc-glass-dropdown {
@@ -684,99 +611,7 @@
   }
 }
 
-/* ------------------------------------------------------------- CTA block */
-
-/* Registered so the angle can be interpolated; a plain custom property is a string to the
-   animation engine and would step instead of sweep. */
-@property --oc-border-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes oc-rotating-border {
-  0% {
-    --oc-border-angle: 0deg;
-  }
-
-  100% {
-    --oc-border-angle: 360deg;
-  }
-}
-
-.oc-cta-block {
-  position: relative;
-  border-radius: var(--oc-radius-card);
-  border: 1px solid var(--oc-color-border-input);
-  background: var(--oc-color-bg-hero-cta);
-  -webkit-backdrop-filter: blur(var(--oc-blur-glass));
-  backdrop-filter: blur(var(--oc-blur-glass));
-  padding: var(--oc-space-6);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.oc-cta-block:hover {
-  border-color: transparent;
-}
-
-/* Safari below 16.4 has no @property, so the conic sweep would sit frozen at 0deg. Gate the whole
-   effect on support and let those browsers keep the plain border above. */
-@supports (background: conic-gradient(from var(--oc-border-angle), red, blue)) {
-  .oc-cta-block::before {
-    content: "";
-    position: absolute;
-    inset: -2px;
-    border-radius: inherit;
-    padding: 2px;
-    background: conic-gradient(
-      from var(--oc-border-angle),
-      rgba(23, 43, 143, 0.15) 0%,
-      rgba(120, 150, 255, 0.7) 25%,
-      rgba(23, 43, 143, 0.15) 50%,
-      rgba(120, 150, 255, 0.7) 75%,
-      rgba(23, 43, 143, 0.15) 100%
-    );
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    mask-composite: exclude;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    animation: oc-rotating-border 6s linear infinite;
-    pointer-events: none;
-  }
-
-  .oc-cta-block:hover::before {
-    opacity: 1;
-  }
-}
-
-/* --------------------------------------------------------- code + copy */
-
-.oc-code {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--oc-space-3);
-  padding: var(--oc-space-3) var(--oc-space-4);
-  border-radius: var(--oc-radius-input);
-  border: 1px solid var(--oc-color-border-subtle);
-  background: var(--oc-color-bg-code);
-  font-family: var(--oc-font-mono);
-  font-size: 14px;
-}
-
-.oc-code code {
-  min-width: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+/* --------------------------------------------------------- copy button */
 
 .oc-copy-btn {
   flex-shrink: 0;
@@ -815,26 +650,6 @@
   animation: oc-enter 0.8s ease-out backwards;
 }
 
-@keyframes oc-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0;
-  }
-}
-
-.oc-caret {
-  display: inline-block;
-  width: 0.55em;
-  height: 1.1em;
-  vertical-align: text-bottom;
-  background: currentColor;
-  animation: oc-blink 1s step-end infinite;
-}
-
 .oc-reveal {
   opacity: 0;
   transform: translateY(16px);
@@ -849,8 +664,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .oc-enter,
-  .oc-caret {
+  .oc-enter {
     animation: none;
   }
 
@@ -858,10 +672,6 @@
     opacity: 1;
     transform: none;
     transition: none;
-  }
-
-  .oc-cta-block::before {
-    animation: none;
   }
 
   .oc-surface * {

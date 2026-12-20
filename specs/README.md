@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 28–33）](records/2026-12/2026-12-20-round6-systemic-coherence-audit-and-consolidation.md)
 - [大规模重构后稳定性双臂对照实验：专家团（Expert Squad）vs 单智能体（Single Agent）执行中等工程任务与全链路缺陷修复方案](records/2026-12/2026-12-20-post-refactor-two-arm-stability-experiment.md)
 - [OpenCorvus 命令行界面（CLI）二轮深度缺口挖掘与全面对齐 SOTA 实施方案（Milestone 4 / Waves M4-1～M4-4）](records/2026-12/2026-12-20-sota-cli-gap-closure-m4.md)
 - [本地认证与模型发现通知迁移至左下角悬浮气泡方案](records/2026-12/2026-12-20-bottom-left-discovery-bubble-notification.md)

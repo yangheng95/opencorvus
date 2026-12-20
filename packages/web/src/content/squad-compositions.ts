@@ -1,4 +1,4 @@
-import type { LocalizedText, PublicLocale } from "./public-market"
+import type { LocalizedText } from "./public-market"
 
 /**
  * Editorial declaration of the Expert Squad combinations shown on the public site.
@@ -8,10 +8,6 @@ import type { LocalizedText, PublicLocale } from "./public-market"
  * counts are resolved from the same catalog facts the market pages use and emitted into
  * `squad-compositions.generated.ts` by `script/generate-public-market.ts`, which throws when a
  * declared squad id is not in the catalog.
- *
- * The reason for the split is the one recorded in `platform-facts.ts`: a number typed into copy is
- * a number that drifts. "Six squads, thirty-three roles" is exactly the kind of claim that stays on
- * a landing page for a year after a squad gained a role.
  */
 
 export type SquadCompositionStep = {
@@ -667,7 +663,3 @@ export const squadCompositions: readonly SquadComposition[] = [
     ],
   },
 ]
-
-export function localized(value: LocalizedText, locale: PublicLocale): string {
-  return value[locale]
-}

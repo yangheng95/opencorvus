@@ -1,15 +1,12 @@
 ---
-title: QQ Bot
-description: QQ Bot through the official OpenClaw channel plugin.
+title: QQ Bot (planned)
+description: QQ Bot is listed as planned in the OpenCorvus channel catalog. A native adapter is not yet available.
 ---
 
-OpenCorvus uses the published `@openclaw/qqbot` implementation. Provider setup, supported routing, and platform restrictions are documented in the [official OpenClaw QQ Bot guide](https://docs.openclaw.ai/channels/qqbot).
+**Status is `planned`.** The OpenCorvus runtime cannot send or receive messages through `qqbot` yet. Choose a native adapter from the [channels overview](../overview/) for a working integration.
 
-## Environment
+## Upstream configuration reference
 
-```bash
-export QQBOT_APP_ID=...           # required: QQ Bot application ID
-export QQBOT_CLIENT_SECRET=...    # required: QQ Bot client secret
-```
+The candidate plugin `@openclaw/qqbot` requires the OpenClaw application runtime. The catalog records the application ID (`QQBOT_APP_ID`) and client secret (`QQBOT_CLIENT_SECRET`) as reference fields. Setting these variables does not enable QQ Bot in OpenCorvus.
 
-The former `qq` adapter and `QQ_BOT_*` variables no longer exist. `qqbot` is the canonical catalog and runtime identity.
+The [OpenClaw QQ Bot guide](https://docs.openclaw.ai/channels/qqbot) covers configuration and limits for that upstream plugin.

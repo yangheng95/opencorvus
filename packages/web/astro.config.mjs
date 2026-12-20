@@ -92,7 +92,7 @@ export default defineConfig({
         { icon: "discord", label: "Discussions", href: config.discord },
       ],
       editLink: {
-        baseUrl: `${config.github}/edit/dev/packages/web/`,
+        baseUrl: `${config.github}/edit/main/packages/web/`,
       },
       markdown: {
         headingLinks: false,

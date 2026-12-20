@@ -54,7 +54,7 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 
 | 面板                | 作用                                         | 文件                                 |
 | ------------------- | -------------------------------------------- | ------------------------------------ |
-| **Board**           | 任务总览：spec/计划/目标/评估/交付各阶段状态 | `src/components/Board.tsx`           |
+| **Board** | 展示任务生命周期、需求和验收证据，按交付切片的当前版本、会话与评审事实推导目标进度 | `src/components/Board.tsx` |
 | **WorkLedger**      | 左侧 Project、Mission、Task 和 Chat 台账     | `src/components/WorkLedger.tsx`      |
 | **Conversation**    | Agent 对话 / 工具调用 / 推理过程             | `src/components/Conversation.tsx`    |
 | **ChatComposer**    | 输入框，支持发消息 / 附件                    | `src/components/ChatComposer.tsx`    |
@@ -81,10 +81,10 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 
 | 事件                                          | 目的地                                                 |
 | --------------------------------------------- | ------------------------------------------------------ |
-| `message.updated / part.updated / part.delta` | messageStore 批处理                                    |
-| `agent.updated`                               | agentEvents                                            |
-| `config.changed`                              | 触发 `loadConfigInfo()`                                |
-| 任务详情流里的 `task.* / goal.* / plan.*`     | `handleEventStreamEvent`，debounce 刷新 Board          |
+| `message.updated`, `message.part.updated`, `message.part.delta` | 先由 `tree-writer` 写入对话树，再按选中的对话来源更新智能体视图 |
+| `agent.updated` | 路由器直接消费并记录处理进度，视图保持不变 |
+| `config.changed` | 按 `properties.sessionID` 将会话配置标为过期，并根据该会话刷新当前输入框的模型选择，保留会话对项目默认值的覆盖 |
+| `goal.*`, `artifact.persisted`, `task.message` | `handleEventStreamEvent()` 对选中任务的看板刷新请求做防抖处理 |
 | 带任务标识的 `work-ledger.changed` | `handleTaskListNotification()` 刷新对应任务的侧栏状态 |
 
 ## Rust 侧原生能力

@@ -17,11 +17,14 @@ bun add @opencorvus-ai/sdk
 
 ## Client
 
+These examples use a local server with access to the current project directory. Task creation and project event subscriptions require `directory`. For a remote server, supply the absolute project path on that server.
+
 ```typescript
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const client = createOpenCorvusClient({
   baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
   password: process.env.OPENCORVUS_SERVER_PASSWORD,
 })
 ```
@@ -31,7 +34,7 @@ const client = createOpenCorvusClient({
 | Option          | Purpose                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `baseUrl`       | OpenCorvus server URL. Defaults to the generated server default.                                                   |
-| `directory`     | Adds the `directory` query parameter to project-scoped requests. Windows MSYS paths like `/c/repo` are normalized. |
+| `directory`     | Adds the server-side project path to project-scoped requests. An explicit per-request directory takes precedence. |
 | `username`      | Basic Auth username. Defaults to `opencorvus`.                                                                     |
 | `password`      | Basic Auth password. Use `OPENCORVUS_SERVER_PASSWORD` when the server is protected.                                |
 | `headers`       | Extra headers. An explicit `Authorization` header is preserved and not replaced by `password`.                     |
@@ -43,9 +46,17 @@ const client = createOpenCorvusClient({
 
 Low-level `task.create` requires an exact creator-selected `promptProfile` and freezes that identity; it does not add hidden model selection. For automatic selection, submit the original request to a native Work, Chat or Control conversation or Mission. The creator searches and inspects installed candidates first, uses a very well matched Squad, and otherwise selects Dynamic to generate Task-local experts. Candidate inspection returns real Agents, expanded `capability_refs`, version and `package_digest`; page with `agentCursor` and pass the inspected digest as `expectedPackageDigest` to preserve that revision.
 
-By default, non-SSE methods return a fields object:
+By default, methods such as `task.create` return an object with `data` and `error` fields.
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const result = await client.task.create({
   request: "Add unit tests for src/foo.ts",
   productPillar: "code",
@@ -59,8 +70,12 @@ const taskID = result.data.task_id
 For data-only responses, set `responseStyle: "data"` globally or per call:
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
 const client = createOpenCorvusClient({
   baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
   responseStyle: "data",
 })
 
@@ -73,11 +88,19 @@ const task = await client.task.create({
 
 ## SSE
 
-SSE methods return `{ stream }`, where `stream` is an `AsyncGenerator`.
+Server-Sent Events (SSE) methods return a promise. Use `await` before destructuring the `stream` async generator from the result.
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const abort = new AbortController()
-const { stream } = client.event.subscribe(undefined, {
+const { stream } = await client.event.subscribe(undefined, {
   signal: abort.signal,
   sseMaxRetryAttempts: 10,
 })
@@ -94,6 +117,14 @@ Useful SSE options: `signal`, `onSseEvent`, `onSseError`, `sseDefaultRetryDelay`
 Use `global.chat.start` when one API call should both create a visible Chat and durably accept its first user message. Supply a caller-owned `requestID`; retrying the same ID with the same payload returns the same Session and message instead of creating a duplicate turn. Initial attachments use inline base64 `data`, because the new anonymous Project has no pre-existing project-owned attachment references.
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const started = await client.global.chat.start({
   requestID: crypto.randomUUID(),
   text: "Review the authentication flow and propose the smallest safe fix.",
@@ -102,7 +133,7 @@ const started = await client.global.chat.start({
 if (started.error) throw started.error
 const { session, messageID } = started.data
 
-const { stream } = client.session.events({
+const { stream } = await client.session.events({
   sessionID: session.id,
   directory: session.directory,
 })
@@ -123,7 +154,7 @@ import { createOpenCorvus } from "@opencorvus-ai/sdk"
 
 const { client, server } = await createOpenCorvus({
   port: 0,
-  config: { logLevel: "info" },
+  config: { logLevel: "INFO" },
 })
 
 try {
@@ -137,7 +168,9 @@ try {
 Return shape:
 
 ```typescript
-{
+import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
+
+type EmbeddedServer = {
   client: OpenCorvusClient
   server: {
     url: string
@@ -197,6 +230,9 @@ import {
   validateExpertSquadSourceCapabilities,
   writeExpertSquadPackage,
   type ExpertSquadCollaborationDefinition,
+  type ExpertSquadCollaborationStage,
+  type ExpertSquadManifestV2,
+  type ExpertSquadPackageDefinition,
   type ExpertSquadSourceCapabilityContract,
 } from "@opencorvus-ai/sdk/expert-squad-authoring"
 
@@ -205,28 +241,40 @@ console.assert(
 )
 console.assert(EXPERT_SQUAD_PLATFORM_ARTIFACT_PUBLISH_TOOL_IDS.join(",") === "artifact_snapshot,artifact_publish")
 console.assert(EXPERT_SQUAD_PLATFORM_ARTIFACT_TOOL_IDS.length === 5)
-validateExpertSquadManifestDispatchTopology(packageDefinition.manifest)
-const workflowTopology = analyzeExpertSquadWorkflowTopology(packageDefinition.manifest)
-validateExpertSquadPackageDefinition(packageDefinition)
-await writeExpertSquadPackage({ directory: sourceDirectory, definition: packageDefinition })
 
-const cooperation: ExpertSquadCollaborationDefinition = {
-  schema_version: 1,
-  stage_execution: "mission_task",
-  id: "research-to-build",
-  label: "Research to build",
-  inputs: ["task-brief"],
-  outputs: ["build-evidence"],
-  stages: [researchStage, buildStage],
+export async function writeValidatedSquad(
+  packageDefinition: ExpertSquadPackageDefinition,
+  sourceDirectory: string,
+  researchStage: ExpertSquadCollaborationStage,
+  buildStage: ExpertSquadCollaborationStage,
+  researchManifest: ExpertSquadManifestV2,
+  buildManifest: ExpertSquadManifestV2,
+  sourceContractText: string,
+) {
+  validateExpertSquadManifestDispatchTopology(packageDefinition.manifest)
+  const workflowTopology = analyzeExpertSquadWorkflowTopology(packageDefinition.manifest)
+  validateExpertSquadPackageDefinition(packageDefinition)
+
+  const cooperation: ExpertSquadCollaborationDefinition = {
+    schema_version: 1,
+    stage_execution: "mission_task",
+    id: "research-to-build",
+    label: "Research to build",
+    inputs: ["task-brief"],
+    outputs: ["build-evidence"],
+    stages: [researchStage, buildStage],
+  }
+  validateExpertSquadCollaboration({ definition: cooperation, manifests: [researchManifest, buildManifest] })
+
+  const sourceContract: ExpertSquadSourceCapabilityContract = JSON.parse(sourceContractText)
+  validateExpertSquadSourceCapabilities({
+    definition: sourceContract,
+    collaborations: [cooperation],
+    manifests: [researchManifest, buildManifest],
+  })
+  await writeExpertSquadPackage({ directory: sourceDirectory, definition: packageDefinition })
+  return workflowTopology
 }
-validateExpertSquadCollaboration({ definition: cooperation, manifests: [researchManifest, buildManifest] })
-
-const sourceContract: ExpertSquadSourceCapabilityContract = JSON.parse(sourceContractText)
-validateExpertSquadSourceCapabilities({
-  definition: sourceContract,
-  collaborations: [cooperation],
-  manifests: [researchManifest, buildManifest],
-})
 ```
 
 The package validator is the authoring hook for every newly authored Expert Squad. The SDK owns the portable manifest v2 runtime schema, typed ref/set closure, generic graph integrity, package path ownership, and required README, selector, and projected prompt entrypoints. `analyzeExpertSquadWorkflowTopology()` returns deterministic initial frontiers, dependency-depth waves, join nodes, critical-path node counts, and maximum widths so authors can inspect accidental serialization. It is read-only: it adds no manifest field, minimum-width rule, Runtime state, or scheduling gate. Registry reuses that exact v2 schema and adds runtime-template, capability-inventory, resource-closure, filesystem, and installation-environment validation. The renderer validates before producing files; the writer publishes a fully written same-parent staging directory with one rename. The collaboration validator requires `stage_execution: "mission_task"`, canonical unique stage/evidence IDs, exact manifest and workflow references, earlier-stage dependencies, connected evidence, and unique producers. These are pure authoring checks and do not install packages, create Tasks or Goals, dispatch agents, persist workflow state, or auto-advance stages. Use `client.expertSquad.validateFolder()` for Registry-owned closure validation and an explicit import call for installation.

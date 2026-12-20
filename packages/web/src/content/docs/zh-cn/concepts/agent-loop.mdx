@@ -15,7 +15,7 @@ Worker session 内部是一个**标准的 agentic loop**：LLM 产生 tool-call 
 
 LLM 返回的每个 tool-call 由 `SessionLoop.resolveTools` 路由：
 
-1. **过滤**：`resolveTools()` 按 `input.tools` 白名单过滤，避免一次向 DashScope 发送 30 多个工具。
+1. **筛选工具**。运行时从已授予执行能力且适用于当前模型的工具中筛选。默认情况下，`input.tools` 允许未指定的工具。将工具名设为 `false` 可禁用该工具。设置 `"*": false` 后，只有显式设为 `true` 的工具才能通过开关筛选。能力规则中的 `deny` 仍然生效。
 2. **权限检查**：中央调用授权器应用会话冻结的 `Full access` 或 `Ask me` 策略（见 [Permissions](../../permissions/)）。
 3. **执行**：调对应 tool handler。
 4. **结果回填**：以 `tool-result` part 写回 session messages。
@@ -49,9 +49,9 @@ reasoning 模型必须用 `toolChoice: "auto"`，不能用 `"required"`。用 re
 
 Tool 调用超时必须是"无输出后的真实超时"，不能从启动时刻机械计时。长时间跑 build/test 的 tool 调用是合法的，只要 stdout/stderr 还在流。Bash 使用 bash tool 的无活动超时；`opencorvus run` 事件流 stall 可用 `OPENCORVUS_RUN_STALL_TIMEOUT_MS` 调整。
 
-### 4. Tool-call 结果必须结构化
+### 4. 按工具契约读取输出
 
-所有 tool 返回的 `output` 字段是 **JSON 字符串**（不是对象）。消费者需要自己 `JSON.parse`，parse 失败 → let it crash，不静默兜底。
+`glob` 的 `output` 是按行分隔的路径，`read` 返回排版后的可读文本。若工具提供结构化字段，按其类型读取。只有契约明确声明输出为 JSON（JavaScript Object Notation，JavaScript 对象表示法）字符串时，才对该字符串调用 `JSON.parse`。
 
 ## Doom-loop 检测
 

@@ -9,6 +9,11 @@ interface Props {
 const { locale } = Astro.props
 const data = getEmbeddedWorkbenchCopy(locale)
 const { chrome, scenarios } = data
+const dockOptions = [
+  { id: "audit", label: chrome.tabAudit },
+  { id: "diff", label: chrome.tabDiff },
+  { id: "deliverables", label: chrome.tabDeliverables },
+]
 ---
 
 <section id="webui" class="ewb-section" aria-labelledby="ewb-heading">
@@ -24,7 +29,7 @@ const { chrome, scenarios } = data
   </div>
 
   <div class="ewb-window" data-ewb-root>
-    <!-- Left Sidebar: Workbench Brand + 4 Real Scenarios + Pinned Contract -->
+    <!-- Left Sidebar: Workbench Brand + Curated Scenarios + Pinned Contract -->
     <aside class="ewb-sidebar" aria-label={chrome.scenariosHeading}>
       <div class="ewb-brand-bar">
         <span class="ewb-window-dots" aria-hidden="true">
@@ -35,7 +40,7 @@ const { chrome, scenarios } = data
 
       <div class="ewb-nav-group">
         <p class="ewb-side-label">{chrome.scenariosHeading}</p>
-        <div class="ewb-scenario-list" role="tablist" aria-orientation="vertical">
+        <div class="ewb-scenario-list" role="tablist" aria-label={chrome.scenariosHeading} aria-orientation="vertical">
           {scenarios.map((sc, idx) => (
             <button
               type="button"
@@ -43,6 +48,8 @@ const { chrome, scenarios } = data
               class="ewb-scenario-btn"
               aria-selected={idx === 0 ? "true" : "false"}
               tabindex={idx === 0 ? 0 : -1}
+              id={`ewb-tab-${sc.id}`}
+              aria-controls={`ewb-stage-${sc.id}`}
               data-ewb-tab={sc.id}
             >
               <span class="ewb-sc-top">
@@ -74,7 +81,9 @@ const { chrome, scenarios } = data
         <div
           class="ewb-scenario-stage"
           data-ewb-stage={sc.id}
-          data-active-dock="audit"
+          role="tabpanel"
+          id={`ewb-stage-${sc.id}`}
+          aria-labelledby={`ewb-tab-${sc.id}`}
           data-dock-open="true"
           hidden={idx !== 0}
         >
@@ -185,12 +194,12 @@ const { chrome, scenarios } = data
 
                   <p class="ewb-prose">{sc.phase1Text}</p>
 
-                  <!-- v0.2 Minimal Inline Subagent Chip (Rejected / Caught Defect) -->
+                  <!-- First example check -->
                   <button
                     type="button"
                     class="ewb-subagent-chip"
-                    data-ewb-subagent-btn={sc.auditReject.id}
-                    data-verdict="rejected"
+                    data-ewb-subagent-btn={sc.initialCheck.id}
+                    data-verdict={sc.initialCheck.verdict}
                     data-selected="true"
                   >
                     <span class="ewb-subagent-icon" aria-hidden="true">
@@ -200,9 +209,9 @@ const { chrome, scenarios } = data
                         <circle cx="10" cy="8" r="1" fill="currentColor" />
                       </svg>
                     </span>
-                    <code class="ewb-subagent-name">{sc.auditReject.agent}</code>
+                    <code class="ewb-subagent-name">{sc.initialCheck.agent}</code>
                     <span class="ewb-subagent-sep" aria-hidden="true">·</span>
-                    <span class="ewb-subagent-summary">{sc.auditReject.chipSummary}</span>
+                    <span class="ewb-subagent-summary">{sc.initialCheck.chipSummary}</span>
                     <span class="ewb-subagent-arrow" aria-hidden="true">›</span>
                   </button>
                 </div>
@@ -227,12 +236,12 @@ const { chrome, scenarios } = data
 
                   <p class="ewb-prose">{sc.phase2Text}</p>
 
-                  <!-- v0.2 Minimal Inline Subagent Chip (Re-Verified Pass) -->
+                  <!-- Final example check -->
                   <button
                     type="button"
                     class="ewb-subagent-chip"
-                    data-ewb-subagent-btn={sc.auditPass.id}
-                    data-verdict="passed"
+                    data-ewb-subagent-btn={sc.finalCheck.id}
+                    data-verdict={sc.finalCheck.verdict}
                     data-selected="false"
                   >
                     <span class="ewb-subagent-icon" aria-hidden="true">
@@ -241,18 +250,35 @@ const { chrome, scenarios } = data
                         <path d="M5.5 8.2L7.2 9.8L10.6 6.3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
                     </span>
-                    <code class="ewb-subagent-name">{sc.auditPass.agent}</code>
+                    <code class="ewb-subagent-name">{sc.finalCheck.agent}</code>
                     <span class="ewb-subagent-sep" aria-hidden="true">·</span>
-                    <span class="ewb-subagent-summary">{sc.auditPass.chipSummary}</span>
+                    <span class="ewb-subagent-summary">{sc.finalCheck.chipSummary}</span>
                     <span class="ewb-subagent-arrow" aria-hidden="true">›</span>
                   </button>
                 </div>
 
-                <!-- Dynamic Mid-Run Steer Injection Zone -->
-                <div class="ewb-steered-zone" data-ewb-steered-zone hidden></div>
+                {sc.steerPresets.map((preset) => (
+                  <div class="ewb-steered-zone" data-ewb-follow-up={preset.id} id={preset.id} hidden>
+                    <div class="ewb-user-row">
+                      <div class="ewb-user-bubble">
+                        <span class="ewb-steered-tag">{chrome.followUpLabel}</span>
+                        <div>{preset.prompt}</div>
+                      </div>
+                    </div>
+                    <div class="ewb-turn">
+                      <div class="ewb-tools-fold">{preset.toolSummary}</div>
+                      <p class="ewb-prose">{preset.assistantReply}</p>
+                      <button type="button" class="ewb-subagent-chip" data-ewb-subagent-btn={preset.id}>
+                        <code class="ewb-subagent-name">{preset.recheckAgent}</code>
+                        <span class="ewb-subagent-sep" aria-hidden="true">·</span>
+                        <span class="ewb-subagent-summary">{preset.recheckChip}</span>
+                        <span class="ewb-subagent-arrow" aria-hidden="true">›</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              <!-- Authentic v0.2 Bottom Composer with Interactive Mid-Run Steer -->
               <div class="ewb-composer-shell">
                 <div class="ewb-steer-bar">
                   <span class="ewb-steer-label">{chrome.steerBarLabel}</span>
@@ -261,14 +287,9 @@ const { chrome, scenarios } = data
                       <button
                         type="button"
                         class="ewb-steer-chip"
-                        data-ewb-steer-preset
-                        data-prompt={preset.prompt}
-                        data-tool-summary={preset.toolSummary}
-                        data-reply={preset.assistantReply}
-                        data-agent={preset.recheckAgent}
-                        data-recheck-chip={preset.recheckChip}
-                        data-recheck-summary={preset.recheckFindingSummary}
-                        data-recheck-evidence={preset.recheckEvidence}
+                        data-ewb-steer-preset={preset.id}
+                        aria-controls={preset.id}
+                        aria-expanded="false"
                       >
                         {preset.chipLabel}
                       </button>
@@ -278,22 +299,6 @@ const { chrome, scenarios } = data
                     </button>
                   </div>
                 </div>
-
-                <form class="ewb-composer-box" data-ewb-composer-form data-default-agent={sc.auditPass.agent}>
-                  <input
-                    type="text"
-                    class="ewb-composer-input"
-                    placeholder={chrome.composerPlaceholder}
-                    aria-label={chrome.composerPlaceholder}
-                    maxlength="180"
-                    data-ewb-input
-                  />
-                  <button type="submit" class="ewb-send-btn" aria-label={chrome.composerSendLabel} title={chrome.composerSendLabel}>
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M8 12.5V3.5M8 3.5L4.2 7.3M8 3.5L11.8 7.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </button>
-                </form>
 
                 <div class="ewb-composer-meta">
                   <span class="ewb-meta-pill">{chrome.modePill}</span>
@@ -306,21 +311,32 @@ const { chrome, scenarios } = data
 
             <!-- Right Verification & Artifact Dock -->
             <aside class="ewb-dock" data-ewb-dock>
-              <div class="ewb-dock-tabs" role="tablist">
-                <button type="button" role="tab" aria-selected="true" data-ewb-dock-tab="audit">
-                  {chrome.tabAudit}
-                </button>
-                <button type="button" role="tab" aria-selected="false" data-ewb-dock-tab="diff">
-                  {chrome.tabDiff}
-                </button>
-                <button type="button" role="tab" aria-selected="false" data-ewb-dock-tab="deliverables">
-                  {chrome.tabDeliverables}
-                </button>
+              <div class="ewb-dock-tabs" role="tablist" aria-label={chrome.dockTabsLabel}>
+                {dockOptions.map((tab, index) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`ewb-${sc.id}-${tab.id}-tab`}
+                    aria-controls={`ewb-${sc.id}-${tab.id}`}
+                    aria-selected={index === 0 ? "true" : "false"}
+                    tabindex={index === 0 ? 0 : -1}
+                    data-ewb-dock-tab={tab.id}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
 
               <!-- Dock View 1: Independent Subagent Audit Transcript -->
-              <div class="ewb-dock-pane" data-ewb-dock-pane="audit">
-                {[sc.auditReject, sc.auditPass].map((audit, aIdx) => (
+              <div
+                class="ewb-dock-pane"
+                role="tabpanel"
+                tabindex="0"
+                id={`ewb-${sc.id}-audit`}
+                aria-labelledby={`ewb-${sc.id}-audit-tab`}
+                data-ewb-dock-pane="audit"
+              >
+                {[sc.initialCheck, sc.finalCheck].map((audit, aIdx) => (
                   <div class="ewb-audit-card" data-ewb-audit-card={audit.id} hidden={aIdx !== 0}>
                     <div class="ewb-audit-head">
                       <code class="ewb-audit-agent">{audit.agent}</code>
@@ -354,26 +370,34 @@ const { chrome, scenarios } = data
                   </div>
                 ))}
 
-                <!-- Dynamic Steered Audit Card -->
-                <div class="ewb-audit-card" data-ewb-audit-card="steered" hidden>
-                  <div class="ewb-audit-head">
-                    <code class="ewb-audit-agent" data-steered-agent></code>
-                    <span class="ewb-verdict-badge" data-verdict="passed">{chrome.verdictPassed}</span>
+                {sc.steerPresets.map((preset) => (
+                  <div class="ewb-audit-card" data-ewb-audit-card={preset.id} hidden>
+                    <div class="ewb-audit-head">
+                      <code class="ewb-audit-agent">{preset.recheckAgent}</code>
+                      <span class="ewb-audit-round">{chrome.followUpLabel}</span>
+                    </div>
+                    <div class="ewb-audit-block">
+                      <p class="ewb-dock-kicker">{chrome.auditVerdictHeading}</p>
+                      <p class="ewb-finding-text">{preset.recheckFindingSummary}</p>
+                    </div>
+                    <div class="ewb-audit-block">
+                      <p class="ewb-dock-kicker">{chrome.auditLogHeading}</p>
+                      <pre class="ewb-log-pre"><code>{preset.recheckEvidence}</code></pre>
+                    </div>
                   </div>
-                  <p class="ewb-audit-round">{chrome.steerInjectedBadge}</p>
-                  <div class="ewb-audit-block">
-                    <p class="ewb-dock-kicker">{chrome.auditVerdictHeading}</p>
-                    <p class="ewb-finding-text" data-steered-summary></p>
-                  </div>
-                  <div class="ewb-audit-block">
-                    <p class="ewb-dock-kicker">{chrome.auditLogHeading}</p>
-                    <pre class="ewb-log-pre"><code data-steered-evidence></code></pre>
-                  </div>
-                </div>
+                ))}
               </div>
 
               <!-- Dock View 2: Auto-Repair Unified Diff -->
-              <div class="ewb-dock-pane" data-ewb-dock-pane="diff" hidden>
+              <div
+                class="ewb-dock-pane"
+                role="tabpanel"
+                tabindex="0"
+                id={`ewb-${sc.id}-diff`}
+                aria-labelledby={`ewb-${sc.id}-diff-tab`}
+                data-ewb-dock-pane="diff"
+                hidden
+              >
                 <div class="ewb-diff-head">
                   <code>{sc.diffFile}</code>
                   <span>{sc.diffStats}</span>
@@ -384,7 +408,15 @@ const { chrome, scenarios } = data
               </div>
 
               <!-- Dock View 3: Verified Deliverables -->
-              <div class="ewb-dock-pane" data-ewb-dock-pane="deliverables" hidden>
+              <div
+                class="ewb-dock-pane"
+                role="tabpanel"
+                tabindex="0"
+                id={`ewb-${sc.id}-deliverables`}
+                aria-labelledby={`ewb-${sc.id}-deliverables-tab`}
+                data-ewb-dock-pane="deliverables"
+                hidden
+              >
                 <ul class="ewb-deliv-list">
                   {sc.deliverables.map((item) => (
                     <li>
@@ -1038,7 +1070,7 @@ const { chrome, scenarios } = data
     padding-top: 10px;
     border-top: 1px dashed var(--ewb-border);
   }
-  :global(.ewb-steered-tag) {
+  .ewb-steered-tag {
     display: inline-block;
     margin-bottom: 4px;
     font-family: var(--oc-font-mono);
@@ -1046,7 +1078,7 @@ const { chrome, scenarios } = data
     color: var(--ewb-pass-ink);
   }
 
-  /* Bottom Composer */
+  /* Pre-recorded follow-ups */
   .ewb-composer-shell {
     margin: 4px 16px 14px;
     padding: 10px 12px;
@@ -1083,6 +1115,7 @@ const { chrome, scenarios } = data
     cursor: pointer;
     transition: background-color 0.12s ease, border-color 0.12s ease;
   }
+  .ewb-steer-chip[aria-expanded="true"],
   .ewb-steer-chip:hover {
     background: var(--ewb-bg-hover);
     border-color: var(--ewb-ink-1);
@@ -1096,45 +1129,6 @@ const { chrome, scenarios } = data
     font-size: 11.5px;
     text-decoration: underline;
     cursor: pointer;
-  }
-  .ewb-composer-box {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px 6px 10px;
-    border-radius: 9px;
-    border: 1px solid var(--ewb-border);
-    background: var(--ewb-bg-panel);
-  }
-  .ewb-composer-input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--ewb-ink-1);
-    font: inherit;
-    font-size: 13px;
-  }
-  .ewb-composer-input::placeholder {
-    color: var(--ewb-ink-3);
-  }
-  .ewb-send-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 999px;
-    border: 0;
-    background: var(--ewb-ink-1);
-    color: var(--ewb-bg-panel);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: opacity 0.12s ease;
-  }
-  .ewb-send-btn:hover {
-    opacity: 0.85;
   }
   .ewb-composer-meta {
     display: flex;
@@ -1187,6 +1181,11 @@ const { chrome, scenarios } = data
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .ewb-window button:focus-visible,
+  .ewb-dock-pane:focus-visible {
+    outline: 2px solid var(--ewb-ink-1);
+    outline-offset: -2px;
   }
   .ewb-dock-tabs button:hover {
     color: var(--ewb-ink-1);
@@ -1456,16 +1455,39 @@ const { chrome, scenarios } = data
       }
     }
 
-    scenarioTabs.forEach((tab, idx) => {
-      tab.addEventListener("click", () => selectScenario(tab.dataset.ewbTab!))
-      tab.addEventListener("keydown", (ev) => {
-        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return
-        ev.preventDefault()
-        const next = ev.key === "ArrowDown" ? (idx + 1) % scenarioTabs.length : (idx + scenarioTabs.length - 1) % scenarioTabs.length
-        scenarioTabs[next]?.focus()
-        scenarioTabs[next]?.click()
+    function bindTabs(tabs: HTMLButtonElement[], vertical: boolean, select: (tab: HTMLButtonElement) => void) {
+      const back = vertical ? "ArrowUp" : "ArrowLeft"
+      const forward = vertical ? "ArrowDown" : "ArrowRight"
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => select(tab))
+        tab.addEventListener("keydown", (event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return
+          let next: number
+          switch (event.key) {
+            case back:
+              next = (index + tabs.length - 1) % tabs.length
+              break
+            case forward:
+              next = (index + 1) % tabs.length
+              break
+            case "Home":
+              next = 0
+              break
+            case "End":
+              next = tabs.length - 1
+              break
+            default:
+              return
+          }
+          event.preventDefault()
+          const target = tabs[next]!
+          select(target)
+          target.focus()
+        })
       })
-    })
+    }
+
+    bindTabs(scenarioTabs, true, (tab) => selectScenario(tab.dataset.ewbTab!))
 
     stages.forEach((stage) => {
       const dockTabs = [...stage.querySelectorAll<HTMLButtonElement>("[data-ewb-dock-tab]")]
@@ -1474,15 +1496,18 @@ const { chrome, scenarios } = data
       const envBtn = stage.querySelector<HTMLButtonElement>("[data-ewb-env-btn]")
       const envPopover = stage.querySelector<HTMLElement>("[data-ewb-env-popover]")
       const dockToggle = stage.querySelector<HTMLButtonElement>("[data-ewb-dock-toggle]")
-      const steeredZone = stage.querySelector<HTMLElement>("[data-ewb-steered-zone]")
+      const followUps = stage.querySelectorAll<HTMLElement>("[data-ewb-follow-up]")
+      const presets = stage.querySelectorAll<HTMLButtonElement>("[data-ewb-steer-preset]")
       const resetBtn = stage.querySelector<HTMLButtonElement>("[data-ewb-steer-reset]")
-      const form = stage.querySelector<HTMLFormElement>("[data-ewb-composer-form]")
-      const input = stage.querySelector<HTMLInputElement>("[data-ewb-input]")
 
       const setDockPane = (paneId: string) => {
         stage.dataset.dockOpen = "true"
         dockToggle?.setAttribute("aria-pressed", "true")
-        for (const t of dockTabs) t.setAttribute("aria-selected", String(t.dataset.ewbDockTab === paneId))
+        for (const tab of dockTabs) {
+          const active = tab.dataset.ewbDockTab === paneId
+          tab.setAttribute("aria-selected", String(active))
+          tab.tabIndex = active ? 0 : -1
+        }
         for (const p of dockPanes) p.hidden = p.dataset.ewbDockPane !== paneId
       }
 
@@ -1496,9 +1521,7 @@ const { chrome, scenarios } = data
         })
       }
 
-      dockTabs.forEach((btn) => {
-        btn.addEventListener("click", () => setDockPane(btn.dataset.ewbDockTab!))
-      })
+      bindTabs(dockTabs, false, (tab) => setDockPane(tab.dataset.ewbDockTab!))
 
       stage.addEventListener("click", (ev) => {
         const chip = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-ewb-subagent-btn]")
@@ -1530,123 +1553,25 @@ const { chrome, scenarios } = data
         })
       }
 
-      const injectSteer = (payload: {
-        prompt: string
-        toolSummary: string
-        reply: string
-        agent: string
-        recheckChip: string
-        recheckSummary: string
-        recheckEvidence: string
-      }) => {
-        if (!steeredZone) return
-        const isZh = document.documentElement.lang.toLowerCase().startsWith("zh")
-        const astroClass = [...stage.classList].find((c) => c.startsWith("astro-"))
-        const scopeAttr = [...stage.attributes].find((a) => a.name.startsWith("data-astro-cid-"))
-        const make = <K extends keyof HTMLElementTagNameMap>(tagName: K, cls?: string) => {
-          const el = document.createElement(tagName)
-          if (cls) el.className = astroClass ? `${cls} ${astroClass}` : cls
-          else if (astroClass) el.className = astroClass
-          if (scopeAttr) el.setAttribute(scopeAttr.name, "")
-          return el
+      function showFollowUp(id: string | null) {
+        for (const example of followUps) example.hidden = example.dataset.ewbFollowUp !== id
+        for (const preset of presets) {
+          preset.setAttribute("aria-expanded", String(preset.dataset.ewbSteerPreset === id))
         }
-
-        steeredZone.replaceChildren()
-        steeredZone.hidden = false
-        if (resetBtn) resetBtn.hidden = false
-
-        const userRow = make("div", "ewb-user-row")
-        const bubble = make("div", "ewb-user-bubble")
-        const tag = make("span", "ewb-steered-tag")
-        tag.textContent = isZh ? "⚡ 运行中途平滑追加 (Steered)" : "⚡ Steered mid-run"
-        const text = make("div")
-        text.textContent = payload.prompt
-        bubble.append(tag, text)
-        userRow.append(bubble)
-
-        const turn = make("div", "ewb-turn")
-        const toolMeta = make("div", "ewb-tools-fold")
-        toolMeta.textContent = `› ${payload.toolSummary}`
-        const prose = make("p", "ewb-prose")
-        prose.textContent = payload.reply
-
-        const chip = make("button", "ewb-subagent-chip")
-        chip.type = "button"
-        chip.dataset.ewbSubagentBtn = "steered"
-        chip.dataset.verdict = "passed"
-        chip.dataset.selected = "true"
-        const nameEl = make("code", "ewb-subagent-name")
-        nameEl.textContent = payload.agent
-        const sepEl = make("span", "ewb-subagent-sep")
-        sepEl.textContent = "·"
-        const sumEl = make("span", "ewb-subagent-summary")
-        sumEl.textContent = payload.recheckChip
-        const arrEl = make("span", "ewb-subagent-arrow")
-        arrEl.textContent = "›"
-        chip.append(nameEl, sepEl, sumEl, arrEl)
-
-        turn.append(toolMeta, prose, chip)
-        steeredZone.append(userRow, turn)
+        if (resetBtn) resetBtn.hidden = id === null
+        selectAuditCard(id ?? auditCards[0]!.dataset.ewbAuditCard!)
         const stream = stage.querySelector<HTMLElement>("[data-ewb-stream]")
-        if (stream) stream.scrollTop = stream.scrollHeight
-
-        const steeredAgent = stage.querySelector<HTMLElement>("[data-steered-agent]")
-        const steeredSummary = stage.querySelector<HTMLElement>("[data-steered-summary]")
-        const steeredEvidence = stage.querySelector<HTMLElement>("[data-steered-evidence]")
-        if (steeredAgent) steeredAgent.textContent = payload.agent
-        if (steeredSummary) steeredSummary.textContent = payload.recheckSummary
-        if (steeredEvidence) steeredEvidence.textContent = payload.recheckEvidence
-
-        selectAuditCard("steered")
+        if (stream) stream.scrollTop = id ? stream.scrollHeight : 0
       }
 
-      stage.querySelectorAll<HTMLButtonElement>("[data-ewb-steer-preset]").forEach((presetBtn) => {
-        presetBtn.addEventListener("click", () => {
-          injectSteer({
-            prompt: presetBtn.dataset.prompt || "",
-            toolSummary: presetBtn.dataset.toolSummary || "",
-            reply: presetBtn.dataset.reply || "",
-            agent: presetBtn.dataset.agent || "code-reviewer",
-            recheckChip: presetBtn.dataset.recheckChip || "",
-            recheckSummary: presetBtn.dataset.recheckSummary || "",
-            recheckEvidence: presetBtn.dataset.recheckEvidence || "",
-          })
-        })
+      presets.forEach((preset) => {
+        preset.addEventListener("click", () => showFollowUp(preset.dataset.ewbSteerPreset!))
       })
-
-      if (resetBtn && steeredZone) {
-        resetBtn.addEventListener("click", () => {
-          steeredZone.replaceChildren()
-          steeredZone.hidden = true
-          resetBtn.hidden = true
-          const firstChip = stage.querySelector<HTMLButtonElement>("[data-ewb-subagent-btn]")
-          if (firstChip?.dataset.ewbSubagentBtn) selectAuditCard(firstChip.dataset.ewbSubagentBtn)
-        })
-      }
-
-      if (form && input) {
-        form.addEventListener("submit", (ev) => {
-          ev.preventDefault()
-          const val = input.value.trim()
-          if (!val) return
-          const isZh = document.documentElement.lang.toLowerCase().startsWith("zh")
-          const agent = form.dataset.defaultAgent || "code-reviewer"
-          injectSteer({
-            prompt: val,
-            toolSummary: isZh ? "安全步骤边界吸收新约束 · 增量变更与回归核验通过" : "Absorbed at safe step boundary · Incremental edit & regression check passed",
-            reply: isZh
-              ? `已将你的补充要求「${val}」合入当前隔离 Worktree，并在不丢失已完成进度的前提下重新跑通独立子 Agent 验收。`
-              : `Applied your mid-run constraint ("${val}") inside the isolated worktree without losing prior progress, and re-ran independent verification.`,
-            agent,
-            recheckChip: isZh ? "追加约束独立复验通过 · 历史底线与新增要求同时满足" : "Mid-run constraint verified · Pinned rules + new constraint satisfied",
-            recheckSummary: isZh
-              ? `独立子 Agent (${agent}) 已针对新增要求「${val}」与原有验收红线执行交叉回归，确认无冲突、无回归破坏。`
-              : `Independent verifier (${agent}) checked your added constraint ("${val}") against all pinned acceptance rules with zero regressions.`,
-            recheckEvidence: `$ opencorvus verify --incremental --constraint="${val.slice(0, 48)}"\n[PASS] Incremental constraint verified; 0 regressions against pinned contract.`,
-          })
-          input.value = ""
-        })
-      }
+      resetBtn?.addEventListener("click", () => {
+        const selected = stage.querySelector<HTMLButtonElement>('[data-ewb-steer-preset][aria-expanded="true"]')
+        showFollowUp(null)
+        selected?.focus()
+      })
     })
   })
 </script>

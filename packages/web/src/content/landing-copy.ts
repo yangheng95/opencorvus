@@ -1,3 +1,5 @@
+import { generatedExpertSquadDistribution as squads } from "./expert-squad-distribution.generated"
+import { generatedPlatformFacts } from "./platform-facts.generated"
 import type { PublicLocale } from "./public-market"
 
 export type SiteLocale = PublicLocale
@@ -109,6 +111,7 @@ export type LandingCopy = {
     readonly paperCaseLabel: string
     readonly missionPromptLabel: string
     readonly requirementsLabel: string
+    readonly inputLabel: string
     readonly outputsLabel: string
     readonly overviewLabel: string
     readonly workflowLabel: string
@@ -139,17 +142,17 @@ const GITHUB = "https://github.com/yangheng95/opencorvus"
 export const landingCopy: Record<PublicLocale, LandingCopy> = {
   "zh-cn": {
     meta: {
-      title: "OpenCorvus · 本地数据安全的工作与编码助手（长短程任务皆宜）",
+      title: "OpenCorvus · 本地工作区，可自选模型的办公与编码助手",
       description:
-        "装在你自己电脑里的开源工作与编码助手：代码、财报与文档 100% 留在本机，支持本地离线模型与 80+ 家自有模型密钥。日常短任务秒回即办，数小时长程项目多角色协同闭环交付。",
+        "OpenCorvus 在本机保存工作区文件和会话记录。使用本机 Ollama 或 LM Studio 时，推理数据留在设备上。选择云端模型时，提示词和相关上下文会发送给你配置的服务商。",
     },
     hero: {
-      eyebrow: "100% 本地数据安全 · 工作与编码一体 · MIT 开源",
-      titleLines: ["本地安全的工作与编码助手", "短任务即办，长任务闭环。"],
+      eyebrow: "本地工作区 · 自选模型 · MIT 开源",
+      titleLines: ["你的办公与编码助手", "从日常问答到长期项目。"],
       description:
-        "私有代码库、敏感业务报表与对话记录全程留在你的电脑上，支持本地离线大模型与 80+ 家自有模型密钥。日常查改代码、清洗表格、写汇报秒级响应；遇到数小时复杂项目，同台无缝切入多专家团协同与独立验收。",
+        "在同一个工作区里修代码、整理报表、推进长期项目。文件和会话记录保存在本机。使用本机 Ollama 或 LM Studio 可让推理数据留在设备上。选择云端模型时，OpenCorvus 会将提示词和相关上下文发送给你配置的服务商。",
       ctas: [
-        { label: "在线体验工作台 ↓", href: "#webui", variant: "secondary" },
+        { label: "查看工作台演示 ↓", href: "#webui", variant: "secondary" },
         { label: "快速开始", href: "/start/quickstart/", variant: "secondary" },
         { label: "GitHub 源码", href: GITHUB, variant: "secondary" },
       ],
@@ -163,20 +166,20 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       },
       stage: {
         tabLabel: "长短程本地双轨",
-        briefBadge: "数据不出本机 · Chat ↔ Mission 同台切换",
+        briefBadge: "本地工作区 · Chat ↔ Mission 同台切换",
         missionTitle: "日常小事秒回不折腾，复杂大事把关不烂尾",
-        statusBadge: "OS 级本地沙箱保护",
+        statusBadge: "工作区写入隔离",
         steps: [
           {
             squad: "1 · 短程日常即办 (Chat · 秒级～分钟)",
-            summary: "随手定位私有代码 Bug、跑单测，或把本地敏感 CSV 一键整理成带活公式的 Excel 与汇报页，零云端上传",
+            summary: "定位代码问题、运行单元测试，或把本地表格整理成带公式的 Excel 工作簿和汇报材料。",
             status: "秒级响应",
             tone: "done",
           },
           {
-            squad: "2 · 本地隐私沙箱与离线/多模型自由",
-            summary: "OS 级写沙箱 + 隔离 Git Worktree 锁住目录边界；可直连 Ollama / 内网私有模型，或按角色混搭自有 API",
-            status: "数据不出机",
+            squad: "2 · 按任务选择推理位置",
+            summary: "本机模型可离线推理。切换到远程模型时，请求和相关文件片段会发往所选服务商。",
+            status: "自选模型",
             tone: "audit",
           },
           {
@@ -193,9 +196,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       metricsLabel: "核心产品能力支柱",
       metrics: [
         {
-          value: "数据不出本机",
-          label: "本地存储与 OS 级沙箱",
-          detail: "源码、财报、合同与会话记忆落盘本机 SQLite，隔离 Worktree 严防越界误改",
+          value: "本机存储",
+          label: "工作区文件与会话记录",
+          detail: "文件保存在项目目录，会话记录写入本机 SQLite 数据库。模型请求的去向由你的配置决定。",
         },
         {
           value: "工作 + 编码",
@@ -208,9 +211,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           detail: "Chat 模式轻快顺手；复杂任务同台切入 Mission 持久推进并带独立子 Agent 验收",
         },
         {
-          value: "{providers} 家模型",
-          label: "离线模型与云端密钥随心搭",
-          detail: "原生支持 Ollama / vLLM / 内网网关及主流模型，内置 {squads} 支即用型专业专家团",
+          value: `${generatedPlatformFacts.modelProviders} 家模型服务商`,
+          label: "本地与云端模型可选",
+          detail: `共 ${squads.total} 支专家团，其中 ${squads.embeddedAlreadyAvailable} 支内置，${squads.bundledMarketImportable} 支可从市场导入。`,
         },
       ],
       terminalLabel: "本地工作流与命令行启动",
@@ -222,7 +225,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             "$ cd /path/to/your/private-workspace",
             "$ opencorvus serve",
             "",
-            "→ 本地安全工作台 http://127.0.0.1:7878/ui/",
+            "→ 本地工作台 http://127.0.0.1:7878/ui/",
           ],
         },
         {
@@ -240,7 +243,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
     positioning: {
       eyebrow: "市场横评 · 为什么做主力工作台",
       title: "兼顾本地隐私、办公编码与长短程体验",
-      lead: "云端 Agent 要你上传内部文件，纯编程 CLI 处理不了日常办公表格与汇报，轻量小助理又扛不住数小时的大项目——OpenCorvus 把它们在本地安全底座上合二为一。",
+      lead: "工作区保存在本机。你可以根据项目要求选择本机或远程模型，从日常表格处理切换到多人分工的长期开发任务。",
       columns: [
         {
           id: "cloud_agents",
@@ -248,7 +251,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           title: "云端通用办公 Agent",
           subtitle: "代表：Manus / 云端托管工作台",
           rows: [
-            { dimension: "本地数据安全", value: "内部代码与敏感业务表格必须上传第三方云端虚拟机" },
+            { dimension: "本地数据安全", value: "远程工作区在服务商的服务器上处理你提供的代码和表格" },
             { dimension: "工作 + 编码覆盖", value: "擅长生成演示网页与幻灯片，难直接读写本地工程仓库" },
             { dimension: "短长程任务适配", value: "短任务排队启动偏重；长任务闭源黑盒难中途精细干预" },
             { dimension: "模型与成本", value: "消耗平台固定积分，不支持接入企业内网或本地离线模型" },
@@ -275,7 +278,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             { dimension: "本地数据安全", value: "支持本地部署，但沙箱隔离、权限粒度与工作树管理需自配" },
             { dimension: "工作 + 编码覆盖", value: "偏日常消息指令或底层代码接口，无内置专业 Office 与研发画布" },
             { dimension: "短长程任务适配", value: "短指令响应快；数小时跨阶段状态恢复与独立验收需自行开发" },
-            { dimension: "模型与成本", value: "支持自带密钥，缺少开箱即用的百余支领域专家团工作流" },
+            { dimension: "模型与成本", value: "可自带密钥，需自行配置领域工作流" },
           ],
         },
         {
@@ -285,10 +288,10 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           subtitle: "MIT 开源 · 桌面端 / Web UI / CLI 一体",
           highlighted: true,
           rows: [
-            { dimension: "本地数据安全", value: "文件与记忆 100% 留本机，OS 写沙箱 + 隔离 Worktree + 离线模型直连" },
+            { dimension: "本地数据安全", value: "文件与会话保存在本机。可离线推理，也可将上下文发送至所选远程服务商。" },
             { dimension: "工作 + 编码覆盖", value: "代码重构调试与活公式 Excel、PPTX、Word、溯源 PDF 同台直出" },
             { dimension: "短长程任务适配", value: "Chat 短任务秒回即办；Mission 长任务断点续跑 + 独立子 Agent 验收" },
-            { dimension: "模型与成本", value: "80+ 服务商与本地模型按角色自由混搭，94.8% 缓存命中显著省费" },
+            { dimension: "模型与成本", value: "可按角色选择本机模型或远程服务商，费用取决于模型与用量" },
           ],
         },
       ],
@@ -315,17 +318,17 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       note: "参考值来自所附官方 held-out 对照；它们与本次 {cases}-case 冻结样本不是同一集合，因此只提供量级背景，不构成模型排名。",
     },
     horizon: {
-      eyebrow: "三大底座能力 · 隐私守得住、平时用得顺、硬仗顶得上",
-      title: "为什么一个本地助手能同时做好日常快活与复杂长工程？",
-      lead: "把数据主权留给本机，把轻快交互留给日常问答，把严谨分工与独立验收留给重型任务。",
+      eyebrow: "本机存储 · 日常问答 · 项目验收",
+      title: "从日常任务到复杂项目，如何安排工作？",
+      lead: "先选择适合项目数据的模型，再根据任务规模使用即时对话或多角色协作。",
       breaks: [
         {
           id: "local-security",
           painTag: "支柱 01 · 本地数据安全",
-          title: "核心代码与敏感业务表，绝不离开你的电脑",
-          body: "不必为了用 AI 而把未公开源码、财务明细、客户清单或合同传上第三方云端。OpenCorvus 所有工作区读写与历史账本均落盘本机，由 OS 级写沙箱和隔离 Git Worktree 锁住目录权限；支持完全离线的本地模型（Ollama / vLLM）或企业私有网关，MIT 开源代码随时可审计。",
+          title: "工作区存在哪里，哪些内容会发给模型？",
+          body: "本地运行时，项目文件和会话历史保存在你的电脑上。用 Ollama 或 LM Studio 在本机离线推理时，模型输入留在设备上。选择内网网关或云端服务商时，请求会发往对应服务器，可能包含代码片段、表格内容和工具输出。处理敏感文件前，请先确认模型地址和联网工具权限。",
           evidenceLabel: "安全边界",
-          evidenceValue: "本机落盘 · OS 沙箱 · 支持完全离线",
+          evidenceValue: "本地工作区 · 可选离线推理",
         },
         {
           id: "work-and-coding",
@@ -338,8 +341,8 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         {
           id: "short-and-long",
           painTag: "支柱 03 · 长短程任务皆宜",
-          title: "一分钟小事打开即办，几小时大活不丢约束不烂尾",
-          body: "日常短任务在 Chat 模式下零负担流式秒回；当任务演变为跨模块重构、从零做应用或深度报告时，同台无缝切入 Mission 与百余支专家团——目标红线固定在静态前缀防遗忘、中途可随时插话改需求（Steer），并由独立验收子 Agent 替你挑刺把关。",
+          title: "用 Chat 处理日常问题，用 Mission 协调长期项目",
+          body: "日常问题可在 Chat 中直接提问。跨模块重构、开发应用或撰写深度报告时，可在 Mission 中使用内置或已导入的专家团，中途补充要求，并安排独立验收。",
           evidenceLabel: "双模引擎",
           evidenceValue: "短程 Chat 秒回 ↔ 长程 Mission 独立验收",
         },
@@ -353,6 +356,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       paperCaseLabel: "另一个长 Mission",
       missionPromptLabel: "可直接交给 OpenCorvus 的 Mission",
       requirementsLabel: "原始 Mission 要求",
+      inputLabel: "输入",
       outputsLabel: "最终必须交付",
       overviewLabel: "六项高层交付",
       workflowLabel: "完整执行工作流",
@@ -380,17 +384,17 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
 
   root: {
     meta: {
-      title: "OpenCorvus · Local, data-safe work & coding assistant for quick tasks and deep runs",
+      title: "OpenCorvus · A local workspace for coding and everyday work",
       description:
-        "An open-source, local-first work and coding assistant: keep code, spreadsheets, and docs 100% on your machine with offline models or 80+ BYOK providers. Instant for daily tasks, reliable for multi-hour missions.",
+        "OpenCorvus stores files and chats locally. Run inference on-device with Ollama or LM Studio, or send prompts and context to your chosen cloud provider.",
     },
     hero: {
-      eyebrow: "100% Local Data Security · Work & Coding in One · MIT Open Source",
-      titleLines: ["Your local, data-safe assistant", "for daily work, code, and deep runs."],
+      eyebrow: "Local workspace · Your choice of model · MIT licensed",
+      titleLines: ["One assistant for work and code,", "from quick fixes to long projects."],
       description:
-        "Keep proprietary repositories, sensitive spreadsheets, and conversation memory 100% on your machine—with local offline models or 80+ BYOK providers. Handle quick code fixes, live-formula Excel sheets, and docs in seconds, or scale up seamlessly to multi-hour missions with independent verification.",
+        "Fix a bug, prepare a spreadsheet or coordinate a project. Your workspace files and session history are stored locally. Run Ollama or LM Studio on your machine to keep inference on-device. If you choose a cloud model, OpenCorvus sends prompts and relevant context to the provider you configure.",
       ctas: [
-        { label: "Try Workbench in Browser ↓", href: "#webui", variant: "secondary" },
+        { label: "Explore the workbench demo ↓", href: "#webui", variant: "secondary" },
         { label: "Quickstart", href: "/start/quickstart/", variant: "secondary" },
         { label: "GitHub", href: GITHUB, variant: "secondary" },
       ],
@@ -404,9 +408,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       },
       stage: {
         tabLabel: "Short & Long Local Modes",
-        briefBadge: "Zero Cloud Upload · Chat ↔ Mission",
+        briefBadge: "Local workspace · Chat ↔ Mission",
         missionTitle: "Snappy for 30-second tasks. Dependable for multi-hour projects.",
-        statusBadge: "Local OS Sandbox",
+        statusBadge: "Workspace isolation",
         steps: [
           {
             squad: "1 · Quick Daily Tasks (Chat · Seconds to Minutes)",
@@ -415,9 +419,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             tone: "done",
           },
           {
-            squad: "2 · Local Data Security & Offline / BYOK Models",
-            summary: "OS workspace sandbox + isolated Git worktrees keep edits bounded; run Ollama / intranet models or mix 80+ providers",
-            status: "100% on-device",
+            squad: "2 · Choose where inference runs",
+            summary: "Run a model offline on your machine, or send requests and relevant file excerpts to your chosen remote provider.",
+            status: "Model choice",
             tone: "audit",
           },
           {
@@ -434,9 +438,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       metricsLabel: "Core workbench pillars",
       metrics: [
         {
-          value: "100% Local Data",
-          label: "OS sandbox & on-device storage",
-          detail: "Code, financial sheets, contracts, and chat history stay on your disk inside isolated Git worktrees",
+          value: "Local storage",
+          label: "Workspace files and sessions",
+          detail: "Files live in your project folder and sessions in a local SQLite database. Your settings determine where model requests go.",
         },
         {
           value: "Work + Coding",
@@ -449,9 +453,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           detail: "Zero-ceremony Chat for quick wins; durable Mission mode with independent verification when complexity grows",
         },
         {
-          value: "{providers} Providers",
-          label: "Local offline or BYOK freedom",
-          detail: "Run Ollama, vLLM, private enterprise gateways, or cloud keys across {squads} ready-to-use Expert Squads",
+          value: `${generatedPlatformFacts.modelProviders} Providers`,
+          label: "Local and cloud models",
+          detail: `${squads.total} Expert Squads in total, with ${squads.embeddedAlreadyAvailable} built in and ${squads.bundledMarketImportable} available to import from the Market.`,
         },
       ],
       terminalLabel: "Local workflow and CLI entrypoints",
@@ -463,7 +467,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             "$ cd /path/to/your/private-workspace",
             "$ opencorvus serve",
             "",
-            "→ local data-safe workbench at http://127.0.0.1:7878/ui/",
+            "→ local workbench at http://127.0.0.1:7878/ui/",
           ],
         },
         {
@@ -481,7 +485,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
     positioning: {
       eyebrow: "Market Landscape · One Trusted Local Workbench",
       title: "Why teams choose OpenCorvus for everyday work and engineering",
-      lead: "Cloud agents ask you to upload sensitive files, coding CLIs stop short of spreadsheets and decks, and lightweight personal bots break on multi-hour deliverables—OpenCorvus unifies all three locally.",
+      lead: "Work from a local folder and choose a local or remote model for each project. Use the same workspace for everyday spreadsheets and long development projects.",
       columns: [
         {
           id: "cloud_agents",
@@ -489,7 +493,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           title: "Cloud Work Agents",
           subtitle: "e.g. Manus / hosted cloud workspaces",
           rows: [
-            { dimension: "Data privacy", value: "Private repos and internal spreadsheets must be uploaded to third-party cloud VMs" },
+            { dimension: "Data privacy", value: "Remote workspaces process the code and spreadsheets you share on the provider’s servers" },
             { dimension: "Work + coding", value: "Produces standalone slides/pages, disconnected from local engineering repositories" },
             { dimension: "Short & long tasks", value: "Heavy container spin-up for quick tasks; opaque black-box loops on long runs" },
             { dimension: "Models & cost", value: "Burns proprietary SaaS credits with no local/intranet model option" },
@@ -516,7 +520,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             { dimension: "Data privacy", value: "Runs locally, though OS sandboxing and worktree boundaries require manual setup" },
             { dimension: "Work + coding", value: "Great for chat triggers or raw Python/TS APIs—no turnkey Office & code studio" },
             { dimension: "Short & long tasks", value: "Quick on simple commands; durable multi-hour recovery and review loops are DIY" },
-            { dimension: "Models & cost", value: "BYOK friendly, without 120+ packaged domain Expert Squads ready out of the box" },
+            { dimension: "Models & cost", value: "Use your own keys and configure domain workflows yourself" },
           ],
         },
         {
@@ -526,10 +530,10 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
           subtitle: "MIT Open Source · Desktop, Web UI & CLI",
           highlighted: true,
           rows: [
-            { dimension: "Data privacy", value: "100% on-device files & SQLite, OS write sandbox, Git worktrees & offline models" },
+            { dimension: "Data privacy", value: "Local files and session storage. Run inference offline or send context to your chosen provider." },
             { dimension: "Work + coding", value: "Code refactors & tests alongside live-formula XLSX, editable PPTX, DOCX & PDFs" },
             { dimension: "Short & long tasks", value: "Instant Chat for quick jobs; durable Mission + independent verification for big builds" },
-            { dimension: "Models & cost", value: "Mix 80+ providers or local Ollama/vLLM models with 94.8% prompt-cache efficiency" },
+            { dimension: "Models & cost", value: "Choose local or remote models per role. Cost depends on the model and usage" },
           ],
         },
       ],
@@ -556,17 +560,17 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       note: "Reference values come from the supplied official held-out comparison. They do not use the same sample as this {cases}-case frozen run, so they provide scale context only, not a model ranking.",
     },
     horizon: {
-      eyebrow: "Core Foundations · Private by Default, Fast Every Day, Reliable at Scale",
-      title: "Built so you never trade local privacy for productivity—on 30-second tasks or 6-hour runs",
-      lead: "Keep sensitive work on your own hardware, move fast on everyday questions, and lean on structured verification when projects grow complex.",
+      eyebrow: "Local storage · Daily tasks · Project review",
+      title: "How does the workspace handle quick tasks and longer projects?",
+      lead: "Choose a model that fits your data requirements, then use Chat for quick questions or Mission for coordinated work.",
       breaks: [
         {
           id: "local-security",
           painTag: "Pillar 01 · Local Data Security",
-          title: "Your private repositories and internal sheets never leave your machine",
-          body: "Never upload unreleased source code, financial ledgers, customer exports, or contracts to a third-party SaaS cloud just to get AI help. OpenCorvus stores every workspace edit and session event locally in SQLite, enforces OS-level write sandboxes and isolated Git worktrees, and runs seamlessly with offline local models (Ollama / vLLM), private intranet gateways, or your own API keys.",
+          title: "Where are my files stored, and what does the model see?",
+          body: "When you run OpenCorvus locally, project files and session history are stored on your computer. Offline inference with a local Ollama or LM Studio model keeps model inputs on-device. A remote gateway or cloud provider receives requests that may include code, spreadsheet excerpts and tool output. Check the model endpoint and network tool permissions before working with sensitive files.",
           evidenceLabel: "Security boundary",
-          evidenceValue: "On-device SQLite · OS sandbox · Offline-capable",
+          evidenceValue: "Local workspace · Optional offline inference",
         },
         {
           id: "work-and-coding",
@@ -579,8 +583,8 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         {
           id: "short-and-long",
           painTag: "Pillar 03 · Short & Long Horizon",
-          title: "Lightweight for 1-minute errands. Self-verifying for multi-hour projects.",
-          body: "Quick daily tasks stream immediately in Chat mode with zero overhead. When a task expands into a full app build, cross-module refactor, or deep report, switch in-place to Mission mode and 120+ Expert Squads—pinning constraints against context drift, steering mid-run without restarting, and letting independent verifier subagents catch defects before delivery.",
+          title: "Ask a quick question in Chat or coordinate a project in Mission",
+          body: "Use Chat for everyday questions. For a cross-module refactor, a new app or a detailed report, use built-in or imported Expert Squads in Mission. You can add constraints during the project and request an independent review.",
           evidenceLabel: "Dual engine",
           evidenceValue: "Instant Chat ↔ Durable Mission + Independent QA",
         },
@@ -594,6 +598,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       paperCaseLabel: "Another long Mission",
       missionPromptLabel: "Mission to give OpenCorvus",
       requirementsLabel: "Original Mission requirements",
+      inputLabel: "INPUT",
       outputsLabel: "Required final deliveries",
       overviewLabel: "Six high-level deliveries",
       workflowLabel: "Complete execution workflow",

@@ -17,11 +17,14 @@ bun add @opencorvus-ai/sdk
 
 ## 客户端
 
+以下示例假设本机服务可以访问当前项目目录。创建任务和订阅项目事件都需要指定 `directory`。连接远程服务时，使用服务端的项目绝对路径。
+
 ```typescript
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const client = createOpenCorvusClient({
   baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
   password: process.env.OPENCORVUS_SERVER_PASSWORD,
 })
 ```
@@ -31,7 +34,7 @@ const client = createOpenCorvusClient({
 | 选项            | 用途                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------ |
 | `baseUrl`       | OpenCorvus 服务地址；未传时使用生成时的默认地址。                                          |
-| `directory`     | 为项目作用域请求添加 `directory` query 参数；Windows 下会规范化 `/c/repo` 这类 MSYS 路径。 |
+| `directory`     | 向项目作用域请求添加服务端项目路径，单次调用显式指定的目录优先。 |
 | `username`      | Basic Auth 用户名，默认 `opencorvus`。                                                     |
 | `password`      | Basic Auth 密码；服务端启用 `OPENCORVUS_SERVER_PASSWORD` 时传入该值。                      |
 | `headers`       | 额外 header；显式传入的 `Authorization` 不会被 `password` 覆盖。                           |
@@ -43,9 +46,17 @@ const client = createOpenCorvusClient({
 
 低层 `task.create` 必须提供创建者选定的精确 `promptProfile`，创建后冻结该包身份，不执行隐藏的模型选团。需要自动选团时，通过原生 Work、Chat、Control 会话或 Mission 提交原始请求：先检索并检查已安装候选，非常匹配就使用，否则由 Dynamic 生成任务内专家。候选详情返回真实 Agent、展开后的 `capability_refs`、包版本与 `package_digest`；通过 `agentCursor` 分页，把检查到的 digest 作为 `expectedPackageDigest` 保持选定版本。
 
-普通非 SSE 方法默认返回 fields 对象：
+默认情况下，`task.create` 等方法返回包含 `data` 和 `error` 字段的对象。
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const result = await client.task.create({
   request: "为 src/foo.ts 添加单元测试",
   productPillar: "code",
@@ -59,8 +70,12 @@ const taskID = result.data.task_id
 如果只想拿数据，可以全局或单次调用设置 `responseStyle: "data"`：
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
 const client = createOpenCorvusClient({
   baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
   responseStyle: "data",
 })
 
@@ -73,11 +88,19 @@ const task = await client.task.create({
 
 ## SSE
 
-SSE 方法返回 `{ stream }`，其中 `stream` 是 `AsyncGenerator`。
+服务器推送事件（Server-Sent Events，SSE）的订阅方法返回 Promise。先用 `await` 等待返回结果，再从中解构出异步生成器 `stream`。
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const abort = new AbortController()
-const { stream } = client.event.subscribe(undefined, {
+const { stream } = await client.event.subscribe(undefined, {
   signal: abort.signal,
   sseMaxRetryAttempts: 10,
 })
@@ -94,6 +117,14 @@ for await (const event of stream) {
 当一次 API 调用需要同时创建可见 Chat 并持久接收首条用户消息时，使用 `global.chat.start`。调用方必须提供 `requestID`；相同 ID 与相同 payload 的重试会返回同一个 Session 和消息，不会重复创建对话轮次。初始附件使用内联 base64 `data`，因为新分配的匿名 Project 尚不存在可复用的项目级附件引用。
 
 ```typescript
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+
+const client = createOpenCorvusClient({
+  baseUrl: "http://127.0.0.1:7878",
+  directory: process.cwd(),
+  password: process.env.OPENCORVUS_SERVER_PASSWORD,
+})
+
 const started = await client.global.chat.start({
   requestID: crypto.randomUUID(),
   text: "检查认证流程，并提出最小且安全的修复方案。",
@@ -102,7 +133,7 @@ const started = await client.global.chat.start({
 if (started.error) throw started.error
 const { session, messageID } = started.data
 
-const { stream } = client.session.events({
+const { stream } = await client.session.events({
   sessionID: session.id,
   directory: session.directory,
 })
@@ -123,7 +154,7 @@ import { createOpenCorvus } from "@opencorvus-ai/sdk"
 
 const { client, server } = await createOpenCorvus({
   port: 0,
-  config: { logLevel: "info" },
+  config: { logLevel: "INFO" },
 })
 
 try {
@@ -137,7 +168,9 @@ try {
 返回结构：
 
 ```typescript
-{
+import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
+
+type EmbeddedServer = {
   client: OpenCorvusClient
   server: {
     url: string
@@ -197,6 +230,9 @@ import {
   validateExpertSquadSourceCapabilities,
   writeExpertSquadPackage,
   type ExpertSquadCollaborationDefinition,
+  type ExpertSquadCollaborationStage,
+  type ExpertSquadManifestV2,
+  type ExpertSquadPackageDefinition,
   type ExpertSquadSourceCapabilityContract,
 } from "@opencorvus-ai/sdk/expert-squad-authoring"
 
@@ -205,28 +241,40 @@ console.assert(
 )
 console.assert(EXPERT_SQUAD_PLATFORM_ARTIFACT_PUBLISH_TOOL_IDS.join(",") === "artifact_snapshot,artifact_publish")
 console.assert(EXPERT_SQUAD_PLATFORM_ARTIFACT_TOOL_IDS.length === 5)
-validateExpertSquadManifestDispatchTopology(packageDefinition.manifest)
-const workflowTopology = analyzeExpertSquadWorkflowTopology(packageDefinition.manifest)
-validateExpertSquadPackageDefinition(packageDefinition)
-await writeExpertSquadPackage({ directory: sourceDirectory, definition: packageDefinition })
 
-const cooperation: ExpertSquadCollaborationDefinition = {
-  schema_version: 1,
-  stage_execution: "mission_task",
-  id: "research-to-build",
-  label: "Research to build",
-  inputs: ["task-brief"],
-  outputs: ["build-evidence"],
-  stages: [researchStage, buildStage],
+export async function writeValidatedSquad(
+  packageDefinition: ExpertSquadPackageDefinition,
+  sourceDirectory: string,
+  researchStage: ExpertSquadCollaborationStage,
+  buildStage: ExpertSquadCollaborationStage,
+  researchManifest: ExpertSquadManifestV2,
+  buildManifest: ExpertSquadManifestV2,
+  sourceContractText: string,
+) {
+  validateExpertSquadManifestDispatchTopology(packageDefinition.manifest)
+  const workflowTopology = analyzeExpertSquadWorkflowTopology(packageDefinition.manifest)
+  validateExpertSquadPackageDefinition(packageDefinition)
+
+  const cooperation: ExpertSquadCollaborationDefinition = {
+    schema_version: 1,
+    stage_execution: "mission_task",
+    id: "research-to-build",
+    label: "Research to build",
+    inputs: ["task-brief"],
+    outputs: ["build-evidence"],
+    stages: [researchStage, buildStage],
+  }
+  validateExpertSquadCollaboration({ definition: cooperation, manifests: [researchManifest, buildManifest] })
+
+  const sourceContract: ExpertSquadSourceCapabilityContract = JSON.parse(sourceContractText)
+  validateExpertSquadSourceCapabilities({
+    definition: sourceContract,
+    collaborations: [cooperation],
+    manifests: [researchManifest, buildManifest],
+  })
+  await writeExpertSquadPackage({ directory: sourceDirectory, definition: packageDefinition })
+  return workflowTopology
 }
-validateExpertSquadCollaboration({ definition: cooperation, manifests: [researchManifest, buildManifest] })
-
-const sourceContract: ExpertSquadSourceCapabilityContract = JSON.parse(sourceContractText)
-validateExpertSquadSourceCapabilities({
-  definition: sourceContract,
-  collaborations: [cooperation],
-  manifests: [researchManifest, buildManifest],
-})
 ```
 
 Package validator 是所有新建专家团共用的 authoring hook。SDK 单一拥有 portable manifest v2 运行时 schema、typed ref/set closure、通用图完整性、package path ownership，以及必需的 README、selector 和 projected prompt entrypoint；`analyzeExpertSquadWorkflowTopology()` 会确定性返回初始 frontier、依赖深度 wave、join node、critical-path node count 与最大宽度，供作者识别意外串行。它是只读分析，不新增 manifest 字段、最小宽度规则、Runtime state 或调度 gate。Registry 复用同一 v2 schema，并补充 runtime template、capability inventory、资源闭包、文件系统和安装环境校验。Renderer 在输出前完成校验；writer 先完整写入同父目录 staging，再用一次 rename 发布。Collaboration validator 仍校验 Mission Task stage、精确 manifest/workflow 引用、前序依赖、连通 evidence 与唯一 producer。这些都是开发期检查，不会安装 package、创建 Task/Goal、dispatch agent、持久化 workflow state 或自动流转。闭包语义仍通过 `client.expertSquad.validateFolder()` 校验，安装必须显式调用 import。
