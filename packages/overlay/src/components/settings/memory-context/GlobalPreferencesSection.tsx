@@ -1,0 +1,401 @@
+import { Feedback } from "../../ui/Feedback"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import {
+  addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, latestGlobalMemory,
+  organizeGlobalUserMemory, updateGlobalUserMemory, type GlobalUserMemoryDocument,
+} from "../../../services/project-memory"
+import { formatErrorDetails } from "../../../utils/error-details"
+import { localeTag, t } from "../../../utils/i18n"
+import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
+import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
+import { Button } from "../../ui/Button"
+import { Icon } from "../../ui/Icon"
+import { TextField } from "../../ui/TextField"
+import { SettingsEmpty, SettingsGroup } from "../layout"
+
+type GlobalDocumentState =
+  | { status: "loading" }
+  | { status: "error" | "retrying"; cause: unknown }
+  | { status: "ready"; value: GlobalUserMemoryDocument }
+
+export function createGlobalMemoryDocument() {
+  const [globalState, setGlobalState] = createSignal<GlobalDocumentState>({ status: "loading" })
+  const [globalRefreshToken, setGlobalRefreshToken] = createSignal(0)
+  const refreshGlobal = () => setGlobalRefreshToken((v) => v + 1)
+  const globalValue = createMemo(() => {
+    const state = globalState()
+    return state.status === "ready" ? state.value : undefined
+  })
+  return { globalState, setGlobalState, globalValue, globalRefreshToken, refreshGlobal }
+}
+
+export function GlobalPreferencesSection(props: {
+  memory: ReturnType<typeof createGlobalMemoryDocument>
+  number: (value: number) => string
+}) {
+  const { globalState, setGlobalState, globalValue, globalRefreshToken, refreshGlobal } = props.memory
+  const number = props.number
+  const [organizingGlobal, setOrganizingGlobal] = createSignal(false)
+  const [globalOrganizeError, setGlobalOrganizeError] = createSignal<unknown>()
+  const [editingGlobal, setEditingGlobal] = createSignal(false)
+  const [globalEditDraft, setGlobalEditDraft] = createSignal("")
+  const [globalEditBaseRevision, setGlobalEditBaseRevision] = createSignal(0)
+  const [savingGlobalEdit, setSavingGlobalEdit] = createSignal(false)
+  const [globalEditError, setGlobalEditError] = createSignal<unknown>()
+  const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
+  const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
+  const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
+  const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
+
+  const globalFailure = createMemo(() => {
+    const state = globalState()
+    return state.status === "error" || state.status === "retrying" ? state : undefined
+  })
+
+  createEffect(() => {
+    captureApiAuthority()
+    setGlobalState({ status: "loading" })
+    setGlobalEditDraft("")
+    setGlobalEditBaseRevision(0)
+    setGlobalNoteDraft("")
+    setEditingGlobal(false)
+    setSavingGlobalEdit(false)
+    setAddingGlobalNote(false)
+    setOrganizingGlobal(false)
+    setDeletingGlobalNotes(new Set<string>())
+    setGlobalEditError(undefined)
+    setGlobalNoteError(undefined)
+    setGlobalOrganizeError(undefined)
+  })
+
+  function publishGlobal(document: GlobalUserMemoryDocument) {
+    setGlobalState(previous => ({
+      status: "ready",
+      value: latestGlobalMemory(previous.status === "ready" ? previous.value : undefined, document),
+    }))
+  }
+
+  // Load Global USER_MEMORY.MD
+  createEffect(() => {
+    globalRefreshToken()
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    setGlobalState((prev) => (prev.status === "ready" ? prev : { status: "loading" }))
+    void (async () => {
+      try {
+        const doc = await fetchGlobalUserMemory({ authority, signal: controller.signal })
+        if (!owns()) return
+        publishGlobal(doc)
+      } catch (cause) {
+        if (!owns()) return
+        setGlobalState(previous => previous.status === "ready" ? previous : { status: "error", cause })
+      }
+    })()
+  })
+
+  async function handleOrganizeGlobal() {
+    if (organizingGlobal() || savingGlobalEdit()) return
+    const authority = captureApiAuthority()
+    setOrganizingGlobal(true)
+    setGlobalOrganizeError(undefined)
+    try {
+      const response = await organizeGlobalUserMemory({ authority })
+      if (!isApiAuthorityCurrent(authority)) return
+      publishGlobal(response.document)
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGlobalOrganizeError(cause)
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setOrganizingGlobal(false)
+    }
+  }
+
+  function beginEditGlobal() {
+    const doc = globalValue()
+    if (!doc) return
+    setGlobalEditError(undefined)
+    setGlobalEditDraft(doc.content)
+    setGlobalEditBaseRevision(doc.revision)
+    setEditingGlobal(true)
+  }
+
+  function cancelEditGlobal() {
+    if (savingGlobalEdit()) return
+    setGlobalEditError(undefined)
+    setEditingGlobal(false)
+  }
+
+  async function handleSaveGlobalEdit(event?: Event) {
+    event?.preventDefault()
+    if (savingGlobalEdit() || !editingGlobal()) return
+    const authority = captureApiAuthority()
+    setSavingGlobalEdit(true)
+    setGlobalEditError(undefined)
+    try {
+      const response = await updateGlobalUserMemory(globalEditDraft(), globalEditBaseRevision(), { authority })
+      if (!isApiAuthorityCurrent(authority)) return
+      publishGlobal(response.document)
+      setEditingGlobal(false)
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGlobalEditError(cause)
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setSavingGlobalEdit(false)
+    }
+  }
+
+  async function handleAddGlobalNote(event?: Event) {
+    event?.preventDefault()
+    const content = globalNoteDraft().trim()
+    if (!content || addingGlobalNote()) return
+    const authority = captureApiAuthority()
+    setAddingGlobalNote(true)
+    setGlobalNoteError(undefined)
+    try {
+      const response = await addGlobalUserMemoryNote(content, { authority })
+      if (!isApiAuthorityCurrent(authority)) return
+      if (globalNoteDraft().trim() === content) setGlobalNoteDraft("")
+      publishGlobal(response.document)
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGlobalNoteError(cause)
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setAddingGlobalNote(false)
+    }
+  }
+
+  async function handleDeleteGlobalNote(noteID: string) {
+    if (deletingGlobalNotes().has(noteID)) return
+    const authority = captureApiAuthority()
+    setDeletingGlobalNotes((prev) => new Set([...prev, noteID]))
+    try {
+      const response = await deleteGlobalUserMemoryNote(noteID, { authority })
+      if (!isApiAuthorityCurrent(authority)) return
+      publishGlobal(response.document)
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGlobalNoteError(cause)
+    } finally {
+      if (isApiAuthorityCurrent(authority)) setDeletingGlobalNotes((prev) => {
+        const next = new Set(prev)
+        next.delete(noteID)
+        return next
+      })
+    }
+  }
+
+  // Load project list
+
+  return (
+    <SettingsGroup
+      id="globalUserPreferencesSection"
+      title={t("memory.global_document")}
+      description={t("memory.global_document_description")}
+      aria-label={t("memory.global_document")}
+      class="memory-global-document"
+      actions={(
+        <div class="memory-global-actions">
+          <Show when={globalValue() && !editingGlobal()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              data-ui="global-memory-edit"
+              disabled={organizingGlobal() || globalState().status === "loading"}
+              onClick={beginEditGlobal}
+            >
+              <Icon name="edit" />
+              {t("memory.global_edit")}
+            </Button>
+          </Show>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="neutral"
+            data-ui="global-memory-organize"
+            disabled={organizingGlobal() || savingGlobalEdit() || editingGlobal() || globalState().status === "loading"}
+            onClick={() => void handleOrganizeGlobal()}
+          >
+            <Icon name="refresh" />
+            {t(organizingGlobal() ? "memory.banner_organizing" : "memory.banner_organize")}
+          </Button>
+        </div>
+      )}
+      contentInset
+    >
+      <Show when={globalState().status === "loading"}>
+        <Feedback>{t("common.loading")}</Feedback>
+      </Show>
+      <Show when={globalFailure()}>
+        {(failure) => (
+          <Feedback
+            tone="error"
+            details={formatErrorDetails(failure().cause)}
+            actions={(
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                onClick={refreshGlobal}
+              >
+                <Icon name="refresh" />{t("common.retry")}
+              </Button>
+            )}
+          >
+            {t("memory.global_document_failed")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={globalOrganizeError()}>
+        {(cause) => (
+          <Feedback tone="error" details={formatErrorDetails(cause())}>
+            {t("memory.global_organize_failed")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={globalValue()}>
+        {(value) => (
+          <>
+            <Show when={value().content || value().revision > 0}>
+              <div class="memory-project-meta">
+                <span>{t("memory.project_revision", { value: number(value().revision) })}</span>
+                <span>
+                  {value().tokenLimit
+                    ? t("memory.global_tokens_budget", {
+                        used: number(value().tokenCount),
+                        limit: number(value().tokenLimit!),
+                      })
+                    : t("memory.project_tokens", { value: number(value().tokenCount) })}
+                </span>
+                <Show when={value().timeUpdated > 0}>
+                  <span>{t("memory.updated", { value: new Date(value().timeUpdated).toLocaleString(localeTag()) })}</span>
+                </Show>
+              </div>
+            </Show>
+            <Show when={value().pendingChanges > 0 && !editingGlobal()}>
+              <Feedback>{t("memory.global_pending", { value: number(value().pendingChanges) })}</Feedback>
+            </Show>
+            <Show
+              when={editingGlobal()}
+              fallback={
+                <Show when={value().content} fallback={<SettingsEmpty>{t("memory.global_document_empty")}</SettingsEmpty>}>
+                  <pre class="memory-project-content" tabIndex={0} aria-label={t("memory.global_document")}>
+                    {value().content}
+                  </pre>
+                </Show>
+              }
+            >
+              <form class="memory-global-editor" onSubmit={(event) => void handleSaveGlobalEdit(event)}>
+                <TextField.Root>
+                  <AutoGrowTextarea
+                    value={globalEditDraft()}
+                    maxLines={16}
+                    rows={6}
+                    placeholder={t("memory.global_edit_placeholder")}
+                    aria-label={t("memory.global_document")}
+                    data-ui="global-memory-editor-input"
+                    disabled={savingGlobalEdit()}
+                    onInput={(event) => setGlobalEditDraft(event.currentTarget.value)}
+                  />
+                </TextField.Root>
+                <Show when={globalEditError()}>
+                  {(cause) => (
+                    <Feedback tone="error" details={formatErrorDetails(cause())}>
+                      {t("memory.global_edit_failed")}
+                    </Feedback>
+                  )}
+                </Show>
+                <div class="memory-global-editor-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    data-ui="global-memory-edit-cancel"
+                    disabled={savingGlobalEdit()}
+                    onClick={cancelEditGlobal}
+                  >
+                    {t("memory.global_edit_cancel")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="solid"
+                    size="sm"
+                    tone="accent"
+                    data-ui="global-memory-edit-save"
+                    disabled={savingGlobalEdit()}
+                  >
+                    <Icon name="check" />
+                    {t(savingGlobalEdit() ? "memory.global_edit_saving" : "memory.global_edit_save")}
+                  </Button>
+                </div>
+              </form>
+            </Show>
+            <div class="memory-global-notes-block">
+              <p class="memory-global-notes-title">{t("memory.global_notes_heading")}</p>
+              <form class="memory-global-note-form" onSubmit={(event) => void handleAddGlobalNote(event)}>
+                <TextField.Root size="sm">
+                  <TextField.Input
+                    type="text"
+                    value={globalNoteDraft()}
+                    placeholder={t("memory.global_note_placeholder")}
+                    aria-label={t("memory.global_note_placeholder")}
+                    data-ui="global-memory-note-input"
+                    disabled={addingGlobalNote()}
+                    onInput={(event) => setGlobalNoteDraft(event.currentTarget.value)}
+                  />
+                </TextField.Root>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="global-memory-note-add"
+                  disabled={addingGlobalNote() || !globalNoteDraft().trim()}
+                >
+                  <Icon name="plus" />
+                  {t(addingGlobalNote() ? "memory.global_note_adding" : "memory.global_note_add")}
+                </Button>
+              </form>
+              <Show when={globalNoteError()}>
+                {(cause) => (
+                  <Feedback tone="error" details={formatErrorDetails(cause())}>
+                    {t("memory.global_note_failed")}
+                  </Feedback>
+                )}
+              </Show>
+              <Show when={value().notes.length > 0}>
+                <div class="memory-global-note-list">
+                  <For each={value().notes}>
+                    {(note) => (
+                      <div class="memory-global-note-row" data-note-id={note.id}>
+                        <span class="memory-global-note-text">{note.content}</span>
+                        <ArmedConfirmButton
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          tone="danger"
+                          data-chrome="icon-action"
+                          data-ui="delete-global-note"
+                          label={t("memory.delete_button_title", { title: note.content })}
+                          armedDescription={t("memory.delete_confirm", { title: note.content })}
+                          disabled={deletingGlobalNotes().has(note.id)}
+                          onConfirm={() => void handleDeleteGlobalNote(note.id)}
+                          confirmChildren={<Icon name="check" size="compact" />}
+                        >
+                          <Icon name="delete" />
+                        </ArmedConfirmButton>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </>
+        )}
+      </Show>
+    </SettingsGroup>
+  )
+}

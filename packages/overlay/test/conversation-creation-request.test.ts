@@ -9,6 +9,9 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import { createTauriTransport } from "../src/services/tauri-transport"
 import { boardStore } from "../src/store/board"
 import { DEFAULT_SETTINGS } from "../src/store/settings"
+import { useDraftRecord } from "./fixtures/draft-record"
+
+useDraftRecord()
 
 const directory = "/isolated/project-conversation-retry"
 const draftKey = workspaceComposerDraftKey("", "", directory)
@@ -17,8 +20,6 @@ const globalDraftKey = workspaceComposerDraftKey("", "", "")
 afterEach(() => {
   __setHostTransportForTest(undefined)
   configure({ serverUrl: DEFAULT_SETTINGS.serverUrl, directory: "" })
-  setComposerDraft(draftKey, "")
-  setComposerDraft(globalDraftKey, "")
 })
 
 function interruptCreation(interrupted: TypeError): TransportRequest[] {

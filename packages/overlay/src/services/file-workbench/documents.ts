@@ -1,0 +1,299 @@
+import { createSignal } from "solid-js"
+import type { SourceFileRange } from "@opencorvus-ai/sdk"
+import { captureApiAuthority, type ApiAuthority } from "../api"
+import { activeProjectDirectory } from "../project-directory"
+import type { StoredAttachmentReference } from "../attachment-reference"
+import type { FileRevealLocation } from "../../utils/file-reference"
+import { randomUUID } from "../../utils/random-id"
+import { isAbsoluteServerPath, normalizeProjectFilePath } from "../../utils/server-path"
+import { relativePathFrom } from "../../utils/tool"
+import {
+  sameFileEditorResource, type FileTabRegistry, type TabAdmission, type FileEditorTarget,
+  type FileEditorCommitBoundary, type FileOperationScope, type FileDocumentOrigin,
+} from "./tab-admission"
+
+export interface OpenFileEditorOptions {
+  split?: boolean
+}
+
+function normalizeFileEditorRange(range: SourceFileRange): SourceFileRange {
+  if (
+    !Number.isInteger(range.startLine) ||
+    !Number.isInteger(range.endLine) ||
+    range.startLine < 1 ||
+    range.endLine < range.startLine
+  ) {
+    throw new Error("openFileEditor: range must be a positive inclusive line range")
+  }
+  if (
+    range.startColumn !== undefined &&
+    (!Number.isSafeInteger(range.startColumn) || range.startColumn < 1 || range.startLine !== range.endLine)
+  ) {
+    throw new Error("openFileEditor: startColumn must be a positive safe integer within a single-line range")
+  }
+  return {
+    startLine: range.startLine,
+    endLine: range.endLine,
+    ...(range.startColumn === undefined ? {} : { startColumn: range.startColumn }),
+  }
+}
+
+function fileEditorLocation(location?: FileRevealLocation): Pick<FileEditorTarget, "range" | "markdownSection"> {
+  if (!location) return {}
+  if ("markdownSection" in location) return { markdownSection: location.markdownSection }
+  return { range: normalizeFileEditorRange(location) }
+}
+
+function normalizeFileEditorTarget(
+  path: string,
+  scope: FileOperationScope,
+  location?: FileRevealLocation,
+): FileEditorTarget {
+  const next = String(path || "")
+  const directory = scope.directory.trim()
+  if (!next || !directory) throw new Error("openFileEditor: path and directory are required")
+  return {
+    path: normalizeProjectFilePath(next, directory),
+    directory,
+    ...fileEditorLocation(location),
+  }
+}
+
+function normalizeSourceFileEditorTarget(
+  absolutePath: string,
+  scope: FileOperationScope,
+  location?: FileRevealLocation,
+  displayName?: string,
+): FileEditorTarget {
+  const sourceAbsolutePath = String(absolutePath || "")
+  const directory = scope.directory.trim()
+  if (!sourceAbsolutePath || !directory) {
+    throw new Error("openSourceFileEditor: absolutePath and directory are required")
+  }
+  if (!isAbsoluteServerPath(sourceAbsolutePath)) {
+    throw new Error("openSourceFileEditor: source path must be absolute")
+  }
+  return {
+    path: sourceAbsolutePath,
+    directory,
+    sourceAbsolutePath,
+    ...(displayName === undefined ? {} : { displayName }),
+    ...fileEditorLocation(location),
+  }
+}
+
+function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
+  return (
+    sameFileEditorResource(left, right) &&
+    left?.displayName === right?.displayName &&
+    left?.markdownSection === right?.markdownSection &&
+    left?.documentPosition === right?.documentPosition &&
+    left?.previousDocument === right?.previousDocument &&
+    left?.range?.startLine === right?.range?.startLine &&
+    left?.range?.endLine === right?.range?.endLine &&
+    left?.range?.startColumn === right?.range?.startColumn
+  )
+}
+
+export function createFileDocuments(
+  { openFileTabs, setOpenFileTabs, activeFileTabID, setActiveFileTabID, fileTabByID, fileTargetForTab, selectedFileTarget }: FileTabRegistry,
+  { runTabAdmission }: TabAdmission,
+) {
+  const [fileEditorSplitOpenRequest, setFileEditorSplitOpenRequest] = createSignal<{
+    tabID: string
+    revision: number
+  } | null>(null)
+  let splitOpenRequestSeq = 0
+
+  async function openOrFocusFileTarget(
+    target: FileEditorTarget,
+    authority: ApiAuthority,
+    boundary?: FileEditorCommitBoundary,
+    reveal = true,
+    options?: OpenFileEditorOptions,
+  ): Promise<boolean> {
+    const openInSplit = Boolean(options?.split)
+    const existing = openFileTabs().find((tab) => sameFileEditorResource(tab.target, target))
+    if (existing) {
+      return runTabAdmission({
+        affectedTabIDs: [existing.id],
+        needsDecision: false,
+        apply: () => {
+          if (!sameFileEditorTarget(existing.target, target)) {
+            setOpenFileTabs((current) => current.map((tab) => (tab.id === existing.id ? { ...tab, target } : tab)))
+          }
+          if (openInSplit) {
+            if (!activeFileTabID()) setActiveFileTabID(existing.id)
+            setFileEditorSplitOpenRequest({ tabID: existing.id, revision: ++splitOpenRequestSeq })
+          } else {
+            setActiveFileTabID(existing.id)
+          }
+        },
+        authority,
+        boundary,
+        reveal: openInSplit ? false : reveal,
+        blockedTabID: existing.id,
+      })
+    }
+
+    return runTabAdmission({
+      affectedTabIDs: [],
+      needsDecision: false,
+      apply: () => {
+        const id = `file:${randomUUID()}`
+        setOpenFileTabs((current) => [...current, { id, target }])
+        if (openInSplit) {
+          if (!activeFileTabID()) setActiveFileTabID(id)
+          setFileEditorSplitOpenRequest({ tabID: id, revision: ++splitOpenRequestSeq })
+        } else {
+          setActiveFileTabID(id)
+        }
+      },
+      authority,
+      boundary,
+      reveal: openInSplit ? false : reveal,
+    })
+  }
+
+  async function replaceFileTabTarget(
+    tabID: string,
+    target: FileEditorTarget,
+    authority: ApiAuthority,
+    boundary?: FileEditorCommitBoundary,
+    reveal = true,
+  ): Promise<boolean> {
+    const existing = fileTabByID(tabID)
+    if (!existing) return openOrFocusFileTarget(target, authority, boundary, reveal)
+    const sameResource = sameFileEditorResource(existing.target, target)
+    return runTabAdmission({
+      affectedTabIDs: [tabID],
+      needsDecision: !sameResource,
+      apply: () => {
+        // If navigating in-place lands on a resource already open in another tab, focus that tab
+        // and close the replaced source tab so each physical file has at most one live tab owner.
+        const duplicate = openFileTabs().find((tab) => tab.id !== tabID && sameFileEditorResource(tab.target, target))
+        if (duplicate) {
+          setOpenFileTabs((current) =>
+            current
+              .filter((tab) => tab.id !== tabID)
+              .map((tab) => (tab.id === duplicate.id ? { ...tab, target } : tab)),
+          )
+          setActiveFileTabID(duplicate.id)
+          return
+        }
+        if (!sameFileEditorTarget(existing.target, target)) {
+          setOpenFileTabs((current) => current.map((tab) => (tab.id === tabID ? { ...tab, target } : tab)))
+        }
+        setActiveFileTabID(tabID)
+      },
+      authority,
+      boundary,
+      reveal,
+      blockedTabID: tabID,
+    })
+  }
+
+  function openFileEditor(
+    path: string,
+    scope: FileOperationScope,
+    location?: FileRevealLocation,
+    options?: OpenFileEditorOptions,
+  ): Promise<boolean> {
+    const authority = scope.authority ?? captureApiAuthority()
+    return openOrFocusFileTarget(normalizeFileEditorTarget(path, scope, location), authority, undefined, true, options)
+  }
+
+  function openStoredDocument(
+    attachment: StoredAttachmentReference,
+    authority: ApiAuthority,
+    boundary: FileEditorCommitBoundary,
+  ) {
+    return openOrFocusFileTarget(
+      {
+        path: attachment.url,
+        displayName: attachment.filename,
+        directory: activeProjectDirectory(),
+        attachment,
+      },
+      authority,
+      boundary,
+    )
+  }
+
+  /** Citations share the same resource identity as direct opens. */
+  function openFileReference(
+    path: string,
+    scope: FileOperationScope,
+    location?: FileRevealLocation,
+    document?: FileDocumentOrigin,
+    options?: OpenFileEditorOptions,
+  ): Promise<boolean> {
+    const authority = scope.authority ?? captureApiAuthority()
+    const absolute = isAbsoluteServerPath(path)
+    const relative = absolute ? relativePathFrom(scope.directory.trim(), path) : path
+    const target =
+      absolute && !relative
+        ? normalizeSourceFileEditorTarget(path, scope, location)
+        : normalizeFileEditorTarget(relative, scope, location)
+    if (document) {
+      const source = document.target
+      const sourceTab = openFileTabs().find((tab) => tab.target === source)
+      if (!sourceTab) return Promise.resolve(false)
+      if (sameFileEditorResource(source, target)) target.previousDocument = source.previousDocument
+      else {
+        const { path, directory, sourceAbsolutePath, displayName, previousDocument } = source
+        target.previousDocument = {
+          path,
+          directory,
+          sourceAbsolutePath,
+          displayName,
+          previousDocument,
+          documentPosition: document.position,
+        }
+      }
+      return replaceFileTabTarget(sourceTab.id, target, authority)
+    }
+    return openOrFocusFileTarget(target, authority, undefined, true, options)
+  }
+
+  function returnToFileDocument(tabID?: string): Promise<boolean> {
+    const resolvedID = tabID ?? activeFileTabID()
+    if (!resolvedID) return Promise.resolve(false)
+    const previous = fileTargetForTab(resolvedID)?.previousDocument
+    return previous ? replaceFileTabTarget(resolvedID, previous, captureApiAuthority()) : Promise.resolve(false)
+  }
+
+  /** Following a link projects the source into a new entry with the same
+   * predecessor. A path alone cannot distinguish repeated visits to a page. */
+  function currentFileDocumentEntry(source: FileEditorTarget, tabID?: string): FileEditorTarget | undefined {
+    const candidates = tabID
+      ? [fileTargetForTab(tabID)].filter((item): item is FileEditorTarget => !!item)
+      : [selectedFileTarget(), ...openFileTabs().map((tab) => tab.target)].filter(
+          (item): item is FileEditorTarget => !!item,
+        )
+    for (const current of candidates) {
+      if (current.directory !== source.directory) continue
+      if (current === source) return current
+      for (let entry = current.previousDocument; entry; entry = entry.previousDocument) {
+        if (entry.directory !== source.directory) break
+        if (entry.previousDocument === source.previousDocument && sameFileEditorResource(entry, source)) return entry
+      }
+    }
+    return undefined
+  }
+
+  function openSourceFileEditor(
+    absolutePath: string,
+    scope: FileOperationScope,
+    location?: FileRevealLocation,
+    displayName?: string,
+  ): Promise<boolean> {
+    const authority = scope.authority ?? captureApiAuthority()
+    return openOrFocusFileTarget(normalizeSourceFileEditorTarget(absolutePath, scope, location, displayName), authority)
+  }
+
+  return {
+    fileEditorSplitOpenRequest, openFileEditor, openStoredDocument, openFileReference, returnToFileDocument,
+    currentFileDocumentEntry, openSourceFileEditor,
+  }
+}

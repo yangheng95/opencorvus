@@ -1,0 +1,323 @@
+import { createSignal, createMemo, createEffect, on, untrack } from "solid-js"
+import { t } from "../utils/i18n"
+import { expertSquadDescription } from "../utils/expert-squad-description"
+import { missionSkillDescription } from "../utils/mission-skill-description"
+import { formatErrorDetails, reportError } from "../services/diagnostics"
+import { boardStore } from "../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { fileEditorReserved } from "../services/file-workbench"
+import {
+  DraftPersistenceError, composerDraftText, normalizeComposerDraftKey, setComposerDraft,
+} from "../services/composer-draft"
+import { appStore } from "../store/app"
+import { currentProjectConfigRequestOptions, patchConfig } from "../services/config"
+import {
+  composerRunControlState, parallelismConfigPatch, unattendedConfigPatch,
+} from "../services/composer-run-controls"
+import {
+  applyComposerMentionOption, composerMentionAtomicCaret, composerMentionAtomicEdit,
+  composerMentionAtomicNavigation, composerMentionAtomicSelection, composerMentionDirectiveRanges,
+  ComposerMentionDirectiveError, composerMentionOptions, composerMentionPresentationSegments,
+  composerMentionQueryKey, findComposerMentionQuery, type ComposerMentionCatalog,
+  type ComposerMentionEntity, type ComposerMentionOption,
+} from "../services/composer-mention"
+import { activeProjectDirectory } from "../services/project-directory"
+import { type ChatComposerProps } from "./ChatComposer.contract"
+
+export function createComposerCatalog(props: ChatComposerProps) {
+  const elements: {
+    textareaRef?: HTMLTextAreaElement
+    mentionPresentationRef?: HTMLDivElement
+    formRef?: HTMLFormElement
+  } = {}
+
+  const busy = () => props.stopAction !== undefined
+  const composerEnabled = createMemo(() => props.availability === "ready")
+
+  const [text, setText] = createSignal("")
+  let loadedDraftKey: string | null = null
+
+  const [focused, setFocused] = createSignal(false)
+  const [caretPosition, setCaretPosition] = createSignal(0)
+  const [dismissedMentionQueryKey, setDismissedMentionQueryKey] = createSignal("")
+  const [highlightedMentionKey, setHighlightedMentionKey] = createSignal("")
+
+  const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "unattended" | null>(null)
+  const [parallelismFailure, setParallelismFailure] = createSignal<{ cause: unknown }>()
+  createEffect(
+    on(
+      () => [captureApiAuthority().revision, boardStore.selectEpoch],
+      () => {
+        setSavingRunControl(null)
+        setParallelismFailure(undefined)
+      },
+    ),
+  )
+
+  const runControlState = createMemo(() => composerRunControlState(appStore.config))
+  const mentionCatalog = createMemo<ComposerMentionCatalog>(() => ({
+    categories: [
+      {
+        kind: "skill",
+        label: t("chat.mention.category_skill"),
+        description: t("chat.mention.category_skill_description"),
+      },
+      {
+        kind: "mission-skill",
+        label: t("mission_skill.label"),
+        description: t("chat.mention.category_mission_skill_description"),
+      },
+      {
+        kind: "squad",
+        label: t("chat.mention.category_squad"),
+        description: t("chat.mention.category_squad_description"),
+      },
+    ],
+    skills: props.skills.map(
+      (skill): ComposerMentionEntity => ({
+        kind: "skill",
+        id: skill.name,
+        label: skill.name,
+        description: skill.description,
+      }),
+    ),
+    missionSkills: props.missionSkills.map(
+      (skill): ComposerMentionEntity => ({
+        kind: "mission-skill",
+        id: skill.name,
+        label: skill.name,
+        description: missionSkillDescription(skill),
+        sourceDescription: skill.description,
+      }),
+    ),
+    squadSearch: props.expertSquadSearch,
+    squads: props.expertSquads.map(
+      (squad): ComposerMentionEntity => ({
+        kind: "squad",
+        id: squad.id,
+        label: squad.name,
+        description: expertSquadDescription(squad),
+      }),
+    ),
+  }))
+  const activeMentionQuery = createMemo(() => {
+    if (!focused() || !composerEnabled() || busy()) return null
+    return findComposerMentionQuery(text(), caretPosition())
+  })
+  const activeSquadMentionQuery = createMemo(() => {
+    const mention = activeMentionQuery()
+    return mention && (mention.stage === "category" || mention.kind === "squad") ? mention : null
+  })
+  const squadMentionLoading = () => {
+    const mention = activeSquadMentionQuery()
+    return Boolean(mention && (
+      props.expertSquadSearch.status === "pending" || props.expertSquadSearch.query !== mention.query.trim()
+    ))
+  }
+  createEffect<string>((previousQuery) => {
+    const mention = activeSquadMentionQuery()
+    if (!mention) return ""
+    const query = mention.query
+    const key = JSON.stringify([props.referenceCatalogKey, query])
+    if (key !== previousQuery) {
+      const selectedExpertSquadIDs = composerMentionDirectiveRanges(text())
+        .filter((directive) => directive.kind === "squad")
+        .map((directive) => directive.value)
+      props.onExpertSquadQuery?.(query, selectedExpertSquadIDs)
+    }
+    return key
+  }, "")
+  const activeMentionOptions = createMemo(() => {
+    const query = activeMentionQuery()
+    return query ? composerMentionOptions(query, mentionCatalog()) : []
+  })
+  const mentionMenuOpen = createMemo(() => {
+    const query = activeMentionQuery()
+    if (!query || composerMentionQueryKey(query) === dismissedMentionQueryKey()) return false
+    return true
+  })
+  const selectedMentionOption = createMemo<ComposerMentionOption | null>(() => {
+    const options = activeMentionOptions()
+    return (
+      options.find((option) => option.key === highlightedMentionKey() && !option.disabled) ??
+      options.find((option) => !option.disabled) ??
+      null
+    )
+  })
+  const mentionPresentation = createMemo(() => composerMentionPresentationSegments(text()))
+  const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
+
+  async function saveRunControl(owner: "parallelism" | "unattended", diff: Record<string, unknown>) {
+    if (savingRunControl()) return
+    const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const directory = activeProjectDirectory()
+    const owns = () =>
+      isApiAuthorityCurrent(authority) &&
+      boardStore.selectEpoch === selectionEpoch &&
+      activeProjectDirectory() === directory
+    setSavingRunControl(owner)
+    setParallelismFailure(undefined)
+    try {
+      await patchConfig(diff, { ...currentProjectConfigRequestOptions(), authority, ownsResponse: owns })
+    } catch (error) {
+      if (!owns()) return
+      if (owner === "parallelism") setParallelismFailure({ cause: error })
+      reportError({
+        id: `composer-run-control:${owner}`,
+        title: t("chat.run_control_save_failed"),
+        message: submitErrorMessage(error),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      if (owns()) setSavingRunControl(null)
+    }
+  }
+
+  function setUnattended(enabled: boolean) {
+    const current = runControlState().unattended
+    if (current === null || current === enabled) return
+    void saveRunControl("unattended", unattendedConfigPatch(enabled))
+  }
+
+  function setParallelism(value: number) {
+    const current = runControlState().parallelism
+    if (current === null || current === value) return
+    void saveRunControl("parallelism", parallelismConfigPatch(value))
+  }
+
+  function writeText(next: string): void {
+    setText(next)
+    if (elements.textareaRef && elements.textareaRef.value !== next) elements.textareaRef.value = next
+    queueMicrotask(syncMentionPresentationScroll)
+  }
+
+  function syncMentionPresentationScroll(): void {
+    if (!elements.textareaRef || !elements.mentionPresentationRef) return
+    elements.mentionPresentationRef.scrollTop = elements.textareaRef.scrollTop
+    elements.mentionPresentationRef.scrollLeft = elements.textareaRef.scrollLeft
+  }
+
+  function writeDraftText(next: string): void {
+    if (fileEditorReserved()) return
+    const key = normalizeComposerDraftKey(props.draftKey)
+    if (key) setComposerDraft(key, next)
+    writeText(next)
+  }
+
+  function resetMentionInteraction(): void {
+    setDismissedMentionQueryKey("")
+    setHighlightedMentionKey("")
+  }
+
+  function updateCaretFromTextarea(): void {
+    if (!elements.textareaRef) {
+      setCaretPosition(text().length)
+      return
+    }
+    const start = elements.textareaRef.selectionStart ?? text().length
+    const end = elements.textareaRef.selectionEnd ?? start
+    if (start !== end) {
+      const selection = composerMentionAtomicSelection(text(), start, end)
+      if (selection.start !== start || selection.end !== end) {
+        elements.textareaRef.setSelectionRange(selection.start, selection.end)
+      }
+      setCaretPosition(selection.start)
+      return
+    }
+    const atomicCaret = composerMentionAtomicCaret(text(), start, "nearest")
+    if (atomicCaret !== start) elements.textareaRef.setSelectionRange(atomicCaret, atomicCaret)
+    setCaretPosition(atomicCaret)
+  }
+
+  function applyAtomicMentionEdit(key: "Backspace" | "Delete"): boolean {
+    if (!elements.textareaRef) return false
+    const edit = composerMentionAtomicEdit(
+      text(),
+      elements.textareaRef.selectionStart ?? text().length,
+      elements.textareaRef.selectionEnd ?? text().length,
+      key,
+    )
+    if (!edit) return false
+    writeDraftText(edit.text)
+    setCaretPosition(edit.caret)
+    resetMentionInteraction()
+    queueMicrotask(() => elements.textareaRef?.setSelectionRange(edit.caret, edit.caret))
+    return true
+  }
+
+  function applyAtomicMentionNavigation(direction: "left" | "right"): boolean {
+    if (!elements.textareaRef) return false
+    const start = elements.textareaRef.selectionStart ?? text().length
+    const end = elements.textareaRef.selectionEnd ?? start
+    if (start !== end) return false
+    const caret = composerMentionAtomicNavigation(text(), start, direction)
+    if (caret === null) return false
+    setCaretPosition(caret)
+    elements.textareaRef.setSelectionRange(caret, caret)
+    return true
+  }
+
+  function selectMentionOption(option: ComposerMentionOption): void {
+    if (option.disabled) return
+    const query = activeMentionQuery()
+    if (!query) return
+    const inserted = applyComposerMentionOption(text(), query, option)
+    writeDraftText(inserted.text)
+    setCaretPosition(inserted.caret)
+    resetMentionInteraction()
+    elements.textareaRef?.setSelectionRange(inserted.caret, inserted.caret)
+    queueMicrotask(() => {
+      elements.textareaRef?.focus()
+      elements.textareaRef?.setSelectionRange(inserted.caret, inserted.caret)
+    })
+  }
+
+  function moveMentionHighlight(delta: number): void {
+    const options = activeMentionOptions()
+    if (options.length === 0) return
+    const current = selectedMentionOption()
+    const enabledOptions = options.filter((option) => !option.disabled)
+    if (enabledOptions.length === 0) return
+    const currentIndex = current ? enabledOptions.findIndex((option) => option.key === current.key) : 0
+    const nextIndex = (currentIndex + delta + enabledOptions.length) % enabledOptions.length
+    setHighlightedMentionKey(enabledOptions[nextIndex]!.key)
+  }
+
+  createEffect(() => {
+    const key = normalizeComposerDraftKey(props.draftKey)
+    const draft = key ? composerDraftText(key) : ""
+    const currentText = untrack(text)
+    if (loadedDraftKey === key && draft === currentText) return
+    loadedDraftKey = key
+    writeText(draft)
+  })
+
+  function submitErrorMessage(error: unknown): string {
+    if (error instanceof DraftPersistenceError) return t("chat.draft_storage_failed")
+    if (error instanceof ComposerMentionDirectiveError) {
+      if (error.code === "malformed_reference") return t("chat.mention.error_malformed_reference")
+      if (error.code === "unknown_skill") return t("chat.mention.error_unknown_skill", { name: error.entity })
+      if (error.code === "unknown_mission_skill") {
+        return t("chat.mention.error_unknown_mission_skill", {
+          missionSkill: t("mission_skill.label"),
+          name: error.entity,
+        })
+      }
+      if (error.code === "unknown_squad") return t("chat.mention.error_unknown_squad", { name: error.entity })
+      return error.entity
+    }
+    if (error instanceof Error && error.message) return error.message
+    return String(error)
+  }
+
+  return {
+    busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
+    mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
+    moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
+    applyAtomicMentionEdit, applyAtomicMentionNavigation, setFocused, setHighlightedMentionKey,
+    savingRunControl, parallelismFailure, runControlState, activeSquadMentionQuery, squadMentionLoading,
+    activeMentionOptions, mentionPresentation, hasMentionPresentation, setUnattended, setParallelism,
+    syncMentionPresentationScroll, submitErrorMessage, elements,
+  }
+}

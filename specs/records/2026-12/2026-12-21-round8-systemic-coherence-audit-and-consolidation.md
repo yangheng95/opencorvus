@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-21
 - **基线提交**：`8fc798929`（第七轮 Waves 34–39 已全量落地推送，已提交 `HEAD` 后端模块拓扑 `1,680` 模块 / `9,536` 运行时边 / `0` 静态环 / `0` 服务端字面动态导入环）
-- **状态**：实施中（Wave 40–45 分波次实施、沙箱外独立复核、Cargo/Bun 契约测试、有头可见双语视觉验收与精准提交推送）
+- **状态**：已完成（Waves 40–45 六波次已全部实施、沙箱外独立复核、Cargo/Bun 契约测试、官网与 Overlay 双语浅/深色有头实页视觉复核、全量 `ls-tree` 完整性核查并提交推送）
 
 ---
 
@@ -135,7 +135,7 @@
   - **非 UI 契约回归全绿**：`packages/transport-protocol` **101/101**、`packages/overlay --conditions=browser` 11 套件 **135/135**（422 断言，含 `wave44-overlay-coherence` 18/18 与 `habit-guard-presentation` 5/5）、`packages/opencorvus --isolate` `wave44-overlay-contracts` **5/5**，合计 **241/241 通过、0 失败**。
   - **接续闭环说明**：`packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts` 的 3 处增量模式同步已于 Wave 43 一并完成并全量验绿；Overlay 变更页面的有头可见 Chromium 双语浅/深色实页视觉复核于 Wave 45 控制器拆解完成后全覆盖验收。
 
-### Wave 43 验收记录（2026-12-21）
+### Wave 43 验收记录（2026-12-21，提交 `370cd416e`）
 
 - **交付范围（76 文件：Wave 43 后端 73 文件 + 精确同步 `packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts` 2 文件 + 同步本方案）**：
   - **全部 14 座后端核心巨石 0 静态环拆解（`AA-S02`～`AA-S15`）**：抽离 `session/{turn-completion,repeated-tool-call,tool-result-projection,context-composition,rollout-hydration}.ts`、`agent/worker-settlement.ts`、`engine/{coordination-projection,goal-graph-integrity,repository-tree}.ts`、`bus/outbox-facts.ts`、`expert-squad/package-archive-input.ts`、`orchestrator/invocation-failure.ts`、`provider/transform-schema.ts`、`cli/cmd/github-format.ts`，原封保留公开导出与 Wave 42 全部行为修复。
@@ -144,3 +144,20 @@
 - **主代理沙箱外独立复核与验证证据**：
   - **拓扑、路由、文档与类型全绿**：`packages/opencorvus` 工作区 `check:module-topology`（**1,719 模块 / 9,732 静态边 / 10,208 组合边 / 0 静态环 / 0 服务端环 / 最大动态 SCC 662**）、`check:control-lease-owners`（21 所有者 / 23 站点）、`check:package-topology`（10 包）、`opencorvus typecheck`（0 诊断）、`api:routes-check`（58 文件 / 14 流）、`docs:check`（471 操作 / 28 分组）、`check:sdk-imports`、`packages/sdk/js typecheck`（0 诊断）全部通过。
   - **后端与 SDK 回归全绿**：`packages/opencorvus --isolate` 9 组套件（`wave43-splits-and-topology` 8、`session-event-log`、`skill-replacement-config-scope`、`wave42-instance-habitguard-runtime` 12、`session/habit-guard` 7、`engine-git-fact-reconciliation` 3、`wave36-platform-infrastructure` 13、`wave38-cli-execution-events-recovery` 20、`wave44-overlay-contracts` 5）合计 **95/95 通过、494 断言**；`packages/sdk/js` 全量 **239/239 通过、1,121 断言**。
+
+### Wave 45 验收记录（2026-12-21）
+
+- **交付范围（32 文件：修改 7 座入口与 2 份测试、新增 21 个清晰领域子模块与 `packages/overlay/test/wave45-controller-splits.test.ts` + 同步本方案）**：
+  - **全部 7 座 Overlay 超大控制器与核心服务 0 环拆解（全部抽离后子模块均 < 1,000 行）**：
+    - `FileExplorerPanel.controller.tsx`（`2,052 → 103` 行）→ `listing.ts`、`tree-selection.ts`、`mutations.ts`；
+    - `FileEditorPane.controller.tsx`（`1,724 → 154` 行）→ `document-preview.ts`、`persistence.ts`、`draft-actions.ts`；
+    - `BrowserPreviewPanel.controller.tsx`（`1,789 → 77` 行）→ `evidence.ts`、`native-lease.ts`、`navigation.ts`；
+    - `services/file-workbench.ts`（`1,261 → 527` 行）→ `file-workbench/{tab-admission,documents,mutations}.ts`；
+    - `services/workspace.ts`（`1,350 → 560` 行）→ `workspace/{scope,projects,selection}.ts`；
+    - `ChatComposer.controller.tsx`（`1,149 → 262` 行）→ `ChatComposer.{catalog,attachments,submission}.ts`；
+    - `settings/MemoryContextPanel.tsx`（`1,414 → 17` 行）→ `settings/memory-context/{HabitGuardSection,GlobalPreferencesSection,ProjectMemorySection}.tsx`。
+- **主代理沙箱外独立复核与验证证据**：
+  - **类型、模块图、样式、双语与构建全绿**：`packages/overlay typecheck`（0 诊断）、独立 TS 编译器模块图检查（740/741 模块 / 4,744–4,746 边 / **0 静态与动态环**）、`check:i18n`（5,362 键一致）、`check:css-tokens`（14,130 引用 / 285 全局 Token 0 环 / 712 应用脚本）、`check:renderer-surface`、Vite 生产构建全部通过。
+  - **非 UI 契约回归全绿**：`packages/overlay --conditions=browser` 8 组核心回归 **85/85**（239 断言，含 `wave45-controller-splits` 2/2、`wave44-overlay-coherence` 18/18、`habit-guard-presentation` 5/5）与 28 组拆解家族回归 **286/286**（842 断言）全部通过（Astra 侧 52 文件 485/485 同样全绿）。
+  - **真实服务有头可见 Chromium 双语浅/深色视觉复核全绿**：启动隔离真实 OpenCorvus 后端服务（`http://127.0.0.1:15391..15396/ui/`），通过 Node.js Playwright 启动有头可见 Chromium（`headless: false`，`1440×900`）在 **`en-US` 浅色** 与 **`zh-CN` 深色** 双主题下采集并人工逐图审阅 15 份实页截图（主界面与输入区、设置/记忆与全局习惯质检、外观主题预览三卡、MCP 连接、自进化停靠栏、右侧工作台工具启动器、资源管理器），确认零页面/控制台报错（`ERRORS_COUNT=0`）、全局习惯质检三源空态提示、主题预览三卡独立配色与双语切换均清晰完整。
+  - **诚实未覆盖说明**：原生 Tauri 桌面子窗口 WebView 挂载与真实多项目在线流式 HabitGuard 阻断/RSI 审批交互留待真实桌面端联调环境验证。

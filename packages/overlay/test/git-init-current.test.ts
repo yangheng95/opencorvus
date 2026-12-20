@@ -1,31 +1,28 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
+import type { ProjectLoadIssue } from "../src/store/app"
 import type { AppDialogOpenOptions, AppDialogResult } from "../src/services/app-dialog"
 import type { ApiAuthorityChangedError as ApiAuthorityRetirement } from "../src/services/api"
 ;(globalThis as typeof globalThis & { __OPENCORVUS_OVERLAY_VERSION__?: string }).__OPENCORVUS_OVERLAY_VERSION__ = "test"
 
 let reloadCalls = 0
-let reload: () => Promise<unknown> = async () => []
+let reload: () => Promise<ProjectLoadIssue[]> = async () => []
 let dialog: (options: AppDialogOpenOptions) => Promise<AppDialogResult> = async () => ({ confirmed: true, value: null })
-mock.module("../src/services/app-dialog", () => ({
-  showAppDialog: (options: AppDialogOpenOptions) => dialog(options),
-  nativeMessage: async () => ({ confirmed: true, value: null }),
-}))
 
-mock.module("../src/services/config", () => ({
-  patchConfig: async () => ({}),
-  sessionConfigRefreshToken: () => 0,
-  markSessionConfigStale: () => {},
-  getSessionConfig: async () => ({}),
-  patchSessionConfig: async () => ({}),
-  updateConfig: async () => ({}),
-  reloadProjectScope: async () => {
-    reloadCalls += 1
-    return await reload()
-  },
-}))
+const appDialog = await import("../src/services/app-dialog")
+const config = await import("../src/services/config")
+const showDialog = spyOn(appDialog, "showAppDialog").mockImplementation(options => dialog(options ?? {}))
+const reloadScope = spyOn(config, "reloadProjectScope").mockImplementation(async () => {
+  reloadCalls += 1
+  return reload()
+})
+
+afterAll(() => {
+  reloadScope.mockRestore()
+  showDialog.mockRestore()
+})
 
 const { configure, captureApiAuthority, ApiAuthorityChangedError } = await import("../src/services/api")
 const { AppLog } = await import("../src/utils/log")
@@ -105,7 +102,7 @@ test("original init API retirement retains the exact POST response receipt", asy
 })
 
 test("accepted init returns true when a secondary refresh retires into the successor API", async () => {
-  const pending = Promise.withResolvers<unknown>()
+  const pending = Promise.withResolvers<ProjectLoadIssue[]>()
   const started = Promise.withResolvers<void>()
   __setHostTransportForTest(fakeTransport(() => ok({ created: true })))
   reload = () => { started.resolve(); return pending.promise }

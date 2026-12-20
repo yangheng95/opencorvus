@@ -1,0 +1,296 @@
+import { batch } from "solid-js"
+import { saveSettings, settingsStore, setSettingsStore } from "../../store/settings"
+import { boardStore, setBoardStore, type BoardSource } from "../../store/board"
+import {
+  closeFileEditor, openFileTabs, reconcileFileTabsForProject, prepareFileEditorClose, fileEditorReserved,
+  FileEditorAdmissionError, type FileEditorCloseHandle,
+} from "../file-workbench"
+import { appStore, setAppStore } from "../../store/app"
+import { projectDirectoryKey } from "../../utils/project-directory"
+import { AppLog } from "../../utils/log"
+import { t } from "../../utils/i18n"
+import {
+  apiJson, configure as configureApi, captureApiAuthority, assertApiAuthorityCurrent,
+  isApiAuthorityCurrent, type ApiAuthority,
+} from "../api"
+import { showAppDialog } from "../app-dialog"
+import { checkConnection } from "../connection"
+import { reloadProjectScope } from "../config"
+import { stopSSE } from "../sse"
+import { refreshProjectMemory } from "../project-memory"
+import { activeProjectDirectory } from "../project-directory"
+import { initializeProjectDirectoryGit } from "../project-git"
+import { retireConnectionProjections } from "../connection-projection"
+import {
+  activeDirectory, clearProjectScopeData, clearSelectedWorkItem, enterDirectoryFreeWorkspace,
+  ownsWorkspaceSelection,
+} from "./scope"
+
+// ── applyDirectory ──
+
+export interface ApplyDirectoryOptions {
+  authority?: ApiAuthority
+  /** Explicit caller cancellation; ordinary wall-clock time does not cancel project mutations. */
+  signal?: AbortSignal
+  /** Shared selection intent that must still own boardStore.selectEpoch. */
+  selectionEpoch: number
+  /**
+   * When true, `next` is written as the saved directory.
+   * When false, the saved directory is cleared.
+   * When omitted (null/undefined), the saved directory is unchanged.
+   */
+  save?: boolean
+  /**
+   * When false, skip persisting overlay settings after the switch.
+   * Defaults to true.
+   */
+  persist?: boolean
+  /**
+   * When false, skip restoring the initial workspace after the reload.
+   * Defaults to true.
+   */
+  restoreWorkspace?: boolean
+  /**
+   * Internal task-selection handoff: selectTask owns the target task hydrate
+   * after a cross-directory switch, so it keeps selection lifecycle control.
+   * Manual directory switches must leave this unset so stale task ids cannot
+   * survive after project projections are cleared.
+   */
+  preserveSelection?: boolean
+}
+
+/**
+ * Switch the active working directory, update related store fields, and
+ * trigger a project-scope reload via the .
+ */
+export function beginWorkspaceSelection(): number {
+  const epoch = boardStore.selectEpoch + 1
+  setAppStore("workspaceLocationError", null)
+  setBoardStore("selectEpoch", epoch)
+  return epoch
+}
+
+/**
+ * Transfer selection ownership to a non-work-item surface. A stable selected
+ * work item remains available when the operator returns, while a partially
+ * hydrated selection is cleared so its former owner cannot leave a stuck busy
+ * projection behind.
+ */
+export function supersedePendingWorkspaceSelection(): number {
+  if (fileEditorReserved()) return boardStore.selectEpoch
+  const pending = boardStore.taskSwitching
+  const epoch = beginWorkspaceSelection()
+  if (!pending) return epoch
+  stopSSE()
+  clearSelectedWorkItem()
+  return epoch
+}
+
+export let workspaceAdmissionSequence = 0
+
+/** This intent belongs to the same admission sequence as ordinary navigation. */
+export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseHandle> {
+  if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
+  let sequence = workspaceAdmissionSequence
+  const previousEpoch = boardStore.selectEpoch
+  const authority = captureApiAuthority()
+  const isCurrent = () =>
+    sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch) && isApiAuthorityCurrent(authority)
+  return async () => {
+    if (!isCurrent()) throw new FileEditorAdmissionError("superseded")
+    sequence = ++workspaceAdmissionSequence
+    const prepared = await prepareFileEditorClose({
+      isCurrent,
+      commit: () => {
+        retireConnectionProjections(true)
+        enterDirectoryFreeWorkspace("", beginWorkspaceSelection())
+      },
+    })
+    if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
+    return prepared.handle
+  }
+}
+
+export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
+
+export function isWorkspaceSelectionReady(target: BoardSource): boolean {
+  const current = boardStore.selectedSource
+  if (!current || current.kind !== target.kind || current.id !== target.id) return false
+  if (
+    projectDirectoryKey(current.directory || activeDirectory()) !==
+    projectDirectoryKey(target.directory || activeDirectory())
+  )
+    return false
+  if (
+    current.kind === "session" &&
+    target.kind === "session" &&
+    (current.sessionKind !== target.sessionKind || current.experience !== target.experience)
+  )
+    return false
+  if (target.kind === "task" && boardStore.taskSelectionError?.taskID === target.id) return false
+  if (boardStore.taskSwitching) return true
+  return target.kind === "session"
+    ? boardStore.board?.kind === "session" && boardStore.board.sessionID === target.id
+    : boardStore.board?.task?.id === target.id
+}
+
+/** Admit a user navigation before either its file owner or workspace changes. */
+export function requestWorkspaceSelection(target?: BoardSource | "project-launch"): Promise<WorkspaceAdmission> {
+  return admitWorkspaceSelection(target)
+}
+
+export async function admitWorkspaceSelection(
+  target?: BoardSource | "project-launch",
+  observer?: { requested?: (sequence: number) => void; committed?: (epoch: number) => void },
+): Promise<WorkspaceAdmission> {
+  if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
+  const sequence = ++workspaceAdmissionSequence
+  observer?.requested?.(sequence)
+  if (target && target !== "project-launch" && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
+  const launcher = target === "project-launch" && !boardStore.selectedSource && !boardStore.taskSwitching
+  const targetDirectory = launcher
+    ? activeDirectory().trim()
+    : target && target !== "project-launch"
+      ? (target.directory || "").trim()
+      : ""
+  const previousEpoch = boardStore.selectEpoch
+  let epoch = previousEpoch
+  const accepted = targetDirectory
+    ? await reconcileFileTabsForProject(targetDirectory, {
+        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        commit: () => {
+          epoch = beginWorkspaceSelection()
+          observer?.committed?.(epoch)
+        },
+      })
+    : await closeFileEditor({
+        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
+        commit: () => {
+          epoch = beginWorkspaceSelection()
+          observer?.committed?.(epoch)
+        },
+      })
+  if (!accepted) throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
+  const retainedProjectFiles = Boolean(targetDirectory) && (launcher || openFileTabs().length > 0)
+  return retainedProjectFiles ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
+}
+
+// An accepted directory may still owe persistence or a scoped reload.
+let pendingHydrationEpoch: number | undefined
+
+export async function applyDirectory(next: string, options: ApplyDirectoryOptions): Promise<boolean> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const owns = () => ownsWorkspaceSelection(options.selectionEpoch) && isApiAuthorityCurrent(authority)
+  if (!owns()) return false
+  const save = options.save === true ? next : options.save === false ? "" : null
+
+  const curDir = settingsStore.directory
+  const curSaved = settingsStore.savedDirectory
+
+  if (next === curDir && pendingHydrationEpoch !== settingsStore.directoryEpoch && (save === null || save === curSaved)) {
+    if (options.preserveSelection !== true) {
+      stopSSE()
+      clearSelectedWorkItem()
+    }
+    // Selecting the same project can retire a startup read or the independent
+    // provider request, even after the other scoped readers have completed.
+    if (next && appStore.connected && activeProjectDirectory() === next &&
+        (appStore.config === null || appStore.providerCatalog === null || appStore.providerLoadIssues.length > 0)) {
+      return hydrate()
+    }
+    console.log("[applyDir] directory unchanged", { next, save, dir: curDir, saved: curSaved })
+    return true
+  }
+
+  // A global health probe cannot validate a project directory. Once connected,
+  // let the scoped reads below report their own failures.
+  if (!appStore.connected) {
+    let unavailableCause: unknown
+    const ok = await checkConnection({
+      background: true,
+      authority,
+      onUnavailable: (_authority, cause) => {
+        unavailableCause = cause
+        return undefined
+      },
+    })
+    if (!owns()) return false
+    if (!ok) {
+      console.warn("[applyDir] connection failed, rejecting switch", unavailableCause)
+      throw new Error(t("cwd.set_failed"), unavailableCause !== undefined ? { cause: unavailableCause } : undefined)
+    }
+  }
+
+  // The preference offers initialization on an explicit directory opening;
+  // browsing alone never authorizes a repository identity mutation, and
+  // selecting an existing Mission/Task/Session must not block on GET /vcs.
+  if (settingsStore.initGit && options.preserveSelection !== true) {
+    const vcs = await apiJson(`vcs?${new URLSearchParams({ directory: next })}`, { signal: options.signal, authority })
+    if (!owns()) return false
+    if (vcs?.initialized === false) {
+      const choice = await showAppDialog({
+        title: t("git.init"),
+        message: t("git.init_required"),
+        cancel: true,
+        okLabel: t("git.init"),
+      })
+      if (!owns()) return false
+      if (choice.confirmed) await initializeProjectDirectoryGit(next, { signal: options.signal, authority })
+    }
+    if (!owns()) return false
+  }
+
+  console.log("[applyDir] switching", { from: curDir, to: next, save })
+
+  batch(() => {
+    stopSSE()
+    if (options.preserveSelection !== true) {
+      clearSelectedWorkItem()
+    }
+    setSettingsStore("directoryEpoch", (n: number) => n + 1)
+    setSettingsStore("directory", next)
+    if (save !== null) setSettingsStore("savedDirectory", save)
+
+    // Reactive readers must observe the directory and its API context together.
+    configureApi({ directory: next })
+    setBoardStore("pendingTasks", [])
+    pendingHydrationEpoch = settingsStore.directoryEpoch
+    setSettingsStore("workspaceTaskID", "")
+    setSettingsStore("workspaceDirectory", "")
+    clearProjectScopeData()
+  })
+
+  if (options.persist !== false) {
+    // Persist the cleared workspace memory through the settings owner before
+    // the switch continues, so a reload cannot restore the previous directory.
+    await saveSettings({
+      fields: save === null ? ["workspaceTaskID", "workspaceDirectory"] : ["directory", "workspaceTaskID", "workspaceDirectory"],
+    })
+  }
+
+  if (!owns()) return false
+
+  return hydrate()
+
+  async function hydrate() {
+    // Capture epoch before entering async phase — if another applyDirectory
+    // call supersedes us while we await, our epoch will be stale.
+    const epoch = settingsStore.directoryEpoch
+    pendingHydrationEpoch = epoch
+
+    console.log("[applyDir] reloading project scope")
+    const issues = await reloadProjectScope({ ...options, authority })
+
+    if (epoch !== settingsStore.directoryEpoch || !owns()) {
+      console.log("[applyDir] superseded after reload, discarding")
+      return false
+    }
+    void refreshProjectMemory().catch((error) =>
+      AppLog.warn("project-memory", "Project MEMORY.MD status refresh failed", { error: String(error) }),
+    )
+    if (!issues.length) pendingHydrationEpoch = undefined
+    console.log("[applyDir] done, tasks=", boardStore.tasks.length)
+    return true
+  }
+}

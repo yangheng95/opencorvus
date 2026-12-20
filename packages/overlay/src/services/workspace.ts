@@ -1,76 +1,47 @@
-// ── Workspace Service ──
-// Responsibilities:
-// - Manage the active workspace directory (custom vs. temp vs. task-scoped)
-// - Compute the current workspace mode ("offline" | "task" | "empty")
-// - Enter / clear workspace contexts (empty workspace, task workspace)
-// - Clear board/agent runtime state when switching workspaces
-// - Clear project-scope data (tasks, path, vcs, memory files)
-// - Directory pick / browse (Tauri-backed)
-// - Recent directories persistence (localStorage)
-// This module operates on Solid stores (settingsStore, boardStore) and
-// delegates timers / loading to callers via callbacks.
-
 import { batch } from "solid-js"
-import { bumpWorkspaceEpoch, saveSettings, settingsStore, setSettingsStore } from "../store/settings"
-import {
-  boardStore,
-  setBoardStore,
-  setSelectedSource,
-  activeTaskID,
-  clearTasksForMissingDirectory,
-  type BoardSource,
-} from "../store/board"
-import {
-  closeFileEditor,
-  openFileTabs,
-  reconcileFileTabsForProject,
-  prepareFileEditorClose,
-  fileEditorReserved,
-  FileEditorAdmissionError,
-  type FileEditorCloseHandle,
-  type FileDocumentOrigin,
-} from "./file-workbench"
-import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
-import { clearConversationUiState } from "../store/conversation-ui"
-import { appStore, setAppStore } from "../store/app"
+import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
+import { openFileReference, type FileDocumentOrigin } from "./file-workbench"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators } from "../utils/server-path"
+import {
+  isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators,
+} from "../utils/server-path"
 import { AppLog } from "../utils/log"
 import { formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
-import {
-  apiJson,
-  ApiError,
-  configure as configureApi,
-  serverSettledRequest,
-  captureApiAuthority,
-  assertApiAuthorityCurrent,
-  isApiAuthorityCurrent,
-  type ApiAuthority,
-} from "./api"
+import { apiJson, ApiError, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
 import { type ProjectEditorID } from "./host-transport"
 import { nativeMessage, showAppDialog, type AppDialogOpenOptions } from "./app-dialog"
 import { nativeOpen } from "../utils/native"
-import { checkConnection } from "./connection"
-import { reloadProjectScope } from "./config"
-import { stopSSE } from "./sse"
-import { refreshProjectMemory } from "./project-memory"
-import { activeProjectDirectory, restoreWorkspaceDirectory, setProjectDirectoryContext } from "./project-directory"
-import { retireConversationSource, resetConversationProjection } from "./conversation"
-import { clearBrowserPreviewRevisionCursors } from "./browser-preview"
-import { restoreDraftComposerModel } from "./composer-model"
-import { initializeProjectDirectoryGit } from "./project-git"
-import { retireConnectionProjections } from "./connection-projection"
+import { setProjectDirectoryContext } from "./project-directory"
 import {
-  TaskCancellationRequestBody,
-  type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
-} from "@opencorvus-ai/transport-protocol"
+  activeDirectory, enterDirectoryFreeWorkspace, ownsWorkspaceSelection, refreshDirectoryFreeConfig,
+} from "./workspace/scope"
+import {
+  admitWorkspaceSelection, applyDirectory, beginWorkspaceSelection, requestWorkspaceSelection,
+  type ApplyDirectoryOptions,
+} from "./workspace/selection"
 
-// ── Types ──
+export {
+  type WorkspaceMode, type EnterEmptyWorkspaceOptions, workspaceMode, clearWorkspaceRuntime,
+  clearProjectScopeData, enterEmptyWorkspace, activeDirectory, syncActiveDirectoryApiContext,
+  ownsWorkspaceSelection,
+} from "./workspace/scope"
 
-export type WorkspaceMode = "offline" | "task" | "empty"
+export {
+  type ApplyDirectoryOptions, beginWorkspaceSelection, supersedePendingWorkspaceSelection,
+  createWorkspaceDepartureIntent, type WorkspaceAdmission, isWorkspaceSelectionReady,
+  requestWorkspaceSelection, applyDirectory,
+} from "./workspace/selection"
+
+export {
+  type GlobalComposerProjectRequest, type GlobalComposerProjectResolution, type ComposerProjectOperation,
+  resolveGlobalComposerProject, type GlobalComposerSubmissionContext,
+  resolveGlobalComposerSubmissionContext, type ProjectDeleteResult, type ProjectDeleteOutcome,
+  type ProjectRenameResult, type AnonymousProjectPromotionResult, promoteAnonymousProject,
+  renameProjectRecord, deleteProjectState,
+} from "./workspace/projects"
 
 export interface ProjectEditor {
   id: ProjectEditorID
@@ -99,124 +70,6 @@ export const PROJECT_EDITORS: ProjectEditor[] = [
   { id: "intellij", label: "IntelliJ IDEA" },
   { id: "cursor", label: "Cursor" },
 ]
-
-export interface EnterEmptyWorkspaceOptions {
-  /** When false, the saved/temp directory is NOT restored. Defaults to true. */
-  restoreDirectory?: boolean
-}
-
-interface GlobalComposerProjectAllocation {
-  authority: ApiAuthority
-  originEpoch: number
-  epoch: number
-  sequence: number
-  phase: "pending" | "fulfilled" | "rejected"
-  operation: ComposerProjectOperation
-  promise: Promise<GlobalComposerProjectResolution>
-}
-let globalComposerProjectAllocation: GlobalComposerProjectAllocation | null = null
-
-export function workspaceMode(): WorkspaceMode {
-  return activeTaskID() ? "task" : "empty"
-}
-
-function clearConversationRuntime(cause: string): void {
-  retireChatRequestProjection()
-  setChatAttachments([])
-  retireConversationSource()
-  clearConversationUiState()
-  resetConversationProjection({ scrollIntent: "bottom", cause })
-}
-
-export function clearWorkspaceRuntime(): void {
-  bumpWorkspaceEpoch()
-  clearBrowserPreviewRevisionCursors()
-
-  batch(() => {
-    clearConversationRuntime("empty-workspace")
-
-    // Clear Solid board store
-    setBoardStore({
-      board: null,
-      loading: false,
-      taskSwitching: false,
-    })
-  })
-}
-
-// ── clearProjectScopeData ──
-
-/**
- * Clear project-scoped state that is tied to a directory/connection rather
- * than a single task.
- * Mirrors workspace.js clearProjectScopeData.
- * NOTE: tasks, globalTasks, path, vcs, memoryFiles, memorySearchMode
- * live. Only the boardStore tasks field is managed here; the remaining
- * fields are owned by for now.
- */
-export function clearProjectScopeData(): void {
-  clearTasksForMissingDirectory()
-  setBoardStore({
-    path: null,
-    vcs: null,
-    vcsDirectory: "",
-    metadataAuthorityRevision: null,
-    pathLoading: false,
-    pathError: null,
-    vcsLoading: false,
-    vcsError: null,
-    changes: [],
-    planPreview: "",
-    specPreview: "",
-    taskSequence: 0,
-    boardEtag: "",
-    boardQueued: false,
-    snapshotVersion: "",
-  })
-  setAppStore({
-    config: null,
-    configLoadIssues: [],
-    projectLoadIssues: [],
-    providerCatalog: null,
-    providerAuth: null,
-    providerLoadIssues: [],
-    channelCatalog: null,
-    skills: [],
-    skillInventoryScope: null,
-    skillMounts: null,
-    mcp: { project: null, effective: null },
-    memoryFiles: [],
-    memorySearchMode: false,
-    projectMemory: null,
-  })
-}
-
-// ── closeProject ──
-
-function enterDirectoryFreeWorkspace(savedDirectory: string, selectionEpoch: number): void {
-  if (!ownsWorkspaceSelection(selectionEpoch)) return
-  stopSSE()
-  setSettingsStore("directoryEpoch", (n: number) => n + 1)
-  setSettingsStore({
-    directory: "",
-    savedDirectory,
-    workspaceTaskID: "",
-    workspaceDirectory: "",
-  })
-  configureApi({ directory: "" })
-  enterEmptyWorkspace({ restoreDirectory: false })
-  clearProjectScopeData()
-}
-
-function refreshDirectoryFreeConfig(authority: ApiAuthority, selectionEpoch: number): void {
-  if (!appStore.connected) return
-  void reloadProjectScope({ authority }).catch((error) => {
-    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return
-    AppLog.error("project-load", "Global configuration refresh failed", {
-      error: error instanceof Error ? error.message : String(error),
-    })
-  })
-}
 
 /**
  * Close the current project selection without deleting project data.
@@ -328,330 +181,6 @@ export async function leaveUnavailableProject(directory: string): Promise<void> 
     refreshDirectoryFreeConfig(authority, recoveryEpoch)
 }
 
-/**
- * Resolve the canonical Project for durable global Composer input. Empty New
- * Chat remains write-free; a real attachment or Mission submission is the
- * first durable boundary. Concurrent attachment ingresses share one Project.
- */
-export type GlobalComposerProjectRequest =
-  | { kind: "attachment"; selectionEpoch: number; authority?: ApiAuthority }
-  | { kind: "admitted"; selectionEpoch: number; authority?: ApiAuthority }
-
-export interface GlobalComposerProjectResolution {
-  directory: string
-  selectionEpoch: number
-}
-
-function assertComposerProjectAllocationCurrent(owner: GlobalComposerProjectAllocation): void {
-  assertApiAuthorityCurrent(owner.authority)
-  if (
-    globalComposerProjectAllocation !== owner ||
-    owner.sequence !== workspaceAdmissionSequence ||
-    !ownsWorkspaceSelection(owner.epoch)
-  )
-    throw new DOMException("Global Composer Project allocation superseded", "AbortError")
-}
-
-export interface ComposerProjectOperation {
-  readonly promise: Promise<GlobalComposerProjectResolution>
-  readonly selectionEpoch: () => number
-  readonly isCurrent: () => boolean
-}
-
-function rejectedComposerProjectOperation(selectionEpoch: number, error: unknown): ComposerProjectOperation {
-  return { promise: Promise.reject(error), selectionEpoch: () => selectionEpoch, isCurrent: () => false }
-}
-
-export function resolveGlobalComposerProject(request: GlobalComposerProjectRequest): ComposerProjectOperation {
-  try {
-    const authority = request.authority ?? captureApiAuthority()
-    assertApiAuthorityCurrent(authority)
-    const existing = globalComposerProjectAllocation
-    if (
-      existing &&
-      isApiAuthorityCurrent(existing.authority) &&
-      (existing.epoch === request.selectionEpoch ||
-        (request.kind === "attachment" && existing.originEpoch === request.selectionEpoch))
-    ) {
-      assertComposerProjectAllocationCurrent(existing)
-      return existing.operation
-    }
-    if (!ownsWorkspaceSelection(request.selectionEpoch))
-      throw new DOMException("Global Composer Project creation superseded", "AbortError")
-    const current = activeDirectory().trim()
-    if (current)
-      return {
-        promise: Promise.resolve({ directory: current, selectionEpoch: request.selectionEpoch }),
-        selectionEpoch: () => request.selectionEpoch,
-        isCurrent: () => ownsWorkspaceSelection(request.selectionEpoch) && isApiAuthorityCurrent(authority),
-      }
-
-    // Install the sole owner synchronously, before admission can migrate its
-    // epoch. Inputs share both its pending Promise and accepted identity.
-    const owner: GlobalComposerProjectAllocation = {
-      authority,
-      originEpoch: request.selectionEpoch,
-      epoch: request.selectionEpoch,
-      sequence: workspaceAdmissionSequence,
-      phase: "pending",
-      get operation() {
-        return operation
-      },
-      promise: Promise.resolve().then(async () => {
-        try {
-          assertComposerProjectAllocationCurrent(owner)
-          if (request.kind === "attachment") {
-            await admitWorkspaceSelection(undefined, {
-              requested: (sequence) => {
-                owner.sequence = sequence
-              },
-              committed: (epoch) => {
-                owner.epoch = epoch
-              },
-            })
-            assertComposerProjectAllocationCurrent(owner)
-          }
-          const directory = await createAnonymousProject(authority)
-          assertComposerProjectAllocationCurrent(owner)
-          const activated = await applyDirectory(directory, {
-            save: false,
-            persist: false,
-            restoreWorkspace: false,
-            selectionEpoch: owner.epoch,
-            authority,
-          })
-          assertComposerProjectAllocationCurrent(owner)
-          if (!activated) throw new DOMException("Global Composer Project activation superseded", "AbortError")
-          owner.phase = "fulfilled"
-          return { directory, selectionEpoch: owner.epoch }
-        } catch (error) {
-          owner.phase = "rejected"
-          throw error
-        } finally {
-          if (globalComposerProjectAllocation === owner) globalComposerProjectAllocation = null
-        }
-      }),
-    }
-    const operation: ComposerProjectOperation = {
-      promise: owner.promise,
-      selectionEpoch: () => owner.epoch,
-      isCurrent: () =>
-        isApiAuthorityCurrent(authority) &&
-        ownsWorkspaceSelection(owner.epoch) &&
-        (owner.phase === "fulfilled" ||
-          (owner.phase === "pending" &&
-            globalComposerProjectAllocation === owner &&
-            owner.sequence === workspaceAdmissionSequence)),
-    }
-    globalComposerProjectAllocation = owner
-    return operation
-  } catch (error) {
-    return rejectedComposerProjectOperation(request.selectionEpoch, error)
-  }
-}
-
-export interface GlobalComposerSubmissionContext {
-  directory: string
-  model: string | undefined
-}
-
-/**
- * Snapshot the directory-free Composer model before Project activation can
- * replace the active frontend projection, then resolve its durable owner.
- */
-export async function resolveGlobalComposerSubmissionContext(
-  selectionEpoch: number,
-  authority = captureApiAuthority(),
-): Promise<GlobalComposerSubmissionContext> {
-  const model = appStore.composerModel.trim() || undefined
-  const { directory } = await resolveGlobalComposerProject({ kind: "admitted", selectionEpoch, authority }).promise
-  assertApiAuthorityCurrent(authority)
-  return { directory, model }
-}
-
-export interface ProjectDeleteResult {
-  ok: true
-  status: "committed" | "committed_with_residue"
-  projectID: string
-  directory: string
-  deletedTaskCount: number
-  residue: Array<{ path: string; message: string }>
-}
-
-export type ProjectDeleteOutcome =
-  | { status: "deleted"; result: ProjectDeleteResult }
-  | { status: "already_absent"; directory: string }
-
-const projectDeletionOperations = new Map<string, { authority: ApiAuthority; promise: Promise<ProjectDeleteOutcome> }>()
-
-export interface ProjectRenameResult {
-  id: string
-  worktree: string
-  name: string
-}
-
-export interface AnonymousProjectPromotionResult {
-  project: ProjectRenameResult
-  sourceDirectory: string
-  directory: string
-  cleanupPending: boolean
-}
-
-export async function promoteAnonymousProject(
-  directory: string,
-  destinationParent: string,
-  name: string,
-  authority = captureApiAuthority(),
-): Promise<AnonymousProjectPromotionResult> {
-  assertApiAuthorityCurrent(authority)
-  const source = directory.trim()
-  const parent = destinationParent.trim()
-  const projectName = name.trim()
-  if (!source || !parent || !projectName)
-    throw new Error("Anonymous project conversion requires source, parent, and name")
-  const query = new URLSearchParams({ directory: source })
-  const result: unknown = await apiJson(`project/current/promote-anonymous?${query.toString()}`, {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ destinationParent: parent, name: projectName }),
-  })
-  if (
-    !result ||
-    typeof result !== "object" ||
-    typeof (result as Record<string, unknown>).directory !== "string" ||
-    typeof (result as Record<string, unknown>).sourceDirectory !== "string" ||
-    typeof (result as Record<string, unknown>).cleanupPending !== "boolean"
-  ) {
-    throw new Error("POST project/current/promote-anonymous returned an invalid result")
-  }
-  return result as AnonymousProjectPromotionResult
-}
-
-/** Rename one project record without renaming its workspace directory. */
-export async function renameProjectRecord(
-  directory: string,
-  name: string,
-  authority = captureApiAuthority(),
-): Promise<ProjectRenameResult> {
-  assertApiAuthorityCurrent(authority)
-  const projectDirectory = directory.trim()
-  const projectName = name.trim()
-  if (!projectDirectory) throw new Error("renameProjectRecord requires a project directory")
-  if (!projectName) throw new Error("renameProjectRecord requires a project name")
-  const query = new URLSearchParams({ directory: projectDirectory })
-  const result: unknown = await apiJson(`project/current?${query.toString()}`, {
-    authority,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: projectName }),
-  })
-  if (
-    !result ||
-    typeof result !== "object" ||
-    typeof (result as Record<string, unknown>).id !== "string" ||
-    typeof (result as Record<string, unknown>).worktree !== "string" ||
-    typeof (result as Record<string, unknown>).name !== "string" ||
-    !(result as Record<string, unknown>).name
-  ) {
-    throw new Error("PATCH project/current returned an invalid ProjectRenameResult")
-  }
-  return result as ProjectRenameResult
-}
-
-/**
- * Delete one project's OpenCorvus-owned state through the canonical backend
- * lifecycle. The workspace source directory is intentionally outside that
- * endpoint's deletion boundary.
- */
-export async function deleteProjectState(
-  directory: string,
-  provenance: TaskCancellationRequestBodyValue,
-  authority = captureApiAuthority(),
-): Promise<ProjectDeleteOutcome> {
-  assertApiAuthorityCurrent(authority)
-  const projectDirectory = directory.trim()
-  if (!projectDirectory) throw new Error("deleteProjectState requires a project directory")
-  const body = TaskCancellationRequestBody.parse(provenance)
-  const operationKey = projectDirectoryKey(projectDirectory)
-  const existing = projectDeletionOperations.get(operationKey)
-  if (existing && isApiAuthorityCurrent(existing.authority)) return existing.promise
-
-  const operation = (async (): Promise<ProjectDeleteOutcome> => {
-    const query = new URLSearchParams({ directory: projectDirectory })
-    let result: unknown
-    try {
-      result = await apiJson(
-        `project/current?${query.toString()}`,
-        serverSettledRequest({
-          authority,
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-      )
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) {
-        return { status: "already_absent", directory: projectDirectory }
-      }
-      throw error
-    }
-    if (
-      !result ||
-      typeof result !== "object" ||
-      (result as Record<string, unknown>).ok !== true ||
-      typeof (result as Record<string, unknown>).projectID !== "string" ||
-      typeof (result as Record<string, unknown>).directory !== "string" ||
-      !["committed", "committed_with_residue"].includes(String((result as Record<string, unknown>).status)) ||
-      (() => {
-        const residue = (result as Record<string, unknown>).residue
-        return (
-          !Array.isArray(residue) ||
-          residue.some(
-            (item) =>
-              !item ||
-              typeof item !== "object" ||
-              typeof (item as Record<string, unknown>).path !== "string" ||
-              typeof (item as Record<string, unknown>).message !== "string",
-          )
-        )
-      })() ||
-      !Number.isInteger((result as Record<string, unknown>).deletedTaskCount) ||
-      Number((result as Record<string, unknown>).deletedTaskCount) < 0
-    ) {
-      throw new Error("DELETE project/current returned an invalid ProjectDeleteResult")
-    }
-    return { status: "deleted", result: result as ProjectDeleteResult }
-  })()
-  const pending = { authority, promise: operation }
-  projectDeletionOperations.set(operationKey, pending)
-  try {
-    return await operation
-  } finally {
-    if (projectDeletionOperations.get(operationKey) === pending) projectDeletionOperations.delete(operationKey)
-  }
-}
-
-// ── enterEmptyWorkspace ──
-
-/**
- * Switch to the "empty" workspace (no task selected).
- * - Clears the selected source.
- * - Optionally restores the saved/temp directory.
- * - Clears all runtime state.
- * Mirrors workspace.js enterEmptyWorkspace.
- */
-export function enterEmptyWorkspace(options: EnterEmptyWorkspaceOptions = {}): void {
-  batch(() => {
-    setSelectedSource(null)
-    restoreDraftComposerModel()
-    if (options.restoreDirectory !== false) {
-      restoreWorkspaceDirectory()
-    }
-    clearWorkspaceRuntime()
-  })
-}
-
 /** Produce a user-facing error message: translated key + error summary (with cause, without JS stack frames). */
 function errorText(key: string, error: unknown): string {
   const detail = formatErrorSummary(error)
@@ -670,23 +199,6 @@ function joinPath(base: string, value: string): string {
   if (/[\\/]$/.test(base)) return `${base}${value}`
   const sep = base.includes("\\") ? "\\" : "/"
   return `${base}${sep}${value}`
-}
-
-function clearSelectedWorkItem(): void {
-  batch(() => {
-    clearConversationRuntime("project-selection")
-    setSelectedSource(null)
-    setBoardStore({
-      board: null,
-      loading: false,
-      taskSwitching: false,
-      taskSequence: 0,
-      boardEtag: "",
-      boardQueued: false,
-      snapshotVersion: "",
-    })
-    restoreDraftComposerModel()
-  })
 }
 
 // ── Tauri file / directory pickers ──
@@ -743,21 +255,6 @@ export async function chooseWorkspaceDirectory(options: {
   return result.confirmed ? checkedDirectory : ""
 }
 
-// ── Directory helper functions ──
-
-/**
- * Returns the currently active working directory for project-scoped UI.
- */
-export function activeDirectory(): string {
-  return activeProjectDirectory()
-}
-
-export function syncActiveDirectoryApiContext(): string {
-  const directory = activeDirectory()
-  configureApi({ directory })
-  return directory
-}
-
 export async function loadDiscoveredProjects(authority = captureApiAuthority()): Promise<ProjectDiscovery> {
   const result = await apiJson("global/projects/discover", { authority })
   const root = typeof result?.root === "string" ? result.root : ""
@@ -773,279 +270,6 @@ export async function loadDiscoveredProjects(authority = captureApiAuthority()):
         }))
     : []
   return { root, defaultDirectory, projects }
-}
-
-// ── applyDirectory ──
-
-export interface ApplyDirectoryOptions {
-  authority?: ApiAuthority
-  /** Explicit caller cancellation; ordinary wall-clock time does not cancel project mutations. */
-  signal?: AbortSignal
-  /** Shared selection intent that must still own boardStore.selectEpoch. */
-  selectionEpoch: number
-  /**
-   * When true, `next` is written as the saved directory.
-   * When false, the saved directory is cleared.
-   * When omitted (null/undefined), the saved directory is unchanged.
-   */
-  save?: boolean
-  /**
-   * When false, skip persisting overlay settings after the switch.
-   * Defaults to true.
-   */
-  persist?: boolean
-  /**
-   * When false, skip restoring the initial workspace after the reload.
-   * Defaults to true.
-   */
-  restoreWorkspace?: boolean
-  /**
-   * Internal task-selection handoff: selectTask owns the target task hydrate
-   * after a cross-directory switch, so it keeps selection lifecycle control.
-   * Manual directory switches must leave this unset so stale task ids cannot
-   * survive after project projections are cleared.
-   */
-  preserveSelection?: boolean
-}
-
-/**
- * Switch the active working directory, update related store fields, and
- * trigger a project-scope reload via the .
- */
-export function beginWorkspaceSelection(): number {
-  const epoch = boardStore.selectEpoch + 1
-  setAppStore("workspaceLocationError", null)
-  setBoardStore("selectEpoch", epoch)
-  return epoch
-}
-
-/**
- * Transfer selection ownership to a non-work-item surface. A stable selected
- * work item remains available when the operator returns, while a partially
- * hydrated selection is cleared so its former owner cannot leave a stuck busy
- * projection behind.
- */
-export function supersedePendingWorkspaceSelection(): number {
-  if (fileEditorReserved()) return boardStore.selectEpoch
-  const pending = boardStore.taskSwitching
-  const epoch = beginWorkspaceSelection()
-  if (!pending) return epoch
-  stopSSE()
-  clearSelectedWorkItem()
-  return epoch
-}
-
-export function ownsWorkspaceSelection(epoch: number): boolean {
-  return boardStore.selectEpoch === epoch
-}
-
-let workspaceAdmissionSequence = 0
-
-/** This intent belongs to the same admission sequence as ordinary navigation. */
-export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseHandle> {
-  if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
-  let sequence = workspaceAdmissionSequence
-  const previousEpoch = boardStore.selectEpoch
-  const authority = captureApiAuthority()
-  const isCurrent = () =>
-    sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch) && isApiAuthorityCurrent(authority)
-  return async () => {
-    if (!isCurrent()) throw new FileEditorAdmissionError("superseded")
-    sequence = ++workspaceAdmissionSequence
-    const prepared = await prepareFileEditorClose({
-      isCurrent,
-      commit: () => {
-        retireConnectionProjections(true)
-        enterDirectoryFreeWorkspace("", beginWorkspaceSelection())
-      },
-    })
-    if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
-    return prepared.handle
-  }
-}
-
-export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
-
-export function isWorkspaceSelectionReady(target: BoardSource): boolean {
-  const current = boardStore.selectedSource
-  if (!current || current.kind !== target.kind || current.id !== target.id) return false
-  if (
-    projectDirectoryKey(current.directory || activeDirectory()) !==
-    projectDirectoryKey(target.directory || activeDirectory())
-  )
-    return false
-  if (
-    current.kind === "session" &&
-    target.kind === "session" &&
-    (current.sessionKind !== target.sessionKind || current.experience !== target.experience)
-  )
-    return false
-  if (target.kind === "task" && boardStore.taskSelectionError?.taskID === target.id) return false
-  if (boardStore.taskSwitching) return true
-  return target.kind === "session"
-    ? boardStore.board?.kind === "session" && boardStore.board.sessionID === target.id
-    : boardStore.board?.task?.id === target.id
-}
-
-/** Admit a user navigation before either its file owner or workspace changes. */
-export function requestWorkspaceSelection(target?: BoardSource | "project-launch"): Promise<WorkspaceAdmission> {
-  return admitWorkspaceSelection(target)
-}
-
-async function admitWorkspaceSelection(
-  target?: BoardSource | "project-launch",
-  observer?: { requested?: (sequence: number) => void; committed?: (epoch: number) => void },
-): Promise<WorkspaceAdmission> {
-  if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
-  const sequence = ++workspaceAdmissionSequence
-  observer?.requested?.(sequence)
-  if (target && target !== "project-launch" && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
-  const launcher = target === "project-launch" && !boardStore.selectedSource && !boardStore.taskSwitching
-  const targetDirectory = launcher
-    ? activeDirectory().trim()
-    : target && target !== "project-launch"
-      ? (target.directory || "").trim()
-      : ""
-  const previousEpoch = boardStore.selectEpoch
-  let epoch = previousEpoch
-  const accepted = targetDirectory
-    ? await reconcileFileTabsForProject(targetDirectory, {
-        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
-        commit: () => {
-          epoch = beginWorkspaceSelection()
-          observer?.committed?.(epoch)
-        },
-      })
-    : await closeFileEditor({
-        isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
-        commit: () => {
-          epoch = beginWorkspaceSelection()
-          observer?.committed?.(epoch)
-        },
-      })
-  if (!accepted) throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
-  const retainedProjectFiles = Boolean(targetDirectory) && (launcher || openFileTabs().length > 0)
-  return retainedProjectFiles ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
-}
-
-// An accepted directory may still owe persistence or a scoped reload.
-let pendingHydrationEpoch: number | undefined
-
-export async function applyDirectory(next: string, options: ApplyDirectoryOptions): Promise<boolean> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const owns = () => ownsWorkspaceSelection(options.selectionEpoch) && isApiAuthorityCurrent(authority)
-  if (!owns()) return false
-  const save = options.save === true ? next : options.save === false ? "" : null
-
-  const curDir = settingsStore.directory
-  const curSaved = settingsStore.savedDirectory
-
-  if (next === curDir && pendingHydrationEpoch !== settingsStore.directoryEpoch && (save === null || save === curSaved)) {
-    if (options.preserveSelection !== true) {
-      stopSSE()
-      clearSelectedWorkItem()
-    }
-    // Selecting the same project can retire a startup read or the independent
-    // provider request, even after the other scoped readers have completed.
-    if (next && appStore.connected && activeProjectDirectory() === next &&
-        (appStore.config === null || appStore.providerCatalog === null || appStore.providerLoadIssues.length > 0)) {
-      return hydrate()
-    }
-    console.log("[applyDir] directory unchanged", { next, save, dir: curDir, saved: curSaved })
-    return true
-  }
-
-  // A global health probe cannot validate a project directory. Once connected,
-  // let the scoped reads below report their own failures.
-  if (!appStore.connected) {
-    let unavailableCause: unknown
-    const ok = await checkConnection({
-      background: true,
-      authority,
-      onUnavailable: (_authority, cause) => {
-        unavailableCause = cause
-        return undefined
-      },
-    })
-    if (!owns()) return false
-    if (!ok) {
-      console.warn("[applyDir] connection failed, rejecting switch", unavailableCause)
-      throw new Error(t("cwd.set_failed"), unavailableCause !== undefined ? { cause: unavailableCause } : undefined)
-    }
-  }
-
-  // The preference offers initialization on an explicit directory opening;
-  // browsing alone never authorizes a repository identity mutation, and
-  // selecting an existing Mission/Task/Session must not block on GET /vcs.
-  if (settingsStore.initGit && options.preserveSelection !== true) {
-    const vcs = await apiJson(`vcs?${new URLSearchParams({ directory: next })}`, { signal: options.signal, authority })
-    if (!owns()) return false
-    if (vcs?.initialized === false) {
-      const choice = await showAppDialog({
-        title: t("git.init"),
-        message: t("git.init_required"),
-        cancel: true,
-        okLabel: t("git.init"),
-      })
-      if (!owns()) return false
-      if (choice.confirmed) await initializeProjectDirectoryGit(next, { signal: options.signal, authority })
-    }
-    if (!owns()) return false
-  }
-
-  console.log("[applyDir] switching", { from: curDir, to: next, save })
-
-  batch(() => {
-    stopSSE()
-    if (options.preserveSelection !== true) {
-      clearSelectedWorkItem()
-    }
-    setSettingsStore("directoryEpoch", (n: number) => n + 1)
-    setSettingsStore("directory", next)
-    if (save !== null) setSettingsStore("savedDirectory", save)
-
-    // Reactive readers must observe the directory and its API context together.
-    configureApi({ directory: next })
-    setBoardStore("pendingTasks", [])
-    pendingHydrationEpoch = settingsStore.directoryEpoch
-    setSettingsStore("workspaceTaskID", "")
-    setSettingsStore("workspaceDirectory", "")
-    clearProjectScopeData()
-  })
-
-  if (options.persist !== false) {
-    // Persist the cleared workspace memory through the settings owner before
-    // the switch continues, so a reload cannot restore the previous directory.
-    await saveSettings({
-      fields: save === null ? ["workspaceTaskID", "workspaceDirectory"] : ["directory", "workspaceTaskID", "workspaceDirectory"],
-    })
-  }
-
-  if (!owns()) return false
-
-  return hydrate()
-
-  async function hydrate() {
-    // Capture epoch before entering async phase — if another applyDirectory
-    // call supersedes us while we await, our epoch will be stale.
-    const epoch = settingsStore.directoryEpoch
-    pendingHydrationEpoch = epoch
-
-    console.log("[applyDir] reloading project scope")
-    const issues = await reloadProjectScope({ ...options, authority })
-
-    if (epoch !== settingsStore.directoryEpoch || !owns()) {
-      console.log("[applyDir] superseded after reload, discarding")
-      return false
-    }
-    void refreshProjectMemory().catch((error) =>
-      AppLog.warn("project-memory", "Project MEMORY.MD status refresh failed", { error: String(error) }),
-    )
-    if (!issues.length) pendingHydrationEpoch = undefined
-    console.log("[applyDir] done, tasks=", boardStore.tasks.length)
-    return true
-  }
 }
 
 // ── browseDirectory ──
@@ -1266,7 +490,6 @@ async function openProjectPathInWorkbench(
   const directory = document ? document.target.directory : activeDirectory().trim()
   const rawTarget = typeof target === "string" ? target : ""
   if (!directory || !rawTarget) return
-  const { openFileReference } = await import("./file-workbench")
   assertApiAuthorityCurrent(authority)
   await openFileReference(rawTarget, { directory, authority }, fileReferenceReveal(location), document)
 }
@@ -1324,19 +547,6 @@ export async function ensureDefaultDirectory(authority = captureApiAuthority()):
   if (workspaceEpoch !== settingsStore.workspaceEpoch || directoryEpoch !== settingsStore.directoryEpoch) return false
   setProjectDirectoryContext(discovery.defaultDirectory, false)
   return Boolean(discovery.defaultDirectory)
-}
-
-async function createAnonymousProject(authority: ApiAuthority): Promise<string> {
-  const result: unknown = await apiJson("global/projects/anonymous", serverSettledRequest({ method: "POST", authority }))
-  if (
-    !result ||
-    typeof result !== "object" ||
-    typeof (result as Record<string, unknown>).directory !== "string" ||
-    !(result as Record<string, string>).directory.trim()
-  ) {
-    throw new Error("global/projects/anonymous returned an invalid directory")
-  }
-  return (result as Record<string, string>).directory.trim()
 }
 
 /**

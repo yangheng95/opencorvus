@@ -1,0 +1,299 @@
+import { batch, createSignal, type Accessor, type Setter } from "solid-js"
+import type { SourceFileRange } from "@opencorvus-ai/sdk"
+import { assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "../api"
+import type { StoredAttachmentReference } from "../attachment-reference"
+import type { FileDocumentPosition } from "../../utils/file-reference"
+
+export interface FileOperationScope {
+  directory: string
+  authority?: ApiAuthority
+}
+
+export interface FileEditorTarget extends FileOperationScope {
+  attachment?: StoredAttachmentReference
+  path: string
+  range?: SourceFileRange
+  markdownSection?: string
+  sourceAbsolutePath?: string
+  displayName?: string
+  documentPosition?: FileDocumentPosition
+  previousDocument?: FileEditorTarget
+}
+
+export interface FileDocumentOrigin {
+  target: FileEditorTarget
+  position?: FileDocumentPosition
+}
+
+export interface OpenFileTab {
+  readonly id: string
+  readonly target: FileEditorTarget
+}
+
+export interface FileEditorNavigationOwner {
+  confirmLeave: () => Promise<number | null>
+  getRevision: () => number
+  isBusy: () => boolean
+  isDirty: () => boolean
+  save?: () => Promise<boolean>
+  getDraftText?: () => string | undefined
+  resourceID?: () => string | undefined
+  previewPaths?: () => Iterable<string>
+  requestDiskCheck?: (previewPaths?: readonly string[]) => void
+}
+
+export interface FileEditorCommitBoundary {
+  isCurrent: () => boolean
+  commit: () => void
+}
+
+export interface FileEditorCloseHandle {
+  isCurrent: () => boolean
+  commit: () => void
+  release: () => void
+}
+
+export type FileEditorClosePreparation =
+  | { status: "ready"; handle: FileEditorCloseHandle }
+  | { status: "cancelled" | "superseded" | "busy" }
+
+export class FileEditorAdmissionError extends DOMException {
+  constructor(readonly reason: "cancelled" | "superseded" | "busy") {
+    super(`File editor admission ${reason}`, "AbortError")
+  }
+}
+
+export interface FileTabRegistry {
+  openFileTabs: Accessor<OpenFileTab[]>
+  setOpenFileTabs: Setter<OpenFileTab[]>
+  activeFileTabID: Accessor<string | null>
+  setActiveFileTabID: (tabID: string | null) => void
+  fileTabByID: (tabID: string) => OpenFileTab | undefined
+  fileTargetForTab: (tabID: string) => FileEditorTarget | null
+  selectedFileTarget: Accessor<FileEditorTarget | null>
+  fileEditorOwners: Accessor<ReadonlyMap<string, FileEditorNavigationOwner>>
+  bumpFileWorkbenchRevision: () => void
+}
+
+export function sameFileEditorResource(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
+  return (
+    left?.path === right?.path &&
+    left?.attachment?.url === right?.attachment?.url &&
+    left?.directory === right?.directory &&
+    left?.sourceAbsolutePath === right?.sourceAbsolutePath
+  )
+}
+
+export function nextActiveFileTabAfterRemoval(
+  current: readonly OpenFileTab[],
+  removedIDs: ReadonlySet<string>,
+  currentActiveID: string | null,
+): string | null {
+  const remaining = current.filter((tab) => !removedIDs.has(tab.id))
+  if (remaining.length === 0) return null
+  if (currentActiveID && remaining.some((tab) => tab.id === currentActiveID)) return currentActiveID
+  const remainingIDs = new Set(remaining.map((tab) => tab.id))
+  const activeIndex = current.findIndex((tab) => tab.id === currentActiveID)
+  const previousTab =
+    activeIndex < 0
+      ? undefined
+      : current
+          .slice(0, activeIndex)
+          .reverse()
+          .find((tab) => remainingIDs.has(tab.id))
+  const nextTab = current.slice(Math.max(0, activeIndex + 1)).find((tab) => remainingIDs.has(tab.id))
+  return previousTab?.id ?? nextTab?.id ?? remaining[0]!.id
+}
+
+interface TabAdmissionSnapshot {
+  readonly tabID: string
+  readonly target: FileEditorTarget
+  readonly owner: FileEditorNavigationOwner | undefined
+  approvedRevision: number
+}
+
+export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetForTab }: FileTabRegistry) {
+  const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
+
+  const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
+    tabID: string
+    target: FileEditorTarget
+    authority: ApiAuthority
+    revealRevision: number
+  }>()
+
+  let fileEditorNavigationGeneration = 0
+  const [fileEditorAdmission, setFileEditorAdmission] = createSignal<{ phase: "preparing" | "reserved" }>()
+  const fileEditorAdmissionPhase = () => fileEditorAdmission()?.phase ?? "idle"
+  const fileEditorReserved = () => fileEditorAdmissionPhase() === "reserved"
+
+  function assertFileEditorAvailable(): void {
+    if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
+  }
+
+  function fileEditorNavigationBlockedTabID(): string | null {
+    const blocked = blockedFileNavigation()
+    if (!blocked) return null
+    const current = fileTargetForTab(blocked.tabID)
+    if (
+      current &&
+      current === blocked.target &&
+      blocked.revealRevision === fileEditorRevealRevision() &&
+      isApiAuthorityCurrent(blocked.authority)
+    ) {
+      return blocked.tabID
+    }
+    return null
+  }
+
+  function fileEditorNavigationBlocked(): boolean {
+    return fileEditorNavigationBlockedTabID() !== null
+  }
+
+  async function prepareFileTabsAdmission(input: {
+    affectedTabIDs: readonly string[]
+    needsDecision: boolean
+    apply: () => void
+    authority: ApiAuthority
+    boundary?: FileEditorCommitBoundary
+  }): Promise<FileEditorClosePreparation> {
+    const { affectedTabIDs, needsDecision, apply, authority, boundary } = input
+    assertApiAuthorityCurrent(authority)
+    if (fileEditorReserved()) return { status: "busy" }
+
+    const generation = ++fileEditorNavigationGeneration
+    const tabs = openFileTabs()
+    const owners = fileEditorOwners()
+    const snapshots: TabAdmissionSnapshot[] = []
+    for (const tabID of affectedTabIDs) {
+      const tab = tabs.find((item) => item.id === tabID)
+      if (!tab) continue
+      const owner = owners.get(tabID)
+      if (owner?.isBusy()) return { status: "busy" }
+      snapshots.push({ tabID, target: tab.target, owner, approvedRevision: owner?.getRevision() ?? 0 })
+    }
+
+    const preparation = { phase: "preparing" } as const
+    setFileEditorAdmission(preparation)
+
+    const snapshotsCurrent = (): boolean => {
+      const latestOwners = fileEditorOwners()
+      for (const snap of snapshots) {
+        const currentTarget = fileTargetForTab(snap.tabID)
+        const currentOwner = latestOwners.get(snap.tabID)
+        if (!sameFileEditorResource(snap.target, currentTarget)) return false
+        if (currentOwner !== snap.owner) return false
+        if (snap.owner && snap.owner.getRevision() !== snap.approvedRevision) return false
+      }
+      return true
+    }
+
+    try {
+      for (const snap of snapshots) {
+        if (needsDecision && snap.owner) {
+          const revision = await snap.owner.confirmLeave()
+          assertApiAuthorityCurrent(authority)
+          if (revision === null) return { status: "cancelled" }
+          snap.approvedRevision = revision
+        } else if (snap.owner) {
+          snap.approvedRevision = snap.owner.getRevision()
+        }
+        if (
+          generation !== fileEditorNavigationGeneration ||
+          fileEditorAdmission() !== preparation ||
+          (boundary && !boundary.isCurrent()) ||
+          !snapshotsCurrent()
+        ) {
+          return { status: "superseded" }
+        }
+      }
+
+      for (const snap of snapshots) {
+        if (snap.owner?.isBusy()) return { status: "busy" }
+      }
+
+      const reservation = { phase: "reserved" } as const
+      setFileEditorAdmission(reservation)
+      const release = () => {
+        if (fileEditorAdmission() === reservation) setFileEditorAdmission(undefined)
+      }
+      return {
+        status: "ready",
+        handle: {
+          isCurrent: () =>
+            fileEditorAdmission() === reservation &&
+            generation === fileEditorNavigationGeneration &&
+            snapshotsCurrent() &&
+            isApiAuthorityCurrent(authority) &&
+            (!boundary || boundary.isCurrent()),
+          commit: () => {
+            if (fileEditorAdmission() !== reservation) return
+            batch(() => {
+              setBlockedFileNavigation(undefined)
+              apply()
+              try {
+                boundary?.commit()
+              } finally {
+                release()
+              }
+            })
+          },
+          release,
+        },
+      }
+    } finally {
+      if (fileEditorAdmission() === preparation) setFileEditorAdmission(undefined)
+    }
+  }
+
+  async function runTabAdmission(input: {
+    affectedTabIDs: readonly string[]
+    needsDecision: boolean
+    apply: () => void
+    authority: ApiAuthority
+    boundary?: FileEditorCommitBoundary
+    reveal?: boolean
+    blockedTabID?: string
+  }): Promise<boolean> {
+    const blockedID = input.blockedTabID
+    const blockedTarget = blockedID ? fileTargetForTab(blockedID) : null
+    const revealRevision = fileEditorRevealRevision()
+    const result = await prepareFileTabsAdmission(input)
+    if (result.status !== "ready") {
+      if (
+        result.status === "busy" &&
+        blockedID &&
+        blockedTarget &&
+        fileTargetForTab(blockedID) === blockedTarget &&
+        fileEditorRevealRevision() === revealRevision &&
+        isApiAuthorityCurrent(input.authority)
+      ) {
+        setBlockedFileNavigation({
+          tabID: blockedID,
+          target: blockedTarget,
+          authority: input.authority,
+          revealRevision,
+        })
+      }
+      return false
+    }
+    try {
+      assertApiAuthorityCurrent(input.authority)
+      if (!result.handle.isCurrent()) return false
+      batch(() => {
+        result.handle.commit()
+        if (input.reveal) setFileEditorRevealRevision((value) => value + 1)
+      })
+      return true
+    } finally {
+      result.handle.release()
+    }
+  }
+
+  return {
+    prepareFileTabsAdmission, runTabAdmission, assertFileEditorAvailable, fileEditorReserved,
+    fileEditorAdmissionPhase, fileEditorRevealRevision, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
+  }
+}
+
+export type TabAdmission = ReturnType<typeof createTabAdmission>

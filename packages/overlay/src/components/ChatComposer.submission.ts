@@ -1,0 +1,401 @@
+import { createSignal, createMemo, createEffect, onCleanup, on } from "solid-js"
+import { t } from "../utils/i18n"
+import { type AcceptedSessionInput } from "../store/messages"
+import { publishedCardTreeVersion } from "../store/card-tree"
+import { hasSettledSessionReply } from "../services/tree-writer"
+import { createComposerPrediction } from "../services/composer-prediction"
+import { boardStore } from "../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { fileEditorReserved } from "../services/file-workbench"
+import {
+  reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
+  type ComposerDraftRevision, composerDraftText, composerQuotation, normalizeComposerDraftKey,
+} from "../services/composer-draft"
+import {
+  busyEnterBehavior, entryEditableText, laneForBusyEnterBehavior, sessionInboxEdits,
+  sessionInboxHasPending, sessionInboxView, type SessionInboxLane,
+} from "../store/session-inbox"
+import { appStore } from "../store/app"
+import { composerPrimaryAction } from "../services/composer-primary-action"
+import { parseComposerCommand } from "../utils/composer-command"
+import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
+import { composerMentionQueryKey, resolveComposerMentionDirectives } from "../services/composer-mention"
+import { quotedPrompt } from "../services/quotation"
+import {
+  sameAttachmentReferences, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY, type ChatComposerProps,
+} from "./ChatComposer.contract"
+import { utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
+import type { createComposerCatalog } from "./ChatComposer.catalog"
+import type { createComposerAttachments } from "./ChatComposer.attachments"
+
+export function createComposerSubmission(
+  props: ChatComposerProps,
+  catalog: ReturnType<typeof createComposerCatalog>,
+  files: ReturnType<typeof createComposerAttachments>,
+) {
+  const {
+    busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
+    mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
+    moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
+    applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
+  } = catalog
+  const { attachments, uploadingCount, setAttachments } = files
+
+  const parkedInbox = createMemo(() => {
+    const target = props.sessionInbox
+    if (!target) return
+    const view = sessionInboxView(target.sessionID)
+    if (view?.parked && (view.nextTurn.length || view.nextStep.length)) return view
+  })
+  // A new submission also resumes a parked queue. Edits retained for copying
+  // after an item left the queue are independent of the current pending items.
+  const parkedEditPending = createMemo(() => {
+    const view = parkedInbox()
+    if (!view) return false
+    return sessionInboxEdits(view.sessionID).some((edit) => {
+      const entry = view.nextTurn.find((item) => item.id === edit.id) ?? view.nextStep.find((item) => item.id === edit.id)
+      return entry && entryEditableText(entry) !== edit.text
+    })
+  })
+  const busyQueueModeActive = createMemo(() => Boolean(props.sessionInbox && busy()))
+  const activeBusyLane = createMemo<SessionInboxLane>(() => laneForBusyEnterBehavior(busyEnterBehavior(), false))
+  let pendingSubmitLane: SessionInboxLane | undefined
+
+  const [submissionError, setSubmissionError] = createSignal<{
+    cause: unknown
+    outcome: "preparation_failed" | "receipt_unconfirmed" | "accepted"
+    acceptedInput?: AcceptedSessionInput
+  }>()
+  createEffect(() => {
+    const failure = submissionError()
+    if (failure?.outcome !== "accepted" || !failure.acceptedInput) return
+    publishedCardTreeVersion()
+    if (hasSettledSessionReply(failure.acceptedInput)) setSubmissionError(undefined)
+  })
+  createEffect(
+    on(
+      () => props.draftKey,
+      () => setSubmissionError(undefined),
+    ),
+  )
+  const [submitting, setSubmitting] = createSignal(false)
+  let submissionGeneration = 0
+  onCleanup(() => { submissionGeneration += 1 })
+  createEffect(
+    on(
+      () => captureApiAuthority().revision,
+      () => {
+        submissionGeneration += 1
+        setSubmitting(false)
+        setSubmissionError(undefined)
+      },
+    ),
+  )
+
+  const modelAvailable = createMemo(() => Boolean(appStore.composerModel.trim()) || !boardStore.selectedSource)
+  const localCommand = createMemo(() => {
+    const command = parseComposerCommand(text())
+    if (command.kind === "goal" && props.onGoal) return command
+    if (command.kind === "side" && props.onSideChat && !composerQuotation(props.draftKey) && attachments().length === 0)
+      return command
+    if (
+      command.kind === "fork" &&
+      props.onForkConversation &&
+      !composerQuotation(props.draftKey) &&
+      attachments().length === 0
+    )
+      return command
+    return undefined
+  })
+
+  const [composing, setComposing] = createSignal(false)
+  const stopping = () => props.stopping === true
+  const prediction = createComposerPrediction({
+    target: () => props.activeComposerContext?.kind === "chat" ? props.sessionInbox : undefined,
+    draftKey: () => props.draftKey ?? "",
+    busy,
+    available: () => composerEnabled() && !submitting() && !stopping() && !fileEditorReserved() &&
+      !submissionError() && !composing() && !mentionMenuOpen() && !text() && !attachments().length &&
+      !uploadingCount() && !composerQuotation(props.draftKey),
+  })
+
+  function takePrediction() {
+    const value = prediction.text()
+    const owner = prediction.current()
+    const key = props.draftKey
+    if (!owner || !value || !key || elements.textareaRef.value || !focused()) return false
+    prediction.dismiss()
+    void acceptComposerPrediction(key, value, () => owner === prediction.current() && !elements.textareaRef.value)
+      .then((accepted) => {
+        if (!accepted || props.draftKey !== key || text() !== value || !elements.textareaRef?.isConnected) return
+        elements.textareaRef.setSelectionRange(value.length, value.length)
+        updateCaretFromTextarea()
+      }).catch(reportDraftFailure)
+    return true
+  }
+
+  const composerContext = createMemo(() => props.conversationActive
+    ? props.activeComposerContext
+    : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar })
+  const hasDraft = createMemo(() => {
+    if (text().trim()) return true
+    const kind = composerContext()?.kind
+    return (kind === "chat" || kind === "task") && attachments().length > 0
+  })
+  const showLargeRequestWarning = createMemo(() => utf8ByteLength(text()) > REQUEST_PERFORMANCE_WARNING_BYTES)
+
+  async function handleSubmit(e: SubmitEvent) {
+    const requestedLane = pendingSubmitLane
+    pendingSubmitLane = undefined
+    e.preventDefault()
+    if (fileEditorReserved()) return
+    if (submitting()) return
+    if (uploadingCount() > 0) return
+    if (!composerEnabled()) return
+    if (parkedEditPending() && !localCommand()) return
+    if (!modelAvailable() && !localCommand()) return
+    if (!hasDraft()) return
+    const authoredText = text()
+    const trimmed = authoredText.trim()
+    const sentAttachments = attachments().map((attachment) => ({ ...attachment }))
+    const submittedDraftKey = props.draftKey
+    const authority = captureApiAuthority()
+    const generation = ++submissionGeneration
+    const owns = () => generation === submissionGeneration && isApiAuthorityCurrent(authority)
+    const quote = composerQuotation(submittedDraftKey)
+    const quotation = quote ? { ...quote } : undefined
+    let scope = { key: normalizeComposerDraftKey(submittedDraftKey), epoch: boardStore.selectEpoch }
+    let dispatched = false
+    let accepted = false
+    let acceptedInput: AcceptedSessionInput | undefined
+    let revision: ComposerDraftRevision | undefined
+    const ownsScope = () => owns() && normalizeComposerDraftKey(props.draftKey) === scope.key && boardStore.selectEpoch === scope.epoch
+    setSubmissionError(undefined)
+    setSubmitting(true)
+    try {
+      const command = localCommand()
+      if (command?.kind === "goal" && props.onGoal) {
+        writeDraftText(command.text)
+        elements.textareaRef?.focus()
+        props.onGoal()
+        return
+      }
+      if (command?.kind === "side" && props.onSideChat) {
+        await props.onSideChat(command.text, captureComposerDraftRevision(submittedDraftKey))
+        return
+      }
+      if (command?.kind === "fork" && props.onForkConversation) {
+        await props.onForkConversation(command.text, captureComposerDraftRevision(submittedDraftKey))
+        return
+      }
+      const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
+
+      const queueLane: SessionInboxLane | undefined =
+        props.sessionInbox && (busy() || stopping() || sessionInboxHasPending(props.sessionInbox.sessionID))
+          ? requestedLane ?? (busy() ? activeBusyLane() : "next_turn")
+          : undefined
+      const submission: ComposerSubmissionCallbacks = {
+        onScope: (key, epoch) => {
+          if (!owns()) throw new DOMException("Composer submission retired", "AbortError")
+          scope = { key: normalizeComposerDraftKey(key), epoch }
+        },
+        onDispatch: () => {
+          if (!owns() || normalizeComposerDraftKey(props.draftKey) !== scope.key)
+            throw new DOMException("Composer submission source superseded", "AbortError")
+          scope.epoch = boardStore.selectEpoch
+          const currentQuotation = composerQuotation(scope.key)
+          if (
+            composerDraftText(scope.key) === authoredText &&
+            currentQuotation?.text === quotation?.text &&
+            currentQuotation?.sessionID === quotation?.sessionID &&
+            currentQuotation?.messageID === quotation?.messageID &&
+            sameAttachmentReferences(attachments(), sentAttachments)
+          ) revision = captureComposerDraftRevision(scope.key)
+          dispatched = true
+        },
+        onAccepted: (input) => {
+          if (!dispatched || accepted) return
+          accepted = true
+          acceptedInput = input
+          const current = ownsScope()
+          if (current) {
+            setSubmitting(false)
+            props.onAcceptedSubmit()
+          }
+          if (!isApiAuthorityCurrent(authority) || !revision || revision.entry.text !== authoredText) return
+          if (current && !sameAttachmentReferences(attachments(), sentAttachments)) return
+          void clearComposerDraftRevision(revision).then((cleared) => {
+            if (
+              !cleared ||
+              !current ||
+              !ownsScope() ||
+              composerDraftText(scope.key) ||
+              composerQuotation(scope.key) ||
+              !sameAttachmentReferences(attachments(), sentAttachments)
+            ) return
+            writeText("")
+            setCaretPosition(0)
+            resetMentionInteraction()
+            setAttachments([])
+            if (elements.textareaRef?.isConnected) elements.textareaRef.setSelectionRange(0, 0)
+          }).catch(reportDraftFailure)
+        },
+      }
+      await props.onSubmit(
+        quotedPrompt(trimmed, quotation),
+        sentAttachments,
+        false,
+        {
+          expertSquadIDs: directives.squadIDs,
+          missionSkillNames: directives.missionSkillNames,
+          queueLane,
+        },
+        submission,
+        authority,
+      )
+      if (!dispatched) throw new Error("Composer submission completed without crossing the dispatch boundary")
+    } catch (error) {
+      if (!ownsScope()) return
+      if (error instanceof DOMException && error.name === "AbortError") return
+      console.error("[ChatComposer] submit failed", error)
+      setSubmissionError({
+        cause: error,
+        acceptedInput,
+        outcome: accepted ? "accepted" : dispatched ? "receipt_unconfirmed" : "preparation_failed",
+      })
+    } finally {
+      if (owns()) setSubmitting(false)
+    }
+  }
+
+  // ── Keyboard: Enter to send, Shift+Enter for newline ──
+
+  function handleKeyDown(e: KeyboardEvent) {
+    if (isComposerImeKeyboardEvent(e)) return
+    if (mentionMenuOpen()) {
+      const query = activeMentionQuery()
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        moveMentionHighlight(e.key === "ArrowDown" ? 1 : -1)
+        return
+      }
+      const confirmOption = selectedMentionOption()
+      if ((e.key === "Enter" || e.key === "Tab") && confirmOption) {
+        e.preventDefault()
+        selectMentionOption(confirmOption)
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        if (query) setDismissedMentionQueryKey(composerMentionQueryKey(query))
+        return
+      }
+    }
+    if (!mentionMenuOpen() && !e.defaultPrevented && !e.repeat && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "Tab" && takePrediction()) {
+        e.preventDefault()
+        return
+      }
+      if (e.key === "Escape" && prediction.text()) {
+        e.preventDefault()
+        e.stopPropagation()
+        prediction.dismiss()
+        return
+      }
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && applyAtomicMentionEdit(e.key)) {
+      e.preventDefault()
+      return
+    }
+    if (
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+      applyAtomicMentionNavigation(e.key === "ArrowLeft" ? "left" : "right")
+    ) {
+      e.preventDefault()
+      return
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+      const hasPrimaryModifier = e.ctrlKey || e.metaKey
+      if (hasPrimaryModifier && !busyQueueModeActive()) return
+      e.preventDefault()
+      if (!composerEnabled() || primaryAction() === "stop") return
+      if (busyQueueModeActive()) {
+        pendingSubmitLane = laneForBusyEnterBehavior(busyEnterBehavior(), hasPrimaryModifier)
+      } else if (parkedInbox()) {
+        pendingSubmitLane = "next_turn"
+      } else {
+        pendingSubmitLane = undefined
+      }
+      try {
+        elements.formRef?.requestSubmit()
+      } finally {
+        pendingSubmitLane = undefined
+      }
+    }
+  }
+
+  const primaryAction = createMemo(() =>
+    composerPrimaryAction({
+      activeWork: busy(),
+      hasDraft: hasDraft(),
+    }),
+  )
+  const stopMode = createMemo(() => primaryAction() === "stop")
+  const stopCopy = () => props.stopAction && COMPOSER_STOP_COPY[props.stopAction.scope]
+  const stopLabel = () => {
+    const copy = stopCopy()
+    return copy && t(copy.label)
+  }
+  const stopDescription = () => {
+    const copy = stopCopy()
+    return copy ? t(copy.description) : ""
+  }
+
+  const sendDisabledReason = createMemo(() => {
+    if (stopMode()) return stopping() ? "stopping" : undefined
+    if (submitting() || props.availability === "submitting") return "submitting"
+    if (uploadingCount() > 0) return "uploading"
+    if (!composerEnabled()) return "unavailable"
+    if (parkedEditPending() && !localCommand()) return "queue-edit"
+    if (!modelAvailable() && !localCommand()) return "model-required"
+    if (!hasDraft()) return "empty"
+    return undefined
+  })
+  const sendDisabled = () => sendDisabledReason() !== undefined
+
+  // Explain the same state that owns Send availability.
+  const sendTitle = () => {
+    if (stopMode()) return undefined
+    const reason = sendDisabledReason()
+    if (reason === "submitting") return t("chat.disabled_submitting")
+    if (reason === "uploading") return t("chat.attachment_loader.uploading", { count: uploadingCount() })
+    if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
+    if (reason === "queue-edit") return t("queue.finish_edit")
+    if (reason === "model-required") return t("chat.disabled_model_required")
+    if (reason === "empty") return t("chat.disabled_empty")
+    if (localCommand()?.kind === "goal") return t("continuous_goal.open")
+    if (busyQueueModeActive()) {
+      return t(activeBusyLane() === "next_step" ? "chat.busy_send_steer_title" : "chat.busy_send_queue_title")
+    }
+    return t("chat.send_title")
+  }
+  const sendAriaLabel = () => {
+    if (stopMode()) return stopLabel()
+    if (localCommand()?.kind === "goal") return t("continuous_goal.open")
+    if (busyQueueModeActive()) {
+      return t(activeBusyLane() === "next_step" ? "chat.busy_send_steer_label" : "chat.busy_send_queue_label")
+    }
+    return t("chat.send_label")
+  }
+  const sendLabel = sendAriaLabel
+
+  return {
+    composerContext, parkedEditPending, busyQueueModeActive, submissionError, setSubmissionError,
+    setComposing, prediction, showLargeRequestWarning, stopping, handleSubmit, handleKeyDown, primaryAction,
+    stopMode, stopLabel, stopDescription, sendDisabled, sendTitle, sendAriaLabel, sendLabel,
+  }
+}
