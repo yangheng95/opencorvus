@@ -126,24 +126,83 @@
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Provider Discovery Trigger & Popover (.discovery-trigger / .discovery-popover)
-   Zero-intrusion single icon+count trigger in #titlebar opening an
-   on-demand Kobalte Popover for local Auth / API key / model & MCP items.
+   Provider Discovery Bottom-Left Notification Bubble
+   (.discovery-bubble-host / .discovery-bubble-pill / .discovery-popover)
+   Compact bottom-left floating bubble above the sidebar footer that
+   stays inside the left rail footprint and opens an upward Popover
+   for local Auth / API key / model & MCP items without obstructing
+   Home, Conversation, Composer, or Mission Board.
    ───────────────────────────────────────────────────────────── */
 
-.discovery-trigger {
+.discovery-bubble-host {
+  position: fixed;
+  inset-inline-start: var(--ui-left-rail-nav-icon-inset);
+  bottom: calc(48px * var(--ui-scale));
+  z-index: var(--ui-z-toast);
+  max-width: min(calc(232px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  pointer-events: none;
+  transition: bottom var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .discovery-bubble-host {
+  bottom: var(--ui-gap-lg);
+}
+
+.discovery-bubble-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: calc(34px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) var(--ui-gap-xs);
+  gap: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--border-strong);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-satin);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-md);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.discovery-bubble-pill[data-tone="ready"] {
+  border-color: color-mix(in srgb, var(--good) 40%, var(--border-strong));
+}
+
+.discovery-bubble-pill[data-tone="activatable"] {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
+}
+
+.discovery-bubble-pill[data-tone="auth"] {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border-strong));
+}
+
+.discovery-bubble-pill[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--border-strong));
+}
+
+.discovery-bubble-pill:hover,
+.discovery-bubble-pill:focus-within,
+.discovery-bubble-pill[data-open="true"] {
+  border-color: var(--border-hover);
+  box-shadow: var(--ui-focused-popup-shadow);
+}
+
+.discovery-bubble-trigger {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: var(--ui-gap-xs);
-  height: var(--oc-density-chip-height);
-  min-width: var(--oc-density-chip-height);
-  padding: 0 var(--ui-gap-sm);
-  border: var(--oc-border-width) solid transparent;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: calc(28px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs) 0 var(--ui-gap-sm);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: transparent;
-  color: var(--text-soft);
+  color: var(--text-strong);
   font-family: var(--font);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
@@ -152,26 +211,27 @@
   white-space: nowrap;
   cursor: pointer;
   outline: none;
-  -webkit-app-region: no-drag;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    color var(--ui-duration-fast) var(--ui-timing-standard);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.discovery-trigger:hover,
-.discovery-trigger:focus-visible,
-.discovery-trigger[aria-expanded="true"] {
+.discovery-bubble-trigger:hover,
+.discovery-bubble-trigger:focus-visible {
   background: var(--hover-wash);
-  border-color: var(--border);
-  color: var(--text-strong);
 }
 
-.discovery-trigger:focus-visible {
+.discovery-bubble-trigger:focus-visible {
   box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
 }
 
-.discovery-trigger__dot {
+.discovery-bubble-trigger__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-soft);
+}
+
+.discovery-bubble-trigger__dot {
   width: calc(6px * var(--ui-scale));
   height: calc(6px * var(--ui-scale));
   border-radius: 50%;
@@ -179,37 +239,74 @@
   background: var(--accent-fg);
 }
 
-.discovery-trigger[data-tone="ready"] .discovery-trigger__dot {
+.discovery-bubble-trigger[data-tone="ready"] .discovery-bubble-trigger__dot {
   background: var(--good);
 }
 
-.discovery-trigger[data-tone="auth"] .discovery-trigger__dot {
+.discovery-bubble-trigger[data-tone="auth"] .discovery-bubble-trigger__dot {
   background: var(--warn);
 }
 
-.discovery-trigger[data-tone="error"] .discovery-trigger__dot {
+.discovery-bubble-trigger[data-tone="error"] .discovery-bubble-trigger__dot {
   background: var(--bad);
 }
 
-.discovery-trigger__count {
-  color: inherit;
+.discovery-bubble-trigger__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discovery-bubble-trigger__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  background: var(--subtle-2);
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  flex-shrink: 0;
+}
+
+.discovery-bubble-dismiss.oc-button {
+  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-padding-x: 0;
+
+  width: calc(24px * var(--ui-scale));
+  min-width: calc(24px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.discovery-bubble-dismiss.oc-button:hover,
+.discovery-bubble-dismiss.oc-button:focus-visible {
+  color: var(--text-strong);
 }
 
 .oc-popover.discovery-popover {
+  z-index: var(--ui-z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);
-  width: min(calc(480px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
-  max-height: min(calc(460px * var(--ui-scale)), 72vh);
+  width: min(calc(448px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  max-height: min(calc(380px * var(--ui-scale)), 62vh);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
   color: var(--text);
+  transform-origin: bottom left;
 }
 
 .discovery-banner__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
   flex-wrap: wrap;
   flex-shrink: 0;
 }
@@ -269,8 +366,8 @@
 .discovery-banner__row-main {
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-md);
-  flex: 1 1 calc(220px * var(--ui-scale));
+  gap: var(--ui-gap-sm);
+  flex: 1 1 calc(160px * var(--ui-scale));
   min-width: 0;
 }
 

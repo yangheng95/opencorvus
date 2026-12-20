@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [本地认证与模型发现通知迁移至左下角悬浮气泡方案](2026-12-20-bottom-left-discovery-bubble-notification.md)
 - [OpenCorvus 第五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 22–27）](2026-12-20-round5-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 16–21）](2026-12-20-round4-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 11–15）](2026-12-20-round3-systemic-coherence-audit-and-consolidation.md)

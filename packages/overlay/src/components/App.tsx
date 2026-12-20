@@ -672,12 +672,7 @@ export function App(props: AppProps) {
             </div>
           </div>
           <div class="titlebar-spacer" data-tauri-drag-region />
-          <div class="titlebar-right" data-no-drag="true">
-            <Show when={!dialogStore.config.open}>
-              <ProviderDiscoveryBanner />
-            </Show>
-            <WindowControls />
-          </div>
+          <WindowControls />
         </div>
       </header>
 
@@ -1119,6 +1114,11 @@ export function App(props: AppProps) {
 
       <div id="connectionBannerHost">
         <ConnectionBanner />
+      </div>
+      <div id="providerDiscoveryBubbleHost">
+        <Show when={!dialogStore.config.open}>
+          <ProviderDiscoveryBanner />
+        </Show>
       </div>
       <div id="commandPaletteHost">
         <CommandPalette

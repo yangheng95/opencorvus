@@ -10254,15 +10254,19 @@ original cancellation reason remains available in the diagnostic details.
 
 ### Local Provider and credential auto-discovery presentation
 
-`ProviderDiscoveryBanner` renders as a single compact icon-and-count trigger
-in the trailing `#titlebar` utility cluster (hidden while Settings is open),
-keeping zero vertical footprint on Home, active Conversations, and Mission
-Board. Clicking the trigger opens a non-modal Kobalte `Popover` listing all
-actionable undismissed local Provider discovery entries, newly connected model
-receipts, and external MCP discovery summaries with one-click connect, model
-selection, authentication, Settings jump, and dismissal controls. After healthy
-connection establishment and on Provider mutations or scope transitions, Overlay
-reads the scoped `/provider/discovery` or `/global/providers/discovery` report
-under `ApiAuthority` and directory ownership. Dismissals persist by
-server-owned fingerprint; Providers Settings separately lists the complete
-discovered local inventory with an explicit rescan control.
+`ProviderDiscoveryBanner` renders as a compact floating bubble notification
+anchored in the bottom-left corner (resting above the sidebar footer within the
+left rail width, tucking directly into the bottom-left corner when the sidebar
+is collapsed, and hiding while Settings is open) so Home, active Conversations,
+Composer, and Mission Board stay completely unobstructed. Clicking the bubble
+opens an upward non-modal Kobalte `Popover` (`placement="top-start"`) listing
+all actionable undismissed local Provider discovery entries, newly connected
+model receipts, and external MCP discovery summaries with one-click connect,
+model selection, authentication, Settings jump, and dismissal controls, while a
+quick close button on the bubble dismisses all current prompts in one click.
+After healthy connection establishment and on Provider mutations or scope
+transitions, Overlay reads the scoped `/provider/discovery` or
+`/global/providers/discovery` report under `ApiAuthority` and directory
+ownership. Dismissals persist by server-owned fingerprint; Providers Settings
+separately lists the complete discovered local inventory with an explicit
+rescan control.
