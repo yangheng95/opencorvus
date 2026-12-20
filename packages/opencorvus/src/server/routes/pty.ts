@@ -10,7 +10,7 @@ import { errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
-import { PtyOutputStreamEvent } from "@opencorvus-ai/transport-protocol"
+import { PtyOutputStreamEvent, type PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 
 const log = Log.create({ service: "server.pty" })
 
@@ -50,10 +50,10 @@ async function streamPtyOutput(
   }
   const writer = createSerializedSSEWriter(stream, (error) => cleanup(error))
   const write = (event: PtyOutputStreamEvent) => writer.write(JSON.stringify(event))
-  const close = (code?: number, reason?: string) => {
+  const close = (event: PtyStreamEnd) => {
     if (closed || closing) return
     closing = true
-    const exit = write({ type: "exit", code: code ?? 1000, reason: reason ?? "PTY stream closed" })
+    const exit = write(event)
     writer.stop()
     void exit.then(() => cleanup())
   }

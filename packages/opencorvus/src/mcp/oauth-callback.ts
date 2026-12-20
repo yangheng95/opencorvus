@@ -7,7 +7,9 @@ import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "../util/process-lock"
 import { Log } from "../util/log"
 import { OAUTH_CALLBACK_PATH, type McpOAuthCallbackBinding } from "./oauth-provider"
 import { McpAuth } from "./auth"
-import type { MCP } from "./index"
+import type { Status } from "./contracts"
+import { resolveDurableOwner, type CallbackAuthorityContract, type CallbackResolution, type DurableCallbackOwner } from "./oauth-callback-contract"
+export type { CallbackResolution } from "./oauth-callback-contract"
 import {
   oauthCallbackInvalidStateLogFields,
   oauthCallbackMissingStateLogFields,
@@ -84,44 +86,8 @@ function callbackPage(locale: OAuthPageLocale, error?: string, status?: number):
   })
 }
 
-/**
- * A project's durable owner of OAuth flows.
- *
- * The listener is an adapter over a port: it has no opinion about which flows
- * exist. Whether a state names a live flow, and what finishing one means, are
- * answered here — by the same durable credential store that outlives the
- * in-process waiter this listener registers.
- */
-interface CallbackAuthorityContract {
-  /** The flow this state belongs to in this project, or undefined. */
-  resolveState(oauthState: string): Promise<CallbackResolution | undefined>
-  /** Complete the flow and return the canonical status produced by that one finish. */
-  finish(input: { resolution: CallbackResolution; authorizationCode: string; oauthState: string }): Promise<MCP.Status>
-  /** Join a finish that has already spent this state. */
-  joinFinish(input: { resolution: CallbackResolution; oauthState: string }): Promise<MCP.Status>
-  /**
-   * Terminalize a rejected flow through the same single-use admission, or
-   * join the canonical finish when it won that admission concurrently.
-   */
-  abandon(input: {
-    resolution: CallbackResolution
-    oauthState: string
-    outcome: "provider_rejected" | "missing_code"
-  }): Promise<
-    | { outcome: "abandoned" }
-    | { outcome: "joined"; status: MCP.Status }
-    | { outcome: "terminal"; terminal: McpAuth.OAuthCallbackTerminal }
-  >
-}
-
-export interface CallbackResolution {
-  mcpName: string
-  phase: "pending" | "finishing"
-  revision: McpAuth.Revision
-}
-
 interface PendingAuth {
-  resolve: (status: MCP.Status) => void
+  resolve: (status: Status) => void
   reject: (error: Error) => void
   timeout: ReturnType<typeof setTimeout>
   terminalPoll: ReturnType<typeof setInterval>
@@ -131,15 +97,6 @@ interface PendingAuth {
   correlationID: string
   phase: "waiting" | "finishing"
 }
-
-type DurableCallbackOwner =
-  | {
-      authority: CallbackAuthorityContract
-      resolution: CallbackResolution
-      mcpName: string
-      phase: "pending" | "finishing"
-    }
-  | { terminal: McpAuth.OAuthCallbackTerminal }
 
 export namespace McpOAuthCallback {
   export type CallbackAuthority = CallbackAuthorityContract
@@ -337,15 +294,6 @@ export namespace McpOAuthCallback {
     }
 
     return page()
-  }
-
-  /** Resolve the exact project owner from the one durable MCP auth store. */
-  async function resolveDurableOwner(
-    oauthState: string,
-    callbackGeneration: string,
-  ): Promise<DurableCallbackOwner | undefined> {
-    const { MCP } = await import("./index")
-    return MCP.resolveOAuthCallbackOwner(oauthState, callbackGeneration)
   }
 
   function brokerPaths(root: string) {
@@ -640,7 +588,7 @@ export namespace McpOAuthCallback {
     correlationID: string,
   ): Promise<
     | { outcome: "abandoned" }
-    | { outcome: "joined"; status: MCP.Status }
+    | { outcome: "joined"; status: Status }
     | { outcome: "terminal"; terminal: McpAuth.OAuthCallbackTerminal }
     | Error
   > {
@@ -714,7 +662,7 @@ export namespace McpOAuthCallback {
     oauthState: string,
     authKey: string | undefined,
     correlationID: string,
-  ): Promise<MCP.Status> {
+  ): Promise<Status> {
     const root = Global.Path.root
     const stateKey = pendingAuthKey(oauthState, root)
     const mcpKey = authKey ? pendingMcpKey(authKey, root) : undefined
@@ -796,7 +744,7 @@ export namespace McpOAuthCallback {
     oauthState: string,
     mcpName: string | undefined,
     correlationID: string,
-  ): Promise<{ status: "fulfilled"; result: MCP.Status } | { status: "rejected"; error: Error }> {
+  ): Promise<{ status: "fulfilled"; result: Status } | { status: "rejected"; error: Error }> {
     return waitForCallback(oauthState, mcpName, correlationID).then(
       (result) => ({ status: "fulfilled", result }),
       (error) => ({ status: "rejected", error: error instanceof Error ? error : new Error(String(error)) }),
@@ -864,7 +812,7 @@ export namespace McpOAuthCallback {
   /** Settle an interactive waiter from the canonical finish owner. This is
    * also called by the SDK callback path, so a same-process SDK winner and the
    * browser listener publish one outcome instead of racing two answers. */
-  export function resolvePendingFinish(oauthState: string, status: MCP.Status): void {
+  export function resolvePendingFinish(oauthState: string, status: Status): void {
     const pending = pendingAuths.get(pendingAuthKey(oauthState))
     settleLocally(oauthState, pending, (current) => current.resolve(status))
   }

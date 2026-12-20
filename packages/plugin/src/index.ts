@@ -99,7 +99,7 @@ export type OpenCorvusPluginManifest = {
   // ID = identifier. The serviceID owns the dynamic /plugin/:id namespace.
   serviceID: string
   backendExport: string
-  overlayExport: string
+  overlayExport?: string
   resources: PluginResourceManifestEntry[]
 }
 

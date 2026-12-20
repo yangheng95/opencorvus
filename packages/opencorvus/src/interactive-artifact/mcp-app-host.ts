@@ -1,3 +1,4 @@
+import { collectMcpToolPages } from "@/mcp/pagination"
 import {
   McpUiUpdateModelContextRequestSchema,
   isToolVisibilityModelOnly,
@@ -35,7 +36,6 @@ import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 
-const MAX_TOOL_PAGES = 100
 
 export const McpAppHostForbiddenError = NamedError.create(
   "McpAppHostForbiddenError",
@@ -199,28 +199,17 @@ function runtimeToolName(serverID: string, toolName: string): string {
   return `${safeServer}_${safeTool}`
 }
 
-async function findAppVisibleTool(
-  client: Parameters<Parameters<typeof MCP.withAppClient>[1]>[0],
+export async function findAppVisibleTool(
+  client: Parameters<typeof collectMcpToolPages>[0],
   timeout: number,
   name: string,
+  signal?: AbortSignal,
 ): Promise<Tool> {
-  let cursor: string | undefined
-  const seen = new Set<string>()
-  for (let pageIndex = 0; pageIndex < MAX_TOOL_PAGES; pageIndex++) {
-    const result = await client.listTools(cursor ? { cursor } : undefined, { timeout })
-    const tool = result.tools.find((candidate) => candidate.name === name)
-    if (tool) {
-      if (isToolVisibilityModelOnly(tool)) {
-        forbidden(`MCP App cannot call model-only tool ${name}`)
-      }
-      return tool
-    }
-    cursor = result.nextCursor
-    if (!cursor) throw new Error(`MCP App tool not found on the bound server: ${name}`)
-    if (seen.has(cursor)) throw new Error(`MCP tool listing repeated pagination cursor ${cursor}`)
-    seen.add(cursor)
-  }
-  throw new Error(`MCP tool listing exceeded ${MAX_TOOL_PAGES} pages`)
+  const tools = await collectMcpToolPages(client, timeout, signal)
+  const tool = tools.find((candidate) => candidate.name === name)
+  if (!tool) throw new Error(`MCP App tool not found on the bound server: ${name}`)
+  if (isToolVisibilityModelOnly(tool)) forbidden(`MCP App cannot call model-only tool ${name}`)
+  return tool
 }
 
 function appContextText(
@@ -284,7 +273,7 @@ async function callTool(input: {
     sessionID: input.artifact.sessionID,
     projectID: Instance.project.id,
   })
-  const currentTool = await findAppVisibleTool(input.client, input.timeout, input.params.name)
+  const currentTool = await findAppVisibleTool(input.client, input.timeout, input.params.name, input.signal)
   const args = input.params.arguments ?? {}
   const toolName = runtimeToolName(input.artifact.payload.server.id, currentTool.name)
   const callID = Identifier.ascending("call")

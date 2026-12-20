@@ -4,7 +4,9 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
-import { MCP } from "@/mcp"
+import type { MCP } from "@/mcp"
+import * as ScopedTools from "@/mcp/scoped-tools"
+import * as ScopedConnections from "@/mcp/scoped-connections"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
@@ -12,7 +14,7 @@ import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
 import { EngineService } from "@/task-api"
 import { Worktree } from "@/worktree"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 
 function providerModel(): Provider.Model {
@@ -50,6 +52,28 @@ const SAMPLE_MCP_CONFIG = {
   },
 }
 
+const localServer = (...names: string[]) => ({
+  type: "local" as const,
+  command: [
+    process.execPath,
+    "-e",
+    `
+    import readline from "node:readline"
+    const tools = ${JSON.stringify(names)}.map(name => ({ name, inputSchema: { type: "object" } }))
+    readline.createInterface({ input: process.stdin }).on("line", line => {
+      const { id, method } = JSON.parse(line)
+      if (id === undefined) return
+      const result = method === "initialize"
+        ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+        : { tools }
+      console.log(JSON.stringify({ jsonrpc: "2.0", id, result }))
+    })
+  `,
+  ],
+})
+
+const localCatalog = { alpha_mcp: localServer("ping"), beta_mcp: localServer("status", "query") }
+
 const ownerID = (sessionID: string, serverName: string) => `session:${sessionID}:mcp:${serverName}`
 
 afterEach(async () => {
@@ -59,30 +83,17 @@ afterEach(async () => {
 
 describe("host-owned native Session MCP composition", () => {
   test("publishes external project MCP inventory through independent owners for one native Session", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
         const sessionID = "ses_host_native_mcp"
-        const discoveredServers: Array<{ key: string; connectionIdentity: string | undefined }> = []
-        const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
-          discoveredServers.push({ key: input.key, connectionIdentity: input.connectionIdentity })
-          const names = input.key === "alpha_mcp" ? ["ping"] : input.key === "beta_mcp" ? ["status", "query"] : []
-          return {
-            tool_definitions: names.map((name) => ({
-              name,
-              description: `Owned ${input.key} ${name}`,
-              inputSchema: { type: "object", properties: {} },
-            })),
-            prompt_definitions: [],
-            resource_definitions: [],
-            inventory_revision: "1".repeat(64),
-          }
-        })
         try {
-          const config = await Config.get()
+          const config = { ...(await Config.get()), mcp: localCatalog }
           await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
+          const discoveredServers = HostSessionMcpRuntime.catalogSnapshots(sessionID).flatMap(({ owner }) =>
+            owner.entries.map((entry) => ({ key: entry.server_id, connectionIdentity: entry.connection_identity })),
+          )
           const names = HostSessionMcpRuntime.catalogSnapshots(sessionID)
             .flatMap((snapshot) => Object.keys(snapshot.tool_bindings))
             .sort()
@@ -91,36 +102,21 @@ describe("host-owned native Session MCP composition", () => {
             { key: "alpha_mcp", connectionIdentity: ownerID(sessionID, "alpha_mcp") },
             { key: "beta_mcp", connectionIdentity: ownerID(sessionID, "beta_mcp") },
           ])
-          await HostSessionMcpRuntime.dispose(sessionID)
         } finally {
-          inspect.mockRestore()
+          await HostSessionMcpRuntime.dispose(sessionID)
         }
       },
     })
   }, 60_000)
 
   test("ensures exact Host Session MCP parents without closing an already recovered sibling", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
         const sessionID = "ses_host_exact_recovery"
-        const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
-          const names = input.key === "alpha_mcp" ? ["ping"] : ["status"]
-          return {
-            tool_definitions: names.map((name) => ({
-              name,
-              description: `Owned ${input.key} ${name}`,
-              inputSchema: { type: "object", properties: {} },
-            })),
-            prompt_definitions: [],
-            resource_definitions: [],
-            inventory_revision: "1".repeat(64),
-          }
-        })
         try {
-          const config = await Config.get()
+          const config = { ...(await Config.get()), mcp: localCatalog }
           await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
           const originals = new Map(
             HostSessionMcpRuntime.catalogSnapshots(sessionID).map((snapshot) => [snapshot.owner.owner_id, snapshot]),
@@ -158,14 +154,13 @@ describe("host-owned native Session MCP composition", () => {
           })
         } finally {
           await HostSessionMcpRuntime.dispose(sessionID)
-          inspect.mockRestore()
         }
       },
     })
   }, 60_000)
 
   test("resolves a real native Mission through the host Session MCP owner", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -208,6 +203,7 @@ describe("host-owned native Session MCP composition", () => {
           providerID: model.providerID,
           time: { created: Date.now() },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected the Mission assistant message")
         const processor = SessionProcessor.create({
           assistantMessage: assistant,
           sessionID: mission.id,
@@ -215,7 +211,7 @@ describe("host-owned native Session MCP composition", () => {
           abort: new AbortController().signal,
         })
         const resolved: Array<{ key: string; connectionIdentity: string | undefined }> = []
-        const native = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
+        const native = spyOn(ScopedTools, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
           resolved.push({ key: input.key, connectionIdentity: input.connectionIdentity })
           return {
             tool_definitions: [],
@@ -243,7 +239,9 @@ describe("host-owned native Session MCP composition", () => {
               .map((snapshot) => snapshot.owner.owner_id)
               .sort(),
           ).toEqual([ownerID(mission.id, "alpha_mcp"), ownerID(mission.id, "beta_mcp")].sort())
-          expect(Object.keys(tools)).toEqual(expect.arrayContaining(["apply_patch", "bash", "capability_search", "wait"]))
+          expect(Object.keys(tools)).toEqual(
+            expect.arrayContaining(["apply_patch", "bash", "capability_search", "wait"]),
+          )
         } finally {
           native.mockRestore()
         }
@@ -259,7 +257,7 @@ describe("host-owned native Session MCP composition", () => {
     })
     const closed = new Map<string, number>()
     const owners = new Map<string, MCP.ScopedConnectionOwner>()
-    const createOwner = spyOn(MCP, "createScopedConnectionOwner").mockImplementation((id) => {
+    const createOwner = spyOn(ScopedConnections, "createScopedConnectionOwner").mockImplementation((id) => {
       const owner: MCP.ScopedConnectionOwner = {
         id,
         catalogSnapshot() {
@@ -272,7 +270,7 @@ describe("host-owned native Session MCP composition", () => {
       owners.set(id, owner)
       return owner
     })
-    const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockResolvedValue({
+    const inspect = spyOn(ScopedTools, "inspectScopedCapabilitySnapshot").mockResolvedValue({
       tool_definitions: [],
       prompt_definitions: [],
       resource_definitions: [],

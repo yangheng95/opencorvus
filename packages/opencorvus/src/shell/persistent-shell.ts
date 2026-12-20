@@ -4,7 +4,7 @@ import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
-import { armDeadlineTimer } from "./shell"
+import { armDeadlineTimer } from "@/util/deadline-timer"
 import { DEFAULT_BASH_BACKGROUND_LEASE_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
 import type { BackgroundProcessReadResult, BackgroundProcessSnapshot } from "./background-registry"
 import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
@@ -106,7 +106,7 @@ interface ManagedPersistentShell {
   readonly sandboxFingerprint?: string
   readonly sandboxBackend?: string
   readonly supervisor: ProcessSupervisor.Handle
-  readonly closeResources?: () => Promise<void>
+  closeResources?: () => Promise<void>
   cwd: string
   readonly createdAt: number
   lastUsedAt: number
@@ -144,10 +144,6 @@ export function detectPersistentShellFlavor(shellPath: string): PersistentShellF
   if (!base || base === "cmd") return "unsupported"
   if (base === "pwsh" || base === "powershell") return "powershell"
   return "posix"
-}
-
-export function isPosixPersistentShellSupported(shellPath: string): boolean {
-  return detectPersistentShellFlavor(shellPath) === "posix"
 }
 
 export function isPersistentShellSupported(shellPath: string): boolean {
@@ -304,8 +300,11 @@ async function destroyShellEntry(
 ): Promise<void> {
   // A finished frame can still have unread pages. Keep its single bounded
   // stream until replacement, capacity eviction or session retirement.
-  if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
-  if (entry.disposing) return entry.disposing
+  if (entry.disposing) {
+    await entry.disposing
+    if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
+    return
+  }
   entry.closed = true
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
@@ -314,9 +313,9 @@ async function destroyShellEntry(
   entry.disposing = (async () => {
     const errors: unknown[] = []
     try {
-      entry.supervisor.stdin?.end()
-    } catch {
-      // Ignore already-closed control pipe.
+      if (entry.supervisor.stdin?.writable) entry.supervisor.stdin.end()
+    } catch (error) {
+      errors.push(error)
     }
     try {
       await ProcessSupervisor.terminateAndWaitForExit(entry.supervisor, `persistent shell (${entry.shellID}): ${reason}`)
@@ -326,6 +325,7 @@ async function destroyShellEntry(
     if (entry.closeResources) {
       try {
         await entry.closeResources()
+        entry.closeResources = undefined
       } catch (error) {
         errors.push(error)
       }
@@ -337,9 +337,16 @@ async function destroyShellEntry(
         reason,
         error: errors.map((e) => (e instanceof Error ? e.message : String(e))).join("; "),
       })
+      throw new AggregateError(errors, `Persistent shell ${entry.shellID} cleanup failed: ${reason}`)
     }
   })()
-  return entry.disposing
+  try {
+    await entry.disposing
+    if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
+  } catch (error) {
+    entry.disposing = undefined
+    throw error
+  }
 }
 
 function disposeInState(s: PersistentShellRegistryState, reason: string, sessionID?: string): Promise<void> {
@@ -358,7 +365,11 @@ function disposeInState(s: PersistentShellRegistryState, reason: string, session
   for (const entry of s.byKey.values()) {
     if (sessionID === undefined || entry.sessionID === sessionID) work.push(destroyShellEntry(s, entry, reason))
   }
-  void Promise.all(work).then(() => done.resolve(), done.reject)
+  void Promise.allSettled(work).then((results) => {
+    const errors = results.flatMap((result) => result.status === "rejected" ? [result.reason] : [])
+    if (errors.length) done.reject(new AggregateError(errors, "Persistent shell retirement failed"))
+    else done.resolve()
+  })
   return retirement
 }
 
@@ -416,7 +427,7 @@ function armIdleLease(s: PersistentShellRegistryState, entry: ManagedPersistentS
   if (entry.idleTimer) clearTimeout(entry.idleTimer)
   entry.idleTimer = setTimeout(() => {
     if (!entry.busy && !entry.closed) {
-      void destroyShellEntry(s, entry, "idle lease expired")
+      void destroyShellEntry(s, entry, "idle lease expired").catch((error) => log.error("Persistent shell cleanup failed", { error }))
     }
   }, leaseMs)
   entry.idleTimer.unref?.()
@@ -550,20 +561,20 @@ async function startPersistentShell(
       if (remErr) entry.activeFrame?.onStderrChunk(remErr)
       entry.closed = true
       entry.activeFrame?.onProcessExit(code)
-      if (!entry.disposing) void destroyShellEntry(s, entry, "worker exited")
+      if (!entry.disposing) void destroyShellEntry(s, entry, "worker exited").catch((error) => log.error("Persistent shell cleanup failed", { error }))
     },
     (error) => {
       entry.closed = true
       entry.activeFrame?.onProcessError(error)
-      if (!entry.disposing) void destroyShellEntry(s, entry, "worker error")
+      if (!entry.disposing) void destroyShellEntry(s, entry, "worker error").catch((error) => log.error("Persistent shell cleanup failed", { error }))
     },
   )
 
+  s.byKey.set(key, entry)
   if (signal.aborted) {
     await destroyShellEntry(s, entry, "cancelled during shell startup")
     signal.throwIfAborted()
   }
-  s.byKey.set(key, entry)
   armIdleLease(s, entry)
   return entry
 }
@@ -803,6 +814,15 @@ function startFrameOnEntry(
             backgrounded: false,
             nextCursor: entry.output.end,
           })
+        } catch (error) {
+          entry.busy = false
+          const failure = stop?.kind === "error"
+            ? new AggregateError([stop.error, error], "Persistent shell command and cleanup failed")
+            : error
+          // A detached frame has already returned its handle. Its failed cleanup
+          // remains owned by the registry for explicit stop or retirement.
+          if (command.commandID) log.error("Background shell settlement failed", { shellID: entry.shellID, error: failure })
+          else reject(failure)
         } finally {
           // Readers waiting at the end need the settled page and its delivery callback.
           entry.output.notify()
@@ -955,11 +975,14 @@ async function execute(input: FrameInput & {
   // Interrupt a detached frame immediately, but register the new operation
   // before waiting for cleanup so retirement also owns a pending reset.
   const running = input.reset ? s.byKey.get(key) : undefined
-  const interrupt = running?.busy && !running.closed ? destroyShellEntry(s, running, "explicit reset_shell") : undefined
+  const interrupt = running?.busy && !running.closed
+    ? Promise.allSettled([destroyShellEntry(s, running, "explicit reset_shell")])
+    : undefined
   return new Promise<PersistentShellExecuteResult>((resolve, reject) => {
     void serializeKeyOperation(s, input, async (abort) => {
       if (interrupt) {
-        await interrupt
+        const [settlement] = await interrupt
+        if (settlement.status === "rejected") throw settlement.reason
         abort.throwIfAborted()
       }
       const existing = s.byKey.get(key)
@@ -1120,7 +1143,7 @@ async function writeInput(input: Omit<ProcessReadOptions, "cursor"> & {
 
 async function stop(sessionID: string, identifier: string | number, { abort, delivery }: Pick<ProcessReadOptions, "abort" | "delivery"> = {}) {
   abort?.throwIfAborted()
-  const entry = findEntry(sessionID, identifier)
+  const entry = findEntry(sessionID, identifier, true)
   if (!entry) return
   const s = registryState()
   // A queued reset can replace this name. Only stop the worker we resolved.
@@ -1167,5 +1190,4 @@ export const PersistentShellRegistry = {
   disposeAll: (reason?: string) => bindDisposeAll(reason)(),
   detectPersistentShellFlavor,
   isPersistentShellSupported,
-  isPosixPersistentShellSupported,
 }

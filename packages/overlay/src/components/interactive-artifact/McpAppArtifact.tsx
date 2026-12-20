@@ -548,14 +548,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
             })
           return
         }
-        if (
-          (event.type === "tools/list_changed" ||
-            event.type === "resources/list_changed" ||
-            event.type === "prompts/list_changed") &&
-          event.serverID !== props.payload.server.id
-        ) {
-          return
-        }
+        if (event.type === "mcp-app.heartbeat" || event.serverID !== props.payload.server.id) return
         const notification =
           event.type === "tools/list_changed"
             ? bridge?.sendToolListChanged()

@@ -1,0 +1,143 @@
+import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
+import { type PromptInfo, type ResourceInfo, type ScopedCapabilitySnapshot, type McpConnection } from "./contracts"
+import { createHash } from "node:crypto"
+import { canonicalConfigValue } from "./identity"
+import { compareCanonicalStrings } from "@/util/canonical-digest"
+import { toolDefinitionDigest } from "./tool-binding"
+import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
+
+function capabilityInventoryRevision(input: {
+  toolDefinitions: readonly MCPToolDef[]
+  promptDefinitions: readonly PromptInfo[]
+  resourceDefinitions: readonly ResourceInfo[]
+}): string {
+  return createHash("sha256")
+    .update("mcp-capability-inventory-v1\0")
+    .update(
+      JSON.stringify(
+        canonicalConfigValue({
+          tools: [...input.toolDefinitions]
+            .sort((left, right) => compareCanonicalStrings(left.name, right.name))
+            .map((tool) => ({ name: tool.name, definition_digest: toolDefinitionDigest(tool) })),
+          prompts: [...input.promptDefinitions].sort((left, right) => compareCanonicalStrings(left.name, right.name)),
+          resources: [...input.resourceDefinitions].sort((left, right) => compareCanonicalStrings(left.uri, right.uri)),
+        }),
+      ),
+    )
+    .digest("hex")
+}
+
+export const emptyInventory = immutableCapabilitySnapshot({
+  toolDefinitions: [],
+  promptDefinitions: [],
+  resourceDefinitions: [],
+})
+
+export const SCOPED_INVENTORY_STABILITY_ATTEMPTS = 8
+
+function deepFreezeCapabilityValue<T>(value: T): T {
+  if (!value || typeof value !== "object") return value
+  const pending: object[] = [value]
+  const visited = new WeakSet<object>()
+  while (pending.length > 0) {
+    const current = pending.pop()!
+    if (visited.has(current)) continue
+    visited.add(current)
+    for (const key of Reflect.ownKeys(current)) {
+      const child = (current as Record<PropertyKey, unknown>)[key]
+      if (child && typeof child === "object") pending.push(child)
+    }
+    Object.freeze(current)
+  }
+  return value
+}
+
+export function immutableCapabilitySnapshot(input: {
+  toolDefinitions: readonly MCPToolDef[]
+  promptDefinitions: readonly PromptInfo[]
+  resourceDefinitions: readonly ResourceInfo[]
+}): ScopedCapabilitySnapshot {
+  const toolDefinitions = [...structuredClone(input.toolDefinitions)].sort((left, right) =>
+    compareCanonicalStrings(left.name, right.name),
+  )
+  const promptDefinitions = [...structuredClone(input.promptDefinitions)].sort((left, right) =>
+    compareCanonicalStrings(left.name, right.name),
+  )
+  const resourceDefinitions = [...structuredClone(input.resourceDefinitions)].sort((left, right) =>
+    compareCanonicalStrings(left.uri, right.uri),
+  )
+  return deepFreezeCapabilityValue({
+    tool_definitions: toolDefinitions,
+    prompt_definitions: promptDefinitions,
+    resource_definitions: resourceDefinitions,
+    inventory_revision: capabilityInventoryRevision({
+      toolDefinitions,
+      promptDefinitions,
+      resourceDefinitions,
+    }),
+  })
+}
+
+export function commitConnectionCapabilityInventory(
+  connection: McpConnection,
+  expected: { snapshot: ScopedCapabilitySnapshot; generation: number },
+  input: {
+    toolDefinitions: readonly MCPToolDef[]
+    promptDefinitions: readonly PromptInfo[]
+    resourceDefinitions: readonly ResourceInfo[]
+  },
+): ScopedCapabilitySnapshot | undefined {
+  const snapshot = immutableCapabilitySnapshot(input)
+  if (connection.listChangeGeneration !== expected.generation) return undefined
+  if (connection.capabilitySnapshot !== expected.snapshot) {
+    return connection.capabilitySnapshot.inventory_revision === snapshot.inventory_revision
+      ? connection.capabilitySnapshot
+      : undefined
+  }
+  connection.capabilitySnapshot = snapshot
+  return snapshot
+}
+
+export async function refreshConnectionCapabilityInventory(
+  connection: McpConnection,
+  timeout: number,
+  kind: "tool" | "prompt" | "resource",
+  signal?: AbortSignal,
+): Promise<void> {
+  const client = connection.client
+  const capabilities = client.getServerCapabilities()
+  for (let attempt = 0; attempt < SCOPED_INVENTORY_STABILITY_ATTEMPTS; attempt++) {
+    const current = connection.capabilitySnapshot
+    const generation = connection.listChangeGeneration
+    const toolDefinitions =
+      kind === "tool"
+        ? capabilities?.tools
+          ? await collectMcpToolPages(client, timeout, signal)
+          : []
+        : current.tool_definitions
+    const promptDefinitions =
+      kind === "prompt"
+        ? capabilities?.prompts
+          ? await collectMcpPromptPages(client, timeout, signal)
+          : []
+        : current.prompt_definitions
+    const resourceDefinitions =
+      kind === "resource"
+        ? capabilities?.resources
+          ? await collectMcpResourcePages(client, timeout, signal)
+          : []
+        : current.resource_definitions
+    if (
+      commitConnectionCapabilityInventory(
+        connection,
+        { snapshot: current, generation },
+        { toolDefinitions, promptDefinitions, resourceDefinitions },
+      )
+    ) {
+      return
+    }
+  }
+  throw new Error(
+    `MCP server ${connection.key} ${kind} inventory did not stabilize after ${SCOPED_INVENTORY_STABILITY_ATTEMPTS} reads`,
+  )
+}

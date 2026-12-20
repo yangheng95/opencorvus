@@ -1,3 +1,4 @@
+import { SandboxModeSchema, type SandboxMode } from "./mode"
 import {ProjectReplayContext} from "@/project/instance-context"
 import { createHash } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
@@ -28,8 +29,7 @@ import {
 
 export { type SandboxNetworkProxy, type BwrapProxyBridge, type BwrapProxyBridgeMount }
 
-const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
-export type SandboxMode = z.infer<typeof SandboxModeSchema>
+export type { SandboxMode }
 
 const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", ".env"] as const
 
@@ -772,10 +772,7 @@ function resolvePolicy(
   const env = options?.env ?? process.env
   const cfg = options?.config
   const rawEnvMode = env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
-  const envMode: SandboxMode | undefined =
-    rawEnvMode === "read-only" || rawEnvMode === "workspace-write" || rawEnvMode === "full-access"
-      ? rawEnvMode
-      : undefined
+  const envMode = SandboxModeSchema.safeParse(rawEnvMode).data
   const explicitMode = envMode ?? cfg?.mode
   let mode: SandboxMode
   let modeSource: "explicit" | "default"

@@ -297,6 +297,7 @@ async function shellScope(args: unknown, config?: Config.Info, sessionID?: strin
   }, sessionID)
   const workingDirectory = canonicalPath(cwd)
   if (!workingDirectory) throw new Error("Permission shell working directory is required")
+  const { shell } = Shell.forTool(Instance.directory, config)
   const escalated = input.sandbox_permissions === "require_escalated"
   const justification = typeof input.justification === "string" ? input.justification.trim() : ""
   if (escalated) {
@@ -310,7 +311,7 @@ async function shellScope(args: unknown, config?: Config.Info, sessionID?: strin
   return {
     ...(await canonicalShellScope({
       command: typeof input.command === "string" ? input.command : "",
-      shell: Shell.forTool(Instance.directory, config).shell,
+      shell,
       workingDirectory,
     })),
     background: input.background === true,

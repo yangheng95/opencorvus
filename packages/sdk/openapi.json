@@ -14928,34 +14928,6 @@
         ],
         "type": "object"
       },
-      "MCPExecutionConnectionRequiredError": {
-        "properties": {
-          "data": {
-            "properties": {
-              "mcpName": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "mcpName",
-              "message"
-            ],
-            "type": "object"
-          },
-          "name": {
-            "const": "MCPExecutionConnectionRequiredError",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "data"
-        ],
-        "type": "object"
-      },
       "MCPRemoveConfiguredInput": {
         "additionalProperties": false,
         "properties": {
@@ -15028,10 +15000,6 @@
             "const": "manual_disconnect",
             "type": "string"
           },
-          "scope": {
-            "const": "execution",
-            "type": "string"
-          },
           "status": {
             "const": "disabled",
             "type": "string"
@@ -15044,10 +15012,6 @@
       },
       "MCPStatusDisconnected": {
         "properties": {
-          "scope": {
-            "const": "execution",
-            "type": "string"
-          },
           "status": {
             "const": "disconnected",
             "type": "string"
@@ -15189,30 +15153,103 @@
         "type": "object"
       },
       "McpAppHostEvent": {
-        "additionalProperties": false,
-        "properties": {
-          "artifactID": {
-            "type": "string"
-          },
-          "serverID": {
-            "type": "string"
-          },
-          "type": {
-            "enum": [
-              "mcp-app.connected",
-              "mcp-app.heartbeat",
-              "mcp-app.lifecycle_changed",
-              "tools/list_changed",
-              "resources/list_changed",
-              "prompts/list_changed"
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "mcp-app.connected",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
             ],
-            "type": "string"
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "mcp-app.heartbeat",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "artifactID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "const": "mcp-app.lifecycle_changed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "artifactID"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "serverID": {
+                "type": "string"
+              },
+              "type": {
+                "const": "tools/list_changed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "serverID"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "serverID": {
+                "type": "string"
+              },
+              "type": {
+                "const": "resources/list_changed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "serverID"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "serverID": {
+                "type": "string"
+              },
+              "type": {
+                "const": "prompts/list_changed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "serverID"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
+        ]
       },
       "McpAppHostRequest": {
         "anyOf": [
@@ -20253,6 +20290,41 @@
           "type": "string"
         },
         "type": "array"
+      },
+      "QuestionAnswerValidationError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "questionNumber": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "questionNumber",
+              "reason",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "QuestionAnswerValidationError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
       },
       "QuestionExpiry": {
         "description": "Automatic unanswered-question expiry fixed when this request is created",
@@ -79541,16 +79613,13 @@
                       "$ref": "#/components/schemas/MCPAuthorizationRequiredError"
                     },
                     {
-                      "$ref": "#/components/schemas/MCPExecutionConnectionRequiredError"
-                    },
-                    {
                       "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
                     }
                   ]
                 }
               }
             },
-            "description": "MCP configuration changed, authorization is required, or execution owns the connection"
+            "description": "MCP configuration changed or authorization is required"
           },
           "500": {
             "content": {
@@ -79675,18 +79744,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/MCPExecutionConnectionRequiredError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
                 }
               }
             },
-            "description": "MCP configuration changed or execution owns the connection"
+            "description": "MCP configuration changed"
           }
         },
         "x-codeSamples": [
@@ -89801,7 +89863,9 @@
                       "additionalProperties": false,
                       "properties": {
                         "cursor": {
-                          "type": "number"
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "type": {
                           "const": "cursor",
@@ -89817,14 +89881,42 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "exitCode": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": {
+                          "const": "exit",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "exitCode"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
                         "code": {
-                          "type": "number"
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
                         },
                         "reason": {
                           "type": "string"
                         },
                         "type": {
-                          "const": "exit",
+                          "const": "close",
                           "type": "string"
                         }
                       },
@@ -90058,11 +90150,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QuestionAnswerValidationError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or answer for the numbered question"
           },
           "404": {
             "content": {

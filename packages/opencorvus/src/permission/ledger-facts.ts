@@ -10,7 +10,6 @@ import { PermissionIdentity, PermissionRequest, type PermissionProviderKind } fr
 
 type Row = typeof PermissionLedgerTable.$inferSelect
 type Result = typeof PermissionExecutionResultTable.$inferSelect
-type Format = "current" | "historical"
 export type PermissionLedgerIntegrityReason =
   | "event_kind_invalid" | "event_shape_invalid" | "request_owner_missing" | "request_owner_conflict"
   | "request_identity_invalid" | "scope_version_unsupported" | "scope_material_invalid"
@@ -245,9 +244,7 @@ export type PermissionRequestFacts = BaseFacts & (
   | { slotLocator: Row; authority: Row; decision: PermissionDecision; autoReply: boolean }
 )
 
-function qualifyRequestGraph(data: Material, requestID: string, format: Format): {
-  facts: PermissionRequestFacts; index?: { requestID: string; sourceEventID: string }
-} {
+function qualifyRequestGraph(data: Material, requestID: string): PermissionRequestFacts {
   const { requested, request, rows } = requestOwner(data, requestID)
   const attempt = permissionAttemptIdentity(requestID)
   const starts = rows.filter(row => row.event_type === "execution_started")
@@ -283,7 +280,6 @@ function qualifyRequestGraph(data: Material, requestID: string, format: Format):
       fail("grant_scope_mismatch", requestID, [use, source.grant])
   }
   let authority: Row | undefined = locator
-  let index: { requestID: string; sourceEventID: string } | undefined
   if (locator?.event_type === "grant_decision_indexed") {
     if (locator.actor_id !== "schema-migration" || !isDeepStrictEqual(locator.metadata, { migrationVersion: 2 }) ||
       [locator.decision_scope, locator.attempt_id, locator.outcome_slot, locator.reason].some(v => v !== null))
@@ -294,10 +290,7 @@ function qualifyRequestGraph(data: Material, requestID: string, format: Format):
   } else if (locator) {
     directDecision(locator, request)
   } else if (uses.length) {
-    if (format === "current") fail("grant_capture_unindexed", requestID, uses)
-    authority = uses.length === 1 ? uses[0] : uses.find(use => use.id === start?.source_event_id)
-    if (!authority) fail("grant_capture_ambiguous", requestID, uses)
-    index = { requestID, sourceEventID: authority.id }
+    fail("grant_capture_unindexed", requestID, uses)
   }
   if (uses.length > 1 && authority && (!start || start.source_event_id !== authority.id))
     fail("grant_capture_ambiguous", requestID, uses)
@@ -339,24 +332,15 @@ function qualifyRequestGraph(data: Material, requestID: string, format: Format):
   }
   const base = { requested, request, rows, start, outcome, result,
     retirement: rows.find(row => row.event_type === "stale") }
-  // Historical selections are returned only as migration plans, never runtime facts.
-  if (!locator) return { facts: { ...base, slotLocator: undefined, authority: undefined, decision: undefined, autoReply: false }, index }
+  if (!locator) return { ...base, slotLocator: undefined, authority: undefined, decision: undefined, autoReply: false }
   if (!authority || !decision) fail("decision_kind_invalid", requestID, [locator])
-  return { facts: { ...base, slotLocator: locator, authority, decision, autoReply: authority.event_type === "grant_used" } }
+  return { ...base, slotLocator: locator, authority, decision, autoReply: authority.event_type === "grant_used" }
 }
 
-function wholeGraph(db: Database.TxOrDb, format: Format) {
+export function validateCurrentPermissionLedger(db: Database.TxOrDb): void {
   const rows = db.select().from(PermissionLedgerTable).orderBy(sql`rowid`).all()
   const data = material(rows, db.select().from(PermissionExecutionResultTable).all())
-  return [...data.groups.keys()].map(requestID => qualifyRequestGraph(data, requestID, format))
-}
-
-/** Already inside the physical startup/migration transaction. No nested BEGIN. */
-export function validateCurrentPermissionLedger(db: Database.TxOrDb): void { wholeGraph(db, "current") }
-
-/** Validate the complete historical graph before the caller appends any index facts. */
-export function planHistoricalGrantDecisionIndexes(db: Database.TxOrDb): Array<{ requestID: string; sourceEventID: string }> {
-  return wholeGraph(db, "historical").flatMap(value => value.index ? [value.index] : [])
+  for (const requestID of data.groups.keys()) qualifyRequestGraph(data, requestID)
 }
 
 /** Fixed reference depth: this request, then its explicit source grants' request groups. */
@@ -380,7 +364,7 @@ export function readPermissionRequestFacts(db: Database.TxOrDb, requestID: strin
     const data = material(rows, results)
     // A source grant is a direct-slot owner. Its complete graph must satisfy
     // the same rules; qualifying those fixed-depth groups needs no recursive reads.
-    for (const sourceRequest of sourceRequests) qualifyRequestGraph(data, sourceRequest, "current")
-    return qualifyRequestGraph(data, requestID, "current").facts
+    for (const sourceRequest of sourceRequests) qualifyRequestGraph(data, sourceRequest)
+    return qualifyRequestGraph(data, requestID)
   })
 }

@@ -1,3 +1,4 @@
+import { SandboxModeSchema } from "@/sandbox/mode"
 import type { Argv } from "yargs"
 import { EOL } from "node:os"
 import path from "node:path"
@@ -17,7 +18,7 @@ const SandboxCheckCommand = cmd({
       })
       .option("mode", {
         type: "string",
-        choices: ["read-only", "workspace-write", "full-access"] as const,
+        choices: SandboxModeSchema.options,
         describe: "sandbox policy mode to inspect",
       })
       .option("workspace", {

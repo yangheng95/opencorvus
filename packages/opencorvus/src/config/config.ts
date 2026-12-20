@@ -1,3 +1,5 @@
+import { prepareMcpReconciliation } from "./mcp-reconciliation"
+import { SandboxModeSchema as SandboxMode, type SandboxMode as SandboxModeType } from "@/sandbox/mode"
 import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
@@ -156,7 +158,6 @@ export namespace Config {
   const managedDir = managedConfigDir()
 
   const SecurityPresetSchema = z.enum(["read-only", "auto", "full-access"])
-  const SandboxMode = z.enum(["read-only", "workspace-write", "full-access"])
   export type SecurityPreset = z.infer<typeof SecurityPresetSchema>
   // Preserve declared administrative limits alongside each cached project snapshot.
   // They must never become writable, serializable configuration fields.
@@ -165,7 +166,7 @@ export namespace Config {
   export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
     permission_mode: PermissionMode
     sandbox: Readonly<{
-      mode: "read-only" | "workspace-write" | "full-access"
+      mode: SandboxModeType
       allow_network: boolean
     }>
   }> {
@@ -2028,13 +2029,12 @@ export namespace Config {
     transition: RuntimeTransition,
     options: { resetDerivedCaches?: boolean; ownsTransition?: () => boolean } = {},
   ): Promise<() => Promise<void>> {
-    const [{ MCP }, { Provider }, { NativeAgentRegistryLifecycle }, { ChannelSupervisor }] = await Promise.all([
-      import("@/mcp"),
+    const [{ Provider }, { NativeAgentRegistryLifecycle }, { ChannelSupervisor }] = await Promise.all([
       import("@/provider/provider"),
       import("@/agent/native-agent-registry-lifecycle"),
       import("@/channel/supervisor"),
     ])
-    const reconcileMcp = await MCP.prepareProjectConfigReconciliation({
+    const reconcileMcp = await prepareMcpReconciliation({
       before: transition.before,
       after: transition.after,
       ownsTransition: options.ownsTransition,

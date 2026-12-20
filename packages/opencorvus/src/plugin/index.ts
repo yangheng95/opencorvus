@@ -139,7 +139,7 @@ export namespace Plugin {
     packageSpecifier: z.string().min(1),
     serviceID: z.string().min(1),
     backendExport: z.string().min(1),
-    overlayExport: z.string().min(1),
+    overlayExport: z.string().min(1).optional(),
     resources: z.array(
       z.object({
         id: z.string().min(1),

@@ -211,7 +211,7 @@ export async function runWithMcpAppFailureGuard<T>(input: ToolHookInput & {
       : {}
   await input.assertExactMcpCurrent?.()
   try {
-    await input.mcpAppLifecycle?.input(input.callID, mcpInput)
+    await input.mcpAppLifecycle?.input(input.callID, mcpInput, input.abortSignal)
     return await input.execute()
   } catch (error) {
     // The processor first checks for an already committed execution receipt.

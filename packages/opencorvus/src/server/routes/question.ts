@@ -4,7 +4,7 @@ import { validator } from "@/server/validator"
 import { resolver } from "hono-openapi"
 import { Question } from "../../question"
 import z from "zod"
-import { errors } from "../error"
+import { BAD_REQUEST_SCHEMA, errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
 export const QuestionRoutes = lazy(() =>
@@ -46,7 +46,11 @@ export const QuestionRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: {
+            description: "Invalid request or answer for the numbered question",
+            content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Question.AnswerValidationError.Schema])) } },
+          },
         },
       }),
       validator(

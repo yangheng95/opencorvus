@@ -1,3 +1,12 @@
+import {
+  parseWindowsReadyMarker,
+  parseWindowsSettlementMarker,
+  parseWindowsPreTargetSettlementMarker,
+  type WindowsReadyMarker,
+  type WindowsPreTargetSettlementMarker,
+  type WindowsSettlementMarker,
+  isWindowsSandboxProfile,
+} from "@opencorvus-ai/util/windows-supervisor-receipts"
 import { spawn, spawnSync, type ChildProcess } from "child_process"
 import { createHash, randomUUID } from "crypto"
 import fs from "fs/promises"
@@ -141,7 +150,7 @@ export namespace ProcessSupervisor {
     detachedContexts.delete(context)
   }
   export type TaskCancellationRole = "mandatory" | "auxiliary"
-  export type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
+  export type WindowsSandboxProfile = import("@opencorvus-ai/util/windows-supervisor-receipts").WindowsSandboxProfile
 
   export interface SpawnOptions {
     command: string
@@ -233,9 +242,7 @@ export namespace ProcessSupervisor {
 
   type Factory = (opts: SpawnOptions) => Promise<Handle>
   type CommandFactory = (opts: CommandSpawnOptions) => Promise<Handle>
-  type WindowsHelperResolver = () => Promise<string | undefined>
   type WindowsHelperBinding = {
-    resolver?: WindowsHelperResolver
     path?: string
     resolution?: Promise<string | undefined>
   }
@@ -248,7 +255,6 @@ export namespace ProcessSupervisor {
     stdout: string
     stderr: string
   }
-  type PosixProcessSnapshot = () => PosixProcessSnapshotResult
   type LiveHandle = {
     id: number
     pid: number
@@ -261,10 +267,9 @@ export namespace ProcessSupervisor {
 
   let factory: Factory | undefined
   let commandFactory: CommandFactory | undefined
-  let windowsHelperBinding: WindowsHelperBinding = {}
+  const windowsHelperBinding: WindowsHelperBinding = {}
   let windowsOutputObserver: WindowsOutputObserver | undefined
   let windowsRequestObserver: WindowsRequestObserver | undefined
-  let posixProcessSnapshot: PosixProcessSnapshot = defaultPosixProcessSnapshot
   let nextLiveHandleID = 1
   const liveHandles = new Map<number, LiveHandle>()
   const taskSpawnRegistrations = new Map<string, Set<Promise<void>>>()
@@ -643,15 +648,6 @@ export namespace ProcessSupervisor {
     }
   }
 
-  export async function settleTaskAuxiliaryProcesses(
-    taskID: string,
-    options?: { signal?: AbortSignal },
-  ): Promise<void> {
-    options?.signal?.throwIfAborted()
-    await disposeLiveProcessesForTask(taskID, "auxiliary")
-    options?.signal?.throwIfAborted()
-  }
-
   /** Stops every Task-owned mutating process before this backend relinquishes
    * its exact physical process occurrence. Prompt/tool settlement runs
    * first, so no new mandatory spawn may be admitted while this proof runs. */
@@ -772,10 +768,6 @@ export namespace ProcessSupervisor {
     owner_pid: number
     owner_process_instance_id: string
     runtime_occurrence_id: string
-  }
-
-  function isWindowsSandboxProfile(value: unknown): value is WindowsSandboxProfile {
-    return value === "restricted_token" || value === "low_integrity_read_only"
   }
 
   function parseDurableWindowsRequest(value: unknown, requestDir: string): DurableWindowsRequest {
@@ -1059,14 +1051,6 @@ export namespace ProcessSupervisor {
     }
   }
 
-  export function setWindowsHelperResolverForTest(next: WindowsHelperResolver | undefined) {
-    const previous = windowsHelperBinding
-    windowsHelperBinding = { resolver: next }
-    return () => {
-      windowsHelperBinding = previous
-    }
-  }
-
   export function setWindowsOutputObserverForTest(next: WindowsOutputObserver | undefined) {
     const previous = windowsOutputObserver
     windowsOutputObserver = next
@@ -1080,14 +1064,6 @@ export namespace ProcessSupervisor {
     windowsRequestObserver = next
     return () => {
       windowsRequestObserver = previous
-    }
-  }
-
-  export function setPosixProcessSnapshotForTest(next: PosixProcessSnapshot | undefined) {
-    const previous = posixProcessSnapshot
-    posixProcessSnapshot = next ?? defaultPosixProcessSnapshot
-    return () => {
-      posixProcessSnapshot = previous
     }
   }
 
@@ -1392,15 +1368,6 @@ process.stdin.resume()
     await terminatePosixProcessGroup(pid, label)
   }
 
-  export async function terminateProcessGroup(pid: number, label = `process group ${pid}`): Promise<void> {
-    if (!Number.isInteger(pid) || pid <= 0) throw new Error(`${label} has invalid process group id ${pid}`)
-    if (process.platform === "win32") {
-      await terminateWindowsProcessTree(pid, label)
-      return
-    }
-    await terminatePosixProcessGroup(pid, label)
-  }
-
   /**
    * Terminate a directly owned POSIX child gracefully before escalating to its
    * snapshotted descendants. macOS may reject an app's group-wide signal even
@@ -1456,7 +1423,7 @@ process.stdin.resume()
     const failures: string[] = []
     let stdout: string | undefined
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const result = posixProcessSnapshot()
+      const result = defaultPosixProcessSnapshot()
       if (!result.error && result.status === 0) {
         stdout = result.stdout
         break
@@ -2277,77 +2244,6 @@ process.stdin.resume()
     runtime_occurrence_id: string
   }
 
-  type WindowsReadyMarker = {
-    protocol: 3
-    detached: boolean
-    request_id: string
-    helper_pid: number
-    target_pid: number
-    target_process_instance_id: string
-    terminate_children_on_root_exit?: boolean
-    sandbox_profile?: WindowsSandboxProfile
-    runtime_occurrence_id: string
-  }
-
-  type WindowsSettlementMarker = {
-    protocol: 1
-    request_id: string
-    helper_pid: number
-    target_pid: number
-    active_processes: 0
-    runtime_occurrence_id: string
-  }
-
-  type WindowsPreTargetSettlementMarker = {
-    protocol: 1
-    request_id: string
-    helper_pid: number
-    stage: "target_not_created"
-    active_processes: 0
-    runtime_occurrence_id: string
-  }
-
-  function parseWindowsPreTargetSettlementMarker(input: {
-    text: string
-    requestID: string
-    runtimeOccurrenceID: string
-    helperPID?: number
-  }): WindowsPreTargetSettlementMarker {
-    let value: unknown
-    try {
-      value = JSON.parse(input.text)
-    } catch (error) {
-      throw new Error(
-        `Windows process supervisor pre-target settlement marker is not valid JSON: ${errorMessage(error)}`,
-      )
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Windows process supervisor pre-target settlement marker must be an object")
-    }
-    const marker = value as Record<string, unknown>
-    const keys = Object.keys(marker).sort()
-    const expectedKeys = ["active_processes", "helper_pid", "protocol", "request_id", "runtime_occurrence_id", "stage"]
-    if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
-      throw new Error("Windows process supervisor pre-target settlement marker has unexpected fields")
-    }
-    if (
-      marker.protocol !== 1 ||
-      marker.request_id !== input.requestID ||
-      marker.runtime_occurrence_id !== input.runtimeOccurrenceID ||
-      marker.stage !== "target_not_created" ||
-      marker.active_processes !== 0
-    ) {
-      throw new Error("Windows process supervisor pre-target settlement marker identity does not match")
-    }
-    if (!Number.isInteger(marker.helper_pid) || (marker.helper_pid as number) <= 0) {
-      throw new Error("Windows process supervisor pre-target settlement marker has invalid helper process id")
-    }
-    if (input.helperPID !== undefined && marker.helper_pid !== input.helperPID) {
-      throw new Error("Windows process supervisor pre-target settlement marker helper process identity does not match")
-    }
-    return marker as WindowsPreTargetSettlementMarker
-  }
-
   function parseWindowsHelperMarker(input: {
     text: string
     requestID: string
@@ -2382,109 +2278,6 @@ process.stdin.resume()
       throw new Error("Windows process supervisor helper marker has invalid helper process instance identity")
     }
     return marker as WindowsHelperMarker
-  }
-
-  function parseWindowsReadyMarker(input: {
-    text: string
-    requestID: string
-    runtimeOccurrenceID: string
-    helperPID?: number
-  }): WindowsReadyMarker {
-    let value: unknown
-    try {
-      value = JSON.parse(input.text)
-    } catch (error) {
-      throw new Error(`Windows process supervisor ready marker is not valid JSON: ${errorMessage(error)}`)
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Windows process supervisor ready marker must be an object")
-    }
-    const marker = value as Record<string, unknown>
-    const keys = Object.keys(marker).sort()
-    const expectedKeys = [
-      "detached",
-      "helper_pid",
-      "protocol",
-      "request_id",
-      "runtime_occurrence_id",
-      ...(Object.hasOwn(marker, "sandbox_profile") ? ["sandbox_profile"] : []),
-      "target_pid",
-      "target_process_instance_id",
-      ...(Object.hasOwn(marker, "terminate_children_on_root_exit") ? ["terminate_children_on_root_exit"] : []),
-    ].sort()
-    if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
-      throw new Error("Windows process supervisor ready marker has unexpected fields")
-    }
-    if (marker.protocol !== 3 || typeof marker.detached !== "boolean") throw new Error("Windows process supervisor ready marker requires protocol 3 and detached acknowledgement")
-    if (Object.hasOwn(marker, "terminate_children_on_root_exit") && typeof marker.terminate_children_on_root_exit !== "boolean") {
-      throw new Error("Windows process supervisor ready marker has invalid foreground capability")
-    }
-    if (Object.hasOwn(marker, "sandbox_profile") && !isWindowsSandboxProfile(marker.sandbox_profile)) {
-      throw new Error("Windows process supervisor ready marker has invalid sandbox profile")
-    }
-    if (marker.request_id !== input.requestID) {
-      throw new Error("Windows process supervisor ready marker request identity does not match")
-    }
-    if (marker.runtime_occurrence_id !== input.runtimeOccurrenceID) {
-      throw new Error("Windows process supervisor ready marker runtime occurrence does not match")
-    }
-    if (!Number.isInteger(marker.helper_pid) || (marker.helper_pid as number) <= 0) {
-      throw new Error("Windows process supervisor ready marker has invalid helper process id")
-    }
-    if (input.helperPID !== undefined && marker.helper_pid !== input.helperPID) {
-      throw new Error("Windows process supervisor ready marker helper process identity does not match")
-    }
-    if (!Number.isInteger(marker.target_pid) || (marker.target_pid as number) <= 0) {
-      throw new Error("Windows process supervisor ready marker has invalid target process id")
-    }
-    if (typeof marker.target_process_instance_id !== "string" || marker.target_process_instance_id.length === 0) {
-      throw new Error("Windows process supervisor ready marker has invalid target process instance identity")
-    }
-    return marker as WindowsReadyMarker
-  }
-
-  function parseWindowsSettlementMarker(input: {
-    text: string
-    requestID: string
-    runtimeOccurrenceID: string
-    helperPID: number
-    targetPID: number
-  }): WindowsSettlementMarker {
-    let value: unknown
-    try {
-      value = JSON.parse(input.text)
-    } catch (error) {
-      throw new Error(`Windows process supervisor settlement marker is not valid JSON: ${errorMessage(error)}`)
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Windows process supervisor settlement marker must be an object")
-    }
-    const marker = value as Record<string, unknown>
-    const keys = Object.keys(marker).sort()
-    const expectedKeys = [
-      "active_processes",
-      "helper_pid",
-      "protocol",
-      "request_id",
-      "runtime_occurrence_id",
-      "target_pid",
-    ]
-    if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
-      throw new Error("Windows process supervisor settlement marker has unexpected fields")
-    }
-    if (marker.protocol !== 1) throw new Error("Windows process supervisor settlement marker has invalid protocol")
-    if (
-      marker.request_id !== input.requestID ||
-      marker.runtime_occurrence_id !== input.runtimeOccurrenceID ||
-      marker.helper_pid !== input.helperPID ||
-      marker.target_pid !== input.targetPID
-    ) {
-      throw new Error("Windows process supervisor settlement marker identity does not match")
-    }
-    if (marker.active_processes !== 0) {
-      throw new Error("Windows process supervisor settlement marker does not prove active-process-zero")
-    }
-    return marker as WindowsSettlementMarker
   }
 
   async function waitForReadyMarker(input: {
@@ -2575,7 +2368,7 @@ process.stdin.resume()
   async function resolveWindowsHelper(): Promise<string | undefined> {
     const binding = windowsHelperBinding
     if (binding.path) return binding.path
-    const resolution = binding.resolution ?? resolveWindowsHelperUnbound(binding.resolver)
+    const resolution = binding.resolution ?? resolveWindowsHelperUnbound()
     binding.resolution = resolution
     try {
       const helper = await resolution
@@ -2586,8 +2379,7 @@ process.stdin.resume()
     }
   }
 
-  async function resolveWindowsHelperUnbound(resolver: WindowsHelperResolver | undefined): Promise<string | undefined> {
-    if (resolver) return await resolver()
+  async function resolveWindowsHelperUnbound(): Promise<string | undefined> {
 
     const envPath = process.env.OPENCORVUS_PROCESS_SUPERVISOR
     if (envPath && Filesystem.stat(envPath)?.size) return envPath

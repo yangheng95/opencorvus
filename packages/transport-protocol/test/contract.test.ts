@@ -92,9 +92,10 @@ describe("canonical Server-Sent Events payload contracts", () => {
   test("parses each canonical Pseudo Terminal event branch", () => {
     expect(PtyOutputStreamEvent.parse({ type: "data", data: "hello" })).toEqual({ type: "data", data: "hello" })
     expect(PtyOutputStreamEvent.parse({ type: "cursor", cursor: 17 })).toEqual({ type: "cursor", cursor: 17 })
-    expect(PtyOutputStreamEvent.parse({ type: "exit", code: 0, reason: "done" })).toEqual({
-      type: "exit",
-      code: 0,
+    expect(PtyOutputStreamEvent.parse({ type: "exit", exitCode: 0 })).toEqual({ type: "exit", exitCode: 0 })
+    expect(PtyOutputStreamEvent.parse({ type: "close", code: 1000, reason: "done" })).toEqual({
+      type: "close",
+      code: 1000,
       reason: "done",
     })
   })

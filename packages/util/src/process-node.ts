@@ -1,3 +1,9 @@
+import {
+  parseWindowsReadyMarker,
+  parseWindowsSettlementMarker,
+  parseWindowsPreTargetSettlementMarker,
+  type WindowsReadyMarker,
+} from "./windows-supervisor-receipts.js"
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises"
@@ -81,32 +87,6 @@ export function nodeProcessByteSource(stream: NodeJS.ReadableStream | null): Pro
     },
   }
 }
-
-type WindowsReadyMarker = Readonly<{
-  protocol: 3
-  detached: boolean
-  request_id: string
-  helper_pid: number
-  target_pid: number
-  target_process_instance_id: string
-  runtime_occurrence_id: string
-}>
-type WindowsSettlementMarker = Readonly<{
-  protocol: 1
-  request_id: string
-  helper_pid: number
-  target_pid: number
-  active_processes: 0
-  runtime_occurrence_id: string
-}>
-type WindowsPreTargetSettlementMarker = Readonly<{
-  protocol: 1
-  request_id: string
-  helper_pid: number
-  stage: "target_not_created"
-  active_processes: 0
-  runtime_occurrence_id: string
-}>
 
 function resolveWindowsProcessSupervisor(): string {
   const configured = process.env.OPENCORVUS_PROCESS_SUPERVISOR
@@ -229,61 +209,6 @@ async function resolveWindowsExecutable(
   return resolved
 }
 
-function parseWindowsReadyMarker(text: string, requestID: string, helperPID: number): WindowsReadyMarker {
-  const marker = JSON.parse(text) as Partial<WindowsReadyMarker>
-  if (
-    marker.protocol !== 3 || marker.detached !== false ||
-    marker.request_id !== requestID ||
-    marker.runtime_occurrence_id !== requestID ||
-    marker.helper_pid !== helperPID ||
-    !Number.isInteger(marker.target_pid) ||
-    (marker.target_pid ?? 0) <= 0 ||
-    typeof marker.target_process_instance_id !== "string" ||
-    !marker.target_process_instance_id
-  ) {
-    throw new Error("Windows process supervisor ready marker does not match the process occurrence")
-  }
-  return marker as WindowsReadyMarker
-}
-
-function parseWindowsSettlementMarker(
-  text: string,
-  requestID: string,
-  helperPID: number,
-  targetPID: number,
-): WindowsSettlementMarker {
-  const marker = JSON.parse(text) as Partial<WindowsSettlementMarker>
-  if (
-    marker.protocol !== 1 ||
-    marker.request_id !== requestID ||
-    marker.runtime_occurrence_id !== requestID ||
-    marker.helper_pid !== helperPID ||
-    marker.target_pid !== targetPID ||
-    marker.active_processes !== 0
-  ) {
-    throw new Error("Windows process supervisor settlement marker does not prove active-process-zero")
-  }
-  return marker as WindowsSettlementMarker
-}
-
-function parseWindowsPreTargetSettlementMarker(
-  text: string,
-  requestID: string,
-  helperPID: number,
-): WindowsPreTargetSettlementMarker {
-  const marker = JSON.parse(text) as Partial<WindowsPreTargetSettlementMarker>
-  if (
-    marker.protocol !== 1 ||
-    marker.request_id !== requestID ||
-    marker.runtime_occurrence_id !== requestID ||
-    marker.helper_pid !== helperPID ||
-    marker.stage !== "target_not_created" ||
-    marker.active_processes !== 0
-  ) {
-    throw new Error("Windows process supervisor pre-target marker does not prove active-process-zero")
-  }
-  return marker as WindowsPreTargetSettlementMarker
-}
 
 async function readIfPresent(file: string): Promise<string | undefined> {
   try {
@@ -326,7 +251,7 @@ async function waitForWindowsReady(input: {
     let nextEvent = events.next()
     while (true) {
       const ready = await readIfPresent(input.readyPath)
-      if (ready) return parseWindowsReadyMarker(ready, input.requestID, input.helperPID)
+      if (ready) return parseWindowsReadyMarker({ text: ready, requestID: input.requestID, runtimeOccurrenceID: input.requestID, helperPID: input.helperPID, detached: false })
       if (await readIfPresent(input.launchFailedPath)) {
         await input.helperTerminal
         throw new Error("Windows process supervisor failed before creating the target process")
@@ -410,15 +335,15 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   const validatePhysicalSettlement = async (targetPID?: number) => {
     const preTarget = await readIfPresent(launchFailedPath)
     if (preTarget) {
-      parseWindowsPreTargetSettlementMarker(preTarget, requestID, child.pid!)
+      parseWindowsPreTargetSettlementMarker({ text: preTarget, requestID, runtimeOccurrenceID: requestID, helperPID: child.pid! })
       return
     }
     const readyText = await readFile(readyPath, "utf8")
-    const ready = parseWindowsReadyMarker(readyText, requestID, child.pid!)
+    const ready = parseWindowsReadyMarker({ text: readyText, requestID, runtimeOccurrenceID: requestID, helperPID: child.pid!, detached: false })
     if (targetPID !== undefined && ready.target_pid !== targetPID) {
       throw new Error("Windows process supervisor settled a different target occurrence")
     }
-    parseWindowsSettlementMarker(await readFile(settledPath, "utf8"), requestID, child.pid!, ready.target_pid)
+    parseWindowsSettlementMarker({ text: await readFile(settledPath, "utf8"), requestID, runtimeOccurrenceID: requestID, helperPID: child.pid!, targetPID: ready.target_pid })
   }
   const cancelAndJoinHelper = async (): Promise<void> => {
     const failures: unknown[] = []

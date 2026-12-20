@@ -5,7 +5,8 @@ import {
 } from "@/project/isolated-check-workspace"
 import { Log } from "@/util/log"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { armDeadlineTimer, Shell } from "@/shell/shell"
+import { armDeadlineTimer } from "@/util/deadline-timer"
+import { Shell } from "@/shell/shell"
 
 const log = Log.create({ service: "guarded-command" })
 

@@ -66,7 +66,9 @@ function define(
   return {
     ...input,
     schemaName: input.schemaName ?? input.name.replace(/[^A-Za-z0-9]/g, ""),
-    docsUrl: input.docsUrl ?? `https://docs.openclaw.ai/channels/${input.id}`,
+    docsUrl: input.docsUrl ?? (input.implementation?.kind === "planned"
+      ? `https://docs.openclaw.ai/channels/${input.id}`
+      : `https://opencorvus.ai/docs/channels/${input.id}/`),
     implementation: input.implementation ?? { kind: "native" },
   }
 }

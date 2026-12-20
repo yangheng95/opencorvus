@@ -1,3 +1,4 @@
+import "../../src/mcp/assembly"
 import { readFile } from "node:fs/promises"
 import { Global } from "../../src/global"
 import { McpOAuthCallback } from "../../src/mcp/oauth-callback"

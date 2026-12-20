@@ -12,22 +12,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse } from "../error"
 import { createSerializedSSEWriter, streamProjectSSE } from "../sse"
-
-const McpAppHostEvent = z
-  .object({
-    type: z.enum([
-      "mcp-app.connected",
-      "mcp-app.heartbeat",
-      "mcp-app.lifecycle_changed",
-      "tools/list_changed",
-      "resources/list_changed",
-      "prompts/list_changed",
-    ]),
-    serverID: z.string().optional(),
-    artifactID: z.string().optional(),
-  })
-  .strict()
-  .meta({ ref: "McpAppHostEvent" })
+import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
 
 export const InteractiveArtifactRoutes = lazy(() =>
   new Hono()
@@ -168,7 +153,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
           }
           const subscribe = (
             event: typeof MCP.ToolsChanged | typeof MCP.ResourcesChanged | typeof MCP.PromptsChanged,
-            type: z.output<typeof McpAppHostEvent>["type"],
+            type: Extract<McpAppHostEvent, { serverID: string }>["type"],
           ) => {
             const listener = bind((envelope: { directory?: string; payload: any }) => {
               const changedServerID = envelope.payload?.properties?.server

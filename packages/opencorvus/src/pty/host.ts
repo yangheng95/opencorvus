@@ -1,3 +1,5 @@
+import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
+import { sliceUtf16 } from "@/util/utf8"
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process"
 import { createInterface } from "node:readline"
 import fs from "node:fs/promises"
@@ -70,7 +72,7 @@ type ExitHandler = (event: PtyExitEvent) => void
 
 interface HostConnection {
   send(chunk: string | Uint8Array<ArrayBuffer>): void
-  close(code?: number, reason?: string): void
+  close(event: PtyStreamEnd): void
 }
 
 interface HostProcess {
@@ -154,8 +156,8 @@ function appendBuffer(session: HostSession, chunk: string) {
   session.buffer += chunk
   while (Buffer.byteLength(session.buffer, "utf8") > MAX_BUFFER_BYTES) {
     const remove = Math.max(1, Math.floor(session.buffer.length / 4))
-    session.buffer = session.buffer.slice(remove)
-    session.bufferCursor += remove
+    session.buffer = sliceUtf16(session.buffer, remove)
+    session.bufferCursor = session.cursor - session.buffer.length
   }
   session.updatedAt = Date.now()
   for (const connection of session.connections) {
@@ -167,24 +169,11 @@ function appendBuffer(session: HostSession, chunk: string) {
   }
 }
 
-function readOutput(session: HostSession | null, cursor?: number) {
-  const end = session?.cursor ?? 0
-  const start = session?.bufferCursor ?? 0
-  const from =
-    cursor === -1 ? end : typeof cursor === "number" && Number.isSafeInteger(cursor) ? Math.max(0, cursor) : 0
-  const data = (() => {
-    if (!session?.buffer || from >= end) return ""
-    const offset = Math.max(0, from - start)
-    if (offset >= session.buffer.length) return ""
-    return session.buffer.slice(offset)
-  })()
-  return {
-    ...info(session),
-    data,
-    cursor: end,
-    from,
-    truncated: !!session && from < start,
-  }
+export function readPtyBuffer(session: Pick<HostSession, "cursor" | "buffer" | "bufferCursor">, cursor = 0) {
+  const end = session.cursor
+  const requested = cursor === -1 ? end : Number.isSafeInteger(cursor) ? Math.max(0, cursor) : 0
+  const data = sliceUtf16(session.buffer, Math.max(0, requested - session.bufferCursor))
+  return { data, cursor: end, from: end - data.length, truncated: requested < session.bufferCursor }
 }
 
 function info(session: HostSession | null) {
@@ -228,7 +217,7 @@ async function closeSession(session: HostSession, reason: string) {
   const closeFailures: unknown[] = []
   for (const connection of [...session.connections]) {
     try {
-      connection.close(1000, reason)
+      connection.close({ type: "close", code: 1000, reason })
       session.connections.delete(connection)
     } catch (error) {
       closeFailures.push(error)
@@ -250,10 +239,6 @@ async function closeSession(session: HostSession, reason: string) {
   if (failures.length > 0) {
     throw new AggregateError(failures, `PTY session ${session.id} cleanup failed`)
   }
-}
-
-function hostExitReason(exitCode: number | null) {
-  return exitCode === null ? "PTY host exited" : `PTY host exited with code ${exitCode}`
 }
 
 function assertSize(cols: number, rows: number) {
@@ -739,7 +724,7 @@ async function spawnPrepared(input: {
     session.updatedAt = Date.now()
     for (const connection of [...session.connections]) {
       try {
-        connection.close(4405, hostExitReason(event.exitCode))
+        connection.close({ type: "exit", exitCode: event.exitCode })
         session.connections.delete(connection)
       } catch (error) {
         log.warn("PTY connection close failed after process exit", {
@@ -812,11 +797,13 @@ export namespace PtyHost {
     if (!session?.process || session.status !== "running" || session.id !== input.id) {
       throw new Error("PTY session not found")
     }
-    const retained = readOutput(session, input.cursor)
+    const retained = readPtyBuffer(session, input.cursor)
     return {
       attach(connection) {
         if (!session.process || session.status !== "running") {
-          connection.close(4404, "PTY session is not running")
+          connection.close(session.status === "exited"
+            ? { type: "exit", exitCode: session.exitCode }
+            : { type: "close", code: 4404, reason: "PTY session is not running" })
           return {
             onMessage() {},
             onClose() {},
@@ -824,8 +811,10 @@ export namespace PtyHost {
         }
         session.connections.add(connection)
         if (retained.data) {
-          for (let i = 0; i < retained.data.length; i += BUFFER_CHUNK) {
-            connection.send(retained.data.slice(i, i + BUFFER_CHUNK))
+          for (let i = 0; i < retained.data.length;) {
+            const chunk = sliceUtf16(retained.data, i, i + BUFFER_CHUNK)
+            connection.send(chunk)
+            i += chunk.length
           }
         }
         connection.send(meta(retained.cursor))

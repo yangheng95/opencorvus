@@ -327,8 +327,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         })
         return undefined
       })
-      const parsedInvocations = analysis?.invocations ?? []
-      const parsedWriteRedirectTargets = analysis?.fileWriteRedirectTargets ?? []
+      const { invocations: parsedInvocations = [], fileWriteRedirectTargets: parsedWriteRedirectTargets = [] } = analysis ?? {}
 
       // Block commands that kill processes by name — these can destroy the host
       // process, benchmark, or sibling executors. Inspect AST invocations when

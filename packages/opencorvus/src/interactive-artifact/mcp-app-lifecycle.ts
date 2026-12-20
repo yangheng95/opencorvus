@@ -96,11 +96,11 @@ export function createMcpAppToolLifecycle(input: {
   const calls = new Map<string, Promise<RunningArtifact>>()
   const updates = new Map<string, Promise<unknown>>()
 
-  const start = (toolCallID: string): Promise<RunningArtifact> => {
+  const start = (toolCallID: string, signal?: AbortSignal): Promise<RunningArtifact> => {
     let pending = calls.get(toolCallID)
     if (pending) return pending
     pending = (async () => {
-      const artifact = await materializeMcpAppArtifact({ ...input, mcpToolCallID: toolCallID })
+      const artifact = await materializeMcpAppArtifact({ ...input, mcpToolCallID: toolCallID, signal })
       if (artifact.payload.renderer !== "mcp-app@1") throw new Error("Expected an MCP App snapshot")
       const lifecycle = artifact.payload.tool.lifecycle
       return { artifact, input: "input" in lifecycle ? lifecycle.input : lifecycle.partialInput }
@@ -121,12 +121,13 @@ export function createMcpAppToolLifecycle(input: {
       | { status: "completed"; input: Record<string, unknown>; result: unknown }
       | { status: "cancelled"; input: Record<string, unknown>; reason?: string }
       | { status: "error"; input: Record<string, unknown>; message: string },
+    signal?: AbortSignal,
   ) => {
     const previous = updates.get(toolCallID) ?? Promise.resolve()
     const run = previous
       .catch(() => undefined)
       .then(async () => {
-        const current = await start(toolCallID)
+        const current = await start(toolCallID, signal)
         return updateMcpAppToolLifecycle({
           sessionID: input.sessionID,
           artifactID: current.artifact.id,
@@ -153,8 +154,8 @@ export function createMcpAppToolLifecycle(input: {
     partial(toolCallID: string, partialInput: Record<string, unknown>) {
       return update(toolCallID, { status: "input-streaming", partialInput })
     },
-    input(toolCallID: string, toolInput: Record<string, unknown>) {
-      return update(toolCallID, { status: "running", input: toolInput })
+    input(toolCallID: string, toolInput: Record<string, unknown>, signal?: AbortSignal) {
+      return update(toolCallID, { status: "running", input: toolInput }, signal)
     },
     complete(toolCallID: string, toolInput: Record<string, unknown>, result: unknown) {
       return update(toolCallID, { status: "completed", input: toolInput, result })

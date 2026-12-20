@@ -1,3 +1,4 @@
+import { AsyncLruCache } from "@/util/lru-cache"
 import { BashArity } from "@/permission/arity"
 import { parsePowerShellCommandAst } from "@/permission/powershell-ast"
 import { detectPersistentShellFlavor } from "@/shell/persistent-shell"
@@ -35,7 +36,10 @@ function digest(value: unknown): string {
 }
 
 function stripQuotes(value: string): string {
-  if (value.length >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith('"') && value.endsWith('"')))) {
+  if (
+    value.length >= 2 &&
+    ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith('"') && value.endsWith('"')))
+  ) {
     return value.slice(1, -1)
   }
   return value
@@ -385,75 +389,6 @@ export function classifyShellSafety(input: {
   return "standard"
 }
 
-export async function shellCommandAnalysis(
-  command: string,
-  options?: { shell?: string },
-): Promise<{
-  invocations: Array<{ executable: string; arguments: string[] }>
-  hasFileWriteRedirect: boolean
-  fileWriteRedirectTargets: string[]
-  safetyTier: ShellSafetyTier
-}> {
-  const effectiveShell = options?.shell ?? Shell.acceptable()
-  if (detectPersistentShellFlavor(effectiveShell) === "powershell") {
-    const ps = parsePowerShellCommandAst(command)
-    if (!ps.ok) throw new Error(`Permission PowerShell scope requires a syntactically valid static command: ${ps.reason}`)
-    const fileWriteRedirectTargets = ps.redirects
-      .filter((r) => r.isFileWrite)
-      .map((r) => stripQuotes(r.target).trim())
-      .filter((target) => target.length > 0)
-    return {
-      invocations: ps.invocations,
-      hasFileWriteRedirect: ps.hasFileWriteRedirect,
-      fileWriteRedirectTargets,
-      safetyTier: classifyShellSafety({
-        invocations: ps.invocations,
-        hasFileWriteRedirect: ps.hasFileWriteRedirect,
-        parseMode: "ast",
-      }),
-    }
-  }
-  const syntax = await parser().then((value) => value.parse(command))
-  if (!syntax) throw new Error("Permission shell scope parser returned no syntax tree")
-  try {
-    if (syntax.rootNode.hasError) throw new Error("Permission shell scope requires a syntactically valid command")
-    const invocations = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
-      if (!node) return []
-      const tokens = commandTokens(node)
-      return tokens.length > 0 ? [unwrapCommandWrappers(tokens)] : []
-    })
-    const fileWriteRedirectTargets: string[] = []
-    let hasFileWriteRedirect = false
-    for (const node of syntax.rootNode.descendantsOfType("file_redirect")) {
-      if (!node) continue
-      const isWrite = node.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))
-      if (!isWrite) continue
-      hasFileWriteRedirect = true
-      const targetNode = node.namedChildren.filter((child): child is SyntaxNode => Boolean(child)).at(-1)
-      if (!targetNode) continue
-      const target = stripQuotes(targetNode.text).trim()
-      if (!target || target === "/dev/null" || target.startsWith("&")) continue
-      fileWriteRedirectTargets.push(target)
-    }
-    return {
-      invocations,
-      hasFileWriteRedirect,
-      fileWriteRedirectTargets,
-      safetyTier: classifyShellSafety({
-        invocations,
-        hasFileWriteRedirect,
-        parseMode: "ast",
-      }),
-    }
-  } finally {
-    syntax.delete()
-  }
-}
-
-export async function shellCommandInvocations(command: string): Promise<Array<{ executable: string; arguments: string[] }>> {
-  return (await shellCommandAnalysis(command)).invocations
-}
-
 function endpoint(value: string): string | undefined {
   try {
     const parsed = new URL(value)
@@ -501,17 +436,64 @@ function rawShellScope(normalizedShell: string, workingDirectory: string, comman
   }
 }
 
+// The parser result depends only on the grammar and exact command. Never
+// retain a working directory, policy decision or mutable syntax tree here.
+const analyses = new AsyncLruCache<string, Awaited<ReturnType<typeof parseCommand>> & { length: number }>(64, {
+  max: 2 * 1024 * 1024,
+  size: (entry) => entry.length,
+})
+
+function freezeAnalysis<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const item of Object.values(value)) freezeAnalysis(item)
+    Object.freeze(value)
+  }
+  return value
+}
+
+function analyze(command: string, shell: string) {
+  const flavor = detectPersistentShellFlavor(shell)
+  const parse = async () => freezeAnalysis({ ...(await parseCommand(command, flavor)), length: command.length })
+  return analyses.load(`${flavor}:${command}`, parse)
+}
+
+export async function shellCommandAnalysis(command: string, options?: { shell?: string }) {
+  const result = await analyze(command, options?.shell ?? Shell.acceptable())
+  if ("error" in result) throw new Error(result.error)
+  return result.analysis
+}
+
+export async function shellCommandInvocations(command: string) {
+  return (await shellCommandAnalysis(command)).invocations
+}
+
 export async function canonicalShellScope(input: {
   command: string
   shell: string
   workingDirectory: string
 }): Promise<Record<string, unknown>> {
-  const normalizedShell = Filesystem.normalizePath(input.shell)
-  if (detectPersistentShellFlavor(input.shell) === "powershell") {
-    const ps = parsePowerShellCommandAst(input.command)
-    if (!ps.ok) {
-      return rawShellScope(normalizedShell, input.workingDirectory, input.command)
-    }
+  const shell = Filesystem.normalizePath(input.shell)
+  const result = await analyze(input.command, input.shell)
+  if ("error" in result) return rawShellScope(shell, input.workingDirectory, input.command)
+  return {
+    scope_type: "shell",
+    parse_mode: "ast",
+    safety_tier: result.analysis.safetyTier,
+    shell,
+    working_directory: input.workingDirectory,
+    ...result.scope,
+  }
+}
+
+async function parseCommand(command: string, flavor: ReturnType<typeof detectPersistentShellFlavor>) {
+  if (flavor === "powershell") {
+    const ps = parsePowerShellCommandAst(command)
+    if (!ps.ok)
+      return { error: `Permission PowerShell scope requires a syntactically valid static command: ${ps.reason}` }
+    const fileWriteRedirectTargets = ps.redirects
+      .filter((r) => r.isFileWrite)
+      .map((r) => stripQuotes(r.target).trim())
+      .filter(Boolean)
     const commands = ps.invocations.map((inv) => {
       const semantic = [inv.executable, ...inv.arguments]
       const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
@@ -535,27 +517,30 @@ export async function canonicalShellScope(input: {
       parseMode: "ast",
     })
     return {
-      scope_type: "shell",
-      parse_mode: "ast",
-      safety_tier: safetyTier,
-      shell: normalizedShell,
-      working_directory: input.workingDirectory,
-      ast_sha256: digest(ps.canonicalAst),
-      commands,
-      environment_names: ps.environmentNames,
-      pipeline_count: ps.pipelineCount,
-      redirects,
-      endpoints,
+      analysis: {
+        invocations: ps.invocations,
+        hasFileWriteRedirect: ps.hasFileWriteRedirect,
+        fileWriteRedirectTargets,
+        safetyTier,
+      },
+      scope: {
+        ast_sha256: digest(ps.canonicalAst),
+        commands,
+        environment_names: ps.environmentNames,
+        pipeline_count: ps.pipelineCount,
+        redirects,
+        endpoints,
+      },
     }
   }
 
-  const syntax = await parser().then((value) => value.parse(input.command))
+  const syntax = await parser().then((value) => value.parse(command))
   if (!syntax) {
-    return rawShellScope(normalizedShell, input.workingDirectory, input.command)
+    return { error: "Permission shell scope parser returned no syntax tree" }
   }
   try {
     if (syntax.rootNode.hasError) {
-      return rawShellScope(normalizedShell, input.workingDirectory, input.command)
+      return { error: "Permission shell scope requires a syntactically valid command" }
     }
     const rawInvocations: Array<{ executable: string; arguments: string[] }> = []
     const commands = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
@@ -572,17 +557,33 @@ export async function canonicalShellScope(input: {
       .descendantsOfType("variable_assignment")
       .flatMap((node) => (node ? [node.text.split("=", 1)[0]!] : []))
       .sort()
-    const redirects = syntax.rootNode.descendantsOfType(["file_redirect", "heredoc_redirect", "herestring_redirect"]).flatMap((node) => {
-      if (!node) return []
-      const target = node.namedChildren.filter((child): child is SyntaxNode => Boolean(child)).at(-1)?.text
-      return [{ operator_sha256: digest(node.children.filter(Boolean).map((child) => child!.type)), target_sha256: digest(target) }]
-    })
-    const hasFileWriteRedirect = syntax.rootNode
-      .descendantsOfType("file_redirect")
-      .some((node) => Boolean(node?.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))))
+    let hasFileWriteRedirect = false
+    const fileWriteRedirectTargets: string[] = []
+    const redirects = syntax.rootNode
+      .descendantsOfType(["file_redirect", "heredoc_redirect", "herestring_redirect"])
+      .flatMap((node) => {
+        if (!node) return []
+        const target = node.namedChildren.filter((child): child is SyntaxNode => Boolean(child)).at(-1)?.text
+        if (
+          node.type === "file_redirect" &&
+          node.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))
+        ) {
+          hasFileWriteRedirect = true
+          const path = target && stripQuotes(target).trim()
+          if (path && path !== "/dev/null" && !path.startsWith("&")) fileWriteRedirectTargets.push(path)
+        }
+        return [
+          {
+            operator_sha256: digest(node.children.filter(Boolean).map((child) => child!.type)),
+            target_sha256: digest(target),
+          },
+        ]
+      })
     const endpoints = syntax.rootNode
       .descendantsOfType(["word", "string", "raw_string"])
-      .flatMap((node) => (node ? [endpoint(stripQuotes(node.text))].filter((value): value is string => Boolean(value)) : []))
+      .flatMap((node) =>
+        node ? [endpoint(stripQuotes(node.text))].filter((value): value is string => Boolean(value)) : [],
+      )
       .sort()
     const safetyTier = classifyShellSafety({
       invocations: rawInvocations,
@@ -590,17 +591,15 @@ export async function canonicalShellScope(input: {
       parseMode: "ast",
     })
     return {
-      scope_type: "shell",
-      parse_mode: "ast",
-      safety_tier: safetyTier,
-      shell: normalizedShell,
-      working_directory: input.workingDirectory,
-      ast_sha256: digest(canonicalNode(syntax.rootNode)),
-      commands,
-      environment_names,
-      pipeline_count: syntax.rootNode.descendantsOfType("pipeline").length,
-      redirects,
-      endpoints,
+      analysis: { invocations: rawInvocations, hasFileWriteRedirect, fileWriteRedirectTargets, safetyTier },
+      scope: {
+        ast_sha256: digest(canonicalNode(syntax.rootNode)),
+        commands,
+        environment_names,
+        pipeline_count: syntax.rootNode.descendantsOfType("pipeline").length,
+        redirects,
+        endpoints,
+      },
     }
   } finally {
     syntax.delete()

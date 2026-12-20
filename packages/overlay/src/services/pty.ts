@@ -1,3 +1,4 @@
+import { PtyOutputStreamEvent, type PtyOutputStreamEvent as PtyOutputEvent, type PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { createSignal } from "solid-js"
 import type { IconName } from "../components/ui/Icon"
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
@@ -7,7 +8,7 @@ import { projectScopedPath } from "./project-directory"
 
 import type {
   TerminalProfile as TerminalProfileInfo, TerminalProfileList, Pty as PtySessionInfo,
-  PtyOutputResponse as PtyOutputEvent, PtyCreateData, PtyUpdateData, PtyOutputData, PtyInputData,
+  PtyCreateData, PtyUpdateData, PtyOutputData, PtyInputData,
 } from "@opencorvus-ai/sdk"
 
 export type { TerminalProfileInfo, TerminalProfileList, PtySessionInfo, PtyOutputEvent }
@@ -71,20 +72,7 @@ export function quoteDirectoryForShell(directoryPath: string, icon?: TerminalPro
 
 export function parsePtyOutputEvent(raw: string): PtyOutputEvent | null {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown> | null
-    if (!parsed || typeof parsed !== "object") return null
-    if (parsed.type === "data" && typeof parsed.data === "string") {
-      return { type: "data", data: parsed.data }
-    }
-    if (parsed.type === "cursor" && typeof parsed.cursor === "number" && Number.isFinite(parsed.cursor)) {
-      return { type: "cursor", cursor: parsed.cursor }
-    }
-    if (parsed.type === "exit") {
-      const code = typeof parsed.code === "number" && Number.isFinite(parsed.code) ? parsed.code : 0
-      const reason = typeof parsed.reason === "string" ? parsed.reason : ""
-      return { type: "exit", code, reason }
-    }
-    return null
+    return PtyOutputStreamEvent.parse(JSON.parse(raw))
   } catch {
     return null
   }
@@ -103,20 +91,11 @@ export function ownsTerminalInput(target: TerminalLaunch | undefined, active: Te
     target.authority.revision === captureApiAuthority().revision
 }
 
-// The stream also emits an exit envelope on transport closure. Only the
-// host's process-exit close code is authoritative without a status read.
-export function terminalStreamOutcome(event?: { code: number; reason: string }, remoteStatus?: PtySessionInfo["status"]) {
-  if (event?.code === 4405 || remoteStatus === "exited") {
-    return { status: "exited" as const, exitCode: event ? resolvePtyProcessExitCode(event) : null }
+export function terminalStreamOutcome(event?: PtyStreamEnd, remoteStatus?: PtySessionInfo["status"]) {
+  if (event?.type === "exit" || remoteStatus === "exited") {
+    return { status: "exited" as const, exitCode: event?.type === "exit" ? event.exitCode : null }
   }
   return { status: "disconnected" as const, exitCode: null }
-}
-
-export function resolvePtyProcessExitCode(event: { code: number; reason: string }): number | null {
-  const match = event.reason.match(/^PTY host exited with code (-?\d+)$/)
-  if (event.code !== 4405 || !match) return null
-  const code = Number(match[1])
-  return Number.isSafeInteger(code) ? code : null
 }
 
 export async function loadTerminalProfiles(

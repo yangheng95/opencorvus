@@ -85,7 +85,6 @@ export function channelConfigurationStatusToneFromString(status: string): Settin
 
 export function mcpConnectionStatusLabel(status: McpConnectionStatus, state?: McpStatus): string {
   if (state?.status === "disabled" && state.reason === "manual_disconnect") return t("mcp.status.manual_disconnect")
-  if (state?.status === "disconnected" && state.scope === "execution") return t("mcp.status.execution_owned")
   return t(`mcp.status.${status}`)
 }
 

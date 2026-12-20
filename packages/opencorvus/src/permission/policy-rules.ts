@@ -371,6 +371,7 @@ function matchNonBashRule(
 async function evaluateBashRules(
   rules: { deny: ParsedPermissionRule[]; ask: ParsedPermissionRule[]; allow: ParsedPermissionRule[] },
   command: string,
+  shell?: string,
 ): Promise<PermissionRuleOutcome> {
   const bashDeny = rules.deny.filter((r) => matchesToolName(r.toolPattern, "bash"))
   const bashAsk = rules.ask.filter((r) => matchesToolName(r.toolPattern, "bash"))
@@ -384,7 +385,7 @@ async function evaluateBashRules(
   let astParsed = false
   let hasFileWriteRedirect = false
   try {
-    const analysis = await shellCommandAnalysis(command)
+    const analysis = await shellCommandAnalysis(command, { shell })
     subcommands = analysis.invocations.map((inv) => [inv.executable, ...inv.arguments].join(" ").trim()).filter(Boolean)
     hasFileWriteRedirect = analysis.hasFileWriteRedirect
     astParsed = true
@@ -482,7 +483,10 @@ export async function evaluatePermissionRules(
   if (tool === "bash") {
     const command = extractCommand(input)
     if (command) {
-      return evaluateBashRules({ deny, ask, allow }, command)
+      const resource = input.scope?.resource
+      const shell = resource && typeof resource === "object" && "shell" in resource && typeof resource.shell === "string"
+        ? resource.shell : undefined
+      return evaluateBashRules({ deny, ask, allow }, command, shell)
     }
   }
 

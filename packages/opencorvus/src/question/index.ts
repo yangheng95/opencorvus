@@ -1,3 +1,5 @@
+import { NamedError } from "@opencorvus-ai/util/error"
+import { armDeadlineTimer } from "@/util/deadline-timer"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -247,7 +249,7 @@ export namespace Question {
     info: Request
     durableContinuation: boolean
     waiters: QuestionWaiter[]
-    timer: ReturnType<typeof setTimeout> | undefined
+    cancelTimer?: () => void
     detachAbort?: () => void
   }
 
@@ -260,7 +262,7 @@ export namespace Question {
   function takePending(pending: Record<string, PendingQuestion>, requestID: string): PendingQuestion | undefined {
     const entry = pending[requestID]
     if (!entry) return
-    clearTimeout(entry.timer)
+    entry.cancelTimer?.()
     entry.detachAbort?.()
     for (const waiter of entry.waiters) waiter.detachAbort?.()
     delete pending[requestID]
@@ -344,7 +346,13 @@ export namespace Question {
   const QUESTION_MIN_TIMEOUT_MS = 1000
 
   function questionExpiryMs() {
-    return Math.max(parseInt(process.env.OPENCORVUS_QUESTION_TIMEOUT_MS || "300000", 10), QUESTION_MIN_TIMEOUT_MS)
+    const raw = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
+    if (raw === undefined) return 300_000
+    const value = Number(raw)
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value <= 0 || !Number.isSafeInteger(Date.now() + value)) {
+      throw new RangeError("OPENCORVUS_QUESTION_TIMEOUT_MS must be a finite positive integer in milliseconds")
+    }
+    return Math.max(value, QUESTION_MIN_TIMEOUT_MS)
   }
 
   function terminalOccurrenceID(requestID: string) {
@@ -369,23 +377,31 @@ export namespace Question {
     }
   }
 
+  export const AnswerValidationError = NamedError.create(
+    "QuestionAnswerValidationError",
+    z.object({ questionNumber: z.number().int().positive(), reason: z.string(), message: z.string() }).strict(),
+  )
+
   function validateAnswers(questions: Info[], answers: Answer[], automatic: boolean) {
     const kind = automatic ? "Automatic" : "User"
+    function invalid(questionNumber: number, reason: string): never {
+      throw new AnswerValidationError({ questionNumber, reason, message: `${kind} answer ${questionNumber} ${reason}` })
+    }
     if (answers.length !== questions.length) {
-      throw new Error(`${kind} question answers must cover all ${questions.length} questions`)
+      invalid(Math.min(answers.length, questions.length) + 1, `must cover all ${questions.length} questions`)
     }
     questions.forEach((question, index) => {
       const selected = answers[index] ?? []
       if (selected.length === 0) {
-        throw new Error(`${kind} answer ${index + 1} must select an enabled option`)
+        invalid(index + 1, "must select an enabled option")
       }
       if (question.multiple !== true && selected.length !== 1) {
-        throw new Error(`${kind} answer ${index + 1} must select exactly one option`)
+        invalid(index + 1, "must select exactly one option")
       }
       for (const value of selected) {
         const option = question.options.find((candidate) => candidate.value === value)
         if (option?.disabled || (!option && (automatic || question.custom === false))) {
-          throw new Error(`${kind} answer ${index + 1} references unavailable option "${value}"`)
+          invalid(index + 1, `references unavailable option "${value}"`)
         }
       }
     })
@@ -397,16 +413,21 @@ export namespace Question {
 
     // Both timers and cancellation can outlive the request that created or
     // restored this question. Re-enter its active owner, never the abort caller.
-    function finish(run: () => Promise<void>) {
+    function finish(run: (timeResolved: number) => Promise<void>, expiring = false) {
       void Database.runOutsideContext(() =>
         reenterActiveInstance({
           directory,
           admission: "identity",
           fn: async () => {
             if (pending[id] !== entry) return
+            const now = Date.now()
+            if (expiring && deadline && now < deadline.timeExpires) {
+              scheduleExpiry()
+              return
+            }
             takePending(pending, id)
             try {
-              if (!settleIfCommitted(entry)) await run()
+              if (!settleIfCommitted(entry)) await run(now)
             } catch (error) {
               rejectWaiters(entry, error)
               throw error
@@ -420,20 +441,21 @@ export namespace Question {
     }
 
     const deadline = automatic ?? expiry
-    if (deadline) {
-      entry.timer = setTimeout(() => finish(async () => {
+    function scheduleExpiry() {
+      if (!deadline) return
+      entry.cancelTimer = armDeadlineTimer(deadline.timeExpires, () => finish(async (timeResolved) => {
         if (automatic) {
           const publication = Bus.publishOwnedExact(Event.Replied, {
             sessionID,
             requestID: id,
             answers: automatic.answers,
-            timeResolved: automatic.timeExpires,
+            timeResolved,
             automatic: true,
           }, terminalOccurrenceID(id))
           await publication.retry()
           for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
         } else if (expiry) {
-          const terminal = { requestID: id, timeExpires: expiry.timeExpires, timeResolved: expiry.timeExpires }
+          const terminal = { requestID: id, timeExpires: expiry.timeExpires, timeResolved }
           const publication = Bus.publishOwnedExact(Event.Expired, {
             sessionID,
             origin: expiry.origin,
@@ -442,8 +464,9 @@ export namespace Question {
           await publication.retry()
           rejectWaiters(entry, new ExpiredError(terminal))
         }
-      }), Math.max(deadline.timeExpires - Date.now(), 1))
+      }, true))
     }
+    scheduleExpiry()
     if (signal && !entry.durableContinuation) {
       const onAbort = () => finish(() => abandonPending(entry, signal.reason))
       entry.detachAbort = () => signal.removeEventListener("abort", onAbort)
@@ -475,7 +498,6 @@ export namespace Question {
       info: exact,
       durableContinuation: true,
       waiters: [],
-      timer: undefined,
     }
     armPending(s.pending, s.pending[exact.id])
   }
@@ -577,7 +599,6 @@ export namespace Question {
               info,
               durableContinuation: input.requestID !== undefined,
               waiters: [],
-              timer: undefined,
             }
             s.pending[id] = entry
             addWaiter(entry, { resolve, reject }, input.signal)

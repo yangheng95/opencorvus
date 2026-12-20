@@ -1,3 +1,4 @@
+import "../../src/mcp/assembly"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"

@@ -1507,9 +1507,10 @@ export namespace McpDiscovery {
     }
 
     if (projectCredentialEntries.length > 0) {
-      const { MCP } = await import("@/mcp")
+      await import("./assembly")
+      const { configure } = await import("./config-mutation")
       for (const entry of projectCredentialEntries) {
-        await MCP.configure(entry.name, entry.config, entry.secret)
+        await configure(entry.name, entry.config, entry.secret)
         imported.push({ targetID: entry.targetID, name: entry.name, targetScope: "project" })
         committedFingerprints.push(entry.fingerprint)
       }

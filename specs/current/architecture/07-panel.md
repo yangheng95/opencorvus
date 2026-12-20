@@ -9253,9 +9253,8 @@ authority remain current. The connection row reports the independently
 observed server state after the callback.
 The OpenCorvus callback page uses the language requested by the settings page
 when authorization began. The external provider presents its own consent page.
-Execution-owned declarations identify their session or task scope on the
-project connection list. Their assignment remains accessible from the
-existing Chat and Work settings controls.
+The connection list reports project servers. Chat and Work settings own
+session and task assignments independently of the project connection status.
 When a mutation reply needs readback, the notice names any received HTTP
 status before reporting the separately observed project state. A reply that
 cannot confirm the operation uses the shared localized summary.

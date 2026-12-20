@@ -5,7 +5,7 @@ import { Session } from "../src/session"
 import { Instance } from "../src/project/instance"
 import { ProtocolStore } from "../src/protocol/store"
 import { ensureSessionProtocolBridge } from "../src/protocol/session-mirror"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { EngineInteraction } from "../src/engine/interaction"
 import { findInteractionByExternal } from "../src/engine/store"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
@@ -625,7 +625,7 @@ test("a cold deletion retires a durable unanswered question exactly once across 
 }, 30_000)
 
 test("a pending question expires under its Project after the request lease closes", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   const pending = await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -637,10 +637,15 @@ test("a pending question expires under its Project after the request lease close
       })
     },
   })
-  expect(await pending.result).toMatchObject({
+  const result = await pending.result
+  const timeExpires = pending.request.expiry!.timeExpires
+  expect(result).toMatchObject({
     kind: "error",
-    error: { name: "QuestionExpiredError", requestID: pending.request.id, timeResolved: pending.request.expiry!.timeExpires },
+    error: { name: "QuestionExpiredError", requestID: pending.request.id, timeExpires },
   })
+  if (result.kind !== "error" || !(result.error instanceof Question.ExpiredError)) throw new Error("Expected deadline expiry")
+  expect(result.error.timeResolved).toBeGreaterThanOrEqual(timeExpires)
+  expect(result.error.timeResolved).toBeLessThanOrEqual(Date.now())
 }, 30_000)
 
 test.each(["stop", "deadline", "automatic"])("a committed answer survives interruption before %s", async (trigger) => {
@@ -832,7 +837,16 @@ test("the publication reader preserves a historical accepted terminal occurrence
 test("real TCP cold, cutover and reconnect preserve exact non-Task child Questions and separate both Projects and Task Board", async () => {
   await using projectA = await memoryProject("question-http-project-A")
   await using projectB = await memoryProject("question-http-project-B")
-  const owners = []
+  const owners: Array<{
+    directory: string
+    projectID: string
+    root: Session.Info
+    child: Session.Info
+    side: Session.Info
+    task: Awaited<ReturnType<typeof taskOwner>>
+    pending: Awaited<ReturnType<typeof accepted>>[]
+    visible: Question.Request[]
+  }> = []
   const streams: ReturnType<typeof streamReader>[] = []
   const aborts: AbortController[] = []
   let server: ReturnType<typeof Server.listen> | undefined

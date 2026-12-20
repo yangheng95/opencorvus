@@ -235,7 +235,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
 
     if (!background) {
       const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id, ctx)
-      if (!shellID) throw missing()
+      if (shellID === undefined) throw missing()
       return {
         title: `Stopped shell:${shellID}`,
         output: `Stopped persistent shell shell:${shellID}.`,

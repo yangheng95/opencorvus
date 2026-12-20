@@ -3,7 +3,7 @@ import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
 import { collectProcessReceipt, MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { PROCESS_WAIT_MAX_MS } from "./timeout"
-import { armDeadlineTimer } from "./shell"
+import { armDeadlineTimer } from "@/util/deadline-timer"
 import { Log } from "@/util/log"
 
 export interface BackgroundProcessSnapshot {

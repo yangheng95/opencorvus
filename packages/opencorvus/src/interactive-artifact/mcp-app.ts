@@ -1,3 +1,4 @@
+import { collectMcpResourcePages } from "@/mcp/pagination"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { Identifier } from "@/id/id"
@@ -16,8 +17,6 @@ import {
 } from "./persist"
 import type { McpAppAuthority } from "./mcp-app-lifecycle"
 import type { InteractiveArtifactRecord } from "./schema"
-
-const MAX_RESOURCE_PAGES = 100
 
 function assertOrigin(value: string, kind: "connect" | "resource" | "frame" | "base"): void {
   let url: URL
@@ -77,22 +76,14 @@ function validateResourceMetadata(value: unknown) {
   return metadata
 }
 
-async function findListedResourceMetadata(client: Client, timeout: number, resourceURI: string): Promise<unknown> {
-  let cursor: string | undefined
-  const seen = new Set<string>()
-  for (let pageIndex = 0; pageIndex < MAX_RESOURCE_PAGES; pageIndex++) {
-    const page = await client.listResources(cursor ? { cursor } : undefined, { timeout })
-    const resource = page.resources.find((candidate) => candidate.uri === resourceURI)
-    if (resource) return (resource._meta as { ui?: unknown } | undefined)?.ui
-    cursor = page.nextCursor
-    if (!cursor) return undefined
-    if (seen.has(cursor)) throw new Error(`MCP App resource listing repeated pagination cursor ${cursor}`)
-    seen.add(cursor)
-  }
-  throw new Error(`MCP App resource listing exceeded ${MAX_RESOURCE_PAGES} pages`)
+async function findListedResourceMetadata(client: Client, timeout: number, resourceURI: string, signal?: AbortSignal): Promise<unknown> {
+  const resources = await collectMcpResourcePages(client, timeout, signal)
+  const resource = resources.find((candidate) => candidate.uri === resourceURI)
+  return (resource?._meta as { ui?: unknown } | undefined)?.ui
 }
 
 type McpAppCall = {
+  signal?: AbortSignal
   sessionID: string
   messageID: string
   mcpToolCallID: string
@@ -145,8 +136,8 @@ export async function materializeMcpAppArtifact(input: McpAppCall): Promise<Inte
     if (!capabilities?.resources) {
       throw new Error(`MCP App server ${input.binding.serverID} does not expose resources`)
     }
-    const listedMetadata = await findListedResourceMetadata(client, timeout, input.binding.resourceURI)
-    const result = await client.readResource({ uri: input.binding.resourceURI }, { timeout })
+    const listedMetadata = await findListedResourceMetadata(client, timeout, input.binding.resourceURI, input.signal)
+    const result = await client.readResource({ uri: input.binding.resourceURI }, { timeout, signal: input.signal })
     if (result.contents.length !== 1) {
       throw new Error(`MCP App resource ${input.binding.resourceURI} must return exactly one content item`)
     }

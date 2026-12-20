@@ -1,3 +1,4 @@
+import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
 import type { InteractiveArtifactReadSessionArtifactResponses } from "@opencorvus-ai/sdk"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
@@ -54,17 +55,7 @@ export async function requestMcpApp<T>(input: {
   })
 }
 
-export type McpAppHostEvent = {
-  type:
-    | "mcp-app.connected"
-    | "mcp-app.heartbeat"
-    | "mcp-app.lifecycle_changed"
-    | "tools/list_changed"
-    | "resources/list_changed"
-    | "prompts/list_changed"
-  serverID?: string
-  artifactID?: string
-}
+export type { McpAppHostEvent }
 
 type McpAppEventSubscriber = {
   onEvent: (event: McpAppHostEvent) => void
@@ -92,34 +83,6 @@ export function retireMcpAppEventStreams(): void {
   }
 }
 
-function parseMcpAppHostEvent(data: string): McpAppHostEvent {
-  const value = JSON.parse(data) as McpAppHostEvent
-  if (
-    !value ||
-    ![
-      "mcp-app.connected",
-      "mcp-app.heartbeat",
-      "mcp-app.lifecycle_changed",
-      "tools/list_changed",
-      "resources/list_changed",
-      "prompts/list_changed",
-    ].includes(value.type)
-  ) {
-    throw new Error("Unknown MCP App Host event")
-  }
-  if (value.type === "mcp-app.lifecycle_changed" && typeof value.artifactID !== "string") {
-    throw new Error("MCP App lifecycle event is missing artifactID")
-  }
-  if (
-    (value.type === "tools/list_changed" ||
-      value.type === "resources/list_changed" ||
-      value.type === "prompts/list_changed") &&
-    typeof value.serverID !== "string"
-  ) {
-    throw new Error("MCP App capability event is missing serverID")
-  }
-  return value
-}
 
 export function openMcpAppHostEventStream(input: {
   authority?: ApiAuthority
@@ -161,7 +124,7 @@ export function openMcpAppHostEventStream(input: {
           onEvent(data) {
             if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
             try {
-              const value = parseMcpAppHostEvent(data)
+              const value = McpAppHostEvent.parse(JSON.parse(data))
               if (value.type === "mcp-app.connected") next.connectedEvent = value
               for (const subscriber of [...subscribers.values()]) subscriber.onEvent(value)
             } catch (error) {

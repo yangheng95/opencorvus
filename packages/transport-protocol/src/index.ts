@@ -419,12 +419,28 @@ export type VcsCommitMessageStreamEvent = z.infer<typeof VcsCommitMessageStreamE
 
 // ── Pseudo Terminal output stream ──
 
+export const PtyStreamEnd = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("exit"), exitCode: z.number().int().nullable() }).strict(),
+  z.object({ type: z.literal("close"), code: z.number().int(), reason: z.string() }).strict(),
+])
+export type PtyStreamEnd = z.infer<typeof PtyStreamEnd>
+
 export const PtyOutputStreamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("data"), data: z.string() }).strict(),
-  z.object({ type: z.literal("cursor"), cursor: z.number() }).strict(),
-  z.object({ type: z.literal("exit"), code: z.number(), reason: z.string() }).strict(),
+  z.object({ type: z.literal("cursor"), cursor: z.number().int().nonnegative() }).strict(),
+  ...PtyStreamEnd.options,
 ])
 export type PtyOutputStreamEvent = z.infer<typeof PtyOutputStreamEvent>
+
+export const McpAppHostEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("mcp-app.connected") }).strict(),
+  z.object({ type: z.literal("mcp-app.heartbeat") }).strict(),
+  z.object({ type: z.literal("mcp-app.lifecycle_changed"), artifactID: z.string().min(1) }).strict(),
+  z.object({ type: z.literal("tools/list_changed"), serverID: z.string() }).strict(),
+  z.object({ type: z.literal("resources/list_changed"), serverID: z.string() }).strict(),
+  z.object({ type: z.literal("prompts/list_changed"), serverID: z.string() }).strict(),
+]).meta({ ref: "McpAppHostEvent" })
+export type McpAppHostEvent = z.infer<typeof McpAppHostEvent>
 
 // ── Mailbox change stream ──
 
@@ -2453,7 +2469,6 @@ const ManagedServerOutcomeSchema = z.discriminatedUnion("kind", [
 ])
 
 export type OverlayServerInfo = z.infer<typeof OverlayServerInfoSchema>
-export type ManagedStartupFailure = z.infer<typeof ManagedStartupFailureSchema>
 export type ManagedServerOutcome = z.infer<typeof ManagedServerOutcomeSchema>
 
 function decodeSettings(value: unknown): OverlayPersistedSettings {

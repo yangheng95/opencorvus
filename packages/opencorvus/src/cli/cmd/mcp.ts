@@ -125,7 +125,7 @@ const McpListCommand = cmd({
             statusText = status.reason === "manual_disconnect" ? "disconnected manually" : "disabled"
           } else if (status.status === "disconnected") {
             statusIcon = "○"
-            statusText = status.scope === "execution" ? "managed by session or task" : "disconnected"
+            statusText = "disconnected"
           } else if (status.status === "connecting") {
             statusIcon = "◌"
             statusText = "connecting"

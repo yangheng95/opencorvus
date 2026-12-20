@@ -1,3 +1,4 @@
+import "../../src/mcp/assembly"
 import { Global } from "../../src/global"
 import { McpOAuthCallback } from "../../src/mcp/oauth-callback"
 import { publishJSONBarrier } from "./json-barrier"

@@ -1,0 +1,309 @@
+import {
+  type AppToolBinding,
+  type MCPClient,
+  type McpState,
+  type McpConnection,
+  Status,
+  log,
+  type PromptInfo,
+  CatalogBindingStaleError,
+  mcpRequestOptions,
+  effectiveTimeout,
+  type ResourceInfo,
+} from "./contracts"
+import {
+  errorMessage,
+  requireMcpEntry,
+  canonicalConfigValue,
+  projectMcpRuntimeNames,
+  mcpNotFound,
+  isMcpConfigured,
+  mcpConfigDigest,
+} from "./identity"
+import { queueConnectionCleanup, settleConnectionCleanup } from "./connection-cleanup"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { refreshConnectionCapabilityInventory } from "./inventory"
+import { collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
+import { Config } from "../config/config"
+import { exactConnectedRuntime, ensureConfiguredConnections, effectiveRuntimeMcp } from "./project-connections"
+import { state, clients } from "./instance-state"
+import { entries } from "@/util/object"
+import { resourceIdentity } from "./catalog-bindings"
+import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js"
+
+export async function withBoundAppClient<T>(
+  binding: AppToolBinding,
+  run: (client: MCPClient, timeout: number) => Promise<T>,
+): Promise<T> {
+  return binding.withClient ? binding.withClient(run) : withAppClient(binding, run)
+}
+
+async function markClientListFailure(
+  state: McpState,
+  clientName: string,
+  label: "tools" | "prompts" | "resources",
+  error: unknown,
+  expectedConnection?: McpConnection,
+): Promise<Status> {
+  const message = errorMessage(error)
+  log.error(`failed to get ${label}`, { clientName, error: message })
+  const connection = state.connections[clientName]
+  if (expectedConnection && connection !== expectedConnection) {
+    return state.status[clientName] ?? { status: "disconnected" }
+  }
+  const status = {
+    status: "failed" as const,
+    error: message,
+  }
+  state.status[clientName] = status
+  queueConnectionCleanup(state, clientName, connection)
+  try {
+    if (connection) await settleConnectionCleanup(state, clientName, connection)
+  } catch (cleanupError) {
+    log.warn(`failed to close ${clientName} after its ${label} projection failed; queued exact cleanup`, {
+      clientName,
+      error: errorMessage(cleanupError),
+    })
+    return status
+  }
+  return status
+}
+
+async function failClientList(
+  state: McpState,
+  clientName: string,
+  label: "tools" | "prompts" | "resources",
+  error: unknown,
+  expectedConnection?: McpConnection,
+): Promise<never> {
+  await markClientListFailure(state, clientName, label, error, expectedConnection)
+  throw error
+}
+
+// Helper function to fetch prompts for a specific client
+async function fetchPromptsForClient(
+  state: McpState,
+  clientName: string,
+  client: Client,
+  timeout: number,
+  connection?: McpConnection,
+) {
+  if (!client.getServerCapabilities()?.prompts) return []
+  try {
+    if (connection) {
+      await refreshConnectionCapabilityInventory(connection, timeout, "prompt")
+      return [...connection.capabilitySnapshot.prompt_definitions]
+    }
+    return await collectMcpPromptPages(client, timeout)
+  } catch (error) {
+    return failClientList(state, clientName, "prompts", error, connection)
+  }
+}
+
+async function fetchResourcesForClient(
+  state: McpState,
+  clientName: string,
+  client: Client,
+  timeout: number,
+  connection?: McpConnection,
+) {
+  if (!client.getServerCapabilities()?.resources) return []
+  try {
+    if (connection) {
+      await refreshConnectionCapabilityInventory(connection, timeout, "resource")
+      return [...connection.capabilitySnapshot.resource_definitions]
+    }
+    return await collectMcpResourcePages(client, timeout)
+  } catch (error) {
+    return failClientList(state, clientName, "resources", error, connection)
+  }
+}
+
+function exactConfiguredServers(
+  config: NonNullable<Config.Info["mcp"]>,
+  serverIDs: readonly string[],
+): NonNullable<Config.Info["mcp"]> {
+  const selected: NonNullable<Config.Info["mcp"]> = {}
+  for (const serverID of serverIDs) {
+    const entry = requireMcpEntry(config, serverID)
+    selected[serverID] = entry
+  }
+  return selected
+}
+
+function bindProjectPrompt(s: McpState, connection: McpConnection, prompt: PromptInfo, timeout: number) {
+  const clientName = connection.key
+  const definition = JSON.stringify(canonicalConfigValue(prompt))
+  const generation = connection.listChangeGeneration
+
+  async function assertCurrent() {
+    const currentConnection = async () =>
+      exactConnectedRuntime(s, clientName, (await Config.get()).mcp?.[clientName])?.connection
+    const stale = () => new CatalogBindingStaleError([`prompt_binding.${clientName}.${prompt.name}`])
+    if ((await currentConnection()) !== connection) throw stale()
+    if (connection.listChangeGeneration !== generation) {
+      await refreshConnectionCapabilityInventory(connection, timeout, "prompt")
+      if ((await currentConnection()) !== connection) throw stale()
+    }
+    const currentPrompt = connection.capabilitySnapshot.prompt_definitions.find((entry) => entry.name === prompt.name)
+    if (JSON.stringify(canonicalConfigValue(currentPrompt)) !== definition) throw stale()
+  }
+
+  return {
+    ...prompt,
+    client: clientName,
+    async read(args?: Record<string, string>) {
+      await assertCurrent()
+      try {
+        return await connection.client.getPrompt({ name: prompt.name, arguments: args }, mcpRequestOptions(timeout))
+      } catch (error) {
+        log.error("failed to get prompt from MCP server", {
+          clientName,
+          promptName: prompt.name,
+          error: errorMessage(error),
+        })
+        throw error
+      } finally {
+        await assertCurrent()
+      }
+    },
+  }
+}
+
+async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
+  const s = await state()
+  await ensureConfiguredConnections(s, config)
+  const clientsSnapshot = await clients()
+
+  const inventories = (
+    await Promise.all(
+      entries(clientsSnapshot).map(async ([clientName, client]) => {
+        const runtime = exactConnectedRuntime(s, clientName, config[clientName])
+        if (!runtime || runtime.client !== client) return []
+        const timeout = effectiveTimeout(runtime.mcp, defaultTimeout)
+        const values = await fetchPromptsForClient(s, clientName, client, timeout, runtime.connection)
+        if (exactConnectedRuntime(s, clientName, config[clientName])?.connection !== runtime.connection) return []
+        return values.map((prompt) => ({
+          serverID: clientName,
+          capabilityName: prompt.name,
+          value: bindProjectPrompt(s, runtime.connection, prompt, timeout),
+        }))
+      }),
+    )
+  ).flat()
+  return Object.fromEntries(
+    projectMcpRuntimeNames({ ownerRef: "mcp-config", separator: ":", capabilities: inventories }).map(
+      ({ runtimeName, value }) => [runtimeName, value],
+    ),
+  )
+}
+
+export async function prompts(configSnapshot?: Config.Info) {
+  const cfg = configSnapshot ?? (await Config.getForProjectRuntime())
+  return promptsForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout)
+}
+
+async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
+  const s = await state()
+  await ensureConfiguredConnections(s, config)
+  const clientsSnapshot = await clients()
+
+  const result = Object.fromEntries(
+    (
+      await Promise.all(
+        entries(clientsSnapshot).map(async ([clientName, client]) => {
+          const runtime = exactConnectedRuntime(s, clientName, config[clientName])
+          if (!runtime || runtime.client !== client) return []
+          const timeout = effectiveTimeout(runtime.mcp, defaultTimeout)
+          const values = await fetchResourcesForClient(s, clientName, client, timeout, runtime.connection)
+          if (exactConnectedRuntime(s, clientName, config[clientName])?.connection !== runtime.connection) return []
+          return values.map((resource) => {
+            return [resourceIdentity(clientName, resource.uri), { ...resource, client: clientName }] as const
+          })
+        }),
+      )
+    ).flat(),
+  ) as Record<string, ResourceInfo & { client: string }>
+
+  return result
+}
+
+export async function resources() {
+  const cfg = await Config.getForProjectRuntime()
+  return resourcesForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout)
+}
+
+export async function resourcesForServers(configSnapshot: Config.Info, serverIDs: readonly string[]) {
+  return resourcesForConfig(
+    exactConfiguredServers((configSnapshot.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, serverIDs),
+    configSnapshot.experimental?.mcp_timeout,
+  )
+}
+
+export async function readResource(clientName: string, resourceUri: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const cfg = await Config.getForProjectRuntime()
+  const s = await state()
+  signal?.throwIfAborted()
+  const runtime = exactConnectedRuntime(s, clientName, cfg.mcp?.[clientName])
+
+  if (!runtime) {
+    log.warn("client not found for resource", {
+      clientName: clientName,
+    })
+    throw mcpNotFound(clientName)
+  }
+
+  // The SDK converts ordinary cancellation reasons to request timeouts,
+  // but preserves McpError identity. Only unwrap our own cancellation.
+  const request = new AbortController()
+  const cancel = () => request.abort(new McpError(ErrorCode.RequestTimeout, "Resource read cancelled"))
+  signal?.addEventListener("abort", cancel, { once: true })
+  try {
+    return await runtime.client.readResource(
+      {
+        uri: resourceUri,
+      },
+      { ...mcpRequestOptions(effectiveTimeout(runtime.mcp, cfg.experimental?.mcp_timeout)), signal: request.signal },
+    )
+  } catch (error) {
+    if (signal?.aborted && request.signal.aborted && error === request.signal.reason) throw signal.reason
+    log.error("failed to read resource from MCP server", {
+      clientName: clientName,
+      resourceUri: resourceUri,
+      error: errorMessage(error),
+    })
+    throw error
+  } finally {
+    signal?.removeEventListener("abort", cancel)
+  }
+}
+
+export async function withAppClient<T>(
+  input: { serverID: string; configDigest: string },
+  run: (client: MCPClient, timeout: number) => Promise<T>,
+): Promise<T> {
+  const cfg = await Config.get()
+  const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
+  const entry = requireMcpEntry(config, input.serverID)
+  const s = await state()
+  const runtimeEntry = effectiveRuntimeMcp(s, input.serverID, entry)
+  if (!isMcpConfigured(runtimeEntry) || runtimeEntry.enabled === false) {
+    throw new Error(`MCP App server ${input.serverID} is not enabled`)
+  }
+  const currentDigest = mcpConfigDigest(input.serverID, runtimeEntry)
+  if (currentDigest !== input.configDigest) {
+    throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
+  }
+  await ensureConfiguredConnections(s, { [input.serverID]: entry })
+  const currentConfig = await Config.get()
+  const currentEntry = requireMcpEntry((currentConfig.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, input.serverID)
+  const runtime = exactConnectedRuntime(s, input.serverID, currentEntry)
+  if (!runtime) {
+    throw new Error(`MCP App server ${input.serverID} is not connected`)
+  }
+  if (mcpConfigDigest(input.serverID, runtime.mcp) !== input.configDigest) {
+    throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
+  }
+  return run(runtime.client, effectiveTimeout(runtime.mcp, currentConfig.experimental?.mcp_timeout))
+}

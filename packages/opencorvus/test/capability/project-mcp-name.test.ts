@@ -12,7 +12,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
 import { RuntimeCapabilityCatalog } from "@/tool/capability-runtime-catalog"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -37,8 +37,8 @@ test("round-trips exact configured MCP names and canonical package references", 
 })
 
 test("uses exact configured MCP names in native grants and discovery across projects", async () => {
-  await using primary = await memoryProject()
-  await using alternate = await memoryProject()
+  await using primary = await memoryDirectory()
+  await using alternate = await memoryDirectory()
   const longName = "a".repeat(241)
   const projects = [
     { directory: primary.path, names: ["", " review-tools ", "review-tools", longName] },
@@ -47,7 +47,17 @@ test("uses exact configured MCP names in native grants and discovery across proj
   const projectsSeen = await Promise.all(projects.map(({ directory, names }) => Instance.provide({
     directory,
     async fn() {
-      await Config.updateProjectPatch({ mcp: Object.fromEntries(names.map((name) => [name, { enabled: false }])) })
+      const server = path.resolve(import.meta.dir, "../fixture/search-native-mcp-server.mjs")
+      const state = path.join(directory, "review-state.json")
+      await Bun.write(state, JSON.stringify({ version: 1 }))
+      const assigned = { policy: "explicit" as const, enabled: ["review-tools"] }
+      await Config.updateProjectPatch({
+        mcp: {
+          ...Object.fromEntries(names.map((name) => [name, { enabled: false }])),
+          "review-tools": { type: "local", command: [process.execPath, server, state, path.join(directory, "review.log")] },
+        },
+        primary_assistant_capabilities: { chat: { mcp_servers: assigned }, work: { mcp_servers: assigned } },
+      })
       const config = await Config.get()
       const assistant = await Session.create({ kind: "assistant", title: "Project MCP references" })
       const mission = await Session.create({ kind: "mission", title: "Mission MCP references", metadata: {
@@ -59,13 +69,12 @@ test("uses exact configured MCP names in native grants and discovery across proj
           visibleExpertSquadIDs: ["base"],
         },
       } })
-      const nativeRefs = ["browser", "computer"]
-      const expectedRefs = [...names, ...nativeRefs].sort()
+      const expectedRefs = [...names].sort()
       for (const [agentID, session] of [["chat", assistant], ["work", assistant], ["coding", assistant], ["mission", mission]] as const) {
         const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get(agentID, { config }))
         const harnessGrants = await SessionLoop.resolveOccurrenceHarnessGrants({ agentID, session, agent, config })
         const refs = harnessGrants.grants.filter(({ ref }) => ref.kind === "mcp_server").map(({ ref }) => ref.local_ref)
-        expect(refs.sort()).toEqual(agentID === "chat" || agentID === "work" ? nativeRefs : expectedRefs)
+        expect(refs.sort()).toEqual(agentID === "chat" || agentID === "work" ? assigned.enabled : expectedRefs)
 
         const { snapshot } = await RuntimeCapabilityCatalog.snapshot({
           config, sessionID: session.id, agentID, executionToolIDs: [], permission: [], harnessGrants,
@@ -87,7 +96,7 @@ test("uses exact configured MCP names in native grants and discovery across proj
 }, 90_000)
 
 test("executes each exact MCP parent and records its original provider identity", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   const fixture = path.resolve(import.meta.dir, "../fixture/search-native-mcp-server.mjs")
   const connections = [
     { name: "review-tools", version: 1, args: { value: "plain" } },
@@ -138,7 +147,7 @@ test("executes each exact MCP parent and records its original provider identity"
           args,
         }, async () => {
           await MCP.exactToolAssertion(tool)?.()
-          return tool.execute!(args, { toolCallId: toolCallID, messages: [] })
+          return tool.execute!(args, { toolCallId: toolCallID, messages: [], context: undefined })
         })
         expect(result).toMatchObject({ content: [{ type: "text", text: `executed-v${version}` }] })
       }

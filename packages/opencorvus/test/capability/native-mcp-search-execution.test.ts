@@ -20,7 +20,7 @@ import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { workRoutineNames } from "../fixture/capability-occurrence"
 import { call, serveModel } from "../fixture/streaming-language"
 import { controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -96,7 +96,7 @@ afterEach(async () => {
 
 describe("native Session MCP search lifecycle", () => {
   test.each(["direct", "script"] as const)("delivers MCP failure feedback to the next streamed request via %s", async via => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const provider = startControlledStreamingProvider({
       autoRelease: true,
       promptToolCalls: [
@@ -266,7 +266,7 @@ describe("native Session MCP search lifecycle", () => {
           finish: "stop",
           metadata: [
             ["mcp_prompt", `${SERVER_ID}_summarize`, "unavailable"],
-            ["mcp_resource", `${SERVER_ID}_guide`, "unavailable"],
+            ["mcp_resource", "client:c2VhcmNobmF0aXZl:uri:Zml4dHVyZTovL2d1aWRl", "unavailable"],
           ],
           toolCalls: [["tools_call", 1, "echo"]],
           observedToolList: true,
@@ -393,7 +393,7 @@ describe("native Session MCP search lifecycle", () => {
   }
 
   test("composes ask-mode, switch, and deny policy into exact native MCP Catalog views", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -465,7 +465,7 @@ describe("native Session MCP search lifecycle", () => {
         })
         const metadataViews = [
           ["mcp_prompt", `${SERVER_ID}_summarize`, "visible"],
-          ["mcp_resource", `${SERVER_ID}_guide`, "visible"],
+          ["mcp_resource", "client:c2VhcmNobmF0aXZl:uri:Zml4dHVyZTovL2d1aWRl", "visible"],
           ["mcp_server", SERVER_ID, "visible"],
         ]
         expect({ ask, switched, denied, initialDefinitions }).toEqual({

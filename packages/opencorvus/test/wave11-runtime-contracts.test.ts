@@ -66,7 +66,7 @@ test("discovered JSONC manifest loads its own service and backend hook", async (
   await fs.writeFile(manifest, `{
     // selected project backend
     "packageSpecifier": ${JSON.stringify(pathToFileURL(project.path).href)},
-    "serviceID": "jsonc-test", "backendExport": "./probe.ts", "overlayExport": "unused", "resources": [],
+    "serviceID": "jsonc-test", "backendExport": "./probe.ts", "resources": [],
   }`)
   const previous = process.env.OPENCORVUS_PACKAGED_PLUGIN_DIR
   process.env.OPENCORVUS_PACKAGED_PLUGIN_DIR = project.path

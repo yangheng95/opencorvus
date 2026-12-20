@@ -100,7 +100,7 @@ test("answered questions preserve stable values, selection order and custom text
       try {
         const request = await requested
         await expect(Question.reply({ requestID: request.id, answers: [answers[0]!] }))
-          .rejects.toThrow("User question answers must cover all 3 questions")
+          .rejects.toThrow("User answer 2 must cover all 3 questions")
         await expect(Question.reply({ requestID: request.id, answers: [answers[0]!, ["one", "two"], [note]] }))
           .rejects.toThrow("User answer 2 must select exactly one option")
         await Question.reply({ requestID: request.id, answers })
@@ -129,7 +129,7 @@ test("automatic answers use the same cardinality contract and resolve ordered se
       { question: "Second", header: "Many", options, multiple: true },
     ]
     const ask = (answers: string[][]) => Question.ask({ sessionID, questions, automatic: { answers, timeoutMs: 1000 } })
-    await expect(ask([["A"]])).rejects.toThrow("Automatic question answers must cover all 2 questions")
+    await expect(ask([["A"]])).rejects.toThrow("Automatic answer 2 must cover all 2 questions")
     await expect(ask([["A", "B"], ["A"]])).rejects.toThrow("Automatic answer 1 must select exactly one option")
     expect(await ask([["B"], ["B", "A"]])).toEqual([["B"], ["B", "A"]])
   } })

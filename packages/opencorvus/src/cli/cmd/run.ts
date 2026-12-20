@@ -1,3 +1,4 @@
+import { SandboxModeSchema } from "@/sandbox/mode"
 import { serverAddress } from "./attach-options"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
@@ -66,7 +67,7 @@ export function executionOptions(yargs: Argv) {
       },
       sandbox: {
         type: "string",
-        choices: ["read-only", "workspace-write", "full-access"] as const,
+        choices: SandboxModeSchema.options,
         describe: "session sandbox mode",
       },
       "output-schema": {

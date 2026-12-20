@@ -1,14 +1,29 @@
+import "./assembly"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
-import { MCP } from "."
+import {
+  type ScopedConnectionInput,
+  type ScopedConnectionOwner,
+  type ScopedCatalogSnapshot,
+  type CatalogToolBinding,
+  type CatalogMetadataBinding,
+  CatalogBindingStaleError,
+  McpRuntimeNameCollisionError,
+  hostProcessAuthority,
+} from "./contracts"
+import { scopedConnectionGeneration } from "./identity"
+import { catalogToolBindings, catalogPromptBindings, catalogResourceBindings } from "./catalog-bindings"
+import { bindExactToolAssertion, exactToolAssertion, toolAuthorityBinding } from "./tool-binding"
+import { createScopedConnectionOwner } from "./scoped-connections"
+import { inspectScopedCapabilitySnapshot, exactScopedCatalogTool } from "./scoped-tools"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { capabilityRef, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 type HostSessionRuntimeKind = `mcp:${string}`
 
 const connectionOwners = createInstanceState(
-  () => new Map<string, { owner: MCP.ScopedConnectionOwner; generation: string }>(),
+  () => new Map<string, { owner: ScopedConnectionOwner; generation: string }>(),
   async (owners) => {
     const results = await Promise.allSettled([...owners.values()].map(({ owner }) => owner.close()))
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
@@ -17,16 +32,12 @@ const connectionOwners = createInstanceState(
   },
   "host-session-runtime-mcp",
 )
-const catalogToolIDs = new WeakMap<MCP.ScopedConnectionOwner, readonly string[]>()
-const catalogBindings = new WeakMap<MCP.ScopedConnectionOwner, Readonly<Record<string, MCP.CatalogToolBinding>>>()
-const catalogPromptBindings = new WeakMap<
-  MCP.ScopedConnectionOwner,
-  Readonly<Record<string, MCP.CatalogMetadataBinding>>
->()
-const catalogResourceBindings = new WeakMap<
-  MCP.ScopedConnectionOwner,
-  Readonly<Record<string, MCP.CatalogMetadataBinding>>
->()
+
+function bindingRecord<T extends { readonly runtime_name: string }>(
+  bindings: readonly T[],
+): Readonly<Record<string, T>> {
+  return Object.freeze(Object.fromEntries(bindings.map((binding) => [binding.runtime_name, binding])))
+}
 
 function ownerKey(kind: HostSessionRuntimeKind, sessionID: string): string {
   return `${kind}:${sessionID}`
@@ -74,21 +85,29 @@ export namespace HostSessionMcpRuntime {
 
   export function catalogSnapshots(sessionID: string): readonly {
     owner_revision: string
-    owner: MCP.ScopedCatalogSnapshot
+    owner: ScopedCatalogSnapshot
     tool_ids: readonly string[]
-    tool_bindings: Readonly<Record<string, MCP.CatalogToolBinding>>
-    prompt_bindings: Readonly<Record<string, MCP.CatalogMetadataBinding>>
-    resource_bindings: Readonly<Record<string, MCP.CatalogMetadataBinding>>
+    tool_bindings: Readonly<Record<string, CatalogToolBinding>>
+    prompt_bindings: Readonly<Record<string, CatalogMetadataBinding>>
+    resource_bindings: Readonly<Record<string, CatalogMetadataBinding>>
   }[] {
     const owners = connectionOwners()
     return Object.freeze(
       [...owners.entries()].flatMap(([key, { owner }]) => {
         if (!key.endsWith(`:${sessionID}`)) return []
         const snapshot = owner.catalogSnapshot()
-        const toolIDs = catalogToolIDs.get(owner) ?? Object.freeze([])
-        const toolBindings = catalogBindings.get(owner) ?? Object.freeze({})
-        const promptBindings = catalogPromptBindings.get(owner) ?? Object.freeze({})
-        const resourceBindings = catalogResourceBindings.get(owner) ?? Object.freeze({})
+        const active = snapshot.entries.filter((entry) => entry.status.status === "connected")
+        const bindings = active.flatMap((entry) =>
+          catalogToolBindings(entry.server_id, entry.config_digest, entry.inventory),
+        )
+        const toolBindings = bindingRecord(bindings)
+        const toolIDs = Object.freeze(Object.keys(toolBindings).sort(compareCanonicalStrings))
+        const promptBindings = bindingRecord(
+          active.flatMap((entry) => catalogPromptBindings(entry.server_id, entry.inventory)),
+        )
+        const resourceBindings = bindingRecord(
+          active.flatMap((entry) => catalogResourceBindings(entry.server_id, entry.inventory)),
+        )
         return [
           Object.freeze({
             owner_revision: canonicalDigestSource("host-session-mcp-catalog-v2", {
@@ -129,10 +148,13 @@ export namespace HostSessionMcpRuntime {
     config: Config.Info
     sessionID: string
     serverName: string
-  }): Promise<{
-    owner: MCP.ScopedConnectionOwner
-    scope: Parameters<typeof MCP.inspectScopedCapabilitySnapshot>[0]
-  } | undefined> {
+  }): Promise<
+    | {
+        owner: ScopedConnectionOwner
+        scope: Parameters<typeof inspectScopedCapabilitySnapshot>[0]
+      }
+    | undefined
+  > {
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
     const owners = connectionOwners()
@@ -142,20 +164,20 @@ export namespace HostSessionMcpRuntime {
       credentialAuthority: { kind: "project", serverID: input.serverName },
       mcp: configured,
       cwd: Instance.directory,
-      processAuthority: MCP.hostProcessAuthority(Instance.directory),
+      processAuthority: hostProcessAuthority(Instance.directory),
       globalTimeout: input.config.experimental?.mcp_timeout,
       connectionIdentity: projectServerOwnerID(input.sessionID, input.serverName),
-    } satisfies MCP.ScopedConnectionInput
-    const generation = MCP.scopedConnectionGeneration(scope)
+    } satisfies ScopedConnectionInput
+    const generation = scopedConnectionGeneration(scope)
     const current = owners.get(key)
     let owner = current?.owner
     if (!owner || current?.generation !== generation) {
-      if (!input.prepare) throw new MCP.CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
-      owner = MCP.createScopedConnectionOwner(scope.connectionIdentity)
+      if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
+      owner = createScopedConnectionOwner(scope.connectionIdentity)
       // Drop the old inventory and revoke its tools before waiting for active calls to drain.
       owners.set(key, { owner, generation })
       await current?.owner.close()
-      if (owners.get(key)?.owner !== owner) throw new MCP.CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
+      if (owners.get(key)?.owner !== owner) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
     }
     return { owner, scope: { ...scope, connectionOwner: owner } }
   }
@@ -180,21 +202,13 @@ export namespace HostSessionMcpRuntime {
       .map((key) => key.slice(0, -sessionSuffix.length) as HostSessionRuntimeKind)
       .filter((kind) => !desiredKinds.has(kind) && (settleUnselected || selected.includes(kind.slice("mcp:".length))))
     if (staleKinds.length > 0) await settleOwners(sessionID, staleKinds)
-    const runtimeNames = new Map<string, string>()
     for (const serverName of selected) {
       const runtime = await runtimeScope({ config, sessionID, serverName, prepare: true })
       if (!runtime) continue
-      let snapshot: MCP.ScopedCapabilitySnapshot
       try {
-        snapshot = await MCP.inspectScopedCapabilitySnapshot(runtime.scope)
+        await inspectScopedCapabilitySnapshot(runtime.scope)
       } catch (error) {
-        catalogToolIDs.set(runtime.owner, Object.freeze([]))
-        catalogBindings.set(runtime.owner, Object.freeze({}))
-        catalogPromptBindings.set(runtime.owner, Object.freeze({}))
-        catalogResourceBindings.set(runtime.owner, Object.freeze({}))
-        const status = runtime.owner
-          .catalogSnapshot()
-          .entries.find((entry) => entry.server_id === serverName)?.status
+        const status = runtime.owner.catalogSnapshot().entries.find((entry) => entry.server_id === serverName)?.status
         if (
           status?.status === "failed" ||
           status?.status === "needs_auth" ||
@@ -206,13 +220,15 @@ export namespace HostSessionMcpRuntime {
         throw new CatalogPreparationError(serverName, "inventory_inspection_failed", { cause: error })
       }
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.owner !== runtime.owner) {
-        throw new MCP.CatalogBindingStaleError([`mcp.${serverName}.generation`])
+        throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
       }
-      const bindings = MCP.catalogToolBindings(serverName, runtime.scope.mcp, snapshot)
-      for (const binding of bindings) {
+    }
+    const runtimeNames = new Map<string, string>()
+    for (const catalog of catalogSnapshots(sessionID)) {
+      for (const binding of Object.values(catalog.tool_bindings)) {
         const previous = runtimeNames.get(binding.runtime_name)
         if (previous && previous !== `${binding.server_id}:${binding.tool_name}`) {
-          throw new MCP.McpRuntimeNameCollisionError(
+          throw new McpRuntimeNameCollisionError(
             `host-session:${sessionID}`,
             binding.runtime_name,
             Object.freeze([previous, `${binding.server_id}:${binding.tool_name}`].sort(compareCanonicalStrings)),
@@ -220,21 +236,6 @@ export namespace HostSessionMcpRuntime {
         }
         runtimeNames.set(binding.runtime_name, `${binding.server_id}:${binding.tool_name}`)
       }
-      const record = Object.freeze(Object.fromEntries(bindings.map((binding) => [binding.runtime_name, binding])))
-      const promptRecord = Object.freeze(
-        Object.fromEntries(
-          MCP.catalogPromptBindings(serverName, snapshot).map((binding) => [binding.runtime_name, binding]),
-        ),
-      )
-      const resourceRecord = Object.freeze(
-        Object.fromEntries(
-          MCP.catalogResourceBindings(serverName, snapshot).map((binding) => [binding.runtime_name, binding]),
-        ),
-      )
-      catalogBindings.set(runtime.owner, record)
-      catalogToolIDs.set(runtime.owner, Object.freeze(Object.keys(record).sort(compareCanonicalStrings)))
-      catalogPromptBindings.set(runtime.owner, promptRecord)
-      catalogResourceBindings.set(runtime.owner, resourceRecord)
     }
   }
 
@@ -273,36 +274,36 @@ export namespace HostSessionMcpRuntime {
     const { binding, snapshot: boundSnapshot } = matches[0]!
     const ownerRef = catalogOwnerRef(boundSnapshot.owner.owner_id)
     if (expectedOwnerRevision !== undefined && boundSnapshot.owner_revision !== expectedOwnerRevision) {
-      throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+      throw new CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
     }
     const runtime = await runtimeScope({ config, sessionID, serverName: binding.server_id })
-    if (!runtime) throw new MCP.CatalogBindingStaleError([`tool_binding.${runtimeName}.server_enabled`])
-    const tool = await MCP.exactScopedCatalogTool({ ...runtime.scope, binding })
+    if (!runtime) throw new CatalogBindingStaleError([`tool_binding.${runtimeName}.server_enabled`])
+    const tool = await exactScopedCatalogTool({ ...runtime.scope, binding })
     if (expectedOwnerRevision !== undefined) {
       const afterSnapshot = catalogSnapshots(sessionID).find(
         (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
       )
       if (afterSnapshot?.owner_revision !== expectedOwnerRevision) {
-        throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+        throw new CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
       }
     }
-    const authority = MCP.toolAuthorityBinding(tool)
+    const authority = toolAuthorityBinding(tool)
     if (
       !authority ||
       authority.configDigest !== binding.config_digest ||
       authority.toolDigest !== binding.tool_digest
     ) {
-      throw new MCP.CatalogBindingStaleError([`tool_binding.${runtimeName}.definition`])
+      throw new CatalogBindingStaleError([`tool_binding.${runtimeName}.definition`])
     }
-    const scopedAssertion = MCP.exactToolAssertion(tool)
-    MCP.bindExactToolAssertion(tool, async () => {
+    const scopedAssertion = exactToolAssertion(tool)
+    bindExactToolAssertion(tool, async () => {
       await scopedAssertion?.()
       if (expectedOwnerRevision !== undefined) {
         const current = catalogSnapshots(sessionID).find(
           (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
         )
         if (current?.owner_revision !== expectedOwnerRevision) {
-          throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+          throw new CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
         }
       }
     })
@@ -312,8 +313,7 @@ export namespace HostSessionMcpRuntime {
   export async function dispose(sessionID: string): Promise<void> {
     const ownedKinds = [...connectionOwners().keys()]
       .filter((key) => key.endsWith(`:${sessionID}`))
-      .map((key) => key.slice(0, -(`:${sessionID}`).length) as HostSessionRuntimeKind)
+      .map((key) => key.slice(0, -`:${sessionID}`.length) as HostSessionRuntimeKind)
     await settleOwners(sessionID, ownedKinds)
   }
-
 }

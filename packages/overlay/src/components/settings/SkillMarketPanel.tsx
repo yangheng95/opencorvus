@@ -125,12 +125,8 @@ interface SkillDropPayload {
 
 // ── Helpers ──
 
-function isExecutionOwnedMcpConnection(connection: ProjectMcpConnection | undefined): boolean {
-  return !!connection && "scope" in connection && connection.scope === "execution"
-}
-
 function mcpConnectionAction(connection: ProjectMcpConnection | undefined): "mcp.connect" | "mcp.disconnect" | "mcp.authorize" | undefined {
-  if (!connection || isExecutionOwnedMcpConnection(connection)) return
+  if (!connection) return
   switch (connection.status) {
     case "disabled":
     case "disconnected":
@@ -2480,11 +2476,9 @@ function SharedResourceManagementPanel(props: {
                       const displayName = () => displayMcpName(name())
                       const connection = () => entry()[1]
                       const status = () => connection()?.status
-                      const executionOwned = () => isExecutionOwnedMcpConnection(connection())
                       const label = () => mcpConnectionStatusOrDisabledLabel(status(), connection())
                       const detail = () => {
                         const value = connection()
-                        if (executionOwned()) return t("mcp.status.execution_owned")
                         return value && "error" in value ? value.error : undefined
                       }
                       return (
@@ -2492,12 +2486,10 @@ function SharedResourceManagementPanel(props: {
                           class="extension-settings-row"
                           title={<span class="mcp-connection-name">{displayName()}</span>}
                           desc={detail() || undefined}
-                          interactive={!executionOwned()}
+                          interactive
                           actions={
                             <>
-                              <Show when={!executionOwned() || status() === "disabled"}>
-                                <Badge tone={mcpConnectionStatusOrDisabledTone(status())}>{label()}</Badge>
-                              </Show>
+                              <Badge tone={mcpConnectionStatusOrDisabledTone(status())}>{label()}</Badge>
                               <Show when={mcpConnectionAction(connection())}>
                                 {(action) => (
                                   <Button

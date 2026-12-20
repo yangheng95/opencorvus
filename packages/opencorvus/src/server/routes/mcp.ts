@@ -272,12 +272,11 @@ export const McpRoutes = lazy(() => {
             },
             ...errors(400, 404),
             409: {
-              description: "MCP configuration changed, authorization is required, or execution owns the connection",
+              description: "MCP configuration changed or authorization is required",
               content: {
                 "application/json": {
                   schema: resolver(z.union([
                     MCP.AuthorizationRequiredError.Schema,
-                    MCP.ExecutionConnectionRequiredError.Schema,
                     MCP.ConnectionConfigurationChangedError.Schema,
                   ])),
                 },
@@ -309,13 +308,10 @@ export const McpRoutes = lazy(() => {
             },
             ...errors(400, 404),
             409: {
-              description: "MCP configuration changed or execution owns the connection",
+              description: "MCP configuration changed",
               content: {
                 "application/json": {
-                  schema: resolver(z.union([
-                    MCP.ExecutionConnectionRequiredError.Schema,
-                    MCP.ConnectionConfigurationChangedError.Schema,
-                  ])),
+                  schema: resolver(MCP.ConnectionConfigurationChangedError.Schema),
                 },
               },
             },

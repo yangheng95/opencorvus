@@ -516,8 +516,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/mcp/auth` | 发起 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.start` |
 | POST | `/mcp/auth/authenticate` | 通过 OAuth 进行 MCP 认证 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.authenticate` |
 | POST | `/mcp/auth/callback` | 完成 MCP 的 OAuth 授权 请求体: `code`, `name`, `state`; 错误: `BadRequestError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
-| POST | `/mcp/connect` | 连接 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
-| POST | `/mcp/disconnect` | 断开 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`. | `mcp.disconnect` |
+| POST | `/mcp/connect` | 连接 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
+| POST | `/mcp/disconnect` | 断开 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`. | `mcp.disconnect` |
 | GET | `/mcp/discovery` | 扫描外部 MCP 服务配置 错误: `BadRequestError`. | `mcp.discovery.scan` |
 | POST | `/mcp/discovery/dismiss` | 按指纹忽略外部 MCP 发现提示 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
 | POST | `/mcp/discovery/import` | 导入已发现的外部 MCP 服务 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
@@ -560,7 +560,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/question` | 列出待处理的问题 | `question.list` |
 | POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `NotFoundError`. | `question.reject` |
-| POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `NotFoundError`. | `question.reply` |
+| POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `NotFoundError`, `QuestionAnswerValidationError`. | `question.reply` |
 
 ### 伪终端
 

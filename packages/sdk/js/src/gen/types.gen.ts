@@ -4026,14 +4026,6 @@ export type McpConnectionConfigurationChangedError = {
   name: "MCPConnectionConfigurationChangedError"
 }
 
-export type McpExecutionConnectionRequiredError = {
-  data: {
-    mcpName: string
-    message: string
-  }
-  name: "MCPExecutionConnectionRequiredError"
-}
-
 export type McpRemoveConfiguredInput = {
   names: Array<string>
 }
@@ -4057,12 +4049,10 @@ export type McpStatusConnecting = {
 
 export type McpStatusDisabled = {
   reason?: "manual_disconnect"
-  scope?: "execution"
   status: "disabled"
 }
 
 export type McpStatusDisconnected = {
-  scope?: "execution"
   status: "disconnected"
 }
 
@@ -4157,17 +4147,29 @@ export type MattermostChannelConfig = {
   webhookToken?: string
 }
 
-export type McpAppHostEvent = {
-  artifactID?: string
-  serverID?: string
-  type:
-    | "mcp-app.connected"
-    | "mcp-app.heartbeat"
-    | "mcp-app.lifecycle_changed"
-    | "tools/list_changed"
-    | "resources/list_changed"
-    | "prompts/list_changed"
-}
+export type McpAppHostEvent =
+  | {
+      type: "mcp-app.connected"
+    }
+  | {
+      type: "mcp-app.heartbeat"
+    }
+  | {
+      artifactID: string
+      type: "mcp-app.lifecycle_changed"
+    }
+  | {
+      serverID: string
+      type: "tools/list_changed"
+    }
+  | {
+      serverID: string
+      type: "resources/list_changed"
+    }
+  | {
+      serverID: string
+      type: "prompts/list_changed"
+    }
 
 export type McpAppHostRequest =
   | {
@@ -5693,6 +5695,15 @@ export type QqBotChannelConfig = {
 }
 
 export type QuestionAnswer = Array<string>
+
+export type QuestionAnswerValidationError = {
+  data: {
+    message: string
+    questionNumber: number
+    reason: string
+  }
+  name: "QuestionAnswerValidationError"
+}
 
 /**
  * Automatic unanswered-question expiry fixed when this request is created
@@ -25166,9 +25177,9 @@ export type McpConnectErrors = {
     name: "NotFoundError"
   }
   /**
-   * MCP configuration changed, authorization is required, or execution owns the connection
+   * MCP configuration changed or authorization is required
    */
-  409: McpAuthorizationRequiredError | McpExecutionConnectionRequiredError | McpConnectionConfigurationChangedError
+  409: McpAuthorizationRequiredError | McpConnectionConfigurationChangedError
   /**
    * MCP connection failed
    */
@@ -25223,9 +25234,9 @@ export type McpDisconnectErrors = {
     name: "NotFoundError"
   }
   /**
-   * MCP configuration changed or execution owns the connection
+   * MCP configuration changed
    */
-  409: McpExecutionConnectionRequiredError | McpConnectionConfigurationChangedError
+  409: McpConnectionConfigurationChangedError
 }
 
 export type McpDisconnectError = McpDisconnectErrors[keyof McpDisconnectErrors]
@@ -29009,9 +29020,13 @@ export type PtyOutputResponses = {
         type: "cursor"
       }
     | {
+        exitCode: number | null
+        type: "exit"
+      }
+    | {
         code: number
         reason: string
-        type: "exit"
+        type: "close"
       }
 }
 
@@ -29100,9 +29115,9 @@ export type QuestionReplyData = {
 
 export type QuestionReplyErrors = {
   /**
-   * Bad request
+   * Invalid request or answer for the numbered question
    */
-  400: BadRequestError
+  400: BadRequestError | QuestionAnswerValidationError
   /**
    * Not found
    */

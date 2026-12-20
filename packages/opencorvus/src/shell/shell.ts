@@ -8,35 +8,28 @@ import { which } from "@/util/which"
 import { PidGuard } from "./pid-guard"
 import { ProcessSupervisor } from "./process-supervisor"
 import { awaitWithAbort } from "@/util/abort"
+import { armDeadlineTimer } from "@/util/deadline-timer"
+import { sliceUtf16 } from "@/util/utf8"
 
-const MAX_TIMER_DELAY_MS = 2_147_483_647
-
-/** Arm a wall-clock deadline timer without 32-bit setTimeout overflow. */
-export function armDeadlineTimer(deadlineAt: number, onExpire: () => void, unref = false): () => void {
-  let active = true
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const arm = () => {
-    if (!active) return
-    const remaining = deadlineAt - Date.now()
-    if (remaining <= MAX_TIMER_DELAY_MS) {
-      timer = setTimeout(() => {
-        if (!active) return
-        active = false
-        timer = undefined
-        onExpire()
-      }, Math.max(0, remaining))
-    } else {
-      timer = setTimeout(arm, MAX_TIMER_DELAY_MS)
-    }
-    if (unref) timer.unref?.()
+// Keep only the prefix returned by launch. Drain both pipes after the startup window.
+export function captureLaunchOutput(streams: Pick<ProcessSupervisor.Handle, "stdout" | "stderr">) {
+  const limit = 2_000
+  let prefix = ""
+  const collect = (chunk: Buffer) => {
+    if (prefix.length < limit) prefix += sliceUtf16(chunk.toString(), 0, limit - prefix.length)
   }
-  arm()
-  return () => {
-    active = false
-    if (timer !== undefined) {
-      clearTimeout(timer)
-      timer = undefined
-    }
+  const sources = [streams.stdout, streams.stderr]
+  for (const source of sources) source?.on("data", collect)
+  return {
+    finish() {
+      for (const source of sources) {
+        source?.off("data", collect)
+        source?.resume()
+      }
+      const result = prefix
+      prefix = ""
+      return result
+    },
   }
 }
 
@@ -293,15 +286,9 @@ export namespace Shell {
       throw error
     }
 
-    let initialOutput = ""
+    const capture = captureLaunchOutput(supervisor)
     let processSettled = false
     let finishSniff: (() => void) | undefined
-    supervisor.stdout?.on("data", (chunk: Buffer) => {
-      initialOutput += chunk.toString()
-    })
-    supervisor.stderr?.on("data", (chunk: Buffer) => {
-      initialOutput += chunk.toString()
-    })
     const processOutcome = supervisor.exited.then(
       (code) => {
         processSettled = true
@@ -346,20 +333,18 @@ export namespace Shell {
 
     await new Promise<void>((resolve) => {
       let finished = false
-      const timer = setTimeout(
-        () => finishSniff?.(),
-        Math.max(0, Math.min(outputSniffMs, deadlineAt - Date.now())),
-      )
+      const cancel = armDeadlineTimer(Math.min(Date.now() + outputSniffMs, deadlineAt), () => finishSniff?.())
       const done = () => {
         if (finished) return
         finished = true
-        clearTimeout(timer)
+        cancel()
         resolve()
       }
       finishSniff = done
       if (processSettled || aborted) done()
     })
     finishSniff = undefined
+    const initialOutput = capture.finish()
 
     const throwAfterDispose = async (primary: unknown, reason: string): Promise<never> => {
       try {
@@ -402,7 +387,7 @@ export namespace Shell {
     supervisor.unref()
 
     const address = detectLaunchAddress(initialOutput)
-    return { pid: supervisor.pid, address, initialOutput: initialOutput.slice(0, 2000), exited: lifecyclePromise }
+    return { pid: supervisor.pid, address, initialOutput, exited: lifecyclePromise }
   }
 
   export function launchHost(command: string, opts: LaunchOptions = {}): Promise<LaunchResult> {

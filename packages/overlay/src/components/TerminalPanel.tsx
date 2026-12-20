@@ -1,3 +1,4 @@
+import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { FitAddon } from "@xterm/addon-fit"
 import { Key } from "@solid-primitives/keyed"
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
@@ -896,7 +897,7 @@ function TerminalPane(props: TerminalPaneProps) {
         clearPorts()
         terminal?.write("", () => { if (owns()) capture?.finish() })
       }
-      const settleStream = (event?: { code: number; reason: string }, remoteStatus?: PtySessionInfo["status"]) => {
+      const settleStream = (event?: PtyStreamEnd, remoteStatus?: PtySessionInfo["status"]) => {
         if (!owns() || sessionRef.exited || sessionRef !== activeSessionRef) return
         const outcome = terminalStreamOutcome(event, remoteStatus)
         if (outcome.status === "exited") {
@@ -905,7 +906,6 @@ function TerminalPane(props: TerminalPaneProps) {
           setErrorSummary("")
           setErrorDetails("")
           setExitCode(outcome.exitCode)
-          if (event?.reason) terminal?.writeln(`\r\n\x1b[90m[${event.reason}]\x1b[0m`)
         } else {
           if (status() === "disconnected") return
           setErrorSummary(t("terminal.stream_error"))
@@ -954,7 +954,7 @@ function TerminalPane(props: TerminalPaneProps) {
             })
             return
           }
-          if (event.type === "exit") settleStream(event)
+          if (event.type === "exit" || event.type === "close") settleStream(event)
         },
         onError: (error) => {
           if (!owns() || sessionRef.exited) return

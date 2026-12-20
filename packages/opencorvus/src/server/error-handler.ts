@@ -155,7 +155,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["PluginServiceRegistrationError", 500],
   ["PluginServiceDuplicateIDError", 500],
   ["MCPOAuthStateError", 400],
-  ["MCPExecutionConnectionRequiredError", 409],
+  ["QuestionAnswerValidationError", 400],
   ["MCPAuthorizationRequiredError", 409],
   ["MCPConnectionConfigurationChangedError", 409],
   ["CommandProjectionChangedError", 409],

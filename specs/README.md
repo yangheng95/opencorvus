@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 22–27）](records/2026-12/2026-12-20-round5-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 16–21）](records/2026-12/2026-12-20-round4-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 11–15）](records/2026-12/2026-12-20-round3-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 6–10）](records/2026-12/2026-12-20-round2-systemic-coherence-audit-and-consolidation.md)

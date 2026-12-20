@@ -2289,7 +2289,6 @@
   "mcp.status.connecting": "Connecting",
   "mcp.status.disabled": "Disabled",
   "mcp.status.disconnected": "Disconnected",
-  "mcp.status.execution_owned": "Managed by session or task",
   "mcp.status.manual_disconnect": "Disconnected manually",
   "mcp.status.failed": "Failed",
   "mcp.status.needs_auth": "Needs auth",
