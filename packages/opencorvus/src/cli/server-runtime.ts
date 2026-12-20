@@ -25,14 +25,16 @@ function reportUnreconciledArtifacts(
   result: {
     quarantined: number
     retainedUnknown: number
-    unreconciled: ReadonlyArray<Error & { quarantineFailure?: unknown }>
+    unreconciled: ReadonlyArray<
+      Error & { disposition?: "retained" | "quarantined" | "quarantine_failed"; quarantineFailure?: unknown }
+    >
   },
 ) {
   for (const unknown of result.unreconciled) {
     log.error(`${subject} artifact could not be reconciled`, {
       detail: unknown.message,
       cause: String(unknown.cause ?? ""),
-      disposition: unknown.quarantineFailure === undefined ? "quarantined" : "retained",
+      ...(unknown.disposition ? { disposition: unknown.disposition } : {}),
       ...(unknown.quarantineFailure === undefined ? {} : { quarantineFailure: String(unknown.quarantineFailure) }),
     })
   }

@@ -7,7 +7,11 @@ import {
   type OpenCorvusClientConfig,
   OpenCorvusClient,
 } from "./client.js"
-import { createOpenCorvusServer as createOpenCorvusServerImpl, type ServerOptions } from "./server.js"
+import {
+  combineServerStartupFailures,
+  createOpenCorvusServer as createOpenCorvusServerImpl,
+  type ServerOptions,
+} from "./server.js"
 
 export type OpenCorvusOptions = ServerOptions &
   OpenCorvusClientConfig & {
@@ -45,24 +49,32 @@ export async function createOpenCorvus(options?: OpenCorvusOptions) {
     config,
   })
 
-  const client = createOpenCorvusClientImpl({
-    ...clientOptions,
-    baseUrl: server.url,
-    directory,
-    username: username ?? process.env.OPENCORVUS_SERVER_USERNAME,
-    password: password ?? process.env.OPENCORVUS_SERVER_PASSWORD,
-  })
+  try {
+    const client = createOpenCorvusClientImpl({
+      ...clientOptions,
+      baseUrl: server.url,
+      directory,
+      username: username ?? process.env.OPENCORVUS_SERVER_USERNAME,
+      password: password ?? process.env.OPENCORVUS_SERVER_PASSWORD,
+    })
 
-  if (initGit === true) {
-    const result = await client.project.current2.initGit({ directory }, { responseStyle: "fields" })
-    if (result.error) {
-      await server.close()
-      throw new Error(`createOpenCorvus initGit failed: ${JSON.stringify(result.error)}`)
+    if (initGit === true) {
+      const result = await client.project.current2.initGit({ directory }, { responseStyle: "fields" })
+      if (result.error) {
+        throw new Error(`createOpenCorvus initGit failed: ${JSON.stringify(result.error)}`)
+      }
     }
-  }
 
-  return {
-    client,
-    server,
+    return {
+      client,
+      server,
+    }
+  } catch (error) {
+    try {
+      await server.close()
+    } catch (cleanup) {
+      throw combineServerStartupFailures(error, [cleanup])
+    }
+    throw error
   }
 }

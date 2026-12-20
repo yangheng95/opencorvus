@@ -232,6 +232,10 @@ static OVERLAY_SETTINGS_IO: Mutex<()> = Mutex::new(());
 
 pub(crate) fn load_overlay_settings(path: &Path) -> Result<Option<OverlaySettings>, String> {
     let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
+    read_settings_locked(path)
+}
+
+fn read_settings_locked(path: &Path) -> Result<Option<OverlaySettings>, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -266,16 +270,167 @@ pub(crate) fn load_overlay_settings(path: &Path) -> Result<Option<OverlaySetting
     Ok(Some(settings))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OverlaySettingsMutation {
+    payload: OverlaySettings,
+    fields: Vec<String>,
+    project_composer_intent: Option<ProjectComposerIntent>,
+}
+
+// Project keys use the server path's syntax even for a remote project.
+fn project_key(intent: &ProjectComposerIntent) -> (&str, String) {
+    let path = intent.directory.trim();
+    let drive = path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
+    let unc = path.starts_with(r"\\") && !path.starts_with(r"\\\")
+        || path.starts_with("//") && !path.starts_with("///");
+    let windows = drive || unc;
+    let path = if windows {
+        path.replace('\\', "/").to_lowercase()
+    } else {
+        path.to_owned()
+    };
+    let (prefix, rest) = if drive {
+        path.split_at(2)
+    } else {
+        ("", path.as_str())
+    };
+    let absolute = rest.starts_with('/');
+    let mut segments = Vec::new();
+    let protected = if unc { 2 } else { 0 };
+    for part in rest.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if segments.len() > protected && segments.last() != Some(&"..") => {
+                segments.pop();
+            }
+            ".." if absolute => {}
+            _ => segments.push(part),
+        }
+    }
+    let separator = if unc {
+        "//"
+    } else if absolute {
+        "/"
+    } else {
+        ""
+    };
+    (
+        intent.server_url.trim().trim_end_matches('/'),
+        format!("{prefix}{separator}{}", segments.join("/")),
+    )
+}
+
+pub(crate) fn mutate_overlay_settings(
+    path: &Path,
+    mutation: OverlaySettingsMutation,
+) -> Result<OverlaySettings, String> {
+    let OverlaySettingsMutation {
+        payload,
+        fields,
+        project_composer_intent,
+    } = mutation;
+    let payload = validate_overlay_settings(payload)?;
+    let requested = parse_overlay_server_base_url(&payload.server_url)?;
+    let mut selected = fields
+        .iter()
+        .map(String::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+    if selected.is_empty() {
+        return Err("settings.save requires an owned field".into());
+    }
+    if selected.remove("projectComposerIntents") != project_composer_intent.is_some() {
+        return Err("A project composer setting requires its authored project intent".into());
+    }
+    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
+    let mut next = read_settings_locked(path)?.unwrap_or_else(|| payload.clone());
+    const CONNECTION: [&str; 4] = ["serverUrl", "autoServer", "username", "password"];
+    if selected.contains("serverUrl") {
+        selected.extend(CONNECTION);
+    } else {
+        let workspace = [
+            "directory",
+            "workspaceTaskID",
+            "workspaceDirectory",
+            "lastSelectedModel",
+        ]
+        .iter()
+        .any(|field| selected.contains(field));
+        let connection = CONNECTION.iter().any(|field| selected.contains(field));
+        if (workspace && (next.username != payload.username || next.password != payload.password))
+            || ((workspace || connection)
+                && parse_overlay_server_base_url(&next.server_url)?
+                    .as_str()
+                    .trim_end_matches('/')
+                    != requested.as_str().trim_end_matches('/'))
+        {
+            return Err("settings.concurrent_connection_changed".into());
+        }
+    }
+    if let Some(intent) = project_composer_intent {
+        if !payload
+            .project_composer_intents
+            .as_ref()
+            .is_some_and(|entries| entries.contains(&intent))
+        {
+            return Err("Project composer intent does not match the settings payload".into());
+        }
+        let entries = next.project_composer_intents.get_or_insert_with(Vec::new);
+        entries.retain(|entry| project_key(entry) != project_key(&intent));
+        entries.push(intent);
+    }
+    for field in selected {
+        match field {
+            "serverUrl" => next.server_url = payload.server_url.clone(),
+            "autoServer" => next.auto_server = payload.auto_server,
+            "password" => next.password = payload.password.clone(),
+            "username" => next.username = payload.username.clone(),
+            "projectEditor" => next.project_editor = payload.project_editor.clone(),
+            "initGit" => next.init_git = payload.init_git,
+            "sidebarCollapsed" => next.sidebar_collapsed = payload.sidebar_collapsed,
+            "sidebarWidth" => next.sidebar_width = payload.sidebar_width,
+            "rightDockWidth" => next.right_dock_width = payload.right_dock_width,
+            "workLedgerOrganization" => {
+                next.work_ledger_organization = payload.work_ledger_organization.clone()
+            }
+            "workLedgerSort" => next.work_ledger_sort = payload.work_ledger_sort.clone(),
+            "zoom" => next.zoom = payload.zoom,
+            "theme" => next.theme = payload.theme.clone(),
+            "locale" => next.locale = payload.locale.clone(),
+            "directory" => next.directory = payload.directory.clone(),
+            "workspaceTaskID" => next.workspace_task_id = payload.workspace_task_id.clone(),
+            "workspaceDirectory" => next.workspace_directory = payload.workspace_directory.clone(),
+            "desktopNotifications" => next.desktop_notifications = payload.desktop_notifications,
+            "lastSelectedModel" => next.last_selected_model = payload.last_selected_model.clone(),
+            _ => return Err(format!("Unknown overlay setting: {field}")),
+        }
+    }
+    let next = validate_overlay_settings(next)?;
+    write_overlay_settings_text(path, &format_overlay_settings_text(&next)?)?;
+    Ok(next)
+}
+
+#[cfg(test)]
 pub(crate) fn save_overlay_settings(
     path: &Path,
-    settings: OverlaySettings,
-) -> Result<bool, String> {
-    let settings = validate_overlay_settings(settings)?;
-    parse_overlay_server_base_url(&settings.server_url)?;
-    let text = format_overlay_settings_text(&settings)?;
-    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
-    write_overlay_settings_text(path, &text)?;
-    Ok(true)
+    payload: OverlaySettings,
+) -> Result<OverlaySettings, String> {
+    let fields = serde_json::to_value(&payload)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|key| key.as_str() != "projectComposerIntents")
+        .cloned()
+        .collect();
+    mutate_overlay_settings(
+        path,
+        OverlaySettingsMutation {
+            payload,
+            fields,
+            project_composer_intent: None,
+        },
+    )
 }
 
 pub(crate) fn overlay_settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -317,6 +472,58 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(overlay_settings_filename());
+        let baseline = overlay_test_settings();
+        let mut latest = baseline.clone();
+        latest.locale = "en-US".into();
+        latest.username = "updated".into();
+        save_overlay_settings(&path, latest.clone()).unwrap();
+        let commit = |payload, field: &str, intent| {
+            mutate_overlay_settings(
+                &path,
+                OverlaySettingsMutation {
+                    payload,
+                    fields: vec![field.to_string()],
+                    project_composer_intent: intent,
+                },
+            )
+        };
+        let mut layout = baseline.clone();
+        layout.sidebar_width = None;
+        latest.sidebar_width = None;
+        assert_eq!(commit(layout, "sidebarWidth", None), Ok(latest.clone()));
+        assert_eq!(
+            commit(baseline.clone(), "workspaceTaskID", None),
+            Err("settings.concurrent_connection_changed".into())
+        );
+        for directory in ["C:/repo", "D:/other", "c:/one/../REPO/"] {
+            let mut payload = baseline.clone();
+            let intent = ProjectComposerIntent {
+                directory: directory.into(),
+                server_url: baseline.server_url.clone(),
+                product_pillar: "code".into(),
+                conversation_target: "chat".into(),
+            };
+            payload.project_composer_intents = Some(vec![intent.clone()]);
+            latest = commit(payload, "projectComposerIntents", Some(intent)).unwrap();
+        }
+        assert_eq!(
+            latest
+                .project_composer_intents
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|e| e.directory.as_str())
+                .collect::<Vec<_>>(),
+            ["D:/other", "c:/one/../REPO/"]
+        );
+        assert_eq!(latest.locale, "en-US");
+        assert_eq!(load_overlay_settings(&path), Ok(Some(latest)));
+    }
+
+    #[test]
     fn v3_migrates_complete_legacy_settings_atomically_and_keeps_the_active_editor() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(overlay_settings_filename());
@@ -355,7 +562,10 @@ pub(crate) mod tests {
         settings.username.clear();
         settings.password.clear();
         settings.server_url = "https://example.invalid/proxy/%E4%B8%AD/".to_string();
-        assert_eq!(save_overlay_settings(&path, settings.clone()), Ok(true));
+        assert_eq!(
+            save_overlay_settings(&path, settings.clone()),
+            Ok(settings.clone())
+        );
         assert_eq!(
             parse_overlay_settings_text(&fs::read_to_string(&path).expect("read saved settings")),
             Ok((settings, false))
@@ -384,7 +594,10 @@ pub(crate) mod tests {
         let path = directory.path().join(overlay_settings_filename());
         let baseline = overlay_test_settings();
         for case in cases.cases {
-            assert_eq!(save_overlay_settings(&path, baseline.clone()), Ok(true));
+            assert_eq!(
+                save_overlay_settings(&path, baseline.clone()),
+                Ok(baseline.clone())
+            );
             let mut submitted = baseline.clone();
             submitted.server_url = case.input.clone();
             let expected_saved = if let Some(url) = case.expected["url"].as_str() {
@@ -396,7 +609,7 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     save_overlay_settings(&path, submitted.clone()),
-                    Ok(true),
+                    Ok(submitted.clone()),
                     "{}",
                     case.id
                 );
@@ -491,7 +704,10 @@ pub(crate) mod tests {
         );
         let mut corrected = loaded;
         corrected.server_url = "http://[::1]:17882/owned/prefix/".to_string();
-        assert_eq!(save_overlay_settings(&path, corrected.clone()), Ok(true));
+        assert_eq!(
+            save_overlay_settings(&path, corrected.clone()),
+            Ok(corrected.clone())
+        );
         assert_eq!(
             parse_overlay_settings_text(&fs::read_to_string(&path).expect("read corrected file")),
             Ok((corrected, false))

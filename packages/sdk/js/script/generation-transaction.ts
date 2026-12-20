@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
+import { digestFilesystemTree, DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
 
 /** One final target of a generation, described completely enough that the
  *  intent alone can restore it. */
@@ -156,6 +156,65 @@ type GenerationArtifact = {
   kind: "directory" | "file"
 }
 
+export class GenerationRecoveryError extends Error {
+  override readonly name = "GenerationRecoveryError"
+  constructor(
+    readonly occurrenceID: string,
+    readonly target: string,
+    cause: unknown,
+  ) {
+    super(`SDK generation ${occurrenceID} remains open: cannot restore ${target}: ${String(cause)}`, { cause })
+  }
+}
+
+async function restoreGeneration(
+  packageRoot: string,
+  occurrenceID: string,
+  targets: z.infer<typeof RestorePayload>["targets"],
+) {
+  const stage = await fs.mkdtemp(path.join(packageRoot, ".generation-restore-"))
+  let current = stage
+  try {
+    const entries = []
+    // Stage and read every backup before touching the first live target. Keep
+    // the originals intact so the same intent is replayable after interruption.
+    for (const [index, target] of targets.entries()) {
+      current = target.targetRelative
+      const destination = resolveWithinPackage(packageRoot, current)
+      const staged = path.join(stage, String(index))
+      let expected: string | undefined
+      if (target.existed) {
+        const backup = resolveWithinPackage(packageRoot, target.backupRelative)
+        const stat = await fs.lstat(backup)
+        if (!(target.kind === "directory" ? stat.isDirectory() : stat.isFile())) {
+          throw new Error(`Expected ${target.kind} at ${backup}`)
+        }
+        expected = await digestFilesystemTree(backup)
+        await copyEntryWithRetry(backup, staged, target.kind)
+        if ((await digestFilesystemTree(staged)) !== expected) throw new Error("Incomplete staged backup")
+      }
+      entries.push({ destination, staged, expected })
+    }
+    for (const { destination, staged, expected } of entries) {
+      current = destination
+      await removeWithRetry(destination)
+      if (expected !== undefined) {
+        await fs.mkdir(path.dirname(destination), { recursive: true })
+        await fs.rename(staged, destination)
+      }
+    }
+    for (const { destination, expected } of entries) {
+      current = destination
+      const actual = (await pathExists(destination)) ? await digestFilesystemTree(destination) : undefined
+      if (actual !== expected) throw new Error("Restored target differs from the recorded generation")
+    }
+  } catch (cause) {
+    throw new GenerationRecoveryError(occurrenceID, current, cause)
+  } finally {
+    await removeWithRetry(stage)
+  }
+}
+
 /**
  * Converge a generation that never settled.
  *
@@ -187,14 +246,7 @@ async function convergeUnsettledGeneration(store: DurablePublicationStore, packa
         `SDK generation journal ${occurrence.intent.occurrenceID} belongs to ${restored.data.packageRoot}, not ${packageRoot}; resolve it by hand`,
       )
     }
-    for (const target of restored.data.targets) {
-      const targetPath = resolveWithinPackage(packageRoot, target.targetRelative)
-      const backupPath = resolveWithinPackage(packageRoot, target.backupRelative)
-      await removeWithRetry(targetPath).catch(() => undefined)
-      if (target.existed && (await pathExists(backupPath))) {
-        await copyEntryWithRetry(backupPath, targetPath, target.kind)
-      }
-    }
+    await restoreGeneration(packageRoot, occurrence.intent.occurrenceID, restored.data.targets)
     await store.settle(GENERATION_KIND, {
       occurrenceID: occurrence.intent.occurrenceID,
       outcome: "rolled_back",
@@ -297,19 +349,11 @@ async function runGeneration(input: {
       }
     }
   } catch (error) {
-    for (const artifact of artifacts) {
-      await removeWithRetry(artifact.targetPath).catch(() => undefined)
-      if (existingTargets.get(artifact.targetRelative)) {
-        await copyEntryWithRetry(artifact.backupPath, artifact.targetPath, artifact.kind)
-      }
+    try {
+      await convergeUnsettledGeneration(store, input.packageRoot)
+    } catch (recovery) {
+      throw new AggregateError([error, recovery], "SDK publication failed and recovery remains open")
     }
-    await store.settle(GENERATION_KIND, {
-      occurrenceID,
-      outcome: "rolled_back",
-      payload: { reason: error instanceof Error ? error.message : String(error) },
-      timeCreated: Date.now(),
-    })
-    await store.removeSettled(GENERATION_KIND, occurrenceID).catch(() => undefined)
     throw error
   }
   // Every final target is published; the generation is whole.

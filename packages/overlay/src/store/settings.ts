@@ -15,6 +15,7 @@ import {
   OVERLAY_PERSISTED_SETTINGS_KEYS,
   parseServerBaseUrl,
   type OverlaySettingsField,
+  type OverlaySettingsMutation,
   type ProjectComposerIntent,
   type WorkLedgerOrganization,
   type WorkLedgerSort,
@@ -260,7 +261,8 @@ export async function saveSettings(action: SettingsSaveAction): Promise<void> {
         ])]
         if (fields.length === 0) throw new Error("settings.save requires a setting owned by the action")
         preparation?.assertCurrent?.()
-        const saved = await getHostTransport().native({ kind: "settings.save", payload, fields, projectComposerIntent })
+        const mutation: OverlaySettingsMutation = { payload, fields, projectComposerIntent }
+        const saved = await getHostTransport().native({ kind: "settings.save", ...mutation })
         return { kind: "saved", payload: saved }
       } catch (error) {
         return { kind: "failed", error }

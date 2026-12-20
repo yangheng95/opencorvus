@@ -1,3 +1,4 @@
+use crate::contracts::ShutdownAdmission;
 use crate::contracts::LOCAL_SERVER_HOST;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
@@ -97,7 +98,7 @@ struct ShutdownPayload {
 pub(crate) fn request_server_shutdown(
     port: u16,
     process_occurrence_id: Option<&str>,
-) -> Result<(), String> {
+) -> Result<ShutdownAdmission, String> {
     let mut request = managed_server_request(
         reqwest::Method::POST,
         format!("http://{LOCAL_SERVER_HOST}:{port}/shutdown"),
@@ -112,7 +113,7 @@ pub(crate) fn request_server_shutdown(
     let payload: ShutdownPayload = serde_json::from_slice(&body)
         .map_err(|err| format!("shutdown HTTP {status} invalid response: {err}"))?;
     if (200..300).contains(&status) && payload.ok {
-        return Ok(());
+        return Ok(ShutdownAdmission::Admitted);
     }
     let reason = payload
         .reason
@@ -129,9 +130,10 @@ pub(crate) fn request_server_shutdown(
         .occurrence_id
         .map(|id| format!(" (occurrenceID={id})"))
         .unwrap_or_default();
-    Err(format!(
-        "shutdown refused: HTTP {status}: {reason}{occurrence}"
-    ))
+    Ok(ShutdownAdmission::Refused {
+        status,
+        detail: format!("shutdown refused: HTTP {status}: {reason}{occurrence}"),
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -244,7 +246,11 @@ pub(crate) mod tests {
             let worker = respond_once(listener, response);
             let result = request_server_shutdown(port, Some("process_test"));
             worker.join().unwrap();
-            assert_eq!(result, expected.map_err(String::from));
+            let admission = match result.unwrap() {
+                ShutdownAdmission::Admitted => Ok(()),
+                ShutdownAdmission::Refused { detail, .. } => Err(detail),
+            };
+            assert_eq!(admission, expected.map_err(String::from));
         }
     }
 

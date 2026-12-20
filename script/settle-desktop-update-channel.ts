@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 
 import fs from "node:fs/promises"
+import path from "node:path"
+import { tmpdir } from "node:os"
 import { compare } from "semver"
-import { desktopUpdateChannelTag, type DesktopUpdateChannel } from "./desktop-update-channel"
+import { desktopUpdateChannel, desktopUpdateChannelTag, type DesktopUpdateChannel } from "./desktop-update-channel"
 import {
   DesktopUpdateManifestValidationError,
   parseDesktopUpdateManifest,
@@ -24,7 +26,12 @@ export interface DesktopChannelAuthority {
 
 export class DesktopChannelSettlementError extends Error {
   constructor(
-    readonly code: "desktop_channel_api_failure" | "desktop_channel_invalid_manifest" | "desktop_channel_unsettled",
+    readonly code:
+      | "desktop_channel_mismatch"
+      | "desktop_channel_version_conflict"
+      | "desktop_channel_api_failure"
+      | "desktop_channel_invalid_manifest"
+      | "desktop_channel_unsettled",
     message: string,
   ) {
     super(message)
@@ -32,9 +39,9 @@ export class DesktopChannelSettlementError extends Error {
   }
 }
 
-function manifest(text: string, repository: string): DesktopUpdateManifest {
+function manifest(text: string, repository: string, channel: DesktopUpdateChannel): DesktopUpdateManifest {
   try {
-    return parseDesktopUpdateManifest(text, { repository })
+    return parseDesktopUpdateManifest(text, { repository, channel })
   } catch (error) {
     if (!(error instanceof DesktopUpdateManifestValidationError)) throw error
     throw new DesktopChannelSettlementError("desktop_channel_invalid_manifest", error.message)
@@ -46,7 +53,14 @@ export async function settleDesktopUpdateChannel(
   authority: DesktopChannelAuthority,
 ): Promise<DesktopChannelSettlement> {
   const version = releaseVersionMetadata(input.version).version
-  const candidate = manifest(input.candidate, input.repository)
+  const channel = desktopUpdateChannel(version)
+  if (input.channel !== channel) {
+    throw new DesktopChannelSettlementError(
+      "desktop_channel_mismatch",
+      `Release ${version} belongs to ${channel}, received ${input.channel}`,
+    )
+  }
+  const candidate = manifest(input.candidate, input.repository, channel)
   if (candidate.version !== version) {
     throw new DesktopChannelSettlementError(
       "desktop_channel_invalid_manifest",
@@ -56,12 +70,17 @@ export async function settleDesktopUpdateChannel(
 
   const currentText = await authority.readManifest()
   if (currentText !== undefined) {
-    const current = manifest(currentText, input.repository)
+    const current = manifest(currentText, input.repository, channel)
     if (compare(current.version, version) > 0) {
-      return { kind: "superseded", version: current.version, channel: input.channel }
+      return { kind: "superseded", version: current.version, channel }
     }
-    if (current.version === version && currentText === input.candidate) {
-      return { kind: "current", version, channel: input.channel }
+    if (current.version === version) {
+      if (currentText !== input.candidate)
+        throw new DesktopChannelSettlementError(
+          "desktop_channel_version_conflict",
+          `Desktop update ${version} already has a different immutable manifest`,
+        )
+      return { kind: "current", version, channel }
     }
   }
 
@@ -71,17 +90,17 @@ export async function settleDesktopUpdateChannel(
   if (settledText === undefined) {
     throw new DesktopChannelSettlementError(
       "desktop_channel_unsettled",
-      `Desktop ${input.channel} channel did not settle on ${version}`,
+      `Desktop ${channel} channel did not settle on ${version}`,
     )
   }
-  manifest(settledText, input.repository)
+  manifest(settledText, input.repository, channel)
   if (settledText !== input.candidate) {
     throw new DesktopChannelSettlementError(
       "desktop_channel_unsettled",
-      `Desktop ${input.channel} channel did not settle on ${version}`,
+      `Desktop ${channel} channel did not settle on ${version}`,
     )
   }
-  return { kind: "promoted", version, channel: input.channel }
+  return { kind: "promoted", version, channel }
 }
 
 type CommandResult = { exitCode: number; stdout: string; stderr: string }
@@ -155,7 +174,6 @@ class GitHubDesktopChannelAuthority implements DesktopChannelAuthority {
   constructor(
     readonly repository: string,
     readonly channel: DesktopUpdateChannel,
-    readonly candidatePath: string,
   ) {
     this.tag = desktopUpdateChannelTag(channel)
     this.endpoint = `repos/${repository}/releases/tags/${this.tag}`
@@ -232,9 +250,18 @@ class GitHubDesktopChannelAuthority implements DesktopChannelAuthority {
     }
   }
 
-  async uploadManifest(_content: string): Promise<void> {
-    const upload = await gh(["release", "upload", this.tag, this.candidatePath, "--clobber", "--repo", this.repository])
-    if (upload.exitCode !== 0) throw apiFailure(`${this.tag}/latest.json`, upload)
+  async uploadManifest(content: string): Promise<void> {
+    // Upload the very bytes that passed settlement, even if the input file
+    // is regenerated while the remote channel is being inspected.
+    const directory = await fs.mkdtemp(path.join(tmpdir(), "desktop-channel-"))
+    try {
+      const candidate = path.join(directory, "latest.json")
+      await fs.writeFile(candidate, content, { flag: "wx" })
+      const upload = await gh(["release", "upload", this.tag, candidate, "--clobber", "--repo", this.repository])
+      if (upload.exitCode !== 0) throw apiFailure(`${this.tag}/latest.json`, upload)
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true })
+    }
   }
 }
 
@@ -254,7 +281,7 @@ if (import.meta.main) {
     const repository = requiredEnvironment("GITHUB_REPOSITORY")
     const result = await settleDesktopUpdateChannel(
       { version, channel, repository, candidate },
-      new GitHubDesktopChannelAuthority(repository, channel, candidatePath),
+      new GitHubDesktopChannelAuthority(repository, desktopUpdateChannel(version)),
     )
     const promoted = result.kind !== "superseded"
     await fs.appendFile(requiredEnvironment("GITHUB_OUTPUT"), `promoted=${String(promoted)}\n`)

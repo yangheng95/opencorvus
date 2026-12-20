@@ -1,3 +1,4 @@
+import { createOpenCorvus } from "../src/index"
 import { describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -597,3 +598,56 @@ describe("createOpenCorvusServer", () => {
     }
   })
 })
+
+test.serial(
+  "convenience initialization reclaims each admitted server on client and Git errors",
+  async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "sdk-initialization-"))
+    const cwd = process.cwd()
+    const binary = process.env.OPENCORVUS_BIN_PATH
+    const pidFile = path.join(root, "admitted.pid")
+    writeFileSync(
+      path.join(root, "serve"),
+      `
+    const fs=require("node:fs")
+    const option=name=>process.argv.find(x=>x.startsWith("--"+name+"=")).split("=").slice(1).join("=")
+    const receipt=option("startup-receipt")
+    fs.writeFileSync("admitted.pid",String(process.pid))
+    fs.writeFileSync(receipt+".tmp",JSON.stringify({schemaVersion:1,occurrenceID:option("startup-occurrence"),outcome:"listening",url:"http://127.0.0.1:43211",pid:process.pid}))
+    fs.renameSync(receipt+".tmp",receipt)
+    setInterval(()=>{},10000)
+  `,
+    )
+    try {
+      process.chdir(root)
+      process.env.OPENCORVUS_BIN_PATH = "node"
+      for (const initGit of [false, true]) {
+        const failed = await expectRejection(
+          createOpenCorvus({
+            timeout: 10000,
+            port: 0,
+            directory: root,
+            initGit,
+            ...(initGit
+              ? { fetch: async () => Response.json({ error: "rejected" }, { status: 409 }) }
+              : { password: "test", headers: { "invalid header": "invalid" } }),
+          }),
+        )
+        const pid = await waitForPidFile(pidFile, 2000)
+        try {
+          expect(await waitForPidExit(pid, 2000)).toBe(true)
+          if (initGit) expect(failed.message).toContain("createOpenCorvus initGit failed")
+          else expect(failed).toBeInstanceOf(TypeError)
+        } finally {
+          await killIfAlive(pid)
+        }
+      }
+    } finally {
+      process.chdir(cwd)
+      if (binary === undefined) delete process.env.OPENCORVUS_BIN_PATH
+      else process.env.OPENCORVUS_BIN_PATH = binary
+      await removeTempDir(root)
+    }
+  },
+  30000,
+)

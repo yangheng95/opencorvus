@@ -26,6 +26,12 @@ pub(crate) struct ManagedProcessOccurrence {
     pub(crate) shutdown_request_path: PathBuf,
 }
 
+impl ManagedProcessOccurrence {
+    pub(crate) fn startup_receipt_path(&self) -> PathBuf {
+        self.path.with_extension("startup.json")
+    }
+}
+
 #[derive(Serialize)]
 struct ManagedProcessOccurrenceEnvelope {
     schema_version: u8,

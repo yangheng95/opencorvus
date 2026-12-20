@@ -126,6 +126,7 @@ export async function recoverOrphanedWindowsRequests(input: {
             new WindowsOrphanRequestArtifactUnknownError(
               requestDir,
               new Error("Detached target settlement or committed transfer is unproven"),
+              "retained",
             ),
           )
           continue
@@ -143,19 +144,21 @@ export async function recoverOrphanedWindowsRequests(input: {
       }
       result.removed++
     } catch (error) {
-      const unknown = new WindowsOrphanRequestArtifactUnknownError(requestDir, error)
-      result.unreconciled.push(unknown)
       // A detached helper may commit while an orphan scan is observing
       // cancellation. Its directory remains the successor's handoff channel.
       if (mayBeTransferring) {
+        result.unreconciled.push(new WindowsOrphanRequestArtifactUnknownError(requestDir, error, "retained"))
         result.retainedUnknown++
         continue
       }
       try {
         await quarantineRequestArtifact(requestDir)
+        result.unreconciled.push(new WindowsOrphanRequestArtifactUnknownError(requestDir, error, "quarantined"))
         result.quarantined += 1
       } catch (quarantineError) {
-        unknown.quarantineFailure = quarantineError
+        result.unreconciled.push(
+          new WindowsOrphanRequestArtifactUnknownError(requestDir, error, "quarantine_failed", quarantineError),
+        )
         result.retainedUnknown += 1
       }
     }

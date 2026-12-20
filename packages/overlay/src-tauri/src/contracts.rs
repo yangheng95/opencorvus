@@ -213,3 +213,31 @@ mod tests {
         assert_eq!(DEVTOOLS_ENABLED, false);
     }
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ShutdownAdmission {
+    Admitted,
+    Refused { status: u16, detail: String },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StopReceipt {
+    Inactive,
+    AlreadyExited,
+    Graceful,
+    Refused { status: u16, detail: String },
+    DeadlineExpired,
+    Forced,
+    ShutdownFailed(String),
+}
+
+impl StopReceipt {
+    pub(crate) fn require_clean(self) -> Result<(), String> {
+        match self {
+            Self::Inactive | Self::AlreadyExited | Self::Graceful => Ok(()),
+            Self::Refused { detail, .. } | Self::ShutdownFailed(detail) => Err(detail),
+            Self::DeadlineExpired => Err("Managed backend shutdown deadline expired".into()),
+            Self::Forced => Err("Managed backend required forced termination".into()),
+        }
+    }
+}

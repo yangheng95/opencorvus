@@ -52,7 +52,7 @@ import { HOST_CAPABILITIES, nativeUnsupported, transportRequestSignal } from "./
 import type { HostKind } from "./host-transport"
 import { externalUrl } from "../utils/external-url"
 import { secureContextFailure } from "../utils/secure-context"
-import { loadBrowserOverlaySettings, saveBrowserOverlaySettings } from "./overlay-settings-storage"
+import { concurrentConnectionChange, loadBrowserOverlaySettings, saveBrowserOverlaySettings } from "./overlay-settings-storage"
 import { randomUUID } from "../utils/random-id"
 
 /**
@@ -513,7 +513,7 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
       case "settings.load":
         return loadBrowserOverlaySettings()
       case "settings.save":
-        return saveBrowserOverlaySettings(command.payload, command.fields, command.projectComposerIntent)
+        return saveBrowserOverlaySettings(command)
       case "open-url": {
         // Validated first: unlike the desktop's OS opener, a page has no
         // backstop against a javascript: or data: URL.
@@ -611,9 +611,13 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
     case "settings.load":
       return invokeTauri("overlay_settings_load")
     case "settings.save": {
-      const saved = await invokeTauri("overlay_settings_save", { settings: command.payload })
-      if (saved !== true) throw new Error("settings.save did not confirm persistence")
-      return command.payload
+      const { payload, fields, projectComposerIntent } = command
+      try {
+        return await invokeTauri("overlay_settings_save", { mutation: { payload, fields, projectComposerIntent } })
+      } catch (error) {
+        if (error === "settings.concurrent_connection_changed") throw concurrentConnectionChange()
+        throw error
+      }
     }
     case "menu.refresh":
       return invokeTauri("overlay_menu_refresh")

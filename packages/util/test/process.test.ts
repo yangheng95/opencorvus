@@ -638,7 +638,12 @@ describe("structured process facade", () => {
       const childPIDText = await waitForFile(childPidFile)
       childPID = Number(childPIDText)
       console.log(
-        JSON.stringify({ observation: "owned-tree root-first physical identities", rootPID: handle.pid, childPIDText, childPID }),
+        JSON.stringify({
+          observation: "owned-tree root-first physical identities",
+          rootPID: handle.pid,
+          childPIDText,
+          childPID,
+        }),
       )
       expect(Number.isSafeInteger(childPID) && childPID > 0).toBe(true)
       expect(await waitForExit(handle.pid)).toBe(true)
@@ -704,4 +709,71 @@ describe("structured process facade", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+})
+
+test("the admission owner disposes and observes each late handle after the caller budget", async () => {
+  const disposed: string[] = []
+  const settled: string[] = []
+  const gate = Promise.withResolvers<void>()
+  const finished = Promise.withResolvers<void>()
+  const facade = createProcessFacade(
+    async ({ occurrenceID }) => {
+      await gate.promise
+      const receipt = { occurrenceID, pid: 7, reason: "exited" as const, exitCode: 0, signal: null }
+      const terminal = Promise.withResolvers<typeof receipt>()
+      return {
+        occurrenceID,
+        pid: 7,
+        stdin: null,
+        stdout: null,
+        stderr: null,
+        terminal: terminal.promise,
+        outputSettled: Promise.resolve(),
+        settled: terminal.promise.then((value) => {
+          settled.push(value.occurrenceID)
+          if (settled.length === 2) finished.resolve()
+          return value
+        }),
+        terminate: async () => receipt,
+        dispose: async () => {
+          disposed.push(occurrenceID)
+          terminal.resolve(receipt)
+          return receipt
+        },
+        unref() {},
+      }
+    },
+    { settlementTimeoutMs: 30 },
+  )
+  const ids = ["late-a", "late-b"]
+  await Promise.all(
+    ids.map(async (occurrenceID) => {
+      const controller = new AbortController()
+      const admission = facade.spawn({
+        command: { executable: "delayed", args: [] },
+        signal: controller.signal,
+        occurrenceID,
+      })
+      controller.abort()
+      await expect(admission).rejects.toMatchObject({
+        errors: [{ name: "ProcessAbortedError" }, { name: "ProcessSettlementUncertainError" }],
+      })
+    }),
+  )
+  gate.resolve()
+  await finished.promise
+  expect(disposed.sort()).toEqual(ids)
+  expect(settled.sort()).toEqual(ids)
+})
+
+test("mutating stream observers receive independent copies of real process bytes", async () => {
+  const mutate = (chunk: Uint8Array) => {
+    chunk.fill(122)
+  }
+  const result = await NodeProcess.run({
+    command: { executable: process.execPath, args: ["-e", "process.stdout.write('abc');process.stderr.write('def')"] },
+    onStdout: mutate,
+    onStderr: mutate,
+  })
+  expect([result.stdout, result.stderr].map((bytes) => new TextDecoder().decode(bytes))).toEqual(["abc", "def"])
 })

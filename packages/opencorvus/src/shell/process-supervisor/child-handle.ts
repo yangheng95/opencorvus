@@ -22,6 +22,18 @@ export async function initializedChildHandle(
   return childHandle(proc, { ...opts, tree: posixProcessTree(proc.pid, label) })
 }
 
+const TREE_OBSERVATION_ATTEMPTS = 3
+
+export class TreeSettlementUnresolvedError extends Error {
+  override readonly name = "TreeSettlementUnresolvedError"
+  constructor(
+    readonly pid: number,
+    cause: unknown,
+  ) {
+    super(`Process ${pid} tree membership remains unresolved after ${TREE_OBSERVATION_ATTEMPTS} attempts`, { cause })
+  }
+}
+
 export function childHandle(
   proc: ChildProcess,
   opts: {
@@ -54,18 +66,31 @@ export function childHandle(
       resolve()
     }
   })
+  const unresolved = Promise.withResolvers<never>()
   const exited = terminalFact.then(async ({ exitCode, signal }) => {
     if (!tree) confirm()
-    else if (opts.terminateChildrenOnRootExit) {
-      // A failed attempt is diagnostic evidence, not a terminal result. Keep
-      // ownership and the same physical receipt open for dispose/terminate.
-      void terminate().catch(() => undefined)
-    } else {
-      void tree
-        .waitForEmpty(() => treeDone)
-        .then(confirm, (error) => {
-          cleanupFailures.push(error)
-        })
+    else {
+      for (let attempt = 1; !treeDone; attempt++) {
+        try {
+          if (opts.terminateChildrenOnRootExit) await terminate()
+          else {
+            await tree.waitForEmpty(() => treeDone)
+            confirm()
+          }
+        } catch (cause) {
+          if (!opts.terminateChildrenOnRootExit) cleanupFailures.push(cause)
+          if (treeDone) break
+          if (attempt === TREE_OBSERVATION_ATTEMPTS) {
+            // Report to settlement callers. The physical exit promise remains
+            // owned by the registry and can still converge on explicit disposal.
+            const error = new TreeSettlementUnresolvedError(proc.pid!, cause)
+            cleanupFailures.push(error)
+            unresolved.reject(error)
+            break
+          }
+          await Bun.sleep(50 * attempt)
+        }
+      }
     }
     await treeSettled
     return exitCode ?? (signal ? 1 : 0)
@@ -78,7 +103,7 @@ export function childHandle(
     })
   })
   void outputSettled.catch(() => undefined)
-  const settled = joinPhysicalAndOutputSettlement({ exited, outputSettled })
+  const settled = Promise.race([joinPhysicalAndOutputSettlement({ exited, outputSettled }), unresolved.promise])
   void settled.catch(() => undefined)
 
   const terminate = () => {

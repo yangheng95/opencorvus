@@ -1,8 +1,9 @@
 import fs from "node:fs/promises"
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn } from "node:child_process"
 import { cachedRuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import { type OwnershipRelease, type SpawnOptions, type CommandSpawnOptions, type Handle } from "./contracts"
 import {
+  rethrowWithCleanup,
   ProcessOwnershipConflictError,
   ProcessOwnershipTransferredError,
   summarizeCommandForDiagnostic,
@@ -15,9 +16,8 @@ export async function spawnPosixCommand(opts: CommandSpawnOptions): Promise<Hand
   if (opts.detached) {
     await validateDetachedContext(opts.detached)
     const diagnostic = await fs.open(opts.detached.diagnosticPath, "a")
-    let proc: ChildProcess
-    try {
-      proc = spawn(opts.executable, opts.args, {
+    const admission = (async () => {
+      const proc = spawn(opts.executable, opts.args, {
         cwd: opts.cwd,
         env: opts.env,
         shell: false,
@@ -25,13 +25,21 @@ export async function spawnPosixCommand(opts: CommandSpawnOptions): Promise<Hand
         detached: true,
         windowsHide: true,
       })
-    } finally {
-      await diagnostic.close()
+      return initializedChildHandle(proc, `Detached command process '${opts.executable}'`, {
+        terminateChildrenOnRootExit: opts.terminateChildrenOnRootExit,
+        gracefulTerminationMs: opts.gracefulTerminationMs,
+      })
+    })()
+    const [started, closed] = await Promise.allSettled([admission, diagnostic.close()])
+    if (started.status === "rejected") {
+      if (closed.status === "rejected")
+        throw new AggregateError([started.reason, closed.reason], "Detached spawn and diagnostic close failed")
+      throw started.reason
     }
-    const handle = await initializedChildHandle(proc, `Detached command process '${opts.executable}'`, {
-      terminateChildrenOnRootExit: opts.terminateChildrenOnRootExit,
-      gracefulTerminationMs: opts.gracefulTerminationMs,
-    })
+    const handle = started.value
+    if (closed.status === "rejected") {
+      return rethrowWithCleanup(closed.reason, "Detached diagnostic close and cleanup failed", [handle.dispose])
+    }
     let release: OwnershipRelease | undefined
     const assertOwned = () => {
       if (release) throw new ProcessOwnershipTransferredError(release)

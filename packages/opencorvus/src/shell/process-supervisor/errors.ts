@@ -60,11 +60,11 @@ export function combineFailures(message: string, failures: readonly unknown[]): 
 
 export class WindowsOrphanRequestArtifactUnknownError extends Error {
   override readonly name = "WindowsOrphanRequestArtifactUnknownError"
-  quarantineFailure: unknown
-
   constructor(
     readonly requestDirectory: string,
     cause: unknown,
+    readonly disposition: "retained" | "quarantined" | "quarantine_failed",
+    readonly quarantineFailure?: unknown,
   ) {
     super(`Windows supervisor request artifact cannot be reconciled: ${requestDirectory}: ${errorMessage(cause)}`, {
       cause,

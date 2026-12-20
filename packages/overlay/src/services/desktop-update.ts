@@ -1,10 +1,13 @@
 import {
   DesktopUpdatePayloadError,
+  decodeDesktopUpdateCommandError,
   parseDesktopUpdateProgress,
   type DesktopUpdateProgress,
   type DesktopUpdateInfo,
 } from "@opencorvus-ai/transport-protocol"
 import { createSignal } from "solid-js"
+import { captureApiAuthority } from "./api-state"
+import { publishManagedServerOutcome } from "./connection"
 import { showAppDialog } from "./app-dialog"
 import { getHostTransport } from "./host-transport-runtime"
 import { listenTauriEvent } from "./tauri-transport"
@@ -37,7 +40,8 @@ function desktopUpdateError(): string {
   return error == null ? "" : errorMessage(error)
 }
 
-let progressListener: Promise<void> | undefined
+type ProgressSubscription = { registered?: Promise<void>; unlisten?: () => void }
+let progressListener: ProgressSubscription | undefined
 let updateMonitor: VisibilityInterval | undefined
 let lastAutomaticCheck = 0
 let installing = false
@@ -55,21 +59,30 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function ensureProgressListener(): Promise<void> {
-  if (progressListener) return progressListener
-  progressListener = listenTauriEvent<unknown>("overlay:desktop-update-progress", (event) => {
-    try {
-      setDesktopUpdateProgress(parseDesktopUpdateProgress(event.payload))
-    } catch (error) {
-      setOperationError(() => error)
-    }
-  })
-    .then(() => undefined)
-    .catch((error) => {
-      progressListener = undefined
-      throw error
+async function ensureProgressListener(): Promise<boolean> {
+  if (!progressListener) {
+    const subscription: ProgressSubscription = {}
+    progressListener = subscription
+    subscription.registered = listenTauriEvent<unknown>("overlay:desktop-update-progress", (event) => {
+      if (progressListener !== subscription) return
+      try {
+        setDesktopUpdateProgress(parseDesktopUpdateProgress(event.payload))
+      } catch (error) {
+        setOperationError(() => error)
+      }
+    }).then((unlisten) => {
+      if (progressListener === subscription) subscription.unlisten = unlisten
+      else unlisten()
     })
-  return progressListener
+  }
+  const owner = progressListener
+  try {
+    await owner.registered
+    return progressListener === owner
+  } catch (error) {
+    if (progressListener === owner) progressListener = undefined
+    throw error
+  }
 }
 
 export function desktopUpdateSupported(): boolean {
@@ -78,12 +91,19 @@ export function desktopUpdateSupported(): boolean {
 
 export async function checkDesktopUpdate(options: { background?: boolean; download?: boolean } = {}): Promise<void> {
   if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || installing) return
+  const monitor = updateMonitor
   setDesktopUpdateCheck({ status: "checking" })
   setOperationError(undefined)
   try {
     const info = await getHostTransport().native({ kind: "desktopUpdate.check" })
     publishUpdateInfo(info, Date.now())
-    if (options.download && info.available && info.downloadedBytes === undefined) await downloadDesktopUpdate()
+    if (
+      (!options.background || monitor === updateMonitor) &&
+      options.download &&
+      info.available &&
+      info.downloadedBytes === undefined
+    )
+      await downloadDesktopUpdate()
   } catch (error) {
     setDesktopUpdateCheck({ status: "failed", checkedAt: Date.now(), error })
   }
@@ -97,7 +117,7 @@ export async function downloadDesktopUpdate(): Promise<void> {
   setDesktopUpdateProgress({ version, downloadedBytes: 0, finished: false })
   setOperationError(undefined)
   try {
-    await ensureProgressListener()
+    if (!(await ensureProgressListener())) return
     const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
     publishUpdateInfo(response, desktopUpdateCheck().checkedAt!)
   } catch (error) {
@@ -110,7 +130,8 @@ export async function downloadDesktopUpdate(): Promise<void> {
 /** Human-readable byte count for update size and download progress. */
 export function formatDesktopUpdateBytes(bytes: number): string {
   if (bytes < 1024) return `${formatNumber(bytes)} B`
-  if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KiB`
+  if (bytes < 1024 * 1024)
+    return `${formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KiB`
   return `${formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MiB`
 }
 
@@ -147,17 +168,26 @@ export async function confirmAndInstallDesktopUpdate(): Promise<void> {
   }
 }
 
-async function installDesktopUpdate(expectedVersion: string): Promise<void> {
+export async function installDesktopUpdate(expectedVersion: string): Promise<void> {
   const info = desktopUpdateInfo()
   if (info?.version !== expectedVersion || info.downloadedBytes === undefined) {
     throw new DesktopUpdatePayloadError("downloadedBytes")
   }
   setOperationError(undefined)
+  const authority = captureApiAuthority()
   try {
     await getHostTransport().native({ kind: "desktopUpdate.install", expectedVersion: info.version })
   } catch (error) {
-    setOperationError(() => error)
-    const code = error && typeof error === "object" && "code" in error ? error.code : undefined
+    const failure = decodeDesktopUpdateCommandError(error)
+    setOperationError(() => failure ?? error)
+    if (failure?.recovery) {
+      try {
+        await publishManagedServerOutcome(failure.recovery, authority)
+      } catch (projection) {
+        setOperationError(() => new AggregateError([failure, projection], errorMessage(failure)))
+      }
+    }
+    const code = failure?.code
     if (code !== "DESKTOP_UPDATE_SHUTDOWN_FAILED" && code !== "DESKTOP_UPDATE_INSTALL_FAILED") {
       const stale = desktopUpdateInfo()
       if (stale) publishUpdateInfo({ ...stale, downloadedBytes: undefined }, desktopUpdateCheck().checkedAt!)
@@ -184,9 +214,12 @@ export function startDesktopUpdateMonitor(): void {
 }
 
 export function stopDesktopUpdateMonitor(): void {
+  const owner = progressListener
+  progressListener = undefined
   updateMonitor?.dispose()
   updateMonitor = undefined
   lastAutomaticCheck = 0
+  owner?.unlisten?.()
 }
 
 export { desktopUpdateChecking, desktopUpdateDownloading, desktopUpdateError, desktopUpdateInfo }

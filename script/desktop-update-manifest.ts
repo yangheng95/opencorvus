@@ -1,3 +1,4 @@
+import { desktopUpdateChannel, type DesktopUpdateChannel } from "./desktop-update-channel"
 import { releaseVersionMetadata } from "./release-version"
 import { overlayUpdaterContract } from "./release-asset-contract"
 
@@ -102,7 +103,10 @@ function canonicalPlatformURL(input: { value: string; target: string; repository
   return value
 }
 
-export function parseDesktopUpdateManifest(text: string, input: { repository: string }): DesktopUpdateManifest {
+export function parseDesktopUpdateManifest(
+  text: string,
+  input: { repository: string; channel?: DesktopUpdateChannel },
+): DesktopUpdateManifest {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -150,6 +154,11 @@ export function parseDesktopUpdateManifest(text: string, input: { repository: st
   }
 
   const version = canonicalDesktopUpdateManifestVersion(value.version)
+  if (input.channel !== undefined && desktopUpdateChannel(version) !== input.channel) {
+    throw new DesktopUpdateManifestValidationError(
+      `Published version ${version} contradicts the ${input.channel} channel`,
+    )
+  }
   if (!input.repository.match(/^[0-9A-Za-z_.-]+\/[0-9A-Za-z_.-]+$/)) {
     throw new DesktopUpdateManifestValidationError(`Desktop update manifest repository is invalid: ${input.repository}`)
   }

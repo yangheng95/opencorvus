@@ -9,7 +9,8 @@ use crate::{
         BrowserPreviewSelectionResult, BrowserPreviewSyncError,
     },
     settings::{
-        load_overlay_settings, overlay_settings_path, save_overlay_settings, OverlaySettings,
+        load_overlay_settings, mutate_overlay_settings, overlay_settings_path, OverlaySettings,
+        OverlaySettingsMutation,
     },
     supervisor::Server,
     update::{DesktopUpdateCommandError, DesktopUpdateInfo},
@@ -26,10 +27,9 @@ pub(crate) fn overlay_settings_load<R: Runtime>(
 #[tauri::command]
 pub(crate) fn overlay_settings_save<R: Runtime>(
     app: AppHandle<R>,
-    settings: OverlaySettings,
-) -> Result<bool, String> {
-    let path = overlay_settings_path(&app)?;
-    save_overlay_settings(&path, settings)
+    mutation: OverlaySettingsMutation,
+) -> Result<OverlaySettings, String> {
+    mutate_overlay_settings(&overlay_settings_path(&app)?, mutation)
 }
 
 #[tauri::command]
@@ -81,7 +81,7 @@ pub(crate) fn overlay_quit<R: Runtime>(app: AppHandle<R>) -> Result<bool, String
 pub(crate) async fn overlay_server_info<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<ManagedServerOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<Server>().worker.confirmed())
+    tauri::async_runtime::spawn_blocking(move || app.state::<Server>().current_outcome())
         .await
         .map_err(|error| error.to_string())?
 }

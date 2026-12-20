@@ -33,6 +33,10 @@ export const DurablePublicationPhase = z
   .strict()
 export type DurablePublicationPhase = z.infer<typeof DurablePublicationPhase>
 
+function phaseFilename(phase: DurablePublicationPhase) {
+  return `${String(phase.sequence).padStart(6, "0")}-${segment(phase.name, "publication phase")}.json`
+}
+
 export const DurablePublicationTerminal = z
   .object({
     schemaVersion: z.literal(1),
@@ -407,7 +411,7 @@ export class DurablePublicationStore {
       const phases = path.join(occurrence.directory, "phases")
       await mkdir(phases, { recursive: true })
       await syncDirectory(occurrence.directory)
-      const filename = `${String(phase.sequence).padStart(6, "0")}-${segment(phase.name, "publication phase")}.json`
+      const filename = phaseFilename(phase)
       await writeExclusive(path.join(phases, filename), phase, "phase", kind)
       return this.read(kind, phase.occurrenceID)
     })
@@ -445,16 +449,19 @@ export class DurablePublicationStore {
       throw error
     })
     const phases: DurablePublicationPhase[] = []
-    for (const name of names.filter((name) => !name.startsWith(".tmp-")).sort()) {
+    for (const name of names.filter((name) => !name.startsWith(".tmp-"))) {
       if (!name.endsWith(".json")) throw new Error(`Unexpected durable publication phase entry: ${name}`)
       const phase = DurablePublicationPhase.parse(JSON.parse(await readFile(path.join(phaseDirectory, name), "utf8")))
-      if (phase.occurrenceID !== occurrenceID) {
+      if (phase.occurrenceID !== occurrenceID || phaseFilename(phase) !== name) {
         throw new Error(`Durable publication phase identity mismatch: ${path.join(phaseDirectory, name)}`)
       }
-      if (phases.at(-1)?.sequence === phase.sequence) {
+      phases.push(phase)
+    }
+    phases.sort((a, b) => a.sequence - b.sequence)
+    for (const [index, phase] of phases.entries()) {
+      if (phases[index - 1]?.sequence === phase.sequence) {
         throw new Error(`Durable publication has duplicate phase sequence ${phase.sequence}: ${directory}`)
       }
-      phases.push(phase)
     }
     const rawTerminal = await readOptional(path.join(directory, "terminal.json"))
     const terminal = rawTerminal === undefined ? undefined : DurablePublicationTerminal.parse(rawTerminal)

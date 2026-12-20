@@ -181,16 +181,10 @@ async function spawnWindowsRequest(opts: {
       detached: true,
       windowsHide: true,
     })
+    if (!proc.pid) throw await childSpawnFailure(proc, "Windows process supervisor helper")
   } catch (error) {
     return await rethrowWithCleanup(error, "Windows process supervisor spawn and request cleanup failed", [
-      () => fs.rm(requestDir, { recursive: true, force: true }),
-    ])
-  } finally {
-    await diagnostic?.close()
-  }
-  if (!proc.pid) {
-    const spawnFailure = await childSpawnFailure(proc, "Windows process supervisor helper")
-    return await rethrowWithCleanup(spawnFailure, "Windows process supervisor spawn and request cleanup failed", [
+      async () => diagnostic?.close(),
       () => fs.rm(requestDir, { recursive: true, force: true }),
     ])
   }
@@ -261,6 +255,9 @@ async function spawnWindowsRequest(opts: {
   helperStderr?.on("data", captureStderr)
   if (stdout) helperStdout!.pipe(stdout)
   if (stderr) helperStderr!.pipe(stderr)
+  // Join descriptor closure inside native admission so failure uses the
+  // same cancellation, active-zero and retirement contract as a pipe error.
+  if (diagnostic) await diagnostic.close().catch((error) => recordOutputFailure("diagnostic close", error))
   let observed = false
   const ready = await observation
     .admit({

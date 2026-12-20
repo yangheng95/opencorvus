@@ -15,6 +15,21 @@ struct PreparedDesktopUpdate {
     bytes: Vec<u8>,
 }
 
+#[derive(PartialEq, Eq, Debug)]
+struct ArtifactIdentity<'a> {
+    version: &'a str,
+    url: &'a str,
+    signature: &'a str,
+}
+
+fn artifact_identity(update: &Update) -> ArtifactIdentity<'_> {
+    ArtifactIdentity {
+        version: &update.version,
+        url: update.download_url.as_str(),
+        signature: &update.signature,
+    }
+}
+
 pub(crate) struct DesktopUpdateCoordinator {
     busy: Arc<AtomicBool>,
     prepared: Mutex<Option<PreparedDesktopUpdate>>,
@@ -30,6 +45,21 @@ impl Default for DesktopUpdateCoordinator {
 }
 
 impl DesktopUpdateCoordinator {
+    /// Both check and download refresh the target. A retained download is
+    /// meaningful only for the exact version, URL and signature just observed.
+    fn reconcile_download(&self, update: &Update) -> Option<u64> {
+        let mut prepared = self.prepared.lock().unwrap();
+        match prepared.as_ref() {
+            Some(cached) if artifact_identity(&cached.update) == artifact_identity(update) => {
+                Some(cached.bytes.len() as u64)
+            }
+            _ => {
+                *prepared = None;
+                None
+            }
+        }
+    }
+
     fn begin(&self) -> Result<DesktopUpdateOperation, DesktopUpdateCommandError> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -156,14 +186,7 @@ pub(crate) async fn check<R: Runtime>(
         *coordinator.prepared.lock().unwrap() = None;
         return Ok(DesktopUpdateInfo::current());
     };
-    let mut prepared = coordinator.prepared.lock().unwrap();
-    let downloaded_bytes = match prepared.as_ref() {
-        Some(cached) if cached.update.version == update.version => Some(cached.bytes.len() as u64),
-        _ => {
-            *prepared = None;
-            None
-        }
-    };
+    let downloaded_bytes = coordinator.reconcile_download(&update);
     Ok(DesktopUpdateInfo::available(&update, downloaded_bytes))
 }
 
@@ -198,11 +221,13 @@ pub(crate) async fn download<R: Runtime>(
             )
         })?
         .ok_or_else(|| {
+            *coordinator.prepared.lock().unwrap() = None;
             DesktopUpdateCommandError::new(
                 "DESKTOP_UPDATE_NOT_AVAILABLE",
                 "The announced desktop update is no longer available.",
             )
         })?;
+    let retained = coordinator.reconcile_download(&update);
     if update.version != expected_version {
         return Err(DesktopUpdateCommandError::new(
             "DESKTOP_UPDATE_VERSION_CHANGED",
@@ -213,6 +238,9 @@ pub(crate) async fn download<R: Runtime>(
         ));
     }
 
+    if retained.is_some() {
+        return Ok(DesktopUpdateInfo::available(&update, retained));
+    }
     let downloaded = Arc::new(AtomicU64::new(0));
     let progress_bytes = downloaded.clone();
     let progress_app = app.clone();

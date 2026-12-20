@@ -87,8 +87,8 @@ pub(super) fn job_active_process_count(job: HANDLE) -> Result<u32, String> {
     Ok(info.ActiveProcesses)
 }
 
-// The predecessor must own the entire job through the durable commit.
-// Successor launches (including its next restart) then run independently.
+// Only the transfer transaction may release kill-on-close. It keeps the job
+// handle for explicit termination until the receipt rename succeeds.
 pub(super) fn release_transferred_job(job: HANDLE) -> Result<(), String> {
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;

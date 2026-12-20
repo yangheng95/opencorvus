@@ -1,3 +1,4 @@
+import { nativeInstallBundle } from "../../../script/fixture/native-install-bundle"
 import { describe, expect, test } from "bun:test"
 import { Installation } from "@/installation"
 import { Global } from "@/global"
@@ -35,14 +36,15 @@ test("the local installer persists a usable PATH through spaces and single quote
   await using directory = await memoryDirectory()
   const bash = process.platform === "win32" ? Shell.acceptable() : "bash"
   await fs.copyFile(path.resolve(import.meta.dir, "../../../install"), path.join(directory.path, "install"))
+  const { artifact } = await nativeInstallBundle(directory.path)
+  await fs.rename(artifact.bundleDir, path.join(directory.path, "bundle"))
   const child = Bun.spawn([bash, "--noprofile", "--norc", "-ec", `
     export HOME="$PWD/test home" SHELL=/bin/bash GITHUB_ACTIONS=false
     export OPENCORVUS_HOME="$HOME/Library/Application Support/dev's opencorvus"
-    mkdir -p "$HOME" bundle/{bin,browser-runtime-node/node_modules/playwright,node_modules,ui}
-    touch "$HOME/.bashrc" bundle/{package.json,ui/index.html,browser-runtime-node/{worker.mjs,node_modules/playwright/package.json}}
+    mkdir -p "$HOME"
+    touch "$HOME/.bashrc"
     suffix=""
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) suffix=.exe ;; esac
-    touch "bundle/opencorvus$suffix" "bundle/bin/rg$suffix" "bundle/browser-runtime-node/node$suffix"
     bash ./install --bundle ./bundle >/dev/null
     source "$HOME/.bashrc"
     command -v "opencorvus$suffix"

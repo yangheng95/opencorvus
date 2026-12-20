@@ -57,7 +57,10 @@ async function waitForPath(target: string) {
  * naming the generation's whole target set, with the backups still holding the
  * previous generation.
  */
-async function abandonGeneration(root: string, targets: { targetRelative: string; existed: boolean }[]): Promise<void> {
+async function abandonGeneration(
+  root: string,
+  targets: { targetRelative: string; existed: boolean; kind?: "file" | "directory" }[],
+): Promise<void> {
   const journal = path.join(root, ".generation-journal", "sdk-generation", "abandoned-generation")
   await mkdir(journal, { recursive: true })
   await writeFile(
@@ -72,7 +75,7 @@ async function abandonGeneration(root: string, targets: { targetRelative: string
         targets: targets.map((target) => ({
           targetRelative: target.targetRelative,
           backupRelative: path.join(".staging-backup", target.targetRelative),
-          kind: "file",
+          kind: target.kind ?? "file",
           existed: target.existed,
         })),
       },
@@ -291,4 +294,77 @@ describe("a generation publishes all of its outputs or none", () => {
       second: "tracked-and-never-generated",
     })
   }, 60_000)
+})
+
+test("a missing final backup preserves every live target and the open restore intent", async () => {
+  const root = await packageRoot()
+  await build(root, "new-first", "new-second")
+  const backup = path.join(root, ".staging-backup")
+  await mkdir(backup)
+  await writeFile(path.join(backup, "first.txt"), "old-first")
+  await abandonGeneration(
+    root,
+    artifacts.map(({ targetRelative }) => ({ targetRelative, existed: true })),
+  )
+  const recover = () =>
+    replaceGeneratedArtifactsAfterSuccessfulBuild({
+      packageRoot: root,
+      stagingRelative: ".staging",
+      artifacts,
+      build: async () => {
+        throw new Error("build reached after recovery")
+      },
+    })
+  await expect(recover()).rejects.toMatchObject({
+    name: "GenerationRecoveryError",
+    occurrenceID: "abandoned-generation",
+    target: "second.txt",
+  })
+  expect(await published(root)).toEqual({ first: "new-first", second: "new-second" })
+  expect(await openOccurrences(root)).toContain("abandoned-generation")
+  await writeFile(path.join(backup, "second.txt"), "old-second")
+  await expect(recover()).rejects.toThrow("build reached after recovery")
+  expect(await published(root)).toEqual({ first: "old-first", second: "old-second" })
+})
+
+test("recovery restores the two directory trees and all four published SDK files together", async () => {
+  const root = await packageRoot()
+  const targets = [
+    "js/dist",
+    "js/src/gen",
+    "js/src/defaults.ts",
+    "js/src/route-policy.ts",
+    "js/src/platform-artifact-tool-ids.ts",
+    "openapi.json",
+  ].map((targetRelative, index) => ({
+    targetRelative,
+    kind: index < 2 ? ("directory" as const) : ("file" as const),
+    existed: true,
+  }))
+  const filename = (target: (typeof targets)[number]) =>
+    target.kind === "directory" ? path.join(target.targetRelative, "nested", "index.js") : target.targetRelative
+  for (const item of targets) {
+    for (const [prefix, content] of [
+      [".staging-backup", "published"],
+      ["", "interrupted"],
+    ]) {
+      const file = path.join(root, prefix, filename(item))
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeFile(file, content + " " + item.targetRelative)
+    }
+  }
+  await abandonGeneration(root, targets)
+  await expect(
+    replaceGeneratedArtifactsAfterSuccessfulBuild({
+      packageRoot: root,
+      stagingRelative: ".staging",
+      artifacts,
+      build: async () => {
+        throw new Error("verified recovery boundary")
+      },
+    }),
+  ).rejects.toThrow("verified recovery boundary")
+  expect(await Promise.all(targets.map((item) => readFile(path.join(root, filename(item)), "utf8")))).toEqual(
+    targets.map((item) => "published " + item.targetRelative),
+  )
 })

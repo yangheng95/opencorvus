@@ -1,6 +1,5 @@
 use super::arguments::launch_request;
 use super::identity::process_instance_id;
-use super::job::release_transferred_job;
 use super::protocol::{Request, TerminalOutcome};
 use super::receipts::{
     publish_pre_target_settlement_marker, publish_pre_target_settlement_marker_fields,
@@ -151,10 +150,9 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
                 &target_instance_id,
                 &helper_instance_id,
             )
-            .map_err(|error| fail("transfer", error))?
+            .map_err(|error| fail("transfer", error.to_string()))?
         {
             transferred = true;
-            release_transferred_job(target.job.0)?;
         }
     }
     let mut code = 0;

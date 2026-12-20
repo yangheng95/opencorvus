@@ -194,3 +194,45 @@ describe("desktop update channel settlement", () => {
     ).toThrow(expect.objectContaining({ code: "desktop_channel_api_failure" }))
   })
 })
+
+test("stable releases settle on the derived channel and report contradictory prereleases", async () => {
+  const authority = new MemoryChannel()
+  const version = "1.2.3"
+  await expect(
+    settleDesktopUpdateChannel({ version, channel: "stable", repository, candidate: candidate(version) }, authority),
+  ).resolves.toEqual({ kind: "promoted", version, channel: "stable" })
+  await expect(
+    settleDesktopUpdateChannel(
+      { version: "1.2.4-beta", channel: "stable", repository, candidate: candidate("1.2.4-beta") },
+      authority,
+    ),
+  ).rejects.toMatchObject({ code: "desktop_channel_mismatch" })
+  expect(authority.current).toBe(candidate(version))
+})
+
+test.each([
+  ["trusted-signature", "changed-signature"],
+  ["Signed desktop update", "Rewritten notes"],
+])("same-version mutations report publication conflict for %s", async (from, to) => {
+  const version = "1.2.3-beta"
+  const authority = new MemoryChannel()
+  authority.current = candidate(version)
+  await expect(
+    settleDesktopUpdateChannel(
+      { version, channel: "beta", repository, candidate: candidate(version).replace(from, to) },
+      authority,
+    ),
+  ).rejects.toMatchObject({ code: "desktop_channel_version_conflict" })
+  expect(authority.current).toBe(candidate(version))
+})
+
+test("an existing stable pointer carrying a beta document reports a channel manifest error", async () => {
+  const authority = new MemoryChannel()
+  authority.current = candidate("9.1.0-beta")
+  await expect(
+    settleDesktopUpdateChannel(
+      { version: "1.2.3", channel: "stable", repository, candidate: candidate("1.2.3") },
+      authority,
+    ),
+  ).rejects.toMatchObject({ code: "desktop_channel_invalid_manifest" })
+})

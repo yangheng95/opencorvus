@@ -8,7 +8,8 @@ use crate::{
     settings::{load_overlay_settings, overlay_settings_path, OverlaySettings},
     supervisor::{
         observe_server_process, prepare_server, start_prepared_server, stop_server_state,
-        wait_for_server_health, with_prepared_server, Server, SERVER_HEALTH_READINESS_TIMEOUT,
+        wait_for_server_health, with_prepared_server, Server, StopPolicy,
+        SERVER_HEALTH_READINESS_TIMEOUT,
     },
     window::show_window,
 };
@@ -160,7 +161,7 @@ fn launch_managed<R: Runtime>(
         |progress| prepare_server(app, locale, progress),
         |progress, prepared| {
             *stage = StartupStage::Stop;
-            stop_server_state(&server)?;
+            stop_server_state(&server, StopPolicy::Replacement)?.require_clean()?;
             *stage = StartupStage::Spawn;
             start_prepared_server(app, prepared, locale, progress)
         },
@@ -207,8 +208,8 @@ pub(crate) fn start_configured_server(
     let outcome = result.unwrap_or_else(|mut detail| {
         let recovery = if stage == StartupStage::Health {
             let _operation = server.operation.lock().unwrap();
-            match stop_server_state(server) {
-                Ok(()) => StartupRecovery::Stopped,
+            match stop_server_state(server, StopPolicy::FailedStartup) {
+                Ok(_) => StartupRecovery::Stopped,
                 Err(detail) => StartupRecovery::Failed { detail },
             }
         } else {
@@ -402,7 +403,9 @@ pub(crate) fn install_with_recovery<R: Runtime>(
     server.worker.execute(|receipt| {
         {
             let _operation = server.operation.lock().unwrap();
-            stop_server_state(&server).map_err(InstallFailure::Shutdown)?;
+            stop_server_state(&server, StopPolicy::Replacement)
+                .and_then(|receipt| receipt.require_clean())
+                .map_err(InstallFailure::Shutdown)?;
         }
         *receipt = None;
         install().map_err(|detail| InstallFailure::Install {

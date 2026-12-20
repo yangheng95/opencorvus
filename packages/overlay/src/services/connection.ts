@@ -125,7 +125,14 @@ function managedResult(outcome: ManagedServerOutcome, title?: string): LocalServ
       return null
     case "failed": {
       const { executionId, stage, detail, logPath, recovery } = outcome.value
-      const evidence = [detail, executionId, stage, logPath, recovery.kind, recovery.kind === "failed" && recovery.detail]
+      const evidence = [
+        detail,
+        executionId,
+        stage,
+        logPath,
+        recovery.kind,
+        recovery.kind === "failed" && recovery.detail,
+      ]
       reportManagedServerFailure({ title, error: new Error(evidence.filter(Boolean).join("\n")) })
       return null
     }
@@ -236,9 +243,20 @@ export async function restartLocalServer(): Promise<LocalServerInfo | null> {
     reportManagedServerFailure({ title: t("diagnostics.managed_server_restart_failed_title"), error })
     return null
   }
+  return publishManagedServerOutcome(outcome, authority)
+}
+
+/** Restart and updater recovery both replace the current managed occurrence. */
+export async function publishManagedServerOutcome(
+  outcome: ManagedServerOutcome,
+  authority: ApiAuthority,
+): Promise<LocalServerInfo | null> {
   assertApiAuthorityCurrent(authority)
-  if (!usesManagedLocalServer()) return null
-  const info = managedResult(outcome, t("diagnostics.managed_server_restart_failed_title"))
+  if (!canRestartManagedLocalServer()) return null
+  const info = managedResult(
+    outcome,
+    outcome.kind === "failed" ? t("diagnostics.managed_server_restart_failed_title") : undefined,
+  )
   if (!info) return null
   try {
     return await confirmManagedConnection(info, authority, true)
