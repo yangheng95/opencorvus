@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 0.3.3 正式版与 Office 交付复验](2026-12-21-release-0.3.3.md)
 - [OpenCorvus 0.3.2 正式版发布](2026-12-21-release-0.3.2.md)
 - [长任务资源、工程恢复与诊断投影治理](2026-12-21-runtime-resource-retention.md)
 

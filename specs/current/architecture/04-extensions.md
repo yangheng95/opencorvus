@@ -1287,6 +1287,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   页图与 PDF 使用相同排版。当前收据分别使用 DOCX layout@9 和 XLSX xlsx-layout@10，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
+  交付复验时，PDF.js 用相同的打印意图逐页解码新导出与审阅预览，避免交互显示分帧影响图表边缘绘制。
+  页数、逐页渲染结果和原始审阅图均需匹配。阅读器继续使用屏幕显示模式。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，
   原件地址要求完整的 64 位小写十六进制内容标识及扩展名。不完整地址返回字段错误。
   对历史回执，`read` 的单项与批量路径、`write` 的两个原件字段也接收

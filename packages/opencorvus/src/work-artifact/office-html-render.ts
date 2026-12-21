@@ -430,7 +430,9 @@ completed('modules-loaded');
             if (!canvas.width || !canvas.height || canvas.width * canvas.height > 40000000)
               throw new Error('Office preview page dimensions exceed render budget');
             try {
-              await page.render({ canvas, viewport }).promise;
+              // These pages are printed artifacts. Use PDF.js print scheduling on both
+              // sides so display-frame yields cannot split antialiased chart edges.
+              await page.render({ canvas, viewport, intent: 'print' }).promise;
               if (reviewed) return canvas.toDataURL();
             } finally {
               page.cleanup();

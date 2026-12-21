@@ -124,6 +124,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             chart_type: "column", title: "Amount", data_labels: true, data_label_font_size_pt: 12,
             axis_font_size_pt: 11, data_label_number_format: "#,##0.00;[Red]-#,##0.00;0.00",
           }
+          const chartSheet = (amount: number) => ({
+            name: "Report", columns: ["Region", "Amount"], rows: [["A", amount], ["B", -117.3], ["C", 0]],
+            charts: [{ ...labels, category_column: 1, value_column: 2, end_row: 4, anchor: "D2:N18" }],
+          })
           const chartSource = await authorOfficeArtifact({
             executionAuthority: chartAuthority,
             abort: new AbortController().signal,
@@ -138,10 +142,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                   series: [{ name: "Local", values: [18, 2] }, { name: "Remote", values: [1, 7] }],
                   reference_line: { label: "Target", value: 12 },
                 }] }
-              : { profile, filename: "readable.xlsx", sheets: [{
-                  name: "Report", columns: ["Region", "Amount"], rows: [["A", 1234.56], ["B", -117.3], ["C", 0]],
-                  charts: [{ ...labels, category_column: 1, value_column: 2, end_row: 4, anchor: "D2:N18" }],
-                }] },
+              : { profile, filename: "readable.xlsx", sheets: [chartSheet(1234.56)] },
           })
           const chartFile = AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(chartSource.reference.url))!
           const chartPath = profile === "office.document@1" ? "/chart[1]" : "/Report/chart[1]"
@@ -158,11 +159,12 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             Instance.project.id, await fs.readFile(chartFile), chartSource.reference.mime, aliasName,
           )
           expect(alias).toMatchObject({ url: chartSource.reference.url, filename: aliasName })
-          const chartValidation = await validateOfficeArtifact({
+          const chartInput = {
             executionAuthority: chartAuthority, abort: new AbortController().signal,
             extra: { projectID: Instance.project.id }, dependencies,
             raw: { profile, source_url: alias.url, source_filename: alias.filename },
-          })
+          }
+          const chartValidation = await validateOfficeArtifact(chartInput)
           expect(chartValidation.source).toEqual(alias)
           expect(chartValidation.preview.filename).toBe(
             profile === "office.document@1" ? "同一图表·简报-preview.pdf" : "同一图表·报表-preview.pdf",
@@ -171,11 +173,21 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           const chartReader = await import(
             pathToFileURL(path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs")).href
           )
-          const chartPDF = await chartReader.getDocument({
-            data: new Uint8Array(await fs.readFile(
-              AttachmentStore.resolveAbsolute(Instance.project.id, `${chartValidation.preview.sha}.pdf`)!,
-            )),
-          }).promise
+          const reviewedPreview = await fs.readFile(
+            AttachmentStore.resolveAbsolute(Instance.project.id, `${chartValidation.preview.sha}.pdf`)!,
+          )
+          const revalidated = await validateOfficeArtifact({ ...chartInput, reviewedPreview })
+          expect(revalidated.receipt.payload.renders).toEqual(chartValidation.receipt.payload.renders)
+          if (profile === "office.spreadsheet@1") {
+            const replacement = await authorOfficeArtifact({
+              ...chartInput,
+              raw: { profile, filename: "revised.xlsx", sheets: [chartSheet(9876.54)] },
+            })
+            await expect(validateOfficeArtifact({
+              ...chartInput, reviewedPreview, raw: { profile, source_url: replacement.reference.url },
+            })).rejects.toThrow("Office preview differs from reviewed page 1")
+          }
+          const chartPDF = await chartReader.getDocument({ data: new Uint8Array(reviewedPreview) }).promise
           try {
             const content = await (await chartPDF.getPage(1)).getTextContent()
             expect(content.items.map((item: { str?: string }) => item.str?.trim()))
