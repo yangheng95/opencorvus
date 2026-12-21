@@ -7,6 +7,7 @@ import {
 } from "@opencorvus-ai/util/test-runtime-environment"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import { prepareProjectIndex } from "./prepare-project-index"
+import { selectBackendTestFiles } from "./test-shard"
 
 prepareProjectIndex()
 const testProcessSupervisor = prepareTestProcessSupervisor()
@@ -24,17 +25,12 @@ try {
   const patterns = requested.filter((value) => value.startsWith("--test-name-pattern="))
   if (patterns.length > 1 || patterns.some((value) => value === "--test-name-pattern="))
     throw new Error("Select one non-empty --test-name-pattern=<pattern>")
-  const selected = requested.filter((value) => !value.startsWith("--test-name-pattern="))
-  const files = selected.length
-    ? selected.map((file) => path.resolve(cwd, file))
-    : [...new Bun.Glob("test/**/*.test.ts").scanSync({ cwd, absolute: true })].filter(
-        (file) => path.basename(file) !== "isolated-test-entry.test.ts",
-      )
+  const shards = requested.filter(value => value.startsWith("--shard="))
+  if (shards.length > 1) throw new Error("Select one --shard=<part>/<total>")
+  const selected = requested.filter(value => !patterns.includes(value) && !shards.includes(value))
+  const files = selectBackendTestFiles(cwd, selected, shards[0]?.slice("--shard=".length))
   if (files.length === 0) throw new Error("No OpenCorvus test files were selected")
   const isolatedEntry = path.resolve(cwd, "test/isolated-test-entry.test.ts")
-  if (files.some((file) => file === isolatedEntry)) {
-    throw new Error("test/isolated-test-entry.test.ts is the internal test host and cannot select itself")
-  }
   const childEnvironment = isolatedTestChildEnvironment(runnerRuntime)
   const failedFiles: string[] = []
   for (const [index, file] of files.entries()) {
