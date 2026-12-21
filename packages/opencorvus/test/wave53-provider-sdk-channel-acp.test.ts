@@ -15,6 +15,8 @@ import { createOpenaiCompatible } from "@/provider/github-copilot/copilot-provid
 import { getUsage } from "@/session/usage-cost"
 import { BAD_REQUEST_SCHEMA } from "@/server/error"
 import { ExpertSquadRoutes } from "@/server/routes/expert-squad"
+import { withTimeout } from "@/util/await-with-timeout"
+import { waitForFixturePhase } from "./fixture/json-barrier"
 import { requestSchemaPropertyNames } from "../script/docs/render-api-md"
 
 test("projection and billing retain reasoning rates for normal, free and long-context output", () => {
@@ -135,28 +137,45 @@ test("Copilot protocols preserve overload facts and one definitive terminal outc
 
 test("provider discovery cancels an active response and the caller owns connectivity cancellation", async () => {
   const started = Promise.withResolvers<void>()
-  const { createServer } = await import("node:http")
-  const server = createServer((_req, res) => {
-    res.writeHead(200, { "Content-Type": "application/json" })
-    res.write('{"data":[')
-    started.resolve()
+  const disconnected = Promise.withResolvers<void>()
+  const cancelled = Promise.withResolvers<void>()
+  const requests: string[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      requests.push(request.method + " " + new URL(request.url).pathname)
+      request.signal.addEventListener("abort", () => disconnected.resolve(), { once: true })
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('{"data":['))
+        },
+        pull() {
+          // The first chunk has been consumed, but the model list is still open.
+          started.resolve()
+        },
+        cancel() {
+          cancelled.resolve()
+        },
+      })
+      return new Response(body, { headers: { "Content-Type": "application/json" } })
+    },
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  const address = server.address()
-  if (!address || typeof address === "string") throw new Error("Missing discovery address")
   const controller = new AbortController()
   const scope = { signal: controller.signal, global: true, config: async () => ({}) }
   const reason = new Error("Discovery stopped")
   try {
-    const pending = discoverProviderModels({ api: "http://127.0.0.1:" + address.port }, scope)
-    await started.promise
+    const pending = discoverProviderModels({ api: server.url.href }, scope)
+    await waitForFixturePhase(started.promise, pending, "discovery response body")
     controller.abort(reason)
     await expect(pending).rejects.toBe(reason)
+    await withTimeout(Promise.all([disconnected.promise, cancelled.promise]), 5_000, "Discovery request and response closure")
+    expect(requests).toEqual(["GET /models"])
     await expect(testProviderConnection("example", "model", scope)).rejects.toBe(reason)
     await expect(Provider.refreshModels({}, controller.signal)).rejects.toBe(reason)
   } finally {
-    server.closeAllConnections()
-    server.close()
+    controller.abort(reason)
+    await server.stop(true)
   }
 })
 
@@ -222,16 +241,19 @@ test("ACP advertises only terminal login and joins event cleanup on immediate EO
     (conn) => (agent = runtime.create(conn, { sdk })),
     ndJsonStream(new WritableStream(), acpInput((async function* () {})())),
   )
-  expect((await agent.initialize({ protocolVersion: 1, clientCapabilities: {} })).authMethods).toEqual([])
-  const terminal = await agent.initialize({
-    protocolVersion: 1,
-    clientCapabilities: { _meta: { "terminal-auth": true } },
-  })
-  expect(terminal.authMethods).toMatchObject([
-    { id: "opencorvus-login", _meta: { "terminal-auth": { command: "opencorvus", args: ["auth", "login"] } } },
-  ])
-  await expect(agent.authenticate({ methodId: "opencorvus-login" })).rejects.toMatchObject({ code: -32601 })
-  await connection.closed
-  await agent.close()
+  try {
+    expect((await agent.initialize({ protocolVersion: 1, clientCapabilities: {} })).authMethods).toEqual([])
+    const terminal = await agent.initialize({
+      protocolVersion: 1,
+      clientCapabilities: { _meta: { "terminal-auth": true } },
+    })
+    expect(terminal.authMethods).toMatchObject([
+      { id: "opencorvus-login", _meta: { "terminal-auth": { command: "opencorvus", args: ["auth", "login"] } } },
+    ])
+    await expect(agent.authenticate({ methodId: "opencorvus-login" })).rejects.toMatchObject({ code: -32601 })
+    await connection.closed
+  } finally {
+    await agent.close()
+  }
   expect(connection.signal.aborted).toBe(true)
 })

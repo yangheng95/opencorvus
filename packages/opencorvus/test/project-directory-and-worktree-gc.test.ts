@@ -517,6 +517,96 @@ describe("Project directory integrity", () => {
     })
   }, 90_000)
 
+  for (const heldEntry of ["directory", "descendant file"] as const) {
+    test.skipIf(process.platform !== "win32")(`quarantines the same anonymous root after Windows releases a ${heldEntry} handle`, async () => {
+      const carrying = await ImplicitProject.create()
+      const original = await ProjectDirectoryAdmission.observeDirectory(carrying.directory)
+      const { dlopen } = await import("bun:ffi")
+      const kernel = dlopen("kernel32.dll", {
+        CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" },
+        CloseHandle: { args: ["i64"], returns: "bool" },
+      })
+      // The first native move must contend with this read handle, which does not share delete access.
+      const file = heldEntry === "directory" ? carrying.directory : path.join(carrying.directory, ".git", "HEAD")
+      const handle = kernel.symbols.CreateFileW(
+        Buffer.from(path.toNamespacedPath(file) + "\0", "utf16le"), 0x80000000, 3, null, 3, 0x02000000, null,
+      )
+      let held = handle !== -1n
+      const release = () => {
+        if (held) kernel.symbols.CloseHandle(handle)
+        held = false
+      }
+      try {
+        if (!held) throw new Error(`Could not open the anonymous Project ${heldEntry}`)
+        const move = Filesystem.renameDurableNoReplace.bind(Filesystem)
+        const attempts: string[] = []
+        using _observe = spyOn(Filesystem, "renameDurableNoReplace").mockImplementation(async (source, target) => {
+          if (!Project.samePath(source, carrying.directory)) return move(source, target)
+          const current = await ProjectDirectoryAdmission.observeDirectory(source)
+          expect(current).toEqual(original)
+          try {
+            await move(source, target)
+            attempts.push("staged")
+          } catch (error) {
+            attempts.push((error as NodeJS.ErrnoException).code!)
+            release()
+            throw error
+          }
+        })
+        const result = await deleteProject(carrying.project, {
+          actor: "user", source: "project.delete", surface: "api", requestID: crypto.randomUUID(),
+          reason: "Settle deletion of the original anonymous Project after a handle closes",
+        }).catch(error => ({ name: error.name, stage: error.data?.stage, cause: error.cause?.name }))
+        expect({ attempts, result }).toMatchObject({
+          attempts: [expect.stringMatching(/^(EBUSY|EACCES)$/), "staged"],
+          result: { status: "committed", projectID: carrying.project.id, directory: carrying.directory, residue: [] },
+        })
+      } finally {
+        release()
+        kernel.close()
+      }
+    }, 30_000)
+  }
+
+  test.skipIf(process.platform !== "win32")("retains a new Project generation when quarantine contention outlives the original", async () => {
+    await using project = await memoryProject()
+    const registered = await Project.fromDirectory(project.path)
+    const root = ProjectRuntimePaths.projectRuntimeRoot(project.path)
+    await fs.mkdir(root, { recursive: true })
+    await fs.writeFile(path.join(root, "owner.txt"), "original")
+    const successor = crypto.randomUUID()
+    const move = Filesystem.renameDurableNoReplace.bind(Filesystem)
+    let changed = false
+    using _replace = spyOn(Filesystem, "renameDurableNoReplace").mockImplementation(async (source, target) => {
+      if (!changed && Project.samePath(source, root)) {
+        changed = true
+        Database.immediateTransaction((db) => {
+          const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, registered.project.id)).get()!
+          db.delete(ProjectTable).where(eq(ProjectTable.id, row.id)).run()
+          db.insert(ProjectTable).values({ ...row, generation: successor }).run()
+        })
+        throw Object.assign(new Error("Directory busy while its Project was replaced"), { code: "EBUSY" })
+      }
+      await move(source, target)
+    })
+    const result = await deleteProject(registered.project, {
+      actor: "user", source: "project.delete", surface: "api", requestID: crypto.randomUUID(),
+      reason: "Preserve the successor's root after a change of ownership",
+    }).catch(error => ({ name: error.name, stage: error.data?.stage, reason: error.cause?.errors?.[0]?.message }))
+    expect({
+      result,
+      generation: Project.occurrence(registered.project.id)?.generation,
+      bytes: await fs.readFile(path.join(root, "owner.txt"), "utf8"),
+    }).toEqual({
+      result: {
+        name: "ProjectDeletePendingError", stage: "filesystem-quarantine",
+        reason: expect.stringContaining("deletion admission changed"),
+      },
+      generation: successor,
+      bytes: "original",
+    })
+  }, 30_000)
+
   test("rolls back every staged registered runtime root when later quarantine fails", async () => {
     await using project = await memoryProject()
     const registered = await Project.fromDirectory(project.path)

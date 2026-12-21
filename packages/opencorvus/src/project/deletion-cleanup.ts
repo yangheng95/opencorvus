@@ -459,9 +459,12 @@ export async function removeProjectDeletionCleanupPlan(plan: ProjectDeletionClea
   await Filesystem.syncDirectoryMetadata(path.dirname(plan.manifestPath))
 }
 
-export async function assertProjectDeletionCleanupPlanCurrent(plan: ProjectDeletionCleanupPlan): Promise<void> {
+export async function assertProjectDeletionCleanupPlanCurrent(plan: ProjectDeletionCleanupPlan, processed = 0): Promise<void> {
   await assertRegisteredDirectoryIdentities(plan.manifest)
-  for (const target of plan.manifest.targets) await assertTargetSourceOccurrence(target)
+  for (const [index, target] of plan.manifest.targets.entries()) {
+    if (index < processed) await projectDeletionCleanupTargetStaged(target)
+    else await assertTargetSourceOccurrence(target)
+  }
 }
 
 export async function acquireProjectDeletionDirectoryAdmissions(

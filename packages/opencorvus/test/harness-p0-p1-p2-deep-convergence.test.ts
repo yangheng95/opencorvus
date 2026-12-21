@@ -580,13 +580,13 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     })
   }, 30_000)
 
-  test("P2-3A & P2-3B: GET /session/:sessionID/harness/stream delivers live HarnessLiveEvent SSE via Plugin.openHarnessPort, and Windows Low-Integrity sandbox blocks kernel writes", async () => {
-    await using project = await memoryProject("p2-3-harness-sse-and-windows-sandbox")
+  test("P2-3A: GET /session/:sessionID/harness/stream delivers live HarnessLiveEvent SSE via Plugin.openHarnessPort", async () => {
+    await using project = await memoryProject("p2-3-harness-sse")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         await Config.update({ permission_mode: "full_access" })
-        const session = await Session.create({ kind: "assistant", title: "HarnessPort SSE & Windows Sandbox" })
+        const session = await Session.create({ kind: "assistant", title: "HarnessPort SSE" })
 
         // Verify Plugin.openHarnessPort serves live SSE through the Hono route.
         const app = new Hono()
@@ -657,50 +657,87 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
         await reader.cancel().catch(() => undefined)
 
         expect(receivedPayloads.some((item) => item.type === "text_delta" && item.delta === "streamed-via-harness-port")).toBe(true)
+      },
+    })
+  }, 45_000)
 
-        // P2-3B: Verify real Windows kernel Low-Integrity read-only + Restricted-Token enforcement via BashTool.
-        const winBackend = Sandbox.detectBackend({ platform: "win32" })
-        expect(winBackend.backend).toBe("windows-restricted-token")
-        expect(winBackend.kernelReadOnlyIsolation).toBe(true)
+  test("P2-3B: Windows read-only policy reports kernel file enforcement", () => {
+    const winBackend = Sandbox.detectBackend({ platform: "win32" })
+    expect(winBackend.backend).toBe("windows-restricted-token")
+    expect(winBackend.kernelReadOnlyIsolation).toBe(true)
 
-        const winReadOnlyPolicy = Sandbox.resolvePolicy(project.path, {
-          securityPreset: "read-only",
-          env: {},
-          backend: winBackend,
-        })
-        expect(Sandbox.describeEnforcement(winReadOnlyPolicy, winBackend)).toMatchObject({
-          backend: "windows-restricted-token",
-          fileWriteEnforcement: "read-only",
-          shellFilesystemEnforcement: "kernel-read-only",
-          degradedShellOnHost: false,
-        })
+    const winReadOnlyPolicy = Sandbox.resolvePolicy(process.cwd(), {
+      securityPreset: "read-only",
+      env: {},
+      backend: winBackend,
+    })
+    expect(Sandbox.describeEnforcement(winReadOnlyPolicy, winBackend)).toMatchObject({
+      backend: "windows-restricted-token",
+      fileWriteEnforcement: "read-only",
+      shellFilesystemEnforcement: "kernel-read-only",
+      degradedShellOnHost: false,
+    })
+  })
 
-        if (process.platform === "win32") {
-          const readableFile = path.join(project.path, "readonly-probe.txt")
-          await fs.writeFile(readableFile, "只读文件 🪶", "utf8")
-
+  // Each native invocation owns a 30 s cancellation signal. Its supervisor
+  // must be able to settle before Bun retires the test's project.
+  for (const operation of ["read", "write", "tty"] as const) {
+    test.skipIf(process.platform !== "win32")(`P2-3B: Windows low-integrity shell ${operation}`, async () => {
+      await using project = await memoryProject(`p2-3-windows-sandbox-${operation}`)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
           await Config.updateProjectPatch({
             permission_mode: "full_access",
             sandbox: { mode: "read-only", allow_network: false },
           })
+          const session = await Session.create({ kind: "assistant", title: "Windows Sandbox" })
           const bash = await BashTool.init()
+          const original = "只读文件 🪶"
+          await fs.writeFile(path.join(project.path, "readonly-probe.txt"), original, "utf8")
+          if (operation === "tty") {
+            await expect(bash.execute(
+              { command: "Get-Content readonly-probe.txt", description: "Require console isolation", tty: true },
+              await makeToolCtx(session.id, ["bash"]),
+            )).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE", mode: "read-only" })
+            return
+          }
 
-          const read = { command: "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt", workdir: project.path }
           const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-          const config = await Config.get()
-          expect(bash.description).toContain(native)
-          expect((await SystemPrompt.environment(mockModel(), { sessionID: session.id, config }))[0]).toContain(native)
-          const descriptor = await permissionDescriptor(
-            { providerKind: "builtin", providerID: "bash", toolName: "bash", args: read },
-            config,
-          )
-          expect(descriptor?.scope.resource).toMatchObject({ shell: Filesystem.normalizePath(native), parse_mode: "ast" })
+          const input = operation === "read"
+            ? {
+                command: "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt",
+                workdir: project.path,
+                description: "Read UTF-8 alongside ordinary Bash",
+              }
+            : {
+                command: "Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked",
+                workdir: project.path,
+                description: "Attempt kernel-blocked write under Low-Integrity",
+              }
 
-          const checkRestricted = async (
-            input: { command: string; workdir: string; description: string },
-            exit: number,
-            output: string,
-          ) => {
+          if (operation === "read") {
+            const config = await Config.get()
+            expect(bash.description).toContain(native)
+            expect((await SystemPrompt.environment(mockModel(), { sessionID: session.id, config }))[0]).toContain(native)
+            const descriptor = await permissionDescriptor(
+              { providerKind: "builtin", providerID: "bash", toolName: "bash", args: input },
+              config,
+            )
+            expect(descriptor?.scope.resource).toMatchObject({ shell: Filesystem.normalizePath(native), parse_mode: "ast" })
+          }
+
+          const ordinary = Shell.acceptable()
+          const peer = operation === "read" && /^bash(?:\.exe)?$/i.test(path.basename(ordinary))
+            ? await ProcessSupervisor.spawnHostShell({
+                shell: ordinary, command: "printf ready; read -r done", cwd: project.path, stdin: "pipe",
+              })
+            : undefined
+          try {
+            if (peer) {
+              const ready = new Promise<string>((resolve) => peer.stdout!.once("data", (data) => resolve(String(data))))
+              expect(await Promise.race([ready, peer.exited])).toBe("ready")
+            }
             const ctx = await makeToolCtx(session.id, ["bash"])
             const start = performance.now()
             const launches: Array<{ shell: unknown; cwd: unknown; profile: unknown }> = []
@@ -720,44 +757,16 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
                 output: result.output,
               })
               expect(launches, diagnostic).toEqual([{ shell: native, cwd: project.path, profile: "low_integrity_read_only" }])
-              expect(result.metadata.exit, diagnostic).toBe(exit)
-              expect(result.output, diagnostic).toContain(output)
+              expect(result.metadata.exit, diagnostic).toBe(operation === "read" ? 0 : 1)
+              expect(result.output, diagnostic).toContain(operation === "read" ? original : "PermissionDenied")
             } finally {
               restore()
             }
-          }
-
-          const ordinary = Shell.acceptable()
-          const peer = /^bash(?:\.exe)?$/i.test(path.basename(ordinary))
-            ? await ProcessSupervisor.spawnHostShell({
-                shell: ordinary, command: "printf ready; read -r done", cwd: project.path, stdin: "pipe",
-              })
-            : undefined
-          try {
-            if (peer) {
-              const ready = new Promise<string>((resolve) => peer.stdout!.once("data", (data) => resolve(String(data))))
-              expect(await Promise.race([ready, peer.exited])).toBe("ready")
-            }
-            await checkRestricted({ ...read, description: "Read UTF-8 alongside ordinary Bash" }, 0, "只读文件 🪶")
           } finally {
             if (peer) await ProcessSupervisor.disposeAndWaitForExit(peer, "concurrent ordinary Bash check complete")
           }
-
-          await checkRestricted(
-            {
-              command: "Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked",
-              workdir: project.path,
-              description: "Attempt kernel-blocked write under Low-Integrity",
-            },
-            1,
-            "PermissionDenied",
-          )
-          await expect(bash.execute(
-            { command: "Get-Content readonly-probe.txt", description: "Require console isolation", tty: true },
-            await makeToolCtx(session.id, ["bash"]),
-          )).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE", mode: "read-only" })
-        }
-      },
-    })
-  }, 45_000)
+        },
+      })
+    }, 45_000)
+  }
 })
