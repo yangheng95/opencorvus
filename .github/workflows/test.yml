@@ -197,6 +197,7 @@ jobs:
           ./packages/opencorvus/test/wave58-module-topology-guard.test.ts
           ./script/verify-release-identity.test.ts
           ./script/secret-scan.test.ts
+          ./script/git-index-transaction.test.ts
           ./script/package-native-binary.test.ts
           ./packages/script/test/packaged-task.test.ts
           ./packages/channel-config/test/native-docs.test.ts

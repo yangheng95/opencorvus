@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+# Git still holds the ref locks here. Only the checked-out branch owns this index.
+[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+  case "$ref" in refs/heads/*) ;; *) continue ;; esac
+  case "$new" in *[!0]*) ;; *) continue ;; esac
+  branch=$(git symbolic-ref -q HEAD) || continue
+  [ "$branch" = "$ref" ] || continue
+  # update-ref without an expected old value supplies zeroes, even for an existing branch.
+  previous=$(git rev-parse --verify -q "$ref") || continue
+  [ "$previous" != "$new" ] || continue
+
+  unset GIT_INDEX_FILE
+  index=$(git rev-parse --git-path index)
+  # Path-limited commits prepare the real index in index.lock before publishing HEAD.
+  if [ -s "$index.lock" ]; then export GIT_INDEX_FILE="$index.lock"; fi
+  pending=$(git -c core.quotePath=true diff-index --cached --name-only --no-renames --ignore-submodules=none "$new" --)
+  [ -n "$pending" ] || continue
+
+  # Rewinding history may intentionally preserve the index. Guard forward updates.
+  git merge-base --is-ancestor "$previous" "$new" || {
+    status=$?
+    [ "$status" = 1 ] && continue
+    exit "$status"
+  }
+  changed=$(git -c core.quotePath=true diff-tree -r --no-commit-id --name-only --no-renames --ignore-submodules=none "$previous" "$new" --)
+  # Git quotes embedded newlines. Compare entire paths, including spaces and tabs.
+  overlap=$(printf '%s\n%s\n' "$pending" "$changed" | LC_ALL=C sort | LC_ALL=C uniq -d)
+  if [ -n "$overlap" ]; then
+    echo "Refusing $ref update: the default index would diverge on committed paths." >&2
+    printf '%s\n' "$overlap" | head -n 5 >&2
+    echo "Review the default index and use git commit --only -- <owned paths> for whole files." >&2
+    exit 1
+  fi
+done
