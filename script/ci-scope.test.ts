@@ -5,6 +5,13 @@ import os from "node:os"
 import path from "node:path"
 import { classifyCIPaths, resolveCIScope } from "./ci-scope"
 
+test("compiled Markdown alone selects the complete code checks", () => {
+  expect(classifyCIPaths(["CHANGELOG.md"])).toBe("code")
+  expect(classifyCIPaths(["packages/web/src/content/docs/reference/api.mdx"])).toBe("code")
+  expect(classifyCIPaths(["packages/web/src/content/docs/zh-cn/reference/api.mdx"])).toBe("code")
+  expect(classifyCIPaths(["README.md", "specs/current/architecture/02-data.md"])).toBe("docs")
+})
+
 test("classifies prose separately from compiled Markdown and arbitrary source changes", () => {
   expect(classifyCIPaths(["README.zh-CN.md", "specs/records/2026-09/release.md", "docs/packaging.md"])).toBe("docs")
   for (const source of [

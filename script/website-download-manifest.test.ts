@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
+import { nativeReleasePlatforms } from "./release-platform-contract"
 import { generateWebsiteDownloadManifest } from "./generate-website-download-manifest"
 import { cliArchiveNames, overlayBundlePatterns } from "./release-asset-contract"
 
 function release(version: string, publishedAt: string) {
   const repository = "https://github.com/yangheng95/opencorvus"
+  const platforms = nativeReleasePlatforms.map(({ nativePlatform }) => nativePlatform)
   const assets = [
-    ...["windows-x64", "darwin-x64", "darwin-arm64", "linux-x64", "linux-arm64"].flatMap((platform) =>
+    ...platforms.flatMap((platform) =>
       overlayBundlePatterns(platform, version).map(({ assetName, pattern, label }) => {
         const name =
           assetName ??
@@ -22,7 +24,7 @@ function release(version: string, publishedAt: string) {
         return name
       }),
     ),
-    ...["windows-x64", "darwin-x64", "darwin-arm64", "linux-x64", "linux-arm64"].flatMap(cliArchiveNames),
+    ...platforms.flatMap(cliArchiveNames),
   ].map((name, index) => ({
     name,
     size: 1_000_000 + index,
@@ -42,7 +44,7 @@ describe("website download manifest", () => {
   test("projects the highest published release into complete deterministic desktop and CLI downloads", () => {
     const older = release("0.0.37", "2026-08-08T01:00:00Z")
     const current = release("0.0.38-beta", "2026-08-09T07:43:43Z")
-    const manifest = generateWebsiteDownloadManifest([older, current], "0.0.37")
+    const manifest = generateWebsiteDownloadManifest([older, current])
 
     expect(manifest).toMatchObject({
       protocol: "opencorvus/website-downloads@1",
@@ -75,7 +77,7 @@ describe("website download manifest", () => {
   test("reports an unpublished dispatch and an incomplete selected release precisely", () => {
     const current = release("0.0.38-beta", "2026-08-09T07:43:43Z")
     expect(() => generateWebsiteDownloadManifest([current], "0.0.39-beta")).toThrow(
-      "Dispatched Release is not published: v0.0.39-beta",
+      "Dispatched Release must resolve to exactly one published release: v0.0.39-beta",
     )
     current.assets = current.assets.filter(({ name }) => name !== "OpenCorvus_0.0.38-beta_x64-setup.exe")
     expect(() => generateWebsiteDownloadManifest([current])).toThrow(

@@ -1225,7 +1225,8 @@ Exit criteria:
 
 | Owner/callers | Planned disposition |
 | --- | --- |
-| `sdk/js/expert-squad-manifest-v2.ts`, authoring | Own the required pillar schema and canonical validation. |
+| `packages/util/src/product-pillar.ts` | Own `ProductPillarSchema` and `ProductPillar` (`code` or `work`) for the transport protocol and the SDK. |
+| `packages/sdk/js/src/expert-squad-manifest-v2.ts`, authoring | Re-export the shared schema and validate the required, nonempty, sorted, duplicate-free `product_pillars` list. |
 | all package `expert-squad.jsonc` and portable template | Declare exact pillar lists in one replacement. |
 | `expert-squad/registry.ts` | Parse and retain pillar metadata; no inference. |
 | `expert-squad/catalog.ts` | Project pillar metadata and exact filtered recommendations. |

@@ -351,30 +351,11 @@ Mission
   -> catalog 对账成功：新专家团领域 Task
 ```
 
-Mission 会按独立领域阶段读取 canonical Expert Squad recommendation。健康的完整项目 catalog
-没有 specialized Squad 能完整拥有某个阶段时，Mission 先创建一个可见的 `advanced` Task，通过唯一
-`squad-sdk` 通过 SDK writer、Registry 和 Manager 链路生产轻量 project-scoped 专家团：除 Orchestrator 外只包含
-3–9 个必要领域 Agent，可有 0–3 个 prompt-only package Skill，并且不携带私有 tool、MCP runtime、
-executable、library、credential、local process 或运行时 asset 依赖。生产 Task terminal success 后，
-Mission 重新读取 catalog，以同一 manifest ID、version 和完整 package digest 对账，然后才创建
-固定使用新专家团的独立领域 Task。自动生产不会安装 user-global package，也不会扩展用户显式选择的
-非空专家团集合。
-
-Mission 也有项目归档接口：`GET /mission/{missionID}/project-archive`。它是 project-scoped route，必须带 `directory`，用于下载该 Mission 当前项目目录的 ZIP。单个 Task 的执行流归档仍然使用 `GET /task/{taskID}/project-archive`。
-
-SDK：
-
-```typescript
-const archive = await client.mission.projectArchive({ missionID })
-if (archive.error) throw archive.error
-```
-
-curl：
-
-```bash
-curl -L "http://127.0.0.1:7878/mission/mission-1/project-archive?directory=D%3A%5Crepo%5Cmy-project" \
-  -o mission-project.zip
-```
+Mission 会按阶段查阅专家团目录。若没有合适的已安装专家团，且用户已授权生产专家团，
+Mission 可派发一个可见的 `squad-sdk` Task，通过软件开发工具包（SDK）、注册表和管理器
+在当前项目安装轻量专家团。该专家团仅包含必要的领域智能体和最多三个纯提示词技能，
+不携带私有工具、可执行文件、凭据或额外的运行时依赖。生产任务成功后，Mission 重新读取目录，
+核对清单标识、版本和完整包摘要，再派发独立的领域 Task。项目级安装不会更改用户全局内容或扩展用户明确选定的专家团集合。
 
 ## 启动 Mission
 
@@ -383,7 +364,7 @@ curl -L "http://127.0.0.1:7878/mission/mission-1/project-archive?directory=D%3A%
 
 ```typescript
 const result = await client.mission.wake({
-  text: "把当前 CRM 系统改造成可上线的销售线索工作台。先梳理需求，再分批派发任务。",
+  text: "把当前 CRM 系统改造成可上线的销售线索工作台。",
   productPillar: "work",
   requestID: "launch-sales-lead-workspace",
 })
@@ -416,13 +397,17 @@ await client.mission.wake({
 })
 ```
 
-curl：
+用相同的请求标识和正文重试首次启动请求。
 
 ```bash
 curl -X POST "http://127.0.0.1:7878/mission/wake" \
   -H "content-type: application/json" \
   -H "x-opencorvus-directory: D:\repo\my-project" \
-  -d '{"productPillar":"work","requestID":"launch-sales-lead-workspace","text":"把当前 CRM 系统改造成可上线的销售线索工作台。"}'
+  -d '{
+    "productPillar": "work",
+    "requestID": "launch-sales-lead-workspace",
+    "text": "把当前 CRM 系统改造成可上线的销售线索工作台。"
+  }'
 ```
 
 `missionID` 只能包含小写字母、数字和连字符，长度 1 到 64。同一个项目和目录的同一个 `missionID` 对应一个会话。
@@ -446,6 +431,10 @@ for (const mission of list.data) {
   console.log(mission.missionID, mission.title, mission.taskStats)
 }
 ```
+
+`directory` 按项目目录过滤，`search` 按标题、Mission 标识或目录搜索。
+`archived` 控制是否包含已归档的 Mission，`limit` 每页最多取 200 条。
+翻页时同时传入 `cursorUpdated` 和 `cursorSessionID`。
 
 查某个 Mission 的聚合状态：
 
@@ -477,6 +466,24 @@ curl "http://127.0.0.1:7878/mission/a1b2c3d4/status" \
 | `taskCounts`       | 这个 Mission 下 Task 的总数、进行中和非进行中数量。 |
 | `activity` | 任务活动计数，含 `total`、`running` 和 `inactive`。 |
 | `tasks`            | Mission 派发出的每个 Task 的活动与诊断明细。        |
+
+## 下载 Mission 项目
+
+项目归档接口为 `GET /mission/{missionID}/project-archive`。它是 project-scoped route，必须带 `directory`，用于下载该 Mission 当前项目目录的 ZIP。单个 Task 的执行流归档仍然使用 `GET /task/{taskID}/project-archive`。
+
+SDK：
+
+```typescript
+const archive = await client.mission.projectArchive({ missionID })
+if (archive.error) throw archive.error
+```
+
+curl：
+
+```bash
+curl -L "http://127.0.0.1:7878/mission/mission-1/project-archive?directory=D%3A%5Crepo%5Cmy-project" \
+  -o mission-project.zip
+```
 
 ## 管理 Mission
 

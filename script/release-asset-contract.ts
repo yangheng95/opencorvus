@@ -1,3 +1,5 @@
+import { nativeReleasePlatform, type NativeReleasePlatform } from "./release-platform-contract"
+
 export type OverlayBundleArchitecture = {
   mac?: string
   windows?: string
@@ -11,28 +13,22 @@ export type OverlayBundlePattern = {
   pattern: RegExp
   sourcePattern?: RegExp
   assetName?: string
+  updaterLabel?: string
+  updaterOnly?: boolean
 }
 
 export type OverlayUpdaterContract = {
-  target: "linux-x86_64" | "linux-aarch64" | "darwin-x86_64" | "darwin-aarch64" | "windows-x86_64"
+  target: NativeReleasePlatform["updater"]
   label: string
   bundlePattern: RegExp
 }
 
 /** CLI means command-line interface; these are the public archive names for one native row. */
 export function cliArchiveNames(platform: string): string[] {
-  if (platform === "linux-x64") {
-    return ["opencorvus-linux-x64.tar.gz", "opencorvus-linux-x64-baseline.tar.gz"]
-  }
-  if (platform === "linux-arm64") return ["opencorvus-linux-arm64.tar.gz"]
-  if (platform === "darwin-x64") {
-    return ["opencorvus-darwin-x64.tar.gz", "opencorvus-darwin-x64-baseline.tar.gz"]
-  }
-  if (platform === "darwin-arm64") return ["opencorvus-darwin-arm64.tar.gz"]
-  if (platform === "windows-x64") {
-    return ["opencorvus-windows-x64.tar.gz", "opencorvus-windows-x64-baseline.tar.gz"]
-  }
-  throw new Error(`Unsupported CLI archive platform: ${platform}`)
+  const row = nativeReleasePlatform(platform)
+  const names = [`opencorvus-${row.nativePlatform}.tar.gz`]
+  if (row.architecture === "x64") names.push(`opencorvus-${row.nativePlatform}-baseline.tar.gz`)
+  return names
 }
 
 export function escapedVersionPattern(version: string): string {
@@ -40,12 +36,7 @@ export function escapedVersionPattern(version: string): string {
 }
 
 export function overlayBundleArchitecture(platform: string): OverlayBundleArchitecture {
-  if (platform === "windows-x64") return { windows: "x64" }
-  if (platform === "darwin-x64") return { mac: "x64" }
-  if (platform === "darwin-arm64") return { mac: "aarch64" }
-  if (platform === "linux-x64") return { linuxDeb: "amd64", linuxAppImage: "amd64", linuxRpm: "x86_64" }
-  if (platform === "linux-arm64") return { linuxDeb: "arm64", linuxAppImage: "aarch64", linuxRpm: "aarch64" }
-  throw new Error(`Unsupported overlay bundle platform: ${platform}`)
+  return nativeReleasePlatform(platform).bundle
 }
 
 export function overlayBundlePatterns(platform: string, version: string): OverlayBundlePattern[] {
@@ -59,6 +50,7 @@ export function overlayBundlePatterns(platform: string, version: string): Overla
       },
       {
         label: "Windows NSIS bundle",
+        updaterLabel: "Windows NSIS updater bundle",
         pattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.windows}(?:_[A-Za-z0-9-]+)?-setup\\.exe$`),
       },
     ]
@@ -71,6 +63,8 @@ export function overlayBundlePatterns(platform: string, version: string): Overla
       },
       {
         label: "macOS app archive bundle",
+        updaterLabel: "macOS application updater archive",
+        updaterOnly: true,
         pattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.mac}\\.app\\.tar\\.gz$`),
         sourcePattern: /^OpenCorvus\.app\.tar\.gz$/,
         assetName: `OpenCorvus_${version}_${arch.mac}.app.tar.gz`,
@@ -81,6 +75,7 @@ export function overlayBundlePatterns(platform: string, version: string): Overla
     return [
       {
         label: "Linux AppImage bundle",
+        updaterLabel: "Linux AppImage updater bundle",
         pattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.linuxAppImage}\\.AppImage$`),
       },
       {
@@ -97,30 +92,10 @@ export function overlayBundlePatterns(platform: string, version: string): Overla
 }
 
 export function overlayUpdaterContract(platform: string, version: string): OverlayUpdaterContract {
-  const versionPattern = escapedVersionPattern(version)
-  const arch = overlayBundleArchitecture(platform)
-  if (platform === "windows-x64") {
-    return {
-      target: "windows-x86_64",
-      label: "Windows NSIS updater bundle",
-      bundlePattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.windows}(?:_[A-Za-z0-9-]+)?-setup\\.exe$`),
-    }
-  }
-  if (platform === "darwin-x64" || platform === "darwin-arm64") {
-    return {
-      target: platform === "darwin-x64" ? "darwin-x86_64" : "darwin-aarch64",
-      label: "macOS application updater archive",
-      bundlePattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.mac}\\.app\\.tar\\.gz$`),
-    }
-  }
-  if (platform === "linux-x64" || platform === "linux-arm64") {
-    return {
-      target: platform === "linux-x64" ? "linux-x86_64" : "linux-aarch64",
-      label: "Linux AppImage updater bundle",
-      bundlePattern: new RegExp(`^OpenCorvus_${versionPattern}_${arch.linuxAppImage}\\.AppImage$`),
-    }
-  }
-  throw new Error(`Unsupported overlay updater platform: ${platform}`)
+  const { updater: target } = nativeReleasePlatform(platform)
+  const bundle = overlayBundlePatterns(platform, version).find((item) => item.updaterLabel)
+  if (!bundle?.updaterLabel) throw new Error(`Missing updater bundle for ${platform}`)
+  return { target, label: bundle.updaterLabel, bundlePattern: bundle.pattern }
 }
 
 export function updaterSignatureName(bundleName: string): string {

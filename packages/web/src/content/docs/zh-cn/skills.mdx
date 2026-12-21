@@ -123,27 +123,26 @@ Session 初始化时会提供 Skill Policy 与可用 skill 摘要。Agent 需要
 }
 ```
 
-推荐策略：内置 `allow`；社区来源 `ask`；含 `scripts/` 目录的视为高风险（`src/skill/manager.ts`）。
-
 ## 8. 信任等级与风险
 
-| 等级        | 来源                               |
-| ----------- | ---------------------------------- |
-| `builtin`   | 随二进制打包                       |
-| `official`  | openai/skills 或 anthropics/skills |
-| `curated`   | Skill Market provider              |
-| `community` | community source                   |
-| `local`     | 本地路径                           |
-| `external`  | `.claude/` 或 `.agents/` 目录发现  |
+`src/skill/installed-inventory.ts` 分别评估技能来源和文件风险。清单对内置技能建议 `allow`，对其他来源建议 `deny`。上面的权限示例展示了如何显式配置策略。
 
-风险评估：目录含 `scripts/` → 高风险；含 `agents/` 或 `references/` → 中等（`src/skill/manager.ts`）。
+| 等级 | 来源 |
+| --- | --- |
+| `builtin` | 随 OpenCorvus 分发 |
+| `official` | 指定的 GitHub 仓库 `openai/skills` 和 `anthropics/skills` |
+| `curated` | 来自 `skills.sh` 或 `skillstore.io` 的已识别来源 |
+| `community` | 来自 `skills.pub` 的已识别来源 |
+| `local` | 本地路径或随包提供的技能 |
+| `external` | 从 `.claude/`、`.agents/` 等外部目录发现的技能 |
+| `unknown` | 无法识别或核实的来源 |
+
+对目录中的技能，`script/` 或 `scripts/` 下有文件即为高风险。其余技能中，社区、外部或未知来源，以及含智能体或参考资料文件的技能为中风险，其余为低风险。
 
 ## 9. 禁用外部 Skills
 
 ```bash
 OPENCORVUS_DISABLE_EXTERNAL_SKILLS=1
-# 或
-OPENCORVUS_DISABLE_CLAUDE_CODE_SKILLS=1
 ```
 
 跳过 `.claude/` 与 `.agents/` 目录扫描，不影响 `skills.paths` 与 `skills.urls`（`src/flag/flag.ts`）。

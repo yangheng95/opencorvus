@@ -102,6 +102,17 @@ jobs:
           bun ./script/generate.ts
           bun ./script/generated-artifacts.ts --check-clean-worktree
 
+      - name: Verify production dependencies and runtime contracts
+        if: needs.changes.outputs.scope == 'code'
+        run: |
+          bun run check:dead-code
+          bun run check:package-topology
+          bun run check:module-topology
+          bun run check:release-mutation-topology
+          bun run check:process-package-publication
+          bun run api:routes-check
+          bun run check:control-lease-owners
+
       - name: Run typecheck
         if: needs.changes.outputs.scope == 'code'
         run: bun run typecheck
@@ -183,6 +194,7 @@ jobs:
         if: runner.os == 'Linux'
         run: >-
           bun test
+          ./packages/opencorvus/test/wave58-module-topology-guard.test.ts
           ./script/verify-release-identity.test.ts
           ./script/secret-scan.test.ts
           ./script/package-native-binary.test.ts
@@ -225,6 +237,12 @@ jobs:
         run: |
           ./script/install-windows-ripgrep.ps1
           bun packages/opencorvus/script/prepare-test-process-supervisor.ts
+
+      - name: Test Windows process supervisor
+        if: runner.os == 'Windows'
+        run: |
+          cargo fetch --locked --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
+          cargo test --locked --offline --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
 
       - name: Select backend evidence root
         id: test-evidence
@@ -321,6 +339,12 @@ jobs:
 
       - name: Run channel runtime tests
         run: bun run --cwd packages/channel-runtime test
+
+      - name: Verify overlay production contracts
+        run: |
+          bun run --cwd packages/overlay check:i18n
+          bun run --cwd packages/overlay check:css-tokens
+          bun run --cwd packages/overlay check:renderer-surface
 
       - name: Run overlay unit tests
         working-directory: packages/overlay

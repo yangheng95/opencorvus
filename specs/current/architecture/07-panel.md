@@ -240,11 +240,21 @@ An already active Runtime retains its listeners; a cold file operation does
 not claim full Runtime initialization or admit model execution.
 
 Workspace search and `POST /file/replace-plan` share ripgrep flags, glob
-precedence and line boundaries. The planner expands captures on the exact
-editable text revision and reports changed ranges as line-relative UTF-8 byte
-offsets. Preview, confirmation counts and writes share this plan. Each
-`PATCH /file/content` from a plan carries both `expectedRevision` and
-`expectedEntryIdentity` for validation under the file write lock.
+precedence and line boundaries. In `packages/opencorvus/src/file/replace-plan.ts`,
+both the request and the plan carry `scope: "matches"`. Supply the original
+query options, replacement and 1–500 targets. Each target includes its path,
+a nonempty list of reviewed matches and `excludedLines`. A match identifies
+the one-based line, line-relative UTF-8 byte range (`startByte`, `endByte`)
+and exact `text`. Excluded lines take precedence over selection.
+
+The planner rechecks file identity and expands captures against the current
+editable revision. Only reviewed tuples that still match can change, even
+when another hit appears on the same line. A missing target, changed entry
+or stale selection raises a write conflict and requires a new search.
+Preview and confirmation use the returned changes, per-file counts,
+`nextContent` and `totalReplacements`. Each subsequent `PATCH /file/content`
+carries the plan's `expectedRevision` and `expectedEntryIdentity` for validation
+under the file write lock.
 
 Raw attachment capture and local-directory reference creation use the same exact
 Project identity admission. They retain their original validators and canonical
@@ -264,6 +274,30 @@ current checkout. Runtime BranchUpdated subscriptions keep their original
 owner/disposal. Branch switching refreshes the existing owner against the
 physical checkout before returning fresh information. Git mutation and streamed commit
 message execution retain their existing runtime and prerequisite contracts.
+The server in `packages/opencorvus/src/project/vcs.ts` binds destructive Git
+actions to the exact review under the project Git write lease.
+
+- Discard takes a nonempty `entries` list of distinct literal paths with
+  `expectedRevision` and `expectedEntryIdentity` from status. The revision
+  covers the index and worktree record, physical entry identity (or absence),
+  mode, modification time and file bytes or link target. The server rechecks
+  the entire selection for unstaged, conflict-free changes and both expected
+  values before writing. A stale review yields `VcsReviewConflictError` with
+  reason `file_changed`. Tracked files are restored from the index to the
+  worktree. Untracked deletion requires `includeUntracked: true`, a physical
+  parent inside the root without redirection and the reviewed file or symlink
+  identity. The server checks the revision again immediately before unlinking.
+  The response includes the reviewed `discarded` entries and fresh Git state.
+- Stash listing pairs each mutable selector (`%gd`, such as `stash@{0}`) with
+  its full object identifier (`%H`, returned as `oid`). Apply, pop and drop
+  require both `ref` and the reviewed `expectedOid`. The server resolves the
+  selector under the lease. A missing or changed object yields
+  `VcsReviewConflictError` with reason `stash_changed`. Apply uses the reviewed
+  object directly. Pop applies that object, then verifies the selector again
+  before dropping it. A conflict at that point can leave applied changes in
+  the worktree. Refresh the review before retrying. Success returns `ref`,
+  `oid` and the updated Git state.
+
 The environment panel settles the active project's path and Git information
 independently under the same request owner. A failed read retains its original
 diagnostic, while the other read can finish normally. A last confirmed Git

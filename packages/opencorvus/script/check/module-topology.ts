@@ -568,18 +568,35 @@ export async function withSourceSnapshot(args: readonly string[], check: (snapsh
   }
 }
 
-async function checkSnapshot(snapshot: MaterializedSnapshot) {
-  const files = snapshot.productionModules
-  const { graph, literalImports, withLazyImports, edgeCount } = await runtimeGraph(snapshot.root, files)
+export function runtimeCycleReport({ graph, literalImports, withLazyImports }: Awaited<ReturnType<typeof runtimeGraph>>) {
   const staticCycles = cyclicComponents(graph)
-  const failures: string[] = []
-
   // The deferred project router and its document provider must never pull
   // the server back in, even through intermediate lazy modules.
   const server = sourcePrefix + "server/server.ts"
   const lazyComponents = cyclicComponents(withLazyImports)
   const metrics = literalCycleMetrics(lazyComponents)
   const dynamicOnly = literalCycleMetrics(cyclicComponents(literalImports))
+  const serverCycles = lazyComponents.filter((component) => component.includes(server))
+  // One failure per combined component, including self-loops. Preserve the
+  // narrower diagnostics even when lazy edges join several static cycles.
+  const failures = lazyComponents.map((component) => {
+    const details = [
+      component.includes(server) ? "server import cycle including literal imports" : "combined import cycle",
+      componentDiagnostic(component, withLazyImports),
+    ]
+    for (const cycle of staticCycles) {
+      if (component.includes(cycle[0]!)) details.push("static import cycle", componentDiagnostic(cycle, graph))
+    }
+    return details.join("\n")
+  })
+  return { metrics, dynamicOnly, serverCycles, staticCycles, failures }
+}
+
+async function checkSnapshot(snapshot: MaterializedSnapshot) {
+  const files = snapshot.productionModules
+  const runtime = await runtimeGraph(snapshot.root, files)
+  const { withLazyImports, edgeCount } = runtime
+  const { metrics, dynamicOnly, serverCycles, staticCycles, failures } = runtimeCycleReport(runtime)
   const combinedEdges = [...withLazyImports.values()].reduce((total, targets) => total + targets.size, 0)
   console.log(
     `module-topology (${snapshot.label}) full runtime graph including literal dynamic imports — ` +
@@ -587,14 +604,6 @@ async function checkSnapshot(snapshot: MaterializedSnapshot) {
     `top participating subsystems ${metrics.top.map(([name, count]) => name + "=" + count).join(", ") || "none"}` +
     ` (dynamic-only graph: ${dynamicOnly.count} cyclic components, largest ${dynamicOnly.largest})`,
   )
-  const serverCycles = lazyComponents.filter((component) => component.includes(server))
-  for (const component of serverCycles) {
-    failures.push("server import cycle including literal imports\n" + componentDiagnostic(component, withLazyImports))
-  }
-
-  for (const component of staticCycles) {
-    failures.push("static import cycle\n" + componentDiagnostic(component, graph))
-  }
   failures.push(...(await checkForbiddenDependencies(snapshot.root, files)))
   failures.push(...(await checkCleanImports(snapshot.root)))
 

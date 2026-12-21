@@ -109,7 +109,21 @@ The public routes are available in both project-qualified and global forms:
 }
 ```
 
-Built-in → `allow`; community/external → `ask`; skills with a `scripts/` directory → `ask` (high risk) (`src/skill/manager.ts`).
+## Trust and risk
+
+`src/skill/installed-inventory.ts` classifies the source separately from the files it contains. The inventory recommends `allow` for built-ins and `deny` for other sources. The permission example above is an explicit configuration.
+
+| Trust | Source |
+| --- | --- |
+| `builtin` | Shipped with OpenCorvus |
+| `official` | The exact GitHub repositories `openai/skills` and `anthropics/skills` |
+| `curated` | Recognized sources on `skills.sh` or `skillstore.io` |
+| `community` | Recognized sources on `skills.pub` |
+| `local` | A local path or package bundle |
+| `external` | An external ecosystem such as `.claude/` or `.agents/` |
+| `unknown` | Unrecognized or unverifiable provenance |
+
+For directory-based skills, files under `script/` or `scripts/` indicate high risk. Otherwise, community, external and unknown sources carry medium risk, as do skills with agent or reference files. Remaining directory-based skills carry low risk.
 
 ## Disabling external discovery
 

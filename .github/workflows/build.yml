@@ -54,6 +54,7 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       update-channel: ${{ steps.meta.outputs.update-channel }}
       source-sha: ${{ steps.meta.outputs.source-sha }}
+      native-matrix: ${{ steps.native.outputs.matrix }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -66,6 +67,12 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install_dependencies: "false"
+
+      - name: Select all native release platforms
+        id: native
+        env:
+          OVERLAY_BUILD_PLATFORM: all
+        run: bun script/overlay-build-selection.ts >> "$GITHUB_OUTPUT"
 
       - name: Resolve release version
         id: meta
@@ -164,18 +171,7 @@ jobs:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-          - runner: macos-latest
-            platform: darwin-arm64
-          - runner: macos-15-intel
-            platform: darwin-x64
-          - runner: windows-latest
-            platform: windows-x64
+      matrix: ${{ fromJSON(needs.prepare.outputs.native-matrix) }}
     permissions:
       contents: read
       actions: read
@@ -196,18 +192,7 @@ jobs:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-          - runner: macos-latest
-            platform: darwin-arm64
-          - runner: macos-15-intel
-            platform: darwin-x64
-          - runner: windows-latest
-            platform: windows-x64
+      matrix: ${{ fromJSON(needs.prepare.outputs.native-matrix) }}
     runs-on: ${{ matrix.runner }}
     # The original-run deadline covers queue, native work and downstream publication.
     timeout-minutes: 61

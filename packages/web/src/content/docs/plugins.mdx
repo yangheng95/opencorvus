@@ -24,7 +24,17 @@ Third-party npm plugins load only when declared explicitly in the `plugin` confi
 
 Plugins are trusted in-process executable extensions, not a sandbox. Installation, module loading, configuration, and service registration must all succeed during project startup. A later hook failure rejects the LLM, command, tool, or event operation that invoked it; OpenCorvus does not continue with an unchanged or partially changed result.
 
+## How plugins load
+
+The active runtime profile controls which plugins `packages/opencorvus/src/plugin/host/selection.ts` loads.
+
+1. With authentication plugins enabled, the host initializes the built-in provider plugins first.
+2. With JavaScript plugins enabled, it waits for project dependencies. A `file://` entry identifies a local module or manifest. For a package specifier, `BunProc.install` resolves the requested version first.
+3. The host builds and publishes a versioned module, imports it and calls each distinct exported factory once per module. A manifest binds its backend and resources to the same revision. Each factory receives `PluginInput` and returns a promise for its `Hooks`.
+
 ## Writing a plugin
+
+Install the interface with `bun add @opencorvus-ai/plugin`.
 
 ```typescript
 import { Plugin } from "@opencorvus-ai/plugin"
@@ -41,15 +51,29 @@ export const MyPlugin: Plugin = async (ctx) => {
 }
 ```
 
-Full hooks: `packages/plugin/src/index.ts`.
+## Plugin hooks
 
-| Hook                                         | When                                       |
-| -------------------------------------------- | ------------------------------------------ |
-| `chat.params` / `chat.headers`               | Modify LLM request                         |
-| `tool.definition`                            | Modify a projected tool definition         |
-| `tool.execute.before` / `tool.execute.after` | Observe or modify projected tool execution |
-| `shell.env`                                  | Inject env before shell                    |
-| `experimental.chat.system.transform`         | Append to system prompt                    |
+The `Hooks` interface in `packages/plugin/src/index.ts` defines the input and output of each hook.
+
+| Hook | Purpose |
+| --- | --- |
+| `event` | Receive a published event. |
+| `config` | Read project configuration. |
+| `service` | Register one or more services. |
+| `auth` | Supply provider authentication methods. |
+| `provider` | Register a provider or supply its model catalog. |
+| `chat.message` | Process an incoming message and its parts. |
+| `chat.params` | Adjust model request parameters. |
+| `chat.headers` | Set request headers. |
+| `command.execute.before` | Process a command before it runs. |
+| `tool.definition` | Adjust the tool description or parameter schema. |
+| `tool.execute.before` | Inspect or change tool arguments. |
+| `tool.execute.after` | Process a tool result. |
+| `shell.env` | Set environment variables for a shell command. |
+| `experimental.chat.messages.transform` | Transform conversation messages. |
+| `experimental.chat.system.transform` | Adjust the system prompt. |
+| `experimental.session.compacting` | Provide context for compaction. |
+| `experimental.text.complete` | Process completed text. |
 
 ## Declaring plugins
 
@@ -61,6 +85,6 @@ Full hooks: `packages/plugin/src/index.ts`.
 
 Files in `.opencorvus/plugin/*.{ts,js}` auto-discovered (`src/config/config.ts`).
 
-## Relation to providers and projected agents
+## Providers and projected agents
 
 Plugins don't directly replace providers, projected agents, or the active expert-squad tool projection. They influence runtime behavior via `auth` (custom auth flows), `chat.headers`/`chat.params` (request mutation), `event`, `shell.env`, and tool interception hooks. Agent identity and capability stay under the active expert-squad projection.

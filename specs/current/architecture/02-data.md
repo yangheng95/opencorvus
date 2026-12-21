@@ -179,6 +179,9 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 22 版**在 `storage/migrations/rsi-conversation-v22.ts` 中新增 `rsi_conversation_message` 表及按 `(correlation_id, seq)`、`(scope_key, time_created)` 与 `(operation_id, seq)` 组织的索引，持久化同一 `correlation_id` 关联下网关进化流水线的真实参与者消息（用户确认/补充说明、自动巡检触发、网关分析 `curator`、方案提案 `proposer`、技能沉淀 `crystallizer`、真实只读检查 `tool_call`、回放评测 `evaluation`、独立审核 `critic` 与网关结果 `outcome`），支持实时流式增量更新与历史审计回溯；新建库与存量 `OCV2` 升级共用同一增量 DDL，原有表与数据原样保留，超过 180 天的终态历史对话记录由 RSI 留存维护按有限批次清理。
 
 - **OCV2 第 23 版**在 `interactive_artifact` 增加可空的 `mcp_tool_call_id`。部分唯一索引 `interactive_artifact_mcp_call_idx` 仅约束调用编号非空的 `(message_id, mcp_tool_call_id)`。模型上下文协议（Model Context Protocol，MCP）应用首次发布时与显示 Part 同事务落库，重入时核对服务器、工具定义、授权和资源身份。工具结算与产物终态同事务提交，已确认终态不可逆。复制和 Rollout 重放保留调用编号，历史空值保持原样。升级在备份后删除已停用的 `memory_embedding` 表，保留 `memory_file`、`memory_chunk` 正文和 `memory_fts` 全文索引。第 1 版历史表和索引定义已独立冻结。
+- **OCV2 第 24 版**由 `packages/opencorvus/src/storage/migrations/channel-delivery-v24.ts` 新建 `channel_delivery`，持久化每条渠道消息的分片和服务商回执。第 23 版及更早的已接收结果没有发送回执，迁移保留原记录，不据此补发。
+  - 每个索引都以 `(project_id, project_generation)` 开头，隔离同一项目的不同代次。`channel_delivery_identity` 在此范围内以 `(occurrence, result_id, platform, channel, thread, ordinal)` 唯一标识一次执行结果的一个分片。`channel_delivery_pending` 按平台、状态和行号查找待处理项，`channel_delivery_order` 按平台、渠道、线程和行号维护顺序，`channel_delivery_reply` 按平台、渠道和服务商消息标识定位回复。
+  - `pending` 尚无发送尝试和回执，`ambiguous` 已记录 `attempt`、尚无回执，`confirmed` 同时持有 `attempt` 与 `receipt`。仅已确认分片可记录可选的 `provider_id`。发送结果不明的分片与尚未尝试的分片必须分开处理。
 - 第三阶段沿用第 18 版。元评测的两个后继代际由同一操作下的 `purpose=meta` 计划及冻结家族区分。行为精英档案根据完整计划、激活和逐调用费用派生。客户端以数据库实例、主体及订阅范围隔离 IndexedDB 收件箱，事务同时保存通知与扫描位置。它不决定部署状态。
 - 长期保留激活、审批、回滚、最低审计信封、费用关联、验收结论和引用中的胶囊及判据。终态运行的非必要轨迹字段保留 30 天，已拒绝候选的调试字段保留 90 天，其余诊断详情保留 180 天。清理不删除事件序号。启动时核对临时回放目录与本库终态运行身份，只回收匹配的已结束工作区。
 

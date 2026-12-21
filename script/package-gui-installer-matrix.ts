@@ -2,6 +2,7 @@
 
 import { $ } from "bun"
 import fs from "node:fs"
+import { nativePackageMatrix } from "./release-platform-contract"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { overlayExecutableFileName, overlayPlatformFromNode } from "../packages/overlay/script/artifact-names"
@@ -53,38 +54,7 @@ export function guiInstallerBuildCommands(repoRoot: string, buildOnly = false): 
   ]
 }
 
-export const GUI_INSTALLER_MATRIX: readonly GuiInstallerMatrixRow[] = [
-  {
-    id: "linux-x64",
-    hostPlatform: "linux",
-    hostArch: "x64",
-    skipReason: "requires a native Linux x64 runner",
-  },
-  {
-    id: "linux-arm64",
-    hostPlatform: "linux",
-    hostArch: "arm64",
-    skipReason: "requires a native Linux ARM64 runner",
-  },
-  {
-    id: "darwin-x64",
-    hostPlatform: "darwin",
-    hostArch: "x64",
-    skipReason: "requires a native macOS x64 runner",
-  },
-  {
-    id: "darwin-arm64",
-    hostPlatform: "darwin",
-    hostArch: "arm64",
-    skipReason: "requires a native macOS ARM64 runner",
-  },
-  {
-    id: "windows-x64",
-    hostPlatform: "win32",
-    hostArch: "x64",
-    skipReason: "requires a native Windows x64 runner",
-  },
-] as const
+export const GUI_INSTALLER_MATRIX: readonly GuiInstallerMatrixRow[] = nativePackageMatrix
 
 export function parseGuiInstallerMatrixArgs(argv: readonly string[]): PackageGuiInstallerMatrixOptions {
   if (argv.length === 0) return {}

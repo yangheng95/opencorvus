@@ -5,6 +5,7 @@ import path from "node:path"
 import { compare } from "semver"
 
 import { cliArchiveNames, overlayBundlePatterns } from "./release-asset-contract"
+import { nativeReleasePlatforms, type NativeReleasePlatform } from "./release-platform-contract"
 import { releaseVersionMetadata } from "./sync-version"
 
 export const WEBSITE_DOWNLOAD_PROTOCOL = "opencorvus/website-downloads@1" as const
@@ -12,8 +13,8 @@ export const WEBSITE_DOWNLOAD_PROTOCOL = "opencorvus/website-downloads@1" as con
 export type WebsiteDownloadAsset = {
   id: string
   product: "desktop" | "cli"
-  platform: "windows" | "macos" | "linux"
-  architecture: "x64" | "arm64"
+  platform: NativeReleasePlatform["platform"]
+  architecture: NativeReleasePlatform["architecture"]
   format: "EXE" | "MSI" | "DMG" | "AppImage" | "DEB" | "RPM" | "TAR.GZ"
   fileName: string
   bytes: number
@@ -45,19 +46,8 @@ type GitHubRelease = {
   assets?: unknown
 }
 
-type NativeRow = {
-  nativePlatform: "windows-x64" | "darwin-x64" | "darwin-arm64" | "linux-x64" | "linux-arm64"
-  platform: WebsiteDownloadAsset["platform"]
-  architecture: WebsiteDownloadAsset["architecture"]
-}
-
-const NATIVE_ROWS: readonly NativeRow[] = [
-  { nativePlatform: "windows-x64", platform: "windows", architecture: "x64" },
-  { nativePlatform: "darwin-x64", platform: "macos", architecture: "x64" },
-  { nativePlatform: "darwin-arm64", platform: "macos", architecture: "arm64" },
-  { nativePlatform: "linux-x64", platform: "linux", architecture: "x64" },
-  { nativePlatform: "linux-arm64", platform: "linux", architecture: "arm64" },
-]
+const displayOrder = { windows: 0, macos: 1, linux: 2 } as const
+const downloadRows = nativeReleasePlatforms.toSorted((a, b) => displayOrder[a.platform] - displayOrder[b.platform])
 
 function eligibleRelease(value: GitHubRelease) {
   if (value.draft !== false || typeof value.tag_name !== "string") return undefined
@@ -113,7 +103,7 @@ function formatFor(name: string): WebsiteDownloadAsset["format"] {
 function publicAsset(
   input: GitHubReleaseAsset,
   version: string,
-  row: NativeRow,
+  row: NativeReleasePlatform,
   product: WebsiteDownloadAsset["product"],
 ): WebsiteDownloadAsset {
   const fileName = requiredString(input.name, "Release asset name")
@@ -179,9 +169,9 @@ export function generateWebsiteDownloadManifest(
   if (new Set(names).size !== names.length)
     throw new Error(`Release contains duplicate asset names: v${selected.version}`)
 
-  const desktop = NATIVE_ROWS.flatMap((row) => {
+  const desktop = downloadRows.flatMap((row) => {
     const patterns = overlayBundlePatterns(row.nativePlatform, selected.version).filter(
-      ({ label }) => label !== "macOS app archive bundle",
+      ({ updaterOnly }) => !updaterOnly,
     )
     return patterns.map(({ label, pattern }) =>
       publicAsset(
@@ -192,7 +182,7 @@ export function generateWebsiteDownloadManifest(
       ),
     )
   })
-  const cli = NATIVE_ROWS.flatMap((row) =>
+  const cli = downloadRows.flatMap((row) =>
     cliArchiveNames(row.nativePlatform).map((expected) =>
       publicAsset(
         requireAsset(assets, (name) => name === expected, `CLI archive ${expected}`),

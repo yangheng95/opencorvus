@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
+import { nativeReleasePlatforms } from "./release-platform-contract"
+import { classifyCIPaths } from "./ci-scope"
 import { RELEASE_BUDGET_MINUTES } from "./release-automation"
 
 type WorkflowStep = {
@@ -9,6 +11,8 @@ type WorkflowStep = {
   if?: string
   name?: string
   shell?: string
+  "working-directory"?: string
+  "continue-on-error"?: boolean
   uses?: string
   run?: string
   env?: Record<string, string>
@@ -358,6 +362,15 @@ describe("GitHub Actions workflow contract", () => {
     const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
     for (const input of [
       {
+        scope: classifyCIPaths(["CHANGELOG.md"]),
+        unit: "success",
+        services: "failure",
+        verify: "success",
+        event: "push",
+        review: "skipped",
+        exit: 1,
+      },
+      {
         scope: "code",
         unit: "success",
         services: "success",
@@ -432,17 +445,46 @@ describe("GitHub Actions workflow contract", () => {
 
   test("retains every ordinary verification once and limits CodeQL by source and ref", async () => {
     const ci = await readWorkflow("test.yml")
-    const steps = ci.jobs?.verify?.steps ?? []
-    expect(steps.map(({ run }) => run).filter(Boolean)).toEqual([
-      "bun run script/secret-scan.ts",
-      "bun run docs:check\nbun run check:architecture-index\n",
-      "bun ./script/sync-version.ts --check\nbun ./script/generate.ts\nbun ./script/generated-artifacts.ts --check-clean-worktree\n",
-      "bun run typecheck",
-      "bun test ./script/ci-scope.test.ts ./script/github-actions-workflow-contract.test.ts ./script/install-ubuntu-packages.test.ts ./script/i18next-resource-contract.test.ts ./packages/web/test/dependency-security.test.ts",
-      "sudo --preserve-env=GITHUB_ACTIONS bash script/install-ubuntu-packages.sh ripgrep\n",
-      "bun run --cwd packages/opencorvus build --single --skip-install",
-      "bun ./script/archive-runtime-evidence.ts .scratch/package-runtime/tmp opencorvus-first-run-",
-    ])
+    const verify = ci.jobs?.verify?.steps ?? []
+    const services = ci.jobs?.services?.steps ?? []
+    const unit = ci.jobs?.unit?.steps ?? []
+    // Check mandatory invocations independently of step grouping and unrelated additions.
+    function requiredRun(steps: WorkflowStep[], command: string, condition?: string, cwd?: string) {
+      const calls = steps.flatMap((step) => (step.run ?? "").split("\n")
+        .filter((line) => line.trim() === command).map(() => step))
+      expect(calls, command).toHaveLength(1)
+      const step = calls[0]!
+      expect([step.if, step["working-directory"], step["continue-on-error"] ?? false], command)
+        .toEqual([condition, cwd, false])
+      return steps.indexOf(step)
+    }
+    const code = "needs.changes.outputs.scope == 'code'"
+    for (const script of ["script/secret-scan.ts", "docs:check", "check:architecture-index"]) {
+      requiredRun(verify, `bun run ${script}`)
+    }
+    for (const script of [
+      "typecheck", "check:dead-code", "check:package-topology", "check:module-topology",
+      "check:release-mutation-topology", "check:process-package-publication", "api:routes-check",
+      "check:control-lease-owners", "--cwd packages/opencorvus build --single --skip-install",
+    ]) requiredRun(verify, `bun run ${script}`, code)
+    for (const script of ["sync-version.ts --check", "generate.ts", "generated-artifacts.ts --check-clean-worktree"]) {
+      requiredRun(verify, `bun ./script/${script}`, code)
+    }
+    const workflowTests = verify.find(({ name }) => name === "Verify CI and release workflow contracts")
+    expect(workflowTests?.if).toBe(code)
+    expect(workflowTests?.run?.split(/\s+/)).toEqual(expect.arrayContaining([
+      "bun", "test", "./script/ci-scope.test.ts", "./script/github-actions-workflow-contract.test.ts",
+      "./script/install-ubuntu-packages.test.ts", "./script/i18next-resource-contract.test.ts",
+      "./packages/web/test/dependency-security.test.ts",
+    ]))
+    const windows = "runner.os == 'Windows'"
+    const manifest = "packages/opencorvus/native/process-supervisor/Cargo.toml"
+    const native = requiredRun(unit, `cargo test --locked --offline --manifest-path ${manifest}`, windows)
+    expect(native).toBeGreaterThan(requiredRun(unit, "bun packages/opencorvus/script/prepare-test-process-supervisor.ts", windows))
+    expect(unit[native]?.run?.trim().split("\n")[0]).toBe(`cargo fetch --locked --manifest-path ${manifest}`)
+    expect(native).toBeLessThan(unit.findIndex(({ name }) => name === "Run unit tests"))
+    expect(unit.find(({ name }) => name === "Run non-UI release and package contract inventory")?.run?.split(/\s+/))
+      .toContain("./packages/opencorvus/test/wave58-module-topology-guard.test.ts")
     expect(ci.jobs?.audit?.steps).toEqual([
       {
         name: "Checkout repository",
@@ -465,15 +507,20 @@ describe("GitHub Actions workflow contract", () => {
     expect(ci.jobs?.unit?.steps?.find(({ uses }) => uses === "./.github/actions/setup-bun")?.with).toEqual({
       prepare_sdk: "true",
     })
-    expect(ci.jobs?.services?.steps?.map(({ run }) => run).filter(Boolean)).toEqual([
-      "bun test ./test",
-      "bun run --cwd packages/sdk/js test",
-      "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts",
-      "bun run --cwd packages/channel-runtime test",
-      "bun run test",
-      "bun run --cwd packages/overlay build:vite\nbun run --cwd packages/opencorvus build --overlay-server --single --skip-install\n",
-      "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml\ncargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features\n",
-    ])
+    expect(ci.jobs?.services?.if).toBe("needs.verify.outputs.scope == 'code'")
+    requiredRun(services, "bun test ./test", undefined, "packages/transport-protocol")
+    requiredRun(services, "bun run test", undefined, "packages/overlay")
+    for (const script of ["check:i18n", "check:css-tokens", "check:renderer-surface", "build:vite"]) {
+      requiredRun(services, `bun run --cwd packages/overlay ${script}`)
+    }
+    requiredRun(services, "bun run --cwd packages/sdk/js test")
+    requiredRun(services, "bun run --cwd packages/channel-runtime test")
+    requiredRun(services, "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts")
+    const build = requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single --skip-install")
+    for (const flags of ["", " --no-default-features"]) {
+      expect(requiredRun(services, `cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml${flags}`))
+        .toBeGreaterThan(build)
+    }
     const codeql = await readWorkflow("codeql.yml")
     expect(codeql.on).toEqual({
       push: { branches: ["main"], "paths-ignore": ["docs/**/*.md", "specs/**/*.md", "*.md"] },
@@ -900,18 +947,21 @@ describe("GitHub Actions workflow contract", () => {
       "cancel-in-progress": false,
     })
 
-    const nativeMatrix = [
-      { runner: "ubuntu-24.04", platform: "linux-x64" },
-      { runner: "ubuntu-24.04-arm", platform: "linux-arm64" },
-      { runner: "macos-latest", platform: "darwin-arm64" },
-      { runner: "macos-15-intel", platform: "darwin-x64" },
-      { runner: "windows-latest", platform: "windows-x64" },
-    ]
-
+    const selection = jobs.prepare?.steps?.find(({ id }) => id === "native")
+    expect(selection).toMatchObject({
+      env: { OVERLAY_BUILD_PLATFORM: "all" },
+      run: 'bun script/overlay-build-selection.ts >> "$GITHUB_OUTPUT"',
+    })
+    const result = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "overlay-build-selection.ts")], {
+      env: { ...process.env, ...selection!.env },
+    })
+    expect(result.exitCode).toBe(0)
+    const include = nativeReleasePlatforms.map(({ nativePlatform, runner }) => ({ runner, platform: nativePlatform }))
+    expect(new Set(include.map(({ platform }) => platform)).size).toBe(5)
+    expect(result.stdout.toString().trim()).toBe(`matrix=${JSON.stringify({ include })}`)
     for (const name of ["package-overlay", "package-cli"]) {
-      const matrix = jobs[name]?.strategy?.matrix
-      if (!matrix || typeof matrix === "string") throw new Error(`${name} must declare its native platform rows`)
-      expect(matrix.include).toEqual(nativeMatrix)
+      expect(jobs[name]?.needs).toBe("prepare")
+      expect(jobs[name]?.strategy?.matrix).toBe("${{ fromJSON(needs.prepare.outputs.native-matrix) }}")
     }
     expect(jobs["package-cli"]?.steps?.find(({ uses }) => uses === "./.github/actions/setup-bun")?.with).toEqual({
       prepare_compile_runtimes: "true",
@@ -969,6 +1019,7 @@ describe("GitHub Actions workflow contract", () => {
       prerelease: "${{ steps.meta.outputs.prerelease }}",
       "update-channel": "${{ steps.meta.outputs.update-channel }}",
       "source-sha": "${{ steps.meta.outputs.source-sha }}",
+      "native-matrix": "${{ steps.native.outputs.matrix }}",
     })
     expect(jobs.prepare?.steps?.find(({ name }) => name === "Resolve release version")?.run).toContain(
       "releaseVersionMetadata(Bun.argv.at(-1)).prerelease",

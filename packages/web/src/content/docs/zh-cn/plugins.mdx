@@ -7,7 +7,7 @@ Plugin 是 OpenCorvus 的进程级扩展机制。与 Skill（通过 `skill` 工�
 
 源码：`packages/opencorvus/src/plugin/index.ts`、`packages/plugin/src/index.ts`（接口）
 
-## 1. Plugin vs Skill
+## 1. 插件与技能的区别
 
 | 维度 | Skill                       | Plugin                                            |
 | ---- | --------------------------- | ------------------------------------------------- |
@@ -28,18 +28,11 @@ Plugin 是显式信任的进程内可执行扩展，不是 sandbox。安装、�
 
 ## 3. 加载流程
 
-`Plugin.state()`（`src/plugin/index.ts`）：
+`packages/opencorvus/src/plugin/host/selection.ts` 按当前运行时配置加载插件。
 
-1. 加载 `INTERNAL_PLUGINS`（内置 Provider Auth）
-2. 合并 config 的 `plugin` 数组，逐项：
-   - `file://` 前缀 → 直接 `import()`
-   - 否则 → `BunProc.install(pkg, version)` 后 `import()`
-3. 对每个导出的 Plugin 函数，调用 `fn(ctx)` 得到 `Hooks` 对象推入全局 hooks
-
-```typescript
-// packages/plugin/src/index.ts
-export type Plugin = (input: PluginInput) => Promise<Hooks>
-```
+1. 启用认证插件时，宿主先初始化内置服务商插件。
+2. 启用 JavaScript 插件时，宿主等待项目依赖就绪。`file://` 指向本地模块或清单。遇到包名时，宿主先调用 `BunProc.install` 安装指定版本。
+3. 宿主构建、发布并导入带版本的模块，每个模块中同一工厂函数只调用一次。清单将后端模块与资源绑定到同一修订版本。工厂接收 `PluginInput`，返回 `Promise<Hooks>`。
 
 ## 4. 编写自己的 Plugin
 
@@ -63,23 +56,29 @@ export const MyPlugin: Plugin = async (ctx) => {
 }
 ```
 
-## 5. 全部 Hooks
+## 5. 插件钩子
 
-完整列表见 `packages/plugin/src/index.ts`。常用：
+`packages/plugin/src/index.ts` 的 `Hooks` 接口定义了各钩子的输入和输出。
 
-| Hook                                 | 时机                       |
-| ------------------------------------ | -------------------------- |
-| `event`                              | 任意 Bus 事件发布          |
-| `config`                             | 配置加载后                 |
-| `auth`                               | provider 认证扩展          |
-| `chat.message`                       | 收到新消息                 |
-| `chat.params`                        | LLM 请求参数构建后、发送前 |
-| `chat.headers`                       | LLM HTTP 头构建后          |
-| `shell.env`                          | shell 命令前注入 env       |
-| `tool.execute.before`                | 工具执行前（可改 args）    |
-| `tool.execute.after`                 | 工具执行后（可改输出）     |
-| `tool.definition`                    | 工具定义发给 LLM 前        |
-| `experimental.chat.system.transform` | system prompt 构建后       |
+| 钩子 | 用途 |
+| --- | --- |
+| `event` | 接收已发布的事件。 |
+| `config` | 读取项目配置。 |
+| `service` | 注册一项或多项服务。 |
+| `auth` | 提供服务商认证方式。 |
+| `provider` | 注册服务商或提供模型目录。 |
+| `chat.message` | 处理新消息及其内容片段。 |
+| `chat.params` | 调整模型请求参数。 |
+| `chat.headers` | 设置请求头。 |
+| `command.execute.before` | 在执行命令前处理输入。 |
+| `tool.definition` | 调整工具描述或参数结构。 |
+| `tool.execute.before` | 检查或修改工具参数。 |
+| `tool.execute.after` | 处理工具结果。 |
+| `shell.env` | 设置命令的环境变量。 |
+| `experimental.chat.messages.transform` | 转换对话消息。 |
+| `experimental.chat.system.transform` | 调整系统提示词。 |
+| `experimental.session.compacting` | 为会话压实提供上下文。 |
+| `experimental.text.complete` | 处理生成完毕的文本。 |
 
 ## 6. 在 config 中声明
 

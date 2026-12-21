@@ -17,6 +17,14 @@ This page explains how external systems call the OpenCorvus Mission and Task API
 | ZIP  | The archive format returned by `project-archive`.                                   |
 | ID   | Identifier, such as `taskID` or `missionID`.                                        |
 
+## Run your first Task
+
+Run `bun add @opencorvus-ai/sdk` and configure a model as described in [Quickstart](../../start/quickstart/). For a first integration, use a Git working tree and follow one Task through three calls.
+
+1. [Create the Task](#create-a-task) and keep the returned `task_id`.
+2. [Poll its status](#wait-for-a-task-to-become-inactive) every two seconds. Review the goals when the Task becomes inactive.
+3. [Download the project archive](#download-task-code) with the same directory and Task identifier.
+
 ## Mission Or Task
 
 A Task is one concrete work request. It has its own status, progress, conversation, execution evidence, and downloadable project archive. Creating work, checking a task, and downloading code use the Task API.
@@ -50,7 +58,7 @@ Single-task record reads are keyed by `taskID` and do not need a project directo
 
 When `OPENCORVUS_SERVER_PASSWORD` is set, requests need HTTP Basic Auth. The default username is `opencorvus`; `OPENCORVUS_SERVER_USERNAME` overrides it.
 
-The SDK appends the directory query parameter on project-scoped routes and handles Basic Auth:
+The SDK client supplies the project directory and Basic Auth for the examples below.
 
 ```typescript
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
@@ -64,7 +72,7 @@ const client = createOpenCorvusClient({
 
 ## Create A Task
 
-The minimal request needs `productPillar` (`code` or `work`), `request` and `promptProfile`. Configure a reachable model provider and an exact model first; see [Quickstart](../../start/quickstart/).
+The minimal request needs `productPillar` (`code` or `work`), `request` and `promptProfile`.
 
 ```typescript
 const created = await client.task.create({
@@ -90,7 +98,9 @@ Common fields:
 | `checks`        | Build, test, visual, and other acceptance checks.                                                    |
 | `metadata`      | Caller-owned metadata.                                                                               |
 
-Equivalent HTTP request:
+## Create a Task with curl
+
+Add `--user opencorvus` to have curl prompt for the password when Basic Auth is enabled.
 
 ```bash
 curl -X POST http://127.0.0.1:7878/task \
@@ -133,7 +143,9 @@ The snapshot reports whether work is running. Check delivery evidence before tre
 | `goals[]`                   | Stable Delivery Slice identity, current revision contract, and read-only execution/evidence/review/settlement progress. |
 | `sessionInvocationTopology` | Visible parent/child worker-Session invocation topology.                                                                |
 
-Polling example:
+## Wait for a Task to become inactive
+
+Poll the status endpoint for a single Task. When it becomes inactive, inspect the goals and delivery evidence before reporting success.
 
 ```typescript
 while (true) {
@@ -250,19 +262,25 @@ Response fields:
 | ----------- | -------------------------------------------------------------------------------------- |
 | `missionID` | Mission identifier. The server generates it when omitted.                              |
 | `sessionID` | Session that carries the Mission agent conversation.                                   |
+| `productPillar` | The Mission’s product pillar, `code` or `work`. |
 | `created`   | `true` identifies a launch request, including a replay of that request; an explicit resume of an existing Mission returns `false`. |
 
 Mission IDs may only use lowercase letters, digits, and hyphens, with length 1 to 64. One `(project, directory, missionID)` maps to exactly one Mission Session.
 
 After a wake or draft dispatch is accepted, the same request ID and input identify the original receipt even if the model catalog changes. Replaying an already closed execution returns its closed conflict. Use a new request ID and an available model for a new action.
 
-Equivalent HTTP request:
+Use the same request ID and text to retry the initial launch over HTTP.
 
 ```bash
 curl -X POST http://127.0.0.1:7878/mission/wake \
   -H "content-type: application/json" \
   -H "x-opencorvus-directory: D:\repo\my-project" \
-  -d "{\"text\":\"Turn the current CRM into a production-ready sales lead workspace.\",\"title\":\"Sales lead workspace\"}"
+  -d '{
+    "productPillar": "work",
+    "requestID": "launch-sales-lead-workspace",
+    "text":
+      "Turn the current CRM into a production-ready sales lead workspace."
+  }'
 ```
 
 ## Query Missions

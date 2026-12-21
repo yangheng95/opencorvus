@@ -9,11 +9,12 @@ OpenCorvus 的职责是把自然语言请求变成已验证的代码变更。当
 
 ## HTTP API 运行时分层
 
-HTTP 服务器（`packages/opencorvus/src/server/server.ts`）把路由切成两个真实层：
+`packages/opencorvus/src/server/server.ts` 先判断路由是否需要项目目录。需要时，客户端通过 `?directory=` 或 `x-opencorvus-directory` 请求头传入目录，`server/project-route-context.ts` 再按请求方法和规范化路径选择所需的最小上下文。
 
-- **Control plane（控制面）**：`/global/*`、`/auth/*`、`/ui/*`，以及 `/log`、`/shutdown`、`/restart`，挂载在 `Instance.provide` 中间件之前。即便没有打开项目目录也能工作。
-- **Project-scoped（项目作用域）**：操作当前工作区的路由（`/tasks`、`POST /task`、Task 写操作、`/session`、`/goal`、`/mcp`、`/experimental`、`/panel`、`/pty` 等）跑在 `Instance.provide({ directory, init: InstanceBootstrap })` 内部。目录来自 `?directory=` 或 `x-opencorvus-directory`。
-- **Task-record reads（Task 记录读取）**：`GET /task/{taskID}` 以及 Task 记录路由 `/status`、`/board`、`/progress`、`/events`、`/brief`、`/transcript`、`/interactions`、`/bindings`、`/operator-model-context` 和 Task conversation 读取路由都从 task 记录解析归属，不需要 `directory`。
+- **免传目录**的路由可在未打开项目时使用。例如 `/global/health` 和 `GET /task/{taskID}/status` 等 Task 记录读取操作，后者从 Task 记录确定项目归属。
+- **持久化项目上下文**通过 `PersistedProjectContext.provide` 访问已保存的项目状态，适用于 `DELETE /session/{sessionID}` 等删除操作。
+- **项目身份**通过 `Instance.provideProjectIdentity` 绑定工作区，无需启动执行运行时。典型路由包括 `GET /session`、`GET /mcp`、`POST /pty` 和 `POST /file/replace-plan`。
+- **完整运行时**通过 `Instance.provide({ directory, init: InstanceBootstrap })` 初始化项目，处理其余项目路由，包括 `POST /task` 和 `POST /mission/wake`。
 
 路由 handler 不直接读 `process.env`、不直连 SQL 表、不使用 `z.any()`。`bun run api:routes-check` 保护这条边界，`bun run docs:api` 从 OpenAPI 重新生成网页 API 参考。
 

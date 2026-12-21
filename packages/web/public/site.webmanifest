@@ -1,8 +1,6 @@
 {
   "name": "OpenCorvus",
   "short_name": "OpenCorvus",
-  "description": "Expert squads for long-running, complex work",
-  "start_url": "/",
   "display": "standalone",
   "background_color": "#f9f8f8",
   "theme_color": "#f9f8f8",
@@ -24,5 +22,8 @@
       "sizes": "any",
       "type": "image/svg+xml"
     }
-  ]
+  ],
+  "lang": "en",
+  "start_url": "/",
+  "description": "Expert squads for long-running, complex work"
 }

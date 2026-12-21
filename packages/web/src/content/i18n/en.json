@@ -1,4 +1,6 @@
 {
+  "app.manifest.description": "Expert squads for long-running, complex work",
+  "app.docs.notFound": "Document not found.",
   "expressiveCode.copyButtonCopied": "Copied!",
   "expressiveCode.copyButtonTooltip": "Copy to clipboard",
   "expressiveCode.terminalWindowFallbackTitle": "Terminal window",

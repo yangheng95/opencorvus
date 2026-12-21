@@ -1,0 +1,29 @@
+{
+  "name": "OpenCorvus",
+  "short_name": "OpenCorvus",
+  "display": "standalone",
+  "background_color": "#f9f8f8",
+  "theme_color": "#f9f8f8",
+  "icons": [
+    {
+      "src": "/web-app-manifest-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "zh-CN",
+  "start_url": "/zh-cn/",
+  "description": "用专家团协作完成长期、复杂的工作"
+}

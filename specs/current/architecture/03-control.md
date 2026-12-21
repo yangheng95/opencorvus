@@ -379,7 +379,7 @@ Slack 适配器位于 `packages/channel-runtime/src/adapters/slack.ts`，字段�
 - ~~`control-plane/session-proxy-middleware.ts`~~
 - ~~`control-plane/adaptors/`~~
 - ~~`control-plane/config.ts`~~
-- `control-plane/sse.ts` → `util/sse.ts`
+- `control-plane/sse.ts` → `server/sse.ts`
 - `control-plane/workspace.ts` → `workspace/workspace.ts`
 
 多工作区的代理 / SSE 透传不再需要单独一层 server，统一由 `src/server/` 承载路由。
@@ -655,6 +655,14 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **Continuous Goal 礼让**：目标范围内的会话仍有排队或已认领但尚未准入的输入时，`goalContinuationFrontier` 在规划与实际准入时均暂缓新续轮。执行器只领取待处理车道上的输入。判断车道和认领状态时沿用同一归约器，省去只改变正文的编辑事件。写入及发布视图仍使用完整版本。
 - 目标只使用所属会话本地输入判断执行进度、重试、恢复与后续模型选择。分支与侧聊的复制历史仍可见，`copySources` 为空数组也属于副本。只有复制历史时，首个目标从本会话配置开始，不接管原会话的交付。
 - **传输与快照一致**：`session.connected` 快照内联 `conversationSnapshot.inbox`，后续状态变化通过 `SessionInbox.Event.Updated` 经 `session-mirror` 以临时协议事件 `session.inbox.updated` 推送给连接端，前端以单调递增的 `revision` 守卫防止乱序覆盖。 本进程在最外层事务提交后发布对应视图、通知等待者并处理启动或取消后的恢复。准入使用与规范消息一起提交的版本，不等待消息补全后再次读取。读取视图时，条目和事件取自同一事务。其他进程只提交队列操作时，会话流在外部数据库提交通知后检查所选会话的队列序号。序号前进时按已提交事实重新投影队列，通过同一临时事件传递。暂停和恢复等活动状态仍可在相同序号更新。
+
+## 应用组合根与运行时依赖图
+
+命令行、服务端和桌面内嵌服务的入口在启动命令、取得项目租约或驱动恢复前导入 `packages/opencorvus/src/application/composition.ts`。组合根先加载同目录的 `project-composition.ts`，再安装控制面工具加载器、项目初始化与清理、会话与收件箱执行、Mission 派发与恢复以及调度恢复操作。安装只绑定操作，实际调用时才加载对应实现。
+
+- `packages/opencorvus/src/application/execution.ts` 定义各领域的类型化绑定。每项操作集同步安装一次并冻结。重复安装或在安装前读取都会报错。调用方通过绑定获取操作，执行域之间无需相互导入具体实现。
+- `packages/opencorvus/src/application/project-composition.ts` 安装项目生命周期、配置副作用、部署健康、扩展、回放资源和阶段工具工厂。独立压实可以准备项目资源和校验配置，无需启动会话或任务驱动器。
+- `packages/opencorvus/script/check/module-topology.ts` 对生产模块的静态运行时导入、再导出与字面量 `import()`、`require()` 构建组合图。**含环强连通分量（Strongly Connected Component，SCC）必须为零**。多模块环、单模块自环以及只在组合图中闭合的混合环都会使 `bun run check:module-topology` 失败，覆盖所有子系统。检查器另报静态、纯动态及涉及 `server/server.ts` 的环，列出出错分量的模块和内部边，同时检查禁用依赖与独立进程冷导入。
 
 ## 业务无关 `AgentLoop` 微内核与领域适配器边界
 

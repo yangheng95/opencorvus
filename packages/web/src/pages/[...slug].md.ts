@@ -1,56 +1,21 @@
 import type { APIRoute } from "astro"
-import { getCollection } from "astro:content"
-
-const DOC_ALIASES: Record<string, string> = {
-  "reference/sdk/api": "reference/api",
-  "zh-cn/reference/sdk/api": "zh-cn/reference/api",
-}
-
-function canonicalSlug(slug: string) {
-  return DOC_ALIASES[slug] ?? slug
-}
-
-function notFoundText(locals: unknown) {
-  if (typeof locals !== "object" || locals === null || !("t" in locals)) {
-    return "share.not_found"
-  }
-  const t = (locals as { t?: unknown }).t
-  if (typeof t !== "function") {
-    return "share.not_found"
-  }
-  const text = t("share.not_found")
-  if (typeof text === "string" && text.length > 0) {
-    return text
-  }
-  return "share.not_found"
-}
+import en from "../content/i18n/en.json"
+import zhCN from "../content/i18n/zh-CN.json"
 
 export async function getStaticPaths() {
+  const { getCollection } = await import("astro:content")
   const docs = await getCollection("docs")
-  return [
-    ...docs.map((doc) => ({
-      params: { slug: doc.id },
-    })),
-    ...Object.keys(DOC_ALIASES).map((slug) => ({
-      params: { slug },
-    })),
-  ]
+  return docs.map(({ id, body }) => ({ params: { slug: id }, props: { body } }))
 }
 
-export const GET: APIRoute = async ({ params, locals }) => {
-  const requestedSlug = params.slug || "index"
-  const slug = canonicalSlug(requestedSlug)
-  const docs = await getCollection("docs")
-  const doc = docs.find((d) => d.id === slug)
-  const notFound = notFoundText(locals)
-
-  if (!doc) {
-    return new Response(notFound, { status: 404, statusText: notFound })
+export const GET: APIRoute = ({ params, props }) => {
+  const chinese = params.slug?.split("/")[0] === "zh-cn"
+  const headers = {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Language": chinese ? "zh-CN" : "en",
   }
-
-  return new Response(doc.body, {
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-    },
-  })
+  if (typeof props.body !== "string") {
+    return new Response((chinese ? zhCN : en)["app.docs.notFound"], { status: 404, headers })
+  }
+  return new Response(props.body, { headers })
 }

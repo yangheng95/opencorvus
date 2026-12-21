@@ -8,6 +8,7 @@
  */
 
 import fs from "node:fs"
+import { nativePackageMatrix } from "./release-platform-contract"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -38,38 +39,7 @@ export interface BinaryPackageMatrixResult {
   reason?: string
 }
 
-export const BINARY_PACKAGE_MATRIX: readonly BinaryPackageMatrixRow[] = [
-  {
-    id: "linux-x64",
-    hostPlatform: "linux",
-    hostArch: "x64",
-    skipReason: "requires a Linux x64 host or WSL because the generated ELF must be verified on Linux",
-  },
-  {
-    id: "linux-arm64",
-    hostPlatform: "linux",
-    hostArch: "arm64",
-    skipReason: "requires a Linux ARM64 host; this script does not fake ARM64 runtime validation",
-  },
-  {
-    id: "darwin-x64",
-    hostPlatform: "darwin",
-    hostArch: "x64",
-    skipReason: "requires a macOS x64 host; macOS binaries are skipped off macOS",
-  },
-  {
-    id: "darwin-arm64",
-    hostPlatform: "darwin",
-    hostArch: "arm64",
-    skipReason: "requires a macOS ARM64 host; macOS binaries are skipped off macOS",
-  },
-  {
-    id: "windows-x64",
-    hostPlatform: "win32",
-    hostArch: "x64",
-    skipReason: "requires a Windows x64 host; Windows binaries are skipped off Windows",
-  },
-] as const
+export const BINARY_PACKAGE_MATRIX: readonly BinaryPackageMatrixRow[] = nativePackageMatrix
 
 export function parseBinaryMatrixArgs(argv: readonly string[]): BinaryPackageMatrixOptions {
   return {

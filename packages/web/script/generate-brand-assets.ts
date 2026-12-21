@@ -1,6 +1,8 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import sharp from "sharp"
+import en from "../src/content/i18n/en.json"
+import zhCN from "../src/content/i18n/zh-CN.json"
 import { coordinationDiagram } from "./coordination-artwork"
 
 /**
@@ -30,7 +32,7 @@ const CARD = {
 } as const
 
 const WORDMARK = "OpenCorvus"
-const TAGLINE = "Expert squads for long-running, complex work"
+const TAGLINE = en["app.manifest.description"]
 const KICKER = "Open source · MIT · Self-hosted"
 
 /**
@@ -107,12 +109,10 @@ async function writeManifestIcons(): Promise<void> {
   }
 }
 
-function writeWebManifest(): void {
-  const manifest = {
-    name: "OpenCorvus",
-    short_name: "OpenCorvus",
-    description: TAGLINE,
-    start_url: "/",
+export function writeWebManifests(): void {
+  const shared = {
+    name: WORDMARK,
+    short_name: WORDMARK,
     display: "standalone",
     background_color: CARD.page,
     theme_color: CARD.page,
@@ -122,7 +122,13 @@ function writeWebManifest(): void {
       { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
     ],
   }
-  writeFileSync(join(publicRoot, "site.webmanifest"), `${JSON.stringify(manifest, null, 2)}\n`)
+  for (const [file, lang, start_url, messages] of [
+    ["site.webmanifest", "en", "/", en],
+    ["site.zh-cn.webmanifest", "zh-CN", "/zh-cn/", zhCN],
+  ] as const) {
+    const manifest = { ...shared, lang, start_url, description: messages["app.manifest.description"] }
+    writeFileSync(join(publicRoot, file), `${JSON.stringify(manifest, null, 2)}\n`)
+  }
 }
 
 export async function generateWebsiteBrandAssets(): Promise<void> {
@@ -134,7 +140,7 @@ export async function generateWebsiteBrandAssets(): Promise<void> {
   copyFileSync(join(webRoot, "..", "..", "assets", "agent-teams-workflow.png"), join(publicRoot, "media", "agent-teams-workflow.png"))
   await writeOpenGraphCard()
   await writeManifestIcons()
-  writeWebManifest()
+  writeWebManifests()
 }
 
 if (import.meta.main) await generateWebsiteBrandAssets()

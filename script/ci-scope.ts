@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 
 export function classifyCIPaths(files: string[]): "docs" | "code" {
-  return files.every((file) => /^(?:docs\/|specs\/).+\.md$/.test(file) || /^[^/]+\.md$/.test(file)) ? "docs" : "code"
+  for (const file of files) {
+    if (file === "CHANGELOG.md" || /^packages\/web\/src\/content\/docs\/(?:[^/]+\/)*reference\/api\.mdx$/.test(file)) {
+      return "code"
+    }
+    if (!/^(?:docs\/|specs\/).+\.md$/.test(file) && !/^[^/]+\.md$/.test(file)) return "code"
+  }
+  return "docs"
 }
 
 export function resolveCIScope(input: { event: string; base?: string; cwd?: string }): "docs" | "code" {

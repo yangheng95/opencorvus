@@ -9,11 +9,12 @@ For a click-through source map of the current runtime, see [Enterprise architect
 
 ## HTTP API Runtime Layering
 
-The HTTP server (`packages/opencorvus/src/server/server.ts`) splits routes into two real layers:
+For each request, `packages/opencorvus/src/server/server.ts` checks whether the route requires a directory. For project routes, `server/project-route-context.ts` selects the least context needed for the method and normalized path. Supply the directory through `?directory=` or the `x-opencorvus-directory` header.
 
-- **Control plane** — `/global/*`, `/auth/*`, `/ui/*`, plus `/log`, `/shutdown`, `/restart` are mounted before the `Instance.provide` middleware. They work even when no project directory is open.
-- **Project-scoped** — routes that operate on the active workspace (`/tasks`, `POST /task`, task writes, `/session`, `/goal`, `/mcp`, `/experimental`, `/panel`, `/pty`, ...) run inside `Instance.provide({ directory, init: InstanceBootstrap })`. They require a project directory from `?directory=` or `x-opencorvus-directory`.
-- **Task-record reads** — `GET /task/{taskID}` and the task record routes `/status`, `/board`, `/progress`, `/events`, `/brief`, `/transcript`, `/interactions`, `/bindings`, `/operator-model-context`, and task conversation reads resolve ownership from the task record. They do not require `directory`.
+- **Directory-exempt** routes work without an open project. These include `/global/health` and Task record reads such as `GET /task/{taskID}/status`, which resolve ownership from the Task record.
+- **Persisted project context** lets operations such as `DELETE /session/{sessionID}` access stored project state through `PersistedProjectContext.provide`.
+- **Project identity** binds the workspace through `Instance.provideProjectIdentity` without bootstrapping the execution runtime. Examples include `GET /session`, `GET /mcp`, `POST /pty` and `POST /file/replace-plan`.
+- **Full runtime** initializes the project with `Instance.provide({ directory, init: InstanceBootstrap })` for remaining project routes, including `POST /task` and `POST /mission/wake`.
 
 Route handlers do not read `process.env`, open SQL tables directly, or use `z.any()`. `bun run api:routes-check` protects that boundary, and `bun run docs:api` regenerates the web API reference from OpenAPI.
 

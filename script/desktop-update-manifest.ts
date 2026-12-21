@@ -1,14 +1,9 @@
 import { desktopUpdateChannel, type DesktopUpdateChannel } from "./desktop-update-channel"
 import { releaseVersionMetadata } from "./release-version"
 import { overlayUpdaterContract } from "./release-asset-contract"
+import { nativeReleasePlatforms } from "./release-platform-contract"
 
-export const DESKTOP_UPDATE_PLATFORMS = [
-  "linux-x64",
-  "linux-arm64",
-  "darwin-x64",
-  "darwin-arm64",
-  "windows-x64",
-] as const
+export const DESKTOP_UPDATE_PLATFORMS = nativeReleasePlatforms.map(({ nativePlatform }) => nativePlatform)
 
 export interface DesktopUpdateManifest {
   version: string

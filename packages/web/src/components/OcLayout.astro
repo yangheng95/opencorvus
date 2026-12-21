@@ -46,7 +46,7 @@ const ogImage = new URL(socialImage ?? `${publicBase}/og.png`, config.url).href
     <meta name="theme-color" content="#f9f8f8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <Favicon />
-    <link rel="manifest" href={`${publicBase}/site.webmanifest`} />
+    <link rel="manifest" href={`${publicBase}/${locale === "zh-cn" ? "site.zh-cn.webmanifest" : "site.webmanifest"}`} />
     <link rel="canonical" href={canonicalUrl} />
     <link rel="alternate" hreflang={locale === "zh-cn" ? "en" : "zh-CN"} href={new URL(languageHref, config.url).href} />
     <meta property="og:title" content={title} />
