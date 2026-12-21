@@ -8,7 +8,7 @@ import {
   type RsiGenerationItem,
   type RsiSkillItem,
 } from "../../../services/rsi-genome"
-import { formatTimestamp } from "../rsi-control"
+import { formatTimestamp, reasonLabel } from "../rsi-control"
 import { recommendedSkillAction, findConversationForGeneration } from "../rsi-presentation"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import { localeTag, t, tc } from "../../../utils/i18n"
@@ -365,6 +365,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
           <div class="rsi-genome-card-list" data-ui="rsi-generations-list">
             <For each={data().recentGenerations}>
               {(gen: RsiGenerationItem) => {
+                const related = () => findConversationForGeneration(gen, conversations())
                 const statusBadge = () => {
                   if (gen.isActive) return { tone: "ok" as BadgeTone, text: t("rsi.generation.active") }
                   if (gen.isStaged) return { tone: "warn" as BadgeTone, text: t("rsi.staged.badge") }
@@ -415,6 +416,9 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                       </div>
                     </div>
 
+                    <Show when={gen.status === "experimental" && reasonLabel(related()?.reasonCode ?? "")}>
+                      {(reason) => <p class="rsi-genome-item-summary">{reason()}</p>}
+                    </Show>
                     <Show when={gen.versionNotes || gen.hypothesis}>
                       <p class="rsi-genome-item-summary">{gen.versionNotes || gen.hypothesis}</p>
                     </Show>
@@ -430,7 +434,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                         {t("rsi.generation.view_diff")}
                       </Button>
 
-                      <Show when={findConversationForGeneration(gen, conversations())}>
+                      <Show when={related()}>
                         {(conversation) => (
                           <Button
                             type="button"

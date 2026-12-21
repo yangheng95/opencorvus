@@ -487,6 +487,25 @@ test("a checked first delivery informs a project without a second request or a f
     id: "daily", projectID, sessionID: "ses_inventory", occurrenceID: "inventory", kind: "verified_workspace_delivery",
     fingerprint: null, turns, parts: [],
   }])
+  Database.immediateTransaction(db => {
+    db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+      VALUES('trial',${"project:" + projectID},'trial','trial','evolve','{}','rejected','rejected',${now},${now},${now})`)
+    for (const purpose of ["qualification", "publication"]) {
+      db.run(sql`INSERT INTO rsi_evaluation_plan VALUES(${purpose},'trial',${purpose},'{}',${now},0,'passed')`)
+      db.run(sql`INSERT INTO rsi_plan_member VALUES(${purpose},'daily','daily','{"bucket":"hot"}',1)`)
+      for (const arm of ["base", "candidate"]) {
+        const receipt = purpose === "publication" && arm === "candidate"
+          ? { skills: [{ complete: true, load: "part_load" }] }
+          : {}
+        db.run(sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state,evidence_ref,started_ms,ended_ms)
+          VALUES(${purpose + arm},${purpose},'daily',${arm},1,1,'pass',${JSON.stringify(receipt)},${now - 1},${now})`)
+      }
+    }
+  })
+  expect(developmentEvidence(scope)).toMatchObject([{
+    qualification: { completed: 2, passed: 2, authorizedMemoryRuns: 0, withSkillLoad: 0 },
+    loadedSkillTrials: { pairs: 1, basePassed: 1, candidatePassed: 1, baseCalls: 0, candidateCalls: 0 },
+  }])
 })
 
 test("an authorized revised delivery reaches learning without inflating the recurring signal count", async () => {

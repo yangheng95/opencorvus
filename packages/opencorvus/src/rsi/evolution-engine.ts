@@ -21,7 +21,7 @@ import { criticContracts, type Reason } from "./meta-regression-suite"
 import { Database } from "@/storage/db"
 import { QualityDiversity } from "./quality-diversity"
 import { evolutionPolicy, pointer as readPointer } from "./operator-policy"
-import { SkillCrystallizer } from "./skill-crystallizer"
+import { SkillCrystallizer, skillDecisionGuidance } from "./skill-crystallizer"
 import { developmentEvidence, parentWindow, type ObservationWindow } from "./trace-projection"
 import {
   RsiDomainError,
@@ -326,16 +326,17 @@ export namespace RsiEvolutionEngine {
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       moduleConstraint,
+      ...(authorizedModules.includes("skill") ? [skillDecisionGuidance] : []),
       builtinToolConstraint,
-      ...(input.note ? ["", "## Operator Guidance", input.note, ""] : []),
       ...(allowExpertSquad ? ["", EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE] : []),
-      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
       '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":2,"evidenceRefs":["revision-or-occurrence-id"],"edits":[{"path":"expert-squads/example-workflow/expert-squad.jsonc","content":"..."},{"path":"expert-squads/example-workflow/README.md","content":"..."}]}',
       "",
       "Edit search_parent. Use deployed_effective for comparison only. Cite evidence by id or occurrenceID.",
+      ...(input.note ? ["", "## Operator Guidance", input.note, ""] : []),
+      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
     ].join("\n")
     const { messages } = packContext({
       config,

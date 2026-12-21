@@ -175,7 +175,7 @@ export function publicationFamilies(plan: FrozenPlan, rows: Parameters<typeof in
   if (assistedCoverage([...groups.values()]) === "sufficient") return measured.families
 }
 
-type FamilyResult = Group & {
+export type FamilyResult = Group & {
   base: number
   candidate: number
   repeats: number
@@ -186,6 +186,7 @@ export function projectBenefit(
   results: readonly FamilyResult[],
   families: ReadonlySet<string>,
   seedKey = JSON.stringify([...families].sort()),
+  release: "automatic" | "assisted" = "automatic",
 ) {
   const members = results.filter((m) => families.has(m.familyID))
   const policy = releaseRequirements
@@ -193,8 +194,8 @@ export function projectBenefit(
   const holdout = members.filter((m) => m.bucket === "anchor_holdout" || m.bucket === "ood_holdout")
   if (
     members.length !== families.size ||
-    hot.length < policy.automaticDevelopment ||
-    holdout.length < policy.automaticHoldout ||
+    hot.length < (release === "automatic" ? policy.automaticDevelopment : policy.assistedPerGroup) ||
+    holdout.length < (release === "automatic" ? policy.automaticHoldout : policy.assistedPerGroup) ||
     new Set(members.map((m) => m.familyID)).size !== members.length ||
     members.some(
       (m) =>

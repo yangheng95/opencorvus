@@ -89,6 +89,10 @@ export function reasonLabel(reason: string) {
       return t("rsi.reason.toolEvidence")
     case "skill_intervention_unproven":
       return t("rsi.reason.skillEvidence")
+    case "skill_memory_unproven":
+      return t("rsi.reason.skillMemory")
+    case "skill_benefit_unproven":
+      return t("rsi.reason.skillBenefit")
     case "skill_promotion_evidence_required":
       return t("rsi.reason.promotion")
     case "stable_failure_sample":

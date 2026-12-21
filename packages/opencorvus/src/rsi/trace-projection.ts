@@ -179,6 +179,19 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
 }
 
 export interface PublicDevelopmentEvidence {
+  loadedSkillTrials?: {
+    pairs: number
+    basePassed: number
+    candidatePassed: number
+    baseCalls: number
+    candidateCalls: number
+  }
+  qualification?: {
+    authorizedMemoryRuns: number
+    completed: number
+    passed: number
+    withSkillLoad: number
+  }
   id: string
   projectID: string
   turns: { text: string }[]
@@ -203,7 +216,9 @@ export function developmentEvidence(input: {
   const window = input.window ?? { sinceMs: 0, throughMs: Date.now() }
   return Database.use((db) =>
     db
-      .all<Omit<PublicDevelopmentEvidence, "turns" | "parts"> & {
+      .all<Omit<PublicDevelopmentEvidence, "turns" | "parts" | "qualification" | "loadedSkillTrials"> & {
+        loadedSkillTrials: string | null
+        qualification: string | null
         turns: string
         parts: string
       }>(
@@ -226,15 +241,48 @@ export function developmentEvidence(input: {
               json_object('tool','bash','outcome','completed','exit',0))
  FROM repeated_commands
  )
- SELECT * FROM evidence
+ SELECT evidence.*, (SELECT json_object(
+    'completed',count(*),'passed',sum(a.state='pass'),
+    'authorizedMemoryRuns',sum(CASE WHEN json_type(m.context_ref,'$.initialSessionMemory')='object'
+      AND EXISTS (SELECT 1 FROM session_event e WHERE e.session_id=a.session_id AND e.kind='session_control'
+        AND json_extract(e.payload,'$.control_kind')='active_prefix_snapshot'
+        AND json_extract(e.payload,'$.project_memory_range.length')>0) THEN 1 ELSE 0 END),
+    'withSkillLoad',sum(EXISTS (SELECT 1 FROM message msg JOIN tool_part_request q ON q.message_id=msg.id
+      JOIN tool_part_outcome o ON o.request_part_id=q.id WHERE msg.session_id=a.session_id
+        AND json_extract(q.data,'$.tool') IN ('skill','mission_skill')
+        AND json_extract(q.data,'$.input.name') IS NOT NULL AND json_extract(o.data,'$.outcome')='completed')))
+   FROM rsi_plan_member m JOIN rsi_evaluation_plan p ON p.id=m.plan_id JOIN rsi_capsule_run a USING(plan_id,pair_id)
+   WHERE m.revision_id=evidence.id AND p.purpose='qualification' AND p.state='passed'
+     AND a.state IN ('pass','fail') AND a.ended_ms<=${window.throughMs}
+     AND EXISTS (SELECT 1 FROM development d WHERE d.revision=m.revision_id)
+   HAVING count(*)>0) qualification,
+ (SELECT json_object(
+    'pairs',count(*),'basePassed',sum(b.state='pass'),'candidatePassed',sum(c.state='pass'),
+    'baseCalls',sum((SELECT count(*) FROM rsi_budget_reservation WHERE run_id=b.id AND state='settled')),
+    'candidateCalls',sum((SELECT count(*) FROM rsi_budget_reservation WHERE run_id=c.id AND state='settled')))
+   FROM rsi_plan_member m JOIN rsi_evaluation_plan p ON p.id=m.plan_id
+   JOIN rsi_operation op ON op.id=p.op_id
+   JOIN rsi_capsule_run b USING(plan_id,pair_id) JOIN rsi_capsule_run c USING(plan_id,pair_id,rep)
+   WHERE m.revision_id=evidence.id AND p.purpose='publication'
+     AND op.scope_key=${key} AND op.updated_ms<=${window.throughMs}
+     AND op.state IN ('rejected','promoted','activated')
+     AND json_extract(m.context_ref,'$.bucket')='hot'
+     AND EXISTS (SELECT 1 FROM development d WHERE d.revision=m.revision_id)
+     AND b.arm='base' AND c.arm='candidate' AND b.state IN ('pass','fail') AND c.state IN ('pass','fail')
+     AND EXISTS (SELECT 1 FROM json_each(c.evidence_ref,'$.skills') s
+       WHERE json_extract(s.value,'$.complete') AND json_type(s.value,'$.load')='text')
+   HAVING count(*)>0) loadedSkillTrials
+ FROM evidence
  WHERE (${input.sessionID ?? null} IS NULL OR sessionID=${input.sessionID ?? null})
  AND (${input.occurrenceID ?? null} IS NULL OR occurrenceID=${input.occurrenceID ?? null})
  AND (${input.projectID ?? null} IS NULL OR projectID=${input.projectID ?? null})
  ORDER BY fingerprint IN (SELECT value FROM json_each(${JSON.stringify(input.focusFingerprints ?? [])})) DESC,
    kind='observed_command_exits',id,occurrenceID,parts LIMIT 20`,
       )
-      .map(({ turns, parts, ...row }) => ({
+      .map(({ turns, parts, qualification, loadedSkillTrials, ...row }) => ({
         ...row,
+        ...(loadedSkillTrials && { loadedSkillTrials: JSON.parse(loadedSkillTrials) }),
+        ...(qualification && { qualification: JSON.parse(qualification) }),
         turns: (JSON.parse(turns) as { text: string }[]).map(({ text }) => ({ text: sanitizeMemoryText(text) })),
         parts: JSON.parse(parts) as PublicDevelopmentEvidence["parts"],
       })),

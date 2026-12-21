@@ -26,6 +26,14 @@ import {
 
 const log = Log.create({ service: "rsi.skill-crystallizer" })
 
+// One distinction for the curator, direct crystallization and broader proposals.
+export const skillDecisionGuidance = `Distinguish facts from methods before proposing a skill.
+Use the current request for one-off details. Stable preferences, project vocabulary, assignments, conventions, exceptions and corrected facts belong in existing memory. Repetition does not turn them into a procedure.
+Ask what would still fail if the same assistant had the current facts and conventions in memory. If the answer is "nothing", or the evidence does not establish a shared procedural gap, choose noop for that change. Do not turn a lookup into a checklist or copy values from past deliveries into a skill.
+A useful skill supplies a repeatable decision procedure, recovery or independent verification that works with different inputs. State the missing operation, evidence for it, and how it should improve successful deliveries or reduce work compared with the same memory alone. Respect current overrides. State the scope in terms of the requested operation, and use existing context for facts that are already available.
+Qualification runs compare the same version. A later user update can supply new facts. Success with authorized memory and no skill load is evidence against a missing method. Missing memory, partial records and tool exit counts alone cannot establish a benefit.
+loadedSkillTrials summarizes earlier pairs for this development revision with an actual candidate load. Calls count settled requests on the completed attempts. Treat repeated measurements as one source. If comparable work already passed directly and loading a skill added work, choose noop for that issue unless new evidence identifies a distinct unmet need. A rejected or unused procedure needs new evidence before another attempt.`
+
 const NoopDecision = z.strictObject({
   action: z.literal("noop"),
   reason: z.string().optional(),
@@ -169,9 +177,10 @@ export namespace SkillCrystallizer {
       "Use only the authorized actions below, even if the general guidance describes other actions.",
       "Return a single JSON object matching this schema.",
       JSON.stringify(decisionContract(input.allowedModules)),
-      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "",
       "Use the authorized development evidence and existing skill inventory below.",
+      ...(skillsAllowed ? [skillDecisionGuidance] : []),
+      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
     ].join("\n")
 
     const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`

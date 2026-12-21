@@ -1,7 +1,8 @@
 import { KernelLimits } from "./kernel-limits"
 import { intervention } from "./skill-exposure"
 import { isDeepStrictEqual } from "node:util"
-import { publicationFamilies, globalEvidence } from "./generalization"
+import { globalEvidence } from "./generalization"
+import { eligibleFamilies, projectSkillBenefit } from "./project-skill-benefit"
 import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
 import type { MetaEvaluationPlan } from "./meta-evaluation"
@@ -148,8 +149,15 @@ export namespace RsiEvaluator {
       }))
     const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
     const reports = EvaluationPlan.reports(rows, state)
+    const skillBenefit = rows.length && rows.every(r => r.state === "pass" || r.state === "fail")
+      ? Database.use(db => projectSkillBenefit(db, plan, rows)?.summary)
+      : undefined
     let reason: string | undefined
-    if (plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail"))
+    if (state === "passed" && skillBenefit?.assisted === "insufficient")
+      reason = skillBenefit.incomplete
+        ? "unsettled_usage"
+        : skillBenefit.covered ? "skill_benefit_unproven" : "skill_memory_unproven"
+    else if (plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail"))
       reason = "stable_failure_sample"
     else if (state === "insufficient" && rows.some((r) => r.state === "infra")) reason = EvaluationPlan.inputUnavailable
     else if (state === "insufficient" && !intervention(plan, rows).complete)
@@ -157,7 +165,7 @@ export namespace RsiEvaluator {
         ? "micro_tool_intervention_unproven"
         : "skill_intervention_unproven"
     else reason = rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
-    return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
+    return { reports, replayPlanID: plan.id, state, reason, skillBenefit, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }
   export function qualifiedFamilies(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {
     const plan = db.get<{ frozen: string }>(
@@ -221,7 +229,7 @@ export namespace RsiEvaluator {
           if (!attempts.delete(JSON.stringify([member.pair_id, arm, rep]))) return
     }
     if (attempts.size) return
-    const families = publicationFamilies(frozen, rows)
+    const families = eligibleFamilies(db, frozen, rows)
     if (!families) return
     let demonstrated = false
     for (const { pair, baseStable, candidateStable, delta } of EvaluationPlan.comparisons(rows)) {

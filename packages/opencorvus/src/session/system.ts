@@ -2,7 +2,7 @@ import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { createHash } from "node:crypto"
 import os from "os"
 import { asSchema, jsonSchema, type Instructions, type SystemModelMessage, type Tool as AITool } from "ai"
-import z from "zod"
+import { memoryRange, readProjectMemorySlice } from "./project-memory-range"
 import { Instance } from "../project/instance"
 import { ProjectInstanceContext, ProjectReplayContext } from "../project/instance-context"
 import { createInstanceState } from "../project/instance-state"
@@ -74,13 +74,6 @@ export namespace SystemPrompt {
 
   // Index only the exact injected section in the admitted prefix. Persisting
   // a second copy would let compaction and a reopened turn disagree.
-  const memoryRange = z.object({
-    version: z.literal(1),
-    key: z.string(),
-    start: z.number().int().nonnegative(),
-    length: z.number().int().nonnegative(),
-  })
-
   function locateMemory(system0: string, source?: ProjectMemorySource) {
     if (!source) return
     const text = source.text ?? ""
@@ -115,14 +108,9 @@ export namespace SystemPrompt {
         const source = owner && replayMemorySource(owner.runID, sessionID, projectID)
         const prefix = source ? source.prefix : latestPrefixPayload(sessionID, ["tools"])
         const expected = source ? windowKey(source.sessionID, source.projectID, 0) : key
-        const range = memoryRange.safeParse(prefix?.project_memory_range).data
-        if (!range || range.key !== expected || typeof prefix?.system0 !== "string" ||
-            range.start + range.length > prefix.system0.length) {
-          if (source) throw new RsiDomainError("workspace_unreproducible")
-          return
-        }
-        const end = range.start + range.length
-        return range.length ? prefix.system0.slice(range.start, end) : null
+        const text = readProjectMemorySlice(prefix, expected)
+        if (source && text === undefined) throw new RsiDomainError("workspace_unreproducible")
+        return text
       },
     }
   }
@@ -383,8 +371,8 @@ export namespace SystemPrompt {
       "",
       mission
         ? "Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect `<available_skills>` before planning."
-        : "Inspect `<available_skills>` before planning or tool use. For optional Skills, identify the specific decision or operation missing from the available context. When a Skill lists request cues, the user's request must express one of those intents and need the procedure in its scope. Shared subject matter, timing or output format alone is insufficient. Saving, copying or moving unchanged bytes is ordinary file handling, even for a named format. Format Skills apply when working on the contents.",
-      `Reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow the instructions and supporting passages still in context. Before work, load missing or changed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
+        : "For optional Skills, start from the user's instructions, project memory and actual task inputs. Do the work directly when these already tell you how. Even an exact match to scope or request cues only indicates relevance. Load a Skill only when it supplies a method for a specific operation you cannot reliably perform from these sources. Checking a known convention again, a missing fact, or a shared subject or format does not justify a load. Respect the listed request intents. Saving, copying or moving unchanged bytes is ordinary file handling. Format Skills apply when working on the contents.",
+      `For a required ${label}, reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow the instructions and supporting passages still in context. Load needed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
       `For each new user directive \`@${directive}("<exact-name>")\`, you must call \`${toolID}\` with that exact name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"

@@ -285,6 +285,7 @@ async function modelContext(scope: ScopeRef) {
 }
 
 interface Evidence {
+  skillBenefit?: Awaited<ReturnType<typeof RsiEvaluator.evaluateGeneration>>["skillBenefit"]
   operationID: string
   candidateTreeOID: string
   baseline: string
@@ -728,6 +729,7 @@ export namespace RsiPublicationAuthority {
       replayPlanID,
       state: planState,
       reason: planReason,
+      skillBenefit,
     } = await RsiEvaluator.evaluateGeneration(ctx, basis, {
       base: active,
       candidate: candidate.tree,
@@ -745,7 +747,7 @@ export namespace RsiPublicationAuthority {
         participant: "gateway",
         kind: "evaluation",
         status: "completed",
-        metadata: { replayPlanID, planState, planReason: planReason ?? null, reports, candidateCommit: sha },
+        metadata: { replayPlanID, planState, planReason: planReason ?? null, reports, skillBenefit, candidateCommit: sha },
       })
       RsiConversation.notifyStateInTransaction(db, correlationID)
     })
@@ -754,7 +756,7 @@ export namespace RsiPublicationAuthority {
       deterministicAntiOverfittingCheck({
         changedEntries: manifest.changed_assets.map((x) => [x.key, candidate.tree.get(x.key) ?? null]),
       }) ??
-      (planState === "passed" && reports.every((x) => x.total > 0)
+      (planState === "passed" && skillBenefit?.assisted !== "insufficient" && reports.every((x) => x.total > 0)
         ? await RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
             conversation: { correlationID, operationID, scopeKey },
@@ -766,7 +768,7 @@ export namespace RsiPublicationAuthority {
               edits: [...proposal.edits],
               evidenceRefs: [...proposal.evidenceRefs],
             },
-            aggregate: { reports, review: changes.review },
+            aggregate: { reports, skillBenefit, review: changes.review },
             inspection: candidate.inspection,
             abort: ctx.signal,
           })
@@ -790,6 +792,7 @@ export namespace RsiPublicationAuthority {
           )
         : undefined
     const evaluation: Evidence = {
+      skillBenefit,
       operationID,
       candidateTreeOID: basis.candidateTreeOID,
       baseline: req.expected.activationID,
@@ -835,7 +838,9 @@ export namespace RsiPublicationAuthority {
         basis.effectiveTier <= 2 &&
         policy.autoEvolveEnabled &&
         policy.projectAutoActivation === true &&
-        automaticProjectBenefit(db, replayPlanID, families)
+        (skillBenefit
+          ? skillBenefit.automatic !== "insufficient"
+          : automaticProjectBenefit(db, replayPlanID, families))
       const stage = eligible && !automatic
       db.insert(Generation)
         .values({

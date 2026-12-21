@@ -10,7 +10,7 @@ import { RsiBudgetLedger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
 import { activeDaysInWindow, lastSettledCurationWatermarkMs } from "./learning-queue"
 import type { evolutionPolicy, observationRequirements } from "./operator-policy"
-import { SkillCrystallizer } from "./skill-crystallizer"
+import { SkillCrystallizer, skillDecisionGuidance } from "./skill-crystallizer"
 import { developmentEvidence, observationWindow } from "./trace-projection"
 import {
   RsiAssetKindSchema,
@@ -35,6 +35,8 @@ You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual
 Use observationRequirements for the configured thresholds. windowHours and activeDays describe the history actually observed. When minActiveDays is one, assess recurrence across independent sessions within the window. Evidence across days is optional in that case. Meeting the thresholds alone provides no evidence of benefit.
 
 ## Curation Discipline
+${skillDecisionGuidance}
+
 An observed_command_exits entry is project telemetry. It records a nonzero exit followed by a later zero exit in one completed occurrence, recurring across sessions. Its empty turns protect private inputs. The commands may be different. Infer neither the program names nor the correctness of a deliverable from exit codes alone.
 1. **High Bar — Default to \`noop\`**:
    - Return \`{"action":"noop","summary":"..."}\` for sporadic incidents, user typos, transient environment hiccups, contradictory signals, or narrow single-task noise without a reusable pattern. Explain the specific gap in the evidence.
@@ -521,7 +523,6 @@ export namespace RsiRuntimeCurator {
     const { pruneCandidateSkills, ...summary } = digest.summary
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
-      ...(input.note ? ["", "## Operator Guidance", input.note, ""] : []),
       `Authorized Modules: [${input.limits.allowedModules.join(", ")}]`,
       `allowBuiltinToolEvolution: ${input.limits.allowBuiltinToolEvolution}`,
       "",
@@ -530,6 +531,7 @@ export namespace RsiRuntimeCurator {
       "or",
       '{"action":"request_evolution","mode":"crystallize"|"evolve"|"prune","summary":"Recurring pattern in the observed work","hypothesis":"Concrete falsifiable improvement hypothesis for downstream proposal and replay verification","targetModules":["skill"],"recommendedTier":1,"focusFingerprints":["..."]}',
       "",
+      ...(input.note ? ["## Operator Guidance", input.note, ""] : []),
       "## Time-Window Summary",
       JSON.stringify({
         ...summary,
