@@ -12,10 +12,11 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { activeTaskID, boardStore, loadBoard } from "../../store/board"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { apiPrincipal } from "../../services/api-state"
+import { ApiAuthorityChangedError, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { appStore } from "../../store/app"
 import { activeDirectory, browseDirectory, openDirectory, pathRevealLabelKey } from "../../services/workspace"
-import { loadMeta, loadVcsBranches, switchVcsBranch, type VcsBranch } from "../../services/meta"
+import { invalidateVcsBranches, loadMeta, loadVcsBranches, switchVcsBranch, type VcsBranch } from "../../services/meta"
 import { formatNumber, localeTag, t } from "../../utils/i18n"
 import { AppLog } from "../../utils/log"
 import { canInitGit, initGitCurrent } from "../../utils/git"
@@ -150,24 +151,34 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   })
   let worktreeRefreshButton: HTMLButtonElement | undefined
   let worktreeReadFeedback: HTMLDivElement | undefined
-  const [preserved, setPreserved] = createSignal<WorktreeRemoval[]>([])
-  function showPreserved(results: WorktreeRemoval[]) {
-    const warnings = results.filter((result) => result.receipt.status === "removed_with_preservation")
-    if (!warnings.length) return
-    setPreserved((previous) => [...previous, ...warnings])
-    openRuntimePanel()
+  type Cleanup = { owner: string; authority: ApiAuthority; accepted: WorktreeRemoval[]; remaining: string[] }
+  const [cleanups, setCleanups] = createSignal<Cleanup[]>([])
+  const cleanupOwner = (directory: string) => {
+    const server = new URL(getServerUrl())
+    return JSON.stringify([server.origin, server.pathname, apiPrincipal(), projectDirectoryKey(directory)])
   }
-  const cleanupWarning = createMemo(() =>
-    preserved()
-      .flatMap(({ directory, receipt }) =>
-        receipt.status === "removed_with_preservation"
-          ? receipt.preservations.map(({ operation, code, message }) =>
-              t("worktree.preserved", { directory, operation, code, message }),
-            )
-          : [],
-      )
-      .join("\n"),
-  )
+  const currentCleanupOwner = createMemo(() => {
+    captureApiAuthority()
+    return cleanupOwner(dir())
+  })
+  function recordCleanup(owner: string, authority: ApiAuthority, targets: readonly ProjectWorktreeInfo[], accepted: WorktreeRemoval[]) {
+    const completed = new Set(accepted.map(item => item.occurrenceID))
+    const remaining = targets.filter(item => !completed.has(item.occurrenceID)).map(item => item.directory)
+    if (!accepted.length || (!remaining.length && !accepted.some(item => item.receipt.status === "removed_with_preservation"))) return
+    setCleanups(previous => [...previous, { owner, authority, accepted, remaining }])
+    if (isApiAuthorityCurrent(authority) && owner === currentCleanupOwner()) openRuntimePanel()
+  }
+  const cleanupWarning = createMemo(() => cleanups()
+    .filter(item => item.owner === currentCleanupOwner())
+    .flatMap(({ accepted, remaining }) => [
+      ...(remaining.length ? [t("worktree.cleanup_partial", {
+        accepted: accepted.map(item => item.directory).join(", "), remaining: remaining.join(", "),
+      })] : []),
+      ...accepted.flatMap(({ directory, receipt }) => receipt.status === "removed_with_preservation"
+        ? receipt.preservations.map(({ operation, code, message }) =>
+          t("worktree.preserved", { directory, operation, code, message }))
+        : []),
+    ]).join("\n"))
   const [operationError, setOperationError] = createSignal("")
   const [deletingWorktrees, setDeletingWorktrees] = createSignal(new Set<string>())
   const [bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory] = createSignal("")
@@ -176,13 +187,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   let lastWorktreeLoadedAt = 0
   let lastMetaOpenedKey = ""
   let lastMetaOpenedAt = 0
-  let warmBranchesCache:
-    | {
-        key: string
-        branches: VcsBranch[]
-      }
-    | undefined
-  let warmBranchesInFlightKey = ""
+
   const [acceptedFileCount, setAcceptedFileCount] = createSignal<{
     key: string
     count: number
@@ -586,7 +591,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     setLocalEnvironmentPending("saving")
     setLocalEnvironmentFeedback(undefined)
     try {
-      await patchConfig(diff, { ...currentProjectConfigRequestOptions(), authority })
+      await patchConfig({ ...diff, expectedLocalEnvironment: baseline ?? null }, { ...currentProjectConfigRequestOptions(), authority })
       if (ownsSave()) {
         localEnvironmentBaseline = undefined
         setLocalEnvironmentOpen(false)
@@ -598,6 +603,10 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
       if (result.kind === "committed") {
         setLocalEnvironmentDraft(configuredLocalEnvironment(result.config))
         setLocalEnvironmentFeedback({ kind: "committed", diagnostic })
+      } else if (result.kind === "conflict") {
+        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic: t("project_runtime.environment_conflict", {
+          fields: result.fields.join(", "),
+        }) })
       } else if (result.kind === "rejected") {
         setLocalEnvironmentFeedback({ kind: "rejected", diagnostic })
       } else {
@@ -808,33 +817,10 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     }
   }
 
-  function warmBranchCacheKey(authority: ApiAuthority, selectionEpoch: number, directory: string): string | undefined {
-    const current = lastVcs()
-    if (!current?.initialized || !current.commit) return undefined
-    return `${authority.revision}:${selectionEpoch}:${directory}:${current.branch ?? ""}:${current.commit}`
-  }
-
   function prewarmVcsBranches(): void {
     const directory = dir().trim()
-    if (!directory || !appStore.connected || !gitMetadataFresh()) return
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const key = warmBranchCacheKey(authority, selectionEpoch, directory)
-    if (!key || warmBranchesCache?.key === key || warmBranchesInFlightKey === key) return
-    warmBranchesInFlightKey = key
-    void loadVcsBranches(directory, authority)
-      .then((branches) => {
-        if (
-          ownsProject(authority, directory, selectionEpoch) &&
-          warmBranchCacheKey(authority, selectionEpoch, directory) === key
-        ) {
-          warmBranchesCache = { key, branches }
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (warmBranchesInFlightKey === key) warmBranchesInFlightKey = ""
-      })
+    if (!directory || !appStore.connected || !gitMetadataFresh() || !lastVcs()?.initialized) return
+    void loadVcsBranches(directory, captureApiAuthority()).catch(() => undefined)
   }
 
   function warmRuntimeProjections(): void {
@@ -843,7 +829,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     prewarmVcsBranches()
   }
 
-  async function openBranchMenu(anchor: HTMLElement, forceReload = false): Promise<void> {
+  async function openBranchMenu(anchor: HTMLElement): Promise<void> {
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const directory = dir().trim()
@@ -858,25 +844,18 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     setBranchError("")
     const request = new AbortController()
     const ownsIntent = () => ownsMenu() && branchMenu()?.request === request
-    const cacheKey = !forceReload ? warmBranchCacheKey(authority, selectionEpoch, directory) : undefined
     let branches: VcsBranch[] = []
     let failure: string | undefined
-    if (cacheKey && warmBranchesCache?.key === cacheKey) {
-      branches = warmBranchesCache.branches
-    } else {
-      setBranchMenu({ phase: "reading", request })
-      try {
-        branches = await loadVcsBranches(directory, authority, request.signal)
-        const latestKey = warmBranchCacheKey(authority, selectionEpoch, directory)
-        if (latestKey && ownsIntent()) warmBranchesCache = { key: latestKey, branches }
-      } catch (error) {
-        if (!ownsIntent()) return
-        failure = errorMessage(error)
-        setBranchError(failure)
-        AppLog.warn("ui", "Failed to load project branches", { directory, error: failure })
-      }
+    setBranchMenu({ phase: "reading", request })
+    try {
+      branches = await loadVcsBranches(directory, authority, request.signal)
+    } catch (error) {
       if (!ownsIntent()) return
+      failure = errorMessage(error)
+      setBranchError(failure)
+      AppLog.warn("ui", "Failed to load project branches", { directory, error: failure })
     }
+    if (!ownsIntent()) return
 
     const branchActions = new Map<string, VcsBranch>()
     const items = failure
@@ -939,7 +918,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
         onAction: (itemID) => {
           if (!ownsMenu()) return
           if (itemID === "branch-retry") {
-            void openBranchMenu(anchor, true)
+            void openBranchMenu(anchor)
             return
           }
           const branch = branchActions.get(itemID)
@@ -1170,7 +1149,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
       try {
         const receipt = await deleteProjectWorktree(projectDirectory, item, authority)
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        showPreserved([{ ...item, receipt }])
+        recordCleanup(cleanupOwner(projectDirectory), authority, [item], [{ ...item, receipt }])
         setWorktrees((current) => current.filter((candidate) => candidate.occurrenceID !== item.occurrenceID))
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
@@ -1218,16 +1197,20 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch) || !gitMetadataFresh()) return
     const directories = targets.map((item) => item.directory)
     if (!canDeleteAll() || directories.some((directory) => deletingWorktrees().has(directory))) return
+    const receiptOwner = cleanupOwner(projectDirectory)
     setBulkDeleteOperationDirectory(projectDirectory)
     setDeleting(directories, true)
     setOperationError("")
     try {
       try {
-        const receipts = await deleteProjectWorktrees(projectDirectory, targets, authority)
-        if (ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) showPreserved(receipts)
+        const receipts = await deleteProjectWorktrees(projectDirectory, targets, authority,
+          () => ownsWorktreeOperation(projectDirectory, authority, selectionEpoch))
+        recordCleanup(receiptOwner, authority, targets, receipts)
       } catch (err) {
+        if (err instanceof ProjectWorktreeBulkDeleteError || (err instanceof ApiAuthorityChangedError && "receipts" in err)) {
+          recordCleanup(receiptOwner, authority, targets, err.receipts as WorktreeRemoval[])
+        }
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        if (err instanceof ProjectWorktreeBulkDeleteError) showPreserved(err.receipts)
         let message = errorMessage(err)
         try {
           await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
@@ -1282,8 +1265,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     gitOperationID += 1
     setPanelWarm(false)
     setAcceptedFileCount(undefined)
-    warmBranchesCache = undefined
-    warmBranchesInFlightKey = ""
+
     lastMetaOpenedKey = ""
     lastMetaOpenedAt = 0
     setGitBusy(false)
@@ -1294,7 +1276,6 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     setLocalEnvironmentFeedback(undefined)
     setDeletingWorktrees(new Set<string>())
     setBulkDeleteOperationDirectory("")
-    setPreserved([])
     setOperationError("")
     clearWorktreeProjection()
     setLocalMenuOpen(false)
@@ -1391,6 +1372,8 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
 
   onCleanup(
     subscribeWorkLedgerChanges((event) => {
+      if (event.type === "work-ledger.connected" ||
+          (event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) invalidateVcsBranches()
       if (
         event.type === "work-ledger.connected" ||
         (event.type === "work-ledger.changed" && event.sourceType === "project.updated")

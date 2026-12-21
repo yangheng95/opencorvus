@@ -199,12 +199,17 @@ async function refreshMetaAfterAcceptedMutation(
 // ── Diff helpers ──
 
 // VCS means Version Control System; these functions own its project-scoped branch request boundary.
+export type ReviewedFile = VcsFileStatusEntry & { revision: string; entryIdentity: string }
+type DiscardRequest = Pick<VcsDiscardData["body"], "includeUntracked"> & {
+  entries: { path: string; expectedRevision: string; expectedEntryIdentity: string }[]
+}
+
 export const loadVcsStatus = (directory: string, signal?: AbortSignal) =>
-  apiJson<VcsFileStatusEntry[]>(projectScopedPath("vcs/status", directory), { signal })
+  apiJson<ReviewedFile[]>(projectScopedPath("vcs/status", directory), { signal })
 export const loadVcsLog = (directory: string, signal?: AbortSignal) =>
   apiJson<VcsCommitLogEntry[]>(projectScopedPath("vcs/log", directory), { signal })
 export const loadVcsStashes = (directory: string, signal?: AbortSignal) =>
-  apiJson<VcsStashEntry[]>(projectScopedPath("vcs/stash", directory), { signal })
+  apiJson<(VcsStashEntry & { oid: string })[]>(projectScopedPath("vcs/stash", directory), { signal })
 
 async function gitWrite(directory: string, operation: string, input: object) {
   const authority = captureApiAuthority()
@@ -213,19 +218,54 @@ async function gitWrite(directory: string, operation: string, input: object) {
     method: "POST", authority, headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input), timeoutMilliseconds: null,
   })
+  if (operation === "branch/create") invalidateVcsBranches()
   await refreshMetaAfterAcceptedMutation("git", directory, authority, epoch)
   return result
 }
 
 export const stageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "stage", input)
 export const unstageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "unstage", input)
-export const discardVcs = (directory: string, input: VcsDiscardData["body"]) => gitWrite(directory, "discard", input)
+export const discardVcs = (directory: string, input: DiscardRequest) => gitWrite(directory, "discard", input)
 export const createVcsBranch = (directory: string, input: VcsCreateBranchData["body"]) => gitWrite(directory, "branch/create", input)
 export const pushVcsStash = (directory: string, input: VcsStashPushData["body"]) => gitWrite(directory, "stash", input)
-export const applyVcsStash = (directory: string, input: VcsStashApplyData["body"]) => gitWrite(directory, "stash/apply", input)
-export const dropVcsStash = (directory: string, input: VcsStashDropData["body"]) => gitWrite(directory, "stash/drop", input)
+export const applyVcsStash = (directory: string, input: VcsStashApplyData["body"] & { expectedOid: string }) => gitWrite(directory, "stash/apply", input)
+export const dropVcsStash = (directory: string, input: VcsStashDropData["body"] & { expectedOid: string }) => gitWrite(directory, "stash/drop", input)
 
-export async function loadVcsBranches(
+// Git has no branch-inventory version in status. Share pending observations only.
+// Every new menu read after settlement sees external changes to sibling refs.
+let branchRevision = 0
+let branchRead: { key: string; result: Promise<VcsBranch[]> } | undefined
+export function invalidateVcsBranches() {
+  branchRevision++
+  branchRead = undefined
+}
+
+export function loadVcsBranches(
+  directory = activeProjectDirectory(),
+  authority = captureApiAuthority(),
+  signal?: AbortSignal,
+): Promise<VcsBranch[]> {
+  const selection = boardStore.selectEpoch
+  const identity = () => JSON.stringify([authority.revision, selection, projectDirectoryKey(directory),
+    boardStore.vcs?.branch, boardStore.vcs?.commit, branchRevision])
+  const key = identity()
+  if (!branchRead || branchRead.key !== key) {
+    const read = { key, result: readBranches(directory, authority) }
+    branchRead = read
+    const release = () => { if (branchRead === read) branchRead = undefined }
+    void read.result.then(release, release)
+  }
+  const observation = branchRead
+  return observation.result.then(branches => {
+    signal?.throwIfAborted()
+    assertApiAuthorityCurrent(authority)
+    if (selection !== boardStore.selectEpoch) throw new DOMException("Branch selection retired", "AbortError")
+    if (key !== identity()) return loadVcsBranches(directory, authority, signal)
+    return branches
+  })
+}
+
+async function readBranches(
   directory = activeProjectDirectory(),
   authority = captureApiAuthority(),
   signal?: AbortSignal,
@@ -261,6 +301,7 @@ export async function switchVcsBranch(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ branch: requested }),
   })
+  invalidateVcsBranches()
   await refreshMetaAfterAcceptedMutation("switch-branch", directory, authority, selectionEpoch)
 }
 

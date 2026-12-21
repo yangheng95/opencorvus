@@ -3,6 +3,8 @@ import { Bus } from "@/bus"
 import z from "zod"
 import path from "path"
 import fs from "node:fs/promises"
+import { physicalEntryIdentity } from "@/util/file-entry"
+import { createContentRevisionHasher } from "@/file/content-revision"
 import { isUtf8 } from "node:buffer"
 import { formatPatch, structuredPatch } from "diff"
 import { Log } from "@/util/log"
@@ -442,7 +444,27 @@ export namespace Vcs {
   export const Mode = z.enum(["git", "branch", "staged", "unstaged"])
   export type Mode = z.infer<typeof Mode>
 
+  export const ReviewConflict = NamedError.create("VcsReviewConflictError", z.object({
+    reason: z.enum(["stash_changed", "file_changed"]),
+    target: z.string(),
+    expected: z.string(),
+    current: z.string().nullable(),
+    message: z.string(),
+  }))
+  export const ObjectID = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+  const Revision = z.string().regex(/^[a-f0-9]{64}$/)
+  export const DiscardInput = z.strictObject({
+    entries: z.array(z.strictObject({
+      path: z.string().min(1), expectedRevision: Revision, expectedEntryIdentity: z.string().min(1),
+    })).min(1),
+    includeUntracked: z.boolean().optional(),
+  })
+  export const DiscardResult = Info.extend({
+    discarded: DiscardInput.shape.entries,
+  }).meta({ ref: "VcsDiscardResult" })
+  export const StashResult = Info.extend({ ref: z.string(), oid: ObjectID }).meta({ ref: "VcsStashResult" })
   export const FileStatusEntry = z.strictObject({
+    revision: Revision, entryIdentity: z.string().min(1),
     path: z.string(), indexStatus: z.string(), worktreeStatus: z.string(),
     staged: z.boolean(), unstaged: z.boolean(), untracked: z.boolean(), conflicted: z.boolean(),
   }).meta({ ref: "VcsFileStatusEntry" })
@@ -453,7 +475,7 @@ export namespace Vcs {
   }).meta({ ref: "VcsCommitLogEntry" })
   export type CommitLogEntry = z.infer<typeof CommitLogEntry>
   export const StashEntry = z.strictObject({
-    ref: z.string(), index: z.number().int(), message: z.string(), date: z.string(),
+    ref: z.string(), oid: ObjectID, index: z.number().int(), message: z.string(), date: z.string(),
   }).meta({ ref: "VcsStashEntry" })
   export type StashEntry = z.infer<typeof StashEntry>
   export const StashRef = z.string().regex(/^stash@\{\d+\}$/)
@@ -496,7 +518,10 @@ export namespace Vcs {
     return result.text()
   }
 
-  export async function status(): Promise<FileStatusEntry[]> {
+  // Keep the unabridged porcelain record (including HEAD/index modes and object IDs)
+  // until the physical observation has been bound to it.
+  type StatusRow = Omit<FileStatusEntry, "revision" | "entryIdentity"> & { record: string }
+  async function statusRows(): Promise<StatusRow[]> {
     const cwd = gitDirectory()
     // Match the physical paths used by --no-renames diff and literal index operations.
     const text = await gitText(gitSourceEntryGit([
@@ -508,6 +533,37 @@ export namespace Vcs {
     })
     const untracked = new Set(source.untracked)
     return parsePorcelainV2(text, links).entries.filter(entry => !entry.untracked || untracked.has(entry.path))
+  }
+
+  async function observe(root: string, { record, ...row }: StatusRow): Promise<FileStatusEntry> {
+    const target = path.join(root, row.path)
+    const stamp = await fs.lstat(target, { bigint: true }).catch((error) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    const entryIdentity = stamp ? physicalEntryIdentity(stamp) : "absent"
+    const digest = createContentRevisionHasher(JSON.stringify([
+      record, row.worktreeStatus, entryIdentity, String(stamp?.mode), String(stamp?.mtimeNs),
+    ]))
+    if (stamp?.isSymbolicLink()) digest.update(await fs.readlink(target, { encoding: "buffer" }))
+    if (stamp?.isFile()) {
+      const handle = await fs.open(target, "r")
+      try {
+        for await (const chunk of handle.createReadStream({ autoClose: false })) digest.update(chunk)
+      } finally {
+        await handle.close()
+      }
+    }
+    return { ...row, entryIdentity, revision: digest.digest() }
+  }
+
+  export async function status(): Promise<FileStatusEntry[]> {
+    const root = gitDirectory()
+    const rows = await statusRows()
+    const entries: FileStatusEntry[] = []
+    for (let i = 0; i < rows.length; i += PATCH_LOAD_CONCURRENCY) {
+      entries.push(...await Promise.all(rows.slice(i, i + PATCH_LOAD_CONCURRENCY).map(row => observe(root, row))))
+    }
+    return entries
   }
 
   type IndexChange = { paths?: string[]; patch?: string }
@@ -527,7 +583,7 @@ export namespace Vcs {
         await runWrite(directory, ["apply", "--cached", ...(action === "unstage" ? ["--reverse"] : []), "--unidiff-zero", "-"], patch)
       } else {
         const paths = literalPaths(parsed.data.paths)
-        const files = new Set((await status()).filter(entry => action === "stage" ? entry.unstaged : entry.staged).map(entry => entry.path))
+        const files = new Set((await statusRows()).filter(entry => action === "stage" ? entry.unstaged : entry.staged).map(entry => entry.path))
         if (!paths.every(file => files.has(file))) invalidPath()
         const command = action === "stage" ? ["add"] : await hasHead(directory)
           ? ["reset", "-q", "HEAD"] : ["rm", "--cached", "-q"]
@@ -540,30 +596,47 @@ export namespace Vcs {
   export function stage(input: IndexChange) { return changeIndex("stage", input) }
   export function unstage(input: IndexChange) { return changeIndex("unstage", input) }
 
-  export function discard(input: { paths: string[]; includeUntracked?: boolean }) {
+  export function discard(input: z.infer<typeof DiscardInput>) {
     return withGitWrite("discard", async (directory) => {
-      const paths = literalPaths(input.paths)
-      const entries = await status()
+      const paths = literalPaths(input.entries.map(entry => entry.path))
+      if (paths.length !== input.entries.length) invalidPath()
+      const rows = new Map((await statusRows()).map(row => [row.path, row]))
       const root = await Filesystem.realpath(directory)
       const tracked: string[] = []
-      const remove: string[] = []
-      for (const file of paths) {
-        const entry = entries.find((item) => item.path === file && item.unstaged)
-        if (!entry || entry.conflicted) invalidPath()
+      const remove: { target: string; row: StatusRow; revision: string }[] = []
+      for (const { path: file, expectedRevision, expectedEntryIdentity } of input.entries) {
+        const row = rows.get(file)
+        const entry = row && await observe(root, row)
+        if (!row || !entry?.unstaged || entry.conflicted || entry.revision !== expectedRevision ||
+            entry.entryIdentity !== expectedEntryIdentity) {
+          throw new ReviewConflict({
+            reason: "file_changed", target: file, expected: expectedRevision, current: entry?.revision ?? null,
+            message: "File or index changed since review",
+          })
+        }
         if (!entry.untracked) {
           tracked.push(file)
           continue
         }
-        if (!input.includeUntracked) continue
+        if (!input.includeUntracked) invalidPath()
         const parent = await Filesystem.realpath(path.dirname(path.join(root, file)))
         if (path.relative(path.dirname(path.join(root, file)), parent) || !Filesystem.contains(root, parent)) invalidPath()
         const target = path.join(parent, path.basename(file))
-        if ((await fs.lstat(target)).isDirectory()) invalidPath()
-        remove.push(target)
+        const stat = await fs.lstat(target, { bigint: true })
+        if ((!stat.isFile() && !stat.isSymbolicLink()) || physicalEntryIdentity(stat) !== expectedEntryIdentity) invalidPath()
+        remove.push({ target, row, revision: expectedRevision })
       }
       if (tracked.length) await runWrite(directory, ["restore", "--worktree", "--", ...tracked])
-      for (const target of remove) await fs.rm(target, { recursive: false, force: true })
-      return info()
+      for (const { target, row, revision } of remove) {
+        // Other paths in a batch may have taken time to restore.
+        const current = await observe(root, row)
+        if (current.revision !== revision) throw new ReviewConflict({
+          reason: "file_changed", target: row.path, expected: revision, current: current.revision,
+          message: "File changed before deletion",
+        })
+        await fs.unlink(target)
+      }
+      return { ...await info(), discarded: input.entries }
     })
   }
 
@@ -602,35 +675,51 @@ export namespace Vcs {
   }
 
   export async function stashes(): Promise<StashEntry[]> {
-    const rows = await records(["stash", "list"], "%gd%x00%gs%x00%cI")
-    return rows.map(([ref, message, date], index) => ({ ref, message, date, index }))
+    const rows = await records(["stash", "list"], "%gd%x00%H%x00%gs%x00%cI")
+    return rows.map(([ref, oid, message, date], index) => ({ ref, oid, message, date, index }))
   }
 
-  function stashWrite(args: string[], ref?: string) {
-    return withGitWrite("stash", async (cwd) => {
-      if (args[0] !== "push" && !StashRef.safeParse(ref).success) {
-        throw new PrerequisiteError({ reason: "invalid_stash", message: "Invalid Git stash reference" })
-      }
-      if (args[0] === "push") {
-        // The active project lease is itself untracked. Stash only source files, even for -u.
-        const selected = (await status()).filter(entry => !entry.untracked || args[1] === "-u")
-        if (!selected.length) throw new PrerequisiteError({ reason: "nothing_to_commit", message: "No changes to stash" })
-        const paths = literalPaths(selected.map(entry => entry.path))
-        await runWrite(cwd, ["stash", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
-          paths.map(file => ":(literal)" + file + "\0").join(""))
-      } else await runWrite(cwd, ["stash", ...args, ref!])
-      return info()
+  type ReviewedStash = { ref: string; expectedOid: string }
+  async function verifyStash(cwd: string, { ref, expectedOid }: ReviewedStash) {
+    if (!StashRef.safeParse(ref).success || !ObjectID.safeParse(expectedOid).success) {
+      throw new PrerequisiteError({ reason: "invalid_stash", message: "Invalid Git stash reference or object ID" })
+    }
+    const result = await git(["rev-parse", "--verify", "--quiet", ref], { cwd, timeoutProfile: "default" })
+    const current = result.exitCode === 0 ? result.text().trim() : null
+    if (current !== expectedOid) throw new ReviewConflict({
+      reason: "stash_changed", target: ref, expected: expectedOid, current, message: "Stash changed since review",
     })
   }
 
   export function stashPush(input?: { message?: string; includeUntracked?: boolean }) {
-    return stashWrite(["push", ...(input?.includeUntracked ? ["-u"] : []), ...(input?.message ? ["-m", input.message] : [])])
+    return withGitWrite("stash", async (cwd) => {
+      // The active project lease is itself untracked. Stash only source files, even for -u.
+      const selected = (await statusRows()).filter(entry => !entry.untracked || input?.includeUntracked)
+      if (!selected.length) throw new PrerequisiteError({ reason: "nothing_to_commit", message: "No changes to stash" })
+      const paths = literalPaths(selected.map(entry => entry.path))
+      const args = [...(input?.includeUntracked ? ["-u"] : []), ...(input?.message ? ["-m", input.message] : [])]
+      await runWrite(cwd, ["stash", "push", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
+        paths.map(file => ":(literal)" + file + "\0").join(""))
+      return info()
+    })
   }
-  export function stashApply(input: { ref: string; pop?: boolean }) {
-    return stashWrite([input.pop ? "pop" : "apply"], input.ref)
+
+  function stashWrite(action: "apply" | "pop" | "drop", review: ReviewedStash) {
+    return withGitWrite("stash", async (cwd) => {
+      await verifyStash(cwd, review)
+      if (action !== "drop") await runWrite(cwd, ["stash", "apply", review.expectedOid])
+      // Applying can take time. Re-resolve the mutable selector before the removal half of pop.
+      if (action === "pop") await verifyStash(cwd, review)
+      if (action !== "apply") await runWrite(cwd, ["stash", "drop", review.ref])
+      return { ...await info(), ref: review.ref, oid: review.expectedOid }
+    })
   }
-  export function stashDrop(input: { ref: string }) {
-    return stashWrite(["drop"], input.ref)
+
+  export function stashApply(input: ReviewedStash & { pop?: boolean }) {
+    return stashWrite(input.pop ? "pop" : "apply", input)
+  }
+  export function stashDrop(input: ReviewedStash) {
+    return stashWrite("drop", input)
   }
 
 
@@ -710,7 +799,7 @@ export namespace Vcs {
     branch?: string
     commit?: string
     hasUpstream: boolean
-    entries: FileStatusEntry[]
+    entries: StatusRow[]
     ahead: number
     behind: number
     staged: number
@@ -727,7 +816,7 @@ export namespace Vcs {
     let modified = 0
     let untracked = 0
     let conflicts = 0
-    const entries: FileStatusEntry[] = []
+    const entries: StatusRow[] = []
 
     const records = zeroSeparatedRecords(text, "vcs status")
     for (let index = 0; index < records.length; index++) {
@@ -754,7 +843,7 @@ export namespace Vcs {
       const kind = line[0]
       if (kind === "?") {
         entries.push({
-          path: normalizeGitPath(fieldAfterSpaces(line, 1, "vcs status")), indexStatus: "?", worktreeStatus: "?",
+          record: line, path: normalizeGitPath(fieldAfterSpaces(line, 1, "vcs status")), indexStatus: "?", worktreeStatus: "?",
           staged: false, unstaged: true, untracked: true, conflicted: false,
         })
         untracked += 1
@@ -784,7 +873,7 @@ export namespace Vcs {
         if (x !== "." && x !== "?") staged += 1
         if (y !== "." && y !== "?") modified += 1
         if (x !== "." || y !== ".") entries.push({
-          path: normalizeGitPath(pathname), indexStatus: x, worktreeStatus: y,
+          record: line, path: normalizeGitPath(pathname), indexStatus: x, worktreeStatus: y,
           staged: kind !== "u" && x !== ".", unstaged: kind === "u" || y !== ".",
           untracked: false, conflicted: kind === "u",
         })

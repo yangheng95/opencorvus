@@ -73,9 +73,12 @@ test("selective commits preserve unstaged hunks and independent working files", 
       const committed = await hostGit(["show", "HEAD:" + file], { cwd: directory, timeoutProfile: "default" })
       expect(committed.text()).toBe(original.replace("line 1\n", "first\n"))
       expect(await Vcs.log({ limit: 1 })).toEqual([expect.objectContaining({ subject: "focus | 中文 \u001f end" })])
-      expect(await Vcs.discard({ paths: [file, "extra.txt"] })).toMatchObject({ modified: 0, untracked: 1 })
+      const reviewed = (await Vcs.status()).map(({ path, revision, entryIdentity }) =>
+        ({ path, expectedRevision: revision, expectedEntryIdentity: entryIdentity }))
+      expect(await Vcs.discard({ entries: reviewed.filter(item => item.path === file) })).toMatchObject({ modified: 0, untracked: 1 })
       expect((await read(file)).replaceAll("\r\n", "\n")).toBe(committed.text())
-      expect(await Vcs.discard({ paths: ["extra.txt"], includeUntracked: true })).toMatchObject({ clean: true })
+      const deletion = reviewed.filter(item => item.path === "extra.txt")
+      expect(await Vcs.discard({ entries: deletion, includeUntracked: true })).toMatchObject({ clean: true, discarded: deletion })
       expect(await Vcs.createBranch({ name: "topic/example", startPoint: "HEAD" })).toMatchObject({
         branch: "topic/example",
       })
@@ -85,12 +88,11 @@ test("selective commits preserve unstaged hunks and independent working files", 
       expect({ clean: pushed.clean, paths: await Vcs.status() }).toEqual({ clean: true, paths: [] })
       const [stash] = await Vcs.stashes()
       expect(stash).toMatchObject({ index: 0, ref: "stash@{0}", message: expect.stringContaining("shelf") })
-      expect(await Vcs.stashApply(stash)).toMatchObject({ untracked: 1 })
+      expect(await Vcs.stashApply({ ref: stash.ref, expectedOid: stash.oid })).toMatchObject({ untracked: 1, oid: stash.oid })
       expect(await read("stash.txt")).toBe("saved")
-      await Vcs.stashDrop(stash)
-      expect(await Vcs.stashes()).toEqual([])
+      expect(await Vcs.stashDrop({ ref: stash.ref, expectedOid: stash.oid })).toMatchObject({ untracked: 1 })
       await Vcs.stashPush({ includeUntracked: true })
-      expect(await Vcs.stashApply({ ref: "stash@{0}", pop: true })).toMatchObject({ untracked: 1 })
+      expect(await Vcs.stashApply({ ref: "stash@{0}", expectedOid: (await Vcs.stashes())[0].oid, pop: true })).toMatchObject({ untracked: 1 })
       expect(await read("stash.txt")).toBe("saved")
     },
   })
@@ -107,7 +109,43 @@ test("invalid paths, refs and option-like branch names report prerequisite error
       for (const name of ["--detach", "bad..name", " "]) {
         await expect(Vcs.createBranch({ name })).rejects.toMatchObject({ data: { reason: "invalid_branch" } })
       }
-      await expect(Vcs.stashDrop({ ref: "--all" })).rejects.toMatchObject({ data: { reason: "invalid_stash" } })
+      await expect(Vcs.stashDrop({ ref: "--all", expectedOid: "a".repeat(40) })).rejects.toMatchObject({ data: { reason: "invalid_stash" } })
     },
   })
 }, 30_000)
+
+test("stash selectors and physical files retain their reviewed identity across competing edits", async () => {
+  await using repo = await tmpdir({ git: true })
+  const directory = repo.path
+  await Instance.provideProjectIdentity({ directory, fn: async () => {
+    const write = (file: string, value: string) => fs.writeFile(path.join(directory, file), value)
+    await write("tracked", "base")
+    await Vcs.commit("base", (await Vcs.info()).branch!)
+    await write("tracked", "first")
+    await Vcs.stashPush({ message: "first" })
+    const [first] = await Vcs.stashes()
+    await write("tracked", "second")
+    await Vcs.stashPush({ message: "second" })
+    const [second] = await Vcs.stashes()
+    const request = { ref: first.ref, expectedOid: first.oid }
+    for (const run of [() => Vcs.stashDrop(request), () => Vcs.stashApply(request), () => Vcs.stashApply({ ...request, pop: true })]) {
+      await expect(run()).rejects.toMatchObject({ name: "VcsReviewConflictError",
+        data: { reason: "stash_changed", expected: first.oid, current: second.oid } })
+    }
+    expect((await Vcs.stashes()).map(item => item.oid)).toEqual([second.oid, first.oid])
+    for (const file of ["tracked", "untracked"]) {
+      await write(file, "reviewed")
+      const capture = async () => (await Vcs.status()).find(item => item.path === file)!
+      const reviewed = await capture()
+      if (file === "untracked") await fs.rename(path.join(directory, file), path.join(directory, "retired"))
+      await write(file, "new edit")
+      const current = await capture()
+      await expect(Vcs.discard({ entries: [{ path: file, expectedRevision: reviewed.revision,
+        expectedEntryIdentity: reviewed.entryIdentity }], includeUntracked: reviewed.untracked })).rejects.toMatchObject({
+        name: "VcsReviewConflictError", data: { reason: "file_changed", target: file, current: current.revision },
+      })
+      expect(await capture()).toEqual(current)
+      expect(await fs.readFile(path.join(directory, file), "utf8")).toBe("new edit")
+    }
+  } })
+}, 90_000)

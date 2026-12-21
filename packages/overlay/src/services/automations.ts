@@ -146,7 +146,7 @@ export function manualRunFailure(error: unknown): "pending" | "conflict" | "unco
   const name = automationErrorName(error)
   if (name === "AutomationRunningConflictError") return "conflict"
   if (name === "AutomationManualRunPendingError") return "pending"
-  if (typeof name === "string" && name.length > 0) return "failed"
+  if (name === "AutomationManualRunReceiptUnavailableError") return "failed"
   return isUncertainMutationReceipt(error) ? "unconfirmed" : "failed"
 }
 

@@ -390,7 +390,7 @@ export function createProvidersController(): ProvidersController {
   }
 
   async function handleAuth(providerId: string) {
-    if (!providerAuthMethods(providerId).length || authing().has(providerId)) return
+    if (!providerAuthMethods(providerId).length || providerMutationBusy(providerId)) return
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
@@ -429,8 +429,14 @@ export function createProvidersController(): ProvidersController {
     }
   }
 
+  function providerMutationBusy(id: string) {
+    return authing().has(id) || savingKey().has(id) || disconnecting().has(id) || deletingProviders().has(id) ||
+      (saving() && formProviderId() === id)
+  }
+
   async function handleDisconnect(providerId: string) {
-    if (disconnecting().has(providerId)) return
+    if (providerMutationBusy(providerId)) return
+    const submittedEdit = providerEdits.capture(providerId)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
@@ -440,7 +446,7 @@ export function createProvidersController(): ProvidersController {
       await disconnectProviderAuth(providerId, options)
       publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: [providerId] })
       if (!owns()) return
-      clearApiKeyInput(providerId)
+      if (submittedEdit()) clearApiKeyInput(providerId)
       try {
         await refreshProviderDetails(options)
         if (!owns()) return
@@ -646,6 +652,7 @@ export function createProvidersController(): ProvidersController {
       return
     }
     const id = formProviderId()
+    if (providerMutationBusy(id)) return
     if (!id) {
       setFormError(feedback("provider.form.error.id_required"))
       return
@@ -794,7 +801,7 @@ export function createProvidersController(): ProvidersController {
 
   async function handleSaveApiKey(providerId: string) {
     const value = apiKeyInput(providerId).trim()
-    if (!value || savingKey().has(providerId)) return
+    if (!value || providerMutationBusy(providerId)) return
     const submittedEdit = providerEdits.capture(providerId)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
@@ -867,7 +874,8 @@ export function createProvidersController(): ProvidersController {
   }
 
   async function handleDelete(id: string) {
-    if (deletingProviders().has(id)) return
+    if (providerMutationBusy(id)) return
+    const submittedEdit = providerEdits.capture(id)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
@@ -899,7 +907,7 @@ export function createProvidersController(): ProvidersController {
             )
           : null
       if (residueNotice) setFormError(residueNotice)
-      clearApiKeyInput(id)
+      if (submittedEdit() && (receipt.credential === "removed" || receipt.credential === "absent")) clearApiKeyInput(id)
       try {
         await refreshProviderDetails(options)
       } catch (error) {

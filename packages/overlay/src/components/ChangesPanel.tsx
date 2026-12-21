@@ -182,10 +182,10 @@ export function ChangesPanel(props: ChangesPanelProps) {
     if (mode !== "git") return { key, groups: await loadVcsDiffChangeGroups({ directory, mode, authority }), status: [] }
     const status = await loadVcsStatus(directory)
     const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
-      const selected = new Set(status.filter(entry => entry[scope]).map(entry => entry.path))
+      const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
       if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
       const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority })
-      return result.map(group => ({ ...group, changes: group.changes.filter(item => selected.has(item.file)) }))
+      return result.map(group => ({ ...group, reviewedFiles: selected, changes: group.changes.filter(item => selected.has(item.file)) }))
     }))
     return { key, groups: grouped.flat(), status }
   })
@@ -230,7 +230,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
       await write(directory)
       return owns()
     } catch (error) {
-      if (owns()) setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
+      if (owns()) {
+        const conflict = error instanceof ApiError && error.status === 409
+          ? error.body as { name?: string; data?: { reason?: string; target?: string } } : undefined
+        if (conflict?.name === "VcsReviewConflictError") {
+          setBranchFeedback({ tone: "error", message: t(conflict.data?.reason === "stash_changed"
+            ? "git_review.stash_changed" : "git_review.file_changed"), details: conflict.data?.target })
+        } else setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
+      }
       return false
     } finally {
       if (owns()) {
@@ -244,10 +251,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
     index(scope, input) {
       void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input))
     },
-    discard(file) {
-      const entry = resolvedVcsGroups()?.status.find(item => item.path === file && item.unstaged)
-      if (!entry) return
-      void runGit(dir => discardVcs(dir, { paths: [file], includeUntracked: entry.untracked }), {
+    discard(entry) {
+      const file = entry.path
+      if (!resolvedVcsGroups()?.status.includes(entry) || resolvedVcsGroups.loading) return
+      void runGit(dir => discardVcs(dir, {
+        entries: [{ path: file, expectedRevision: entry.revision, expectedEntryIdentity: entry.entryIdentity }],
+        includeUntracked: entry.untracked,
+      }), {
         label: t("git_review.discard"),
         message: t(entry.untracked ? "git_review.confirm_delete" : "git_review.confirm_discard", { file }),
       })

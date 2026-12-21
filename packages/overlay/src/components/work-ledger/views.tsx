@@ -38,7 +38,7 @@ import { composerDraftText, workspaceComposerDraftKey } from "../../services/com
 import { settingsStore } from "../../store/settings"
 import { detailStamp, relativeTime } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
-import { t } from "../../utils/i18n"
+import { formatNumber, t } from "../../utils/i18n"
 import {
   isImplicitProjectDirectory,
   projectDirectoryLabel,
@@ -396,7 +396,7 @@ function WorkLedgerRowView(props: {
                     title={t("mission.ledger.tasks_label")}
                     aria-hidden="true"
                   >
-                    <span>{(row() as WorkLedgerMissionRow).taskStats.total}</span>
+                    <span>{formatNumber((row() as WorkLedgerMissionRow).taskStats.total)}</span>
                     <Icon name="chevron" />
                   </span>
                 </Show>

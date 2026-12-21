@@ -3,8 +3,16 @@ import z from "zod"
 import { File } from "./index"
 import { Ripgrep } from "./ripgrep"
 
+const Match = z.strictObject({
+  lineNumber: z.number().int().positive(),
+  startByte: z.number().int().nonnegative(),
+  endByte: z.number().int().nonnegative(),
+  text: z.string(),
+})
+
 export const ReplaceRequest = z
   .object({
+    scope: z.literal("matches"),
     pattern: z.string().min(1),
     replacement: z.string(),
     regex: z.boolean(),
@@ -16,6 +24,7 @@ export const ReplaceRequest = z
       .array(
         z.object({
           path: z.string().min(1),
+          matches: z.array(Match).min(1),
           excludedLines: z.array(z.number().int().positive()),
         }),
       )
@@ -25,16 +34,13 @@ export const ReplaceRequest = z
   .strict()
   .meta({ ref: "FileReplaceRequest" })
 
-const Change = z.object({
-  lineNumber: z.number().int().positive(),
-  startByte: z.number().int().nonnegative(),
-  endByte: z.number().int().nonnegative(),
-  text: z.string(),
+const Change = Match.extend({
   replacement: z.string(),
 })
 
 export const ReplacePlan = z
   .object({
+    scope: ReplaceRequest.shape.scope,
     files: z.array(
       z.object({
         path: z.string(),
@@ -70,7 +76,7 @@ export async function planReplace(
   signal?: AbortSignal,
 ): Promise<z.infer<typeof ReplacePlan>> {
   const query = { ...request, cwd, glob, signal, fixedStrings: !request.regex }
-  const plan: z.infer<typeof ReplacePlan> = { files: [], totalReplacements: 0 }
+  const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
   const targets = new Map(request.targets.map((target) => [path.normalize(target.path), target]))
   for await (const candidate of Ripgrep.hostCandidates(query)) {
     const key = path.normalize(candidate)
@@ -87,6 +93,8 @@ export async function planReplace(
       throw new File.WriteConflictError({ path: file, message: "Entry changed while reading replacement source" })
     }
     const excluded = new Set(target.excludedLines)
+    const selected = new Set(target.matches.filter(match => !excluded.has(match.lineNumber))
+      .map(({ lineNumber, startByte, endByte, text }) => JSON.stringify([lineNumber, startByte, endByte, text])))
     const changes: z.infer<typeof Change>[] = []
     const chunks: Buffer[] = []
     const bytes = Buffer.from(loaded.content)
@@ -98,6 +106,7 @@ export async function planReplace(
         const start = bom + data.absolute_offset + match.start
         const end = bom + data.absolute_offset + match.end
         const text = match.match.text
+        if (!selected.delete(JSON.stringify([data.line_number, match.start, match.end, text]))) continue
         if (
           match.replacement === undefined ||
           start < cursor ||
@@ -112,6 +121,9 @@ export async function planReplace(
         cursor = end
         changes.push({ lineNumber: data.line_number, startByte: match.start, endByte: match.end, text, replacement })
       }
+    }
+    if (selected.size) {
+      throw new File.WriteConflictError({ path: file, message: "Reviewed matches changed. Search again." })
     }
     if (changes.length) {
       chunks.push(bytes.subarray(cursor))
@@ -132,5 +144,8 @@ export async function planReplace(
     if (!targets.size) break
   }
   signal?.throwIfAborted()
+  for (const target of targets.values()) {
+    throw new File.WriteConflictError({ path: target.path, message: "Reviewed search target is no longer available" })
+  }
   return plan
 }

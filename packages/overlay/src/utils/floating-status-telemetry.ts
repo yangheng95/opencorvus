@@ -7,7 +7,6 @@
 
 import {
   computeLiveStreamingTokensPerSec,
-  formatTokensPerSecValue,
   type ResolvedStepThroughput,
 } from "@opencorvus-ai/util/token-throughput"
 import type {
@@ -104,8 +103,8 @@ export interface SettledThroughputInput extends ResolvedStepThroughput {
 }
 
 export interface ThroughputDisplayMetrics {
-  /** Formatted rate number without unit (`"68.4"`, `"142"`, `"<0.1"`), prefixed with `~` while live streaming. */
-  readonly rateValue: string
+  /** Numeric rate. The selected locale and live marker belong to the display. */
+  readonly rateValue: number
   /** True while displaying a live client-estimated streaming rate (`~tok/s`). */
   readonly isLive: boolean
   /** Latest settled step throughput when available. */
@@ -272,15 +271,55 @@ export function formatCacheHitPercent(
   return `99.${"9".repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`
 }
 
-/** Compact K/M token reading matching `dsh`: 517 / 12.2K / 577K / 1.2M. */
-export function formatCompactTokens(value: number): string {
+/** Use the locale's compact thresholds, including Chinese ten-thousands. */
+export function formatCompactTokens(value: number, locale: string): string {
   const n = Math.round(finiteNonNegative(value))
-  if (n < 1_000) return String(n)
-  const scaled = (candidate: number): string =>
-    candidate >= 100 ? String(Math.round(candidate)) : String(Math.round(candidate * 10) / 10)
-  if (n < 1_000_000) return `${scaled(n / 1_000)}K`
-  if (n < 1_000_000_000) return `${scaled(n / 1_000_000)}M`
-  return `${scaled(n / 1_000_000_000)}B`
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n)
+}
+
+export function createContextRefreshQueue(
+  read: (signal: AbortSignal) => Promise<void>,
+  delay: number,
+  schedule: (run: () => void, ms: number) => () => void,
+) {
+  let active: AbortController | undefined
+  let cancelTimer: (() => void) | undefined
+  let pending = false
+  async function drain() {
+    cancelTimer?.()
+    cancelTimer = undefined
+    if (active) {
+      pending = true
+      return
+    }
+    const controller = new AbortController()
+    active = controller
+    try {
+      await read(controller.signal)
+    } finally {
+      if (active === controller) {
+        active = undefined
+        if (pending) {
+          pending = false
+          void drain()
+        }
+      }
+    }
+  }
+  return {
+    request(coalesce: boolean) {
+      if (!coalesce) return void drain()
+      // The first revision owns the deadline. Later changes share the read.
+      cancelTimer ??= schedule(() => void drain(), delay)
+    },
+    cancel() {
+      cancelTimer?.()
+      cancelTimer = undefined
+      pending = false
+      active?.abort()
+      active = undefined
+    },
+  }
 }
 
 /** Exact integer token count with locale-appropriate digit grouping. */
@@ -612,30 +651,26 @@ export function computeThroughputDisplayMetrics(input: {
       estimatedTokens: liveStream.estimatedTokens,
       elapsedMs: liveElapsedMs,
     })
-    if (liveRate !== null) {
-      const formatted = formatTokensPerSecValue(liveRate)
-      if (formatted) {
-        return {
-          rateValue: `~${formatted}`,
-          isLive: true,
-          latest,
-          averageTokensPerSec,
-          measuredSteps,
-          totalOutputTokens,
-          totalGenerationMs,
-          averageFirstTokenMs,
-          liveEstimatedTokens: liveStream.estimatedTokens,
-          liveElapsedMs,
-        }
+    if (liveRate !== null && liveRate > 0) {
+      return {
+        rateValue: liveRate,
+        isLive: true,
+        latest,
+        averageTokensPerSec,
+        measuredSteps,
+        totalOutputTokens,
+        totalGenerationMs,
+        averageFirstTokenMs,
+        liveEstimatedTokens: liveStream.estimatedTokens,
+        liveElapsedMs,
       }
     }
   }
 
   if (!latest) return null
-  const formatted = formatTokensPerSecValue(latest.tokensPerSec)
-  if (!formatted) return null
+  if (!Number.isFinite(latest.tokensPerSec) || latest.tokensPerSec <= 0) return null
   return {
-    rateValue: formatted,
+    rateValue: latest.tokensPerSec,
     isLive: false,
     latest,
     averageTokensPerSec,
@@ -682,11 +717,8 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     effectiveScope = canInspectSession && (sessionHasMetrics || !globalHasMetrics) ? "session" : "global"
   }
 
-  const modelFull =
-    (effectiveScope === "session" ? input.sessionUsage.latestModel : "") ||
-    input.composerModel.trim() ||
-    input.sessionUsage.latestModel ||
-    ""
+  const sessionModel = input.sessionUsage.latestModel || input.composerModel.trim()
+  const modelFull = effectiveScope === "session" ? sessionModel : ""
   const modelCompact = formatCompactModelName(modelFull)
   const prompt = canInspectSession
     ? input.hasTargetSession
@@ -696,7 +728,7 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
   const context = computeContextWindowMetrics({
     composition: canInspectSession ? input.sessionComposition : null,
     prompt,
-    limitTokens: resolveModelContextLimit(input.providerCatalog, prompt?.model ?? modelFull),
+    limitTokens: resolveModelContextLimit(input.providerCatalog, prompt?.model ?? sessionModel),
   })
   const daily = effectiveScope === "global"
   const today = input.globalToday?.tokens

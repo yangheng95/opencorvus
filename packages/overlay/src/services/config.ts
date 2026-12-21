@@ -57,6 +57,7 @@ function captureConfigWriter(options: ConfigRequestOptions, scope: "project" | "
     (!options.ownsResponse || options.ownsResponse())
   return {
     authority,
+    scope,
     path: scope === "global" ? "global/config" : configRequestPath(options),
     ownsScope,
     ownsResponse,
@@ -86,6 +87,7 @@ export function committedConfigFromError(error: unknown): Record<string, any> | 
 
 export type ProjectConfigWriteEvidence =
   | { kind: "committed"; config: Record<string, unknown> }
+  | { kind: "conflict"; fields: string[] }
   | { kind: "rejected" | "unconfirmed" }
 
 /** Interpret only the explicit receipts of the project configuration writer. */
@@ -95,6 +97,9 @@ export function projectConfigWriteEvidence(error: unknown): ProjectConfigWriteEv
     if (receipt?.name === "ProjectConfigCommittedReconcileError") return { kind: "committed", config: receipt.data.config }
     const body = error.body
     if (isRecord(body) && isRecord(body.data) && typeof body.data.message === "string") {
+      if (error.status === 409 && body.name === "ProjectEnvironmentConflictError" && Array.isArray(body.data.fields)) {
+        return { kind: "conflict", fields: body.data.fields.filter((field): field is string => typeof field === "string") }
+      }
       if (error.status === 400 && body.success === false && Array.isArray(body.error)) return { kind: "rejected" }
     }
   }
@@ -318,6 +323,9 @@ async function updateConfigPath(
     if (writer.ownsResponse() && currentConfigObservationRevision() === observation)
       setConfigSnapshot(current)
     return current
+  }
+  if (Object.hasOwn(diff, "local_environment") && writer.scope === "project") {
+    diff.expectedLocalEnvironment = current.local_environment ?? null
   }
   return await writeConfigPatch(writer, diff, observation)
 }

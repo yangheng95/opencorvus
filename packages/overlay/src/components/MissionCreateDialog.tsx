@@ -93,6 +93,9 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const [title, setTitle] = createSignal("")
   const [request, setRequest] = createSignal("")
   const [projectDirectory, setProjectDirectory] = createSignal("")
+  const [draftAuthority, setDraftAuthority] = createSignal(captureApiAuthority())
+  const targetAvailable = createMemo(() => isApiAuthorityCurrent(draftAuthority()) &&
+    !!projectDirectory() && props.projectDirectories.includes(projectDirectory()))
   const [productPillar, setProductPillar] = createSignal<MissionTypeSelection>("")
   const [expertSquadResult, setExpertSquadResult] = createSignal<SquadSearchResult>({ options: [], matchingIDs: [] })
   const expertSquads = () => expertSquadResult().options
@@ -194,7 +197,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     projectOptions().map((option) => ({ directory: option.value, name: option.label })),
   ))
   const selectedProject = createMemo(
-    () => projectOptions().find((option) => option.value === projectDirectory()) ?? null,
+    () => targetAvailable() ? projectOptions().find((option) => option.value === projectDirectory()) ?? null : null,
   )
   const selectedExpertSquadIDs = createMemo(() => new Set(expertSquadIDs()))
   const matchingExpertSquadIDs = createMemo(() => new Set(expertSquadResult().matchingIDs))
@@ -233,7 +236,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const canSubmit = createMemo(
     () =>
       Boolean(
-        projectDirectory() &&
+        targetAvailable() &&
           productPillar() &&
           selectedExpertSquadCount() > 0 &&
           request().trim() &&
@@ -242,7 +245,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       ) && (mode() === "manual" ? Boolean(title().trim()) : true),
   )
   const prerequisiteMessage = createMemo(() => {
-    if (props.projectDirectories.length === 0) return t("mission_board.create.no_projects")
+    if (!targetAvailable()) return t("mission_board.create.target_unavailable", { directory: projectDirectory() })
     if (!productPillar()) return t("mission_board.create.select_mission_type")
     if (expertSquadLoading()) return t("mission_board.create.loading_context")
     if (expertSquadError()) return t("mission_board.create.context_load_failed")
@@ -272,7 +275,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       props.open &&
       generation === dialogGeneration &&
       sequence === expertSquadRequestSequence &&
-      directory === projectDirectory() &&
+      targetAvailable() && directory === projectDirectory() &&
       pillar === productPillar()
     )
   }
@@ -319,7 +322,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   async function searchSquads(query: string, retryTrigger?: HTMLButtonElement): Promise<void> {
     const directory = projectDirectory()
     const pillar = productPillar()
-    if (!directory || !pillar) return
+    if (!targetAvailable() || !directory || !pillar) return
     const generation = dialogGeneration
     const sequence = ++expertSquadRequestSequence
     setExpertSquadLoading(true)
@@ -379,6 +382,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
 
   function changeProject(directory: string): void {
     expertSquadRequestSequence += 1
+    creationAttempt = undefined
+    setDraftAuthority(captureApiAuthority())
     setProjectDirectory(directory)
     setExpertSquadQuery("")
     setExpertSquadResult({ options: [], matchingIDs: [] })
@@ -395,14 +400,14 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     setExpertSquadQuery("")
     setError(undefined)
     const directory = projectDirectory()
-    if (directory) void loadExpertSquadsForContext(directory, pillar)
+    if (targetAvailable()) void loadExpertSquadsForContext(directory, pillar)
   }
 
   function retryExpertSquads(trigger: HTMLButtonElement): void {
     const directory = projectDirectory()
     const pillar = productPillar()
     const failure = expertSquadError()
-    if (!directory || !pillar || !failure || submitting() || expertSquadLoading()) return
+    if (!targetAvailable() || !directory || !pillar || !failure || submitting() || expertSquadLoading()) return
     if (failure.operation === "search") {
       void searchSquads(expertSquadQuery(), trigger)
       return
@@ -429,6 +434,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         setMode("ai")
         setTitle("")
         setRequest("")
+        setDraftAuthority(captureApiAuthority())
         setProjectDirectory(preferredDirectory)
         setProductPillar("")
         setExpertSquadResult({ options: [], matchingIDs: [] })
@@ -445,27 +451,20 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     ),
   )
 
-  createEffect(
-    on(
-      () => props.projectDirectories,
-      (directories) => {
-        if (!props.open) return
-        const currentDirectory = projectDirectory()
-        if (currentDirectory && directories.includes(currentDirectory)) return
-        const preferredDirectory = directories.includes(props.defaultProjectDirectory)
-          ? props.defaultProjectDirectory
-          : (directories[0] ?? "")
-        changeProject(preferredDirectory)
-      },
-    ),
-  )
+  createEffect(on([() => props.projectDirectories, () => captureApiAuthority().revision], ([directories]) => {
+    if (!props.open || targetAvailable()) return
+    expertSquadRequestSequence++
+    setExpertSquadLoading(false)
+    if (title() || request()) return
+    changeProject(directories.includes(props.defaultProjectDirectory) ? props.defaultProjectDirectory : directories[0] ?? "")
+  }))
 
   const marketSource = createMemo(() => {
     const directory = projectDirectory().trim()
     const pillar = productPillar()
     const query = expertSquadQuery().trim().slice(0, 500)
     const search = props.onMarketExpertSquadQuery
-    if (!props.open || !directory || !pillar || query.length < 2 || !search) return undefined
+    if (!props.open || !targetAvailable() || !directory || !pillar || query.length < 2 || !search) return undefined
     return { authority: captureApiAuthority(), load: () => search(directory, query, pillar) }
   })
   const market = createExpertSquadMarketRecommendations(marketSource, () => expertSquadSearchRef)
@@ -757,7 +756,10 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 renderOptionTooltip={(option) => option.value}
                 inputTitle={projectDirectory() || t("project_picker.search_placeholder")}
               />
-              <Show when={projectDirectory()}>
+              <Show when={!targetAvailable()}>
+                <p role="alert">{t("mission_board.create.target_unavailable", { directory: projectDirectory() })}</p>
+              </Show>
+              <Show when={targetAvailable() && projectDirectory()}>
                 {(directory) => (
                   <TextField.Description class="mission-create-form__project-directory" title={directory()}>
                     {directory()}
@@ -793,7 +795,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               clearable
               inputRef={(element) => { expertSquadSearchRef = element }}
               value={expertSquadQuery()}
-              disabled={!projectDirectory() || !productPillar()}
+              disabled={!targetAvailable() || !productPillar()}
               ariaDescribedBy={canFocusSquadMatch() ? squadSearchHelpID : undefined}
               ariaKeyShortcuts={canFocusSquadMatch() ? "ArrowUp ArrowDown" : undefined}
               onValueChange={(value) => {
@@ -895,7 +897,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                   </Checkbox>
                 )}
               </For>
-              <Show when={projectDirectory()}>
+              <Show when={targetAvailable() && projectDirectory()}>
                 {(directory) => (
                   <Button
                     type="button"

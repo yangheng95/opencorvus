@@ -4,6 +4,8 @@ import { type FileEditorTextShortcuts } from "../components/FileEditorPane"
 import {
   rightDockActiveTab,
   rightDockTabs,
+  neutralBrowserTab,
+  closeRightDockSplit,
   rightDockOpen,
   openRightDockTab,
   updateRightDockTab,
@@ -163,7 +165,7 @@ export function createOverlayState() {
       return { directory, serverUrl: settingsStore.serverUrl, authority: captureApiAuthority() }
   })
   const dockPersistence = createRightDockController({
-    empty: () => !rightDockTabs().length && !rightDockOpen(),
+    canRestore: () => rightDockTabs().every(neutralBrowserTab),
     openTab(item) {
       if (item.kind === "panel") {
         openRightDockTab(
@@ -172,6 +174,11 @@ export function createOverlayState() {
         )
         return item.panel
       } else if (item.kind === "browser") {
+        if (item.pinned && !item.taskPreview) {
+          const retained = rightDockTabs().find(tab => neutralBrowserTab(tab) &&
+            (browserPreviewTabUrls()[tab.id] ?? tab.initialUrl) === item.url)
+          if (retained) return retained.id
+        }
         const id = item.taskPreview ? "browser" : `browser:${randomUUID()}`
         if (item.url && !item.taskPreview) {
           setBrowserPreviewTabUrls((current) => ({ ...current, [id]: item.url! }))
@@ -209,6 +216,7 @@ export function createOverlayState() {
       return id
     },
     restoreLayout(saved, active, split) {
+      closeRightDockSplit()
       if (active) {
         selectRightDockTab(active)
         if (active.startsWith("file:")) selectFileTab(active)
@@ -218,7 +226,7 @@ export function createOverlayState() {
         openRightDockSplitTab(split)
       }
       setRightDockVisible(saved.open)
-      if (saved.open && saved.expanded) setRightDockExpanded(true)
+      setRightDockExpanded(saved.open && saved.expanded)
     },
   })
   createEffect(() => {
@@ -828,12 +836,6 @@ export function createOverlayState() {
   })
   createEffect(on(subagentSelectionScope, () => setSelectedSubagentSessionID("")))
 
-  createEffect(
-    on(
-      () => settingsStore.workspaceEpoch,
-      () => {},
-    ),
-  )
 
   createEffect(() => {
     runMainAsync("locale.apply-settings", () => setLocale(settingsStore.locale))

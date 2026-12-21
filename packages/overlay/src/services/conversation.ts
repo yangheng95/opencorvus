@@ -73,6 +73,7 @@ const historyPageReader = new ConversationHistoryPageReader()
 let replayEpoch = 0
 let replayAbort: AbortController | null = null
 let historyEpoch = 0
+export const conversationHistoryEpoch = () => historyEpoch
 let historyAbort: AbortController | null = null
 let tailMergeEpoch = 0
 let tailMergeAbort: AbortController | null = null

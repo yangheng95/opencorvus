@@ -1,3 +1,4 @@
+import { neutralBrowserTab } from "../src/store/right-dock"
 import { createRightDockController } from "../src/services/right-dock-controller"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { describe, expect, test } from "bun:test"
@@ -103,7 +104,7 @@ test("restoration maps actual file admissions to saved active and split indices"
   const registered: string[] = []
   const layout: unknown[] = []
   const dock = createRightDockController({
-    empty: () => true,
+    canRestore: () => true,
     openTab: item => item.kind === "panel" ? item.panel : item.kind,
     openFile: async item => item.path === "readable",
     registerFile: item => {
@@ -122,7 +123,7 @@ test("switching flushes the scheduled project snapshot before the next read, ret
   const file = Promise.withResolvers<boolean>()
   const started = Promise.withResolvers<void>()
   const dock = createRightDockController({
-    empty: () => true,
+    canRestore: () => true,
     openTab: item => item.kind,
     openFile: () => { started.resolve(); return file.promise },
     registerFile: item => { log.push(item.path); return item.path },
@@ -175,4 +176,29 @@ test("failed IndexedDB open is retried by the next project read", async () => {
     if (original) Object.defineProperty(globalThis, "indexedDB", original)
     else Reflect.deleteProperty(globalThis, "indexedDB")
   }
+})
+
+test("neutral pinned references coexist with restored file and terminal layouts on return", async () => {
+  const browser: RightDockTab = { id: "browser:kept", panel: "browser", pinned: true }
+  const layouts: unknown[] = []
+  let tabs: RightDockTab[] = []
+  const dock = createRightDockController({
+    canRestore: () => tabs.every(neutralBrowserTab),
+    openTab: item => {
+      tabs.push({ id: item.kind, panel: "terminal" })
+      return item.kind
+    },
+    openFile: async () => true,
+    registerFile: item => {
+      tabs.push({ id: item.path, panel: "file" })
+      return item.path
+    },
+    restoreLayout: (_, active, split) => layouts.push([tabs.map(tab => tab.id), active, split]),
+  }, async (_, directory) => ({ ...saved, activeTabIndex: 0, splitTabIndex: 1,
+    tabs: [{ kind: "file", path: directory }, { kind: "terminal" }] }))
+  for (const dir of ["A", "B", "A"]) {
+    tabs = [browser]
+    await dock.select(project(dir))
+  }
+  expect(layouts).toEqual(["A", "B", "A"].map(dir => [["browser:kept", dir, "terminal"], dir, "terminal"]))
 })

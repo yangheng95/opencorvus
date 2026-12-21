@@ -110,6 +110,26 @@ const pendingTargetsBySource = new Map<string, Map<string, ConversationAgentTarg
 const pendingInputPreviewsBySource = new Map<string, Map<string, NonNullable<AgentActivityRecord["inputPreview"]>>>()
 const pendingTodosBySource = new Map<string, Map<string, AgentTodoSnapshot>>()
 const LIVE_ACTIVITY_PART_LIMIT = 512
+const pendingSequences = new WeakMap<object, number>()
+function boundPending<T extends object>(map: Map<string, T>, id: string, sequence?: number) {
+  const value = map.get(id)!
+  if (sequence) pendingSequences.set(value, Math.max(pendingSequences.get(value) ?? 0, sequence))
+  // Unresolved metadata is reconstructible from the next authoritative view.
+  if (map.size > LIVE_ACTIVITY_PART_LIMIT) map.delete(map.keys().next().value!)
+}
+
+function settlePending<T extends object>(sources: Map<string, Map<string, T>>, source: string, cursor?: number) {
+  for (const [owner, entries] of sources) {
+    if (owner !== source) {
+      sources.delete(owner)
+      continue
+    }
+    for (const [id, value] of entries) {
+      if (cursor === undefined || (pendingSequences.get(value) ?? 0) <= cursor) entries.delete(id)
+    }
+    if (!entries.size) sources.delete(owner)
+  }
+}
 type LiveActivityPartSnapshot = {
   sourceKey: string
   sessionID: string
@@ -184,11 +204,10 @@ function rememberLiveActivityPart(
   const key = liveActivityPartKey(sourceKey, sessionID, messageID, partID)
   liveActivityParts.delete(key)
   liveActivityParts.set(key, { sourceKey, sessionID, messageID, partID, part: { ...part }, observedAt })
-  while (liveActivityParts.size > LIVE_ACTIVITY_PART_LIMIT) {
-    const oldest = liveActivityParts.keys().next().value
-    if (typeof oldest !== "string") break
+  if (liveActivityParts.size > LIVE_ACTIVITY_PART_LIMIT) {
+    const oldest = liveActivityParts.keys().next().value!
+    if (pendingLiveActivityPartKeys.has(oldest)) flushLiveConversationAgentPartDeltas()
     liveActivityParts.delete(oldest)
-    pendingLiveActivityPartKeys.delete(oldest)
   }
   return key
 }
@@ -373,9 +392,10 @@ function pendingInputPreviewsForSource(
   return created
 }
 
-function rememberPendingTodos(sourceKey: string, sessionID: string, snapshot: AgentTodoSnapshot): void {
+function rememberPendingTodos(sourceKey: string, sessionID: string, snapshot: AgentTodoSnapshot, sequence?: number): void {
   const pending = pendingTodosBySource.get(sourceKey) ?? new Map<string, AgentTodoSnapshot>()
   pending.set(sessionID, pending.has(sessionID) ? newerTodoSnapshot(pending.get(sessionID)!, snapshot) : snapshot)
+  boundPending(pending, sessionID, sequence)
   pendingTodosBySource.set(sourceKey, pending)
 }
 
@@ -392,9 +412,11 @@ function rememberInputPreview(
   sourceKey: string,
   inputMessageID: string,
   preview: NonNullable<AgentActivityRecord["inputPreview"]>,
+  sequence?: number,
 ): void {
   const pending = pendingInputPreviewsForSource(sourceKey)
   pending.set(inputMessageID, newerInputPreview(pending.get(inputMessageID), preview)!)
+  boundPending(pending, inputMessageID, sequence)
 }
 
 function takePendingInputPreview(sourceKey: string, inputMessageID: string): AgentActivityRecord["inputPreview"] {
@@ -418,6 +440,7 @@ function rememberPendingTarget(sourceKey: string, target: ConversationAgentTarge
     ) >= 0
   ) {
     pending.set(target.inputMessageID, target)
+    boundPending(pending, target.inputMessageID)
   }
 }
 
@@ -487,13 +510,18 @@ function applyTargetRecordsToStore(sourceKey: string, targets: ConversationAgent
 // Only persisted Task sequences share the snapshot cursor. Stream delivery
 // cursors and emitted wall times cannot establish that a Part is newer.
 const activityChanges = new Map<string, number>()
+const removedInputs = new Map<string, number>()
+let coveredSequence = 0
+function removedAfter(source: string, record: AgentActivityRecord, cursor?: number) {
+  const sequence = removedInputs.get(liveActivityPartKey(source, record.sessionID, record.inputMessageID || record.id, ""))
+  return sequence !== undefined && (cursor === undefined || sequence > cursor)
+}
 function rememberChange(source: string, session: string, message: string, part: string, event: any) {
   const sequence = Number(event.sequence)
   if (!Number.isSafeInteger(sequence) || sequence <= 0 || conversationAgentStore.taskID !== source) return
   const key = liveActivityPartKey(source, session, message, part)
-  activityChanges.delete(key)
-  activityChanges.set(key, sequence)
-  if (activityChanges.size > LIVE_ACTIVITY_PART_LIMIT) activityChanges.delete(activityChanges.keys().next().value!)
+  // Sequence evidence is owned by the outstanding snapshot, not the part cache.
+  activityChanges.set(key, Math.max(sequence, activityChanges.get(key) ?? 0))
 }
 
 function mergeHydratedRecordsWithCurrentSource(
@@ -577,6 +605,8 @@ export function pruneConversationAgentView(cursor: number, removed: ReadonlySet<
 
 export function resetConversationAgentView(): void {
   activityChanges.clear()
+  removedInputs.clear()
+  coveredSequence = 0
   pendingTargetsBySource.clear()
   pendingInputPreviewsBySource.clear()
   pendingTodosBySource.clear()
@@ -605,11 +635,21 @@ export function hydrateConversationAgentView(
   options: { validated?: boolean; snapshotSequence?: number } = {},
 ): void {
   if (!options.validated) validateConversationAgentView(view)
+  if (conversationAgentStore.taskID === taskID) {
+    if (options.snapshotSequence !== undefined && options.snapshotSequence < coveredSequence) return
+    flushLiveConversationAgentPartDeltas()
+  } else {
+    activityChanges.clear()
+    removedInputs.clear()
+    coveredSequence = 0
+  }
   let recordsBySession = new Map<string, AgentActivityRecord>()
   const sessionRecords = (Array.isArray(view?.sessions) ? view.sessions : [])
     .map(agentRecordFromSession)
     .filter((record): record is AgentActivityRecord => !!record)
-  for (const record of sessionRecords) recordsBySession.set(record.id, { ...record })
+  for (const record of sessionRecords) {
+    if (!removedAfter(taskID, record, options.snapshotSequence)) recordsBySession.set(record.id, { ...record })
+  }
   for (const [executionID, record] of recordsBySession) {
     const pendingInputPreview = takePendingInputPreview(taskID, record.inputMessageID || record.id)
     if (!pendingInputPreview) continue
@@ -640,12 +680,19 @@ export function hydrateConversationAgentView(
     if (!existing || existing.sessionID !== target.sessionID) continue
     recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
   }
-  if (conversationAgentStore.taskID === taskID) flushLiveConversationAgentPartDeltas()
-  else activityChanges.clear()
+
   clearLiveActivityParts()
   recordsBySession = mergeHydratedRecordsWithCurrentSource(taskID, recordsBySession, options.snapshotSequence)
-  for (const [key, sequence] of activityChanges) {
-    if (options.snapshotSequence === undefined || sequence <= options.snapshotSequence) activityChanges.delete(key)
+  if (options.snapshotSequence !== undefined) {
+    coveredSequence = options.snapshotSequence
+    for (const changes of [activityChanges, removedInputs]) {
+      for (const [key, sequence] of changes) if (sequence <= coveredSequence) changes.delete(key)
+    }
+  } else if (taskID.startsWith("session:")) {
+    // Session snapshots have no comparable Task cursor. Retire only acknowledged removals.
+    const present = new Set(sessionRecords.map(record =>
+      liveActivityPartKey(taskID, record.sessionID, record.inputMessageID || record.id, "")))
+    for (const key of removedInputs.keys()) if (!present.has(key)) removedInputs.delete(key)
   }
   const sourcePendingTargets = pendingTargetsForCurrentRecords(taskID, [...recordsBySession.values()])
   for (const target of sourcePendingTargets) {
@@ -653,7 +700,9 @@ export function hydrateConversationAgentView(
     if (!existing || existing.sessionID !== target.sessionID) continue
     recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
   }
-  forgetPendingTargets(taskID, new Set(sourcePendingTargets.map((target) => target.inputMessageID)))
+  settlePending(pendingTargetsBySource, taskID, options.snapshotSequence)
+  settlePending(pendingInputPreviewsBySource, taskID, options.snapshotSequence)
+  settlePending(pendingTodosBySource, taskID, options.snapshotSequence)
   const records = sortAgentRecords([...recordsBySession.values()])
   setConversationAgentStore({
     taskID,
@@ -670,7 +719,7 @@ export function mergeConversationAgentHistory(sourceKey: string, view: Conversat
   const size = records.size
   for (const session of view.sessions) {
     const record = agentRecordFromSession(session)
-    if (record && !records.has(record.id)) records.set(record.id, record)
+    if (record && !removedAfter(sourceKey, record) && !records.has(record.id)) records.set(record.id, record)
   }
   if (records.size !== size) setConversationAgentStore("records", applyDepth(sortAgentRecords([...records.values()])))
   attachConversationAgentViewTargets(sourceKey, view)
@@ -885,7 +934,7 @@ export function applyLiveConversationAgentPartUpdated(sourceKeyInput: string, ev
       source: "user_message",
     }
     if (conversationAgentStore.taskID !== sourceKey) {
-      rememberInputPreview(sourceKey, messageID, preview)
+      rememberInputPreview(sourceKey, messageID, preview, event.sequence)
       return
     }
     const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, {
@@ -894,7 +943,7 @@ export function applyLiveConversationAgentPartUpdated(sourceKeyInput: string, ev
       messageID,
     })
     if (index === undefined) {
-      rememberInputPreview(sourceKey, messageID, preview)
+      rememberInputPreview(sourceKey, messageID, preview, event.sequence)
       return
     }
     setConversationAgentStore("records", index, "inputPreview", (current) => newerInputPreview(current, preview))
@@ -977,8 +1026,14 @@ export function applyLiveConversationAgentMessageRemoved(sourceKeyInput: string,
   }
   rememberChange(sourceKey, sessionID, messageID, "", event)
   forgetLiveActivityMessage(sourceKey, sessionID, messageID)
-  if (conversationAgentStore.taskID !== sourceKey) return
   if (role === "user") {
+    forgetPendingTargets(sourceKey, new Set([messageID]))
+    takePendingInputPreview(sourceKey, messageID)
+    if (conversationAgentStore.taskID !== sourceKey) return
+    const key = liveActivityPartKey(sourceKey, sessionID, messageID, "")
+    const sequence = Number(event.sequence)
+    const removedAt = Number.isSafeInteger(sequence) && sequence > 0 ? sequence : Infinity
+    removedInputs.set(key, Math.max(removedInputs.get(key) ?? 0, removedAt))
     const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, {
       sessionID,
       inputMessageID: messageID,
@@ -989,11 +1044,11 @@ export function applyLiveConversationAgentMessageRemoved(sourceKeyInput: string,
     for (const occurrenceMessageID of new Set([messageID, ...(record.messageIDs ?? [])])) {
       forgetLiveActivityMessage(sourceKey, sessionID, occurrenceMessageID)
     }
-    forgetPendingTargets(sourceKey, new Set([messageID]))
-    pendingInputPreviewsBySource.get(sourceKey)?.delete(messageID)
+
     setConversationAgentStore("records", (records) => records.filter((_, candidateIndex) => candidateIndex !== index))
     return
   }
+  if (conversationAgentStore.taskID !== sourceKey) return
   const observedAt = liveEventObservedAt(event)
   setConversationAgentStore("records", (records) =>
     records.map((record) => {
@@ -1107,12 +1162,12 @@ export function applyLiveConversationAgentTodoUpdated(sourceKeyInput: string, ev
   if (!(observedAt > 0)) throw new Error("conversation agent live todo.updated missing emitted time")
   const snapshot = { todos, todoUpdatedAt: updatedAt }
   if (conversationAgentStore.taskID !== sourceKey) {
-    rememberPendingTodos(sourceKey, sessionID, snapshot)
+    rememberPendingTodos(sourceKey, sessionID, snapshot, event.sequence)
     return
   }
   const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, { sessionID })
   if (index === undefined) {
-    rememberPendingTodos(sourceKey, sessionID, snapshot)
+    rememberPendingTodos(sourceKey, sessionID, snapshot, event.sequence)
     return
   }
   setConversationAgentStore("records", index, (record) => ({

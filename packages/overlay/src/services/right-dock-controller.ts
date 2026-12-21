@@ -7,7 +7,7 @@ import {
 type Project = { serverUrl: string; directory: string; authority: ApiAuthority }
 type FileTab = Extract<PersistedRightDockTab, { kind: "file" }>
 type Dock = {
-  empty(): boolean
+  canRestore(): boolean
   openTab(tab: Exclude<PersistedRightDockTab, FileTab>): string
   openFile(tab: FileTab, scope: Project): Promise<boolean>
   registerFile(tab: FileTab): string | null
@@ -44,9 +44,11 @@ export function createRightDockController(
     const scope = { ...project, key, ready: false, restoring: false }
     owner = scope
     const current = () => owner === scope && isApiAuthorityCurrent(scope.authority)
+    let loaded = false
     try {
       const saved = await load(scope.serverUrl, scope.directory)
-      if (!current() || !saved || !dock.empty() || (!saved.tabs.length && !saved.open)) return
+      loaded = true
+      if (!current() || !saved || !dock.canRestore() || (!saved.tabs.length && !saved.open)) return
       scope.restoring = true
       const ids = new Map<number, string>()
       for (const [index, item] of saved.tabs.entries()) {
@@ -70,7 +72,7 @@ export function createRightDockController(
       dock.restoreLayout(saved, active, split !== active ? split : undefined)
     } finally {
       scope.restoring = false
-      scope.ready = current()
+      scope.ready = loaded && current()
     }
   }
 

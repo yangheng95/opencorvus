@@ -66,7 +66,7 @@
   border: 0;
   border-radius: var(--oc-radius-pill);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-family: var(--font);
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-body);
@@ -88,7 +88,7 @@
 }
 
 .oc-stat-pill:focus-visible {
-  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
 }
 
 .oc-stat-pill__label {
@@ -149,7 +149,7 @@
 
 .oc-ctx-ring__fill {
   fill: none;
-  stroke: var(--text-muted);
+  stroke: var(--text-soft);
   stroke-width: 2;
   stroke-linecap: round;
   transition:
@@ -173,6 +173,9 @@
 /* ── Click-Open Stat Dialog (exact dsh stat-dialog.module.css) ── */
 
 .oc-stat-dialog {
+  max-height: calc(100vh - var(--ui-gap-3xl));
+  overflow: auto;
+  overflow-wrap: anywhere;
   width: max-content;
   min-width: min(calc(300px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
   max-width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
@@ -204,8 +207,9 @@
 }
 
 .oc-stat-dialog__title-value {
+  min-width: 0;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .oc-stat-dialog__rule {
@@ -224,7 +228,7 @@
   justify-content: space-between;
   gap: var(--ui-gap-md);
   margin-bottom: var(--ui-gap-sm);
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
   letter-spacing: var(--ui-letter-spacing-loose);
@@ -237,7 +241,7 @@
   align-items: center;
   gap: var(--ui-gap-sm) var(--ui-gap-xl);
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-soft);
 }
 
 .oc-stat-dialog__details dt,
@@ -301,8 +305,8 @@ dt.oc-stat-dialog__mono {
 }
 
 .oc-stat-dialog__reasoning {
-  color: var(--text-muted);
-  white-space: nowrap;
+  color: var(--text-soft);
+  white-space: normal;
 }
 
 .oc-stat-dialog__speed-live {
@@ -336,7 +340,7 @@ dt.oc-stat-dialog__mono {
   background: transparent;
   padding: var(--ui-gap-3xs) var(--ui-gap-md);
   border-radius: var(--oc-radius-pill);
-  color: var(--text-muted);
+  color: var(--text-soft);
   font: inherit;
   cursor: pointer;
   outline: none;
@@ -361,7 +365,7 @@ dt.oc-stat-dialog__mono {
 .oc-stat-dialog__scope-btn:focus-visible,
 .oc-stat-dialog__link:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent);
 }
 
 .oc-stat-dialog__link {
@@ -578,7 +582,7 @@ dt.oc-stat-dialog__mono {
 
 .oc-ctx-cat__trigger:focus-visible {
   background: var(--hover-wash);
-  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
 }
 
 .oc-ctx-cat__lead {
@@ -600,7 +604,7 @@ dt.oc-stat-dialog__mono {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
 }
@@ -615,7 +619,7 @@ dt.oc-stat-dialog__mono {
 
 .oc-ctx-cat__pct {
   min-width: calc(36px * var(--ui-scale));
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
   text-align: right;
@@ -633,7 +637,7 @@ dt.oc-stat-dialog__mono {
   place-items: center;
   width: var(--oc-icon-size-compact);
   height: var(--oc-icon-size-compact);
-  color: var(--text-muted);
+  color: var(--text-soft);
   flex: none;
 }
 
@@ -704,7 +708,7 @@ dt.oc-stat-dialog__mono {
 
 .oc-ctx-subrow__meta {
   flex: none;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -748,7 +752,7 @@ dt.oc-stat-dialog__mono {
   width: calc(6px * var(--ui-scale));
   height: calc(6px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: var(--text-muted);
+  background: var(--text-soft);
   flex: none;
 }
 
@@ -765,7 +769,7 @@ dt.oc-stat-dialog__mono {
 }
 
 .oc-ctx-subagent__dot[data-status="idle"] {
-  background: var(--text-muted);
+  background: var(--text-soft);
 }
 
 .oc-ctx-subagent__name {
@@ -789,7 +793,7 @@ dt.oc-stat-dialog__mono {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--subtle-2);
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
@@ -811,14 +815,14 @@ dt.oc-stat-dialog__mono {
   align-items: center;
   gap: var(--ui-gap-3xs) var(--ui-gap-xs);
   padding-left: var(--ui-gap-md);
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-tight);
   font-variant-numeric: tabular-nums;
 }
 
 .oc-ctx-subagent__dot-sep {
-  color: var(--text-muted);
+  color: var(--text-soft);
   opacity: var(--ui-opacity-dim);
 }
 
@@ -851,7 +855,7 @@ dt.oc-stat-dialog__mono {
 
 .oc-goal-pill__progress {
   flex: none;
-  color: var(--text-muted);
+  color: var(--text-soft);
 }
 
 .oc-goal-pill[data-tone="accent"] > .oc-icon,
@@ -891,7 +895,7 @@ dt.oc-stat-dialog__mono {
 
 .oc-goal-pill:disabled:hover {
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-soft);
 }
 
 .oc-goal-popover {
@@ -947,7 +951,7 @@ dt.oc-stat-dialog__mono {
   border: 0;
   border-radius: var(--oc-radius-soft);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-soft);
   cursor: pointer;
   outline: none;
   transition:
@@ -963,7 +967,7 @@ dt.oc-stat-dialog__mono {
 }
 
 .oc-goal-popover__icon-btn:focus-visible {
-  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
 }
 
 .oc-goal-popover__icon-btn:disabled {
@@ -1067,6 +1071,9 @@ dt.oc-stat-dialog__mono {
   .oc-stat-pill,
   .oc-ctx-ring__fill,
   .oc-ctx-cat__trigger,
+  .oc-stat-dialog__scope-btn,
+  .oc-stat-dialog__link,
+  .oc-ctx-subrow--action,
   .oc-goal-popover__icon-btn {
     transition: none;
   }

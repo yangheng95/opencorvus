@@ -149,7 +149,7 @@ export const FileRoutes = lazy(() =>
       "/file/replace-plan",
       describeRoute({
         summary: "Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity",
-        description: "Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
+        description: "Expand only the reviewed matches (line number, byte range and text) on revisioned text, excluding dismissed lines. Return line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
         operationId: "file.replacePlan",
         responses: {
           ...fileMutationErrors,

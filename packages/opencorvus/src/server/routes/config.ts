@@ -5,6 +5,8 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Config } from "../../config/config"
+import { LocalEnvironment } from "@/config/schema"
+import { ProjectEnvironmentConflict } from "@/config/project-write"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { EffectiveConfig } from "@/config/effective"
 import { EngineConfig } from "../../engine/config"
@@ -18,6 +20,36 @@ import { Log } from "../../util/log"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { testNetworkProxy } from "../../util/network-proxy-test"
 import { assertActiveProjectSession } from "../active-project-session"
+
+const ExpectedLocalEnvironmentSchema = LocalEnvironment.nullable()
+
+const ProjectPatch = z
+  .record(z.string(), z.unknown())
+  .describe(
+    "RFC 7396 JSON Merge Patch for project configuration. When local_environment is present, expectedLocalEnvironment (LocalEnvironment or null for creation) is required.",
+  )
+  .superRefine((body, ctx) => {
+    const hasEnv = Object.hasOwn(body, "local_environment")
+    const hasExpected = Object.hasOwn(body, "expectedLocalEnvironment")
+    if (hasEnv !== hasExpected) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["expectedLocalEnvironment"],
+        message: "A local_environment patch requires its expectedLocalEnvironment baseline (null for creation).",
+      })
+      return
+    }
+    if (!hasExpected) return
+    const parsed = ExpectedLocalEnvironmentSchema.safeParse(body.expectedLocalEnvironment)
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({
+          ...issue,
+          path: ["expectedLocalEnvironment", ...issue.path],
+        })
+      }
+    }
+  })
 
 const log = Log.create({ service: "server" })
 
@@ -73,7 +105,7 @@ export const ConfigRoutes = lazy(() =>
       describeRoute({
         summary: "Update configuration (JSON Merge Patch)",
         description:
-          "Partially update OpenCorvus configuration per RFC 7396. Only include fields to change; set a field to null to delete it.",
+          "Apply a JSON Merge Patch. For local_environment supply expectedLocalEnvironment alongside the patch (null for creation). Only the fields touched by the patch are compared.",
         operationId: "config.update",
         responses: {
           200: {
@@ -85,18 +117,32 @@ export const ConfigRoutes = lazy(() =>
             },
           },
           ...errors(400),
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
+          409: {
+            description: "Configuration location, environment baseline or post-write reconciliation conflict",
+            content: { "application/json": { schema: resolver(z.union([
+              ProjectEnvironmentConflict.Schema,
+              z.object({ name: z.literal("NonCanonicalConfigFileError"), data: z.record(z.string(), z.unknown()) }),
+              z.object({ name: z.literal("ProjectConfigCommittedReconcileError"), data: z.object({
+                committed: z.literal(true), config: Config.Info, message: z.string(), failures: z.array(z.string()),
+              }) }),
+            ])) } },
+          },
           503: AuthReadUnavailableResponse,
         },
       }),
       // RFC 7396 patches can contain null deletion sentinels, so validate the
       // fully merged candidate instead of attempting to parse the sparse patch.
-      validator("json", z.record(z.string(), z.unknown())),
+      validator("json", ProjectPatch),
       async (c) => {
-        const partial = c.req.valid("json") as Record<string, unknown>
+        const rawBody = c.req.valid("json")
+        const expectedLocalEnvironment = Object.hasOwn(rawBody, "expectedLocalEnvironment")
+          ? ExpectedLocalEnvironmentSchema.parse(rawBody.expectedLocalEnvironment)
+          : undefined
+        const { expectedLocalEnvironment: _expected, ...partial } = rawBody
         try {
-          return c.json(configResponse(await Config.updateProjectPatch(partial)))
+          return c.json(configResponse(await Config.updateProjectPatch(partial, undefined, expectedLocalEnvironment)))
         } catch (error) {
+          if (ProjectEnvironmentConflict.isInstance(error)) return c.json(error.toObject(), 409)
           if (error instanceof Config.ProjectConfigCommittedReconcileError) {
             return c.json(Config.committedMutationReceipt(error), 409)
           }

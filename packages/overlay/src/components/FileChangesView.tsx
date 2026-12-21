@@ -9,7 +9,7 @@ import {
 } from "virtua/solid"
 import { changeGroupIdentity, summarizeChangeGroups, type GitReviewActions, type ChangeGroup, type DiffTarget } from "../services/diff"
 import { matchesSearchTerms } from "../services/text-search"
-import { localeTag, t, tc } from "../utils/i18n"
+import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { changeGroupLabel } from "../utils/file-change-summary"
 import { renderedListPageIndex } from "../utils/rendered-list-navigation"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -204,12 +204,14 @@ function ChangeRow(props: {
         {scope => (
           <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-            <Show when={scope() === "unstaged"}>
-              <button type="button" disabled={props.git?.busy} data-ui="git-discard-file"
+            <Show when={scope() === "unstaged" && props.row.group.reviewedFiles?.get(props.row.item.file)}>
+              {entry => (
+              <button type="button" disabled={props.git?.busy || entry().conflicted} data-ui="git-discard-file"
                 aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
-                onClick={() => props.git?.discard(props.row.item.file)}>
+                onClick={() => props.git?.discard(entry())}>
                 <Icon name="rewind" size="compact" />
               </button>
+              )}
             </Show>
             <button type="button" disabled={props.git?.busy}
               data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
@@ -512,7 +514,7 @@ export function FileChangesView(props: FileChangesViewProps) {
         <>
           <span class="changes-status-option-label">{statusFilterLabel(status)}</span>
           <span class="changes-status-option-count" aria-hidden="true">
-            {statusCounts()[status]}
+            {formatNumber(statusCounts()[status])}
           </span>
         </>
       ),

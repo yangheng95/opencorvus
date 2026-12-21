@@ -107,8 +107,10 @@ describe("workspace search service", () => {
     requestWorkspaceSearch({ directory: "/repo/demo", includeGlob: "src/**" })
     const req = workspaceSearchRequest()
     expect(req).toMatchObject({ directory: "/repo/demo", includeGlob: "src/**" })
+    requestWorkspaceSearch({ directory: "/repo/other", includeGlob: "test/**" })
     consumeWorkspaceSearchRequest(req!)
-    expect(workspaceSearchRequest()).toBeUndefined()
+    expect(workspaceSearchRequest()).toMatchObject({ directory: "/repo/other", includeGlob: "test/**" })
+    consumeWorkspaceSearchRequest(workspaceSearchRequest()!)
   })
 
 })
@@ -130,7 +132,7 @@ describe("workspace replacement receipts", () => {
             nextContent: prepared[index]![0], replacementCount: prepared[index]![1],
           }))
           return { status: 200, ok: true, headers: {}, body: {
-            files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0),
+            scope: "matches", files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0),
           } as T }
         }
         const body = req.body?.kind === "json"
@@ -152,7 +154,8 @@ describe("workspace replacement receipts", () => {
     const input = {
       authority: captureApiAuthority(), directory: "/repo", selectionEpoch: 7,
       pattern: "foo", replacement: "bar", regex: false, caseSensitive: true,
-      targets: paths.map((path) => ({ path, excludedLines: new Set<number>() })),
+      targets: paths.map((path) => ({ path, matches: groupWorkspaceSearchMatches([{ path: { text: path }, lines: { text: content }, line_number: 1, absolute_offset: 0,
+        submatches: [{ start: 0, end: 3, match: { text: "foo" } }] }], "/repo").groups[0]!.matches, excludedLines: new Set<number>() })),
     }
     return { input, disk, requests }
   }
@@ -173,21 +176,22 @@ describe("workspace replacement receipts", () => {
     expect(disk.get("a")).toEqual({ content: next, revision: "written" })
   })
 
-  test("200 visible rows show 400 matches and confirm exactly the 402 writes within the file", async () => {
+  test("200 visible rows show 400 matches and replace the 400 reviewed matches", async () => {
     const raw = Array.from({ length: 201 }, (_, index) => ({
       path: { text: "a" }, lines: { text: "foo foo\n" }, line_number: index + 1, absolute_offset: index * 8,
       submatches: [0, 4].map((start) => ({ match: { text: "foo" }, start, end: start + 3 })),
     }))
     const preview = groupWorkspaceSearchMatches(raw, "/repo")
     expect(preview).toMatchObject({ truncated: true, totalMatches: 400, fileCount: 1 })
-    const { input, disk, requests } = workspace(preview.groups.map((g) => g.path), "foo foo\n".repeat(201), [["bar bar\n".repeat(201), 402]])
+    const { input, disk, requests } = workspace(preview.groups.map((g) => g.path), "foo foo\n".repeat(201), [["bar bar\n".repeat(200) + "foo foo\n", 400]])
+    input.targets[0]!.matches = preview.groups[0]!.matches
     const plan = (await prepareWorkspaceReplacePlan(input, () => true))!
-    expect(plan.totalReplacements).toBe(402)
+    expect(plan.totalReplacements).toBe(400)
     expect(Object.isFrozen(plan.files[0])).toBe(true)
     input.replacement = "changed"
     const receipt = await executeWorkspaceReplacePlan(plan, () => true)
-    expect(receipt.totalReplacements).toBe(402)
-    expect(disk.get("a")?.content).toBe("bar bar\n".repeat(201))
+    expect(receipt.totalReplacements).toBe(400)
+    expect(disk.get("a")?.content).toBe("bar bar\n".repeat(200) + "foo foo\n")
     expect(requests).toEqual(["POST file/replace-plan /repo a", "PATCH file/content /repo a"])
   })
 
@@ -221,21 +225,22 @@ describe("workspace replacement receipts", () => {
     expect(disk.get("a")).toEqual({ content: "user edit", revision: "concurrent" })
   })
 
-  test.each(["connection", "selectionEpoch", "directory"])("reports partial work on %s retirement", async (reason) => {
+  test.each(["connection", "selectionEpoch", "directory", "query"])("reports partial work on %s retirement", async (reason) => {
     let epoch = 7
     let directory = "/repo"
-    const { input, requests } = workspace(["a", "b"], "foo", [["bar", 1], ["bar", 1]], () => {
+    const { input, requests } = workspace(["a", "b", "c"], "foo", [["bar", 1], ["bar", 1], ["bar", 1]], () => {
+      if (reason === "query") input.pattern = "other"
       if (reason === "connection") renewApiAuthority()
       if (reason === "selectionEpoch") epoch++
       if (reason === "directory") directory = "/other"
     })
     const owns = (scope: { selectionEpoch: number; directory: string }) =>
-      scope.selectionEpoch === epoch && scope.directory === directory
+      scope.selectionEpoch === epoch && scope.directory === directory && input.pattern === "foo"
     const plan = (await prepareWorkspaceReplacePlan(input, owns))!
     expect(await executeWorkspaceReplacePlan(plan, owns)).toEqual({
       outcomes: [{ path: "a", status: "replaced", replacementCount: 1 }],
-      totalReplacements: 1, stopped: true, remaining: 1,
+      totalReplacements: 1, stopped: true, remaining: 2,
     })
-    expect(requests).toEqual(["POST file/replace-plan /repo a,b", "PATCH file/content /repo a"])
+    expect(requests).toEqual(["POST file/replace-plan /repo a,b,c", "PATCH file/content /repo a"])
   })
 })

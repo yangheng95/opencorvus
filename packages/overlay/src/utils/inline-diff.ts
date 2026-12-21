@@ -26,7 +26,7 @@ export interface SplitDiffRow {
 
 export type SplitDiffOp = SplitDiffRow | { kind: "skip"; rows: SplitDiffRow[] }
 
-const LONG_DIFF_RUN = 80
+export const LONG_DIFF_RUN = 80
 const MAX_INLINE_DIFF_LINE_LENGTH = 1_500
 const MAX_PAIRED_INLINE_BLOCK = 40
 
@@ -148,9 +148,7 @@ export function richDiffFromParts(parts: readonly ComparisonPart[] | undefined) 
 
 export function collapseRichDiffLines(
   ops: readonly RichDiffLine[],
-  options?: { expandAll?: boolean },
 ): RichDiffOp[] {
-  if (options?.expandAll) return [...ops]
   const next: RichDiffOp[] = []
   let index = 0
   while (index < ops.length) {
@@ -209,9 +207,7 @@ export function buildSplitDiffRows(lines: readonly RichDiffLine[]): SplitDiffRow
 
 export function collapseSplitDiffRows(
   rows: readonly SplitDiffRow[],
-  options?: { expandAll?: boolean },
 ): SplitDiffOp[] {
-  if (options?.expandAll) return [...rows]
   const next: SplitDiffOp[] = []
   let index = 0
   while (index < rows.length) {

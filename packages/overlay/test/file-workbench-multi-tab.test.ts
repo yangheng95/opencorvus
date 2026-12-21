@@ -77,8 +77,7 @@ describe("file-workbench multi-file tabs", () => {
     registerTabOwner(tabB, { dirty: () => false })
 
     expect(promptsOnA).toBe(0)
-    expect(tabA).not.toBe(tabB)
-    expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["src/alpha.ts", "src/beta.ts"])
+    expect(openFileTabs().map(tab => [tab.id, tab.target.path])).toEqual([[tabA, "src/alpha.ts"], [tabB, "src/beta.ts"]])
     expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "src/beta.ts" })
     expect(isFileTabDirty(tabA)).toBe(true)
     expect(isFileTabDirty(tabB)).toBe(false)

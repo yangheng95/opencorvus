@@ -147,6 +147,24 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions, 
   return new Intl.NumberFormat(locale, options).format(value)
 }
 
+export function formatTokenRate(rate: number, locale = localeTag()): string {
+  if (!Number.isFinite(rate) || rate <= 0) return ""
+  if (rate < 0.1) return "<" + formatNumber(0.1, undefined, locale)
+  const digits = rate >= 99.95 ? 0 : 1
+  return formatNumber(rate, { minimumFractionDigits: digits, maximumFractionDigits: digits }, locale)
+}
+
+export function formatDurationCompact(ms: number, locale = localeTag()): string {
+  if (!Number.isFinite(ms) || ms < 0) return ""
+  const unit = (value: number, name: string, digits = 0) => formatNumber(value, {
+    style: "unit", unit: name, unitDisplay: "narrow", minimumFractionDigits: digits, maximumFractionDigits: digits,
+  }, locale)
+  if (ms < 1000) return unit(ms, "millisecond")
+  if (ms < 59_950) return unit(ms / 1000, "second", ms < 9995 ? 2 : 1)
+  const seconds = Math.round(ms / 1000)
+  return [unit(Math.floor(seconds / 60), "minute"), ...(seconds % 60 ? [unit(seconds % 60, "second")] : [])].join(" ")
+}
+
 /** Input is in percentage points, e.g. 12.5 means 12.5 percent. */
 export function formatPercent(points: number, maximumFractionDigits = 1): string {
   return formatNumber(points / 100, { style: "percent", maximumFractionDigits })

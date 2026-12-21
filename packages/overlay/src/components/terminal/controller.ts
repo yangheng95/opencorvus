@@ -32,6 +32,7 @@ import {
   removePtySession,
   renamePtySession,
   ownsTerminalInput,
+  terminalOutputOwner,
   terminalStreamOutcome,
   type TerminalLaunch,
   type TerminalTabRuntimeState,
@@ -426,9 +427,18 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     }
   }
 
-  function teardownActiveSession(terminateRemote: boolean) {
-    clearPorts()
+  function resetTerminalOutput() {
+    terminal?.clearSelection()
+    terminal?.reset()
+    setOutputRange(undefined)
+    setCopiedSelection(false)
+    setScrolledUp(false)
     capture?.clear()
+  }
+
+  function teardownActiveSession(terminateRemote: boolean) {
+    resetTerminalOutput()
+    clearPorts()
     if (resizeTimer) {
       clearTimeout(resizeTimer)
       resizeTimer = undefined
@@ -508,13 +518,20 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     terminal?.focus()
   }
 
+  function outputOwner() {
+    if (status() === "starting" || status() === "error") return
+    return terminalOutputOwner(activeSessionRef, sessionGeneration, currentDirectory())
+  }
+
   function sendTerminalToChat() {
+    const owner = outputOwner()
+    if (!owner) return
     const selection = terminal?.hasSelection() ? terminal.getSelection() : ""
     const fromSelection = Boolean(selection.trim())
     const text = fromSelection ? selection : readRecentTerminalBufferText(terminal)
     const formatted = formatTerminalContextForChat({
       title: resolvedTitle(),
-      directory: currentDirectory(),
+      directory: owner.directory,
       exitCode: status() === "exited" ? exitCode() : undefined,
       text: exportOutput(text),
       fromSelection,
@@ -526,6 +543,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   }
 
   function copyTerminalSelection() {
+    if (!outputOwner()) return
     const selection = terminal?.hasSelection() ? terminal.getSelection() : ""
     const fromSelection = Boolean(selection)
     const text = fromSelection ? selection : cleanTerminalOutputForCopy(readRecentTerminalBufferText(terminal), 80)
@@ -597,6 +615,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       isApiAuthorityCurrent(authority) &&
       currentDirectory() === directory
     if (reconnect) {
+      resetTerminalOutput()
       outputStream?.close("consumer-dispose")
       outputStream = undefined
       pendingInputBuffer = ""
@@ -690,8 +709,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
           title: customTitle() || boundSession.title,
           profileID: defaultProfileID,
         })
-      terminal?.reset()
-      setScrolledUp(false)
+      resetTerminalOutput()
       fitScheduler.schedule()
 
       const scanner = createTerminalLineScanner((line) => {
@@ -790,6 +808,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       return sessionRef
     } catch (error) {
       if (!owns() || error instanceof ApiAuthorityChangedError) return
+      resetTerminalOutput()
       const next = activeSessionRef ? "disconnected" : "error"
       setStatus(next)
       setErrorKey(next === "disconnected" ? "terminal.stream_error" : "terminal.start_failed")
@@ -1162,6 +1181,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     openRename,
     commitRename,
     sendTerminalToChat,
+    outputOwner,
     copyTerminalSelection,
     startSession, retrySession, truncationNotice,
     runSearch,

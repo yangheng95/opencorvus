@@ -19,7 +19,7 @@ describe("diff whitespace/context and editor line-ending conversion", () => {
     expect(ignored?.hunkCount).toBe(0)
   })
 
-  test("collapseRichDiffLines honors expandAll option to eliminate skip chunks", () => {
+  test("collapsed runs retain exact line ownership through expansion", () => {
     const contextLines = Array.from({ length: 14 }, (_, idx) => `const line${idx + 1} = ${idx + 1}`).join("\n") + "\n"
     const before = `${contextLines}const target = 1\n`
     const after = `${contextLines}const target = 2\n`
@@ -28,9 +28,7 @@ describe("diff whitespace/context and editor line-ending conversion", () => {
     const collapsed = collapseRichDiffLines(built.lines)
     expect(collapsed.some((op) => op.kind === "skip")).toBe(true)
 
-    const expanded = collapseRichDiffLines(built.lines, { expandAll: true })
-    expect(expanded.some((op) => op.kind === "skip")).toBe(false)
-    expect(expanded.length).toBe(built.lines.length)
+    expect(collapsed.flatMap(row => row.kind === "skip" ? row.lines : [row])).toEqual(built.lines)
   })
 
   test("convertCodeEditorLineEndingEffects converts LF <-> CRLF atomically", () => {

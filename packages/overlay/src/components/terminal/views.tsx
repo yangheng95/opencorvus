@@ -321,6 +321,7 @@ function TerminalPane(props: TerminalPaneProps) {
     openRename,
     commitRename,
     sendTerminalToChat,
+    outputOwner,
     copyTerminalSelection,
     startSession, retrySession, truncationNotice,
     runSearch,
@@ -563,6 +564,7 @@ function TerminalPane(props: TerminalPaneProps) {
                 aria-label={t(
                   copiedSelection() ? "common.copied" : hasSelection() ? "common.copy" : "terminal.copy_recent_output",
                 )}
+                disabled={!outputOwner()}
                 onClick={copyTerminalSelection}
               >
                 <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
@@ -692,6 +694,7 @@ function TerminalPane(props: TerminalPaneProps) {
                 data-ui="terminal-send-to-chat"
                 title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
                 aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
+                disabled={!outputOwner()}
                 onClick={sendTerminalToChat}
               >
                 <Icon name="quotation" size="compact" />
@@ -973,6 +976,7 @@ function TerminalPane(props: TerminalPaneProps) {
               size="sm"
               tone="neutral"
               data-ui="terminal-exit-send-chat"
+              disabled={!outputOwner()}
               onClick={sendTerminalToChat}
             >
               <Icon name="quotation" size="compact" />

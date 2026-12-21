@@ -6,6 +6,9 @@ import type {
   FindTextData,
   FindTextResponse,
 } from "@opencorvus-ai/sdk"
+import { apiPrincipal } from "./api-state"
+import { boardStore } from "../store/board"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { normalizeProjectFilePath } from "../utils/server-path"
 import {
   searchPathKey,
@@ -19,6 +22,7 @@ import {
   ApiError,
   apiJson,
   captureApiAuthority,
+  getServerUrl,
   isApiAuthorityCurrent,
   type ApiAuthority,
 } from "./api"
@@ -55,6 +59,8 @@ export interface HighlightSegment {
 }
 
 export interface WorkspaceSearchExternalRequest {
+  authority: ApiAuthority
+  selectionEpoch: number
   id: number
   directory: string
   includeGlob?: string
@@ -80,11 +86,23 @@ export function requestWorkspaceSearch(input: {
   if (!directory) return
   setWorkspaceSearchRequest({
     id: ++nextSearchRequestID,
+    authority: captureApiAuthority(),
+    selectionEpoch: boardStore.selectEpoch,
     directory,
     ...(input.includeGlob !== undefined ? { includeGlob: input.includeGlob } : {}),
     ...(input.excludeGlob !== undefined ? { excludeGlob: input.excludeGlob } : {}),
     ...(input.query !== undefined ? { query: input.query } : {}),
   })
+}
+
+export function ownsWorkspaceSearchRequest(request: WorkspaceSearchExternalRequest, directory: string) {
+  return request.id === nextSearchRequestID && isApiAuthorityCurrent(request.authority) &&
+    request.selectionEpoch === boardStore.selectEpoch && projectDirectoryKey(request.directory) === projectDirectoryKey(directory)
+}
+
+export function workspaceHistoryKey(directory: string, authority: ApiAuthority) {
+  const server = new URL(getServerUrl())
+  return JSON.stringify(["opencorvus.workspaceSearch.history", server.origin, server.pathname, apiPrincipal(), authority.revision, projectDirectoryKey(directory)])
 }
 
 export function consumeWorkspaceSearchRequest(request: WorkspaceSearchExternalRequest): void {
@@ -225,7 +243,7 @@ function currentOwner(scope: ReplaceScope, ownsPlan: OwnsPlan) {
 export async function prepareWorkspaceReplacePlan(
   input: ReplaceScope &
     ReplaceOptions & {
-      targets: readonly { path: string; excludedLines?: ReadonlySet<number> }[]
+      targets: readonly { path: string; matches: readonly WorkspaceSearchMatch[]; excludedLines?: ReadonlySet<number> }[]
     },
   ownsPlan: OwnsPlan,
   signal?: AbortSignal,
@@ -234,7 +252,8 @@ export async function prepareWorkspaceReplacePlan(
   const scope = Object.freeze({ ...options, authority: Object.freeze({ ...options.authority }) })
   if (!scope.directory.trim() || !scope.pattern || !currentOwner(scope, ownsPlan)) return
   const { authority, directory, pattern, caseSensitive, regex, wholeWord, replacement, preserveCase, glob } = scope
-  const body: FileReplacePlanData["body"] = {
+  const body = {
+    scope: "matches",
     pattern,
     caseSensitive,
     regex,
@@ -242,9 +261,12 @@ export async function prepareWorkspaceReplacePlan(
     replacement,
     preserveCase,
     glob,
-    targets: targets.map(({ path, excludedLines }) => ({ path, excludedLines: Array.from(excludedLines ?? []) })),
-  }
-  const result = await apiJson<FileReplacePlanResponse>(projectScopedPath("file/replace-plan", directory), {
+    targets: targets.map(({ path, matches, excludedLines }) => ({
+      path, excludedLines: Array.from(excludedLines ?? []),
+      matches: matches.flatMap(({ lineNumber, submatches }) => submatches.map(match => ({ lineNumber, ...match }))),
+    })),
+  } satisfies FileReplacePlanData["body"] & { scope: "matches" }
+  const result = await apiJson<FileReplacePlanResponse & { scope: "matches" }>(projectScopedPath("file/replace-plan", directory), {
     authority,
     signal,
     method: "POST",
@@ -252,6 +274,7 @@ export async function prepareWorkspaceReplacePlan(
     body: JSON.stringify(body),
   })
   if (!currentOwner(scope, ownsPlan)) return
+  if (result.scope !== body.scope) throw new Error("Unexpected replacement scope")
   for (const file of result.files) {
     file.changes.forEach(Object.freeze)
     Object.freeze(file.changes)

@@ -1,4 +1,8 @@
 import path from "path"
+import { isDeepStrictEqual } from "node:util"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
+import type { LocalEnvironment } from "./schema"
 import fs from "fs/promises"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { configGenerationOwner, ConfigGenerationReentrantMutationError, withConfigGenerationWrite } from "./generation"
@@ -86,8 +90,37 @@ export async function writeProjectPatch(
   })
 }
 
-export async function updateProjectPatch(patch: ProjectMergePatch, validate?: (candidate: Info) => Promise<void>) {
-  return (await writeProjectPatch(patch, { validate })).effective
+export const ProjectEnvironmentConflict = NamedError.create("ProjectEnvironmentConflictError", z.object({
+  fields: z.array(z.string()),
+  message: z.string(),
+}))
+
+// Only compare leaves owned by the merge patch. A null deletion owns the entire
+// subtree, including any variables added by a competing editor.
+function changedFields(patch: unknown, expected: unknown, current: unknown, field: string): string[] {
+  if (patch && typeof patch === "object" && !Array.isArray(patch)) {
+    const child = (value: unknown, key: string) => value && typeof value === "object" && Object.hasOwn(value, key)
+      ? (value as Record<string, unknown>)[key] : undefined
+    return Object.entries(patch).flatMap(([key, value]) =>
+      changedFields(value, child(expected, key), child(current, key), field + "." + key))
+  }
+  return isDeepStrictEqual(expected, current) ? [] : [field]
+}
+
+export async function updateProjectPatch(
+  patch: ProjectMergePatch,
+  validate?: (candidate: Info) => Promise<void>,
+  expectedLocalEnvironment?: LocalEnvironment | null,
+) {
+  const guarded = async (source: Source) => {
+    const current = (await resolveProjectCandidate(source)).local_environment
+    const fields = changedFields(patch.local_environment, expectedLocalEnvironment ?? undefined, current, "local_environment")
+    if (fields.length) throw new ProjectEnvironmentConflict({
+      fields, message: "Local environment fields changed since review",
+    })
+    return patch
+  }
+  return (await writeProjectPatch(expectedLocalEnvironment === undefined ? patch : guarded, { validate })).effective
 }
 
 export async function updateProjectPatchAtomic(

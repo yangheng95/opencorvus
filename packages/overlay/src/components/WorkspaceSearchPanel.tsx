@@ -24,6 +24,8 @@ import {
 import {
   buildWorkspaceSearchGlobParam,
   consumeWorkspaceSearchRequest,
+  ownsWorkspaceSearchRequest,
+  workspaceHistoryKey,
   highlightLineSegments,
   executeWorkspaceReplacePlan,
   prepareWorkspaceReplacePlan,
@@ -36,7 +38,6 @@ import {
   type WorkspaceReplacePlan,
 } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
-import { projectDirectoryKey } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -52,12 +53,11 @@ export interface WorkspaceSearchPanelProps {
 
 const SEARCH_DEBOUNCE_MS = 180
 const SEARCH_RESULT_LIMIT = 200
-const SEARCH_HISTORY_STORAGE_KEY = "opencorvus.workspaceSearch.history"
 const SEARCH_HISTORY_LIMIT = 15
 
-function readSearchHistory(): string[] {
+function readSearchHistory(key: string): string[] {
   try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(SEARCH_HISTORY_STORAGE_KEY) : null
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -67,10 +67,10 @@ function readSearchHistory(): string[] {
   }
 }
 
-function writeSearchHistory(entries: readonly string[]): void {
+function writeSearchHistory(key: string, entries: readonly string[]): void {
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(entries.slice(0, SEARCH_HISTORY_LIMIT)))
+      localStorage.setItem(key, JSON.stringify(entries.slice(0, SEARCH_HISTORY_LIMIT)))
     }
   } catch {
     // Ignore storage quota or private browsing errors.
@@ -84,7 +84,6 @@ type ReplaceSummaryFeedback = {
 }
 
 export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
-  let searchInputRef: HTMLInputElement | undefined
   let resultsEl: HTMLDivElement | undefined
   let activeController: AbortController | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
@@ -98,7 +97,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [wholeWord, setWholeWord] = createSignal(false)
   const [regex, setRegex] = createSignal(false)
   const [preserveCase, setPreserveCase] = createSignal(false)
-  const [searchHistory, setSearchHistory] = createSignal<string[]>(readSearchHistory())
+  const [searchHistory, setSearchHistory] = createSignal<string[]>([])
   const [historyCursor, setHistoryCursor] = createSignal(-1)
   const [includeGlob, setIncludeGlob] = createSignal("")
   const [excludeGlob, setExcludeGlob] = createSignal("")
@@ -108,6 +107,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal("")
   const [errorDetails, setErrorDetails] = createSignal("")
   const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
+  const [previewError, setPreviewError] = createSignal<ReplaceSummaryFeedback>()
   let replacementOperation = 0
   const snapshot = () => ({
     selectionEpoch: boardStore.selectEpoch,
@@ -158,13 +158,24 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     return groups.every((group) => collapsed.has(group.path))
   })
 
-  // Consume external requests (e.g. File Explorer -> "Find in Folder...").
+  const historyKey = createMemo(() => workspaceHistoryKey(currentDirectory(), captureApiAuthority()))
+  createEffect(on(historyKey, (key, previous) => {
+    setSearchHistory(readSearchHistory(key))
+    setHistoryCursor(-1)
+    if (previous !== undefined) {
+      setQuery("")
+      setReplaceText("")
+      setIncludeGlob("")
+      setExcludeGlob("")
+      setReplaceFeedback(null)
+    }
+  }))
+
   createEffect(() => {
     const req = workspaceSearchRequest()
-    const dir = currentDirectory()
-    if (!req || !dir) return
-    if (projectDirectoryKey(req.directory) !== projectDirectoryKey(dir)) return
+    if (!req || !props.active()) return
     consumeWorkspaceSearchRequest(req)
+    if (!ownsWorkspaceSearchRequest(req, currentDirectory())) return
     if (req.includeGlob !== undefined) {
       setIncludeGlob(req.includeGlob)
       if (req.includeGlob.trim()) setFiltersOpen(true)
@@ -176,12 +187,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     if (req.query !== undefined) {
       setQuery(req.query)
     }
-    queueMicrotask(() => {
-      if (searchInputRef?.isConnected) {
-        searchInputRef.focus({ preventScroll: true })
-        searchInputRef.select()
-      }
-    })
+
   })
 
   function cancelPending() {
@@ -193,11 +199,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     activeController = undefined
   }
 
-  async function runSearch(immediate = false, refreshFor?: number): Promise<void> {
-    if (refreshFor !== replacementOperation) {
-      replacementOperation++
-      setReplaceFeedback(null)
-    }
+  async function runSearch(immediate = false): Promise<void> {
     cancelPending()
     const generation = ++searchGeneration
     const request = snapshot()
@@ -229,7 +231,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           },
           { directory, authority, signal: controller.signal },
         )
-        if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
+        if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted ||
+            request.selectionEpoch !== boardStore.selectEpoch || currentDirectory() !== directory) return
         setAccepted({ query: request, result: next })
         setCollapsedFiles(new Set<string>())
         setDismissedFiles(new Set<string>())
@@ -238,7 +241,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         if (trimmedTerm && next.totalMatches > 0) {
           setSearchHistory((current) => {
             const updated = [trimmedTerm, ...current.filter((item) => item !== trimmedTerm)].slice(0, SEARCH_HISTORY_LIMIT)
-            writeSearchHistory(updated)
+            writeSearchHistory(workspaceHistoryKey(directory, authority), updated)
             return updated
           })
           setHistoryCursor(-1)
@@ -292,15 +295,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     ),
   )
 
-  createEffect(() => {
-    if (props.active()) {
-      queueMicrotask(() => {
-        if (searchInputRef?.isConnected && searchInputRef.getClientRects().length > 0) {
-          searchInputRef.focus({ preventScroll: true })
-        }
-      })
-    }
-  })
+
 
   onCleanup(() => {
     disposed = true
@@ -425,7 +420,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     const dismissed = dismissedMatchKeys()
     return {
       ...accepted.query, replacement: replaceText(), preserveCase: preserveCase(),
-      targets: visibleGroups().map(({ path }) => ({ path, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
+      targets: visibleGroups().map(({ path, matches }) => ({ path, matches, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
     }
   })
   const [prepared, setPrepared] = createSignal<{ input: ReturnType<typeof previewInput>; plan: WorkspaceReplacePlan }>()
@@ -452,6 +447,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   createEffect(() => {
     const input = previewInput()
     setPrepared(undefined)
+    setPreviewError(undefined)
     if (!input) return
     const controller = new AbortController()
     const owns = () => !disposed && !controller.signal.aborted && input === previewInput()
@@ -460,7 +456,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         const plan = await prepareWorkspaceReplacePlan(input, owns, controller.signal)
         if (plan && owns()) setPrepared({ input, plan })
       } catch (error) {
-        if (owns()) setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
+        if (owns()) setPreviewError({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
       }
     }, SEARCH_DEBOUNCE_MS)
     onCleanup(() => { clearTimeout(timer); controller.abort() })
@@ -471,9 +467,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     if (!prepared || replacing() || loading()) return
     const { directory, pattern, authority, replacement } = prepared
     const operation = ++replacementOperation
-    const original = JSON.stringify(snapshot())
     const ownsFeedback = () => !disposed && replacementOperation === operation &&
-      isApiAuthorityCurrent(authority) && original === JSON.stringify(snapshot())
+      isApiAuthorityCurrent(authority) && currentDirectory() === directory
     const ownsPlan = () => ownsFeedback() && preview() === prepared
     const files = prepared.files.filter(file => paths.includes(file.path))
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
@@ -498,14 +493,13 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           okTone: "danger",
           cancel: true,
         })
-        if (!decision.confirmed) return
+        if (!decision.confirmed || !ownsPlan()) return
       }
       const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsPlan)
       if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
       const failed = outcomes.filter((item) => item.status !== "replaced")
       const written = outcomes.length - failed.length
       if (written) requestOpenFileDiskCheck()
-      if (ownsPlan()) await runSearch(true, operation)
       if (!ownsFeedback()) return
       if (failed.length || remaining) {
         setReplaceFeedback({
@@ -515,17 +509,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             files: num.format(written),
             failed: num.format(failed.length + remaining),
           }),
-          details: failed.map((item) => `${item.path}: ${formatErrorDetails(item.error)}`).join("\n\n") || undefined,
+          details: [pattern, ...outcomes.map(item => item.status === "replaced"
+            ? `${item.path} · ${num.format(item.replacementCount)}` : `${item.path}: ${formatErrorDetails(item.error)}`)].join("\n"),
         })
       } else {
         setReplaceFeedback({
           tone: "success",
+          details: pattern,
           message: t("workspace_search.replace_done", {
             count: num.format(totalReplacements),
             files: num.format(written),
           }),
         })
       }
+      if (ownsPlan()) await runSearch(true)
     } catch (error) {
       if (ownsFeedback()) {
         setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
@@ -581,9 +578,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               class="workspace-search-panel__query"
               clearable
               size="sm"
-              inputRef={(el) => {
-                searchInputRef = el
-              }}
               inputDataUI="workspace-search-input"
               value={query()}
               placeholder={t("workspace_search.placeholder")}
@@ -832,6 +826,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         </header>
 
         <div class="workspace-search-panel__body">
+          <Show when={previewError()}>{feedback => <Feedback tone="error" details={feedback().details}>{feedback().message}</Feedback>}</Show>
           <Show when={replaceFeedback()}>
             {(feedback) => (
               <div class="workspace-search-panel__feedback" data-ui="workspace-search-replace-feedback">

@@ -254,8 +254,7 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   expect(toolCategory?.windowPct).toBe(11)
 
   // Same-role `build` sessions receive distinct suffixes; distinct-title delegated subagents show title + roleBadge.
-  expect(snapshot.context.subagents[0]!.displayLabel).not.toBe(snapshot.context.subagents[1]!.displayLabel)
-  expect(snapshot.context.subagents[0]!.roleBadge).toBeNull()
+  expect(snapshot.context.subagents.map(row => row.displayLabel)).toEqual(["build · lpha", "build · beta"])
 
   const delegated = disambiguateSubagentCompositionRows([
     {
@@ -294,7 +293,7 @@ test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SS
   })
   expect(turn1Live.effectiveScope).toBe("session")
   expect(turn1Live.throughput).toEqual({
-    rateValue: "~68.0",
+    rateValue: 68,
     isLive: true,
     latest: null,
     averageTokensPerSec: null,
@@ -347,7 +346,7 @@ test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SS
     totalAgentCount: 1,
   })
   expect(sseSettled.throughput?.isLive).toBe(false)
-  expect(sseSettled.throughput?.rateValue).toBe("95.0")
+  expect(sseSettled.throughput?.rateValue).toBe(95)
   expect(sseSettled.throughput?.latest?.outputTokens).toBe(380)
   expect(sseSettled.throughput?.latest?.firstTokenMs).toBe(1_000)
 
@@ -391,12 +390,18 @@ test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SS
     totalAgentCount: 1,
   }
   const multiStepSession = deriveFloatingTelemetrySnapshot({ ...multiStepInput, preferredScope: "session" })
-  expect(multiStepSession.throughput?.rateValue).toBe("100")
+  expect(multiStepSession.throughput?.rateValue).toBe(100)
   expect(multiStepSession.throughput?.averageTokensPerSec).toBe(80)
   expect(multiStepSession.throughput?.measuredSteps).toBe(3)
   expect(multiStepSession.throughput?.latest?.basis).toBe("step")
 
-  const multiStepGlobal = deriveFloatingTelemetrySnapshot({ ...multiStepInput, preferredScope: "global" })
+  const multiStepGlobal = deriveFloatingTelemetrySnapshot({
+    ...multiStepInput, preferredScope: "global", composerModel: "other/composer",
+    globalToday: {
+      tokens: { input: 20_000, output: 4_000, reasoning: 0, cacheRead: 100_000, cacheWrite: 0, total: 124_000 },
+      costUSD: 0.42, calls: 9,
+    },
+  })
   expect(multiStepGlobal.effectiveScope).toBe("global")
-  expect(multiStepGlobal.throughput).toBeNull()
+  expect(multiStepGlobal).toMatchObject({ modelFull: "", totalTokens: 124_000, requests: 9, costUSD: 0.42, effectiveScope: "global", throughput: null })
 })

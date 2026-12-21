@@ -77,10 +77,12 @@ export async function deleteProjectWorktrees(
   projectDirectory: string,
   targets: readonly Target[],
   authority: ApiAuthority = captureApiAuthority(),
+  ownsSelection: () => boolean = () => true,
 ): Promise<WorktreeRemoval[]> {
   const failures: ProjectWorktreeDeleteFailure[] = []
   const receipts: WorktreeRemoval[] = []
   for (const { directory, occurrenceID } of targets) {
+    if (!ownsSelection()) throw new ProjectWorktreeBulkDeleteError({ receipts, failures })
     try {
       const receipt = await deleteProjectWorktree(projectDirectory, { directory, occurrenceID }, authority)
       receipts.push({ directory, occurrenceID, receipt })

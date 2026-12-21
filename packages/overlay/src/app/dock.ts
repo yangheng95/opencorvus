@@ -217,9 +217,17 @@ export function openProjectFiles(): void {
   })
 }
 
+let searchFocusGeneration = 0
 export function openWorkspaceSearchPanel(): void {
+  const generation = ++searchFocusGeneration
+  const origin = document.activeElement
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const directory = activeDirectory()
   openRightDockPanel("search", (view) => {
-    if (!rightDockOpen() || rightDockActiveTabID() !== "search") return
+    if (generation !== searchFocusGeneration || !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(epoch) ||
+        activeDirectory() !== directory || !rightDockOpen() || rightDockActiveTabID() !== "search" ||
+        (document.activeElement !== origin && document.activeElement !== document.body)) return
     focusWorkspaceSearchField(view, true)
   })
 }

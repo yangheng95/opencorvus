@@ -92,7 +92,7 @@ export function GitDrawers(props: { directory: string; revision: number; run: Gi
                 <For each={stashes()} fallback={<p class="empty-hint">{t("git_review.no_stash")}</p>}>
                   {(stash) => (
                     <div class="git-record">
-                      <strong>{stash.ref}</strong> {stash.message}
+                      <strong>{stash.ref} · {stash.oid.slice(0, 10)}</strong> {stash.message}
                       <div class="git-form">
                         <time>{date(stash.date)}</time>
                         <For each={["apply", "pop", "drop"] as const}>
@@ -107,14 +107,14 @@ export function GitDrawers(props: { directory: string; revision: number; run: Gi
                                 void props.run(
                                   (dir) =>
                                     op === "drop"
-                                      ? dropVcsStash(dir, { ref: stash.ref })
-                                      : applyVcsStash(dir, { ref: stash.ref, pop: op === "pop" }),
+                                      ? dropVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid })
+                                      : applyVcsStash(dir, { ref: stash.ref, expectedOid: stash.oid, pop: op === "pop" }),
                                   op === "apply"
                                     ? undefined
                                     : {
                                         label: t("git_review." + op),
                                         message: t("git_review.confirm_" + op, {
-                                          ref: stash.ref,
+                                          ref: `${stash.ref} · ${stash.oid.slice(0, 10)}`,
                                           message: stash.message,
                                         }),
                                       },

@@ -1,10 +1,12 @@
 import { Tooltip } from "./ui/Tooltip"
 import { Virtualizer } from "virtua/solid"
 import { Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { captureApiAuthority } from "../services/api"
 import { boardStore } from "../store/board"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { setCardExpanded } from "../store/conversation-ui"
 import {
+  conversationHistoryEpoch,
   hasOlderConversationHistory,
   loadOlderConversationHistory,
 } from "../services/conversation"
@@ -114,7 +116,8 @@ function selectedSourceIdentity(): string {
   if (!source) return ""
   const directory =
     source.directory?.trim() || (source.kind === "task" ? String(boardStore.board?.task?.directory || "").trim() : "")
-  return `${source.kind}:${source.id}:${directory}`
+  return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, conversationHistoryEpoch(),
+    source.kind, source.id, directory])
 }
 
 function currentRecordForExecution(executionID: string): AgentActivityRecord | undefined {
@@ -143,8 +146,9 @@ async function materializeRecordTarget(
 
 async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateOwner): Promise<void> {
   if (!owner.isCurrent()) return
-  const targetRecord = await materializeRecordTarget(record, owner)
-  if (!owner.isCurrent()) return
+  await materializeRecordTarget(record, owner)
+  const targetRecord = currentRecordForExecution(record.id)
+  if (!owner.isCurrent() || !targetRecord || targetRecord.sessionID !== record.sessionID) return
   if (!targetRecord.renderedCardID) {
     reportWarning({
       title: t("agent_rail.card_unavailable_title"),
@@ -157,17 +161,19 @@ async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateO
   for (const parentID of parentIDsForCard(targetRecord.renderedCardID)) {
     setCardExpanded(parentID, true)
   }
+  const ownsTarget = () => owner.isCurrent() &&
+    currentRecordForExecution(record.id)?.renderedCardID === targetRecord.renderedCardID
   window.requestAnimationFrame(() => {
-    if (!owner.isCurrent()) return
+    if (!ownsTarget()) return
     window.requestAnimationFrame(() => {
-      if (!owner.isCurrent()) return
+      if (!ownsTarget()) return
       void requestConversationCardScroll({
         cardID: targetRecord.renderedCardID!,
         block: "start",
         highlight: true,
       })
         .then((found) => {
-          if (!owner.isCurrent()) return
+          if (!ownsTarget()) return
           if (found) return
           const selector = `[data-card-id="${CSS.escape(targetRecord.renderedCardID!)}"]`
           reportWarning({
@@ -177,7 +183,7 @@ async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateO
           })
         })
         .catch((error) => {
-          if (!owner.isCurrent() || isAbortError(error)) return
+          if (!ownsTarget() || isAbortError(error)) return
           reportLocateFailure(targetRecord, error)
         })
     })

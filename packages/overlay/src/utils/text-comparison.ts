@@ -110,7 +110,9 @@ export function compareText(before: string, after: string, ignoreWhitespace = fa
     }
   }
   const reason = endings ? "endings" : !parts ? "budget" : ignoreWhitespace ? "whitespace" : undefined
-  return { before, after, parts, endings, hunks, reason, ignoreWhitespace }
+  const kind = endings ? "endings" : !parts ? "budget" : hunks.length ? "changes" :
+    before === after ? "unchanged" : "whitespace"
+  return { before, after, parts, endings, hunks, reason, ignoreWhitespace, kind } as const
 }
 
 export type TextComparison = ReturnType<typeof compareText>

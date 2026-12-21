@@ -1,6 +1,7 @@
 // Observed comparison evidence and immutable content authority.
 import type { VcsDiffData, VcsDiffResponse, VcsStageData } from "@opencorvus-ai/sdk"
 import { boardStore } from "../store/board"
+import type { ReviewedFile } from "./meta"
 import type { FileChange, FileChangeReceipt } from "../utils/file-change"
 import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
@@ -16,6 +17,7 @@ export interface DiffTarget {
   agentID?: string
 }
 export interface ChangeGroup {
+  reviewedFiles?: ReadonlyMap<string, ReviewedFile>
   id: string
   gitScope?: GitScope
   observationKind:
@@ -429,7 +431,7 @@ export type GitScope = Extract<VcsDiffMode, "staged" | "unstaged">
 export interface GitReviewActions {
   busy: boolean
   index: (scope: GitScope, input: VcsStageData["body"]) => void
-  discard: (file: string) => void
+  discard: (file: ReviewedFile) => void
 }
 
 export type VcsFileDiffEntry = VcsDiffResponse[number]

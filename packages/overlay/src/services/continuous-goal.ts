@@ -4,6 +4,12 @@ import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 export type ContinuousGoal = NonNullable<ContinuousGoalGetResponse>
+type GoalVersion = Pick<ContinuousGoal, "id" | "revision">
+export function goalEditorConflict(reviewed: GoalVersion, latest?: GoalVersion | null) {
+  if (reviewed.id !== latest?.id) return { kind: "replaced" as const, reviewed, latest }
+  if (reviewed.revision !== latest.revision) return { kind: "revised" as const, reviewed, latest }
+}
+
 export type ContinuousGoalTarget = ContinuousGoal["owner"] & { directory: string }
 export type ContinuousGoalCreateInput = ContinuousGoalCreateData["body"]
 export type ContinuousGoalUpdateInput = ContinuousGoalUpdateData["body"]

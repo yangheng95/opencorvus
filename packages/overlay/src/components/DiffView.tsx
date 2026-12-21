@@ -3,11 +3,12 @@
 // ChangesPanel so both the inline file list and the workspace diff preview
 // render the same visuals from a single source.
 
+import { allowsMotion } from "../utils/motion"
 import { diffChars } from "diff"
 import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../utils/git-hunk-patch"
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
+import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense, type JSX } from "solid-js"
 import { VList } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
 import { downloadBlob } from "../services/file-download"
@@ -15,11 +16,11 @@ import { reportError } from "../services/diagnostics"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { compareLineEndings, type ComparisonHunk, type TextComparison } from "../utils/text-comparison"
+import { compareLineEndings, compareText, type ComparisonHunk, type TextComparison } from "../utils/text-comparison"
 import { pendingHunks, type DocumentReview } from "../utils/document-review"
 import { MarkdownComparison } from "./MarkdownComparison"
 import {
-  buildRichDiffLines,
+  LONG_DIFF_RUN,
   richDiffFromParts,
   buildSplitDiffRows,
   collapseRichDiffLines,
@@ -45,7 +46,6 @@ const ComparisonCodeEditor = lazy(async () => ({ default: (await import("./ui/Co
 
 export type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../utils/file-change"
 
-const LONG_DIFF_RUN = 80
 const DIFF_VIEW_MODE_STORAGE_KEY = "opencorvus.diff.viewMode"
 const DIFF_IGNORE_WHITESPACE_STORAGE_KEY = "opencorvus.diff.ignoreWhitespace"
 const DIFF_WORD_WRAP_STORAGE_KEY = "opencorvus.diff.wordWrap"
@@ -139,7 +139,7 @@ function InlineCommentComposer(props: {
   let inputRef: HTMLTextAreaElement | undefined
   createEffect(() => {
     queueMicrotask(() => {
-      boxRef?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+      boxRef?.scrollIntoView({ block: "nearest", behavior: allowsMotion() ? "smooth" : "instant" })
       inputRef?.focus({ preventScroll: true })
     })
   })
@@ -471,52 +471,34 @@ function SplitDiffRowView(props: {
   )
 }
 
-function DiffContext(props: { lines: RichDiffLine[] }) {
-  const [expanded, setExpanded] = createSignal(false)
+function DiffContext<T extends RichDiffLine | SplitDiffRow>(props: {
+  rows: T[]
+  expandAll: boolean
+  render: (row: T) => JSX.Element
+}) {
+  const [expanded, setExpanded] = createSignal(props.expandAll)
+  createEffect(on(() => props.expandAll, setExpanded))
   const label = () => {
-    const kind = props.lines[0].kind
-    const key = kind === "add"
-      ? (expanded() ? "diff.hide_added" : "diff.show_added")
-      : kind === "del"
-        ? (expanded() ? "diff.hide_deleted" : "diff.show_deleted")
-        : (expanded() ? "diff.hide_unchanged" : "diff.show_unchanged")
-    return tc(key, props.lines.length, { count: props.lines.length.toLocaleString(localeTag()) })
-  }
-  return (
-    <Disclosure.Root class="diff-context" open={expanded()} onOpenChange={setExpanded}>
-      <Disclosure.Trigger class="diff-context__trigger">
-        <span>{label()}</span>
-      </Disclosure.Trigger>
-      <Disclosure.Content class="diff-context__lines">
-        <Show when={expanded()}>
-          <Show when={props.lines.length > LONG_DIFF_RUN}
-            fallback={<For each={props.lines}>{(line) => <DiffLineRow line={line} />}</For>}>
-            <div class="diff-context__viewport">
-              <VList data={props.lines} role="region" aria-label={label()} tabIndex={0}>
-                {(line) => <DiffLineRow line={line} />}
-              </VList>
-            </div>
-          </Show>
-        </Show>
-      </Disclosure.Content>
-    </Disclosure.Root>
-  )
-}
-
-function SplitDiffContext(props: { rows: SplitDiffRow[] }) {
-  const [expanded, setExpanded] = createSignal(false)
-  const label = () => {
-    const key = expanded() ? "diff.hide_unchanged" : "diff.show_unchanged"
+    const kind = props.rows[0].kind
+    const key = kind === "add" ? (expanded() ? "diff.hide_added" : "diff.show_added")
+      : kind === "del" ? (expanded() ? "diff.hide_deleted" : "diff.show_deleted")
+      : kind === "change" ? (expanded() ? "diff.hide_changed" : "diff.show_changed")
+      : (expanded() ? "diff.hide_unchanged" : "diff.show_unchanged")
     return tc(key, props.rows.length, { count: props.rows.length.toLocaleString(localeTag()) })
   }
   return (
     <Disclosure.Root class="diff-context" open={expanded()} onOpenChange={setExpanded}>
-      <Disclosure.Trigger class="diff-context__trigger">
-        <span>{label()}</span>
-      </Disclosure.Trigger>
+      <Disclosure.Trigger class="diff-context__trigger"><span>{label()}</span></Disclosure.Trigger>
       <Disclosure.Content class="diff-context__lines">
         <Show when={expanded()}>
-          <For each={props.rows}>{(row) => <SplitDiffRowView row={row} />}</For>
+          <Show when={props.rows.length > LONG_DIFF_RUN}
+            fallback={<For each={props.rows}>{props.render}</For>}>
+            <div class="diff-context__viewport">
+              <VList data={props.rows} role="region" aria-label={label()} tabIndex={0}>
+                {props.render}
+              </VList>
+            </div>
+          </Show>
         </Show>
       </Disclosure.Content>
     </Disclosure.Root>
@@ -864,40 +846,18 @@ export function TextDiffView(props: {
       )}
     </Show>
   )
-  const endings = createMemo(() => props.gitPatch ? undefined : file() ? file()!.data.endings : compareLineEndings(props.before, props.after))
-  const richDiff = createMemo(() => {
-    if (props.gitPatch) return gitLines()
-    if (endings()) return { lines: [] as RichDiffLine[], hunkCount: 0 }
-    if (file()) return richDiffFromParts(file()!.data.parts)
-    return buildRichDiffLines(props.before, props.after, { ignoreWhitespace: ignoreWhitespace() })
-  })
-  const collapsedOps = createMemo(() => {
-    const built = richDiff()
-    return built ? collapseRichDiffLines(built.lines) : undefined
-  })
-  const ops = createMemo(() => {
-    const built = richDiff()
-    return built ? collapseRichDiffLines(built.lines, { expandAll: expandAllContext() }) : undefined
-  })
-  const splitRows = createMemo(() => {
-    const built = richDiff()
-    return built ? buildSplitDiffRows(built.lines) : undefined
-  })
-  const collapsedSplitOps = createMemo(() => {
-    const rows = splitRows()
-    return rows ? collapseSplitDiffRows(rows) : undefined
-  })
-  const splitOps = createMemo(() => {
-    const rows = splitRows()
-    return rows ? collapseSplitDiffRows(rows, { expandAll: expandAllContext() }) : undefined
-  })
-  const hasSkippedContext = createMemo(() => {
-    if (viewMode() === "split") return Boolean(collapsedSplitOps()?.some((row) => row.kind === "skip"))
-    return Boolean(collapsedOps()?.some((line) => line.kind === "skip"))
-  })
+  const comparison = createMemo(() => props.gitPatch ? undefined :
+    file()?.data ?? compareText(props.before, props.after, ignoreWhitespace()))
+  const endings = () => comparison()?.endings
+  const richDiff = createMemo(() => props.gitPatch ? gitLines() : richDiffFromParts(comparison()?.parts))
+  const ops = createMemo(() => viewMode() === "split" ? [] : collapseRichDiffLines(richDiff()?.lines ?? []))
+  const splitOps = createMemo(() => viewMode() === "split"
+    ? collapseSplitDiffRows(buildSplitDiffRows(richDiff()?.lines ?? [])) : [])
+  const hasSkippedContext = createMemo(() => ops().some(row => row.kind === "skip") ||
+    splitOps().some(row => row.kind === "skip"))
   const hunkCount = createMemo(() => richDiff()?.hunkCount ?? 0)
   const hasChanges = createMemo(() => hunkCount() > 0)
-  const hiddenByWhitespaceOnly = createMemo(() => ignoreWhitespace() && !hasChanges() && props.before !== props.after)
+
   const number = (line: number) => line.toLocaleString(localeTag())
   const selected = () => file() && hasChanges() ? Math.min(hunkCount() - 1, Math.max(0, activeHunkIndex())) : activeHunkIndex()
   const reviewHeader = (line?: RichDiffLine) => {
@@ -908,6 +868,34 @@ export function TextDiffView(props: {
     return <HunkActions document={file()!} index={index} />
   }
 
+  const lineActions = {
+    get onOpenLine() { return props.onOpenLine },
+    get canComment() { return Boolean(props.onCommentLine) },
+    get activeCommentKey() { return activeCommentTarget()?.key },
+    onStartComment(target: ActiveLineCommentTarget) {
+      setActiveCommentTarget(current => current?.key === target.key ? null : target)
+    },
+    onSubmitComment(comment: string) {
+      const current = activeCommentTarget()
+      if (!current || !props.onCommentLine?.({
+        line: current.line, side: current.side, lineText: current.lineText, comment,
+      })) return false
+      setActiveCommentTarget(null)
+      return true
+    },
+    onCancelComment: () => setActiveCommentTarget(null),
+  }
+  const renderLine = (line: RichDiffLine) => (
+    <>{gitHeader(line)}{reviewHeader(line)}
+      <DiffLineRow line={line} activeHunk={line.hunkIndex !== undefined && line.hunkIndex === selected()} {...lineActions} />
+    </>
+  )
+  const renderSplit = (row: SplitDiffRow) => (
+    <>{gitHeader(row.left ?? row.right)}{reviewHeader(row.left ?? row.right)}
+      <SplitDiffRowView row={row} activeHunk={row.hunkIndex !== undefined && row.hunkIndex === selected()} {...lineActions} />
+    </>
+  )
+
   const jumpToHunk = (delta: -1 | 1) => {
     const total = hunkCount()
     if (total === 0) return
@@ -917,7 +905,7 @@ export function TextDiffView(props: {
     if (rendered()) return
     queueMicrotask(() => {
       const target = diffContainerEl?.querySelector<HTMLElement>(`[data-hunk="${next}"]`)
-      target?.scrollIntoView({ block: "center", behavior: "smooth" })
+      target?.scrollIntoView({ block: "center", behavior: allowsMotion() ? "smooth" : "instant" })
     })
   }
 
@@ -1051,11 +1039,9 @@ export function TextDiffView(props: {
             <div class="diff-empty">
               <p class="empty-hint">
                 {t(
-                  hiddenByWhitespaceOnly()
-                    ? "diff.whitespace_only_hidden"
-                    : ops()
-                      ? "diff.empty_unchanged"
-                      : "diff.alignment_limit",
+                  comparison()?.kind === "budget" ? "diff.alignment_limit"
+                    : comparison()?.kind === "whitespace" ? "diff.whitespace_only_hidden"
+                    : "diff.empty_unchanged",
                 )}
               </p>
             </div>
@@ -1077,36 +1063,9 @@ export function TextDiffView(props: {
                   </Show>
                   <div class="diff-lines">
                     <For each={ops()}>
-                      {(line) =>
-                        line.kind === "skip" ? (
-                          <DiffContext lines={line.lines} />
-                        ) : (
-                          <>{gitHeader(line)}{reviewHeader(line)}
-                          <DiffLineRow
-                            line={line}
-                            activeHunk={line.hunkIndex !== undefined && line.hunkIndex === selected()}
-                            onOpenLine={props.onOpenLine}
-                            canComment={Boolean(props.onCommentLine)}
-                            activeCommentKey={activeCommentTarget()?.key}
-                            onStartComment={(target) =>
-                              setActiveCommentTarget((current) => (current?.key === target.key ? null : target))
-                            }
-                            onSubmitComment={(comment) => {
-                              const current = activeCommentTarget()
-                              if (!current) return false
-                              if (!props.onCommentLine?.({
-                                line: current.line,
-                                side: current.side,
-                                lineText: current.lineText,
-                                comment,
-                              })) return false
-                              setActiveCommentTarget(null)
-                              return true
-                            }}
-                            onCancelComment={() => setActiveCommentTarget(null)}
-                          /></>
-                        )
-                      }
+                      {line => line.kind === "skip"
+                        ? <DiffContext rows={line.lines} expandAll={expandAllContext()} render={renderLine} />
+                        : renderLine(line)}
                     </For>
                   </div>
                 </>
@@ -1120,36 +1079,9 @@ export function TextDiffView(props: {
               </Show>
               <div class="diff-lines diff-lines--split">
                 <For each={splitOps()}>
-                  {(row) =>
-                    row.kind === "skip" ? (
-                      <SplitDiffContext rows={row.rows} />
-                    ) : (
-                      <>{gitHeader(row.left ?? row.right)}{reviewHeader(row.left ?? row.right)}
-                      <SplitDiffRowView
-                        row={row}
-                        activeHunk={row.hunkIndex !== undefined && row.hunkIndex === selected()}
-                        onOpenLine={props.onOpenLine}
-                        canComment={Boolean(props.onCommentLine)}
-                        activeCommentKey={activeCommentTarget()?.key}
-                        onStartComment={(target) =>
-                          setActiveCommentTarget((current) => (current?.key === target.key ? null : target))
-                        }
-                        onSubmitComment={(comment) => {
-                          const current = activeCommentTarget()
-                          if (!current) return false
-                          if (!props.onCommentLine?.({
-                            line: current.line,
-                            side: current.side,
-                            lineText: current.lineText,
-                            comment,
-                          })) return false
-                          setActiveCommentTarget(null)
-                          return true
-                        }}
-                        onCancelComment={() => setActiveCommentTarget(null)}
-                      /></>
-                    )
-                  }
+                  {row => row.kind === "skip"
+                    ? <DiffContext rows={row.rows} expandAll={expandAllContext()} render={renderSplit} />
+                    : renderSplit(row)}
                 </For>
               </div>
             </Show>

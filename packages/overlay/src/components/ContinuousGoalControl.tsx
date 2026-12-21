@@ -17,6 +17,7 @@ import {
   listenContinuousGoalRefresh,
   updateContinuousGoal,
   type ContinuousGoal,
+  goalEditorConflict,
   type ContinuousGoalTarget,
   type ContinuousGoalCreateInput,
   type ContinuousGoalUpdateInput,
@@ -193,14 +194,20 @@ export function ContinuousGoalControl(props: {
     return Number.isSafeInteger(parsed) ? number(parsed) : value
   }
   const currentReason = () => {
-    const current = goal()
+    const current = mode() ? editing() : goal()
     return continuousGoalReasonLabel(current?.status, current?.reason)
   }
   const owns = (key: string) => !disposed && source()?.key === key
   const initialLoading = () => projection.state === "pending" || (
     !!source() && !projection.error && projection()?.key !== source()?.key
   )
-  const disabled = () => !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
+  const editorConflict = createMemo(() => {
+    const reviewed = editing()
+    if (reviewed && mode() && !creating() && !projection.error && !initialLoading()) {
+      return goalEditorConflict(reviewed, goal())
+    }
+  })
+  const disabled = () => !!editorConflict() || !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
   const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
   const hasForm = () => mode() !== "about" && !!props.owner
 
@@ -291,7 +298,7 @@ export function ContinuousGoalControl(props: {
       const previous = mode()
       setGuideReturn(hasForm() && previous && previous !== "about" ? previous : undefined)
     } else if (!returning) {
-      const current = goal()
+      const current = next === "complete" ? editing() : goal()
       if (next === "create") {
         const key = props.composerDraftKey
         const text = key ? composerDraftText(key) : ""
@@ -389,8 +396,8 @@ export function ContinuousGoalControl(props: {
     }
   }
   function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {
-    const current = goal()
-    if (!current) return
+    const current = options?.keepOpen ? editing() : goal()
+    if (!current || disabled()) return
     if (status === "active" && (current.status === "budget_limited" || needsBudgetIncrease(current))) {
       if (mode() !== "details") open("details")
       setResume(true)
@@ -423,6 +430,7 @@ export function ContinuousGoalControl(props: {
     return result
   }
   function save() {
+    if (disabled()) return
     try {
       const existing = editing()
       if (mode() === "complete") {
@@ -457,8 +465,8 @@ export function ContinuousGoalControl(props: {
             : existing.status
       if (
         status === "active" &&
-        ((tokenBudget !== undefined && tokenBudget <= (goal()?.tokensUsed ?? existing.tokensUsed)) ||
-          (turnBudget !== undefined && turnBudget <= (goal()?.turnsAccepted ?? existing.turnsAccepted)))
+        ((tokenBudget !== undefined && tokenBudget <= (existing.tokensUsed)) ||
+          (turnBudget !== undefined && turnBudget <= (existing.turnsAccepted)))
       ) {
         setBudgetOptionsOpen(true)
         throw new Error("continuous_goal.validation.remaining")
@@ -507,13 +515,13 @@ export function ContinuousGoalControl(props: {
     return progress.kind === "turns"
       ? t("floating_hud.goal_turns_progress", { used: number(progress.used), limit: number(progress.limit) })
       : t("floating_hud.goal_tokens_progress", {
-          used: formatCompactTokens(progress.used),
-          limit: formatCompactTokens(progress.limit),
+          used: formatCompactTokens(progress.used, localeTag()),
+          limit: formatCompactTokens(progress.limit, localeTag()),
         })
   })
   const hudHasError = () => Boolean(error()) && !mode()
   const hudLoadError = () => isHud() && !!projection.error && !goal() && mode() === "details"
-  const activeHeaderGoal = () => goal() ?? editing()
+  const activeHeaderGoal = () => editing()
   const modalTitle = () =>
     t(
       !hasForm()
@@ -587,8 +595,8 @@ export function ContinuousGoalControl(props: {
             fallback={
               <div class="continuous-goal__definition">
                 <Show when={!isHud()}>
-                  <Badge tone={tones[goal()?.status ?? editing()?.status ?? "paused"]}>
-                    {t(`continuous_goal.status.${goal()?.status ?? editing()?.status ?? "paused"}`)}
+                  <Badge tone={tones[editing()?.status ?? "paused"]}>
+                    {t(`continuous_goal.status.${editing()?.status ?? "paused"}`)}
                   </Badge>
                 </Show>
                 <p ref={(element) => { detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
@@ -597,11 +605,11 @@ export function ContinuousGoalControl(props: {
                 <Show when={currentReason()}>
                   <p class="continuous-goal__evidence">{currentReason()}</p>
                 </Show>
-                <Show when={goal()?.updatedAt}>
+                <Show when={editing()?.updatedAt}>
                   <small>
                     {t("continuous_goal.updated", {
                       time: new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "short" }).format(
-                        goal()!.updatedAt,
+                        editing()!.updatedAt,
                       ),
                     })}
                   </small>
@@ -653,12 +661,12 @@ export function ContinuousGoalControl(props: {
                           <div class="continuous-goal__totals">
                             <span>
                               {t("continuous_goal.tokens_used", {
-                                count: number(goal()?.tokensUsed ?? active().tokensUsed),
+                                count: number(active().tokensUsed),
                               })}
                             </span>
                             <span>
                               {t("continuous_goal.turns_used", {
-                                count: number(goal()?.turnsAccepted ?? active().turnsAccepted),
+                                count: number(active().turnsAccepted),
                               })}
                             </span>
                           </div>
@@ -670,16 +678,16 @@ export function ContinuousGoalControl(props: {
                         <div class="oc-goal-popover__metrics" title={t("continuous_goal.usage_hint")}>
                           <span>
                             {t("continuous_goal.tokens_used", {
-                              count: number(goal()?.tokensUsed ?? active().tokensUsed),
+                              count: number(active().tokensUsed),
                             })}
                           </span>
                           <span>
                             {t("continuous_goal.turns_used", {
-                              count: number(goal()?.turnsAccepted ?? active().turnsAccepted),
+                              count: number(active().turnsAccepted),
                             })}
                           </span>
                         </div>
-                        <Show when={(goal()?.status ?? active().status) !== "complete" && !props.readOnly}>
+                        <Show when={(active().status) !== "complete" && !props.readOnly}>
                           <Button
                             type="button"
                             variant="outline"
@@ -687,14 +695,14 @@ export function ContinuousGoalControl(props: {
                             tone="neutral"
                             disabled={disabled()}
                             onClick={() => {
-                              const current = goal() ?? active()
+                              const current = active()
                               changeStatus(current.status === "active" ? "paused" : "active", { keepOpen: true })
                             }}
                           >
                             {t(
-                              (goal() ?? active()).status === "active"
+                              (active()).status === "active"
                                 ? "continuous_goal.pause"
-                                : (goal() ?? active()).status === "budget_limited" || needsBudgetIncrease(goal() ?? active())
+                                : (active()).status === "budget_limited" || needsBudgetIncrease(active())
                                   ? "continuous_goal.adjust_resume"
                                   : "continuous_goal.resume",
                             )}
@@ -801,7 +809,7 @@ export function ContinuousGoalControl(props: {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={busy()}
+                      disabled={disabled()}
                       onClick={() => open("complete")}
                     >
                       {t("continuous_goal.mark_complete")}
@@ -840,13 +848,15 @@ export function ContinuousGoalControl(props: {
               {t(validation(), { max: number(Number.MAX_SAFE_INTEGER) })}
             </Feedback>
           </Show>
-          <Show when={error()}>
+          <Show when={editorConflict() || error()}>
             <Feedback
-              tone="error"
-              title={errorSummary(error())}
-              details={formatErrorDetails(error())}
+              tone={editorConflict() ? "warning" : "error"}
+              title={editorConflict()
+                ? t(editorConflict()?.kind === "replaced" ? "continuous_goal.replaced" : "continuous_goal.revised")
+                : errorSummary(error())}
+              details={editorConflict() ? undefined : formatErrorDetails(error())}
               actions={
-                <Show when={canReviewCurrentRevision()}>
+                <Show when={(editorConflict() || canReviewCurrentRevision()) && goal()}>
                   <Button
                     type="button"
                     variant="outline"
@@ -854,6 +864,10 @@ export function ContinuousGoalControl(props: {
                     tone="neutral"
                     disabled={busy() || projection.loading}
                     onClick={() => {
+                      if (editorConflict()?.kind === "replaced" || goal()?.status === "complete") {
+                        open("details")
+                        return
+                      }
                       setEditing(goal()!)
                       setFailure(undefined)
                       attempt = undefined
@@ -865,9 +879,10 @@ export function ContinuousGoalControl(props: {
               }
             >
               {t("continuous_goal.error.review")}
-              <Show when={canReviewCurrentRevision() && goal()}>
+              <Show when={(editorConflict() || canReviewCurrentRevision()) && goal()}>
                 {(current) => (
                   <div class="continuous-goal__current-limits">
+                    <p>{current().objective}</p>
                     <strong>{t("continuous_goal.current_limits")}</strong>
                     <dl class="continuous-goal__budgets">
                       <div>
@@ -1259,7 +1274,7 @@ export function ContinuousGoalControl(props: {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={busy()}
+                        disabled={disabled()}
                         onClick={() => open("complete")}
                       >
                         {t("continuous_goal.mark_complete")}

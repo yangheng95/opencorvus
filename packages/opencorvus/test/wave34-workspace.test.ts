@@ -62,23 +62,41 @@ test("ripgrep search, capture expansion and writes share revisioned line-local b
         ["\uFEFFcat", "cat", "$value", "\uFEFF$value", 1, true],
       ] as const) {
         await fs.writeFile(disk, source)
+        const search = await Ripgrep.searchHost({
+          pattern,
+          regex: !wholeWord,
+          wholeWord,
+          caseSensitive: false,
+          cwd: project.path,
+          fixedStrings: wholeWord,
+          glob: ["*.txt"],
+        })
         const input = {
+          scope: "matches" as const,
           pattern,
           replacement,
           regex: !wholeWord,
           wholeWord,
           preserveCase,
           caseSensitive: false,
-          targets: [{ path: file, excludedLines: [...excludedLines] }],
+          targets: [
+            {
+              path: file,
+              excludedLines: [...excludedLines],
+              matches: search.flatMap((row) =>
+                row.submatches.map((match) => ({
+                  lineNumber: row.line_number,
+                  startByte: match.start,
+                  endByte: match.end,
+                  text: match.match.text,
+                })),
+              ),
+            },
+          ],
         }
-        const search = await Ripgrep.searchHost({
-          ...input,
-          cwd: project.path,
-          fixedStrings: wholeWord,
-          glob: ["*.txt"],
-        })
         const plan = await planReplace(input, project.path, ["*.txt"])
         expect(plan).toMatchObject({
+          scope: "matches",
           totalReplacements: count,
           files: [{ path: file, nextContent: expected, replacementCount: count }],
         })
@@ -92,14 +110,35 @@ test("ripgrep search, capture expansion and writes share revisioned line-local b
         expect(await fs.readFile(disk, "utf8")).toBe(expected)
       }
       await fs.writeFile(disk, "original")
+      const originalSearch = await Ripgrep.searchHost({
+        pattern: "original",
+        regex: false,
+        fixedStrings: true,
+        caseSensitive: true,
+        cwd: project.path,
+      })
       const input = {
+        scope: "matches" as const,
         pattern: "original",
         replacement: "planned",
         regex: false,
         caseSensitive: true,
-        targets: [{ path: file, excludedLines: [] }],
+        targets: [
+          {
+            path: file,
+            excludedLines: [],
+            matches: originalSearch.flatMap((row) =>
+              row.submatches.map((match) => ({
+                lineNumber: row.line_number,
+                startByte: match.start,
+                endByte: match.end,
+                text: match.match.text,
+              })),
+            ),
+          },
+        ],
       }
-      expect(await planReplace(input, project.path, ["*.ts"])).toEqual({ files: [], totalReplacements: 0 })
+      await expect(planReplace(input, project.path, ["*.ts"])).rejects.toBeInstanceOf(File.WriteConflictError)
       const [prepared] = (await planReplace(input, project.path)).files
       const write = () =>
         File.writeText(file, prepared!.nextContent, prepared!.expectedRevision, prepared!.expectedEntryIdentity)

@@ -144,6 +144,7 @@ test("manual run disposition distinguishes occupancy from an accepted request an
   expect(manualRunFailure(conflict("AutomationRunningConflictError"))).toBe("conflict")
   expect(manualRunFailure(conflict("AutomationManualRunPendingError"))).toBe("pending")
   expect(manualRunFailure(conflict("AutomationManualRunReceiptUnavailableError"))).toBe("failed")
+  expect(manualRunFailure(new ApiError(500, "/global/automations/a/run", { name: "UnknownError" }, {}, "POST"))).toBe("unconfirmed")
   expect(manualRunFailure(new TypeError("offline"))).toBe("unconfirmed")
 })
 

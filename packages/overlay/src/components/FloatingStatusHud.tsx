@@ -13,7 +13,6 @@
 // whenever Settings is open so it never overlaps scrolling configuration lists.
 
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
-import { formatDurationCompact, formatTokensPerSecValue } from "@opencorvus-ai/util/token-throughput"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
@@ -37,8 +36,9 @@ import { conversationFactsVersion, projectedConversationMessageFacts, sessionThr
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
+  createContextRefreshQueue,
   formatCacheHitPercent,
-  formatCompactTokens,
+  formatCompactTokens as compactTokens,
   formatExactTokens,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
@@ -47,7 +47,7 @@ import {
   type DisambiguatedSubagentContextRow,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
-import { formatNumber, formatPercent, localeTag, t, tc } from "../utils/i18n"
+import { formatTokenRate, formatDurationCompact, formatNumber, formatPercent, localeTag, t, tc } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
 import { StatusIndicator } from "./ui/StatusIndicator"
@@ -74,6 +74,8 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
     activeDirectory: activeDirectory(),
   })
 }
+
+const formatCompactTokens = (value: number) => compactTokens(value, localeTag())
 
 function formatTokenCountCompact(value: number): string {
   return t("floating_hud.token_count", { count: formatCompactTokens(value) })
@@ -302,9 +304,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const [expandedCategories, setExpandedCategories] = createSignal<Partial<Record<ContextCategoryKey, boolean>>>({})
 
   let globalController: AbortController | undefined
-  let contextController: AbortController | undefined
   let globalDebounceTimer: number | undefined
-  let contextLiveDebounceTimer: number | undefined
   let lastContextLoadedKey = ""
   let lastContextLoadedAt = 0
 
@@ -419,14 +419,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     globalController = undefined
   }
 
-  function cancelContextRefresh(): void {
-    if (contextLiveDebounceTimer !== undefined) {
-      window.clearTimeout(contextLiveDebounceTimer)
-      contextLiveDebounceTimer = undefined
-    }
-    contextController?.abort()
-    contextController = undefined
-  }
+  const contextRefresh = createContextRefreshQueue(readSessionContext, SESSION_CONTEXT_LIVE_DEBOUNCE_MS, (run, ms) => {
+    const timer = window.setTimeout(run, ms)
+    return () => window.clearTimeout(timer)
+  })
 
   async function refreshGlobalToday(force = false): Promise<void> {
     if (!appStore.connected) return
@@ -451,7 +447,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     }
   }
 
-  async function refreshSessionContext(force = true): Promise<void> {
+  function refreshSessionContext(force = true) {
     const currentTarget = contextRefreshTarget()
     const cacheKey = `${currentTarget.targetKey}:${currentTarget.revision}`
     if (
@@ -463,12 +459,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     ) {
       return
     }
-    if (contextLiveDebounceTimer !== undefined) {
-      window.clearTimeout(contextLiveDebounceTimer)
-      contextLiveDebounceTimer = undefined
-    }
-    contextController?.abort()
-    contextController = undefined
+    contextRefresh.request(false)
+  }
+
+  async function readSessionContext(signal: AbortSignal) {
+    const currentTarget = contextRefreshTarget()
+    const cacheKey = `${currentTarget.targetKey}:${currentTarget.revision}`
     const target = sessionTarget()
     if (!appStore.connected || !target) {
       setSessionContext(null)
@@ -476,35 +472,31 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       lastContextLoadedAt = 0
       return
     }
-    const controller = new AbortController()
-    contextController = controller
     const authority = captureApiAuthority()
     const requestStartedAt = performance.now()
     try {
       const report = await loadSessionContextDiagnostics({
         sessionID: target.sessionID,
         directory: target.directory,
-        signal: controller.signal,
+        signal,
         authority,
       })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(report)
       setSessionContextFetchedAt(requestStartedAt)
       lastContextLoadedKey = cacheKey
       lastContextLoadedAt = Date.now()
     } catch {
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(null)
       setSessionContextFetchedAt(0)
-    } finally {
-      if (contextController === controller) contextController = undefined
     }
   }
 
   createEffect(() => {
     if (!appStore.connected) {
       cancelGlobalRefresh()
-      cancelContextRefresh()
+      contextRefresh.cancel()
       return
     }
     void refreshGlobalToday(false)
@@ -523,21 +515,14 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   createEffect(
     on(contextRefreshTarget, (current, previous) => {
       if (current.targetKey !== previous?.targetKey) {
+        contextRefresh.cancel()
         setSessionContext(null)
         setSessionContextFetchedAt(0)
         setExpandedCategories({})
         void refreshSessionContext(true)
         return
       }
-      if (agentInfo().active > 0 && sessionContext() !== null) {
-        if (contextLiveDebounceTimer !== undefined) window.clearTimeout(contextLiveDebounceTimer)
-        contextLiveDebounceTimer = window.setTimeout(() => {
-          contextLiveDebounceTimer = undefined
-          void refreshSessionContext(true)
-        }, SESSION_CONTEXT_LIVE_DEBOUNCE_MS)
-        return
-      }
-      void refreshSessionContext(true)
+      contextRefresh.request(agentInfo().active > 0 && sessionContext() !== null)
     }),
   )
 
@@ -560,7 +545,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   onCleanup(() => {
     cancelGlobalRefresh()
-    cancelContextRefresh()
+    contextRefresh.cancel()
   })
 
   const locale = createMemo(() => localeTag())
@@ -597,7 +582,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const speedPillText = createMemo(() => {
     const tput = snapshot().throughput
     if (!tput?.rateValue) return null
-    return t("floating_hud.throughput.rate", { rate: tput.rateValue })
+    return t("floating_hud.throughput.rate", { rate: (tput.isLive ? "~" : "") + formatTokenRate(tput.rateValue) })
   })
 
   const throughputLatestDetail = createMemo(() => {
@@ -629,7 +614,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const throughputAverageRateText = createMemo(() => {
     const tput = snapshot().throughput
     if (!tput || tput.averageTokensPerSec === null || tput.measuredSteps < 2) return null
-    const formatted = formatTokensPerSecValue(tput.averageTokensPerSec)
+    const formatted = formatTokenRate(tput.averageTokensPerSec)
     return formatted ? t("floating_hud.throughput.rate", { rate: formatted }) : null
   })
 
@@ -670,7 +655,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   const cacheHitPillText = createMemo(() => {
     const pct = snapshot().kv.hitRateCompact
-    return pct === null ? null : t("floating_hud.cache_hit_pill", { percent: pct })
+    return pct === null ? null : t("floating_hud.cache_hit_pill", { percent: formatPercent(Number(pct), 6) })
   })
 
   const contextReading = createMemo(() => {
@@ -1054,11 +1039,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   {(diag) => (
                     <>
                       <dt>{t("floating_hud.diag.multi_turn")}</dt>
-                      <dd>{diag().cacheHealth.multiTurnSteps}</dd>
+                      <dd>{formatNumber(diag().cacheHealth.multiTurnSteps)}</dd>
                       <dt>{t("floating_hud.diag.stalled")}</dt>
-                      <dd>{diag().cacheHealth.stalledCacheSteps}</dd>
+                      <dd>{formatNumber(diag().cacheHealth.stalledCacheSteps)}</dd>
                       <dt>{t("floating_hud.diag.compactions")}</dt>
-                      <dd>{diag().compactionCount}</dd>
+                      <dd>{formatNumber(diag().compactionCount)}</dd>
                     </>
                   )}
                 </Show>
@@ -1251,6 +1236,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                       type="button"
                       class="oc-stat-dialog__scope-btn"
                       data-active={String(snapshot().effectiveScope === "session")}
+                      aria-pressed={snapshot().effectiveScope === "session"}
                       onClick={() => handleScopeSwitch("session")}
                     >
                       {t("floating_hud.scope.session")}
@@ -1260,6 +1246,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     type="button"
                     class="oc-stat-dialog__scope-btn"
                     data-active={String(snapshot().effectiveScope === "global")}
+                    aria-pressed={snapshot().effectiveScope === "global"}
                     onClick={() => handleScopeSwitch("global")}
                   >
                     {t("floating_hud.scope.global")}

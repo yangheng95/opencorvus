@@ -13,7 +13,7 @@ import { InlineToolPart } from "./InlineToolPart"
 import { isConversationSourcePart } from "../utils/conversation-source"
 import { ReviewStreamSection } from "./ReviewStreamSection"
 import { TracePanel } from "./TracePanel"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { StoreCardNode } from "./StoreCardNode"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { workerSteerTargetSessionID } from "../utils/message"
@@ -275,7 +275,7 @@ export function Card(props: { node: CardNode; depth: number }) {
             <Show when={counts().tools > 0}>
               <span class="card__stat" data-kind="tools" aria-label={t("card.activity.tools", { count: counts().tools })}>
                 <span class="card__stat-label">{t("card.activity.tools_short")}</span>
-                <span class="card__stat-value">{counts().tools}</span>
+                <span class="card__stat-value">{formatNumber(counts().tools)}</span>
               </span>
             </Show>
             <Show when={counts().messages > 0}>
@@ -285,19 +285,19 @@ export function Card(props: { node: CardNode; depth: number }) {
                 aria-label={t("card.activity.messages", { count: counts().messages })}
               >
                 <span class="card__stat-label">{t("card.activity.messages_short")}</span>
-                <span class="card__stat-value">{counts().messages}</span>
+                <span class="card__stat-value">{formatNumber(counts().messages)}</span>
               </span>
             </Show>
             <Show when={counts().agents > 0}>
               <span class="card__stat" data-kind="agents" aria-label={t("card.activity.agents", { count: counts().agents })}>
                 <span class="card__stat-label">{t("card.activity.agents_short")}</span>
-                <span class="card__stat-value">{counts().agents}</span>
+                <span class="card__stat-value">{formatNumber(counts().agents)}</span>
               </span>
             </Show>
             <Show when={counts().skills > 0}>
               <span class="card__stat" data-kind="skills" aria-label={t("card.activity.skills", { count: counts().skills })}>
                 <span class="card__stat-label">{t("card.activity.skills_short")}</span>
-                <span class="card__stat-value">{counts().skills}</span>
+                <span class="card__stat-value">{formatNumber(counts().skills)}</span>
               </span>
             </Show>
           </div>

@@ -105,6 +105,11 @@ export interface TerminalLaunch {
   exited: boolean
 }
 
+export function terminalOutputOwner(active: TerminalLaunch | undefined, epoch: number, directory: string) {
+  if (active && active.launchEpoch === epoch && active.directory === directory &&
+      active.authority.revision === captureApiAuthority().revision) return active
+}
+
 export function ownsTerminalInput(target: TerminalLaunch | undefined, active: TerminalLaunch | undefined, epoch: number) {
   return !!target && target === active && !target.exited && target.launchEpoch === epoch &&
     target.authority.revision === captureApiAuthority().revision

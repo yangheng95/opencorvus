@@ -439,6 +439,10 @@ export function rightDockAllClosableTabIDs(): string[] {
     .map((tab) => tab.id)
 }
 
+export function neutralBrowserTab(tab: RightDockTab) {
+  return tab.panel === "browser" && !tab.taskPreview && Boolean(tab.pinned)
+}
+
 export function shouldRetainRightDockTab(
   tab: RightDockTab,
   scope: "same-project" | "project-changed",
@@ -447,7 +451,7 @@ export function shouldRetainRightDockTab(
   if (scope === "project-changed") {
     if (retainProjectFiles && (tab.panel === "file" || tab.panel === "explorer")) return true
     // Standalone web pages without taskPreview are host-neutral references.
-    return tab.panel === "browser" && !tab.taskPreview && Boolean(tab.pinned)
+    return neutralBrowserTab(tab)
   }
   // Same-project conversation switch: keep workspace tools, conversation-reactive
   // panels (Review / Deliverables / Screenshots / Requirements / Goals), standalone

@@ -15,7 +15,7 @@ import { Format } from "@/format"
 import { Log } from "@/util/log"
 import { buildLogSupportBundle } from "@/util/log-support-bundle"
 import { Env } from "@/runtime/env"
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
@@ -123,6 +123,20 @@ const LogFilesResponse = z.object({
   current: z.string(),
   files: LogFileInfo.array(),
 })
+const reviewConflictResponse = {
+  description: "Reviewed Git object changed",
+  content: { "application/json": { schema: resolver(Vcs.ReviewConflict.Schema) } },
+}
+
+async function reviewedGitWrite<T extends Vcs.Info>(c: Context, operation: Promise<T>) {
+  try {
+    return c.json(await operation)
+  } catch (error) {
+    if (Vcs.ReviewConflict.isInstance(error)) return c.json(error.toObject(), 409)
+    throw error
+  }
+}
+
 const VcsBranchConfirmation = z.object({
   expectedBranch: Vcs.Branch.shape.name.min(1).nullable(),
 })
@@ -478,13 +492,14 @@ export function AppRoutes() {
         summary: "Discard selected working tree changes",
         operationId: "vcs.discard",
         responses: {
-          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          409: reviewConflictResponse,
+          200: { description: "Updated Git status and reviewed identity", content: { "application/json": { schema: resolver(Vcs.DiscardResult) } } },
           412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
           ...errors(400, 500),
         },
       }),
-      validator("json", z.strictObject({ paths: Vcs.Paths, includeUntracked: z.boolean().optional() })),
-      async (c) => c.json(await Vcs.discard(c.req.valid("json"))),
+      validator("json", Vcs.DiscardInput),
+      (c) => reviewedGitWrite(c, Vcs.discard(c.req.valid("json"))),
     )
     .post(
       "/vcs/branch/create",
@@ -547,13 +562,14 @@ export function AppRoutes() {
         summary: "Apply or pop a Git stash",
         operationId: "vcs.stashApply",
         responses: {
-          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          409: reviewConflictResponse,
+          200: { description: "Updated Git status and reviewed identity", content: { "application/json": { schema: resolver(Vcs.StashResult) } } },
           412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
           ...errors(400, 500),
         },
       }),
-      validator("json", z.strictObject({ ref: Vcs.StashRef, pop: z.boolean().optional() })),
-      async (c) => c.json(await Vcs.stashApply(c.req.valid("json"))),
+      validator("json", z.strictObject({ ref: Vcs.StashRef, expectedOid: Vcs.ObjectID, pop: z.boolean().optional() })),
+      (c) => reviewedGitWrite(c, Vcs.stashApply(c.req.valid("json"))),
     )
     .post(
       "/vcs/stash/drop",
@@ -561,13 +577,14 @@ export function AppRoutes() {
         summary: "Drop a Git stash",
         operationId: "vcs.stashDrop",
         responses: {
-          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          409: reviewConflictResponse,
+          200: { description: "Updated Git status and reviewed identity", content: { "application/json": { schema: resolver(Vcs.StashResult) } } },
           412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
           ...errors(400, 500),
         },
       }),
-      validator("json", z.strictObject({ ref: Vcs.StashRef })),
-      async (c) => c.json(await Vcs.stashDrop(c.req.valid("json"))),
+      validator("json", z.strictObject({ ref: Vcs.StashRef, expectedOid: Vcs.ObjectID })),
+      (c) => reviewedGitWrite(c, Vcs.stashDrop(c.req.valid("json"))),
     )
     .get(
       "/vcs/branches",
