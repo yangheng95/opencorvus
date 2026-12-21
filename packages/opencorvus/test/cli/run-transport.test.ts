@@ -11,6 +11,7 @@ for (const scenario of [
   "session-stall",
   "permission-stall",
   "stream-closed",
+  "stream-closed-after-submit",
   "reply-stall",
   "tool-progress",
   "old-occurrence",
@@ -33,7 +34,11 @@ for (const scenario of [
         toolName: "write", summary: "Finish editing the old draft",
       }
     }
-    const permissionReads: string[] = []
+    const conversationReads: string[] = []
+    const staleSnapshot = Promise.withResolvers<void>()
+    const interrupted = Promise.withResolvers<void>()
+    let submittedID: string | undefined
+    let abortedID: string | undefined
     const emit = (type: string, properties: unknown) =>
       controller?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type, properties })}\n\n`))
     const server = Bun.serve({
@@ -45,14 +50,25 @@ for (const scenario of [
           if (scenario === "session-stall") await Bun.sleep(2500)
           return Response.json({ id: sessionID })
         }
-        if (url.pathname === "/question") return Response.json([])
         if (url.pathname === `/session/${sessionID}`) {
           return Response.json({ id: sessionID, kind: "assistant", directory:process.cwd(), time:{updated:1} })
         }
-        if (url.pathname === "/permission") {
-          permissionReads.push(url.searchParams.get("directory") ?? request.headers.get("x-opencorvus-directory") ?? "")
+        if (url.pathname === `/session/${sessionID}/abort` && request.method === "POST") {
+          const body = await request.json() as { expectedInputMessageID: string }
+          abortedID = body.expectedInputMessageID
+          interrupted.resolve()
+          return Response.json(abortedID === submittedID)
+        }
+        if (url.pathname === `/session/${sessionID}/conversation` && request.method === "GET") {
+          conversationReads.push(url.searchParams.get("directory") ?? request.headers.get("x-opencorvus-directory") ?? "")
           if (scenario === "permission-stall") await Bun.sleep(2500)
-          const snapshot = Response.json(currentPermission ? [currentPermission] : [])
+          const snapshot = Response.json({
+            pendingPermissions: currentPermission ? [currentPermission] : [],
+            pendingQuestions: [],
+            transcript: [],
+            events: [],
+          })
+          if (scenario === "permission-current" && submittedID && !currentPermission) staleSnapshot.resolve()
           if (attaching && scenario !== "attach-stall") {
             // Settle the observed request while its snapshot is in transit.
             order.push("snapshot")
@@ -80,6 +96,7 @@ for (const scenario of [
           return new Response(
             new ReadableStream({
               start(stream) {
+                if (scenario === "stream-closed") return stream.close()
                 controller = stream
                 if (attaching) order.push("connected")
                 emit("server.connected", {})
@@ -93,19 +110,23 @@ for (const scenario of [
         if (url.pathname === `/session/${sessionID}/message`) {
           order.push("submitted")
           const body = (await request.json()) as { messageID: string }
+          submittedID = body.messageID
           const assistant = { id: "msg_current", sessionID, role:"assistant", parentID:body.messageID, time:{created:1} }
           emit("message.updated", { info:assistant })
           if (scenario === "permission-current") {
-            currentPermission = { id: "per_current", projectID: "project-contract", sessionID, messageID: body.messageID,
+            emit("permission.asked", { id: "per_settled", sessionID, toolName: "write", summary: "Earlier pending observation" })
+            await staleSnapshot.promise
+            currentPermission = { id: "per_current", projectID: "project-contract", sessionID, messageID: assistant.id,
               toolCallID: "call-current", mode: "ask", policyRevision: "captured-policy", providerKind: "builtin",
               providerID: "builtin", providerDigest: "fixture-digest", toolName: "write", effectClass: "write_local",
               scopeVersion: "2", scope: { resource: { scope_type: "filesystem", paths: ["public.txt"] } },
               fingerprint: "captured-fingerprint", projectGrantEligible: false, choices: ["allow_once", "deny"],
               timeCreated: 1, summary: "Canonical pending scope" }
-            emit("permission.asked", { id: "per_settled", sessionID, toolName: "write", summary: "Earlier pending observation" })
             emit("permission.asked", { ...currentPermission, summary: "Superseded display observation" })
+            await interrupted.promise
+            return Response.json({ name: "Interrupted", data: { message: "Input interrupted" } }, { status: 409 })
           }
-          if (scenario === "stream-closed") {
+          if (scenario === "stream-closed-after-submit") {
             controller?.close()
             controller = undefined
             await Bun.sleep(100)
@@ -145,6 +166,7 @@ for (const scenario of [
           return Response.json({
             info: {
               ...assistant,
+              time: { ...assistant.time, completed: 3 },
               ...(scenario === "human-error"
                 ? { error: { name: "APIError", data: { message: "Provider returned HTTP 401" } } }
                 : {}),
@@ -197,7 +219,11 @@ for (const scenario of [
       // Exercise the additive streaming protocol while retaining exact legacy terminal rows.
       if (exit === 0) {
         expect(events.at(-1)).toMatchObject({type:"result",messageID:"msg_current",result:"current reply"})
-        expect(events.find(e=>e.type==="tool_start").part).toMatchObject({id:"part_tool",tool:"bash"})
+        if (scenario === "stream-closed-after-submit") {
+          expect(order).toEqual(["submitted"])
+        } else {
+          expect(events.find(e=>e.type==="tool_start").part).toMatchObject({id:"part_tool",tool:"bash"})
+        }
         if (scenario === "tool-progress") expect(events.filter(e=>e.type==="tool_update")).toHaveLength(7)
       }
       const terminal = events.filter(e=>["permission_requested","text"].includes(e.type))
@@ -235,13 +261,18 @@ for (const scenario of [
           { type: "text", part: { text: "current reply" } },
         ])
       } else if (scenario === "permission-current") {
-        expect(exit, stderr).toBe(0)
-        expect(terminal.map(event => event.type === "permission_requested" ? { type: event.type, permission: event.permission }
-          : { type: event.type, text: event.part.text })).toEqual([
-          { type: "permission_requested", permission: { requestID: "per_current", toolName: "write", summary: "Canonical pending scope" } },
-          { type: "text", text: "current reply" },
+        expect(exit, stderr).toBe(3)
+        const identity = { sessionID, requestID: "per_current", messageID: "msg_current", toolCallID: "call-current" }
+        expect(terminal.map(event => event.permission)).toEqual([
+          { ...identity, toolName: "write", summary: "Canonical pending scope" },
         ])
-        expect(permissionReads).toEqual([process.cwd(), process.cwd(), process.cwd()])
+        expect(events.at(-1)).toMatchObject({
+          type: "error",
+          error: { name: "InteractionRequired", data: { ...identity, interruption: { outcome: "accepted" } } },
+        })
+        expect(submittedID).toEqual(expect.any(String))
+        expect(abortedID).toBe(submittedID)
+        expect(conversationReads).toEqual([process.cwd(), process.cwd(), process.cwd()])
       } else {
         expect(exit, stderr).toBe(0)
         expect(terminal.map((event) => ({ type: event.type, text: event.part.text }))).toEqual([
@@ -250,6 +281,8 @@ for (const scenario of [
       }
     } finally {
       clearTimeout(timer)
+      staleSnapshot.resolve()
+      interrupted.resolve()
       if (child.exitCode === null) {
         child.kill()
         await child.exited

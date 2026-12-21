@@ -1,3 +1,4 @@
+import { Global } from "../global"
 import { VERSION, isLocal } from "../installation/version"
 import { installRuntimeProcessShims } from "../runtime/shims"
 import type { Log } from "../util/log"
@@ -13,6 +14,8 @@ export async function startRuntime(options: StartupOptions, command: string, fla
     const { resolveRuntimeProfile } = await import("../runtime/extension-host")
     process.env.OPENCORVUS_RUNTIME_PROFILE = resolveRuntimeProfile(options.profile).id
   }
+  // Only a validated command may initialize directories and refresh caches.
+  await Global.bootstrap()
   installRuntimeProcessShims()
   const { Log } = await import("../util/log")
   await Log.init({ print: options.printLogs === true, dev: isLocal(), level: options.logLevel })
