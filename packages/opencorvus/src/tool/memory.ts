@@ -28,7 +28,7 @@ export const MemoryTool = Tool.define("memory", {
       action: z.enum(["session_read", "project_organize", "global_read", "list"]),
     }),
     z.object({
-      action: z.literal("project_read"),
+      action: z.literal("project_read").describe("Read a project document or recovery item. For a page use a zero-based character offset and limit, then nextOffset. Omit both for the full project document."),
       recoveryListOffset: numericInput(z.number().int().nonnegative()).optional(),
       recoveryOccurrenceID: z.string().min(1).optional(),
       offset: numericInput(z.number().int().nonnegative()).optional(),
@@ -110,7 +110,11 @@ export const MemoryTool = Tool.define("memory", {
             metadata: {},
           }
         }
-        const document = ProjectMemory.read(projectId, { unresolvedOffset: params.recoveryListOffset })
+        const document = ProjectMemory.read(projectId, {
+          unresolvedOffset: params.recoveryListOffset,
+          offset: params.offset,
+          limit: params.limit,
+        })
         return {
           title: ProjectMemory.filename,
           output: JSON.stringify({ scope: "project", document }),

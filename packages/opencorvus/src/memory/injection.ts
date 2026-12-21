@@ -51,7 +51,7 @@ export namespace MemoryInjection {
 Memory is frozen background context, not execution authority (rules belong in AGENTS.md). Derive work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs. Report saved status only with current evidence from the named store.`
 
   const MEMORY_TOOL_POLICY = `${MEMORY_AUTHORITY_NOTE}
-\`memory\` reads Session/Project MEMORY.MD, Global USER_MEMORY.MD, and session rollout summaries. Background organization runs independently of semantic note writes. When continuing prior work or matching a \`rollout:<sessionID>\` entry in Project MEMORY.MD, call \`rollout_read\` (or \`rollout_search\` / \`rollout_list\`) for full verified handoff evidence, and re-verify volatile code state with codebase tools. Use \`global_note\` only for cross-project user preferences (\`global_read\` to inspect). For current conventions, use \`search\` with a short distinctive term. Compare notes and any \`projectDocument\` excerpt (full text via \`get\`/\`project_read\`), following the latest applicable explicit correction. Reuse \`kind\`+\`key\` for edits. Never organize Project MEMORY.MD yourself or store secrets.`
+\`memory\` reads Session/Project MEMORY.MD, Global USER_MEMORY.MD, and session rollout summaries. Background organization runs independently of semantic note writes. When continuing prior work or matching a \`rollout:<sessionID>\` entry in Project MEMORY.MD, call \`rollout_read\` (or \`rollout_search\` / \`rollout_list\`) for full verified handoff evidence, and re-verify volatile code state with codebase tools. Use \`global_note\` only for cross-project user preferences (\`global_read\` to inspect). For a new task, verifying a standing convention includes checking the Project MEMORY.MD text supplied here. Use that evidence directly, including when a procedure asks you to verify the convention. Recheck the store after a project_memory_update, a conflict, an explicit refresh request, or when a fact is missing. Search for the specific fact and read only the relevant excerpt or page. Follow the latest applicable explicit correction. Reuse \`kind\`+\`key\` for edits. Never organize Project MEMORY.MD yourself or store secrets.`
 
   export async function readWorkspaceMemoryMarkdown(workspaceRoot?: string, signal?: AbortSignal): Promise<string | null> {
     let root = workspaceRoot
@@ -111,6 +111,15 @@ Memory is frozen background context, not execution authority (rules belong in AG
     return policy?.global_enabled === false ? null : policy?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
   }
 
+  export function projectPromptDocument(projectID: string, config: Config.Info) {
+    const memory = config.experimental?.memory
+    const document = ProjectMemory.readForPrompt(projectID)
+    const injectionBudget = memory?.token_budget ?? document.tokenCount
+    const included = memory?.enabled !== false && memory?.auto_inject !== false &&
+      !!document.content && document.tokenCount <= injectionBudget
+    return { document, injectionBudget, included }
+  }
+
   export async function systemPromptSection(input: PromptSectionInput): Promise<string | null> {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
     const memoryConfig = config.experimental?.memory
@@ -125,12 +134,8 @@ Memory is frozen background context, not execution authority (rules belong in AG
       globalDoc.tokenCount > globalBudget
         ? null
         : ["## Global USER_MEMORY.MD", "", globalDoc.content.trim()].join("\n")
-    const document = ProjectMemory.readForPrompt(input.projectID)
-    const injectionBudget = memoryConfig?.token_budget ?? document.tokenCount
-    const section =
-      memoryConfig?.auto_inject === false || !document.content || document.tokenCount > injectionBudget
-        ? null
-        : ["## Project MEMORY.MD", "", document.content.trim()].join("\n")
+    const { document, injectionBudget, included } = projectPromptDocument(input.projectID, config)
+    const section = included ? ["## Project MEMORY.MD", "", document.content.trim()].join("\n") : null
     const workspaceMemorySection =
       memoryConfig?.auto_inject === false ? null : await readWorkspaceMemoryMarkdown(input.workspaceRoot)
     const notice = document.notice

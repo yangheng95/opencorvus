@@ -80,8 +80,28 @@ export function readExcerptInTransaction(db: Database.TxOrDb, projectID: string,
   if (match) return { scope, filename, revision: document.revision, ...match }
 }
 
-export function read(projectID: string, input: { unresolvedOffset?: number } = {}) {
-  return withDocument(projectID, (db, envelope) => documentView(db, projectID, envelope, input))
+type Page = { offset?: number; limit?: number }
+
+function contentPage(content: string, input: Page) {
+  const offset = z.number().int().nonnegative().parse(input.offset ?? 0)
+  const limit = z.number().int().min(1).max(4000).parse(input.limit ?? 4000)
+  let end = Math.min(content.length, offset + limit)
+  // Preserve an explicit start and make progress even for a one-unit request.
+  if (end - offset > 1 && splitsSurrogatePair(content, end)) end--
+  return {
+    offset,
+    totalCharacters: content.length,
+    content: content.slice(offset, end),
+    nextOffset: end < content.length ? end : null,
+  }
+}
+
+export function read(projectID: string, input: { unresolvedOffset?: number } & Page = {}) {
+  return withDocument(projectID, (db, envelope) => {
+    const document = documentView(db, projectID, envelope, input)
+    if (input.offset === undefined && input.limit === undefined) return document
+    return { ...document, ...contentPage(document.content, input) }
+  })
 }
 
 export function readInTransaction(db: Database.TxOrDb, projectID: string, input: { unresolvedOffset?: number } = {}) {
@@ -161,34 +181,17 @@ export function readForOrganization(projectID: string, options?: RolloutSelectio
 
 /** Read the same protected inbox evidence without assigning an unknown old
  * owner to the current Project generation. Pages bound ordinary Tool output. */
-export function readRecovery(projectID: string, input: { occurrenceID: string; offset?: number; limit?: number }) {
-  const offset = z
-    .number()
-    .int()
-    .nonnegative()
-    .parse(input.offset ?? 0)
-  const limit = z
-    .number()
-    .int()
-    .min(1)
-    .max(4000)
-    .parse(input.limit ?? 4000)
+export function readRecovery(projectID: string, input: { occurrenceID: string } & Page) {
   return Database.transaction((db) => {
     const row = inboxRows(db, projectID, input.occurrenceID).find(
       (row) => row.entry.occurrenceID === input.occurrenceID && row.unresolved,
     )
     if (!row) return { status: "not_found" as const, occurrenceID: input.occurrenceID }
-    let end = Math.min(row.content.length, offset + limit)
-    // Preserve an explicit start and make progress even for a one-unit request.
-    if (end - offset > 1 && splitsSurrogatePair(row.content, end)) end--
     return {
       status: "available" as const,
       occurrenceID: input.occurrenceID,
       ownerResolution: "unresolved" as const,
-      offset,
-      totalCharacters: row.content.length,
-      content: row.content.slice(offset, end),
-      nextOffset: end < row.content.length ? end : null,
+      ...contentPage(row.content, input),
     }
   })
 }

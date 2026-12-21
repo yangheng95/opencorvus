@@ -110,6 +110,7 @@ test("live memory documents and registered explicit notes contribute labeled, re
     const saved = GlobalUserMemory.readForPrompt()
     const updated = GlobalUserMemory.updateContent({ content: "Be concise.", expectedRevision: saved.revision })
     const note = GlobalUserMemory.addNote({ content: "Use metric units.", sourceProjectID: projectID })
+    const document = "Verified project history.\n".repeat(180) + "Check imports."
     try {
       Database.immediateTransaction(db => {
         const occurrenceID = "test-preference"
@@ -121,14 +122,14 @@ test("live memory documents and registered explicit notes contribute labeled, re
         const revision = ProjectMemory.readForPrompt(projectID).revision
         ProjectMemory.beginOrganizerAttemptInTransaction(db, { projectID, leaseID: occurrenceID, expectedRevision: revision })
         ProjectMemory.commitOrganizationInTransaction(db, {
-          projectID, leaseID: occurrenceID, baseRevision: revision, coveredOccurrenceIDs: [occurrenceID], markdown: "Check imports.",
+          projectID, leaseID: occurrenceID, baseRevision: revision, coveredOccurrenceIDs: [occurrenceID], markdown: document,
         })
       })
       const sources = await collectUserHabitSources({ projectID, workspaceRoot: session.directory, config })
       expect(sources).toEqual([
         { source: "global_memory", text: "Be concise." },
         { source: "global_note", text: "Use metric units." },
-        { source: "project_memory", text: "Check imports." },
+        { source: "project_memory", text: document },
         { source: "workspace_memory", text: "## Workspace .opencorvus/MEMORY.md\n\nVerify changes\npassword=<redacted>" },
       ])
       expect(isReplaySessionOrProject({ projectID, metadata: { rsiRunID: "replay" } })).toBe(true)

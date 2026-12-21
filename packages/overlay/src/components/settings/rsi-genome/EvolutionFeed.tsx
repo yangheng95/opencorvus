@@ -195,7 +195,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                         <Button
                           type="button"
                           size="sm"
-                          variant={item.lifecycle === "active" ? "ghost" : "outline"}
+                          variant={action === "archive" ? "ghost" : "outline"}
                           tone={action === "promote_global" ? "accent" : "neutral"}
                           disabled={Boolean(busyAction())}
                           onClick={() =>

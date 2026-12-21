@@ -267,11 +267,22 @@ describe("global KV prompt cache prefix architecture", () => {
             skills: [
               { name: "zeta-skill", description: "Last", enabled: true },
               { name: "alpha-skill", description: "First", enabled: true },
-              { name: "mid-skill", description: "Middle", enabled: true },
+              {
+                name: "mid-skill",
+                description: "Middle",
+                enabled: true,
+                skill: {
+                  location: "genome:project:mid-skill",
+                  auto_detect: { task_signals: { request_text_any: ["交班", "接手组"] } },
+                  content: "## Trigger Signature\n\nUse for shift ownership decisions.\n\n## Procedure\nDetails",
+                },
+              },
             ],
           } as any,
         })
-        expect(unsortedSkills).toContain("- alpha-skill: First\n- mid-skill: Middle\n- zeta-skill: Last")
+        expect(unsortedSkills).toContain(
+          '- alpha-skill: First\n- mid-skill: Request cues: ["交班","接手组"]. Scope: Use for shift ownership decisions.\n- zeta-skill: Last',
+        )
       },
     })
   })

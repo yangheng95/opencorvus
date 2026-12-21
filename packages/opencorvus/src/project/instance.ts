@@ -1633,7 +1633,9 @@ export const Instance: InstanceApi = {
     assertInheritedLeaseOpen(inheritedLease, "iterate active instances")
     const entries = [...cache.entries()]
     for (const [key, entry] of entries) {
-      if (cache.get(key) !== entry) continue
+      // Shared configuration scans cover discovered, live projects. Only the
+      // owning run may enter an isolated workspace, including during teardown.
+      if (cache.get(key) !== entry || !entry.occurrence || entry.occurrence.replayRunID) continue
       if (inheritedLease?.key === key) {
         if (inheritedLease.entry !== entry) continue
         if (entry.rollback) throw rollbackError(entry.rollback)
@@ -1971,7 +1973,7 @@ export const Instance: InstanceApi = {
       for (const [key, entry] of candidates) {
         if (cache.size - pendingEvictions.size <= maximumRetained) break
         if (cache.get(key) !== entry || pendingEvictions.has(entry)) continue
-        if (entry.occurrence && closedProjectAdmissions.has(entry.occurrence.projectID)) continue
+        if (entry.occurrence?.replayRunID || (entry.occurrence && closedProjectAdmissions.has(entry.occurrence.projectID))) continue
         const release = tryClaimIdleEntryTurn(entry)
         if (!release) continue
         pendingEvictions.add(entry)

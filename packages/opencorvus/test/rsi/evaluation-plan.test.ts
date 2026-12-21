@@ -136,6 +136,40 @@ test("both arms read one frozen revision and workspace across three repetitions"
   Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
   expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("eligible")
 })
+test("paired workspace cleanup re-enters the exact owner after serving leases leave", async () => {
+  const plan = await seal()
+  const pair = Database.use(db => EvaluationPlan.results(db, plan.id)).filter(run => run.rep === 1)
+  const closed: string[] = []
+  const resource = Instance.state(
+    () => Instance.project.id,
+    async (project) => { closed.push(`${project}:${ProjectReplayContext.current()?.runID}`) },
+    "paired workspace cleanup",
+  )
+  await using base = await rsiProject("close base")
+  await using candidate = await rsiProject("close candidate")
+  await using ordinary = await rsiProject("configuration peer")
+  const peer = await Instance.provide({ directory: ordinary.path, fn: () => Instance.project.id })
+  const owners = await Promise.all(pair.map(async run => {
+    const root = run.arm === "base" ? base : candidate
+    const id = await ProjectReplayContext.provide(root.path, run.id, () =>
+      Instance.provide({ directory: root.path, replayRunID: run.id, fn: () => resource() }),
+    )
+    return { id, directory: root.path, runID: run.id }
+  }))
+  const visited: string[] = []
+  try {
+    const status = await Instance.forEachActive({ fn: () => { visited.push(Instance.project.id) } })
+    expect(status).toBe("completed")
+    const projects = new Set([peer, ...owners.map(owner => owner.id)])
+    expect(visited.filter(id => projects.has(id))).toEqual([peer])
+  } finally {
+    await Promise.all(owners.map(owner => ReplayHarness.closeProject(owner.directory, owner.runID)))
+    const status = await execute(plan, AbortSignal.abort(), async () => ({ result: "cancelled" }))
+    expect(status).toBe("cancelled")
+  }
+  expect(closed).toHaveLength(2)
+  expect(closed.sort()).toEqual(owners.map(owner => `${owner.id}:${owner.runID}`).sort())
+}, 30000)
 test("both replay roots read the authorized first memory window after the source has changed", async () => {
   await using original = await rsiProject("frozen input")
   const config = Config.Info.parse({})

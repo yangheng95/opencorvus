@@ -27,7 +27,7 @@ export type RsiReadinessState =
 
 export type RsiPrimaryAction = "approve" | "evolve" | "open_conversation" | "check" | "none"
 
-export type RsiSkillPrimaryAction = "activate" | "promote_global" | "archive"
+export type RsiSkillPrimaryAction = "promote_global" | "archive"
 
 export type RsiEvolutionReason =
   | { kind: "prune_skills"; count: number; sampleName: string }
@@ -78,9 +78,7 @@ export function resolveDockTarget(subTab?: RsiDockSubTab, hasAssetPath = false):
 }
 
 export function recommendedSkillAction(skill: Pick<RsiSkillItem, "scope" | "lifecycle">): RsiSkillPrimaryAction {
-  if (skill.lifecycle === "prune_candidate") return "archive"
   if (skill.scope === "project" && skill.lifecycle === "candidate_global") return "promote_global"
-  if (skill.lifecycle !== "active") return "activate"
   return "archive"
 }
 

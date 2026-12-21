@@ -1,6 +1,7 @@
 import { skillExposure, microToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
+import { ProjectReplayContext } from "@/project/instance-context"
 import { EffectiveGenome } from "./effective-genome"
 import { coordinate, taskReplayInterruption } from "./replay-coordination"
 import { EvaluationPlan, type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
@@ -44,6 +45,22 @@ async function settleReplaySessions(runID: string) {
 }
 
 export namespace ReplayHarness {
+  export async function closeProject(root: string, runID: string) {
+    const project = Database.use((db) =>
+      db.get<{ id: string }>(sql`SELECT id FROM project WHERE replay_run_id=${runID} AND worktree=${root}`),
+    )
+    if (!project) return
+    const { Instance, runOutsideInstanceContext } = await import("@/project/instance")
+    // The serving lease has ended. Disposal re-enters the instance and must
+    // still carry the owner of this exact isolated workspace.
+    await runOutsideInstanceContext(() =>
+      ProjectReplayContext.provide(root, runID, async () => {
+        using admission = await Instance.closeProjectAdmission({ projectID: project.id, directories: [root] })
+        await Instance.disposeProjectEntries(project.id)
+      }),
+    )
+  }
+
   // The task or mission can delegate the question to another session. Bind
   // the evidence to the whole isolated run, including those children.
   export function unavailableInput(db: Database.TxOrDb, runID: string) {
@@ -89,7 +106,6 @@ export namespace ReplayHarness {
       fn: () => Snapshot.materialize(capsule.workspace, row.id, signal),
     })
     const root = workspace.root
-    const { runOutsideInstanceContext } = await import("@/project/instance")
     try {
       const init = capsule.execution ? (await import("@/project/bootstrap")).InstanceBootstrap : undefined
       return await Sandbox.withReplayIsolation(root, row.id, () =>
@@ -209,14 +225,7 @@ export namespace ReplayHarness {
     } finally {
       // Release the serving lease before closing admission. The controller,
       // task workers and publication callbacks can own other serving leases.
-      const project = Database.use((db) =>
-        db.get<{ id: string }>(sql`SELECT id FROM project WHERE replay_run_id=${row.id} AND worktree=${root}`),
-      )
-      if (project)
-        await runOutsideInstanceContext(async () => {
-          using admission = await Instance.closeProjectAdmission({ projectID: project.id, directories: [root] })
-          await Instance.disposeProjectEntries(project.id)
-        })
+      await closeProject(root, row.id)
       await workspace.dispose()
     }
   }

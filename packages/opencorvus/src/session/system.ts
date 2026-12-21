@@ -383,13 +383,13 @@ export namespace SystemPrompt {
       "",
       mission
         ? "Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect `<available_skills>` before planning."
-        : "Inspect `<available_skills>` before planning or tool use. Select Skills by the requested operation. Saving, copying or moving unchanged bytes is ordinary file handling, even for a named format. Format Skills apply when working on the contents.",
+        : "Inspect `<available_skills>` before planning or tool use. For optional Skills, identify the specific decision or operation missing from the available context. When a Skill lists request cues, the user's request must express one of those intents and need the procedure in its scope. Shared subject matter, timing or output format alone is insufficient. Saving, copying or moving unchanged bytes is ordinary file handling, even for a named format. Format Skills apply when working on the contents.",
       `Reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow the instructions and supporting passages still in context. Before work, load missing or changed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
       `For each new user directive \`@${directive}("<exact-name>")\`, you must call \`${toolID}\` with that exact name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"
           : "before planning, delegation, or execution"
-      } even if an earlier result is visible. Also follow other relevant skills.`,
+      } even if an earlier result is visible.`,
       "",
       "<available_skills>",
       ...skillRows,

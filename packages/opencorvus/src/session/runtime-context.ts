@@ -6,7 +6,8 @@ import {
 import { shellTermination } from "@opencorvus-ai/util/shell-result"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Identifier } from "@/id/id"
-import { skillCatalogSummary } from "@/skill/catalog-summary"
+import { skillCatalogSummary, skillTriggerSignature } from "@/skill/catalog-summary"
+import type { Skill } from "@/skill/skill"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, inArray, or, sql } from "@/storage/db"
 import { sliceUtf16 } from "@/util/utf8"
@@ -153,14 +154,19 @@ export namespace SessionRuntimeContext {
   }
 
   export function normalizeSkillCatalogEntries(
-    entries: readonly SkillCatalogSnapshotEntry[],
+    entries: readonly (SkillCatalogSnapshotEntry & { skill?: Skill.Info })[],
   ): SkillCatalogSnapshotEntry[] {
     const byName = new Map<string, SkillCatalogSnapshotEntry>()
     for (const entry of entries) {
       if (!entry.name) continue
+      const deployed = entry.skill?.location.startsWith("genome:") ? entry.skill : undefined
+      const hints = deployed?.auto_detect?.task_signals?.request_text_any
+      const scope = deployed && skillTriggerSignature(deployed.content)
+      const criteria = hints?.length ? `Request cues: ${JSON.stringify(hints)}. ` : ""
+      const description = scope ? `Scope: ${scope}` : entry.description
       byName.set(entry.name, {
         name: entry.name,
-        description: skillCatalogSummary(entry.description ?? ""),
+        description: skillCatalogSummary(criteria + (description ?? "")),
       })
     }
     return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name))
