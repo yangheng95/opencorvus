@@ -21,7 +21,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { mandatoryTaskIDs, trackLiveHandle } from "@/shell/process-supervisor/registry"
 import { taskProcessReadLease } from "@/shell/process-supervisor/task-leases"
-import { defaultSpawnGatedShell } from "@/shell/process-supervisor/spawn"
+import { defaultSpawnGatedShell, spawnNativeCommand } from "@/shell/process-supervisor/spawn"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { isWorkspaceAutoAdmitted } from "@/permission/authority-policy"
 import { SessionLoop } from "@/session/prompt"
@@ -145,30 +145,39 @@ test("an already cancelled parent delivers the original cancellation once", asyn
 test("the physical cancellation barrier retires mutation ownership and a checkpoint joins delayed cleanup", async () => {
   const task = Identifier.ascending("task")
   const read = await taskProcessReadLease(task, "mandatory")
-  const exited = Promise.withResolvers<number>()
+  const child = await spawnNativeCommand({
+    executable: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 20000)"],
+  }).catch((error) => {
+    read.finishRegistration()
+    throw error
+  })
   const output = Promise.withResolvers<void>()
+  const joined = Promise.withResolvers<void>()
   const events: string[] = []
-  const deadlineAt = Date.now() + 5000
+  const requests: { deadline: number | undefined; disposal: Promise<void> }[] = []
+  const deadlineAt = Date.now() + PROCESS_SETTLEMENT_TIMEOUT_MS
+  const outputSettled = child.outputSettled.then(async () => {
+    await output.promise
+    events.push("output")
+  })
   const handle = trackLiveHandle(
     {},
     {
-      pid: 41091,
-      stdin: null,
-      stdout: null,
-      stderr: null,
-      exited: exited.promise,
-      terminalFact: exited.promise.then((exitCode) => ({ exitCode, signal: null })),
-      outputSettled: output.promise,
-      settled: output.promise,
-      async dispose(deadline) {
-        if (deadline === deadlineAt) {
-          events.push("stop")
-          exited.resolve(17)
-        }
-        await output.promise
+      ...child,
+      exited: child.exited.then((code) => {
+        events.push("exited")
+        return code
+      }),
+      outputSettled,
+      settled: Promise.all([child.settled, outputSettled]).then(() => undefined),
+      dispose(deadline) {
+        // Cancellation and checkpoint can legitimately have identical deadlines.
+        const disposal = child.dispose(deadline)
+        requests.push({ deadline, disposal })
+        if (requests.length === 2) joined.resolve()
+        return disposal
       },
-      async terminate() {},
-      unref() {},
     },
     task,
   )
@@ -186,14 +195,21 @@ test("the physical cancellation barrier retires mutation ownership and a checkpo
     const checkpoint = ProcessSupervisor.withTaskCheckpointLease(task, async () => {
       events.push("checkpoint")
     })
-    await Bun.sleep(25)
-    events.push("output")
+    await Promise.race([joined.promise, checkpoint])
+    await child.settled
+    // Drain the native completion callbacks while output is still held.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(ProcessSupervisor.taskMetricsSnapshot(task).live).toBe(1)
+    expect(requests).toHaveLength(2)
+    expect(requests[0]!.deadline).toBe(deadlineAt)
+    expect(requests[1]!.disposal).toBe(requests[0]!.disposal)
     output.resolve()
     await checkpoint
-    expect(events).toEqual(["stop", "committed", "output", "checkpoint"])
+    expect(events).toEqual(["exited", "committed", "output", "checkpoint"])
+    expect(ProcessSupervisor.taskMetricsSnapshot(task).live).toBe(0)
   } finally {
-    exited.resolve(17)
     output.resolve()
+    await child.dispose()
     await handle.settled
   }
 })
