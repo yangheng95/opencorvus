@@ -1,14 +1,8 @@
 import { Feedback } from "../../ui/Feedback"
-import { createMemo, createUniqueId, For, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { formatNumber, t, tc } from "../../../utils/i18n"
-import { preciseStamp } from "../../../utils/time"
-import { useNowTick } from "../../../services/clock"
 import { appStore } from "../../../store/app"
-import {
-  CUSTOM_PROVIDER_PROTOCOLS,
-  DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
-  validateProviderFormApi,
-} from "../../../services/provider-form"
+import { DEFAULT_CUSTOM_PROVIDER_PROTOCOL, validateProviderFormApi } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
 import { workLedgerProject } from "../../../services/work-ledger"
 import { providerApiKeyConfigured, providerConnected } from "../../../services/llm"
@@ -19,10 +13,9 @@ import { Button } from "../../ui/Button"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { DropdownMenu } from "../../ui/DropdownMenu"
 import { Disclosure } from "../../ui/Disclosure"
-import { createSearchResultNavigation, SearchField } from "../../ui/SearchField"
-import { SelectField, type SelectFieldOption } from "../../ui/SelectField"
+import { SearchField } from "../../ui/SearchField"
+import { SelectField } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
-import { Tooltip } from "../../ui/Tooltip"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "../layout"
 import {
@@ -37,123 +30,32 @@ import {
   useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  type ProviderFeedback,
-  formatRelative,
-  providerStatusTone,
-  protocolDisplayLabel,
-  connectionResult,
-  connectionSummary,
-  connectionDetails,
-  type ProvidersController,
-  discoveryBadgeTone,
-  discoveryStatusText,
-  discoveryModelCountText,
+  providerStatusTone, connectionResult, connectionSummary, connectionDetails, type ProvidersController,
+  discoveryBadgeTone, discoveryStatusText, discoveryModelCountText,
 } from "./model"
-
-function RefreshTimestamp(props: {
-  value: number
-  labelKey:
-    | "provider.catalog_refresh.last"
-    | "provider.model_refresh.last"
-    | "discovery.settings.last_scanned"
-}) {
-  const now = useNowTick()
-  return (
-    <Tooltip.Root placement="bottom-start" gutter={6} fitViewport>
-      <Tooltip.Trigger as="span" tabIndex={0} class="provider-refresh-meta">
-        {t(props.labelKey, { when: formatRelative(props.value, now()) })}
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Content>{preciseStamp(props.value)}</Tooltip.Content>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  )
-}
-
-function ProviderMessages(props: { messages: ProviderFeedback[]; testID?: string }) {
-  return (
-    <For each={props.messages}>
-      {(message) => (
-        <Feedback tone="error" details={message.details} data-testid={props.testID}>
-          {t(message.key, message.vars)}
-        </Feedback>
-      )}
-    </For>
-  )
-}
+import { createProviderViewModel, RefreshTimestamp, ProviderMessages } from "./provider-view-model"
 
 export function ProvidersView(props: { controller: ProvidersController }) {
+  const controller = props.controller
   const {
-    refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, savingKey, deletingProviders,
-    formError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
-    providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
-    setExpandedCatalogProviderID, discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry,
-    providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
-    retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi,
-    formNpm, formEnvKey, formApiKey, formModels, edit, formApiValidation, apiInvalid, startAdd, startEdit,
-    formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
-    handleSaveApiKey, handleDelete, closeProviderForm, providerEntries, catalogEntries, filteredDiscoveryItems,
-    totalProviderCount, visibleProviderCount, hasProviderSearch, configuredProviderCount, catalogProviderCount,
-    catalogAvailable, configuredUnavailable,
-  } = props.controller
-  const modelsLabelID = createUniqueId()
-  let panel: HTMLDivElement | undefined
-  const protocolOptions = createMemo<SelectFieldOption[]>(() => {
-    const options: SelectFieldOption[] = CUSTOM_PROVIDER_PROTOCOLS.map((value) => ({
-      value,
-      label: protocolDisplayLabel(value),
-      description: value,
-    }))
-    const current = formNpm().trim()
-    if (current && !options.some((option) => option.value === current)) {
-      options.push({ value: current, label: current })
-    }
-    return options
-  })
-
-  function ApiKeyEditor(props: { providerId: string }) {
-    const id = () => props.providerId
-    return (
-      <div class="provider-api-key-row">
-        <TextField.Root as="label" class="provider-api-key-field">
-          <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
-          <TextField.Input
-            type="password"
-            autocomplete="off"
-            placeholder={apiKeyPlaceholder(id())}
-            value={apiKeyInput(id())}
-            onInput={(e) => setApiKeyInput(id(), e.currentTarget.value)}
-            data-testid={`provider-api-key-input-${id()}`}
-          />
-        </TextField.Root>
-        <Button
-          type="button"
-          variant="outline"
-          size="control"
-          tone="neutral"
-          onClick={() => void handleSaveApiKey(id())}
-          disabled={savingKey().has(id()) || !apiKeyInput(id()).trim()}
-          data-testid={`provider-api-key-save-${id()}`}
-        >
-          {savingKey().has(id()) ? t("common.loading") : t("provider.api_key.save")}
-        </Button>
-      </div>
-    )
-  }
-
-  const canBrowseProviders = () => visibleProviderCount() > 0
-  const searchKeyboardHintID = "provider-search-keyboard-hint"
-  const providerNavigation = createSearchResultNavigation(() => {
-    if (!canBrowseProviders() || !panel?.isConnected) return []
-    return Array.from(panel.querySelectorAll<HTMLButtonElement>("button[data-provider-search-action]:enabled"))
-  }, {
-    returnToSearch: () => refs.providerSearchInput,
-    pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
-    pageRow: (action) => action.closest(".provider-settings-row")?.querySelector<HTMLElement>(".provider-row-main") ?? null,
-  })
+    elements, modelsLabelID, protocolOptions, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
+    providerNavigation,
+  } = createProviderViewModel(controller)
+  const {
+    refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, deletingProviders, formError,
+    refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt, providerRefreshError,
+    modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID, setExpandedCatalogProviderID,
+    discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
+    providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog, retryProviderInfo,
+    handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formNpm, formEnvKey,
+    formApiKey, formModels, edit, formApiValidation, apiInvalid, startAdd, startEdit, formProviderId,
+    handleDiscoverModels, handleSave, apiKeyPlaceholder, handleDelete, closeProviderForm, providerEntries,
+    catalogEntries, filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch,
+    configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
+  } = controller
 
   return (
-    <SettingsPanel class="general-panel provider-panel" ref={panel}>
+    <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
       <SettingsGroup class="provider-settings-flat">
         <div class="provider-command">
           <div class="provider-command-header">
