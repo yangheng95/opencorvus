@@ -13,6 +13,7 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS } from "@/shell/timeout"
 import { Session } from "@/session"
 import { BrowserPreviewTool } from "@/tool/browser-preview"
+import { writeScope } from "@/tool/external-directory"
 import { Tool } from "@/tool/tool"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -34,6 +35,8 @@ test.each([
   const taskID = await Instance.provide({
     directory: primary.path,
     fn: async () => {
+      // The Task's project owns the network policy for its loopback service.
+      await Config.updateProjectPatch({ sandbox: { allow_network: true } })
       await Project.addSandbox(Instance.project.id, worker)
       return createEngineGitCheckpointTask({ projectPath: primary.path, title: "Service directory" })
     },
@@ -51,8 +54,6 @@ test.each([
   await Instance.provide({
     directory: worker,
     fn: async () => {
-      // The test service needs to bind a loopback socket under the project policy.
-      await Config.updateProjectPatch({ sandbox: { allow_network: true } })
       const parentID = requireTask(taskID).session_id!
       const session = await Session.create({ parentID, kind: "build", title: "Service process" })
       const preview = await BrowserPreviewTool.init()
@@ -76,6 +77,11 @@ test.each([
           sessionID: session.id, projectID: Instance.project.id, expected: { kind: "task", taskID },
         }),
       }
+      expect((await writeScope(context)).policy).toMatchObject({
+        allowNetwork: true,
+        networkSource: "explicit",
+        workspaceRoot: worker,
+      })
       const blockedUrl = "http://127.0.0.1:4190/preview/"
       const reason = "Fetch blocks preview port 4190. Configure the server and preview URL to use the same permitted port."
       if (!workdir) {

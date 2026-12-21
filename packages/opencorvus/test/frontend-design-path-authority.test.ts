@@ -4,6 +4,7 @@ import { readFile, symlink } from "node:fs/promises"
 import { insertTaskProcessBinding, prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Config } from "@/config/config"
+import { writeScope } from "@/tool/external-directory"
 import { Tool } from "@/tool/tool"
 import { WriteTool } from "@/tool/write"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -29,6 +30,8 @@ test("designer file authoring and capture share the primary Task root from an is
   const { projectID, rootID } = await Instance.provide({
     directory: primary.path,
     fn: async () => {
+      // Child sessions inherit policy from the Task's project, even in a separate worktree.
+      await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
       const root = await Session.create({ kind: "root", title: "Canonical designer path" })
       const binding = await prepareTaskProcessBinding({
         mode: "native",
@@ -76,7 +79,6 @@ test("designer file authoring and capture share the primary Task root from an is
         projectID,
         directory: workerDirectory,
       })
-      await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
       const session = await Session.create({ kind: "frontend-design", parentID: rootID, title: "Designer" })
       const ctx: Tool.Context = {
         sessionID: session.id,
@@ -92,27 +94,24 @@ test("designer file authoring and capture share the primary Task root from an is
         }),
       }
       const write = await WriteTool.init()
+      expect((await writeScope(ctx)).policy).toMatchObject({
+        mode: "workspace-write",
+        modeSource: "explicit",
+        workspaceRoot: workerDirectory,
+      })
       const root = ProjectRuntimePaths.frontendDesignPaths(primary.path, taskID).absoluteDir
       const filePath = path.join(root, "visual-html-skeleton", "tokens.css")
       const content = ":root { --accent: blue; }\n"
-      // Keep the fixture outside the sandbox's implicit temporary write area.
-      const saved = new Map(["TMPDIR", "TEMP", "TMP"].map(key => [key, process.env[key]] as const))
-      try {
-        for (const key of saved.keys()) process.env[key] = workerDirectory
-        await write.execute({ filePath, content }, ctx)
-        expect(await readFile(filePath, "utf8")).toBe(content)
-        await expect(write.execute({ filePath: path.join(root, "other.css"), content }, ctx))
-          .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED" })
-        const linked = path.join(path.dirname(filePath), "linked")
-        await symlink(primary.path, linked, process.platform === "win32" ? "junction" : "dir")
-        await expect(write.execute({ filePath: path.join(linked, "tokens.css"), content }, ctx))
-          .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED" })
-      } finally {
-        for (const [key, value] of saved) {
-          if (value === undefined) delete process.env[key]
-          else process.env[key] = value
-        }
-      }
+      await write.execute({ filePath, content }, ctx)
+      expect(await readFile(filePath, "utf8")).toBe(content)
+      const sibling = path.join(root, "other.css")
+      await expect(write.execute({ filePath: sibling, content }, ctx))
+        .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED", mode: "workspace-write", targetPath: sibling })
+      const linked = path.join(path.dirname(filePath), "linked")
+      await symlink(primary.path, linked, process.platform === "win32" ? "junction" : "dir")
+      const linkedFile = path.join(linked, "tokens.css")
+      await expect(write.execute({ filePath: linkedFile, content }, ctx))
+        .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED", mode: "workspace-write", targetPath: linkedFile })
       for (const mode of ["greenfield_original", "reference_parity"] as const) {
         const projection = projectFrontendDesignInput({ ...input, mode })
         expect(projection.artifactPaths).toEqual(ProjectRuntimePaths.frontendDesignPaths(primary.path, taskID))

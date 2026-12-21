@@ -2367,3 +2367,14 @@
 
 - Windows 按路径经 bun run --cwd packages/opencorvus test 复验。命令行静态分类、只读启动、运行时激活和原生包工具共 7 项 91 个断言通过。真实本机网络读取、超限、撤回及重试共 6 项 35 个断言通过。两项历史数据与并发锁检查 8 个断言通过。命令传输全部 14 项 53 个断言通过。本地服务的工作目录、交接、受限端口与任务检查点共 3 项 26 个断言通过。
 - 以 Linux Bun 1.4.3 从空目录和带探针库目录调用真实命令入口，12 次调用的退出码、目录、数据库字节和修改时间均符合预期。另运行静态分类真实子进程，比对 13 个模板和连接状态。24 次经 Sandbox 与 HttpResponseOwner 执行的本机挑战响应、中断、重试和连接回收均通过，当前机器未复现远端两个连接的通知重排。按 Darwin 配置生成的 Seatbelt 策略确认 workspace-write 默认网络关闭，显式允许时仍保持工作区写入策略。此项只核对策略生成，实际 macOS 服务复验仍由持续集成完成。未运行界面自动化。
+
+## 2026-12-21 复核项目配置归属与任务执行目录
+
+### Recall
+
+- 用户仍要求「再跟进三个平台的CI结果，有问题彻底修复」，保留本地并行任务。主代理限已存在的隔离副本，查明 Linux 作业 156755529322 的 frontend-design-path-authority:105，并按同一配置机制复核本地服务的 preview-process-directory。仅做离线文件和回环服务的正常功能验收，不运行界面自动化，不再委托。主代理统一提交。
+- 核对 e73f9da4e 及前一节、共享索引恢复记录、02-data、05-config、配置继承测试、项目配置读写和目录选择、SessionOwnership、EffectiveConfig、Tool.sessionOptions、writeScope、文件写入、执行根、任务产物和隔离目录实现。查验三次旧失败和本次明确设置 workspace-write 后仍然返回成功的错误日志。按全仓调用点对照了任务根与子会话、普通会话和使命的配置继承、初次写入与重开、独立工作树及不同项目的路径来源。
+- Linux Bun 1.4.3 离线实测进程中和新子进程均读取新临时根，且设计目录位于临时根和执行工作区之外。仓库隔离入口本就把每个测试的 tmp 与 fixtures 放在不同的子树。继续在进程内覆盖三个临时目录变量不能解决配置来源问题。Config.updateProjectPatch 将文件写到当前目录，显式 Tool 调用则按会话树根的 Project.worktree 读取；不同执行目录中设置的策略不一定生效。Windows 默认使用工作区策略，Linux 无本机内核后端时默认 full-access，macOS 本地服务默认关闭网络。这解释了系统间差异，须用运行证据确认。
+- 先对工作树中的实际 writeScope 增加正向检查，核对执行根、权限来源和发布到工具的配置。再把各自需要的项目设置交给任务所属主项目，将临时目录隔离交回仓库原有入口。保留主项目授权目录的真实落盘、两个明确拒绝和跨项目验证，以及本地服务的工作目录、监听、交接和检查点验证。既有授权、默认策略、工作树管理和公共测试运行器均不修改。
+
+- 改动前 Windows 的真实工具解析给设计会话返回 modeSource=default，给服务会话返回 networkSource=default、allowNetwork=false；执行根均正确。移至主项目设置后，两条路径按显式策略运行。按实际 writeScope 核对来源和工作区，文件工具的两次拒绝额外验证模式和目标路径，删除测试内对临时目录环境变量的覆盖。Linux Bun 1.4.3 调用 bootstrapIsolatedTestRuntime 和临时项目目录实现，实测 tmp 与 fixtures/memory-* 是并列子树，策略分别为默认 full-access 和显式 workspace-write。Windows 运行 bun run --cwd packages/opencorvus test ./test/frontend-design-path-authority.test.ts ./test/preview-process-directory.test.ts，两文件共 4 项 44 断言通过。未修改生产授权，完整平台结果以远端作业为准。
