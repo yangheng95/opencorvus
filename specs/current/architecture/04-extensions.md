@@ -1293,7 +1293,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   命名并定位到各表的原生目录；阅读器沿既有PDF目录/目标路径导航。
   在 Windows 排版前，Office 默认字体中的汉字使用具有独立汉字与部首映射的本地微软雅黑，
   避免等线共用字形时 PDF 文本层把站名、金额等正文写成部首字符。原件文字保持原值，
-  页图与 PDF 使用相同排版。当前收据分别使用 DOCX layout@9 和 XLSX xlsx-layout@10，
+  页图与 PDF 使用相同排版。工作表的打印纸张使用该表实际页图宽高，四边各增加 16 个像素。
+  当前收据分别使用 DOCX layout@9 和 XLSX xlsx-layout@11，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   交付复验时，PDF.js 用相同的打印意图逐页解码新导出与审阅预览，避免交互显示分帧影响图表边缘绘制。

@@ -381,12 +381,14 @@ completed('modules-loaded');
       if (outputBytes > input.maxBytes) throw new Error('Office render output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, name), bytes, { flag:'wx', mode:0o600 });
       completed('unit-written', { unit: i + 1, bytes: bytes.length });
-      renders.push({ name, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
+      const render = { name, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+      renders.push(render);
       if (input.format === 'xlsx') {
         const pageName = 'office-sheet-' + (i + 1);
         await unit.evaluate((element, name) => { element.style.page = name; }, pageName);
-        printPages.push('@page ' + pageName + ' { size:' + (Math.ceil(box.width) + 32) + 'px ' +
-          (Math.ceil(box.height) + 32) + 'px; margin:16px; }');
+        // The capture rounds both edges of a fractional sheet, not just its length.
+        printPages.push('@page ' + pageName + ' { size:' + (render.width + 32) + 'px ' +
+          (render.height + 32) + 'px; margin:16px; }');
       }
     }
     if (input.format === 'xlsx') await page.addStyleTag({content:
@@ -453,7 +455,7 @@ completed('modules-loaded');
       completed('pdf-verified', { bytes: pdf.length, count });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@9' : input.format === 'xlsx' ? '; xlsx-layout@10' : '; pptx-layout@2'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@9' : input.format === 'xlsx' ? '; xlsx-layout@11' : '; pptx-layout@2'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {
