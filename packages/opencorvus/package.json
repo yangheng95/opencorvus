@@ -133,7 +133,7 @@
     "minimatch": "11.0.10",
     "numfmt": "3.2.6",
     "open": "10.1.2",
-    "parse5": "7.3.0",
+    "parse5": "catalog:",
     "pagedjs": "0.4.3",
     "pdfjs-dist": "5.4.394",
     "pino": "^10.3.1",
