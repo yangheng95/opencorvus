@@ -13,7 +13,6 @@ import { retireWorkLedgerProjection } from "./work-ledger"
 import { retireConversationSource } from "./conversation"
 import { retireMcpAppEventStreams } from "./interactive-artifact"
 import { retireSelectedTaskRecovery } from "./selected-task-recovery"
-import { retireEventProjection } from "./events"
 import { stopSSE, stopWorkLedgerSSE, startSSE, startWorkLedgerSSE } from "./sse"
 import { retireChatRequestProjection } from "../store/messages"
 import { retireOperatorSteers } from "../store/operator-steer"
@@ -27,8 +26,11 @@ import { reloadProjectScope } from "./config"
 import { loadConversation } from "./conversation"
 import { projectComposerModelFromSession, restoreDraftComposerModel } from "./composer-model"
 
-/** Retire existing owners before publishing changed transport credentials. */
+let projectionGeneration = 0
+
+/** Retire readers before credential changes and on final module disposal. */
 export function retireConnectionProjections(clear: boolean): void {
+  projectionGeneration++
   retireClientLogs()
   retireRightDockArtifacts()
   retireOperatorSteers()
@@ -36,7 +38,6 @@ export function retireConnectionProjections(clear: boolean): void {
   retireGlobalComposerReferences()
   retireExpertSquadProjection()
   retireSelectedTaskRecovery()
-  retireEventProjection()
   stopSSE()
   stopWorkLedgerSSE()
   retireBoardRequests()
@@ -53,10 +54,11 @@ export function retireConnectionProjections(clear: boolean): void {
 export async function refreshConnectionWorkspace(authority = captureApiAuthority()): Promise<void> {
   if (!isApiAuthorityCurrent(authority)) return
   const source = boardStore.selectedSource
+  const generation = projectionGeneration
   const epoch = boardStore.selectEpoch
   const directory = activeProjectDirectory()
   const owns = () =>
-    isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && boardStore.selectedSource === source
+    generation === projectionGeneration && isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && boardStore.selectedSource === source
   setBoardStore("taskSwitching", !!source)
   try {
     // The fresh snapshot owns this selection until its stream resumes at the

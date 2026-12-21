@@ -1,3 +1,4 @@
+import type { TaskMessageResponse, SessionPromptResponse } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 // ── Chat Service ──
 // Responsibilities:
@@ -268,7 +269,7 @@ export async function promptSessionMessage(input: {
     setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
     const accepted = projectedConversationMessageFacts([input.sessionID]).find((message) => message.id === messageID && message.role === "user")
     if (accepted) acknowledgeChatRequestMessage({ id: accepted.id, sessionID: accepted.sessionID, role: accepted.role })
-    const result = await apiJson(
+    const result = await apiJson<SessionPromptResponse>(
       directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/message`, input.directory, "session prompt"),
       // The route resolves when the assistant message has finished.
       serverSettledRequest({
@@ -393,7 +394,7 @@ export async function panelMessage(
     // a routing gate; users sending a follow-up to any task expect the same
     // conversation to continue, not a brand-new task.
     onDispatch?.()
-    const result = await apiJson(taskScopedPath(taskID, directory, "/message"), {
+    const result = await apiJson<TaskMessageResponse>(taskScopedPath(taskID, directory, "/message"), {
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },

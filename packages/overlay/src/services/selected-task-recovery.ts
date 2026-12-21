@@ -237,7 +237,7 @@ export async function recoverSelectedTaskAfterRewindClear(
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
       resetSelectedLiveCursor()
       const directory = conversationSourceDirectory({ kind: "task", id: taskID })
-      const sequence = await hydrateTaskConversation(taskID, {
+      await hydrateTaskConversation(taskID, {
         authority,
         signal: controller.signal,
         scrollIntent: "bottom",
@@ -245,6 +245,7 @@ export async function recoverSelectedTaskAfterRewindClear(
         directory,
       })
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
+      const sequence = resumeSequence()
       restartStream({ kind: "task", id: taskID }, sequence, { directory, connectionStatus: "connecting", authority })
       recordConversationRecoverySucceeded({
         channel: "rewind-clear",

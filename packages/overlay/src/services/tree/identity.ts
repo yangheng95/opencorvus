@@ -1,3 +1,4 @@
+import type { ConversationEvent, MessageFacts } from "./event-identity"
 import { normalizeAgentRole } from "../../utils/message"
 import { type SessionTerminalReason, type CardStatus, type CardNode } from "../../store/card-tree"
 import { type TerminalCardProjection } from "./contracts"
@@ -34,40 +35,7 @@ const terminalCardProjectionByReason = {
 
 // ── Helpers ──
 
-export function propsOf(event: any): Record<string, any> {
-  const p = event?.properties
-  const base =
-    p && typeof p === "object" && !Array.isArray(p)
-      ? p
-      : event?.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
-        ? event.payload
-        : {}
-  // Protocol envelopes own Task and Session identity: EngineProtocol.emit
-  // moves `taskID`/`sessionID` out of the payload into the aggregate tuple,
-  // which reaches the overlay as `task_id`/`session_id`. Republish both under
-  // their payload names so handlers read one identity, not two shapes.
-  const envelopeTaskID = typeof event?.task_id === "string" ? event.task_id : ""
-  const envelopeSessionID = typeof event?.session_id === "string" ? event.session_id : ""
-  if (!envelopeTaskID && !envelopeSessionID) return base
-  const normalized = { ...base }
-  if (envelopeTaskID) {
-    const payloadTaskID = typeof base.taskID === "string" ? base.taskID : ""
-    if (payloadTaskID && payloadTaskID !== envelopeTaskID) {
-      throw new Error(`protocol event task identity conflict: envelope=${envelopeTaskID} payload=${payloadTaskID}`)
-    }
-    normalized.taskID = envelopeTaskID
-  }
-  if (envelopeSessionID) {
-    const payloadSessionID = typeof base.sessionID === "string" ? base.sessionID : ""
-    if (payloadSessionID && payloadSessionID !== envelopeSessionID) {
-      throw new Error(
-        `protocol event session identity conflict: envelope=${envelopeSessionID} payload=${payloadSessionID}`,
-      )
-    }
-    normalized.sessionID = envelopeSessionID
-  }
-  return normalized
-}
+export { eventProperties as propsOf } from "./event-identity"
 
 /** Dedicated, message-turn-less card id. Only the integrity review uses
  *  this form: integrity is a real session but its reasoning/verdict reach
@@ -98,11 +66,11 @@ export function initialSessionCardStatus(stage: string): CardStatus {
   return isUserStage(stage) ? "completed" : "running"
 }
 
-export function conversationPartHasDisplay(part: any): boolean {
+export function conversationPartHasDisplay(part: unknown): boolean {
   return messagePartHasDisplayContent(part)
 }
 
-export function conversationPartIsProjectable(part: any): boolean {
+export function conversationPartIsProjectable(part: unknown): boolean {
   return isCardBodyMessagePart(part)
 }
 
@@ -116,7 +84,7 @@ export function createSessionCardNode(
   time: number,
   sessionID: string,
   messageID: string,
-  parts: any[] = [],
+  parts: CardNode["parts"] = [],
   childIDs: string[] = [],
   parentSessionID = "",
   author?: string,
@@ -164,7 +132,7 @@ export function requirePositiveNumber(value: unknown, label: string): number {
  *  terminal.error → error
  *  terminal.aborted  → completed + terminalReason=aborted (badge renders as
  *                      cancelled, while the card is still non-error terminal) */
-export function terminalCardProjection(status: any): TerminalCardProjection {
+export function terminalCardProjection(status: { reason?: unknown; type?: unknown }): TerminalCardProjection {
   const reason = String(status?.reason || "")
   if (!Object.prototype.hasOwnProperty.call(terminalCardProjectionByReason, reason)) {
     throw new Error(`agent.execution.lifecycle unknown terminal reason: ${JSON.stringify(status)}`)
@@ -172,7 +140,7 @@ export function terminalCardProjection(status: any): TerminalCardProjection {
   return terminalCardProjectionByReason[reason as SessionTerminalReason]
 }
 
-export function mapSessionStatusToCardStatus(status: any): CardStatus | undefined {
+export function mapSessionStatusToCardStatus(status: { reason?: unknown; type?: unknown }): CardStatus | undefined {
   const t = String(status?.type || "")
   if (t === "streaming" || t === "retry") return "running"
   if (t === "idle") return "idle"
@@ -180,7 +148,7 @@ export function mapSessionStatusToCardStatus(status: any): CardStatus | undefine
   return undefined
 }
 
-export function eventEmittedAt(event: any, context?: string): number {
+export function eventEmittedAt(event: ConversationEvent, context?: string): number {
   const emittedAt = Number(event?.emittedAt || event?.emitted_at || event?.timestamp || 0)
   if (Number.isFinite(emittedAt) && emittedAt > 0) return emittedAt
   const eventType = context || String(event?.type || "event")
@@ -222,7 +190,7 @@ export function requireCanonicalMessageAgentID(
 }
 
 export function requireMessageOrigin(
-  info: any,
+  info: MessageFacts,
   messageID: string,
 ): {
   role: string

@@ -239,7 +239,7 @@ export function ProjectDeliveriesPanel() {
                 const title = () => delivery.title
                 const activeTaskTitle = () =>
                   boardStore.selectedSource?.kind === "task"
-                    ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
+                    ? boardStore.tasks.find((item) => item.task.id === boardStore.selectedSource?.id)?.task.title
                     : undefined
                 const presentation = () =>
                   formatDeliveryPresentation(

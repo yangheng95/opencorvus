@@ -1,3 +1,6 @@
+import { eventProperties, eventTaskID, type ConversationEvent } from "./tree/event-identity"
+export { eventTaskID } from "./tree/event-identity"
+
 import { captureApiAuthority, onAuthChange } from "./api-state"
 import { createSignal } from "solid-js"
 import {
@@ -5,6 +8,8 @@ import {
   pauseSseActiveElapsed,
   type SseActiveElapsedState,
 } from "../utils/sse-active-elapsed"
+
+type RuntimeTask = { id: string; time: { started?: number }; status?: string }
 
 const [activityRevision, setActivityRevision] = createSignal(0)
 const elapsedByKey = new Map<string, SseActiveElapsedState>()
@@ -18,34 +23,14 @@ export function taskRuntimeActivityKey(input: { taskID: string; startedAt: numbe
   return `${captureApiAuthority().revision}:${taskID}:${input.startedAt}`
 }
 
-export function eventProperties(event: any): Record<string, any> {
-  const properties = event?.properties
-  if (properties && typeof properties === "object" && !Array.isArray(properties)) return properties
-  const payload = event?.payload
-  if (payload && typeof payload === "object" && !Array.isArray(payload)) return payload
-  return {}
-}
-
-export function eventTaskID(event: any): string {
-  return String(
-    event?.taskID ||
-      event?.task_id ||
-      event?.properties?.taskID ||
-      event?.properties?.task_id ||
-      event?.payload?.taskID ||
-      event?.payload?.task_id ||
-      "",
-  )
-}
-
-export function selectedTaskSseActivityAt(event: any): number {
+export function selectedTaskSseActivityAt(event: ConversationEvent): number {
   const type = String(event?.type || "")
   const emittedAt = Number(event?.emittedAt || event?.emitted_at || event?.timestamp || 0)
   if (Number.isFinite(emittedAt) && emittedAt > 0) return emittedAt
   throw new Error(`selected-task SSE event ${type || "<unknown>"} missing positive emittedAt/timestamp`)
 }
 
-export function selectedTaskSseActivityStatus(event: any): "" | "running" | "inactive" {
+export function selectedTaskSseActivityStatus(event: ConversationEvent): "" | "running" | "inactive" {
   const properties = eventProperties(event)
   const status = properties.status
   if (status === "running" || status === "inactive") return status
@@ -74,9 +59,9 @@ function recordSelectedTaskSseActivity(input: {
 }
 
 export function recordSelectedTaskSseEventActivity(input: {
-  active: boolean
-  event: any
-  task: any
+  active?: boolean
+  event: ConversationEvent
+  task: RuntimeTask
   taskID: string
 }): void {
   const taskID = String(input.taskID || "")
@@ -84,19 +69,23 @@ export function recordSelectedTaskSseEventActivity(input: {
   const owner = eventTaskID(input.event)
   if (owner && owner !== taskID) return
   const startedAt = Number(input.task?.time?.started)
-  if ((!Number.isFinite(startedAt) || startedAt <= 0) && !input.active) return
+  const status = selectedTaskSseActivityStatus(input.event)
+  const active = input.active ?? (input.task.status === "running" || status === "running")
+  if ((!Number.isFinite(startedAt) || startedAt <= 0) && !active) return
+  const key = taskRuntimeActivityKey({ taskID, startedAt })
   recordSelectedTaskSseActivity({
-    key: taskRuntimeActivityKey({ taskID, startedAt }),
-    active: input.active,
+    key,
+    active,
     startedAt,
     activityAt: selectedTaskSseActivityAt(input.event),
   })
+  if (status === "inactive") pauseSelectedTaskSseActivity(key)
 }
 
 export function recordSelectedTaskSseSnapshot(input: {
   active: boolean
   activityAt: number
-  task: any
+  task: RuntimeTask
   taskID: string
 }): void {
   const taskID = String(input.taskID || "")

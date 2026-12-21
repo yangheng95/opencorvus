@@ -78,7 +78,7 @@ function recipientLabel(msg: TeamMessageItem): string {
 export function TeamCollaborationSection() {
   const team = createMemo<TaskTeamSnapshot | undefined>(() => {
     const board = boardStore.board
-    if (!board || board.kind === "session") return undefined
+    if (!board?.task) return undefined
     return board.team as TaskTeamSnapshot | undefined
   })
   const boardItems = createMemo(() => team()?.board?.items ?? [])

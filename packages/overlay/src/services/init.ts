@@ -15,9 +15,9 @@ import {
   isApiAuthorityCurrent,
   type ApiAuthority,
 } from "./api"
-import { refreshConnectionWorkspace } from "./connection-projection"
+import { refreshConnectionWorkspace, retireConnectionProjections } from "./connection-projection"
 import { checkConnection as checkServerConnection, startConnectionMonitor, stopConnectionMonitor } from "./connection"
-import { startWorkLedgerSSE, stopSSE, stopWorkLedgerSSE } from "./sse"
+import { startWorkLedgerSSE } from "./sse"
 import { startRsiInbox, stopRsiInbox } from "./rsi-events"
 import { t } from "../utils/i18n"
 import {
@@ -371,7 +371,7 @@ export function createInitialDirectoryResolver(
 }
 
 /**
- * Tear down the reconnect loop.
+ * Retire application projections, including pending reads and reconnects.
  * Call on final page destruction or component cleanup.
  */
 export function teardownApp(): void {
@@ -379,8 +379,7 @@ export function teardownApp(): void {
   stopMissingProjectDirectoryRecovery?.()
   stopMissingProjectDirectoryRecovery = undefined
   stopConnectionMonitor()
-  stopSSE()
-  stopWorkLedgerSSE()
+  retireConnectionProjections(true)
   stopRsiInbox()
 }
 

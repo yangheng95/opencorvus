@@ -2,7 +2,7 @@ import { t } from "./i18n"
 import { isWindowsPath, normalizeServerPath } from "./server-path"
 import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 
-export function record(value: unknown): value is Record<string, any> {
+export function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -22,7 +22,7 @@ function stableClone(value: unknown): unknown {
   return Object.keys(value)
     .sort()
     .reduce<Record<string, unknown>>((acc, key) => {
-      acc[key] = stableClone((value as Record<string, unknown>)[key])
+      acc[key] = stableClone(value[key])
       return acc
     }, {})
 }
@@ -41,13 +41,13 @@ export function firstNonEmptyString(...values: unknown[]): string {
 }
 
 export function parseDisplayRecord(value: unknown): Record<string, unknown> | undefined {
-  if (record(value)) return value as Record<string, unknown>
+  if (record(value)) return value
   if (typeof value !== "string") return undefined
   const text = value.trim()
   if (!text.startsWith("{") || !text.endsWith("}")) return undefined
   try {
     const parsed = JSON.parse(text)
-    return record(parsed) ? (parsed as Record<string, unknown>) : undefined
+    return record(parsed) ? parsed : undefined
   } catch {
     return undefined
   }
@@ -100,7 +100,7 @@ export function serializeToolField(value: unknown): string | undefined {
     const textItems = value.flatMap((item) => {
       if (typeof item === "string") return item ? [item] : []
       if (!record(item)) return []
-      const text = firstNonEmptyString((item as any).text, (item as any).content)
+      const text = firstNonEmptyString(item.text, item.content)
       return text ? [text] : []
     })
     if (textItems.length === value.length && textItems.length > 0) {
@@ -109,20 +109,20 @@ export function serializeToolField(value: unknown): string | undefined {
     return JSON.stringify(stableClone(value), null, 2)
   }
   if (record(value)) {
-    const text = firstNonEmptyString((value as any).text, (value as any).content)
+    const text = firstNonEmptyString(value.text, value.content)
     if (text) return text
     return JSON.stringify(stableClone(value), null, 2)
   }
   return String(value)
 }
 
-export function toolInputCommand(input: any): string {
+export function toolInputCommand(input: unknown): string {
   if (!record(input)) return ""
-  const value = (input as any).command ?? (input as any).argv ?? (input as any).cmd
+  const value = input.command ?? input.argv ?? input.cmd
   if (typeof value === "string") return value.trim()
   if (!Array.isArray(value)) return ""
-  return (value as any[])
-    .flatMap((item: any) => (typeof item === "string" && item.trim() ? [item.trim()] : []))
+  return value
+    .flatMap((item: unknown) => (typeof item === "string" && item.trim() ? [item.trim()] : []))
     .join(" ")
     .trim()
 }

@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { handleZoomHotkey, toggleDevtools } from "../services/theme"
 import { listenerOpts } from "./lifetime"
 import { sideChatSource } from "./composer-runtime"
@@ -35,7 +36,7 @@ export function installShortcuts() {
   window.addEventListener(
     "keydown",
     (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return
+      if (e.defaultPrevented || isImeKeyboardEvent(e)) return
       const hasModal = Boolean(document.querySelector(".dialog"))
       const mod = e.ctrlKey || e.metaKey
       const lowerKey = e.key.toLowerCase()

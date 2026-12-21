@@ -76,9 +76,9 @@ export interface ToolDisplayModel {
   command?: ReturnType<typeof completedCommand>
 }
 
-export function completedCommand(name: string, input: unknown, state: any) {
-  if (toolNameKey(name) !== "bash" || state?.status !== "completed") return undefined
-  const exit = state.metadata?.exit
+export function completedCommand(name: string, input: unknown, state: unknown) {
+  if (toolNameKey(name) !== "bash" || !record(state) || state.status !== "completed") return undefined
+  const exit = record(state.metadata) ? state.metadata.exit : undefined
   const exitCode = typeof exit === "number" && Number.isInteger(exit) ? exit : undefined
   const termination = shellTermination(state.metadata)
   if (exitCode === undefined && !termination) return
@@ -155,10 +155,11 @@ export function readToolResultSummary(metadata: unknown): string | undefined {
  * @param state Tool state object (from part.state)
  * @param base Active working directory (for path shortening)
  */
-function nativeToolDetail(name: string, input: Record<string, any>, state: Record<string, any>): string | undefined {
+function nativeToolDetail(name: string, input: Record<string, unknown>, state: Record<string, unknown>): string | undefined {
   const active = state.status === "pending" || state.status === "running"
-  const browser = state.metadata?.browser
-  const computer = state.metadata?.computer
+  const meta = record(state.metadata) ? state.metadata : {}
+  const browser = record(meta.browser) ? meta.browser : undefined
+  const computer = record(meta.computer) ? meta.computer : undefined
   switch (name) {
     case "browser_session":
       if (active) return t("tool.native.managing_browser")
@@ -204,7 +205,7 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       const apps = input.action === "list_apps"
       const count = apps ? computer?.appCount : computer?.windowCount
       const label = apps ? t("tool.native.desktop_apps") : t("tool.native.desktop_windows")
-      return Number.isSafeInteger(count) ? [label, count.toLocaleString(localeTag())].join(t("card.meta_separator")) : label
+      return typeof count === "number" && Number.isSafeInteger(count) ? [label, count.toLocaleString(localeTag())].join(t("card.meta_separator")) : label
     }
     case "computer_observe":
       if (active) {
@@ -229,7 +230,7 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
         const count = state.status === "running" && Array.isArray(input.actions) ? input.actions.length : 0
         return count
           ? tc("tool.native.batch_requested", count, { count: count.toLocaleString(localeTag()) })
-          : toolStatusLabel(state.status)
+          : toolStatusLabel(String(state.status))
       }
       const receipt = conversationToolIdentity(name, input, state.metadata, state.output)
       if (receipt?.kind !== "native_action") return
@@ -249,27 +250,23 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
   }
 }
 
-export function displayToolDetail(name: string, input: any, state: any, base = ""): string {
+export function displayToolDetail(name: string, input: unknown, state: unknown, base = ""): string {
   const safeInput = record(input) ? input : {}
   const safeState = record(state) ? state : {}
-  const path =
-    (safeInput as any).file_path ||
-    (safeInput as any).filePath ||
-    (safeInput as any).path ||
-    (safeInput as any).filename ||
-    ""
+  const meta = record(safeState.metadata) ? safeState.metadata : {}
+  const path = firstNonEmptyString(safeInput.file_path, safeInput.filePath, safeInput.path, safeInput.filename)
   if (toolNameKey(name) === "mergeback") {
     const receipt = displayToolResultDetail(name, safeState)
     if (receipt) return receipt
   }
-  const failure = toolFailurePresentation((safeState as any).failure)
+  const failure = toolFailurePresentation(safeState.failure)
   if (failure.headline) {
     return typeof path === "string" && path.trim()
       ? `${failure.headline} · ${shortRelativePath(path, base)}`
       : failure.headline
   }
   if (!failure.cancelled) {
-    const message = failure.message || shortValue((safeState as any).error)
+    const message = failure.message || shortValue(safeState.error)
     if (message) return singleLine(message)
   }
   const n = toolNameKey(name)
@@ -303,7 +300,7 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       return t("tool.team_collab.created_items", { count: count.toLocaleString(localeTag()) })
     }
     if (action === "read_messages") {
-      const count = safeState.metadata?.count
+      const count = meta.count
       if (typeof count === "number") {
         return t("tool.team_collab.read_count", { count: count.toLocaleString(localeTag()) })
       }
@@ -345,8 +342,8 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (n === "runscript") {
     const description = singleLine(firstNonEmptyString(safeInput.description))
     if (description) return description
-    const calls = safeState.metadata?.rpcCalls
-    return status === "completed" && Number.isSafeInteger(calls) && calls >= 0
+    const calls = meta.rpcCalls
+    return status === "completed" && typeof calls === "number" && Number.isSafeInteger(calls) && calls >= 0
       ? tc("tool.script_call_count", calls, { count: calls.toLocaleString(localeTag()) })
       : statusLabel
   }
@@ -418,8 +415,8 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       .join(t("card.meta_separator"))
   }
   if ((n === "skill" || n === "missionskill") && (status === "running" || status === "completed")) {
-    const count = safeState.metadata?.count
-    const result = status === "completed" && Number.isSafeInteger(count) && count >= 0
+    const count = meta.count
+    const result = status === "completed" && typeof count === "number" && Number.isSafeInteger(count) && count >= 0
       ? tc("tool.skill.result_count", count, { count: count.toLocaleString(localeTag()) })
       : ""
     return [firstNonEmptyString(safeInput.query), result].filter(Boolean).join(t("card.meta_separator")) || statusLabel
@@ -432,8 +429,8 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     const action = firstNonEmptyString(safeInput.action)
     if (action === "snapshot" || action === "commit") {
       const label = t(`tool.mission_state.${action}`)
-      const count = safeState.metadata?.count
-      return safeState.status === "completed" && Number.isSafeInteger(count) && count >= 0
+      const count = meta.count
+      return safeState.status === "completed" && typeof count === "number" && Number.isSafeInteger(count) && count >= 0
         ? `${label}${t("card.meta_separator")}${tc("tool.mission_state.file_count", count)}`
         : label
     }
@@ -453,7 +450,7 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   }
   const batchCount = readBatchCount(n, safeInput, safeState)
   if (batchCount) {
-    const missing = safeState.status === "completed" && safeState.metadata?.missingIndexes
+    const missing = safeState.status === "completed" && meta.missingIndexes
     if (Array.isArray(missing) && missing.length && missing.length < batchCount) {
       return t("tool.read_batch_partial", {
         read: (batchCount - missing.length).toLocaleString(localeTag()),
@@ -472,12 +469,12 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (n === "artifactselect") return firstNonEmptyString(safeInput.purpose) || statusLabel
   if (n === "artifactpublish") {
     return (
-      firstNonEmptyString(status === "completed" ? safeState.metadata?.artifactType : safeInput.artifact_type) || statusLabel
+      firstNonEmptyString(status === "completed" ? meta.artifactType : safeInput.artifact_type) || statusLabel
     )
   }
   if (n === "artifactsnapshot") {
-    const count = safeState.metadata?.resources
-    return status === "completed" && Number.isSafeInteger(count) && count >= 0
+    const count = meta.resources
+    return status === "completed" && typeof count === "number" && Number.isSafeInteger(count) && count >= 0
       ? tc("tool.artifact.file_count", count, { count: count.toLocaleString(localeTag()) })
       : statusLabel
   }
@@ -504,31 +501,31 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   if (n === "webfetch") return typeof safeInput.url === "string" ? safeInput.url : ""
   if (n === "dispatchagents") {
     const count = status === "completed"
-      ? safeState.metadata?.frontier_size
+      ? meta.frontier_size
       : (status === "pending" || status === "running") && Array.isArray(safeInput.dispatches)
         ? safeInput.dispatches.length
         : undefined
-    const members = safeState.metadata?.dispatch_collection?.members
+    const members = record(meta.dispatch_collection) ? meta.dispatch_collection.members : undefined
     const returned = Array.isArray(members) ? members.length : 0
-    if ((status === "pending" || status === "running") && Number.isSafeInteger(count) && returned > 0 && returned <= count) {
+    if ((status === "pending" || status === "running") && typeof count === "number" && Number.isSafeInteger(count) && returned > 0 && returned <= count) {
       return t("tool.dispatch_collection.returned_count", {
         returned: returned.toLocaleString(localeTag()),
         total: count.toLocaleString(localeTag()),
       })
     }
-    return Number.isSafeInteger(count) && count > 0
+    return typeof count === "number" && Number.isSafeInteger(count) && count > 0
       ? tc(`tool.dispatch_collection.${status === "completed" ? "result_count" : "request_count"}`, count, {
           count: count.toLocaleString(localeTag()),
         })
       : statusLabel
   }
   if (n === "dispatchagent") {
-    const dispatch = record((safeInput as any).dispatch) ? (safeInput as any).dispatch : {}
-    const target = firstNonEmptyString((dispatch as any).target)
+    const dispatch = record(safeInput.dispatch) ? safeInput.dispatch : {}
+    const target = firstNonEmptyString(dispatch.target)
     return target ? `target=${target}` : ""
   }
   if (n === "managetask") {
-    const action = firstNonEmptyString((safeInput as any).action)
+    const action = firstNonEmptyString(safeInput.action)
     const label = MANAGE_TASK_ACTION_LABELS.get(action)
     return label ? t(label) : statusLabel
   }
@@ -537,17 +534,17 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     // path in the disclosure, and use it here until a result supplies a title.
     const readTitle =
       (n === "read" || n === "readfile") &&
-      (safeState as any).status === "completed" &&
-      typeof (safeState as any).title === "string" &&
-      (safeState as any).title.trim()
-        ? (safeState as any).title
+      safeState.status === "completed" &&
+      typeof safeState.title === "string" &&
+      safeState.title.trim()
+        ? safeState.title
         : ""
     const shortPath = readTitle || shortRelativePath(path, base)
     // Completed windows come from the producer's actual result, including
     // byte-capped reads. In-flight arguments remain explicitly requested bounds.
     if (n === "read" || n === "readfile") {
-      if ((safeState as any).status === "completed") {
-        const summary = readToolResultSummary((safeState as any).metadata)
+      if (safeState.status === "completed") {
+        const summary = readToolResultSummary(safeState.metadata)
         return summary ? `${shortPath} · ${summary}` : shortPath
       }
       const requested = requestedReadWindow(safeInput)
@@ -560,9 +557,9 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     return command ? [command.label, command.input].filter(Boolean).join(t("card.meta_separator")) : toolInputCommand(safeInput)
   }
   if (n === "process") {
-    const action = firstNonEmptyString((safeInput as any).action)
-    const metadata = record((safeState as any).metadata) ? ((safeState as any).metadata as Record<string, unknown>) : {}
-    const snapshot = record(metadata.snapshot) ? (metadata.snapshot as Record<string, unknown>) : undefined
+    const action = firstNonEmptyString(safeInput.action)
+    const metadata = meta
+    const snapshot = record(metadata.snapshot) ? metadata.snapshot : undefined
     const targetLabel = snapshot ? firstNonEmptyString(snapshot.description, snapshot.command) : ""
     if (action === "list") {
       const count = metadata.count
@@ -583,24 +580,24 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     return targetLabel || statusLabel
   }
   if (n === "grep" || n === "searchcode")
-    return (safeInput as any).pattern || (safeInput as any).query || (safeInput as any).q || ""
-  if (n === "glob" || n === "findfiles") return (safeInput as any).pattern || (safeInput as any).glob || ""
-  if (n === "agent" || n === "spawnagent") return (safeInput as any).description || (safeInput as any).prompt || ""
-  if (typeof (safeInput as any).raw === "string" && (safeInput as any).raw.trim()) return (safeInput as any).raw.trim()
-  if (typeof (safeState as any).raw === "string" && (safeState as any).raw.trim())
-    return shortValue((safeState as any).raw)
-  const resultDetail = displayToolResultDetail(name, safeState as Record<string, unknown>)
+    return firstNonEmptyString(safeInput.pattern, safeInput.query, safeInput.q)
+  if (n === "glob" || n === "findfiles") return firstNonEmptyString(safeInput.pattern, safeInput.glob)
+  if (n === "agent" || n === "spawnagent") return firstNonEmptyString(safeInput.description, safeInput.prompt)
+  if (typeof safeInput.raw === "string" && safeInput.raw.trim()) return safeInput.raw.trim()
+  if (typeof safeState.raw === "string" && safeState.raw.trim())
+    return shortValue(safeState.raw)
+  const resultDetail = displayToolResultDetail(name, safeState)
   if (resultDetail) return resultDetail
   if (
-    ((safeState as any).status === "completed" || (safeState as any).status === "running") &&
-    typeof (safeState as any).title === "string" &&
-    (safeState as any).title.trim()
+    (safeState.status === "completed" || safeState.status === "running") &&
+    typeof safeState.title === "string" &&
+    safeState.title.trim()
   )
-    return (safeState as any).title
+    return safeState.title
   // Generic detail extraction for tools outside the named handlers.
   // Failures have already supplied their canonical message above; successful
   // result text takes precedence over generic input fields.
-  const outputText = shortValue((safeState as any).output)
+  const outputText = shortValue(safeState.output)
   if (outputText) return outputText
   for (const value of Object.values(safeInput)) {
     if (typeof value === "string" && value.trim()) return shortValue(value)

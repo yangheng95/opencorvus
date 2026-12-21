@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Show, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
 import { renderedListPageIndex, revealRenderedListRow } from "../../utils/rendered-list-navigation"
@@ -70,7 +71,7 @@ export function createSearchResultNavigation(
   }
 
   function handleResultKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const control = event.target
     if (!(control instanceof HTMLElement)) return
     const key = event.key
@@ -131,13 +132,14 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
     if (!actionsDisabled()) props.onSubmit?.()
   }
   const handleKeyDown: JSX.EventHandler<HTMLInputElement, KeyboardEvent> = (event) => {
+    if (isImeKeyboardEvent(event)) return
     const handler = props.onKeyDown
     if (typeof handler === "function") handler(event)
     else if (handler) handler[0](handler[1], event)
     if (event.defaultPrevented) return
     if (
       props.resultFocusTarget && !actionsDisabled() &&
-      !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       (event.key === "ArrowDown" || event.key === "ArrowUp")
     ) {
       const target = props.resultFocusTarget(event.key === "ArrowDown" ? "first" : "last")
@@ -151,7 +153,7 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
       clear()
       return
     }
-    if (event.key === "Enter" && !event.isComposing && (props.onSubmit || event.currentTarget.form)) {
+    if (event.key === "Enter" && (props.onSubmit || event.currentTarget.form)) {
       // The search input owns Enter even when its enclosing form has a default submit button.
       event.preventDefault()
       submit()

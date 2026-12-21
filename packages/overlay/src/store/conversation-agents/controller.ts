@@ -1,3 +1,4 @@
+import { eventProperties as liveEventProperties, type ConversationEvent } from "../../services/tree/event-identity"
 import { batch } from "solid-js"
 import { scheduleConversationDeltas } from "../../services/conversation-deltas"
 import {
@@ -152,7 +153,7 @@ function upsertLiveConversationAgentIdentity(
   })
 }
 
-function liveRawStageFromMessageInfo(info: any): string | null {
+function liveRawStageFromMessageInfo(info: { channel?: unknown; role?: unknown }): string | null {
   const channel = String(info?.channel || "").trim()
   if (!channel) {
     throw new Error(`conversation agent live view: message info is missing channel. info=${JSON.stringify(info)}`)
@@ -164,16 +165,12 @@ function liveRawStageFromMessageInfo(info: any): string | null {
   return normalizeAgentRole(channel) === "user" ? null : channel
 }
 
-function liveEventProperties(event: any): any {
-  return event?.properties && typeof event.properties === "object" ? event.properties : event?.payload
-}
-
-function liveEventObservedAt(event: any): number {
+function liveEventObservedAt(event: ConversationEvent): number {
   const value = Number(event?.emittedAt || event?.emitted_at || event?.timestamp || event?.time?.emitted || 0)
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
-function livePartHasDisplay(part: any): boolean {
+function livePartHasDisplay(part: unknown): boolean {
   return messagePartHasDisplayContent(part)
 }
 
@@ -186,7 +183,7 @@ function liveMessageRecordTarget(
   return target ? agentRenderedTargetFromProjection(target) : null
 }
 
-export function applyLiveConversationAgentMessageUpdated(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentMessageUpdated(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
@@ -195,7 +192,7 @@ export function applyLiveConversationAgentMessageUpdated(sourceKeyInput: string,
     throw new Error("conversation agent live view message.updated missing info")
   }
   const messageID = String(info.id || "")
-  const sessionID = String(info.sessionID || "")
+  const sessionID = String(info.sessionID || properties.sessionID || "")
   if (!messageID || !sessionID) throw new Error("conversation agent live view missing message id/sessionID")
   const rawStage = liveRawStageFromMessageInfo(info)
   if (!rawStage) return
@@ -269,7 +266,7 @@ export function applyLiveConversationAgentMessageUpdated(sourceKeyInput: string,
   })
 }
 
-export function advanceLiveConversationAgentTranscriptSequence(sourceKeyInput: string, event: any): void {
+export function advanceLiveConversationAgentTranscriptSequence(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   const sequence = Number(event?.liveSequence || event?.live_sequence || event?.sequence || 0)
   if (!sourceKey || !Number.isInteger(sequence) || sequence <= 0) return
@@ -291,7 +288,7 @@ export function advanceLiveConversationAgentTranscriptSequence(sourceKeyInput: s
   )
   if (!messageID) return
   if (event?.type === "message.part.updated" && part && typeof part === "object") {
-    const time = part.time
+    const time = part.type === "text" || part.type === "reasoning" ? part.time : undefined
     const streamingText =
       (part.type === "text" || part.type === "reasoning") && typeof time?.start === "number" && time.end === undefined
     const toolDraft = part.type === "tool" && part.state?.status === "pending"
@@ -309,14 +306,14 @@ export function advanceLiveConversationAgentTranscriptSequence(sourceKeyInput: s
   )
 }
 
-export function applyLiveConversationAgentPartUpdated(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentPartUpdated(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
   const part = properties?.part
   if (!part || typeof part !== "object" || Array.isArray(part)) return
   const messageID = String(part.messageID || "")
-  const sessionID = String(part.sessionID || "")
+  const sessionID = String(part.sessionID || properties.sessionID || "")
   if (!messageID || !sessionID) throw new Error("conversation agent live view part missing messageID/sessionID")
   const channel = typeof properties?.channel === "string" ? properties.channel.trim() : ""
   const resolvedRole = typeof properties?.resolvedRole === "string" ? properties.resolvedRole.trim() : ""
@@ -421,7 +418,7 @@ export function applyLiveConversationAgentPartUpdated(sourceKeyInput: string, ev
   })
 }
 
-export function applyLiveConversationAgentMessageRemoved(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentMessageRemoved(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
@@ -483,7 +480,7 @@ export function applyLiveConversationAgentMessageRemoved(sourceKeyInput: string,
   )
 }
 
-export function applyLiveConversationAgentPartDelta(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentPartDelta(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
@@ -532,7 +529,7 @@ export function applyLiveConversationAgentPartDelta(sourceKeyInput: string, even
   scheduleConversationDeltas(flushLiveConversationAgentPartDeltas)
 }
 
-export function applyLiveConversationAgentPartRemoved(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentPartRemoved(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
@@ -564,7 +561,7 @@ export function applyLiveConversationAgentPartRemoved(sourceKeyInput: string, ev
   }))
 }
 
-export function applyLiveConversationAgentTodoUpdated(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentTodoUpdated(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live TODO view requires a source key")
   const properties = liveEventProperties(event)
@@ -595,12 +592,12 @@ export function applyLiveConversationAgentTodoUpdated(sourceKeyInput: string, ev
   }))
 }
 
-function liveAgentStatusFromSessionStatus(status: any): AgentActivityStatus {
-  const type = String(status?.type || "")
+function liveAgentStatusFromSessionStatus(status: unknown): AgentActivityStatus {
+  const type = typeof status === "object" && status && "type" in status ? status.type : ""
   if (type === "streaming" || type === "retry") return "running"
   if (type === "idle") return "idle"
   if (type === "terminal") {
-    const reason = String(status?.reason || "")
+    const reason = typeof status === "object" && status && "reason" in status ? status.reason : ""
     if (reason === "error") return "error"
     if (reason === "completed") return "completed"
     if (reason === "coordinated") return "completed"
@@ -609,11 +606,11 @@ function liveAgentStatusFromSessionStatus(status: any): AgentActivityStatus {
   throw new Error(`conversation agent live view unknown execution lifecycle: ${JSON.stringify(status)}`)
 }
 
-export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, event: any): void {
+export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, event: ConversationEvent): void {
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
-  const sessionID = String(properties?.sessionID || event.session_id || "")
+  const sessionID = String(properties?.sessionID || "")
   if (!sessionID) throw new Error("conversation agent live view execution lifecycle missing sessionID")
   const inputMessageID = String(properties?.inputMessageID || "")
   if (!inputMessageID) throw new Error("conversation agent live view execution lifecycle missing inputMessageID")
@@ -622,7 +619,8 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
   const agentID = String(properties.agentID || "").trim()
   if (!agentID) throw new Error(`conversation agent live session ${sessionID} missing agentID`)
   const stage = normalizeAgentRole(rawStage)
-  const status = liveAgentStatusFromSessionStatus(properties?.status)
+  const status = liveAgentStatusFromSessionStatus(properties.status)
+  const failure = typeof properties.status === "object" && properties.status?.type === "terminal" ? properties.status.error : undefined
   const observedAt = liveEventObservedAt(event)
   const orderKey = requireTimelineOrderKeyDomain(
     event?.orderKey,
@@ -678,7 +676,7 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
       depth: 0,
       activity: [],
       ...(takePendingTodos(sourceKey, sessionID) ?? { todos: [], todoUpdatedAt: 0 }),
-      errorReason: status === "error" ? String(properties?.status?.error || "").trim() || undefined : undefined,
+      errorReason: status === "error" ? String(failure || "").trim() || undefined : undefined,
       targetMessageID: "",
       ...(pendingInputPreview ? { inputPreview: pendingInputPreview } : {}),
     }
@@ -714,7 +712,7 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
     inputPreview: newerInputPreview(existing.inputPreview, pendingInputPreview),
     errorReason:
       status === "error"
-        ? String(properties?.status?.error || existing.errorReason || "").trim() || undefined
+        ? String(failure || existing.errorReason || "").trim() || undefined
         : existing.errorReason,
   })
   forgetPendingTargets(sourceKey, new Set([inputMessageID]))

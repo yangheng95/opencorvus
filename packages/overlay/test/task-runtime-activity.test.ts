@@ -7,9 +7,9 @@ import {
   taskRuntimeActivityKey,
 } from "../src/services/task-runtime-activity"
 
-test("task ownership uses envelope, properties and payload in order", () => {
-  expect(eventTaskID({ task_id: "outer", properties: { taskID: "inner" } })).toBe("outer")
-  expect(eventTaskID({ properties: { task_id: "inner" }, payload: { taskID: "payload" } })).toBe("inner")
+test("task ownership validates envelope, properties and payload", () => {
+  expect(() => eventTaskID({ task_id: "outer", properties: { taskID: "inner" } })).toThrow("task identity conflict")
+  expect(eventTaskID({ properties: { task_id: "inner" }, payload: { taskID: "inner" } })).toBe("inner")
   expect(eventTaskID({ properties: {}, payload: { task_id: "payload" } })).toBe("payload")
 })
 

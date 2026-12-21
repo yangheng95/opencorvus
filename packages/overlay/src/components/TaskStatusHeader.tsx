@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 // ── TaskStatusHeader ──
 // Replaces the previous imperative createEffects in main.tsx that toggled
 // `#taskStatus[hidden]`, wrote `#statusIcon.innerHTML`, set `#statusLabel`'s
@@ -50,7 +51,7 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
     return Boolean(visible() && taskID && isActive() && !(startedTime() > 0))
   })
   const runtimeTimeError = createMemo(() => {
-    if (missingStartedTime()) return "missing start time"
+    if (missingStartedTime()) return t("log.time_unknown")
     return ""
   })
 
@@ -69,16 +70,16 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
       return
     }
     const taskID = String(task()?.id || "")
-    const key = `${taskID}:${status()}:${startedTime()}:${timeError}`
+    const key = `${taskID}:${status()}:${startedTime()}:missing-start-time`
     if (loggedRuntimeTimeError === key) return
     loggedRuntimeTimeError = key
     AppLog.error("ui", `Task status ${timeError}`, {
       taskID,
       status: status(),
       startedAt: startedTime() || undefined,
-      diagnosticID: `task-status:${timeError.replace(/\s+/g, "-")}:${taskID}`,
-      diagnosticTitle: "Task status timestamp invalid",
-      diagnosticMessage: `Task ${taskID} has an invalid runtime timestamp.`,
+      diagnosticID: `task-status:missing-start-time:${taskID}`,
+      diagnosticTitle: timeError,
+      diagnosticMessage: `${taskID} · ${timeError}`,
       diagnosticDetails: `work-ledger task started is required while task activity is ${status()}.`,
     })
   })

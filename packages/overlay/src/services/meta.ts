@@ -1,3 +1,4 @@
+import type { Path } from "@opencorvus-ai/sdk"
 // ── Meta Service ──
 // TypeScript port of metadata and diff-normalization functions.
 
@@ -119,7 +120,7 @@ export async function loadMeta(
     vcsLoading: true,
     ...(!sameScope ? { path: null, vcs: null, pathError: null, vcsError: null } : {}),
   })
-  const pathRead = apiJson(projectScopedPath("path", directory), { authority, signal: abort.signal }).then(
+  const pathRead = apiJson<Path>(projectScopedPath("path", directory), { authority, signal: abort.signal }).then(
     (path) => {
       if (!isCurrent()) return
       const resolved = path && typeof path.directory === "string" ? path.directory.trim() : ""
@@ -130,7 +131,7 @@ export async function loadMeta(
       throw cause
     },
   )
-  const vcsRead = apiJson(projectScopedPath("vcs", directory), { authority, signal: abort.signal }).then(
+  const vcsRead = apiJson<VcsInfo>(projectScopedPath("vcs", directory), { authority, signal: abort.signal }).then(
     (vcs) => {
       if (isCurrent()) setBoardStore({ vcs: vcs ?? null, vcsLoading: false, vcsError: null })
     },

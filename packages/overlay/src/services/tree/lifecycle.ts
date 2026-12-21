@@ -72,7 +72,7 @@ function projectSessionStatus(event: any): ProjectedSessionStatus {
   if (!sessionID || !inputMessageID) {
     throw new Error("agent.execution.lifecycle missing sessionID/inputMessageID")
   }
-  const status = props.status
+  const status = typeof props.status === "object" ? props.status : undefined
   const cardStatus = mapSessionStatusToCardStatus(status)
   if (!cardStatus) {
     throw new Error(`agent.execution.lifecycle unknown status shape: ${JSON.stringify(status)}`)
@@ -196,7 +196,7 @@ export function handleSessionStatus(event: any, accepted: NonNullable<ReturnType
     runningReviews.delete(reviewID)
     terminalReviewOrderKeys.set(reviewID, lifecycleOrderKey)
   }
-  const lifecycleStatusType = String(props.status?.type || "")
+  const lifecycleStatusType = typeof props.status === "object" ? props.status?.type : undefined
   if (lifecycleStatusType === "idle" || lifecycleStatusType === "terminal" || lifecycleStatusType === "retry") {
     stopSessionLiveThroughput(sessionID)
   }
@@ -209,7 +209,7 @@ export function handleSessionStatus(event: any, accepted: NonNullable<ReturnType
     boardStore.board?.kind === "session" &&
     boardStore.board.sessionID === sessionID
   ) {
-    const lifecycleType = String(props.status?.type || "")
+    const lifecycleType = lifecycleStatusType
     const boardStatus = lifecycleType === "streaming" || lifecycleType === "retry" ? "active" : lifecycleType
     if (boardStatus !== "active" && boardStatus !== "idle" && boardStatus !== "terminal") {
       throw new Error(

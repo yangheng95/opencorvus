@@ -1,4 +1,5 @@
-import { eventTaskID } from "./task-runtime-activity"
+import { eventProperties, eventTaskID, isRecord, type ConversationEvent } from "./tree/event-identity"
+import { recordSelectedTaskSseEventActivity } from "./task-runtime-activity"
 // ── SSE Event Router & Board/Task Lifecycle ──
 // Central dispatch for all incoming SSE events.
 // Executor protocol events are routed as protocol events only. Visible
@@ -8,7 +9,7 @@ import {
   boardStore,
   setBoardStore,
   scheduleBoard,
-  loadTasks,
+  scheduleTaskList,
   setTaskSequence,
   activeTaskID,
   activeSessionID,
@@ -44,16 +45,16 @@ import { applySessionInboxView, isSessionInboxView } from "../store/session-inbo
 import { markSelectedLiveEventConsumed } from "./selected-stream-cursor"
 import type { SelectedTaskRecoveryOptions, SelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 
-function writeSelectedMessageToTree(event: any, sourceEvent: any = event): void {
+function writeSelectedMessageToTree(event: ConversationEvent, sourceEvent: ConversationEvent = event): void {
   applyTreeWriterEvent(event)
   const sourceKey = selectedConversationAgentSourceKey(sourceEvent)
   if (!sourceKey) return
-  publishSubagentConversationUpdate({ kind: "live", event })
+  publishSubagentConversationUpdate({ kind: "live", event, source: boardStore.selectedSource })
   if (event?.type === "message.moved") {
     // A Move is the complete, original target bundle, including its user
     // input. Feed those same facts to member projections after the tree move.
     applyLiveConversationAgentMessageUpdated(sourceKey, event)
-    const properties = event.properties ?? event.payload
+    const properties = eventProperties(event)
     for (const part of properties.parts) {
       applyLiveConversationAgentPartUpdated(sourceKey, { ...event, properties: { ...properties, part } })
     }
@@ -86,12 +87,14 @@ function isMessageStreamEvent(type: string): boolean {
 
 // ── Helpers ──
 
-function record(value: any): boolean {
-  return !!value && typeof value === "object" && !Array.isArray(value)
+function isTerminalLifecycle(event: ConversationEvent): boolean {
+  const status = eventProperties(event).status
+  return typeof status === "object" && status?.type === "terminal"
 }
 
-function rightSidebarConversationSelectedTaskID(info: any): string | null | undefined {
-  const conversation = record(info?.metadata?.conversation) ? info.metadata.conversation : undefined
+function rightSidebarConversationSelectedTaskID(info: unknown): string | null | undefined {
+  const metadata = isRecord(info) && isRecord(info.metadata) ? info.metadata : undefined
+  const conversation = isRecord(metadata?.conversation) ? metadata.conversation : undefined
   if (
     !conversation ||
     conversation.surface !== "right-sidebar" ||
@@ -110,18 +113,18 @@ function currentTaskSessionID(): string {
   if (typeof boardSession === "string" && boardSession) return boardSession
   const taskID = activeTaskID()
   if (!taskID) return ""
-  const entry = boardStore.tasks.find((item: any) => item?.task?.id === taskID)
+  const entry = boardStore.tasks.find((item) => item?.task?.id === taskID)
   return typeof entry?.task?.sessionID === "string" ? entry.task.sessionID : ""
 }
 
-function messageEventSessionID(event: any): string {
-  const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+function messageEventSessionID(event: ConversationEvent): string {
+  const properties = eventProperties(event)
   if (typeof properties?.info?.sessionID === "string") return properties.info.sessionID
   if (typeof properties?.part?.sessionID === "string") return properties.part.sessionID
   return typeof properties?.sessionID === "string" ? properties.sessionID : ""
 }
 
-function shouldRecoverForMessageEvent(event: any): boolean {
+function shouldRecoverForMessageEvent(event: ConversationEvent): boolean {
   const type = String(event?.type || "").trim()
   if (!isMessageStreamEvent(type)) return false
   if (!activeTaskID()) return false
@@ -129,7 +132,7 @@ function shouldRecoverForMessageEvent(event: any): boolean {
   return !!messageEventSessionID(event)
 }
 
-function shouldRecoverSelectedTaskSequenceGap(event: any): boolean {
+function shouldRecoverSelectedTaskSequenceGap(event: ConversationEvent): boolean {
   const taskID = eventTaskID(event)
   if (!taskID || taskID !== activeTaskID()) return false
   const sequence = eventSequence(event)
@@ -138,7 +141,7 @@ function shouldRecoverSelectedTaskSequenceGap(event: any): boolean {
   return current > 0 && sequence > current + 1
 }
 
-function advanceHandledSelectedTaskSequence(event: any): void {
+function advanceHandledSelectedTaskSequence(event: ConversationEvent): void {
   const taskID = eventTaskID(event)
   if (!taskID || taskID !== activeTaskID()) return
   const sequence = eventSequence(event)
@@ -151,13 +154,19 @@ function advanceHandledSelectedTaskSequence(event: any): void {
   setTaskSequence(sequence)
 }
 
-function markHandledSelectedLiveEvent(event: any): void {
+function markHandledSelectedLiveEvent(event: ConversationEvent, accepted = true): void {
   const taskID = eventTaskID(event)
   if (taskID && taskID !== activeTaskID()) return
+  const task = boardStore.board?.task
+  if (accepted && activeTaskID() && task?.time?.started) {
+    recordSelectedTaskSseEventActivity({
+      event, task, taskID: activeTaskID(),
+    })
+  }
   markSelectedLiveEventConsumed(event)
 }
 
-function selectedConversationAgentSourceKey(event: any): string {
+function selectedConversationAgentSourceKey(event: ConversationEvent): string {
   const selectedTaskID = activeTaskID()
   if (selectedTaskID) {
     const taskID = eventTaskID(event)
@@ -210,19 +219,7 @@ function scheduleRewindClearRecovery(
 
 const BOARD_EVENT_DEBOUNCE = 500
 
-let tasksKickTimer: ReturnType<typeof setTimeout> | null = null
-
-export function retireEventProjection(): void {
-  if (tasksKickTimer) clearTimeout(tasksKickTimer)
-  tasksKickTimer = null
-}
-
-/**
- * Route a parsed SSE event to the appropriate Solid store or action.
- * @returns true if the event was consumed; false if it should be forwarded to
- * handleEventStreamEvent for board/task lifecycle processing.
- */
-export function routeSSEEvent(event: any, recovery: SelectedTaskRecoveryScheduler): boolean {
+export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRecoveryScheduler): boolean {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const owns = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
@@ -230,10 +227,13 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   if (type === "file.watcher.updated") {
     bumpFileWorkbenchRevision()
   }
+  const sequence = eventSequence(event)
+  if (sequence > 0 && eventTaskID(event) === activeTaskID() && activeTaskID() && sequence <= boardStore.taskSequence)
+    return true
   if (shouldRecoverSelectedTaskSequenceGap(event)) {
     const taskID = eventTaskID(event)
     scheduleSelectedTaskRecovery(recovery, "selected task sequence gap", taskID)
-    scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+    scheduleTaskList(BOARD_EVENT_DEBOUNCE)
     return true
   }
 
@@ -265,7 +265,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   }
 
   if (type === "session.updated") {
-    const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+    const properties = eventProperties(event)
     const sessionID = String(properties?.info?.id || properties?.sessionID || properties?.session_id || "")
     if (sessionID) markSessionConfigStale(sessionID)
     if (sessionID && sessionID === activeSessionID()) {
@@ -281,7 +281,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   }
 
   if (type === "session.inbox.updated") {
-    const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+    const properties = eventProperties(event)
     if (isSessionInboxView(properties.view)) {
       applySessionInboxView(properties.view)
     }
@@ -291,7 +291,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   }
 
   if (type === "session.diff") {
-    const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+    const properties = eventProperties(event)
     const sessionID = properties.sessionID
     if (typeof sessionID !== "string" || !sessionID || !Array.isArray(properties.diff)) {
       throw new Error("session.diff is missing canonical sessionID or diff")
@@ -310,7 +310,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   }
 
   if (type === "task.live_replay_expired") {
-    markHandledSelectedLiveEvent(event)
+    markHandledSelectedLiveEvent(event, false)
     return true
   }
 
@@ -338,7 +338,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   // entering the strict message-card writer.
   if (conversationEventOwner(type) === "tree-writer" && applyTreeWriterEvent(event) === false) {
     advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    markHandledSelectedLiveEvent(event, false)
     return true
   }
 
@@ -352,7 +352,7 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
 
   if (
     type === "agent.execution.lifecycle" &&
-    (event?.properties ?? event?.payload)?.status?.type === "terminal" &&
+    isTerminalLifecycle(event) &&
     boardStore.selectedSource?.kind === "session" &&
     boardStore.selectedSource.sessionKind === "mission"
   ) {
@@ -376,16 +376,16 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   if (type === "task.replay_expired") {
     const taskID: string = activeTaskID() || ""
     if (taskID) scheduleSelectedTaskRecovery(recovery, "task.replay_expired", taskID)
-    markHandledSelectedLiveEvent(event)
+    markHandledSelectedLiveEvent(event, false)
     return true
   }
 
-  const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+  const properties = eventProperties(event)
   if (type === "task.rewound") {
     const taskID = eventTaskID(event)
     if (!taskID || taskID !== activeTaskID()) return true
     const cursor = properties.cursorTime
-    if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error("task.rewound invalid cursorTime")
+    if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0) throw new Error("task.rewound invalid cursorTime")
     if (eventSequence(event) > 0 && eventSequence(event) <= boardStore.taskSequence) return true
     batch(() => {
       cancelConversationReplay()
@@ -427,12 +427,12 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
 
 // ── Board / Task Lifecycle Event Handling ──
 
-function normalizedEventType(event: any): string {
+function normalizedEventType(event: ConversationEvent): string {
   const raw = String(event?.type || "").trim()
   return raw
 }
 
-function eventSequence(event: any): number {
+function eventSequence(event: ConversationEvent): number {
   const value = Number(event?.sequence)
   return Number.isFinite(value) ? value : 0
 }
@@ -449,22 +449,7 @@ function shouldRefreshSelectedBoard(type: string): boolean {
   return boardInvalidatingEvent(type) || type === "task.message"
 }
 
-function scheduleTasksCompat(delay = 0): void {
-  const authority = captureApiAuthority()
-  if (tasksKickTimer) clearTimeout(tasksKickTimer)
-  const timer = setTimeout(() => {
-    if (tasksKickTimer !== timer) return
-    tasksKickTimer = null
-    if (!isApiAuthorityCurrent(authority)) return
-    void loadTasks({ authority }).catch((err) => {
-      if (!isApiAuthorityCurrent(authority)) return
-      console.error("[task-list-sse] task refresh failed", err)
-    })
-  }, delay)
-  tasksKickTimer = timer
-}
-
-export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecoveryScheduler): void {
+export function handleEventStreamEvent(event: ConversationEvent, recovery: SelectedTaskRecoveryScheduler): void {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const type = normalizedEventType(event)
@@ -486,7 +471,7 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
     if (current > 0 && sequence <= current) return
     if (current > 0 && sequence > current + 1) {
       scheduleSelectedTaskRecovery(recovery, "selected task sequence gap", taskID)
-      scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+      scheduleTaskList(BOARD_EVENT_DEBOUNCE)
       // Do not advance taskSequence across a gap. The selected conversation
       // stream missed persisted events; only full selected-task recovery can
       // rebuild cardTreeStore and compute the next safe resume cursor.
@@ -495,7 +480,7 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
     setTaskSequence(sequence)
   }
   if (boardInvalidatingEvent(type)) {
-    scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+    scheduleTaskList(BOARD_EVENT_DEBOUNCE)
   }
   if (taskID && taskID === activeTaskID() && shouldRefreshSelectedBoard(type)) {
     scheduleBoard(BOARD_EVENT_DEBOUNCE)
@@ -523,7 +508,7 @@ export function handleTaskListNotification(
   // any changes after the new snapshot, including events arriving mid-read.
   const taskID = eventTaskID(event)
   if (boardStore.taskSwitching && taskID && taskID === activeTaskID()) {
-    scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+    scheduleTaskList(BOARD_EVENT_DEBOUNCE)
     return
   }
   if (type === "task.replay_expired") {
@@ -552,12 +537,12 @@ export function handleTaskListNotification(
     const current = boardStore.taskSequence
     if (current > 0 && sequence > current + 1) {
       scheduleSelectedTaskRecovery(recovery, "task-list selected task sequence gap", taskID)
-      scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+      scheduleTaskList(BOARD_EVENT_DEBOUNCE)
       return
     }
   }
   if (taskID) {
-    scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+    scheduleTaskList(BOARD_EVENT_DEBOUNCE)
   }
   if (taskID && taskID === activeTaskID() && shouldRefreshSelectedBoard(type)) {
     scheduleBoard(BOARD_EVENT_DEBOUNCE)

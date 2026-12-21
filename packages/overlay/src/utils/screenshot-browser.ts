@@ -1,3 +1,14 @@
+import type { FilePart, ToolPart, VisibleMessageWithParts } from "@opencorvus-ai/sdk"
+import type { CardPart } from "./message-part"
+
+type ScreenshotMessage = {
+  info: Pick<VisibleMessageWithParts["info"], "id" | "sessionID" | "role"> & {
+    channel?: string; agent?: string; agentID?: string; author?: string; resolvedRole?: string
+    time?: { created?: number; completed?: number; updated?: number }
+  }
+  parts: CardPart[]
+}
+type EvidencePart = (FilePart | ToolPart) & { ownerLabel?: string }
 import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
 import { isStoredAttachmentUrl } from "./attachment-resource"
 import { normalizeAgentRole, type AgentRole } from "./message"
@@ -64,7 +75,7 @@ export type ScreenshotBrowserRow =
       items: ScreenshotBrowserItem[]
     }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -83,12 +94,12 @@ function firstPositiveNumber(...values: unknown[]): number {
   return 0
 }
 
-function messageTime(message: any): number {
+function messageTime(message: ScreenshotMessage): number {
   const time = message?.info?.time
   return firstPositiveNumber(time?.completed, time?.updated, time?.created)
 }
 
-function messageRole(message: any): AgentRole {
+function messageRole(message: ScreenshotMessage): AgentRole {
   if (firstString(message?.info?.role) === "user") return "user"
   return normalizeAgentRole(
     firstString(message?.info?.channel, message?.info?.resolvedRole, message?.info?.agent, message?.info?.role),
@@ -144,7 +155,7 @@ function createOwner(input: {
   }
 }
 
-function messageOwnerSeed(message: any): ScreenshotBrowserOwnerSeed {
+function messageOwnerSeed(message: ScreenshotMessage): ScreenshotBrowserOwnerSeed {
   const role = messageRole(message)
   const author = firstString(message?.info?.author)
   if (!author) throw new Error("Screenshot browser message owner requires info.author")
@@ -163,9 +174,9 @@ function messageOwnerSeed(message: any): ScreenshotBrowserOwnerSeed {
   }
 }
 
-function partEventTime(part: any): number {
-  const stateTime = part?.state?.time
-  const partTime = part?.time
+function partEventTime(part: EvidencePart): number {
+  const stateTime: Record<string, unknown> = part.type === "tool" && part.state && "time" in part.state ? part.state.time : {}
+  const partTime = "time" in part && isRecord(part.time) ? part.time : {}
   return firstPositiveNumber(stateTime?.end, stateTime?.compacted, stateTime?.start, partTime?.end, partTime?.created)
 }
 
@@ -229,12 +240,12 @@ function pushUnique(collector: ScreenshotBrowserCollector, item: ScreenshotBrows
   insertBoundedNewestFirst(collector.items, item)
 }
 
-function sourceMessageID(message: any, part: any): string {
+function sourceMessageID(message: ScreenshotMessage, part: EvidencePart): string {
   return firstString(part?.messageID, message.info?.id)
 }
 
 function boundaryOwnersByMessage(
-  parts: readonly any[],
+  parts: readonly CardPart[],
   baseOwner: ScreenshotBrowserOwnerSeed,
 ): Map<string, ScreenshotBrowserOwner> {
   const owners = new Map<string, ScreenshotBrowserOwner>()
@@ -250,7 +261,7 @@ function boundaryOwnersByMessage(
         sessionID: firstString(part.sessionID, baseOwner.sessionID),
         messageID,
         time: firstPositiveNumber(part.time, baseOwner.time),
-        ownerLabel: firstString(part.ownerLabel, baseOwner.ownerLabel),
+        ownerLabel: firstString("ownerLabel" in part ? part.ownerLabel : undefined, baseOwner.ownerLabel),
       }),
     )
   }
@@ -258,8 +269,8 @@ function boundaryOwnersByMessage(
 }
 
 function ownerForPart(input: {
-  message: any
-  part: any
+  message: ScreenshotMessage
+  part: EvidencePart
   baseOwner: ScreenshotBrowserOwnerSeed
   boundaries: ReadonlyMap<string, ScreenshotBrowserOwner>
 }): ScreenshotBrowserOwner {
@@ -275,22 +286,22 @@ function ownerForPart(input: {
   })
 }
 
-function browserEvidenceContext(part: any): { browser: Record<string, any> | undefined; src: string } {
-  const metadata = isRecord(part?.state?.metadata) ? part.state.metadata : {}
+function browserEvidenceContext(part: ToolPart): { browser: Record<string, unknown> | undefined; src: string } {
+  const metadata = part?.state && "metadata" in part.state && isRecord(part.state.metadata) ? part.state.metadata : {}
   const browser = isRecord(metadata.browser) ? metadata.browser : undefined
   const screenshot = isRecord(browser?.screenshot) ? browser.screenshot : undefined
   return { browser, src: firstString(screenshot?.attachmentUrl) }
 }
 
-function hasToolScreenshotCandidate(part: any): boolean {
+function hasToolScreenshotCandidate(part: ToolPart): boolean {
   const context = browserEvidenceContext(part)
   if (isStoredAttachmentUrl(context.src)) return true
   return toolAttachments(part).some((attachment) => isStoredImageReference(attachment))
 }
 
 function browserEvidenceItem(input: {
-  message: any
-  part: any
+  message: ScreenshotMessage
+  part: ToolPart
   owner: ScreenshotBrowserOwner
   index: number
 }): ScreenshotBrowserItem | undefined {
@@ -320,8 +331,8 @@ function browserEvidenceItem(input: {
 }
 
 function fileItem(input: {
-  message: any
-  part: any
+  message: ScreenshotMessage
+  part: FilePart & { name?: string; mediaType?: string }
   owner: ScreenshotBrowserOwner
   index: number
 }): ScreenshotBrowserItem | undefined {
@@ -348,8 +359,8 @@ function fileItem(input: {
 }
 
 function toolAttachmentItems(input: {
-  message: any
-  part: any
+  message: ScreenshotMessage
+  part: ToolPart
   owner: ScreenshotBrowserOwner
   index: number
   excludedUrls?: ReadonlySet<string>
@@ -358,11 +369,11 @@ function toolAttachmentItems(input: {
   const messageID = sourceMessageID(input.message, input.part)
   const partID = firstString(input.part?.id) || String(input.index)
   return attachments
-    .filter((attachment: any) => {
+    .filter((attachment: FilePart & { name?: string; mediaType?: string }) => {
       const src = firstString(attachment?.url)
       return !input.excludedUrls?.has(src) && isStoredImageReference(attachment)
     })
-    .map((attachment: any, attachmentIndex: number) => {
+    .map((attachment: FilePart & { name?: string; mediaType?: string }, attachmentIndex: number) => {
       const src = firstString(attachment?.url)
       const title = firstString(attachment?.filename, attachment?.name, input.part?.tool, src)
       return {
@@ -397,7 +408,7 @@ export function mergeScreenshotBrowserItemSets(
   return collector.items
 }
 
-function collectScreenshotBrowserMessage(collector: ScreenshotBrowserCollector, message: any): void {
+function collectScreenshotBrowserMessage(collector: ScreenshotBrowserCollector, message: ScreenshotMessage): void {
   const parts = Array.isArray(message?.parts) ? message.parts : []
   const hasScreenshotCandidate = parts.some(
     (part) =>
@@ -432,13 +443,13 @@ function collectScreenshotBrowserMessage(collector: ScreenshotBrowserCollector, 
   }
 }
 
-export function collectScreenshotBrowserItems(messages: readonly any[]): ScreenshotBrowserItem[] {
+export function collectScreenshotBrowserItems(messages: readonly ScreenshotMessage[]): ScreenshotBrowserItem[] {
   const collector = createScreenshotBrowserCollector()
   for (const message of messages) collectScreenshotBrowserMessage(collector, message)
   return collector.items
 }
 
-function cardMessage(card: CardNode): any {
+function cardMessage(card: CardNode): ScreenshotMessage {
   const role = firstString(card.stage, card.role)
   const normalizedRole = normalizeAgentRole(role)
   const author = normalizedRole === "user" ? "user" : firstString(card.agentID)

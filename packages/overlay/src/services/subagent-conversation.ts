@@ -1,3 +1,5 @@
+import type { Part } from "@opencorvus-ai/sdk"
+import { eventProperties, eventTaskID, isRecord } from "./tree/event-identity"
 import { conversationHistoryPath, CONVERSATION_HISTORY_PAGE_LIMIT, olderCursor, type ConversationCursor } from "./conversation-history-path"
 import type { BoardSource } from "../store/board"
 import type { CardNode } from "../store/card-tree"
@@ -25,7 +27,7 @@ export interface SubagentTranscriptMessage {
   time: number
   orderKey: string
   info: Record<string, unknown>
-  parts: any[]
+  parts: Part[]
 }
 
 export interface SubagentConversationTranscript {
@@ -49,7 +51,7 @@ export interface SubagentConversationLiveProjection {
     {
       messageID: string
       partID: string
-      snapshot?: Record<string, unknown>
+      snapshot?: Part
       fields: Record<string, string>
       removed?: boolean
     }
@@ -58,7 +60,7 @@ export interface SubagentConversationLiveProjection {
 }
 
 export type SubagentConversationUpdate =
-  | { kind: "live"; event: unknown }
+  | { kind: "live"; source?: BoardSource; event: unknown }
   | { kind: "snapshot"; source: BoardSource; transcript: readonly Pick<SubagentTranscriptMessage, "info" | "parts">[] }
 
 type SubagentConversationListener = (update: SubagentConversationUpdate) => void
@@ -77,30 +79,38 @@ export function listenSubagentConversationUpdates(listener: SubagentConversation
 /** Local tools arrive as live parts. A peer commit replaces the selected
  * transcript tail. In either case the host owns the actual control state. */
 export function listenCompletedConversationTools(sessionID: string, tools: readonly string[], notify: () => void): () => void {
-  let receipts = new Set<string>()
-  function matches(part: any) {
-    return part?.type === "tool" && part.state?.status === "completed" && tools.includes(part.tool)
+  const receipts = new Set<string>()
+  function accept(source: BoardSource, messageID: string, part: Part): boolean {
+    if (part?.type !== "tool" || part.state?.status !== "completed" || !tools.includes(part.tool)) return false
+    if (!messageID || !part.id || (part.sessionID && part.sessionID !== sessionID) ||
+        (part.messageID && part.messageID !== messageID)) return false
+    const key = JSON.stringify([source.kind, source.id, sessionID, messageID, part.id])
+    if (receipts.has(key)) return false
+    receipts.add(key)
+    return true
   }
-  return listenSubagentConversationUpdates((update) => {
+  const unsubscribe = listenSubagentConversationUpdates((update) => {
     if (update.kind === "snapshot") {
-      const next = new Set<string>()
       let changed = false
       for (const message of update.transcript) {
         if (message.info?.sessionID !== sessionID) continue
         for (const part of message.parts) {
-          if (!matches(part)) continue
-          next.add(part.id)
-          if (!receipts.has(part.id)) changed = true
+          if (accept(update.source, String(message.info.id || part.messageID || ""), part)) changed = true
         }
       }
-      receipts = next
       if (changed) notify()
       return
     }
     if (liveEventType(update.event) !== "message.part.updated") return
     const identity = liveEventIdentity(update.event)
-    if (identity.sessionID === sessionID && matches(identity.properties.part)) notify()
+    const task = eventTaskID(update.event)
+    const source = update.source ?? (task ? { kind: "task" as const, id: task } : { kind: "session" as const, id: sessionID })
+    if (identity.sessionID === sessionID && accept(source, identity.messageID, identity.properties.part)) notify()
   })
+  return () => {
+    unsubscribe()
+    receipts.clear()
+  }
 }
 
 export function createSubagentConversationLiveProjection(sessionID: string): SubagentConversationLiveProjection {
@@ -112,32 +122,18 @@ export function createSubagentConversationLiveProjection(sessionID: string): Sub
   }
 }
 
-function liveEventProperties(event: unknown): Record<string, any> {
-  if (!event || typeof event !== "object" || Array.isArray(event)) return {}
-  const value = event as Record<string, any>
-  const properties = value.properties ?? value.payload
-  return properties && typeof properties === "object" && !Array.isArray(properties) ? properties : {}
-}
-
 function liveEventType(event: unknown): string {
   return event && typeof event === "object" && !Array.isArray(event)
     ? String((event as Record<string, unknown>).type || "")
     : ""
 }
 
-function liveEventIdentity(event: unknown): {
-  sessionID: string
-  messageID: string
-  partID: string
-  properties: Record<string, any>
-} {
-  const properties = liveEventProperties(event)
-  const info = properties.info && typeof properties.info === "object" ? properties.info : {}
-  const part = properties.part && typeof properties.part === "object" ? properties.part : {}
+function liveEventIdentity(event: unknown) {
+  const properties = eventProperties(event)
   return {
-    sessionID: String(properties.sessionID || info.sessionID || part.sessionID || ""),
-    messageID: String(properties.messageID || info.id || part.messageID || ""),
-    partID: String(properties.partID || part.id || ""),
+    sessionID: String(properties.sessionID || properties.info?.sessionID || properties.part?.sessionID || ""),
+    messageID: String(properties.messageID || properties.info?.id || properties.part?.messageID || ""),
+    partID: String(properties.partID || properties.part?.id || ""),
     properties,
   }
 }
@@ -307,7 +303,7 @@ function liveMessageFromInfo(
   sessionID: string,
   messageID: string,
   info: Record<string, unknown>,
-  parts: any[],
+  parts: Part[],
 ): SubagentTranscriptMessage {
   const ownerSessionID = String(info.sessionID || "")
   const agentID = String(info.agentID || "")
@@ -366,7 +362,7 @@ export function projectSubagentConversationLive(
     changes.push(change)
     changesByMessageID.set(change.messageID, changes)
   }
-  const projectParts = (messageID: string, persistedParts: any[], completedAssistant = false) => {
+  const projectParts = (messageID: string, persistedParts: Part[], completedAssistant = false) => {
     const changes = changesByMessageID.get(messageID) ?? []
     const removedPartIDs = new Set(base.removedPartIDs?.[messageID])
     const parts = [...persistedParts]
@@ -392,7 +388,7 @@ export function projectSubagentConversationLive(
         (persisted.state?.status === "completed" || persisted.state?.status === "error")
       ) continue
       if (completedAssistant && type === "tool" && !persisted) continue
-      const next = { ...(persisted && typeof persisted === "object" ? persisted : {}), ...source }
+      const next = { ...source }
       for (const [field, value] of Object.entries(change.fields)) {
         next[field] = value
       }
@@ -551,8 +547,8 @@ export function subagentConversationTranscriptRevision(
   return JSON.stringify([record.sessionID, Math.max(0, Number(record.transcriptSequence || 0))])
 }
 
-function messageSource(info: Record<string, any>): string {
-  const extra = info.extra && typeof info.extra === "object" ? info.extra : {}
+function messageSource(info: Record<string, unknown>): string {
+  const extra = isRecord(info.extra) ? info.extra : {}
   return String(info.originSource || info.source || extra.source || "")
 }
 
@@ -584,7 +580,7 @@ export function projectSubagentConversationCard(
     return failure ? [{ messageID: message.messageID, ...failure }] : []
   })
   const failedMessageIDs = new Set(messageFailures.map((failure) => failure.messageID))
-  const parts: any[] = []
+  const parts: CardNode["parts"] = []
   for (const [index, message] of messages.entries()) {
     const role = message.info.role
     const fileMessageRole = role === "user" || role === "assistant" ? role : undefined
@@ -625,14 +621,14 @@ export function projectSubagentConversationCard(
   }
 }
 
-function requireObject(value: unknown, label: string): Record<string, any> {
+function requireObject(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${label} must be an object`)
   }
-  return value as Record<string, any>
+  return value as Record<string, unknown>
 }
 
-function requireArray(value: unknown, label: string): any[] {
+function requireArray<T = unknown>(value: unknown, label: string): T[] {
   if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
   return value
 }
@@ -686,13 +682,13 @@ export async function loadSubagentConversation(input: {
 /** Shared hydration parser for HTTP reads and the ordered Session connection snapshot. */
 export function parseSubagentConversation(
   input: SubagentConversationTarget,
-  payload: Record<string, any>,
+  payload: Record<string, unknown>,
 ): SubagentConversationTranscript {
   const { sessionID } = input
   const transcript = requireArray(payload.transcript, `subagent conversation ${sessionID} transcript`)
   const view = requireObject(payload.view, `subagent conversation ${sessionID} view`)
   const viewMessages = requireArray(view.messages, `subagent conversation ${sessionID} view.messages`)
-  const transcriptByMessageID = new Map<string, any>()
+  const transcriptByMessageID = new Map<string, { info: Record<string, unknown>; parts: Part[] }>()
   for (const item of transcript) {
     const message = requireObject(item, `subagent conversation ${sessionID} transcript message`)
     const info = requireObject(message.info, `subagent conversation ${sessionID} message.info`)
@@ -701,7 +697,7 @@ export function parseSubagentConversation(
     if (transcriptByMessageID.has(messageID)) {
       throw new Error(`subagent conversation ${sessionID} contains duplicate message ${messageID}`)
     }
-    transcriptByMessageID.set(messageID, message)
+    transcriptByMessageID.set(messageID, { info, parts: requireArray<Part>(message.parts, "transcript message parts") })
   }
 
   const membership = new Map<string, { sessionID: string }>()
@@ -722,7 +718,7 @@ export function parseSubagentConversation(
       throw new Error(`subagent conversation ${sessionID} message ${messageID} session identity drift`)
     if (!String(message.info.sessionAgentID || "").trim())
       throw new Error(`subagent conversation ${sessionID} message ${messageID} missing session actor identity`)
-    const parts = requireArray(message.parts, `subagent conversation ${sessionID} message ${messageID} parts`)
+    const parts = message.parts
     for (const part of parts) {
       if (!part?.id || part.messageID !== messageID || part.sessionID !== owner.sessionID)
         throw new Error(`subagent conversation ${sessionID} message ${messageID} Part owner drift`)

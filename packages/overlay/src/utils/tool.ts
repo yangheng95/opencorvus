@@ -1,3 +1,4 @@
+import type { ToolPart, ToolState } from "@opencorvus-ai/sdk"
 // ── Tool utilities ──
 // toolNameKey, toolInputCommand, shortRelativePath, relativePathFrom, shortPath
 
@@ -47,7 +48,7 @@ export {
 
 export function describeToolCall(name: string, input: unknown, state: unknown, base = ""): ToolDisplayModel {
   const toolName = typeof name === "string" && name.trim() ? name.trim() : "tool"
-  const facts = record(state) ? state as Record<string, unknown> : {}
+  const facts = record(state) ? state : {}
   const callStatus = normalizeToolStatus(facts.status)
   const status = callStatus === "completed"
     ? toolExecutionStatus({ status: callStatus, metadata: facts.metadata, output: facts.output }, toolName)
@@ -62,7 +63,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     ? ReadToolResultFacts.safeParse(facts.metadata)
     : undefined
   const readsDirectory = readFacts?.success && readFacts.data.readType === "directory"
-  const fields = record(input) ? input as Record<string, unknown> : undefined
+  const fields = record(input) ? input : undefined
   const skillDiscovery = (key === "skill" || key === "missionskill") && fields && !fields.name &&
     (status === "running" || status === "completed")
   return {
@@ -84,7 +85,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
   }
 }
 
-export function toolHitText(part?: { type?: string; tool?: string; state?: { input?: unknown; status?: string } }): string {
+export function toolHitText(part?: { type?: string; tool?: ToolPart["tool"]; state?: Pick<ToolState, "input" | "status"> }): string {
   if (part?.type !== "tool" || typeof part.tool !== "string") return ""
   const key = toolNameKey(part.tool)
   if (!key || TODO_TOOLS.has(key) || key === "structuredoutput") return ""
@@ -95,30 +96,10 @@ export function toolHitText(part?: { type?: string; tool?: string; state?: { inp
 
 export function describeToolPart(part: unknown, base = ""): ToolDisplayModel | null {
   const normalized = normalizeToolPartRecord(part)
-  if (!record(normalized)) return null
-  const type = typeof (normalized as any).type === "string" ? (normalized as any).type : ""
-  if (type !== "tool") {
-    return null
-  }
-
-  const state = record((normalized as any).state) ? (normalized as any).state : {}
-  const name =
-    typeof (normalized as any).tool === "string" && (normalized as any).tool.trim()
-      ? (normalized as any).tool.trim()
-      : typeof (normalized as any).toolName === "string" && (normalized as any).toolName.trim()
-        ? (normalized as any).toolName.trim()
-        : "tool"
-  const input =
-    record(state) && "input" in state
-      ? (state as any).input
-      : "input" in (normalized as any)
-        ? (normalized as any).input
-        : "arguments" in (normalized as any)
-          ? (normalized as any).arguments
-          : "args" in (normalized as any)
-            ? (normalized as any).args
-            : {}
-
+  if (!record(normalized) || normalized.type !== "tool" || !record(normalized.state)) return null
+  const state = normalized.state
+  const name = firstNonEmptyString(normalized.tool)
+  const input = state.input ?? {}
   return describeToolCall(name, input, state, base)
 }
 

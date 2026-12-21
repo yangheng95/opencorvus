@@ -11,22 +11,22 @@ import {
 export function normalizeToolPartRecord(part: unknown, previous?: unknown): unknown {
   if (!record(part)) return part
 
-  const kind = normalizeToolPartKind((part as any).type)
+  const kind = normalizeToolPartKind(part.type)
   if (!kind) return part
 
-  const next = part as Record<string, any>
-  const prev = record(previous) ? (previous as Record<string, any>) : {}
+  const next = part
+  const prev = record(previous) ? previous : {}
   const nextState = record(next.state) ? { ...next.state } : {}
   const prevState = record(prev.state) ? { ...prev.state } : {}
   const nextMeta = record(next.meta)
-    ? (next.meta as Record<string, any>)
+    ? next.meta
     : record(next.metadata)
-      ? (next.metadata as Record<string, any>)
+      ? next.metadata
       : {}
   const prevMeta = record(prev.meta)
-    ? (prev.meta as Record<string, any>)
+    ? prev.meta
     : record(prev.metadata)
-      ? (prev.metadata as Record<string, any>)
+      ? prev.metadata
       : {}
 
   const label =

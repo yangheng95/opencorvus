@@ -1,3 +1,4 @@
+import { disposeCommandMenuSurface } from "./services/command-menu-surface"
 // ── Entry Point ──
 // Self-sufficient Solid.js entry point.
 // Mounts all Solid components and initialises the application.
@@ -92,7 +93,7 @@ await firstPaintedFrame()
 
 await showOverlayWindow()
 
-disposers.push(installExpertSquadInstallHandoffBridge())
+disposers.push(disposeCommandMenuSurface, installExpertSquadInstallHandoffBridge())
 
 const clipboardApiKeyPrompt = installClipboardApiKeyPrompt()
 

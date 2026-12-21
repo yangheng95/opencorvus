@@ -189,7 +189,7 @@ export async function patchSessionConfig(input: SessionConfigPatchRequest): Prom
   }
   const sessionID = input.sessionID.trim()
   if (!sessionID) throw new Error("patchSessionConfig: sessionID is required")
-  const saved = await apiJson(
+  const saved = await apiJson<SessionConfigResponse>(
     directoryScopedPath(`session/${encodeURIComponent(sessionID)}/config`, input.directory, "patchSessionConfig"),
     serverSettledRequest({
       authority,
@@ -314,7 +314,7 @@ async function updateConfigPath(
   mutator: (config: Record<string, any>) => void,
 ): Promise<any> {
   const observation = currentConfigObservationRevision()
-  const current = await apiJson(writer.path, { authority: writer.authority })
+  const current = await apiJson<Record<string, unknown>>(writer.path, { authority: writer.authority })
   assertApiAuthorityCurrent(writer.authority)
   const next = structuredClone(current || {})
   mutator(next)

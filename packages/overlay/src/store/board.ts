@@ -1,3 +1,13 @@
+import type { Path, VcsInfo, TaskGlobalListResponse, TaskConversationBoardResponse, SessionConversationResponse } from "@opencorvus-ai/sdk"
+
+export type TaskRow = TaskGlobalListResponse["tasks"][number]
+type PendingTask = { requestID: string; task: Pick<TaskRow["task"], "id" | "time"> & Partial<TaskRow["task"]> }
+type VisibleTask = TaskRow | PendingTask
+type SessionBoard = SessionConversationResponse["board"]
+export type TaskBoard = TaskConversationBoardResponse & { rewindCursor?: number }
+export type Board = (TaskBoard & Partial<Record<keyof SessionBoard, never>>) |
+  (SessionBoard & Partial<Record<keyof TaskBoard, never>>)
+
 // ── Board Store ──
 // Solid reactive store for board + task list data.
 // Replaces direct reads of state.board / state.tasks.
@@ -36,8 +46,8 @@ export interface TaskSelectionError {
 export type ProjectMetadataFailure = { cause: unknown }
 
 export const [boardStore, setBoardStore] = createStore({
-  board: null as any,
-  tasks: [] as any[],
+  board: null as Board | null,
+  tasks: [] as TaskRow[],
   selectedSource: null as BoardSource | null,
   taskSequence: 0 as number,
   loading: false,
@@ -53,21 +63,19 @@ export const [boardStore, setBoardStore] = createStore({
    *  conversation surface can explain the failure and retry the same load. */
   taskSelectionError: null as TaskSelectionError | null,
   /** Tasks that have been created locally but not yet confirmed by the server */
-  pendingTasks: [] as any[],
-  // ── Board refresh internals (mirrors state.boardEtag / state.boardQueued / etc.) ──
+  pendingTasks: [] as PendingTask[],
+  // ── Board refresh internals ──
   /** ETag of the last board response, used for conditional fetches */
   boardEtag: "" as string,
-  /** Whether a board reload is currently queued (debounce guard) */
-  boardQueued: false,
   /** Retry attempt counter for board fetch failures */
   boardRetryCount: 0,
   /** Snapshot version string returned by the server with the board payload */
   snapshotVersion: "" as string,
   // ── VCS state (mirrors state.path / state.vcs) ──
   /** Git path info object for the active working directory */
-  path: null as any,
+  path: null as Pick<Path, "directory"> | null,
   /** Git / VCS status object for the active task */
-  vcs: null as any,
+  vcs: null as VcsInfo | null,
   vcsDirectory: "",
   metadataAuthorityRevision: null as number | null,
   pathLoading: false,
@@ -76,7 +84,7 @@ export const [boardStore, setBoardStore] = createStore({
   vcsError: null as ProjectMetadataFailure | null,
   // ── File changes (mirrors state.changes) ──
   /** File change entries for the current task's working tree */
-  changes: [] as any[],
+  changes: [] as SessionBoard["changes"],
   // ── Streaming previews ──
   /** Streaming preview text for the plan section */
   planPreview: "" as string,
@@ -106,9 +114,15 @@ export interface LoadBoardOptions {
 
 // Module-level runtime state (replaces .state proxy fields).
 let _boardRetryTimer: ReturnType<typeof setTimeout> | null = null
-let _boardLoading: { promise: Promise<void>; authority: ApiAuthority; selectionEpoch: number; taskID: string } | null = null
+let _boardLoading: { controller: AbortController; promise: Promise<void>; authority: ApiAuthority; selectionEpoch: number; taskID: string } | null = null
+let boardGeneration = 0
 let _boardQueued = false
-let _tasksLoading: { promise: Promise<void>; authority: ApiAuthority } | null = null
+let _tasksLoading: {
+  controller: AbortController
+  promise: Promise<void>
+  trailing?: Promise<void>
+  authority: ApiAuthority
+} | null = null
 let _taskListGeneration = 0
 
 const TASK_LIST_PAGE_SIZE = 10
@@ -127,7 +141,7 @@ function notifyBoardProjection(): void {
   _boardProjectionHandler?.()
 }
 
-function requireBoardSnapshotVersion(board: any): string {
+function requireBoardSnapshotVersion(board: TaskBoard): string {
   if (board == null || typeof board !== "object") {
     throw new Error("board payload must include snapshotVersion")
   }
@@ -142,7 +156,7 @@ function selectedTaskOwningDirectory(taskID: string): string {
   const boardTask = boardStore.board?.task
   const boardDirectory =
     boardTask?.id === taskID && typeof boardTask.directory === "string" ? boardTask.directory.trim() : ""
-  const row = boardStore.tasks.find((item: any) => item?.task?.id === taskID)
+  const row = boardStore.tasks.find((item) => item?.task?.id === taskID)
   const rowDirectory = typeof row?.task?.directory === "string" ? row.task.directory.trim() : ""
   const selectedSource = boardStore.selectedSource
   const sourceDirectory =
@@ -172,7 +186,7 @@ function selectedTaskOwningDirectory(taskID: string): string {
 // server-sent event bursts that mutate just one corner of the tree.
 //
 // Compare raw snapshot values without allocating serialized copies of both boards.
-function fieldChanged(a: any, b: any): boolean {
+function fieldChanged(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return false
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return true
   if (Array.isArray(a)) return !Array.isArray(b) || a.length !== b.length || a.some((v, i) => fieldChanged(v, b[i]))
@@ -189,12 +203,12 @@ function fieldChanged(a: any, b: any): boolean {
 // (server payload corruption or schema drift) that must surface, not be
 // papered over here. We throw — `loadBoard`'s catch will retry with backoff
 // and console.error makes the corruption visible.
-function assertBoardInvariants(data: any): void {
+function assertBoardInvariants(data: TaskBoard): void {
   if (data == null || typeof data !== "object") {
     throw new Error(`board payload must be object, got ${data === null ? "null" : typeof data}`)
   }
   requireBoardSnapshotVersion(data)
-  const task = (data as any).task
+  const task = data.task
   if (task) {
     requireTimelineOrderKeyDomain(task?.orderKey, `task ${String(task?.id || "<unknown>")}`, "task")
     const created = task?.time?.created
@@ -202,7 +216,7 @@ function assertBoardInvariants(data: any): void {
       throw new Error(`board.task.time.created invalid: ${JSON.stringify(task?.time)}`)
     }
   }
-  const interactions = (data as any).interactions
+  const interactions = data.interactions
   if (Array.isArray(interactions)) {
     for (const it of interactions) {
       const created = it?.time?.created
@@ -226,7 +240,7 @@ function assertBoardInvariants(data: any): void {
   }
 }
 
-function applyBoardDelta(data: any): boolean {
+function applyBoardDelta(data: TaskBoard): boolean {
   if (data == null || typeof data !== "object") {
     if (boardStore.board !== null) {
       setBoardStore("board", null)
@@ -235,27 +249,27 @@ function applyBoardDelta(data: any): boolean {
     return false
   }
   const old = unwrap(boardStore.board)
-  if (!old || typeof old !== "object") {
-    setBoardStore("board", data)
+  if (!old || old.kind === "session") {
+    setBoardStore("board", reconcile(data, { merge: false }))
     return true
   }
   // Update keys present in the new payload, only when their content changed.
   const seenKeys = new Set<string>()
   let changed = false
-  for (const key of Object.keys(data)) {
+  for (const key of Object.keys(data) as (keyof TaskBoard)[]) {
     seenKeys.add(key)
-    if (fieldChanged((old as any)[key], data[key])) {
+    if (fieldChanged(old[key], data[key])) {
       // Each field is a complete server snapshot. A plain object setter merges
       // omitted terminal facts into the next epoch instead of removing them.
-      setBoardStore("board", key as any, reconcile(data[key]))
+      setBoardStore("board", key, reconcile(data[key]))
       changed = true
     }
   }
   // Drop keys the server no longer reports — set to undefined so reactive
   // readers see the field disappear instead of holding a stale value.
-  for (const key of Object.keys(old)) {
+  for (const key of Object.keys(old) as (keyof Board)[]) {
     if (seenKeys.has(key)) continue
-    setBoardStore("board", key as any, undefined)
+    setBoardStore("board", key, undefined)
     changed = true
   }
   return changed
@@ -292,7 +306,9 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const epoch = boardStore.selectEpoch
+  const generation = boardGeneration
   if (_boardLoading && (!isApiAuthorityCurrent(_boardLoading.authority) || _boardLoading.selectionEpoch !== epoch || _boardLoading.taskID !== activeTaskID())) {
+    _boardLoading.controller.abort()
     _boardLoading = null
     _boardQueued = false
   }
@@ -302,7 +318,7 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
     setSnapshotVersion("")
     return
   }
-  while (_boardLoading) {
+  while (_boardLoading && generation === boardGeneration) {
     const inFlightBeforeCall = _boardLoading
     if (!options.requireFresh) {
       _boardQueued = true
@@ -316,15 +332,17 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
     }
   }
   assertApiAuthorityCurrent(authority)
-  if (epoch !== boardStore.selectEpoch) return
+  if (generation !== boardGeneration || epoch !== boardStore.selectEpoch) return
   taskID = activeTaskID()
   if (!taskID) {
     setBoardStore("board", null)
     setSnapshotVersion("")
     return
   }
-  const loading = { authority, selectionEpoch: epoch, taskID, promise: Promise.resolve().then(async () => {
+  const controller = new AbortController()
+  const loading = { controller, authority, selectionEpoch: epoch, taskID, promise: Promise.resolve().then(async () => {
     const owns = () => _boardLoading === loading && isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && taskID === activeTaskID()
+    if (!owns()) return
     let failed = false
     try {
       const headers: Record<string, string> = {}
@@ -332,9 +350,10 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
       const directory = selectedTaskOwningDirectory(taskID)
       const boardPath = directoryScopedPath(`task/${encodeURIComponent(taskID)}/conversation/board`, directory, "loadBoard")
       const method = "GET" as const
-      const res = await apiRequest<any>(boardPath, {
+      const res = await apiRequest<TaskBoard>(boardPath, {
         method,
         authority,
+        signal: controller.signal,
         headers,
         timeoutMilliseconds: 10000,
       })
@@ -383,18 +402,17 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
       if (options.requireFresh) throw e
     } finally {
       if (owns()) {
-      _boardLoading = null
-      setBoardStore("loading", false)
-      if (_boardQueued || boardStore.boardQueued) {
-        _boardQueued = false
-        setBoardQueued(false)
-        if (!failed && !_boardRetryTimer) {
-          queueMicrotask(() => {
-            if (isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch)
-              observeScheduledBoardLoad("queued", loadBoard({ authority }))
-          })
+        _boardLoading = null
+        setBoardStore("loading", false)
+        if (_boardQueued) {
+          _boardQueued = false
+          if (!failed && !_boardRetryTimer) {
+            queueMicrotask(() => {
+              if (generation === boardGeneration && isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch)
+                observeScheduledBoardLoad("queued", loadBoard({ authority }))
+            })
+          }
         }
-      }
       }
     }
   }) }
@@ -409,8 +427,8 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
  * while it is outside this list. Explicit committed mutations own navigation.
  * `nextPending` updates both projections atomically; omit it to retain pending.
  */
-export function applyTasks(tasks: any[], nextPending?: any[]): void {
-  const list = reconcileTaskItems(Array.isArray(tasks) ? tasks : [], boardStore.tasks)
+export function applyTasks(tasks: TaskRow[], nextPending?: PendingTask[]): void {
+  const list = reconcileTaskItems(tasks, boardStore.tasks)
   const pending = Array.isArray(nextPending)
     ? reconcileTaskItems(nextPending, boardStore.pendingTasks)
     : boardStore.pendingTasks
@@ -426,21 +444,21 @@ export function applyTasks(tasks: any[], nextPending?: any[]): void {
   visibleTaskProjectionCache = null
 }
 
-function taskStableKey(item: any): string {
-  const task = item?.task ?? item
-  const key = task?.id || task?.requestID || item?.requestID
+function taskStableKey(item: VisibleTask): string {
+  const task = item?.task
+  const key = task?.id || task?.requestID || ("requestID" in item && item.requestID)
   if (typeof key === "string" && key.trim()) return key
   throw new Error("task list item is missing stable id/requestID")
 }
 
-function taskContentSignature(item: any): string {
+function taskContentSignature(item: VisibleTask): string {
   const signature = JSON.stringify(item)
   if (typeof signature === "string") return signature
   throw new Error(`task list item ${taskStableKey(item)} is not JSON serializable`)
 }
 
-function reconcileTaskItems(next: any[], previous: any[]): any[] {
-  const previousByKey = new Map<string, { item: any; signature: string }>()
+function reconcileTaskItems<T extends VisibleTask>(next: T[], previous: T[]): T[] {
+  const previousByKey = new Map<string, { item: T; signature: string }>()
   for (const item of previous) {
     const key = taskStableKey(item)
     if (previousByKey.has(key)) throw new Error(`duplicate task list item id/requestID: ${key}`)
@@ -464,8 +482,10 @@ function reconcileTaskItems(next: any[], previous: any[]): any[] {
 }
 
 export function retireTaskListRequests(): void {
+  taskListRefresh.cancel()
+  _taskListGeneration++
+  _tasksLoading?.controller.abort()
   _tasksLoading = null
-  _taskListGeneration += 1
   setBoardStore({ tasksLoaded: false, tasksError: "" })
 }
 
@@ -485,21 +505,25 @@ export interface LoadTasksOptions {
 export async function loadTasks(options: LoadTasksOptions = {}): Promise<void> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  if (_tasksLoading && !isApiAuthorityCurrent(_tasksLoading.authority)) _tasksLoading = null
-  if (_tasksLoading) {
-    const inFlightBeforeCall = _tasksLoading
-    if (!options.requireFresh) return inFlightBeforeCall.promise
-    try {
-      await inFlightBeforeCall.promise
-    } catch {
-      // This request started before the required-fresh boundary. loadTasksOnce()
-      // already recorded its failure in boardStore.tasksError; the caller still
-      // needs a new post-mutation request below.
-    }
-    assertApiAuthorityCurrent(authority)
-    if (_tasksLoading && _tasksLoading !== inFlightBeforeCall) return _tasksLoading.promise
+  const generation = _taskListGeneration
+  if (_tasksLoading && !isApiAuthorityCurrent(_tasksLoading.authority)) {
+    _tasksLoading.controller.abort()
+    _tasksLoading = null
   }
-  const loading = { authority, promise: loadTasksOnce(authority) }
+  if (_tasksLoading) {
+    const current = _tasksLoading
+    if (!options.requireFresh) return current.promise
+    // All invalidations behind this read share the first post-boundary read.
+    current.trailing ??= current.promise.catch(() => undefined).then(() => {
+      if (generation !== _taskListGeneration) return
+      assertApiAuthorityCurrent(authority)
+      return loadTasks({ authority })
+    })
+    return current.trailing
+  }
+  taskListRefresh.cancel()
+  const controller = new AbortController()
+  const loading = { authority, controller, promise: loadTasksOnce(authority, generation, controller.signal) }
   _tasksLoading = loading
   try {
     await loading.promise
@@ -508,17 +532,21 @@ export async function loadTasks(options: LoadTasksOptions = {}): Promise<void> {
   }
 }
 
-async function loadTasksOnce(authority: ApiAuthority): Promise<void> {
+async function loadTasksOnce(authority: ApiAuthority, generation: number, signal: AbortSignal): Promise<void> {
   // Let-it-crash: any fetch/parse error lands in boardStore.tasksError so the
   // UI surfaces the failure explicitly. The previous silent catch left the UI
   // stuck on an empty list with no indication that the backend was unreachable.
-  const generation = ++_taskListGeneration
   try {
-    const data = await apiJson(`global/tasks?limit=${TASK_LIST_PAGE_SIZE}`, { authority })
+    const data = await apiJson<TaskGlobalListResponse>(`global/tasks?limit=${TASK_LIST_PAGE_SIZE}`, { authority, signal })
     if (!isApiAuthorityCurrent(authority) || generation !== _taskListGeneration) return
+    if (!Array.isArray(data?.tasks)) throw new Error("Invalid global/tasks response: tasks must be an array")
+    for (const row of data.tasks) {
+      taskIDForGlobalOrder(row)
+      taskUpdatedAt(row)
+    }
     const tasks = sortedTasks(data)
-    const seen = new Set(tasks.map((item: any) => item?.task?.requestID).filter(Boolean))
-    const nextPending = boardStore.pendingTasks.filter((item: any) => !seen.has(item?.requestID))
+    const seen = new Set(tasks.map((item) => item?.task?.requestID).filter(Boolean))
+    const nextPending = boardStore.pendingTasks.filter((item) => !seen.has(item?.requestID))
     batch(() => {
       applyTasks(tasks, nextPending)
       setBoardStore("tasksError", "")
@@ -539,15 +567,13 @@ async function loadTasksOnce(authority: ApiAuthority): Promise<void> {
  * the next loadBoard() call starts from a clean slate.
  */
 export function retireBoardRequests(): void {
+  boardGeneration++
+  _boardLoading?.controller.abort()
   _boardLoading = null
   clearBoardRetry()
-  if (boardLoadTimer) {
-    clearTimeout(boardLoadTimer)
-    boardLoadTimer = null
-  }
-  boardLoadDeadline = 0
+  boardRefresh.cancel()
   _boardQueued = false
-  setBoardStore({ loading: false, boardQueued: false })
+  setBoardStore({ loading: false })
 }
 
 export function clearBoard(): void {
@@ -557,7 +583,6 @@ export function clearBoard(): void {
     loading: false,
     taskSequence: 0,
     boardEtag: "",
-    boardQueued: false,
     snapshotVersion: "",
     changes: [],
   })
@@ -566,12 +591,12 @@ export function clearBoard(): void {
 
 // ── Direct setters (used by / SSE handlers) ──
 
-export function validateBoardData(data: any): string {
+export function validateBoardData(data: TaskBoard): string {
   assertBoardInvariants(data)
   return requireBoardSnapshotVersion(data)
 }
 
-export function setBoardData(data: any, options: { notifyProjection?: boolean; etag?: string } = {}): void {
+export function setBoardData(data: TaskBoard, options: { notifyProjection?: boolean; etag?: string } = {}): void {
   const snapshotVersion = validateBoardData(data)
   let boardChanged = false
   batch(() => {
@@ -582,49 +607,56 @@ export function setBoardData(data: any, options: { notifyProjection?: boolean; e
   if (boardChanged && options.notifyProjection !== false) notifyBoardProjection()
 }
 
-export function setTasksData(tasks: any[]): void {
+export function setTasksData(tasks: TaskRow[]): void {
   applyTasks(tasks)
 }
 
 // ── Scheduled board reload ──
 
-let boardLoadTimer: any = null
-let boardLoadDeadline = 0
-const BOARD_MAX_DELAY_MS = 2000
+const REFRESH_MAX_DELAY_MS = 2000
 
-/**
- * Schedule a board reload after an optional delay.
- *
- * Debounce + max-delay: each call delays by `delay`, but the reload fires
- * at most BOARD_MAX_DELAY_MS after the FIRST call in a burst. This prevents
- * starvation when events arrive continuously at intervals < delay (e.g.
- * rapid progress SSE events resetting the 500ms timer forever).
- *
- * @param delay Delay in milliseconds before calling loadBoard. Defaults to 0.
- */
+function boundedRefresh() {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let deadline = 0
+  function cancel() {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+    deadline = 0
+  }
+  function schedule(delay: number, refresh: () => void) {
+    const now = Date.now()
+    if (timer === undefined) deadline = now + REFRESH_MAX_DELAY_MS
+    else if (now >= deadline) return
+    else clearTimeout(timer)
+    timer = setTimeout(() => {
+      cancel()
+      refresh()
+    }, Math.min(delay, deadline - now))
+  }
+  return { cancel, schedule }
+}
+
+const boardRefresh = boundedRefresh()
+const taskListRefresh = boundedRefresh()
+
 export function scheduleBoard(delay = 0): void {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   clearBoardRetry()
-  const now = Date.now()
-  // First scheduling in a burst: set deadline
-  if (!boardLoadTimer || boardLoadDeadline === 0) {
-    boardLoadDeadline = now + BOARD_MAX_DELAY_MS
-  }
-  if (boardLoadTimer) {
-    clearTimeout(boardLoadTimer)
-    boardLoadTimer = null
-  }
-  // Effective delay is min(requested, remaining-until-deadline).
-  // When remaining is negative (deadline passed), fire immediately.
-  const remaining = Math.max(0, boardLoadDeadline - now)
-  const effectiveDelay = Math.min(delay, remaining)
-  boardLoadTimer = setTimeout(() => {
-    boardLoadTimer = null
-    boardLoadDeadline = 0
+  boardRefresh.schedule(delay, () => {
     if (isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch)
       observeScheduledBoardLoad("debounced", loadBoard({ authority }))
-  }, effectiveDelay)
+  })
+}
+
+export function scheduleTaskList(delay = 0): void {
+  const authority = captureApiAuthority()
+  taskListRefresh.schedule(delay, () => {
+    if (!isApiAuthorityCurrent(authority)) return
+    void loadTasks({ authority, requireFresh: true }).catch((error) => {
+      if (isApiAuthorityCurrent(authority)) console.error("[task-list-sse] task refresh failed", error)
+    })
+  })
 }
 
 // ── Derived accessors ──
@@ -646,7 +678,7 @@ export function rootTaskSessionID(): string {
   const boardTask = boardStore.board?.task
   const boardSession = boardTask?.id === taskID ? boardTask?.sessionID : ""
   if (typeof boardSession === "string" && boardSession) return boardSession
-  const entry = boardStore.tasks.find((item: any) => item?.task?.id === taskID)
+  const entry = boardStore.tasks.find((item) => item?.task?.id === taskID)
   return typeof entry?.task?.sessionID === "string" ? entry.task.sessionID : ""
 }
 
@@ -667,7 +699,7 @@ export function selectedTaskDirectory(): string {
   if (boardTask?.id === source.id && typeof boardTask.directory === "string" && boardTask.directory) {
     return boardTask.directory
   }
-  const entry = boardStore.tasks.find((item: any) => item?.task?.id === source.id)
+  const entry = boardStore.tasks.find((item) => item?.task?.id === source.id)
   if (typeof entry?.task?.directory === "string" && entry.task.directory) {
     return entry.task.directory
   }
@@ -718,10 +750,6 @@ function setBoardEtag(etag: string): void {
   setBoardStore("boardEtag", typeof etag === "string" ? etag : "")
 }
 
-function setBoardQueued(queued: boolean): void {
-  setBoardStore("boardQueued", queued)
-}
-
 function setBoardRetryCount(count: number): void {
   setBoardStore("boardRetryCount", typeof count === "number" ? count : 0)
 }
@@ -730,7 +758,7 @@ function setSnapshotVersion(version: string): void {
   const next = typeof version === "string" ? version : ""
   const board = boardStore.board
   if (board && typeof board === "object") {
-    const boardVersion = (board as any).snapshotVersion
+    const boardVersion = board.snapshotVersion
     if (typeof boardVersion !== "string" || boardVersion.length === 0) {
       throw new Error("loaded board must include snapshotVersion")
     }
@@ -750,16 +778,16 @@ export function setTaskSequence(sequence: number): void {
 /**
  * Returns the authoritative global-task ordering timestamp.
  */
-function taskUpdatedAt(item: any): number {
-  const task = item?.task ?? item
+function taskUpdatedAt(item: VisibleTask): number {
+  const task = item?.task
   const updated = task?.time?.updated
   if (typeof updated === "number" && Number.isFinite(updated)) return updated
   throw new Error(`task list item ${task?.id || "<unknown>"} is missing task.time.updated`)
 }
 
-function taskIDForGlobalOrder(item: any): string {
+function taskIDForGlobalOrder(item: VisibleTask): string {
   const taskID = item?.task?.id
-  if (typeof taskID === "string" && taskID) return taskID
+  if (typeof taskID === "string" && taskID.trim() && taskID === taskID.trim()) return taskID
   throw new Error("global task list item is missing task.id")
 }
 
@@ -767,8 +795,8 @@ function taskIDForGlobalOrder(item: any): string {
  * Match the backend's global-task order: updated time descending, then task
  * ID descending so equal timestamps retain the compound-cursor order.
  */
-function sortedTasks(data: { tasks?: any[] } | null | undefined): any[] {
-  return [...(Array.isArray(data?.tasks) ? data!.tasks : [])].sort((a, b) => {
+function sortedTasks<T extends VisibleTask>(data: { tasks: T[] }): T[] {
+  return [...data.tasks].sort((a, b) => {
     const updatedDelta = taskUpdatedAt(b) - taskUpdatedAt(a)
     if (updatedDelta !== 0) return updatedDelta
     const aID = taskIDForGlobalOrder(a)
@@ -780,19 +808,19 @@ function sortedTasks(data: { tasks?: any[] } | null | undefined): any[] {
 /**
  * Find a task item in boardStore.tasks by task ID.
  */
-export function taskByID(taskID: string | null | undefined): any | null {
+export function taskByID(taskID: string | null | undefined): VisibleTask | null {
   if (!taskID) return null
   return visibleTaskIndex().get(taskID) ?? null
 }
 
 let visibleTaskProjectionCache: {
-  tasks: any[]
-  pendingTasks: any[]
-  items: any[]
-  byID: Map<string, any>
+  tasks: TaskRow[]
+  pendingTasks: PendingTask[]
+  items: VisibleTask[]
+  byID: Map<string, VisibleTask>
 } | null = null
 
-function visibleTaskProjection(): { items: any[]; byID: Map<string, any> } {
+function visibleTaskProjection(): { items: VisibleTask[]; byID: Map<string, VisibleTask> } {
   const tasks = boardStore.tasks
   const pendingTasks = boardStore.pendingTasks
   if (
@@ -802,11 +830,11 @@ function visibleTaskProjection(): { items: any[]; byID: Map<string, any> } {
   ) {
     return visibleTaskProjectionCache
   }
-  const seen = new Set(tasks.map((item: any) => item?.task?.requestID || item?.task?.id).filter(Boolean))
+  const seen = new Set(tasks.map((item) => item?.task?.requestID || item?.task?.id).filter(Boolean))
   const items = sortedTasks({
-    tasks: [...pendingTasks.filter((item: any) => !seen.has(item?.requestID || item?.task?.id)), ...tasks],
+    tasks: [...pendingTasks.filter((item) => !seen.has(item?.requestID || item?.task?.id)), ...tasks],
   })
-  const byID = new Map<string, any>()
+  const byID = new Map<string, VisibleTask>()
   for (const item of items) {
     const id = item?.task?.id
     if (typeof id === "string" && id) byID.set(id, item)
@@ -815,7 +843,7 @@ function visibleTaskProjection(): { items: any[]; byID: Map<string, any> } {
   return visibleTaskProjectionCache
 }
 
-function visibleTaskIndex(): Map<string, any> {
+function visibleTaskIndex(): Map<string, VisibleTask> {
   return visibleTaskProjection().byID
 }
 

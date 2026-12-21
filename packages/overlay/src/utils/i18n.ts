@@ -18,12 +18,12 @@ export function localeOptions(): Array<{ value: SupportedLocale; label: string }
   })
 }
 
-// Module-level state (
-let messages: Record<string, any> = {}
+type LocaleCatalog = Record<string, unknown>
+const messages: Partial<Record<SupportedLocale, LocaleCatalog>> = {}
 
 // ── Helpers ──
 
-function record(value: unknown): value is Record<string, any> {
+function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -58,13 +58,13 @@ export function runtimeLocale(): SupportedLocale {
 
 let currentLocale: SupportedLocale = runtimeLocale()
 
-function localeValue(key: string, locale: string = currentLocale): any {
+function localeValue(key: string, locale: SupportedLocale = currentLocale): unknown {
   appStore.localeSeq
   const source = messages[locale]
-  if (record(source) && Object.hasOwn(source, key)) return (source as Record<string, any>)[key]
+  if (record(source) && Object.hasOwn(source, key)) return source[key]
   return key
     .split(".")
-    .reduce((acc: any, part: string) => (record(acc) ? (acc as Record<string, any>)[part] : undefined), source)
+    .reduce<unknown>((acc, part: string) => (record(acc) ? acc[part] : undefined), source)
 }
 
 export class MissingI18nKeyError extends Error {
@@ -87,7 +87,7 @@ function reportMissingI18nKey(key: string, expected: string): void {
   console.error(new MissingI18nKeyError(currentLocale, key, expected))
 }
 
-function runtimeLocaleValue(key: string, expected: string): any {
+function runtimeLocaleValue(key: string, expected: string): unknown {
   const value = localeValue(key)
   if (value === undefined) {
     reportMissingI18nKey(key, expected)
@@ -108,11 +108,11 @@ export function feedbackText(value: LocalizedFeedback | string | undefined): str
   return t(value.key, value.vars) + (value.diagnostic ? " · " + value.diagnostic : "")
 }
 
-export function fillTemplate(text: string, vars: Record<string, any> = {}): string {
+export function fillTemplate(text: string, vars: Record<string, unknown> = {}): string {
   return String(text).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key: string) => {
     const value = key
       .split(".")
-      .reduce((acc: any, part: string) => (record(acc) ? (acc as Record<string, any>)[part] : undefined), vars)
+      .reduce<unknown>((acc, part: string) => (record(acc) ? acc[part] : undefined), vars)
     return value == null ? "" : typeof value === "number" ? formatNumber(value) : String(value)
   })
 }
@@ -128,15 +128,15 @@ export function translationTemplate(key: string): string {
   return value
 }
 
-export function t(key: string, vars?: Record<string, any>): string {
+export function t(key: string, vars?: Record<string, unknown>): string {
   return fillTemplate(translationTemplate(key), vars)
 }
 
-export function tc(key: string, count: number, vars?: Record<string, any>): string {
+export function tc(key: string, count: number, vars?: Record<string, unknown>): string {
   const value = runtimeLocaleValue(key, "plural object")
   if (value === undefined) return fillTemplate(key, { ...vars, count })
   if (record(value)) {
-    const text = (value as Record<string, any>)[count === 1 ? "one" : "other"]
+    const text = value[count === 1 ? "one" : "other"]
     if (typeof text === "string") return fillTemplate(text, { ...vars, count })
   }
   reportMissingI18nKey(key, "plural object")
@@ -191,7 +191,7 @@ function i18nAssetUrl(path: string): string {
   return new URL(path, import.meta.url).href
 }
 
-async function fetchLocaleData(locale: string): Promise<Record<string, any>> {
+async function fetchLocaleData(locale: string): Promise<LocaleCatalog> {
   const url = i18nAssetUrl(`../i18n/${locale}.json`)
   const res = await fetch(url)
   if (!res.ok) {
@@ -235,7 +235,7 @@ export async function loadAllLocales(): Promise<void> {
   const entries = await Promise.all(
     SUPPORTED_LOCALES.map(async (locale) => {
       const data = await fetchLocaleData(locale)
-      return [locale, data] as [string, any]
+      return [locale, data] as const
     }),
   )
   for (const [locale, data] of entries) {
@@ -244,7 +244,7 @@ export async function loadAllLocales(): Promise<void> {
   setI18nReady(true)
 }
 
-/** The page has loaded these catalogs before mounting any text owners. */
+/** The page has loaded these catalogs before mounting text owners. */
 export function loadedLocaleCatalog(locale: string): Readonly<Record<string, unknown>> {
   const normalized = sanitizeLocale(locale)
   const catalog = messages[normalized]
@@ -253,6 +253,6 @@ export function loadedLocaleCatalog(locale: string): Readonly<Record<string, unk
 }
 
 /** Install the page's catalog in its inline Markdown worker. */
-export function setLocaleData(locale: string, data: Record<string, any>): void {
+export function setLocaleData(locale: string, data: Record<string, unknown>): void {
   messages[sanitizeLocale(locale)] = data
 }

@@ -1,3 +1,4 @@
+import { isRecord, rawEventProperties, type ConversationEvent } from "./tree/event-identity"
 import { localeTag, t } from "../utils/i18n"
 // ── SSE Connection Manager ──
 // Manages the Server-Sent Events connection for real-time task updates.
@@ -37,10 +38,7 @@ import {
 import { resetSelectedLiveCursor, selectedLiveReplayQuery } from "./selected-stream-cursor"
 import { AppLog } from "../utils/log"
 import {
-  eventProperties,
   pauseSelectedTaskSseActivity,
-  recordSelectedTaskSseEventActivity,
-  selectedTaskSseActivityStatus,
   taskRuntimeActivityKey,
 } from "./task-runtime-activity"
 import { refreshActiveComposerModelFromSession } from "./composer-model"
@@ -111,7 +109,7 @@ function boundedErrorDetails(error: unknown): string {
   return boundedString(formatErrorDetails(error), SSE_DISPATCH_ERROR_DETAIL_LIMIT)
 }
 
-function payloadKeyDiagnostic(properties: Record<string, any>): Record<string, unknown> {
+function payloadKeyDiagnostic(properties: Record<string, unknown>): Record<string, unknown> {
   const keys = Object.keys(properties).sort()
   return {
     keys: keys.slice(0, SSE_DISPATCH_PAYLOAD_KEY_LIMIT),
@@ -128,31 +126,16 @@ function selectedTaskRuntimeKey(taskID: string): string {
   return taskRuntimeActivityKey({ taskID, startedAt })
 }
 
-function recordSelectedTaskSseUpdate(event: any, taskID: string): void {
-  const task = boardStore.board?.task
-  const activityStatus = selectedTaskSseActivityStatus(event)
-  recordSelectedTaskSseEventActivity({
-    event,
-    task,
-    taskID,
-    active: task?.status === "running" || activityStatus === "running",
-  })
-  const key = selectedTaskRuntimeKey(taskID)
-  if (activityStatus === "inactive") {
-    pauseSelectedTaskSseActivity(key)
-  }
-}
-
 function pauseSelectedTaskSseStreamActivity(taskID: string): void {
   const key = selectedTaskRuntimeKey(taskID)
   if (!key) return
   pauseSelectedTaskSseActivity(key)
 }
 
-function dispatchEventDiagnostic(event: any): Record<string, unknown> {
-  const properties = eventProperties(event)
-  const info = properties.info && typeof properties.info === "object" ? properties.info : undefined
-  const part = properties.part && typeof properties.part === "object" ? properties.part : undefined
+function dispatchEventDiagnostic(event: ConversationEvent): Record<string, unknown> {
+  const properties = rawEventProperties(event)
+  const info = isRecord(properties.info) ? properties.info : undefined
+  const part = isRecord(properties.part) ? properties.part : undefined
   return {
     eventID: event?.event_id || event?.eventID || "",
     taskID: event?.task_id || event?.taskID || properties.taskID || properties.task_id || "",
@@ -171,7 +154,7 @@ function dispatchEventDiagnostic(event: any): Record<string, unknown> {
   }
 }
 
-function dispatchNotificationDetails(errorDetails: string, event: any): string {
+function dispatchNotificationDetails(errorDetails: string, event: unknown): string {
   return boundedString(
     `${errorDetails}\n\nevent diagnostic:\n${jsonSample(dispatchEventDiagnostic(event), SSE_DISPATCH_EVENT_SAMPLE_LIMIT)}`,
     SSE_DISPATCH_EVENT_SAMPLE_LIMIT + SSE_DISPATCH_ERROR_DETAIL_LIMIT,
@@ -473,7 +456,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
         // tree-writer's `let it crash` is meaningless if onEvent silently
         // swallows malformed input or dispatch failures. Both paths surface
         // through AppLog so the operator can diagnose an empty panel.
-        let event: any
+        let event: ConversationEvent
         try {
           event = JSON.parse(data)
         } catch (error) {
@@ -499,7 +482,6 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
             }
             return
           }
-          recordSelectedTaskSseUpdate(event, taskID)
           if (event.type === "task.live_replay_expired") {
             liveReplayExpiredClose = true
             resetSelectedLiveCursor()
@@ -561,7 +543,7 @@ export function stopSSE() {
 
 // ── Unified Work Ledger change stream ──
 let workLedgerStream: { handle: StreamHandle; authority: ApiAuthority } | null = null
-let workLedgerRetryTimer: any = null
+let workLedgerRetryTimer: ReturnType<typeof setTimeout> | null = null
 export type WorkLedgerStreamEvent = Exclude<WorkLedgerEvent, { type: "mailbox.changed" | "work-ledger.heartbeat" }>
 
 const workLedgerChangeHandlers = new Set<(event: WorkLedgerStreamEvent) => void>()

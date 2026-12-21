@@ -295,7 +295,7 @@ export function createConversationController(props: ConversationProps): Conversa
   const [homePromptMount, setHomePromptMount] = createSignal<HTMLElement | null>(null)
   const [homeAfterMount, setHomeAfterMount] = createSignal<HTMLElement | null>(null)
   const isSessionSource = () => boardStore.selectedSource?.kind === "session"
-  const sessionBoard = () => (isSessionSource() ? (boardStore.board as any) : null)
+  const sessionBoard = () => (isSessionSource() && boardStore.board?.kind === "session" ? boardStore.board : null)
   const emptyMissionSource = createMemo(() => {
     const source = boardStore.selectedSource
     const board = boardStore.board
@@ -324,20 +324,20 @@ export function createConversationController(props: ConversationProps): Conversa
     const taskID = currentTaskID()
     const tasks = [...boardStore.tasks, ...boardStore.pendingTasks]
     if (taskID) {
-      return tasks.find((item: any) => item?.task?.id === taskID || item?.id === taskID) || null
+      return tasks.find((item) => item.task.id === taskID) || null
     }
     return null
   }
   const taskContextID = () => {
     const item = taskContextItem()
-    return currentTaskID() || String(item?.task?.id || item?.id || "")
+    return currentTaskID() || String(item?.task?.id || "")
   }
   const selectedTaskItem = () => {
     const taskID = currentTaskID()
     if (!taskID) return null
     return (
-      boardStore.tasks.find((item: any) => item?.task?.id === taskID) ||
-      boardStore.pendingTasks.find((item: any) => item?.task?.id === taskID || item?.id === taskID) ||
+      boardStore.tasks.find((item) => item.task.id === taskID) ||
+      boardStore.pendingTasks.find((item) => item.task.id === taskID) ||
       null
     )
   }
@@ -351,13 +351,13 @@ export function createConversationController(props: ConversationProps): Conversa
     const item = selectedTaskItem() || taskContextItem()
     const ledgerTask = currentTaskID() ? workLedgerTaskExecution(currentTaskID()) : null
     return clipText(
-      item?.task?.title || item?.overview?.headline || selectedBoardTask()?.title || ledgerTask?.title || currentTaskID(),
+      item?.task?.title || selectedBoardTask()?.title || ledgerTask?.title || currentTaskID(),
     )
   }
   const selectedTaskStatus = () => {
     if (isSessionSource()) return String(sessionBoard()?.status || "")
     const item = selectedTaskItem() || taskContextItem()
-    if (item?._pending) return "running"
+    if (item && "requestID" in item) return "running"
     return String(item?.task?.status || selectedBoardTask()?.status || "")
   }
   const selectedTaskPresentationStatus = () => selectedTaskStatus().trim() || "idle"

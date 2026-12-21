@@ -1,3 +1,10 @@
+import type {
+  SessionConversationResponse, TaskConversationResponse, TaskConversationEventsResponse,
+  TaskConversationHistoryResponse, VisibleMessageWithParts,
+} from "@opencorvus-ai/sdk"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { eventTaskID, isRecord, type ConversationEvent } from "./tree/event-identity"
+import type { TaskBoard } from "../store/board"
 import { t } from "../utils/i18n"
 import { batch, createSignal } from "solid-js"
 import {
@@ -42,10 +49,8 @@ import {
   validateConversationAgentView,
 } from "../store/conversation-agents"
 import {
-  eventTaskID,
   recordSelectedTaskSseEventActivity,
   recordSelectedTaskSseSnapshot,
-  selectedTaskSseActivityAt,
 } from "./task-runtime-activity"
 import { formatErrorDetails } from "./diagnostics"
 import { AppLog } from "../utils/log"
@@ -59,13 +64,7 @@ import { preparePermissionInteractions } from "../utils/permission-interaction"
 import { prepareQuestionSnapshot } from "../utils/question-interaction"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
 
-type EventReplay = {
-  cursor: number
-  latestSequence: number
-  complete: boolean
-  limit: number
-  sinceTimestamp: number | null
-}
+type EventReplay = Required<TaskConversationEventsResponse["eventReplay"]>
 
 const INITIAL_CONVERSATION_TAIL_LIMIT = 80
 const historyPageReader = new ConversationHistoryPageReader()
@@ -155,8 +154,8 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
-function parseEventReplay(raw: any): EventReplay {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+function parseEventReplay(raw: unknown): EventReplay {
+  if (!isRecord(raw)) {
     throw new Error("conversation hydrate missing eventReplay")
   }
   const replay = {
@@ -178,23 +177,27 @@ function parseEventReplay(raw: any): EventReplay {
   if (replay.sinceTimestamp !== null && !Number.isFinite(replay.sinceTimestamp)) {
     throw new Error(`conversation eventReplay.sinceTimestamp invalid: ${JSON.stringify(raw)}`)
   }
+  if (typeof raw.complete !== "boolean" || replay.cursor > replay.latestSequence ||
+      (!replay.complete && replay.cursor === replay.latestSequence)) {
+    throw new Error("conversation eventReplay inconsistent bounds")
+  }
   return replay
 }
 
-function requireArray(raw: any, name: string): any[] {
+function requireArray<T = unknown>(raw: unknown, name: string): T[] {
   if (!Array.isArray(raw)) throw new Error(`conversation payload ${name} must be an array`)
   return raw
 }
 
-function requireObject(raw: any, name: string): Record<string, any> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+function requireObject(raw: unknown, name: string): Record<string, unknown> {
+  if (!isRecord(raw)) {
     throw new Error(`conversation payload ${name} must be an object`)
   }
   return raw
 }
 
 function parseConversationTurnArtifacts(
-  raw: any,
+  raw: unknown,
 ): Array<NonNullable<import("../store/card-tree").CardNode["turnArtifacts"]>[number]> {
   return requireArray(raw, "turn artifacts").map((value, index) => {
     const summary = requireObject(value, `turn artifacts[${index}]`)
@@ -259,7 +262,7 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   batch(() => applyConversationTurnArtifacts(summaries))
 }
 
-function requireNonnegativeInteger(raw: any, name: string): number {
+function requireNonnegativeInteger(raw: unknown, name: string): number {
   const value = Number(raw)
   if (!Number.isInteger(value) || value < 0) {
     throw new Error(`conversation payload ${name} must be a nonnegative integer`)
@@ -267,7 +270,7 @@ function requireNonnegativeInteger(raw: any, name: string): number {
   return value
 }
 
-function parseRewindCursor(raw: any): number | null {
+function parseRewindCursor(raw: unknown): number | null {
   if (raw === null || raw === undefined) return null
   const value = Number(raw)
   if (!Number.isFinite(value) || value <= 0) {
@@ -276,50 +279,30 @@ function parseRewindCursor(raw: any): number | null {
   return value
 }
 
-function transcriptActivityTimestamp(transcript: any[]): number {
+function transcriptActivityTimestamp(transcript: VisibleMessageWithParts[]): number {
   let activityAt = 0
   for (const message of transcript) {
     const messageTime = message?.info?.time
-    activityAt = Math.max(activityAt, Number(messageTime?.completed || messageTime?.created || 0))
+    activityAt = Math.max(activityAt, Number((messageTime && "completed" in messageTime && messageTime.completed) || messageTime?.created || 0))
     for (const part of Array.isArray(message?.parts) ? message.parts : []) {
-      activityAt = Math.max(activityAt, Number(part?.time?.end || part?.time?.start || 0))
+      const time: unknown = "time" in part ? part.time : undefined
+      if (isRecord(time)) activityAt = Math.max(activityAt, Number(time.end || time.start || 0))
     }
   }
   return activityAt
 }
 
-function selectedTaskActivityTimestamp(input: { events: any[]; transcript: any[]; taskID: string }): number {
-  let activityAt = transcriptActivityTimestamp(input.transcript)
-  for (const event of input.events) {
-    const taskID = eventTaskID(event)
-    if (taskID && taskID !== input.taskID) continue
-    activityAt = Math.max(activityAt, selectedTaskSseActivityAt(event))
-  }
-  return activityAt
-}
-
 function recordHydratedSelectedTaskActivity(input: {
-  board: Record<string, unknown>
-  events: any[]
-  transcript: any[]
+  board: TaskBoard
+  transcript: VisibleMessageWithParts[]
   taskID: string
 }): void {
-  const task = (input.board as any).task
+  const task = input.board.task
   recordSelectedTaskSseSnapshot({
     task,
     taskID: input.taskID,
-    active: task?.status === "running",
-    activityAt: selectedTaskActivityTimestamp(input),
-  })
-}
-
-function recordReplayedSelectedTaskEventActivity(taskID: string, event: any): void {
-  const task = boardStore.board?.task
-  recordSelectedTaskSseEventActivity({
-    event,
-    task,
-    taskID,
-    active: task?.status === "running",
+    active: task.status === "running",
+    activityAt: transcriptActivityTimestamp(input.transcript),
   })
 }
 
@@ -330,22 +313,30 @@ function rollbackConversationProjection(cause: string, scrollIntent: "preserve" 
 }
 
 function commitConversationEvents(input: {
-  events: any[]
+  events: ConversationEvent[]
   cause: string
   taskID?: string
   assertActive?: () => void
 }): void {
+  const accepted: ConversationEvent[] = []
   batch(() => {
     try {
       deferConversationTreeProjection(() => {
         for (const event of input.events) {
           input.assertActive?.()
-          if (input.taskID) recordReplayedSelectedTaskEventActivity(input.taskID, event)
-          if (conversationEventOwner(event?.type) === "tree-writer") {
-            replayTaskEventToTree(event)
-          }
+          const owner = eventTaskID(event)
+          if (input.taskID && owner && owner !== input.taskID) throw new Error("conversation replay task identity mismatch")
+          if (conversationEventOwner(event.type) === "tree-writer" && replayTaskEventToTree(event) === false) continue
+          if (input.taskID) accepted.push(event)
         }
       })
+      input.assertActive?.()
+      const task = boardStore.board?.task
+      if (task?.time?.started && input.taskID) {
+        for (const event of accepted) recordSelectedTaskSseEventActivity({
+          event, task, taskID: input.taskID,
+        })
+      }
     } catch (error) {
       if (
         !(error instanceof ApiAuthorityChangedError) &&
@@ -395,8 +386,8 @@ export function mergeSessionConnectionSnapshot(
     throw new Error(`session.connected payload belongs to ${sessionID || "<missing>"}, expected ${source.id}`)
   }
   const snapshot = requireObject(envelope.conversationSnapshot, "session.connected conversationSnapshot")
-  const changes = requireArray(snapshot.changes, "session.connected conversationSnapshot.changes")
-  const transcript = requireArray(snapshot.transcript, "session.connected conversationSnapshot.transcript")
+  const changes = requireArray<SessionConversationResponse["board"]["changes"][number]>(snapshot.changes, "session.connected conversationSnapshot.changes")
+  const transcript = requireArray<VisibleMessageWithParts>(snapshot.transcript, "session.connected conversationSnapshot.transcript")
   const view = requireObject(snapshot.view, "session.connected conversationSnapshot.view")
   const agentView = requireObject(
     snapshot.agentView,
@@ -517,21 +508,12 @@ function assertActiveTailMerge(taskID: string, epoch: number, signal: AbortSigna
   if (activeTaskID() !== taskID) throw new DOMException("Conversation tail merge task changed", "AbortError")
 }
 
-function linkedReplayController(signal?: AbortSignal): AbortController {
+function linkedReplayController(parent?: AbortSignal) {
   const controller = new AbortController()
-  if (!signal) return controller
-  if (signal.aborted) {
-    controller.abort(signal.reason ?? new DOMException("Conversation replay aborted", "AbortError"))
-    return controller
-  }
-  signal.addEventListener(
-    "abort",
-    () => {
-      controller.abort(signal.reason ?? new DOMException("Conversation replay aborted", "AbortError"))
-    },
-    { once: true },
-  )
-  return controller
+  const abort = () => controller.abort(parent.reason)
+  if (parent?.aborted) abort()
+  else parent?.addEventListener("abort", abort, { once: true })
+  return { controller, release: () => parent?.removeEventListener("abort", abort) }
 }
 
 function waitForReplayTurn(signal: AbortSignal): Promise<void> {
@@ -564,16 +546,19 @@ async function continueConversationReplay(
     assertActive()
     await waitForReplayTurn(signal)
     const sinceQuery =
-      replay.sinceTimestamp === null ? "" : `&since=${encodeURIComponent(String(replay.sinceTimestamp))}`
+      initialReplay.sinceTimestamp === null ? "" : `&since=${encodeURIComponent(String(initialReplay.sinceTimestamp))}`
     assertActive()
-    const page = await apiJson(
-      `task/${encodeURIComponent(taskID)}/conversation/events?directory=${encodeURIComponent(directory)}&after=${encodeURIComponent(String(replay.cursor))}&until=${encodeURIComponent(String(replay.latestSequence))}&limit=${encodeURIComponent(String(replay.limit))}${sinceQuery}`,
+    const page = await apiJson<TaskConversationEventsResponse>(
+      `task/${encodeURIComponent(taskID)}/conversation/events?directory=${encodeURIComponent(directory)}&after=${encodeURIComponent(String(replay.cursor))}&until=${encodeURIComponent(String(initialReplay.latestSequence))}&limit=${encodeURIComponent(String(initialReplay.limit))}${sinceQuery}`,
       { signal, authority },
     )
     assertActive()
-    const events = requireArray(page?.events, "events")
+    const events = requireArray<ConversationEvent>(page?.events, "events")
     const nextReplay = parseEventReplay(page?.eventReplay)
-    if (!nextReplay.complete && nextReplay.cursor <= replay.cursor) {
+    if (projectDirectoryKey(conversationSourceDirectory({ kind: "task", id: taskID })) !== projectDirectoryKey(directory))
+      throw new DOMException("Conversation replay directory changed", "AbortError")
+    if (nextReplay.latestSequence !== initialReplay.latestSequence || nextReplay.cursor < replay.cursor ||
+        (!nextReplay.complete && nextReplay.cursor === replay.cursor)) {
       throw new Error(`conversation replay cursor did not advance: cursor=${replay.cursor}, next=${nextReplay.cursor}`)
     }
     commitConversationEvents({
@@ -582,6 +567,8 @@ async function continueConversationReplay(
       cause: "conversation-protocol-replay",
       assertActive,
     })
+    assertActive()
+    setTaskSequence(nextReplay.cursor)
     replay = nextReplay
   }
   return replay
@@ -629,11 +616,15 @@ export async function hydrateConversation(
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   retireConversationSource()
-  const controller = linkedReplayController(options.signal)
+  const { controller, release } = linkedReplayController(options.signal)
+  const selection = boardStore.selectEpoch
   replayAbort = controller
   const epoch = replayEpoch
   const signal = controller.signal
-  let backgroundReplay = false
+  const assertActive = () => {
+    assertActiveReplay(source, epoch, signal, authority)
+    if (selection !== boardStore.selectEpoch) throw new DOMException("Replay selection changed", "AbortError")
+  }
   try {
     const tailLimit = Math.max(
       1,
@@ -641,35 +632,38 @@ export async function hydrateConversation(
     )
     const requestDirectory = conversationRequestDirectory(source, options.directory)
     if (requestDirectory) registerConversationSourceDirectory(source, requestDirectory)
-    const data = await apiJson(conversationHydratePath(source, tailLimit, requestDirectory), { signal, authority })
-    assertActiveReplay(source, epoch, signal, authority)
-    const board = requireObject(data?.board, "board")
+    const data = await apiJson<TaskConversationResponse | SessionConversationResponse>(conversationHydratePath(source, tailLimit, requestDirectory), { signal, authority })
+    assertActive()
+    requireObject(data?.board, "board")
+    const board = data.board
     const rootSessionID = hydratedConversationRootSessionID(source, board)
     const responseDirectory = source.kind === "task" ? hydratedTaskDirectory(board, source.id) : requestDirectory
-    const transcript = requireArray(data?.transcript, "transcript")
-    const pendingQuestions = source.kind === "session" ? requireArray(data?.pendingQuestions, "pendingQuestions") : []
+    const transcript = requireArray<VisibleMessageWithParts>(data?.transcript, "transcript")
+    const session = "pendingQuestions" in data ? data : undefined
+    const pendingQuestions = source.kind === "session" ? requireArray(session?.pendingQuestions, "pendingQuestions") : []
     const pendingPermissions =
-      source.kind === "session" ? requireArray(data?.pendingPermissions, "pendingPermissions") : []
-    const events = requireArray(data?.events, "events")
+      source.kind === "session" ? requireArray(session?.pendingPermissions, "pendingPermissions") : []
+    const events = requireArray<ConversationEvent>(data?.events, "events")
     const view = requireObject(data?.view, "view")
     const agentView = requireObject(data?.agentView, "agentView") as unknown as ConversationAgentView
     const turnArtifacts = parseConversationTurnArtifacts(data?.turnArtifacts)
     const replay =
       source.kind === "task"
-        ? parseEventReplay(data?.eventReplay)
+        ? parseEventReplay("eventReplay" in data ? data.eventReplay : undefined)
         : { cursor: 0, latestSequence: 0, complete: true, limit: CONVERSATION_HISTORY_PAGE_LIMIT, sinceTimestamp: null }
     const history = parseHistoryState(data?.history)
-    const rewindCursor = parseRewindCursor((board as any).rewindCursor)
-    const lastSequence = source.kind === "task" ? requireNonnegativeInteger(data?.lastSequence, "lastSequence") : 0
+    const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
+    if (source.kind === "task") requireNonnegativeInteger("lastSequence" in data ? data.lastSequence : undefined, "lastSequence")
     const preparedQuestions = prepareQuestionSnapshot(
       pendingQuestions,
-      source.kind === "session" ? requireArray(data?.resolvedQuestions, "resolvedQuestions") : [],
+      source.kind === "session" ? requireArray(session?.resolvedQuestions, "resolvedQuestions") : [],
       responseDirectory,
     )
     const preparedPermissions = preparePermissionInteractions(pendingPermissions, responseDirectory)
     const preparedConversation = prepareConversationView(view, transcript)
     validateConversationBoardInteractions(board, [...preparedQuestions, ...preparedPermissions])
-    if (source.kind === "task") validateBoardData(board)
+    const taskBoard = "task" in board ? board : undefined
+    if (source.kind === "task") validateBoardData(taskBoard)
     validateConversationAgentView(agentView, {
       rootSessionID,
     })
@@ -688,24 +682,24 @@ export async function hydrateConversation(
           commitStandaloneQuestionInteractions(preparedQuestions)
           commitStandalonePermissionInteractions(preparedPermissions)
           if (source.kind === "task") {
-            setBoardData(board, { notifyProjection: false })
-            setTaskSequence(Number.isFinite(lastSequence) && lastSequence > 0 ? lastSequence : 0)
+            setBoardData(taskBoard, { notifyProjection: false })
           } else {
             setBoardStore("board", board)
-            setTaskSequence(0)
           }
           commitPreparedConversationView(preparedConversation)
-          hydrateConversationAgentView(sourceKey(source), agentView, { validated: true, snapshotSequence: lastSequence })
+          hydrateConversationAgentView(sourceKey(source), agentView, { validated: true, snapshotSequence: replay.cursor })
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,
             ...(source.kind === "task" ? { taskID: source.id } : {}),
             cause: "conversation-hydrate-events",
-            assertActive: () => assertActiveReplay(source, epoch, signal, authority),
+            assertActive,
           })
         })
         artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
+        assertActive()
+        setTaskSequence(replay.cursor)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === replayEpoch)
           rollbackConversationProjection(`${hydrateCause}-rollback`, options.scrollIntent ?? "preserve")
@@ -718,36 +712,21 @@ export async function hydrateConversation(
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source })
     if (source.kind === "task") {
       recordHydratedSelectedTaskActivity({
-        board,
-        events,
+        board: taskBoard,
         transcript,
         taskID: source.id,
       })
     }
 
-    if (source.kind === "task" && history.hasMore && !replay.complete) {
-      backgroundReplay = true
-      void continueConversationReplay(source.id, directory, replay, () => assertActiveReplay(source, epoch, signal, authority), signal, authority)
-        .catch((error) => {
-          if (!isApiAuthorityCurrent(authority)) return
-          if (error instanceof DOMException && error.name === "AbortError") return
-          logConversationAsyncError(t("stream.replay"), error, {
-            taskID: source.id,
-            source: "background-replay",
-          })
-        })
-        .finally(() => {
-          if (replayAbort === controller) replayAbort = null
-        })
-      return Math.max(lastSequence, replay.latestSequence)
-    }
     const finalReplay =
       source.kind === "task"
-        ? await continueConversationReplay(source.id, directory, replay, () => assertActiveReplay(source, epoch, signal, authority), signal, authority)
+        ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority)
         : replay
-    return Math.max(lastSequence, finalReplay.latestSequence)
+    assertActive()
+    return finalReplay.cursor
   } finally {
-    if (replayAbort === controller && !backgroundReplay) replayAbort = null
+    release()
+    if (replayAbort === controller) replayAbort = null
   }
 }
 
@@ -767,30 +746,38 @@ export async function mergeLatestConversationTail(
   const directory = options.directory?.trim() || conversationSourceDirectory({ kind: "task", id: selectedTaskID })
   cancelConversationReplay()
   cancelConversationHistoryPage()
-  const controller = linkedReplayController(options.signal)
+  const { controller, release } = linkedReplayController(options.signal)
+  const selection = boardStore.selectEpoch
   tailMergeAbort = controller
   const epoch = ++tailMergeEpoch
   const signal = controller.signal
+  const assertActive = () => {
+    assertActiveTailMerge(selectedTaskID, epoch, signal, authority)
+    if (selection !== boardStore.selectEpoch) throw new DOMException("Tail selection changed", "AbortError")
+  }
   try {
     const tailLimit = Math.max(
       1,
       Math.floor(Number(options.tailLimit ?? INITIAL_CONVERSATION_TAIL_LIMIT) || INITIAL_CONVERSATION_TAIL_LIMIT),
     )
-    const data = await apiJson(
+    const data = await apiJson<TaskConversationResponse>(
       `task/${encodeURIComponent(selectedTaskID)}/conversation?directory=${encodeURIComponent(directory)}&tail_limit=${encodeURIComponent(String(tailLimit))}`,
       { signal, authority },
     )
-    assertActiveTailMerge(selectedTaskID, epoch, signal, authority)
-    const board = requireObject(data?.board, "board")
-    const transcript = requireArray(data?.transcript, "transcript")
-    const events = requireArray(data?.events, "events")
+    assertActive()
+    requireObject(data?.board, "board")
+    const board = data.board
+    const transcript = requireArray<VisibleMessageWithParts>(data?.transcript, "transcript")
+    const events = requireArray<ConversationEvent>(data?.events, "events")
     const view = requireObject(data?.view, "view")
     const agentView = requireObject(data?.agentView, "agentView") as unknown as ConversationAgentView
     const turnArtifacts = parseConversationTurnArtifacts(data?.turnArtifacts)
     const history = parseHistoryState(data?.history)
     const replay = parseEventReplay(data?.eventReplay)
-    const rewindCursor = parseRewindCursor((board as any).rewindCursor)
-    const lastSequence = requireNonnegativeInteger(data?.lastSequence, "lastSequence")
+    const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
+    requireNonnegativeInteger(data?.lastSequence, "lastSequence")
+    if (projectDirectoryKey(hydratedTaskDirectory(board, selectedTaskID)) !== projectDirectoryKey(directory))
+      throw new Error("Conversation tail directory mismatch")
     const preparedConversation = prepareConversationView(view, transcript)
     validateConversationBoardInteractions(board)
     validateBoardData(board)
@@ -809,17 +796,19 @@ export async function mergeLatestConversationTail(
           })
           setBoardData(board, { notifyProjection: false })
           commitPreparedConversationView(preparedConversation)
-          hydrateConversationAgentView(sourceKey({ kind: "task", id: selectedTaskID }), agentView, { validated: true, snapshotSequence: lastSequence })
+          hydrateConversationAgentView(sourceKey({ kind: "task", id: selectedTaskID }), agentView, { validated: true, snapshotSequence: replay.cursor })
           setHydratedRewindCursor(rewindCursor)
           commitConversationEvents({
             events,
             taskID: selectedTaskID,
             cause: "conversation-tail-merge-events",
-            assertActive: () => assertActiveTailMerge(selectedTaskID, epoch, signal, authority),
+            assertActive,
           })
         })
         artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
+        assertActive()
+        setTaskSequence(replay.cursor)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === tailMergeEpoch)
           rollbackConversationProjection("conversation-tail-merge-rollback")
@@ -832,17 +821,15 @@ export async function mergeLatestConversationTail(
     setHistoryState(history)
     recordHydratedSelectedTaskActivity({
       board,
-      events,
       transcript,
       taskID: selectedTaskID,
     })
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID } })
-    const assertActive = () => assertActiveTailMerge(selectedTaskID, epoch, signal, authority)
-    const finalReplay = await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority)
+    await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority)
     assertActive()
     // Advance the stream only once the entire bounded snapshot has committed.
-    setTaskSequence(Math.max(boardStore.taskSequence, lastSequence, finalReplay.latestSequence))
   } finally {
+    release()
     if (tailMergeAbort === controller) tailMergeAbort = null
   }
 }
@@ -910,7 +897,7 @@ async function loadOlderConversationHistoryPage(
   const epoch = historyEpoch
   try {
     assertActiveHistory(source, epoch, controller.signal, authority)
-    const page = await apiJson(
+    const page = await apiJson<TaskConversationHistoryResponse>(
       conversationHistoryPath(source, {
         directory,
         before,
@@ -921,8 +908,8 @@ async function loadOlderConversationHistoryPage(
       { signal: controller.signal, authority },
     )
     assertActiveHistory(source, epoch, controller.signal, authority)
-    const transcript = requireArray(page?.transcript, "transcript")
-    const events = requireArray(page?.events, "events")
+    const transcript = requireArray<VisibleMessageWithParts>(page?.transcript, "transcript")
+    const events = requireArray<ConversationEvent>(page?.events, "events")
     const view = requireObject(page?.view, "view")
     const nextHistory = parseHistoryState(page?.history)
     if (transcript.length === 0 && events.length === 0) {

@@ -107,14 +107,15 @@ function handlePartDelta(event: any): void {
   // currently active for the session (spec §3.3 — primary failure mode).
   const cardBefore = cardTreeStore.cards[target.cardID]
   const wasHiddenSessionCard = shouldHideSessionCard(cardBefore)
-  setCardTreeStore("cards", target.cardID, "parts", target.index, "text", value)
+  const previous = cardBefore.parts[target.index]
+  if (previous?.type !== "text" && previous?.type !== "reasoning")
+    throw new Error("message.part.delta requires a text or reasoning part")
+  setCardTreeStore("cards", target.cardID, "parts", target.index, { ...previous, text: value })
   markCardStatsDirty(target.cardID)
   const deltaPart = cardTreeStore.cards[target.cardID]?.parts?.[target.index]
   if (
     deltaPart &&
-    (deltaPart.type === "text" || deltaPart.type === "reasoning") &&
-    deltaPart.kind !== "context" &&
-    deltaPart.source !== "system"
+    (deltaPart.type === "reasoning" || (deltaPart.type === "text" && deltaPart.kind !== "context" && deltaPart.source !== "system"))
   ) {
     const deltaMessageID = String(deltaPart.messageID || "")
     const deltaOwner = deltaMessageID

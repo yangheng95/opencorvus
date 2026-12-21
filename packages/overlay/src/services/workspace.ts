@@ -256,7 +256,7 @@ export async function chooseWorkspaceDirectory(options: {
 }
 
 export async function loadDiscoveredProjects(authority = captureApiAuthority()): Promise<ProjectDiscovery> {
-  const result = await apiJson("global/projects/discover", { authority })
+  const result = await apiJson<ProjectDiscovery>("global/projects/discover", { authority })
   const root = typeof result?.root === "string" ? result.root : ""
   const defaultDirectory = typeof result?.defaultDirectory === "string" ? result.defaultDirectory.trim() : ""
   const projects = Array.isArray(result?.projects)

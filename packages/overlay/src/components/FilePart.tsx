@@ -1,3 +1,4 @@
+import { previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import {
   DIRECTORY_REFERENCE_MIME,
@@ -298,7 +299,8 @@ function FolderReference(props: { url: string; name: string; label: string; stor
   const [opening, setOpening] = createSignal(false)
   const [failure, setFailure] = createSignal<{ kind: "outside-project" } | { kind: "read"; cause: unknown }>()
   let mounted = true
-  onCleanup(() => { mounted = false })
+  const subscription = previewSubscription()
+  onCleanup(() => { mounted = false; subscription.retire() })
 
   async function open(origin: HTMLButtonElement) {
     const directory = selectedConversationDirectory()
@@ -316,6 +318,7 @@ function FolderReference(props: { url: string; name: string; label: string; stor
       return
     }
     setOpening(true)
+    const signal = subscription.replace()
     try {
       const result = await revealFileExplorerFolder({
         directory: explorerDirectory,
@@ -325,7 +328,7 @@ function FolderReference(props: { url: string; name: string; label: string; stor
       }, async () => {
         if (!stored) return serverFileUrlPath(url, directory)
         if (!isStoredAttachmentUrl(url)) throw new TypeError("Invalid stored folder reference URL")
-        const blob = await fetchResourceAsBlob(url, { authority })
+        const blob = await fetchResourceAsBlob(url, { authority, signal })
         const manifest = JSON.parse(await blob.text())
         return DirectoryReferenceManifestSchema.parse(manifest).path
       }, () => ownsSource() && projectDirectoryKey(activeDirectory()) === projectDirectoryKey(directory))
@@ -498,9 +501,23 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
 
 // ── Auth-proxied media ──
 // Blob lifetime is owned by the module-level cache in services/api —
-// remounts do not revoke URLs, so these components do not need onCleanup.
+// remounts retire their reads without revoking URLs owned by the cache.
 // `initialValue` seeds the resource signal from the cache so a cache-hit
 // path renders on the first tick without a spinner flash.
+
+function createObjectUrlRead(url: () => string, rendition = false) {
+  const subscription = previewSubscription()
+  onCleanup(subscription.retire)
+  return createResource(
+    () => ({ url: url(), authority: captureApiAuthority() }),
+    (source, { refetching }) => fetchResourceAsObjectUrl(source.url, {
+      authority: source.authority,
+      signal: subscription.replace(),
+      reuseRenditionError: rendition && refetching === false,
+    }),
+    { initialValue: peekResourceObjectUrl(url()) },
+  )
+}
 
 function AuthedImage(props: {
   url: string
@@ -517,16 +534,7 @@ function AuthedImage(props: {
   const previewUrl = () => attachmentImagePreviewUrl(props.url)
   const displayUrl = () =>
     thumbnail() ? `${props.url}?variant=${SCREENSHOT_BROWSER_THUMBNAIL_VARIANT}` : previewUrl()
-  const [objectUrl, { refetch }] = createResource(
-    () => ({ url: displayUrl(), authority: captureApiAuthority() }),
-    (source, { refetching }) => fetchResourceAsObjectUrl(source.url, {
-      authority: source.authority,
-      reuseRenditionError: refetching === false,
-    }),
-    {
-      initialValue: peekResourceObjectUrl(displayUrl()),
-    },
-  )
+  const [objectUrl, { refetch }] = createObjectUrlRead(displayUrl, true)
 
   return (
     <Show when={!objectUrl.error} fallback={
@@ -560,13 +568,7 @@ function AuthedImage(props: {
 }
 
 function AuthedVideo(props: { url: string; name: string; displayLabel?: string; mime: string; readingStateKey?: string }) {
-  const [objectUrl, { refetch }] = createResource(
-    () => ({ url: props.url, authority: captureApiAuthority() }),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
-    {
-      initialValue: peekResourceObjectUrl(props.url),
-    },
-  )
+  const [objectUrl, { refetch }] = createObjectUrlRead(() => props.url)
   return (
     <Show when={!objectUrl.error} fallback={<LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()} />}>
       <Show when={!objectUrl.loading && objectUrl()} fallback={<div role="status">{t("common.loading")}</div>}>
@@ -606,14 +608,14 @@ function MediaPlayer(props: { kind: "audio" | "video"; src: string; label: strin
     let media: HTMLMediaElement | undefined
     const position = current.owner ? artifactMediaPosition(current.owner.id, current.owner.authority) : undefined
     onCleanup(() => {
-      if (!current.owner || !media) return
-      if (
+      if (!media) return
+      media.pause()
+      if (current.owner &&
         media.readyState >= HTMLMediaElement.HAVE_METADATA &&
         Number.isFinite(media.duration) && media.duration > 0 && Number.isFinite(media.currentTime)
       ) {
         setArtifactMediaPosition(current.owner.id, media.currentTime, current.owner.authority)
       }
-      media.pause()
     })
     return <Dynamic
       component={current.kind}
@@ -629,13 +631,7 @@ function MediaPlayer(props: { kind: "audio" | "video"; src: string; label: strin
 }
 
 function AuthedAudio(props: { url: string; name: string; displayLabel?: string; mime: string; readingStateKey?: string }) {
-  const [objectUrl, { refetch }] = createResource(
-    () => ({ url: props.url, authority: captureApiAuthority() }),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
-    {
-      initialValue: peekResourceObjectUrl(props.url),
-    },
-  )
+  const [objectUrl, { refetch }] = createObjectUrlRead(() => props.url)
   return (
     <Show when={!objectUrl.error} fallback={<LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()} />}>
       <Show when={!objectUrl.loading && objectUrl()} fallback={<div role="status">{t("common.loading")}</div>}>
@@ -666,13 +662,7 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
 }
 
 function StoredPdfPreview(props: { url: string; name: string; displayLabel?: string; inlineDownload?: boolean }) {
-  const [objectUrl, { refetch }] = createResource(
-    () => ({ url: props.url, authority: captureApiAuthority() }),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
-    {
-      initialValue: peekResourceObjectUrl(props.url),
-    },
-  )
+  const [objectUrl, { refetch }] = createObjectUrlRead(() => props.url)
   return (
     <Show when={!objectUrl.error} fallback={<LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()} />}>
       <Show when={!objectUrl.loading && objectUrl()} fallback={<div role="status">{t("common.loading")}</div>}>

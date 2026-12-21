@@ -1,3 +1,5 @@
+import type { Board, TaskBoard } from "../store/board"
+import type { TaskDebugTaskRootIngressesResponse } from "@opencorvus-ai/sdk"
 import {
   type WorkLedgerTaskRow,
   type WorkLedgerChatRow,
@@ -871,32 +873,30 @@ export async function copyActiveConversationDebug(ownsAction: () => boolean): Pr
   assertDebugSelectionCurrent(selectedSource)
   const taskRootIngressDebug =
     selectedSource.kind === "task"
-      ? await apiJson<{ status: "available"; entries: any[] } | { status: "unavailable"; error: string }>(
+      ? await apiJson<TaskDebugTaskRootIngressesResponse>(
           taskScopedPath(selectedSource.id, String(selectedSource.directory), "/debug/task-root-ingresses"),
         )
       : undefined
   if (!ownsAction()) return
   assertDebugSelectionCurrent(selectedSource)
-  const debugBoard =
-    selectedSource.kind === "session"
-      ? { ...boardStore.board }
-      : {
-          ...boardStore.board,
-          ...(taskRootIngressDebug?.status === "available" ? { taskRootIngresses: taskRootIngressDebug.entries } : {}),
-          ...(taskRootIngressDebug?.status === "unavailable"
-            ? { taskRootIngressDebugError: taskRootIngressDebug.error }
-            : {}),
-        }
+  const board = boardStore.board
+  function isTaskBoard(value: Board | null): value is TaskBoard {
+    return Boolean(value?.task)
+  }
   const debugCardTree =
     selectedSource.kind === "session"
       ? ({ cards: { ...cardTreeStore.cards }, order: [...cardTreeStore.order] } as typeof cardTreeStore)
       : cardTreeStore
   const blob =
     selectedSource.kind === "session"
-      ? buildChatDebugBlob(debugBoard, selectedSource, debugCardTree, persistedChat!)
+      ? buildChatDebugBlob(board?.kind === "session" ? board : undefined, selectedSource, debugCardTree, persistedChat!)
       : selectedTaskFailure
         ? buildTaskSelectionErrorDebugBlob(selectedTaskFailure, appStore.enginePaths)
-        : buildTaskDebugBlob(debugBoard, selectedSource, appStore.enginePaths)
+        : buildTaskDebugBlob(isTaskBoard(board) ? {
+            ...board,
+            ...(taskRootIngressDebug?.status === "available" ? { taskRootIngresses: taskRootIngressDebug.entries } : {}),
+            ...(taskRootIngressDebug?.status === "unavailable" ? { taskRootIngressDebugError: taskRootIngressDebug.error } : {}),
+          } : undefined, selectedSource, appStore.enginePaths)
   if (!blob) {
     throw new Error(selectedSource.kind === "session" ? "No active chat session" : "No active task")
   }

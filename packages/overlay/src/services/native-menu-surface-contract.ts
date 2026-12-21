@@ -58,6 +58,7 @@ export interface NativeMenuSurfaceModel {
   theme: string
   scale: number
   language: string
+  title: string
   variant: NativeMenuSurfaceVariant
   maxHeight?: number
   groups: NativeMenuSurfaceGroup[]
@@ -85,4 +86,40 @@ export interface NativeMenuSurfaceFailure {
 
 export interface NativeMenuSurfaceReady {
   generation: number
+}
+
+/** Native registrations may finish after their owner has gone away. */
+export function createMenuLifetime() {
+  const controller = new AbortController()
+  const { signal } = controller
+  const releases = new Set<() => void>()
+
+  function retain(release: () => void) {
+    if (signal.aborted) release()
+    else releases.add(release)
+  }
+
+  function wait<T>(operation: Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason)
+      if (signal.aborted) abort()
+      else signal.addEventListener("abort", abort, { once: true })
+      operation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
+    })
+  }
+
+  function register(registration: Promise<() => void>): Promise<void> {
+    return wait(registration.then(retain))
+  }
+
+  function dispose() {
+    if (signal.aborted) return
+    controller.abort(new DOMException("Command menu disposed", "AbortError"))
+    for (const release of releases) {
+      try { release() } catch (error) { console.error("[native-menu-surface] listener cleanup failed", error) }
+    }
+    releases.clear()
+  }
+
+  return { signal, retain, register, wait, dispose }
 }

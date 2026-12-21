@@ -332,10 +332,18 @@ describe("MCP overlay service", () => {
     { username: "project-review" },
     { mcp: { filesystem: { enabled: false }, other: { type: "local", command: ["node", "probe.js"] } } },
   ])("acknowledges a project configuration with the selected names removed: %j", async (config) => {
-    __setHostTransportForTest(fakeTransport(() => {}, config))
+    const requests: TransportRequest[] = []
+    __setHostTransportForTest(fakeTransport((request) => requests.push(request), config))
     const authority = captureApiAuthority()
 
-    await expect(deleteAllMcp({ directory: PROJECT_DIR, authority, names: [" filesystem ", ""] })).resolves.toBeUndefined()
+    const names = [" filesystem ", ""]
+    await deleteAllMcp({ directory: PROJECT_DIR, authority, names })
+    expect(requests.map(({ method, path, query, body, authority }) => ({
+      method, path, directory: query?.directory, body, authority,
+    }))).toEqual([{
+      method: "DELETE", path: "mcp", directory: PROJECT_DIR, authority,
+      body: { kind: "json", value: { names } },
+    }])
   })
 
   test.each([

@@ -1,3 +1,5 @@
+import type { Part } from "@opencorvus-ai/sdk"
+import type { MessageFacts } from "./event-identity"
 import {
   type MessageUsageProjection,
   type ProjectedSessionStatus,
@@ -25,8 +27,8 @@ import { resolveStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { messages, pendingPartFirstMessages, requireSessionProjection, sessions } from "./indexes"
 import { type AcceptedSessionInput } from "../../store/messages"
 
-function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined {
-  if (String(info?.role || "") !== "assistant") return undefined
+function usageProjectionFromInfo(info: MessageFacts): MessageUsageProjection | undefined {
+  if (info?.role !== "assistant") return undefined
   const tokens = info?.tokens
   const cost = info?.cost
   if (!tokens && typeof cost !== "number") return undefined
@@ -60,11 +62,11 @@ function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined 
   }
 }
 
-function messageInfoIsAssistant(info: any): boolean {
+function messageInfoIsAssistant(info: MessageFacts): info is Extract<MessageFacts, { role: "assistant" }> {
   return String(info?.role || "") === "assistant"
 }
 
-export function assistantMessageSettlement(info: any): ProjectedSessionStatus | undefined {
+export function assistantMessageSettlement(info: MessageFacts): ProjectedSessionStatus | undefined {
   if (!messageInfoIsAssistant(info)) return
   const completedAt = Number(info?.time?.completed)
   const failure = assistantMessageFailure(info)
@@ -97,7 +99,7 @@ export function assistantMessageSettlement(info: any): ProjectedSessionStatus | 
   }
 }
 
-function modelProjectionFromInfo(info: any): MessageModelProjection | undefined {
+function modelProjectionFromInfo(info: MessageFacts): MessageModelProjection | undefined {
   if (!messageInfoIsAssistant(info)) return undefined
   const providerID = typeof info?.providerID === "string" ? info.providerID.trim() : ""
   const modelID = typeof info?.modelID === "string" ? info.modelID.trim() : ""
@@ -109,7 +111,7 @@ function modelProjectionFromInfo(info: any): MessageModelProjection | undefined 
   }
 }
 
-export function retainMessageMetadata(session: SessionInfo, messageID: string, info: any): void {
+export function retainMessageMetadata(session: SessionInfo, messageID: string, info: MessageFacts): void {
   const usage = usageProjectionFromInfo(info)
   if (usage) session.messageUsage.set(messageID, usage)
   else session.messageUsage.delete(messageID)
@@ -193,7 +195,7 @@ export function refreshCardMetadata(cardID: string, session: SessionInfo, owners
 
 export function retainActualPartFact(
   owner: Pick<MessageInfo, "id" | "sessionID" | "stepParts" | "toolParts">,
-  part: any,
+  part: Part,
 ): void {
   if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "tool") return
   if (part.messageID !== owner.id || part.sessionID !== owner.sessionID || typeof part.id !== "string" || !part.id) {
@@ -207,13 +209,14 @@ export function retainActualPartFact(
       throw new Error(`message part facts ${part.id} type drift`)
     if (prior && (prior.orderKey !== orderKey || prior.tool !== part.tool))
       throw new Error(`message part facts ${part.id} identity drift`)
+    const time = part.state && "time" in part.state ? part.state.time : undefined
     const fact: ProjectedToolPartFacts = {
       id: part.id,
       orderKey,
       tool: part.tool,
       status: typeof part.state?.status === "string" ? part.state.status : undefined,
-      start: typeof part.state?.time?.start === "number" ? part.state.time.start : undefined,
-      end: typeof part.state?.time?.end === "number" ? part.state.time.end : undefined,
+      start: typeof time?.start === "number" ? time.start : undefined,
+      end: time && "end" in time && typeof time.end === "number" ? time.end : undefined,
     }
     owner.toolParts = [...(owner.toolParts ?? []).filter((item) => item.id !== fact.id), fact]
   } else {
@@ -227,7 +230,7 @@ export function retainActualPartFact(
       id: part.id,
       orderKey,
       type: part.type,
-      reason: typeof part.reason === "string" ? part.reason : undefined,
+      reason: "reason" in part && typeof part.reason === "string" ? part.reason : undefined,
       ...(resolvedThroughput ? { throughput: resolvedThroughput } : {}),
     }
     owner.stepParts = [...(owner.stepParts ?? []).filter((item) => item.id !== fact.id), fact]
@@ -236,14 +239,14 @@ export function retainActualPartFact(
 
 export function replaceActualPartFacts(
   owner: Pick<MessageInfo, "id" | "sessionID" | "stepParts" | "toolParts">,
-  parts: any[],
+  parts: Part[],
 ): void {
   owner.stepParts = []
   owner.toolParts = []
   for (const part of parts) retainActualPartFact(owner, part)
 }
 
-export function validateIncomingFullMessage(info: any, parts: any[], admittedSourceSessionID?: string): void {
+export function validateIncomingFullMessage(info: MessageFacts, parts: Part[], admittedSourceSessionID?: string): void {
   const id = String(info?.id || ""),
     sessionID = String(info?.sessionID || "")
   if (!id || !sessionID || !Array.isArray(parts))
@@ -299,17 +302,19 @@ export function validateIncomingFullMessage(info: any, parts: any[], admittedSou
 }
 
 export function actualMessageQualificationFacts(
-  info: any,
+  info: MessageFacts,
 ): Pick<
   MessageInfo,
   "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse" | "habitGuard"
 > & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step"; summary: boolean } {
-  const accepted = info.acceptedInputMessageIDs
+  const accepted = info.role === "assistant" ? info.acceptedInputMessageIDs : undefined
   const completed = info.time?.completed
   const deliveryLane =
-    info.deliveryLane === "next_step" ? "next_step" : info.deliveryLane === "next_turn" ? "next_turn" : undefined
+    info.role === "user" && (info.deliveryLane === "next_step" || info.deliveryLane === "next_turn")
+      ? info.deliveryLane
+      : undefined
   return {
-    pendingDelivery: info.pendingDelivery === true,
+    pendingDelivery: info.role === "user" && info.pendingDelivery === true,
     summary: info.summary === true,
     deliveryLane,
     acceptedInputMessageIDs:
@@ -317,8 +322,8 @@ export function actualMessageQualificationFacts(
         ? [...accepted]
         : undefined,
     completed: typeof completed === "number" && Number.isFinite(completed) && completed > 0 ? completed : undefined,
-    finish: typeof info.finish === "string" ? info.finish : undefined,
-    hasError: info.error !== undefined && info.error !== null,
+    finish: info.role === "assistant" && typeof info.finish === "string" ? info.finish : undefined,
+    hasError: info.role === "assistant" && info.error !== undefined && info.error !== null,
     structuredResponse: assistantStructuredResponseText(info),
     habitGuard: info.role === "user" ? extractUserHabitGuardReview(info) : extractAssistantHabitGuardReview(info),
   }

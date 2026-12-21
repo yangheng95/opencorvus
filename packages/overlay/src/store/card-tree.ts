@@ -1,3 +1,7 @@
+import type { ToolPart } from "@opencorvus-ai/sdk"
+import type { CardPart } from "../utils/message-part"
+import type { TodoItem } from "../utils/todos"
+
 // ── Card Tree Store ──
 //
 // Single reactive source of truth for the overlay's conversation view.
@@ -97,7 +101,7 @@ export interface LatestActivityHit {
 export interface TodoActivityHit {
   time: number
   index: number
-  todos: any[]
+  todos: TodoItem[]
 }
 
 /** Exact Large Language Model (LLM) usage contributed by one observed
@@ -196,7 +200,7 @@ export interface CardNode {
   /** Inline leaves — text / reasoning / tool / patch / file / subtask / boundary /
    *  interaction-question / interaction-permission. Tool parts that are "promoted"
    *  become their own CardNode instead (with `toolPart` populated). */
-  parts: any[]
+  parts: CardPart[]
   /** Child card ids (resolved by the renderer via `cardTreeStore.cards[id]`).
    *  The renderer dereferences each id through the store proxy, preserving
    *  fine-grained reactivity. Writer-created cards populate `[]` by default;
@@ -212,7 +216,7 @@ export interface CardNode {
   defaultExpanded?: boolean
   /** Raw tool part for kind="tool" nodes — rendered by <Card> via
    *  InlineToolPart mode="body". Always undefined for non-tool kinds. */
-  toolPart?: any
+  toolPart?: ToolPart
   contextTokens?: number
   contextTokensEstimated?: boolean
   /** Per-message LLM usage projected from `Message.Assistant.{tokens,cost}`

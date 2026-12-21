@@ -1,6 +1,6 @@
 import { For, Index, Switch, Match, Show, createMemo, type JSX } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
-import type { ToolPart } from "@opencorvus-ai/sdk"
+import type { ToolPart, PartErrorPart, TextPart as TextMessagePart } from "@opencorvus-ai/sdk"
 import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import {
   LOCAL_FILE_CONTEXT_METADATA_KEY,
@@ -10,6 +10,7 @@ import {
   type LocalFileContextMetadata,
   type RuntimeContextMetadata,
 } from "@opencorvus-ai/transport-protocol"
+import type { CardPart, InteractionPart } from "../utils/message-part"
 import type { CardNode } from "../store/card-tree"
 import { TextPart } from "./TextPart"
 import { MarkdownAttachmentFilename } from "./MarkdownDocumentImages"
@@ -57,20 +58,20 @@ import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { ToolPayload } from "./ToolPayload"
 
-function unsupportedPartFallback(part: any) {
+function unsupportedPartFallback(part: CardPart) {
   const type = String(part?.type || "")
   if (isCardRenderableMessagePartType(type)) return null
   throw new Error(t("chat.part_unsupported", { type: type || t("chat.part_error_unknown") }))
 }
 
-function partErrorSummary(part: any): string {
+function partErrorSummary(part: PartErrorPart): string {
   const message = String(part?.message || "").trim()
   if (message) return message
   const id = String(part?.id || "").trim()
   return id ? t("chat.part_error_message", { id }) : t("chat.part_error_unknown")
 }
 
-function partErrorMeta(part: any): string {
+function partErrorMeta(part: PartErrorPart): string {
   const originalType = String(part?.originalType || "").trim()
   const originalTool = String(part?.originalTool || "").trim()
   return [originalType ? `type=${originalType}` : "", originalTool ? `tool=${originalTool}` : ""]
@@ -78,12 +79,12 @@ function partErrorMeta(part: any): string {
     .join(" · ")
 }
 
-function workPartKind(part: any): "tool" | "patch" {
+function workPartKind(part: CardPart): "tool" | "patch" {
   if (part?.type === "patch") return "patch"
   return "tool"
 }
 
-function interactionHistoryResponseText(part: any): string {
+function interactionHistoryResponseText(part: InteractionPart): string {
   if (part.phase === "response") return interactionResponseText(part.interaction)
   throw new Error(t("chat.interaction_phase_unknown", { id: part.interaction.id, phase: String(part.phase) }))
 }
@@ -92,102 +93,133 @@ function interactionHistoryResponseText(part: any): string {
  * from several message turns. Only the final visible part may own its live
  * activity treatment; applying it to every text part makes historical output
  * look as though it is still streaming. */
-function trailingLiveTextPart(parts: any[], streaming?: boolean): any | undefined {
+function trailingLiveTextPart(parts: CardPart[], streaming?: boolean): TextMessagePart | undefined {
   if (!streaming) return undefined
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]
     const type = String(part?.type || "")
     if (type === "boundary" || type === "reasoning" || type === "step-start" || type === "step-finish") continue
-    return type === "text" && String(part?.text || "").trim() ? part : undefined
+    return part?.type === "text" && String(part?.text || "").trim() ? part : undefined
   }
   return undefined
 }
 
 function RenderableCardPart(props: {
-  part: any
+  part: CardPart
   imageGroup: PartCollectionProps["parts"]
   attachmentLabel: (part: MessageFilePart) => string | undefined
   depth: number
   streaming?: boolean
-  streamingTextPart?: any
+  streamingTextPart?: TextMessagePart
   filePresentation?: FilePartPresentation
   fileMessageRole?: FilePartMessageRole
   userInput?: boolean
   renderNestedCard: (node: CardNode, depth: number) => JSX.Element
 }) {
-  const part = () => props.part
+  function variant<K extends CardPart["type"]>(kind: K) {
+    const value = props.part
+    return value?.type === kind ? (value as Extract<CardPart, { type: K }>) : undefined
+  }
+  const interaction = () => {
+    const value = props.part
+    return value?.type === "interaction-permission" || value?.type === "interaction-question" ? value : undefined
+  }
   return (
-    <Switch fallback={unsupportedPartFallback(part())}>
-      <Match when={part()?.type === "text" && (part().text || "").trim()}>
-        <div data-quotation-message={part().messageID} data-quotation-session={part().sessionID}>
-          <TextPart
-            text={part().text || ""}
-            streaming={props.streaming && part() === props.streamingTextPart}
-            userInput={props.userInput && isUserTextPart(part())}
-          />
-        </div>
+    <Switch fallback={unsupportedPartFallback(props.part)}>
+      <Match when={variant("text")?.text?.trim() && variant("text")}>
+        {(part) => (
+          <div data-quotation-message={part().messageID} data-quotation-session={part().sessionID}>
+            <TextPart
+              text={part().text || ""}
+              streaming={props.streaming && part() === props.streamingTextPart}
+              userInput={props.userInput && isUserTextPart(part())}
+            />
+          </div>
+        )}
       </Match>
-      <Match when={part()?.type === "part-error"}>
-        <div class="msg-tool-error" data-part-error-id={part().id || undefined}>
-          <div>{part().title || t("chat.part_error_title")}</div>
-          <div>{partErrorSummary(part())}</div>
-          <Show when={partErrorMeta(part())}>{(meta) => <div>{meta()}</div>}</Show>
-        </div>
+      <Match when={variant("part-error")}>
+        {(part) => (
+          <div class="msg-tool-error" data-part-error-id={part().id || undefined}>
+            <div>{part().title || t("chat.part_error_title")}</div>
+            <div>{partErrorSummary(part())}</div>
+            <Show when={partErrorMeta(part())}>{(meta) => <div>{meta()}</div>}</Show>
+          </div>
+        )}
       </Match>
-      <Match when={part()?.type === "tool"}>{props.renderNestedCard(toolToCardNode(part()), props.depth + 1)}</Match>
-      <Match when={part()?.type === "patch" && (part().files || []).length > 0}>
-        <div class="msg-patch">
-          <Icon name="edit" class="msg-patch__icon" />
-          <span class="msg-patch__text">
-            {(part().files || []).map((f: string) => shortRelativePath(f, selectedConversationDirectory())).join(", ")}
-          </span>
-        </div>
+      <Match when={variant("tool")}>{(part) => props.renderNestedCard(toolToCardNode(part()), props.depth + 1)}</Match>
+      <Match when={variant("patch")?.files?.length > 0 && variant("patch")}>
+        {(part) => (
+          <div class="msg-patch">
+            <Icon name="edit" class="msg-patch__icon" />
+            <span class="msg-patch__text">
+              {(part().files || [])
+                .map((f: string) => shortRelativePath(f, selectedConversationDirectory()))
+                .join(", ")}
+            </span>
+          </div>
+        )}
       </Match>
-      <Match when={part()?.type === "file"}>
-        <ViewportContent estimate={48}>
-          <FilePart
-            part={part()}
-            imageGroup={props.imageGroup}
-            presentation={props.filePresentation}
-            messageRole={part().fileMessageRole ?? props.fileMessageRole}
-            displayLabel={props.attachmentLabel(part())}
-          />
-        </ViewportContent>
+      <Match when={variant("file")}>
+        {(part) => (
+          <ViewportContent estimate={48}>
+            <FilePart
+              part={part()}
+              imageGroup={props.imageGroup}
+              presentation={props.filePresentation}
+              messageRole={part().fileMessageRole ?? props.fileMessageRole}
+              displayLabel={props.attachmentLabel(part())}
+            />
+          </ViewportContent>
+        )}
       </Match>
-      <Match when={part()?.type === "interactive-artifact"}>
-        <ViewportContent estimate={128}><InteractiveArtifactPart part={part()} /></ViewportContent>
+      <Match when={variant("interactive-artifact")}>
+        {(part) => (
+          <ViewportContent estimate={128}>
+            <InteractiveArtifactPart part={part()} />
+          </ViewportContent>
+        )}
       </Match>
       <Match
         when={
-          part()?.type === "interaction-permission" && part().phase !== "pending" && part().interaction
+          interaction()?.type === "interaction-permission" &&
+          interaction().phase !== "pending" &&
+          interaction().interaction
         }
       >
-        <Show when={part().phase === "request"} fallback={
-          <div class="permission-response">{interactionHistoryResponseText(part())}</div>
-        }>
-          <PermissionRequestContent interaction={part().interaction} compact />
+        <Show
+          when={interaction().phase === "request"}
+          fallback={<div class="permission-response">{interactionHistoryResponseText(interaction())}</div>}
+        >
+          <PermissionRequestContent interaction={interaction().interaction} compact />
         </Show>
       </Match>
       <Match
         when={
-          part()?.type === "interaction-question" &&
-          part().phase !== "pending" &&
-          part().interaction
+          interaction()?.type === "interaction-question" &&
+          interaction().phase !== "pending" &&
+          interaction().interaction
         }
       >
-        <Show when={part().phase === "request"} fallback={
-          <div class="question-response"><TextPart text={interactionHistoryResponseText(part())} /></div>
-        }>
-          <QuestionRequestContent interaction={part().interaction} />
+        <Show
+          when={interaction().phase === "request"}
+          fallback={
+            <div class="question-response">
+              <TextPart text={interactionHistoryResponseText(interaction())} />
+            </div>
+          }
+        >
+          <QuestionRequestContent interaction={interaction().interaction} />
         </Show>
       </Match>
       <Match
         when={
-          (part()?.type === "interaction-question" || part()?.type === "interaction-permission") &&
-          part().phase === "pending" && part().interaction?.status === "pending" && part().interaction
+          (interaction()?.type === "interaction-question" || interaction()?.type === "interaction-permission") &&
+          interaction().phase === "pending" &&
+          interaction().interaction?.status === "pending" &&
+          interaction().interaction
         }
       >
-        <InteractionCard interaction={part().interaction} />
+        <InteractionCard interaction={interaction().interaction} />
       </Match>
     </Switch>
   )
@@ -195,14 +227,15 @@ function RenderableCardPart(props: {
 
 /** Render a card's user-facing parts and optionally place each chronological
  * execution run behind its own disclosure without introducing a second tool renderer. */
+
 interface PartCollectionProps {
-  parts: any[]
+  parts: CardPart[]
   contextSources: ConversationSourcePart[]
   sourceTools: ReadonlyMap<string, ToolPart>
   attachmentLabel: (part: MessageFilePart) => string | undefined
   depth: number
   streaming?: boolean
-  streamingTextPart?: any
+  streamingTextPart?: TextMessagePart
   collapseWorkDetails?: boolean
   filePresentation?: FilePartPresentation
   fileMessageRole?: FilePartMessageRole
@@ -226,7 +259,7 @@ type RuntimeContextRenderRun = {
 type BodyRenderRun =
   | { kind: "source"; parts: ConversationSourcePart[] }
   | { kind: "images"; parts: MessageFilePart[] }
-  | { kind: "part"; parts: any[] }
+  | { kind: "part"; parts: CardPart[] }
   | FileContextRenderRun
   | RuntimeContextRenderRun
 
@@ -245,11 +278,11 @@ function runtimeContextLabelKey(kind: RuntimeContextMetadata["kind"]) {
   }
 }
 
-function sourceParts(parts: any[]) {
+function sourceParts(parts: readonly unknown[]): ConversationSourcePart[] {
   return parts.filter(isConversationSourcePart)
 }
 
-function bodyRenderRuns(parts: any[], role: FilePartMessageRole | undefined): BodyRenderRun[] {
+function bodyRenderRuns(parts: CardPart[], role: FilePartMessageRole | undefined): BodyRenderRun[] {
   const runs: BodyRenderRun[] = []
   for (const part of parts) {
     const previous = runs.at(-1)
@@ -299,6 +332,10 @@ function BodyParts(props: PartCollectionProps) {
   return (
     <Index each={bodyRenderRuns(props.parts, props.fileMessageRole)}>
       {(run) => {
+        const body = () => {
+          const current = run()
+          return current.kind === "part" ? current.parts : undefined
+        }
         const images = () => {
           const current = run()
           if (current.kind === "images") return current.parts
@@ -361,8 +398,8 @@ function BodyParts(props: PartCollectionProps) {
                 </Disclosure.Root>
               )}
             </Match>
-            <Match when={run().kind === "part"}>
-              <Index each={run().parts}>
+            <Match when={body()}>
+              <Index each={body()}>
                 {(part) => (
                   <RenderableCardPart
                     part={part()}
@@ -553,7 +590,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                           renderNestedCard={props.renderNestedCard}
                         />
                       }>
-                        <SourceParts sources={[part()]} contextSources={props.contextSources} sourceTools={props.sourceTools} />
+                        <SourceParts sources={sourceParts([part()])} contextSources={props.contextSources} sourceTools={props.sourceTools} />
                       </Show>
                     }
                   >

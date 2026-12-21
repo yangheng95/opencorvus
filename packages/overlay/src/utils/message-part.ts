@@ -1,3 +1,23 @@
+import type { Part, FilePart } from "@opencorvus-ai/sdk"
+import type { InteractionData } from "../services/interaction-reply"
+
+export type InteractionPart = {
+  type: "interaction-permission" | "interaction-question"
+  phase: "pending" | "request" | "response"
+  interaction: InteractionData
+  orderKey?: string
+  id?: string
+  messageID?: string
+  sessionID?: string
+}
+
+export type CardPart =
+  | Exclude<Part, { type: "file" }>
+  | (Extract<Part, { type: "file" }> & { fileMessageRole?: "user" | "assistant" })
+  | InteractionPart
+  | { type: "boundary"; messageID: string; role: string; roleLabel: string; time?: number; id?: string; sessionID?: string; orderKey?: string }
+
+import { isRecord } from "../services/tree/event-identity"
 import { extractAssistantHabitGuardReview, extractUserHabitGuardReview } from "./habit-guard"
 import {
   decodeProviderStreamError,
@@ -15,20 +35,17 @@ export function countPendingUserInputs(messages: Iterable<{ role?: unknown; pend
   return count
 }
 
-export function messagePartType(part: any): string {
-  return String(part?.type || "")
+export function messagePartType(part: unknown): string {
+  return isRecord(part) && typeof part.type === "string" ? part.type : ""
 }
 
-export function toolAttachments(part: any): any[] {
-  return Array.isArray(part?.state?.attachments)
-    ? part.state.attachments
-    : Array.isArray(part?.attachments)
-      ? part.attachments
-      : []
+export function toolAttachments(part: unknown): FilePart[] {
+  if (!isRecord(part)) return []
+  const files = isRecord(part.state) && Array.isArray(part.state.attachments) ? part.state.attachments : part.attachments
+  return Array.isArray(files) ? files.filter((file): file is FilePart => isRecord(file) && typeof file.url === "string") : []
 }
 
-/** A Markdown label can select a known name for these bytes, never supply a new one. */
-export function cardAttachmentFilename(parts: readonly any[], url: string, label: string): string | undefined {
+export function cardAttachmentFilename(parts: readonly CardPart[], url: string, label: string): string | undefined {
   let name: string | undefined
   let ambiguous = false
   for (const part of parts) {
@@ -48,7 +65,7 @@ export function cardAttachmentFilename(parts: readonly any[], url: string, label
   return ambiguous ? undefined : name
 }
 
-export function isBoundaryMessagePart(part: any): boolean {
+export function isBoundaryMessagePart(part: unknown): part is Extract<CardPart, { type: "boundary" }> {
   return messagePartType(part) === "boundary"
 }
 
@@ -56,18 +73,18 @@ export function isCardRenderableMessagePartType(type: string): boolean {
   return isConversationRenderableMessagePartType(type)
 }
 
-export function isCardBodyMessagePart(part: any): boolean {
+export function isCardBodyMessagePart(part: unknown): boolean {
   const type = messagePartType(part)
   return Boolean(type && isConversationDisplayMessagePartType(type))
 }
 
-export function messagePartHasDisplayContent(part: any): boolean {
+export function messagePartHasDisplayContent(part: unknown): boolean {
   if (!isCardBodyMessagePart(part)) return false
   const type = messagePartType(part)
   // Reasoning remains in the protocol/store for runtime evidence but is not
   // user-facing message-card content.
   if (type === "reasoning") return false
-  if (type === "text") return Boolean(String(part?.text || "").trim())
+  if (type === "text") return isRecord(part) && typeof part.text === "string" && !!part.text.trim()
   return true
 }
 
@@ -84,12 +101,12 @@ export function isMessageAbortedError(error: unknown): boolean {
   return "message" in error.data && typeof error.data.message === "string"
 }
 
-export function assistantMessageFailure(info: any): { reason: string; details?: string; cancelled: boolean } | undefined {
-  if (String(info?.role || "") !== "assistant" || !info?.error) return undefined
+export function assistantMessageFailure(info: unknown): { reason: string; details?: string; cancelled: boolean } | undefined {
+  if (!isRecord(info) || info.role !== "assistant" || !info?.error) return undefined
   const error = info.error
-  if (typeof error === "object") {
-    const reason = [error?.data?.message, error?.message, error?.name]
-      .find((value) => typeof value === "string" && value.trim())?.trim()
+  if (isRecord(error)) {
+    const reason = [isRecord(error.data) && error.data.message, error.message, error.name]
+      .find((value): value is string => typeof value === "string" && !!value.trim())?.trim()
     if (reason) {
       const cancelled = isMessageAbortedError(error)
       return {
@@ -102,8 +119,8 @@ export function assistantMessageFailure(info: any): { reason: string; details?: 
 }
 
 /** Read the canonical assistant result without inventing a message or Part. */
-export function assistantStructuredResponseText(info: any): string | undefined {
-  if (info?.role !== "assistant" || info.structured === undefined) return undefined
+export function assistantStructuredResponseText(info: unknown): string | undefined {
+  if (!isRecord(info) || info.role !== "assistant" || info.structured === undefined) return undefined
   return JSON.stringify(info.structured, null, 2)
 }
 
@@ -126,28 +143,28 @@ export function conversationMessageHasDisplayContent(message: { info?: unknown; 
 }
 
 /** Parts rendered inside chronological collapsed execution disclosures. */
-export function isCollapsedExecutionMessagePart(part: any): boolean {
+export function isCollapsedExecutionMessagePart(part: unknown): boolean {
   const type = messagePartType(part)
-  if (type === "patch") return Array.isArray(part?.files) && part.files.length > 0
+  if (type === "patch") return isRecord(part) && Array.isArray(part.files) && part.files.length > 0
   return type === "tool"
 }
 
 /** Visible message content that forms a narrative section outside execution details. */
-export function messagePartHasNarrativeContent(part: any): boolean {
+export function messagePartHasNarrativeContent(part: unknown): boolean {
   if (messagePartType(part) === "patch") return false
   return messagePartHasDisplayContent(part) && !isCollapsedExecutionMessagePart(part)
 }
 
 export interface MessagePartRenderRun {
   kind: "body" | "execution"
-  parts: any[]
+  parts: CardPart[]
   startIndex: number
 }
 
 /** Stable task user-interface identity for one adjacent execution run.
  * Later tool or reasoning parts may extend the run, so only its canonical
  * first part owns the key. */
-export function executionDisclosureKey(parts: any[]): string {
+export function executionDisclosureKey(parts: CardPart[]): string {
   const first = Array.isArray(parts) ? parts[0] : undefined
   const id = String(first?.id || "")
   const orderKey = requireTimelineOrderKey(first?.orderKey, `execution disclosure first part ${id}`)
@@ -164,7 +181,7 @@ export function executionDisclosureStorageKey(orderKey: string): string {
 /** Whether a non-execution part produces visible content in the collapsed
  * transcript. Tool-only message boundaries and empty display parts are
  * transparent so they cannot fragment one visually consecutive execution run. */
-function messagePartHasCollapsedBodyContent(parts: any[], index: number): boolean {
+function messagePartHasCollapsedBodyContent(parts: CardPart[], index: number): boolean {
   const part = parts[index]
   const type = messagePartType(part)
   if (isBoundaryMessagePart(part)) return boundaryMessageHasNarrativeContent(parts, index)
@@ -178,7 +195,7 @@ function messagePartHasCollapsedBodyContent(parts: any[], index: number): boolea
  * the single disclosure; this projection never moves a part from its source
  * position relative to narrative or message boundaries.
  */
-export function partitionMessagePartRenderRuns(parts: any[], collapseWorkDetails: boolean): MessagePartRenderRun[] {
+export function partitionMessagePartRenderRuns(parts: CardPart[], collapseWorkDetails: boolean): MessagePartRenderRun[] {
   const source = Array.isArray(parts) ? parts : []
   if (source.length === 0) return []
   if (!collapseWorkDetails) return [{ kind: "body", parts: source, startIndex: 0 }]
@@ -196,7 +213,7 @@ export function partitionMessagePartRenderRuns(parts: any[], collapseWorkDetails
 
 /** A flattened boundary has collapsed body meaning only when its message
  * segment contains visible non-execution content. */
-export function boundaryMessageHasNarrativeContent(parts: any[], boundaryIndex: number): boolean {
+export function boundaryMessageHasNarrativeContent(parts: CardPart[], boundaryIndex: number): boolean {
   const source = Array.isArray(parts) ? parts : []
   if (!isBoundaryMessagePart(source[boundaryIndex])) return false
   for (let index = boundaryIndex + 1; index < source.length; index += 1) {

@@ -177,7 +177,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   }
   const ledgerTask = nextTaskID ? workLedgerTaskExecution(nextTaskID) : null
   const taskTitle = String(
-    taskItem?.task?.title || taskItem?.overview?.headline || ledgerTask?.title || nextTaskID,
+    taskItem?.task?.title || ledgerTask?.title || nextTaskID,
   ).trim()
   const epoch = options.selectionEpoch
 
@@ -244,7 +244,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       }
 
       const conversationDirectory = (taskDirectory || settingsStore.directory || "").trim()
-      const lastSequence = await hydrateTaskConversation(nextTaskID, {
+      const consumed = await hydrateTaskConversation(nextTaskID, {
         authority,
         scrollIntent: "bottom",
         resetCause: "task-switch-hydrate",
@@ -256,7 +256,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       selectedDirectory = taskOwningDirectory(nextTaskID)
       const rootSessionID = rootTaskSessionID()
       if (!rootSessionID) throw new Error(`selectTask: task ${nextTaskID} has no root session`)
-      startSSE({ kind: "task", id: nextTaskID }, lastSequence, {
+      startSSE({ kind: "task", id: nextTaskID }, consumed, {
         directory: selectedDirectory,
         authority,
         refreshComposerModelOnConnect: false,
@@ -270,8 +270,12 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       if (!stale()) {
         stopSSE()
         batch(() => {
-          clearBoard()
-          resetConversationProjection({ scrollIntent: "bottom", cause: "task-switch-failed" })
+          // A failed continuation still owns its last committed page. Preserve
+          // that projection and cursor for recovery of the selected source.
+          if (boardStore.board?.task?.id !== nextTaskID) {
+            clearBoard()
+            resetConversationProjection({ scrollIntent: "bottom", cause: "task-switch-failed" })
+          }
           setBoardStore("taskSelectionError", {
             taskID: nextTaskID,
             directory: taskDirectory,

@@ -1,3 +1,8 @@
+import type { SessionConversationResponse, TaskConversationBoardResponse, TaskDebugTaskRootIngressesResponse } from "@opencorvus-ai/sdk"
+
+type Ingress = Extract<TaskDebugTaskRootIngressesResponse, { status: "available" }>["entries"][number]
+type DebugBoard = TaskConversationBoardResponse & { taskRootIngresses?: Ingress[]; taskRootIngressDebugError?: string }
+type Occurrence = DebugBoard["executionProjection"]["occurrences"][number]
 import { getServerUrl } from "../services/api"
 import type { BoardSource, TaskSelectionError } from "../store/board"
 import type { CardTreeStore } from "../store/card-tree"
@@ -52,8 +57,8 @@ export function formatDebugTime(ms: unknown): string {
     .replace(/\.\d{3}Z$/, "Z")
 }
 
-function debugGoalBoardFiles(goal: any): string {
-  const contribution = goal?.contribution && typeof goal.contribution === "object" ? goal.contribution : {}
+function debugGoalBoardFiles(goal: DebugBoard["goals"][number]): string {
+  const contribution: Partial<typeof goal.contribution> = goal?.contribution ?? {}
   const files = Array.isArray(contribution.files) ? contribution.files : []
   const commitRefs = Array.isArray(contribution.contributionCommitRefs)
     ? contribution.contributionCommitRefs.filter((value: unknown): value is string => typeof value === "string")
@@ -62,15 +67,15 @@ function debugGoalBoardFiles(goal: any): string {
     ? contribution.publishedCommitRefs.filter((value: unknown): value is string => typeof value === "string")
     : []
   const diffRefs = Array.isArray(contribution.diffRefs)
-    ? contribution.diffRefs.flatMap((value: any) =>
+    ? contribution.diffRefs.flatMap((value) =>
         typeof value?.base === "string" && typeof value?.head === "string" ? [`${value.base}..${value.head}`] : [],
       )
     : []
   const observationRefs = Array.isArray(contribution.observationArtifactIDs)
     ? contribution.observationArtifactIDs.filter((value: unknown): value is string => typeof value === "string")
     : []
-  const additions = files.reduce((sum: number, diff: any) => sum + Number(diff?.additions ?? 0), 0)
-  const deletions = files.reduce((sum: number, diff: any) => sum + Number(diff?.deletions ?? 0), 0)
+  const additions = files.reduce((sum: number, diff) => sum + Number(diff?.additions ?? 0), 0)
+  const deletions = files.reduce((sum: number, diff) => sum + Number(diff?.deletions ?? 0), 0)
   const statText = `${files.length} files, +${additions}/-${deletions}`
   return (
     `observedChangedFiles=${files.length}; changedFileDiffs=${files.length}; ` +
@@ -81,11 +86,11 @@ function debugGoalBoardFiles(goal: any): string {
   )
 }
 
-function taskProcessIncidents(board: any): any[] {
+function taskProcessIncidents(board: DebugBoard): DebugBoard["processIncidents"] {
   return Array.isArray(board?.processIncidents) ? board.processIncidents : []
 }
 
-function debugProcessIncident(incident: any): string {
+function debugProcessIncident(incident: DebugBoard["processIncidents"][number]): string {
   const request = incident?.streamRequest
   const streamRequest = request
     ? `; streamRequest.requestID=${debugText(request.requestID)}; streamRequest.agentID=${debugText(request.agentID)}; ` +
@@ -97,7 +102,7 @@ function debugProcessIncident(incident: any): string {
   const affectedExecutions = Array.isArray(incident?.affectedExecutions)
     ? incident.affectedExecutions
         .map(
-          (execution: any) =>
+          (execution) =>
             `${String(execution?.sessionID ?? "?")}/${String(execution?.inputMessageID ?? "precommit")}`,
         )
         .join(",") || "-"
@@ -110,23 +115,24 @@ function debugProcessIncident(incident: any): string {
   )
 }
 
-function taskAgentActivity(board: any) {
-  const nodes: any[] = Array.isArray(board?.sessionInvocationTopology?.nodes)
+function taskAgentActivity(board: DebugBoard) {
+  const nodes = Array.isArray(board?.sessionInvocationTopology?.nodes)
     ? board.sessionInvocationTopology.nodes
     : []
-  const occurrences: any[] = Array.isArray(board?.executionProjection?.occurrences)
+  const occurrences = Array.isArray(board?.executionProjection?.occurrences)
     ? board.executionProjection.occurrences
     : []
-  const artifacts: any[] = Array.isArray(board?.artifacts) ? board.artifacts : []
+  const artifacts = Array.isArray(board?.artifacts) ? board.artifacts : []
   const incidents = taskProcessIncidents(board)
-  const completedAt = Number(board?.task?.time?.completed ?? 0)
+  const time = board?.task?.time
+  const completedAt = time && "completed" in time ? Number(time.completed) : 0
   const counts = new Map<string, number>()
   const terminalReasonCounts = new Map<string, number>()
   let occurrenceUpdated = 0
   for (const occurrence of occurrences) {
     const status = typeof occurrence?.latest?.status?.type === "string" ? occurrence.latest.status.type : "pending"
     counts.set(status, (counts.get(status) ?? 0) + 1)
-    if (status === "terminal") {
+    if (occurrence?.latest?.status?.type === "terminal") {
       const reason =
         typeof occurrence?.latest?.status?.reason === "string" && occurrence.latest.status.reason.trim()
           ? debugText(occurrence.latest.status.reason, "unspecified")
@@ -185,7 +191,7 @@ function taskAgentActivity(board: any) {
   }
 }
 
-function debugAgentActivityNode(node: any): string {
+function debugAgentActivityNode(node: Occurrence): string {
   const status = node?.latest?.status
   const terminal =
     status?.type === "terminal"
@@ -199,7 +205,7 @@ function debugAgentActivityNode(node: any): string {
   )
 }
 
-function debugIngressProjection(projection: any): string {
+function debugIngressProjection(projection: Ingress["projection"]): string {
   if (!projection || typeof projection !== "object" || typeof projection.state !== "string") return "unknown"
   const details = Object.entries(projection)
     .filter(([key]) => key !== "state")
@@ -208,26 +214,26 @@ function debugIngressProjection(projection: any): string {
   return `${projection.state}${details ? `; ${details}` : ""}`
 }
 
-function debugTaskRootIngress(ingress: any): string[] {
+function debugTaskRootIngress(ingress: Ingress): string[] {
   const activationIDs = Array.isArray(ingress?.activationIDs) ? ingress.activationIDs : undefined
   const activations = Array.isArray(ingress?.activations) ? ingress.activations : undefined
   const semanticTurnIDs = Array.isArray(ingress?.semanticTurnIDs) ? ingress.semanticTurnIDs : undefined
-  const decisionGapStepIDs = Array.isArray(ingress?.decisionGapStepIDs) ? ingress.decisionGapStepIDs : undefined
+  const decisionGapStepIDs = "decisionGapStepIDs" in ingress && Array.isArray(ingress.decisionGapStepIDs) ? ingress.decisionGapStepIDs : undefined
   const semanticAttemptIDs = Array.isArray(ingress?.semanticAttemptIDs) ? ingress.semanticAttemptIDs : undefined
   const decisions = Array.isArray(ingress?.decisions) ? ingress.decisions : undefined
   return [
     `  ingress=${String(ingress?.ingressID ?? "?")} source=${String(ingress?.source ?? "unknown")}:${String(ingress?.sourceID ?? "unknown")}; epoch=${String(ingress?.executionEpoch ?? "unknown")}; sequence=${String(ingress?.sequence ?? "unknown")}; accepted=${formatDebugTime(ingress?.acceptedAt)}`,
-    `    activations=${activationIDs ? activationIDs.length : "unknown"}; activation_ids=${activationIDs ? activationIDs.join(",") || "none" : "unknown"}; activated_at=${activations ? activations.map((activation: any) => formatDebugTime(activation?.activatedAt)).join(",") || "none" : "unknown"}`,
+    `    activations=${activationIDs ? activationIDs.length : "unknown"}; activation_ids=${activationIDs ? activationIDs.join(",") || "none" : "unknown"}; activated_at=${activations ? activations.map((activation) => formatDebugTime(activation?.activatedAt)).join(",") || "none" : "unknown"}`,
     `    semantic_turns=${semanticTurnIDs ? semanticTurnIDs.length : "unknown"}; semantic_turn_ids=${semanticTurnIDs ? semanticTurnIDs.join(",") || "none" : "unknown"}`,
     `    decision_gaps=${decisionGapStepIDs ? decisionGapStepIDs.length : "unknown"}; decision_gap_step_ids=${decisionGapStepIDs ? decisionGapStepIDs.join(",") || "none" : "unknown"}`,
     `    semantic_attempts=${semanticAttemptIDs ? semanticAttemptIDs.length : "unknown"}; semantic_attempt_ids=${semanticAttemptIDs ? semanticAttemptIDs.join(",") || "none" : "unknown"}`,
-    `    decisions=${decisions ? decisions.map((decision: any) => `${String(decision?.receiptID ?? "?")}:${String(decision?.command ?? "unknown")}`).join(",") || "none" : "unknown"}`,
+    `    decisions=${decisions ? decisions.map((decision) => `${String(decision?.receiptID ?? "?")}:${String(decision?.command ?? "unknown")}`).join(",") || "none" : "unknown"}`,
     `    projection=${debugIngressProjection(ingress?.projection)}`,
   ]
 }
 
 export function buildTaskDebugBlob(
-  board: any,
+  board: DebugBoard,
   source: Extract<BoardSource, { kind: "task" }>,
   runtimePaths?: RuntimeDebugPaths,
 ): string {
@@ -239,10 +245,10 @@ export function buildTaskDebugBlob(
   const cancellation = task?.cancellation
   const projectWorktree = String(board?.project?.worktree ?? "-")
   const serverUrl = getServerUrl()
-  const goals: any[] = Array.isArray(board?.goals) ? board.goals : []
+  const goals = Array.isArray(board?.goals) ? board.goals : []
   const activity = taskAgentActivity(board)
   const processIncidents = taskProcessIncidents(board)
-  const taskRootIngresses: any[] | undefined = Array.isArray(board?.taskRootIngresses)
+  const taskRootIngresses = Array.isArray(board?.taskRootIngresses)
     ? board.taskRootIngresses
     : undefined
   const lines: string[] = []
@@ -263,9 +269,9 @@ export function buildTaskDebugBlob(
     `task.status:    ${String(task?.status ?? "-")}`,
     `task.cancellation.status: ${String(cancellation?.status ?? "-")}`,
     `task.cancellation.request_event: ${String(cancellation?.requestEventID ?? "-")}`,
-    `task.cancellation.settled_event: ${String(cancellation?.settledEventID ?? "-")}`,
+    `task.cancellation.settled_event: ${String(cancellation && "settledEventID" in cancellation ? cancellation.settledEventID : "-")}`,
     `task.cancellation.requested_at: ${formatDebugTime(cancellation?.requestedAt)}`,
-    `task.cancellation.settled_at: ${formatDebugTime(cancellation?.settledAt)}`,
+    `task.cancellation.settled_at: ${formatDebugTime(cancellation && "settledAt" in cancellation ? cancellation.settledAt : undefined)}`,
     `task.cancellation.source: ${String(cancellation?.source ?? "-")}`,
     `task.cancellation.request: ${String(cancellation?.requestID ?? "-")}`,
     `task.cancellation.actor: ${String(cancellation?.actor ?? "-")}`,
@@ -341,7 +347,7 @@ export function buildTaskDebugBlob(
         `      accepted:  ${accepted}`,
         `      sessions:  ${Array.isArray(activity?.sessionIDs) ? activity.sessionIDs.join(", ") || "-" : "-"}`,
         `      active:    ${Array.isArray(activity?.activeSessionIDs) ? activity.activeSessionIDs.join(", ") || "-" : "-"}`,
-        `      reviews:   ${reviews.map((review: any) => `${String(review?.artifactID ?? "?")}:${String(review?.judgment ?? "?")}`).join(", ") || "-"}`,
+        `      reviews:   ${reviews.map((review) => `${String(review?.artifactID ?? "?")}:${String(review?.judgment ?? "?")}`).join(", ") || "-"}`,
         `      files:     ${debugGoalBoardFiles(goal)}`,
       )
     }
@@ -441,7 +447,7 @@ function debugPersistedPlane(label: string, plane: PersistedChatDebugPlane): str
 }
 
 export function buildChatDebugBlob(
-  board: any,
+  board: SessionConversationResponse["board"],
   source: BoardSource | null,
   cardTree: CardTreeStore,
   persisted: PersistedChatDebugProjection,

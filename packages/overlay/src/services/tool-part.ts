@@ -1,10 +1,11 @@
+import type { ToolPart } from "@opencorvus-ai/sdk"
 import { apiJson, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
 import { createSignal } from "solid-js"
 
 const TOOL_PART_CACHE_LIMIT = 128
-type ToolPartCacheEntry = { request: Promise<any>; value?: any }
+type ToolPartCacheEntry = { request: Promise<ToolPart>; value?: ToolPart }
 const toolPartCache = new Map<string, ToolPartCacheEntry>()
 const [toolPartCacheVersion, setToolPartCacheVersion] = createSignal(0)
 
@@ -34,20 +35,20 @@ function toolPartCacheKey(source: ToolPartSource): string {
 }
 
 /** Observe the same verified cache entry without starting a request. */
-export function retainedToolPart(source: ToolPartSource): any | undefined {
+export function retainedToolPart(source: ToolPartSource): ToolPart | undefined {
   toolPartCacheVersion()
   assertApiAuthorityCurrent(source.authority)
   return toolPartCache.get(toolPartCacheKey(source))?.value
 }
 
 /** Read the exact immutable Tool outcome shared by disclosures and historical comparisons. */
-export function readToolPart(source: ToolPartSource): Promise<any> {
+export function readToolPart(source: ToolPartSource): Promise<ToolPart> {
   assertApiAuthorityCurrent(source.authority)
   const key = toolPartCacheKey(source)
   const cached = toolPartCache.get(key)
   if (cached) return cached.request
   let entry: ToolPartCacheEntry
-  const request = apiJson(
+  const request = apiJson<ToolPart>(
     directoryScopedPath(
       `session/${encodeURIComponent(source.sessionID)}/message/${encodeURIComponent(source.messageID)}/part/${encodeURIComponent(source.partID)}`,
       source.directory,
@@ -77,7 +78,7 @@ export function readToolPart(source: ToolPartSource): Promise<any> {
         ) {
           throw new Error(`Deferred Tool Part ${source.partID} state changed during read`)
         }
-        const output = String(loaded.state.output || "")
+        const output = loaded.state.status === "completed" ? loaded.state.output : ""
         if (new TextEncoder().encode(output).byteLength !== source.integrity.outputBytes) {
           throw new Error(`Deferred Tool Part ${source.partID} output changed during read`)
         }

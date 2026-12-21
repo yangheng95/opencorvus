@@ -254,10 +254,8 @@ export function serverSettledRequest(init: ApiJsonInit): ApiJsonInit {
   return { ...init, timeoutMilliseconds: null }
 }
 
-// The default keeps existing untyped callers source-compatible while typed
-// service wrappers bind generated API response contracts at the request edge.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function apiJson<T = any>(path: string, init?: ApiJsonInit): Promise<T> {
+// Callers bind the response contract or narrow unknown data at the request boundary.
+export async function apiJson<T = unknown>(path: string, init?: ApiJsonInit): Promise<T> {
   const authority = init?.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const method = methodFromInit(init)
@@ -287,7 +285,7 @@ export async function apiJsonWithTimeout<T = unknown>(
   init?: ApiJsonInit,
 ): Promise<T> {
   try {
-    return (await apiJson(path, { ...init, timeoutMilliseconds })) as T
+    return await apiJson<T>(path, { ...init, timeoutMilliseconds })
   } catch (error) {
     if (error instanceof ApiError || error instanceof ApiAuthorityChangedError) throw error
     throw new Error(`${path}: ${errorMessage(error)}`, {

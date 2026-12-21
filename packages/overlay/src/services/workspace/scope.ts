@@ -1,7 +1,7 @@
 import { batch } from "solid-js"
 import { bumpWorkspaceEpoch, setSettingsStore } from "../../store/settings"
 import {
-  boardStore, setBoardStore, setSelectedSource, activeTaskID, clearTasksForMissingDirectory,
+  boardStore, setBoardStore, setSelectedSource, activeTaskID, retireBoardRequests, clearTasksForMissingDirectory,
 } from "../../store/board"
 import { retireChatRequestProjection, setChatAttachments } from "../../store/messages"
 import { clearConversationUiState } from "../../store/conversation-ui"
@@ -27,6 +27,7 @@ export function workspaceMode(): WorkspaceMode {
 }
 
 function clearConversationRuntime(cause: string): void {
+  retireBoardRequests()
   retireChatRequestProjection()
   setChatAttachments([])
   retireConversationSource()
@@ -61,6 +62,7 @@ export function clearWorkspaceRuntime(): void {
  * fields are owned by for now.
  */
 export function clearProjectScopeData(): void {
+  retireBoardRequests()
   clearTasksForMissingDirectory()
   setBoardStore({
     path: null,
@@ -76,7 +78,6 @@ export function clearProjectScopeData(): void {
     specPreview: "",
     taskSequence: 0,
     boardEtag: "",
-    boardQueued: false,
     snapshotVersion: "",
   })
   setAppStore({
@@ -154,7 +155,6 @@ export function clearSelectedWorkItem(): void {
       taskSwitching: false,
       taskSequence: 0,
       boardEtag: "",
-      boardQueued: false,
       snapshotVersion: "",
     })
     restoreDraftComposerModel()

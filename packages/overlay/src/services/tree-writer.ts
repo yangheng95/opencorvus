@@ -1,3 +1,5 @@
+import type { SessionPromptResponse, TaskMessageResponse } from "@opencorvus-ai/sdk"
+import type { ConversationEvent } from "./tree/event-identity"
 // Sole public entry for live events, hydrated snapshots and conversation mutations.
 import {
   queuePartDelta,
@@ -61,7 +63,7 @@ export { prepareConversationView } from "./tree/hydration"
 /** Top-level dispatcher. Unknown event types throw by design (rule 1:
  *  let-it-crash). Keeping the branches close together makes coverage
  *  auditable — every event type the overlay processes lives here. */
-export function applyEvent(event: any): void | false {
+export function applyEvent(event: ConversationEvent): void | false {
   const type: string = String(event?.type || "")
   if (!type) throw new Error("tree-writer: event missing type")
   if (type === "message.part.delta") return queuePartDelta(event)
@@ -130,7 +132,7 @@ export function applyEvent(event: any): void | false {
   throw new Error(`tree-writer: unhandled event type "${type}"`)
 }
 
-export function ingestPersistedConversationMessage(input: { info: any; parts: any[] }): void {
+export function ingestPersistedConversationMessage(input: SessionPromptResponse | NonNullable<TaskMessageResponse["user_message"]>): void {
   if (!input?.info?.id) {
     throw new Error("ingestPersistedConversationMessage: persisted message missing info.id")
   }

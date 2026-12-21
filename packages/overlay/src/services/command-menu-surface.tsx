@@ -1,5 +1,6 @@
+import { t } from "../utils/i18n"
 import { LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi"
-import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event"
+import { emitTo, listen } from "@tauri-apps/api/event"
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window"
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { render } from "solid-js/web"
@@ -24,6 +25,7 @@ import {
   type NativeMenuSurfaceModel,
   type NativeMenuSurfaceVariant,
   waitForNativeMenuSurfaceReady,
+  createMenuLifetime,
 } from "./native-menu-surface-contract"
 
 interface NativeMenuAnchor {
@@ -64,12 +66,15 @@ interface ActiveCommandMenuSurface {
   closePromise?: Promise<void>
 }
 
+const lifetime = createMenuLifetime()
+let bridge: ReturnType<typeof createMenuLifetime> | undefined
 let surfaceWindow: WebviewWindow | undefined
 let surfaceWindowPromise: Promise<WebviewWindow> | undefined
 let eventBridgePromise: Promise<void> | undefined
 let readyPromise: Promise<void> | undefined
 let resolveReady: (() => void) | undefined
 let rejectReady: ((reason: unknown) => void) | undefined
+let windowListeners: ReturnType<typeof createMenuLifetime> | undefined
 let readyWindow: WebviewWindow | undefined
 let nextRequestID = 0
 let activeSurface: ActiveCommandMenuSurface | undefined
@@ -102,11 +107,12 @@ function dismissFromParentPointer(event: PointerEvent): void {
   })
 }
 
-function currentPresentation(): Pick<NativeMenuSurfaceModel, "theme" | "scale" | "language"> {
+function currentPresentation(): Pick<NativeMenuSurfaceModel, "theme" | "scale" | "language" | "title"> {
   const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale"))
   return {
     theme: document.documentElement.dataset.theme || "light",
     scale: Number.isFinite(scale) ? scale : 1,
+    title: t("sidebar.account_menu"),
     language: document.documentElement.lang || navigator.language || "en-US",
   }
 }
@@ -154,7 +160,7 @@ async function closeOwnedSurfaceWithAction(active: ActiveCommandMenuSurface, ite
   if (activeSurface?.requestID !== active.requestID) return
   if (itemID !== undefined) active.closeItemID = itemID
   if (active.closePromise) return active.closePromise
-  const closeAttempt = Promise.resolve().then(() => performOwnedSurfaceClose(active))
+  const closeAttempt = lifetime.wait(Promise.resolve().then(() => performOwnedSurfaceClose(active)))
   active.closePromise = closeAttempt
   try {
     await closeAttempt
@@ -274,22 +280,24 @@ async function placeMeasuredSurface(measurement: NativeMenuSurfaceMeasured): Pro
 async function ensureEventBridge(): Promise<void> {
   if (eventBridgePromise) return eventBridgePromise
   const attempt = (async () => {
-    const unlisteners: UnlistenFn[] = []
+    const owner = createMenuLifetime()
+    bridge = owner
     document.addEventListener("pointerdown", dismissFromParentPointer, true)
+    owner.retain(() => document.removeEventListener("pointerdown", dismissFromParentPointer, true))
     try {
-      unlisteners.push(await listen<NativeMenuSurfaceReady>(NATIVE_MENU_SURFACE_READY_EVENT, ({ payload }) => {
+      await owner.register(listen<NativeMenuSurfaceReady>(NATIVE_MENU_SURFACE_READY_EVENT, ({ payload }) => {
         if (payload.generation !== readyGeneration) return
         resolveReady?.()
         resolveReady = undefined
         rejectReady = undefined
       }))
-      unlisteners.push(await listen<NativeMenuSurfaceFailure>(NATIVE_MENU_SURFACE_FAILED_EVENT, ({ payload }) => {
+      await owner.register(listen<NativeMenuSurfaceFailure>(NATIVE_MENU_SURFACE_FAILED_EVENT, ({ payload }) => {
         if (payload.generation !== readyGeneration) return
         rejectReady?.(new Error(payload.message))
         resolveReady = undefined
         rejectReady = undefined
       }))
-      unlisteners.push(await listen<NativeMenuSurfaceMeasured>(NATIVE_MENU_SURFACE_MEASURED_EVENT, ({ payload }) => {
+      await owner.register(listen<NativeMenuSurfaceMeasured>(NATIVE_MENU_SURFACE_MEASURED_EVENT, ({ payload }) => {
         const measuredPopup = surfaceWindow
         void placeMeasuredSurface(payload).catch((error) => {
           console.error("[native-menu-surface] placement failed", error)
@@ -301,14 +309,14 @@ async function ensureEventBridge(): Promise<void> {
           }
         })
       }))
-      unlisteners.push(await listen<NativeMenuSurfaceAction>(NATIVE_MENU_SURFACE_ACTION_EVENT, ({ payload }) => {
+      await owner.register(listen<NativeMenuSurfaceAction>(NATIVE_MENU_SURFACE_ACTION_EVENT, ({ payload }) => {
         const active = activeSurface
         if (!active || active.requestID !== payload.requestID) return
         void closeOwnedSurfaceWithAction(active, payload.itemID).catch((error) => {
           console.error("[native-menu-surface] action close failed", error)
         })
       }))
-      unlisteners.push(await listen<NativeMenuSurfaceDismiss>(NATIVE_MENU_SURFACE_DISMISS_EVENT, ({ payload }) => {
+      await owner.register(listen<NativeMenuSurfaceDismiss>(NATIVE_MENU_SURFACE_DISMISS_EVENT, ({ payload }) => {
         const active = activeSurface
         if (!active || active.requestID !== payload.requestID) return
         void closeOwnedSurface(active).catch((error) => {
@@ -316,8 +324,8 @@ async function ensureEventBridge(): Promise<void> {
         })
       }))
     } catch (error) {
-      document.removeEventListener("pointerdown", dismissFromParentPointer, true)
-      for (const unlisten of unlisteners) unlisten()
+      owner.dispose()
+      if (bridge === owner) bridge = undefined
       throw error
     }
   })()
@@ -336,13 +344,16 @@ async function ensureSurfaceWindow(): Promise<WebviewWindow> {
   if (surfaceWindow) return surfaceWindow
   if (surfaceWindowPromise) return surfaceWindowPromise
   const attempt = (async () => {
+    lifetime.signal.throwIfAborted()
     await ensureEventBridge()
+    lifetime.signal.throwIfAborted()
     const generation = ++nextWindowGeneration
     readyGeneration = generation
     readyPromise = new Promise<void>((resolve, reject) => {
       resolveReady = resolve
       rejectReady = reject
     })
+    void readyPromise.catch(() => undefined)
     const popup = new WebviewWindow(NATIVE_MENU_SURFACE_LABEL, {
       url: `native-menu.html?generation=${generation}`,
       parent: "main",
@@ -359,7 +370,9 @@ async function ensureSurfaceWindow(): Promise<WebviewWindow> {
       backgroundColor: [0, 0, 0, 0],
     })
     readyWindow = popup
-    void popup.once("tauri://destroyed", () => {
+    const listeners = createMenuLifetime()
+    const destroyed = listeners.register(popup.once("tauri://destroyed", () => {
+      listeners.dispose()
       const ownedReadyWindow = readyWindow === popup
       const ownedSurfaceWindow = surfaceWindow === popup
       if (ownedReadyWindow) rejectReady?.(new Error("Native menu surface was destroyed before it became ready"))
@@ -367,19 +380,23 @@ async function ensureSurfaceWindow(): Promise<WebviewWindow> {
       if (activeSurface?.popup === popup) {
         failActiveSurface(activeSurface.requestID, new Error("Native menu surface was destroyed before it became visible"))
       }
-    })
+    }))
     try {
+      const created = new Promise<void>((resolve, reject) => {
+        void destroyed.catch(reject)
+        void listeners.register(popup.once("tauri://created", () => resolve())).catch(reject)
+        void listeners.register(popup.once("tauri://error", ({ payload }) => reject(payload))).catch(reject)
+      })
       await waitForNativeMenuSurfaceReady(
-        new Promise<void>((resolve, reject) => {
-          void popup.once("tauri://created", () => resolve())
-          void popup.once("tauri://error", ({ payload }) => reject(payload))
-        }),
+        lifetime.wait(Promise.all([created, readyPromise])),
         NATIVE_MENU_SURFACE_READY_TIMEOUT_MS,
       )
-      await waitForNativeMenuSurfaceReady(readyPromise, NATIVE_MENU_SURFACE_READY_TIMEOUT_MS)
+      lifetime.signal.throwIfAborted()
+      windowListeners = listeners
       surfaceWindow = popup
       return popup
     } catch (error) {
+      listeners.dispose()
       await popup.destroy().catch((destroyError) => {
         console.error("[native-menu-surface] failed window cleanup", destroyError)
       })
@@ -448,8 +465,10 @@ function showBrowserSurface(active: ActiveCommandMenuSurface, model: NativeMenuS
 export async function openCommandMenuSurface(options: OpenCommandMenuSurfaceOptions): Promise<void> {
   const bounds = options.anchor.getBoundingClientRect()
   const { requestID, presentation } = await runSurfaceTransition(async () => {
+    lifetime.signal.throwIfAborted()
     const previous = activeSurface
     if (previous) await closeOwnedSurface(previous)
+    lifetime.signal.throwIfAborted()
     if (activeSurface) throw new Error("Native menu surface predecessor did not close")
     const requestID = ++nextRequestID
     let resolveOpen!: () => void
@@ -476,6 +495,8 @@ export async function openCommandMenuSurface(options: OpenCommandMenuSurfaceOpti
       presentation: waitForNativeMenuSurfaceReady(openPromise, NATIVE_MENU_SURFACE_READY_TIMEOUT_MS),
     }
   })
+  void presentation.catch(() => undefined)
+  if (lifetime.signal.aborted) return
   const model: NativeMenuSurfaceModel = {
     requestID,
     ...currentPresentation(),
@@ -500,7 +521,7 @@ export async function openCommandMenuSurface(options: OpenCommandMenuSurfaceOpti
   }
   let popup: WebviewWindow
   try {
-    popup = await ensureSurfaceWindow()
+    popup = await lifetime.wait(ensureSurfaceWindow())
   } catch (error) {
     failActiveSurface(requestID, error)
     await presentation.catch(() => undefined)
@@ -512,12 +533,12 @@ export async function openCommandMenuSurface(options: OpenCommandMenuSurfaceOpti
   }
   activeSurface.popup = popup
   try {
-    await popup.hide()
+    await lifetime.wait(popup.hide())
     if (!ownsPresentation(requestID, popup)) {
       await presentation.catch(() => undefined)
       return
     }
-    await emitTo(NATIVE_MENU_SURFACE_LABEL, NATIVE_MENU_SURFACE_MODEL_EVENT, model)
+    await lifetime.wait(emitTo(NATIVE_MENU_SURFACE_LABEL, NATIVE_MENU_SURFACE_MODEL_EVENT, model))
     if (!ownsPresentation(requestID, popup)) {
       await presentation.catch(() => undefined)
       return
@@ -551,4 +572,29 @@ export async function closeCommandMenuSurface(owner: string): Promise<void> {
 export function prewarmCommandMenuSurface(): void {
   if (getHostTransport().kind === "browser" || surfaceWindow || surfaceWindowPromise) return
   void ensureSurfaceWindow().catch(() => undefined)
+}
+
+export function disposeCommandMenuSurface(): void {
+  if (lifetime.signal.aborted) return
+  lifetime.dispose()
+  bridge?.dispose()
+  bridge = undefined
+  windowListeners?.dispose()
+  windowListeners = undefined
+  readyGeneration = 0
+  rejectReady?.(lifetime.signal.reason)
+  const popup = surfaceWindow
+  surfaceWindow = undefined
+  if (popup) void popup.destroy().catch((error) => console.error("[native-menu-surface] cleanup failed", error))
+  const active = activeSurface
+  if (active) {
+    try {
+      const dispose = active.disposeBrowser
+      active.disposeBrowser = undefined
+      dispose?.()
+      active.browserHost?.remove()
+    } finally {
+      completeActiveSurface(active.requestID)
+    }
+  }
 }
