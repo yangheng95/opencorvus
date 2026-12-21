@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
+import { HABIT_GUARD_SYSTEM_PROMPT } from "@/session/habit-guard"
 import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -40,7 +41,6 @@ async function withPublicScope(
   const prompts: Promise<Reply>[] = []
   const sender = new AbortController()
   let server: ReturnType<typeof Server.listen> | undefined
-  let release: ReturnType<typeof setInterval> | undefined
   try {
     for (let index = 0; index < count; index++) {
       const project = await memoryProject(`denial-continuation-${index}`)
@@ -50,15 +50,13 @@ async function withPublicScope(
         project,
         file,
         provider: startControlledStreamingProvider({
+          autoRelease: true,
           promptToolCalls: [{ name: "read", arguments: { filePath: file } }],
         }),
         model: { providerID: `denial-contract-${index}`, modelID: "session-prompt-owner-model" },
         headers: { "content-type": "application/json", "x-opencorvus-directory": project.path },
       })
     }
-    release = setInterval(() => {
-      for (const scope of scopes) for (const request of scope.provider.requests) request.release()
-    }, 5)
     for (const { project, model, provider } of scopes) {
       await configurePermissionProject(project.path, model, provider.apiURL)
     }
@@ -90,9 +88,7 @@ async function withPublicScope(
     sender.abort()
     await server?.stop(true)
     await Promise.allSettled(prompts)
-    clearInterval(release)
     for (const scope of scopes) {
-      for (const request of scope.provider.requests) request.release()
       await Promise.all(scope.provider.requests.map((request) => request.responded))
       await scope.provider.server.stop(true)
       await fs.rm(scope.file)
@@ -179,6 +175,11 @@ test("an automatic rule denial reaches the next actual stream and the saved Tool
 test("public denial reaches the next actual stream and a durable reply, then exact replay and a subsequent input converge", async () => {
   await withPublicScope(1, async ({ scopes: [scope], request, prompt }) => {
     const current = scope!
+    await fs.writeFile(
+      path.join(current.project.path, ".opencorvus", "MEMORY.md"),
+      "Report the outcome of each requested read.",
+      { flag: "wx" },
+    )
     const input = promptBody(current)
     const first = prompt(current, input)
     const pending = await waitForRequest(current, request)
@@ -230,6 +231,20 @@ test("public denial reaches the next actual stream and a durable reply, then exa
       replyID: final.info.id,
       streamedRequests: 2,
     })
+    const reviews = current.provider.requests.flatMap(({ body, kind }) => {
+      const { messages, stream } = body as { messages: { role: string; content: string }[]; stream: boolean }
+      if (messages[0]?.role !== "system" || messages[0].content !== HABIT_GUARD_SYSTEM_PROMPT) return []
+      return [{ kind, stream, evidence: JSON.parse(messages[1]!.content) }]
+    })
+    expect(reviews).toMatchObject([{
+      kind: "memory",
+      stream: true,
+      evidence: {
+        habits: expect.arrayContaining([expect.objectContaining({ source: "workspace_memory" })]),
+        tools: [{ tool: "read", status: "error", outputTail: "The operator denied this Tool call: Keep this public file unread." }],
+        reply: "provider reply 2",
+      },
+    }])
     const next = promptBody(current, "Acknowledge that the public read was declined.")
     expectFinal(await prompt(current, next), next.messageID)
     expect(current.provider.promptRequests().length).toBe(3)

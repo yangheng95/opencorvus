@@ -3,6 +3,7 @@ import { GLOBAL_CONSOLIDATION_PROMPT } from "../../src/memory/global-user-memory
 import { STAGE_ONE_SYSTEM_PROMPT } from "../../src/memory/rollout-summary"
 import { WELCOME_SUGGESTIONS_SYSTEM_PROMPT, starterWelcomeSuggestions } from "../../src/memory/welcome-suggestions"
 import { SystemPrompt } from "../../src/session/system"
+import { HABIT_GUARD_SYSTEM_PROMPT } from "../../src/session/habit-guard"
 import fs from "node:fs/promises"
 import path from "node:path"
 
@@ -13,6 +14,8 @@ const rolloutStageOneSystemPrompt = [STAGE_ONE_SYSTEM_PROMPT, SystemPrompt.reque
 const globalMemorySystemPrompt = [GLOBAL_CONSOLIDATION_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
 const welcomeSuggestionsSystemPrompt = [WELCOME_SUGGESTIONS_SYSTEM_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
 const memoryHelperSystemPrompts = new Set([
+  // The delivery reviewer uses the memory helper with an already composed system block.
+  HABIT_GUARD_SYSTEM_PROMPT,
   memorySystemPrompt,
   rolloutStageOneSystemPrompt,
   globalMemorySystemPrompt,
@@ -34,6 +37,9 @@ export function controlledProviderRequestKind(messages: Array<{ role?: string; c
  * This is controlled qualification data, not a model-authored memory claim. */
 export function controlledMemoryReply(messages: Array<{ role?: string; content?: unknown }>) {
   const systemMessage = messages.find((message) => message.role === "system" && typeof message.content === "string")
+  if (systemMessage?.content === HABIT_GUARD_SYSTEM_PROMPT) {
+    return JSON.stringify({ decision: "pass" })
+  }
   if (systemMessage?.content === rolloutStageOneSystemPrompt) {
     return JSON.stringify({ noop: true })
   }
