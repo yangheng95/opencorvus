@@ -4,9 +4,61 @@
 
 ## 未发布
 
+## 0.3.5 - 2026-12-21
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.3.3 升级时，应用会自动备份第二代数据库（OCV2）并迁移到第 25 版。首次启动会为任务看板建立事件索引，历史记录较多时可能需要多等一会儿。原始会话、任务和产物都会保留。
+- **从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。** 应用会把旧库归档到 `legacy-backups/` 并创建空库，历史会话不会自动导入。
+
+#### 新增
+
+- 本版包含未公开的 [0.3.4 候选版](https://github.com/yangheng95/opencorvus/tree/v0.3.4) 的改进。渠道服务重启后可查询发送结果不明确的消息分段，并按服务商回执确认投递，减少重复发送。
+
+#### 调整
+
+- 任务看板按需读取事件摘要，限制一次加载的预览内容。长时间运行时，应用会释放多余的空闲对话资源，保留会话历史。
+- 提高亮色和暗色主题中错误卡片与辅助文字的对比度。长对话再次压缩时，按本次实际替换的历史内容估算节省的空间。
+
+#### 修复
+
+- 修复 Windows 在全新环境中构建桌面端和命令行安装包时，因未预先准备进程监管程序而中断的问题。
+- 修复系统时钟回拨后，已交还的调度租约可能推迟任务重试或让旧执行者误写处理结果的问题。
+- 修复保存同一地址的连接设置后，桌面端可能丢失对本地服务的管理权，以及上次启动进度干扰本次启动显示的问题。
+- 修复 GitHub Copilot 的流式回复意外中断时，未收全的工具调用可能被当作已完成的问题。
+
+### en-US
+
+#### Before upgrading
+
+- When upgrading from 0.3.3, OpenCorvus automatically backs up your second-generation database (OCV2) and migrates it to revision 25. The first launch builds an event index for Task boards and may take longer with a large history. Sessions, tasks and original artifacts are preserved.
+- **If you use 0.1.63, 0.2.0beta or an earlier release, back up your data directory and keep the old app before upgrading.** OpenCorvus archives the legacy database in `legacy-backups/` and creates an empty database. Historical sessions are not imported automatically.
+
+#### Added
+
+- This version includes the improvements from the unpublished [0.3.4 candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.4). After a restart, channel services can look up message parts with an uncertain delivery status and confirm delivery against provider receipts, reducing the risk of duplicate sends.
+
+#### Changed
+
+- Task boards now read event summaries on demand and limit the amount of preview data loaded at once. Long-running sessions release excess idle resources while keeping conversation history.
+- Error cards and secondary text have higher contrast in both themes. When compacting a conversation again, OpenCorvus estimates the space saved from the history actually being replaced.
+
+#### Fixed
+
+- Fixed a Windows build failure that interrupted desktop and command-line packaging on clean systems because the process supervisor was not ready.
+- Fixed a scheduling issue where a clock rollback could delay a retry or let a previous worker record an outcome after returning its lease.
+- Fixed cases where saving connection settings for the same address could cause the desktop app to lose control of its local service or an earlier startup attempt could interfere with current progress.
+- Fixed an issue where an interrupted GitHub Copilot stream could leave a partial tool call marked as complete.
+
 ## 0.3.4 - 2026-12-21
 
 ### zh-CN
+
+#### 发布状态
+
+- [0.3.4 候选版](https://github.com/yangheng95/opencorvus/tree/v0.3.4) 因 Windows 桌面端和命令行打包失败而保留为草稿，未公开发布安装包。以下内容记录该候选版的计划改动。
 
 #### 升级前请读
 
@@ -29,6 +81,10 @@
 - 修复 GitHub Copilot 的流式回复意外中断时，未收全的工具调用可能被当作已完成的问题。
 
 ### en-US
+
+#### Release status
+
+- The [0.3.4 candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.4) remains a draft after Windows desktop and command-line packaging failed. No installers were published. The notes below describe the planned changes.
 
 #### Before upgrading
 
