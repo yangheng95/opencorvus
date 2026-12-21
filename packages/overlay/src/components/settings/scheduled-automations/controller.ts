@@ -1,16 +1,11 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
-import { activeSessionID, rootTaskSessionID } from "../../../store/board"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import { formatErrorDetails } from "../../../utils/error-details"
 import {
   automationTimeZoneOptions,
-  automationRecurrenceDefaults,
   automationRecurrenceUpdate,
   buildAutomationRecurrence,
-  browserTimeZone,
   parseAutomationRecurrence,
-  type AutomationRecurrencePreset,
-  type AutomationWeekday,
 } from "../../../services/automation-recurrence"
 import {
   AutomationWriteUnconfirmedError,
@@ -25,23 +20,15 @@ import {
   automationErrorName,
   manualRunFailure,
   runAutomationNow,
-  type AutomationExecutionMode,
-  type AutomationScope,
   type AutomationTarget,
   type AutomationRunSession,
   type AutomationRunView,
   type AutomationView,
 } from "../../../services/automations"
-import {
-  applyVisibleAutomationProjectSelection,
-  projectTargetKey,
-  resolveAutomationProjectTargets,
-  type AutomationProjectTarget,
-} from "../../../services/automation-project-targets"
+import { resolveAutomationProjectTargets } from "../../../services/automation-project-targets"
 import { loadDiscoveredProjects } from "../../../services/workspace"
 import { showAppDialog } from "../../../services/app-dialog"
 import { loadProviderInfo } from "../../../services/config-load"
-import { connectedModelOptions } from "../../../services/llm"
 import { closeConfigDialog } from "../../../services/config-dialog-control"
 import { workLedgerSessionExecution } from "../../../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
@@ -51,13 +38,9 @@ import { projectDirectoryHints } from "../../../utils/project-directory"
 import { matchesSearchTerms } from "../../../services/text-search"
 import {
   type AutomationError,
-  type AutomationModelOption,
   type AutomationFilter,
   type AutomationScopeFilter,
-  type AutomationProjectOption,
   type AutomationProjectRead,
-  projectChoiceLabel,
-  projectChoiceDirectory,
   type AutomationMutationOwner,
   type AutomationRunState,
   type AutomationRefreshRequest,
@@ -68,6 +51,7 @@ import {
   recurrenceSummary,
   automationFailure,
 } from "./model"
+import { createAutomationDraft } from "./draft"
 
 const DUE_REFRESH_GRACE_MS = 1_500
 const DUE_REFRESH_RETRY_MS = 1_000
@@ -121,55 +105,6 @@ export function createScheduledAutomationsController(
   const [filter, setFilter] = createSignal<AutomationFilter>("all")
   const [scopeFilter, setScopeFilter] = createSignal<AutomationScopeFilter>("all")
 
-  const [name, setName] = createSignal("")
-  const [prompt, setPrompt] = createSignal("")
-  const [scope, setScope] = createSignal<AutomationScope>("global")
-  const [draftSessionID, setDraftSessionID] = createSignal("")
-  const [selectedProjectTargets, setSelectedProjectTargets] = createSignal<AutomationProjectTarget[]>([])
-  const [projectSearch, setProjectSearch] = createSignal("")
-  const projectChoices = createMemo(() => {
-    const options = new Map<string, AutomationProjectOption>()
-    for (const project of projects()) {
-      const target: AutomationProjectTarget = project.id
-        ? { kind: "project", projectID: project.id }
-        : { kind: "directory", directory: project.directory }
-      const key = projectTargetKey(target)
-      if (!options.has(key)) options.set(key, { key, target, project })
-    }
-    for (const target of selectedProjectTargets()) {
-      const key = projectTargetKey(target)
-      if (!options.has(key)) options.set(key, { key, target })
-    }
-    return [...options.values()]
-  })
-  const visibleProjects = createMemo(
-    () => projectChoices().filter((option) =>
-      matchesSearchTerms(projectSearch(), [projectChoiceLabel(option), option.project?.name, projectChoiceDirectory(option),
-        option.target.kind === "project" ? option.target.projectID : option.target.directory]),
-    ),
-    undefined,
-    {
-      // A selection change alone must not replace the Listbox's focused option.
-      equals: (previous, current) => previous.length === current.length && previous.every((option, index) => {
-        const next = current[index]
-        return option.key === next.key && option.project === next.project &&
-          projectChoiceDirectory(option) === projectChoiceDirectory(next)
-      }),
-    },
-  )
-  const [executionMode, setExecutionMode] = createSignal<AutomationExecutionMode>("local")
-  const [preset, setPreset] = createSignal<AutomationRecurrencePreset>("daily")
-  const [time, setTime] = createSignal("09:00")
-  const [timeZone, setTimeZone] = createSignal(browserTimeZone())
-  const initialCalendar = automationRecurrenceDefaults(timeZone())
-  const [startDate, setStartDate] = createSignal(initialCalendar.startDate)
-  const [weekday, setWeekday] = createSignal<AutomationWeekday>(initialCalendar.weekday)
-  const [advancedRule, setAdvancedRule] = createSignal({ text: "", authored: false })
-  const [providerID, setProviderID] = createSignal("")
-  const [modelID, setModelID] = createSignal("")
-  const [reasoningEffort, setReasoningEffort] = createSignal("")
-  const [timeZoneOpen, setTimeZoneOpen] = createSignal(false)
-
   let listRequest: AbortController | undefined
   let runRequest: AbortController | undefined
   let dueRefreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -177,6 +112,9 @@ export function createScheduledAutomationsController(
   let detailReturnFocusElement: HTMLElement | undefined
   const refs: ScheduledAutomationsController["refs"] = {}
   const calendarFieldsComplete = () => refs.isStartDateComplete?.() && refs.isTimeComplete?.()
+  const { draftSessionID, snapshot, resetForm, applySuggestion, fields } = createAutomationDraft({
+    projects, calendarFieldsComplete, setError,
+  })
   let projectLoadSequence = 0
   let disposed = false
   const selected = createMemo(() => automationsByID().get(selectedID()) ?? null)
@@ -293,45 +231,7 @@ export function createScheduledAutomationsController(
       return refs.listElement?.querySelector<HTMLElement>(".automation-list-item:not(:disabled), input:not(:disabled)")
     })
   }
-  const modelOptions = createMemo<AutomationModelOption[]>(() => {
-    const available = connectedModelOptions()
-    const storedProvider = providerID()
-    const storedModel = modelID()
-    const retained =
-      storedProvider &&
-      storedModel &&
-      !available.some((option) => option.providerID === storedProvider && option.modelID === storedModel)
-        ? [
-            {
-              value: `${storedProvider}/${storedModel}`,
-              providerID: storedProvider,
-              providerLabel: storedProvider,
-              modelID: storedModel,
-              modelLabel: `${storedProvider}/${storedModel}`,
-              variants: [],
-              retained: true,
-            },
-          ]
-        : []
-    return [
-      {
-        value: "",
-        providerID: "",
-        providerLabel: "",
-        modelID: "",
-        modelLabel: t(scope() === "global" ? "automations.model_global_default" : "automations.model_default"),
-        variants: [],
-        defaultModel: true,
-      },
-      ...retained,
-      ...available,
-    ]
-  })
-  const selectedModelOption = createMemo(
-    () =>
-      modelOptions().find((option) => option.providerID === providerID() && option.modelID === modelID()) ??
-      modelOptions()[0],
-  )
+
   const timeZoneOptions = createMemo(() => {
     const definition = editOwner()?.definition
     const savedTimeZone = definition ? parseAutomationRecurrence(definition.recurrence).timeZone : undefined
@@ -364,31 +264,6 @@ export function createScheduledAutomationsController(
     return opened ? opened.targetSession?.title : workLedgerSessionExecution(sessionTargetID())?.title
   })
   const missingOpenedSession = () => openedSessionTarget()?.targetSession === null
-  function resetForm(automation?: AutomationView): void {
-    const recurrence = automation ? parseAutomationRecurrence(automation.recurrence) : null
-    const zone = recurrence?.timeZone ?? browserTimeZone()
-    const calendar = recurrence ?? automationRecurrenceDefaults(zone)
-    setName(automation?.name ?? "")
-    setProjectSearch("")
-    setPrompt(automation?.prompt ?? "")
-    setScope(automation?.target.scope ?? "global")
-    setDraftSessionID("")
-    setSelectedProjectTargets(
-      automation?.target.scope === "project"
-        ? automation.target.projectIds.map<AutomationProjectTarget>((projectID) => ({ kind: "project", projectID })) : [],
-    )
-    setExecutionMode(automation?.target.scope === "session" ? "local" : (automation?.executionMode ?? "local"))
-    setPreset(recurrence?.preset ?? "daily")
-    setAdvancedRule({ text: recurrence?.customRule ?? "", authored: recurrence?.preset === "custom" })
-    setTime(recurrence?.time ?? "09:00")
-    setTimeZone(zone)
-    setStartDate(calendar.startDate)
-    setWeekday(calendar.weekday)
-    setProviderID(automation?.model?.providerID ?? "")
-    setModelID(automation?.model?.modelID ?? "")
-    setReasoningEffort(automation?.reasoningEffort ?? "")
-    setError(null)
-  }
 
   async function load(
     preferredID?: string,
@@ -537,12 +412,7 @@ export function createScheduledAutomationsController(
     if (loading() || busyAction()) return
     invalidateListNavigation()
     rememberListFocus()
-    resetForm()
-    setName(suggestion.name)
-    setPrompt(suggestion.prompt)
-    setPreset(suggestion.preset)
-    if (suggestion.weekday) setWeekday(suggestion.weekday)
-    setTime(suggestion.time)
+    applySuggestion(suggestion)
     setSelectedID("")
     setCreationRequestID(randomUUID())
     setEditOwner(null)
@@ -563,46 +433,6 @@ export function createScheduledAutomationsController(
       void load()
       focusListReturn()
     }
-  }
-
-  function selectScope(nextScope: AutomationScope): void {
-    setError(null)
-    if (nextScope === "session" && scope() !== "session") {
-      setDraftSessionID(activeSessionID() || rootTaskSessionID())
-    }
-    setScope(nextScope)
-    if (nextScope === "session") setExecutionMode("local")
-  }
-
-  function recurrenceDraft() {
-    return {
-      preset: preset(),
-      startDate: startDate(),
-      weekday: weekday(),
-      time: time(),
-      timeZone: timeZone().trim(),
-      customRule: advancedRule().text,
-    }
-  }
-
-  function selectRecurrencePreset(next: AutomationRecurrencePreset): void {
-    setError(null)
-    if (next === "custom" && preset() !== "custom" && !advancedRule().authored) {
-      let text = ""
-      try {
-        if (calendarFieldsComplete()) text = buildAutomationRecurrence(recurrenceDraft())
-      } catch (cause) {
-        setError(automationFailure(cause, "automations.error.recurrence_invalid"))
-      }
-      setAdvancedRule({ text, authored: false })
-    }
-    setPreset(next)
-  }
-
-  function applyProjectSelection(next: Set<string>): void {
-    setError(null)
-    const visible = visibleProjects().map((option) => option.target)
-    setSelectedProjectTargets((current) => applyVisibleAutomationProjectSelection(current, visible, next))
   }
 
   function beginEdit(): void {
@@ -630,15 +460,6 @@ export function createScheduledAutomationsController(
     returnToList()
   }
 
-  function selectModel(option: AutomationModelOption | null): void {
-    setError(null)
-    const next = option ?? modelOptions()[0]
-    const changed = next.providerID !== providerID() || next.modelID !== modelID()
-    setProviderID(next.providerID)
-    setModelID(next.modelID)
-    if (changed && !next.variants.includes(reasoningEffort())) setReasoningEffort("")
-  }
-
   async function submitForm(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (busyAction()) return
@@ -654,21 +475,11 @@ export function createScheduledAutomationsController(
       showFormError({ messageKey: "automations.error.edit_target_missing" })
       return
     }
-    if (preset() !== "custom" && !calendarFieldsComplete()) {
+    if (fields.preset() !== "custom" && !calendarFieldsComplete()) {
       showFormError({ messageKey: "automations.error.calendar_fields_required" })
       return
     }
-    const form = {
-      name: name().trim(),
-      prompt: prompt().trim(),
-      scope: scope(),
-      sessionID: sessionTargetID(),
-      projectTargets: [...selectedProjectTargets()],
-      executionMode: executionMode(),
-      recurrence: recurrenceDraft(),
-      model: providerID() && modelID() ? { providerID: providerID().trim(), modelID: modelID().trim() } : undefined,
-      reasoningEffort: reasoningEffort().trim(),
-    }
+    const form = snapshot(sessionTargetID())
     if (form.scope === "session" && !form.sessionID) {
       showFormError({ messageKey: "automations.error.session_required" })
       return
@@ -945,7 +756,7 @@ export function createScheduledAutomationsController(
       setProjectRead({ status: "ready", projects: discovery.projects })
       if (returnFocus) focusAfterRender(() => {
         if (document.activeElement !== document.body) return
-        if (showForm() && scope() === "project") return refs.projectSearchInput
+        if (showForm() && fields.scope() === "project") return refs.projectSearchInput
         return selected() && !showForm() ? refs.detailBackButton : refs.listSearchInput
       })
     } catch (cause) {
@@ -995,7 +806,7 @@ export function createScheduledAutomationsController(
   })
 
   createEffect(() => {
-    if (!props.active) setTimeZoneOpen(false)
+    if (!props.active) fields.setTimeZoneOpen(false)
   })
 
   const unsubscribeScheduledChanges = subscribeWorkLedgerChanges((event) => {
@@ -1071,33 +882,14 @@ export function createScheduledAutomationsController(
     runRequest?.abort()
   })
 
-  const editField = <T>(set: (value: T) => void) => (value: T) => {
-    setError(null)
-    set(value)
-  }
-  const edit = {
-    name: editField(setName),
-    prompt: editField(setPrompt),
-    executionMode: editField(setExecutionMode),
-    time: editField(setTime),
-    timeZone: editField(setTimeZone),
-    startDate: editField(setStartDate),
-    weekday: editField(setWeekday),
-    advancedRule: editField(setAdvancedRule),
-    reasoningEffort: editField(setReasoningEffort),
-  }
-
   return {
     refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, displayedError,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
     automationsByID, selectedID, selected, selectedRunState, filteredAutomations, filtersActive, search,
     setSearch, filter, setFilter, scopeFilter, setScopeFilter, clearFilters, targetLabel, runProjectLabel,
     deletionLabel, loadRuns, selectAutomation, beginCreate, beginSuggestion, returnToList, beginEdit, cancelForm,
-    submitForm, stopWaiting, performRun, performStatusChange, confirmRemoveAutomation, openRunSession, scope,
-    selectScope, sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead, projectsByID,
-    projectReadIssue, projectSearchIncomplete, projectSearch, setProjectSearch, projectChoices,
-    selectedProjectTargets, visibleProjects, applyProjectSelection, loadProjectChoices, name, prompt,
-    executionMode, preset, selectRecurrencePreset, time, startDate, weekday, advancedRule, timeZone, timeZoneOpen,
-    setTimeZoneOpen, timeZoneOptions, modelOptions, selectedModelOption, selectModel, reasoningEffort, edit,
+    submitForm, stopWaiting, performRun, performStatusChange, confirmRemoveAutomation, openRunSession,
+    sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead, projectsByID,
+    projectReadIssue, projectSearchIncomplete, loadProjectChoices, timeZoneOptions, ...fields,
   }
 }

@@ -1,0 +1,184 @@
+import { ListboxItem } from "./ui/Listbox"
+import { Show } from "solid-js"
+import type { GitReviewActions, ChangeGroup, DiffTarget } from "../services/diff"
+import { t } from "../utils/i18n"
+import { changeGroupLabel } from "../utils/file-change-summary"
+import { ChangeLineStats, changeStatusLabel, type FileChange } from "./DiffView"
+import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
+import { FileRowContent } from "./ui/FileRow"
+
+export type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
+
+export const CHANGE_STATUS_FILTERS: ChangeStatusFilter[] = ["all", "changed", "modified", "added", "deleted"]
+
+export interface ChangeRowModel {
+  group: ChangeGroup
+  groupKey: string
+  item: FileChange
+  key: string
+  index: number
+  fileName: string
+  pathLabel: string
+  directory: string
+  groupLabel: string
+  groupTitle: string
+  searchText: string
+}
+
+export type ChangeSelection = { key: string; origin: "automatic" | "reader" }
+
+export interface VisibleGroup {
+  key: string
+  group: ChangeGroup
+  label: string
+  title: string
+  rows: ChangeRowModel[]
+}
+
+export interface ChangeRowCollectionNode {
+  type: "item" | "section"
+  key: string
+  rawValue: ChangeRowModel
+  textValue: string
+  disabled: boolean
+  level: number
+  index: number
+  prevKey?: string
+  nextKey?: string
+}
+
+export function fileSearchText(value: string): string {
+  return value.replaceAll("\\", "/").toLowerCase()
+}
+
+export function splitFilePath(file: string): { fileName: string; directory: string } {
+  const normalized = String(file || "").replace(/\\/g, "/")
+  const idx = normalized.lastIndexOf("/")
+  if (idx < 0) return { fileName: normalized, directory: "" }
+  return {
+    fileName: normalized.slice(idx + 1) || normalized,
+    directory: normalized.slice(0, idx),
+  }
+}
+
+export function shortCommit(ref: string | undefined): string {
+  const value = String(ref || "").trim()
+  return value.length > 12 ? value.slice(0, 12) : value
+}
+
+export function groupTitle(group: ChangeGroup): string {
+  return [group.agentID, group.sessionID].filter(Boolean).join(" - ") || changeGroupLabel(group)
+}
+
+function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
+  return (
+    <FileRowContent
+      name={props.row.fileName}
+      icon={fileIconName(props.row.item.file || props.row.fileName)}
+      detail={props.row.directory}
+      prefix={
+        props.showScope ? (
+          <span class="change-scope" title={props.row.groupTitle}>
+            {props.row.groupLabel}
+          </span>
+        ) : undefined
+      }
+      trailing={
+        <>
+          <span class="change-status" data-status={props.row.item.status}>
+            {changeStatusLabel(props.row.item.status, props.row.item.previousPath)}
+          </span>
+          <ChangeLineStats
+            additions={props.row.item.additions}
+            deletions={props.row.item.deletions}
+            isText={props.row.item.isText}
+          />
+        </>
+      }
+    />
+  )
+}
+
+export function ChangeRow(props: {
+  git?: GitReviewActions
+  node: ChangeRowCollectionNode
+  row: ChangeRowModel
+  showScope: boolean
+  viewed: boolean
+  onToggleViewed: () => void
+  onSelect: (row: ChangeRowModel) => void
+}) {
+  const open = () => {
+    props.onSelect(props.row)
+  }
+
+  return (
+    <ListboxItem
+      item={props.node}
+      class="oc-file-row change-row"
+      data-clickable="true"
+      data-viewed={props.viewed ? "true" : undefined}
+      data-change-index={props.row.index}
+      title={props.row.pathLabel}
+      id={`change-row-${props.row.index}`}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        event.stopPropagation()
+        open()
+      }}
+    >
+      <button
+        type="button"
+        class="change-row__viewed"
+        data-ui="change-row-viewed"
+        data-viewed={props.viewed ? "true" : undefined}
+        aria-pressed={props.viewed}
+        title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
+        aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.fileName}`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          props.onToggleViewed()
+        }}
+      >
+        <Icon name="check" size="compact" />
+      </button>
+      <ChangeRowContent row={props.row} showScope={props.showScope} />
+      <Show when={props.row.group.gitScope}>
+        {scope => (
+          <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
+            onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+            <Show when={scope() === "unstaged" && props.row.group.reviewedFiles?.get(props.row.item.file)}>
+              {entry => (
+              <button type="button" disabled={props.git?.busy || entry().conflicted} data-ui="git-discard-file"
+                aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
+                onClick={() => props.git?.discard(entry())}>
+                <Icon name="rewind" size="compact" />
+              </button>
+              )}
+            </Show>
+            <button type="button" disabled={props.git?.busy}
+              data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
+              title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
+              aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
+              onClick={() => props.git?.index(scope(), { paths: [props.row.item.file] })}>
+              <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
+            </button>
+          </span>
+        )}
+      </Show>
+    </ListboxItem>
+  )
+}
+
+export function diffTargetFromRow(row: ChangeRowModel): DiffTarget {
+  return {
+    filePath: row.item.file,
+    groupID: row.group.id,
+    ...(row.group.sessionID ? { sessionID: row.group.sessionID } : {}),
+    ...(row.group.agentID ? { agentID: row.group.agentID } : {}),
+  }
+}

@@ -24,33 +24,51 @@ import { hasOlderConversationHistory } from "../services/conversation"
 import { currentPermissionMode } from "../services/permission-mode"
 import {
   loadSessionContextDiagnostics,
-  type ContextCategoryBreakdown,
   type ContextCategoryKey,
-  type SessionContextComposition,
   type SessionContextDiagnosticsReport,
-  type SubagentContextStatus,
 } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
-import { conversationFactsVersion, projectedConversationMessageFacts, sessionThroughputState } from "../services/tree-writer"
+import {
+  conversationFactsVersion,
+  projectedConversationMessageFacts,
+  sessionThroughputState,
+} from "../services/tree-writer"
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
   createContextRefreshQueue,
   formatCacheHitPercent,
-  formatCompactTokens as compactTokens,
   formatExactTokens,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
-  type ContextBarSegmentKey,
-  type ContextCompositionBarSegment,
-  type DisambiguatedSubagentContextRow,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
-import { formatTokenRate, formatDurationCompact, formatNumber, formatPercent, localeTag, t, tc } from "../utils/i18n"
+import {
+  formatTokenRate,
+  formatDurationCompact,
+  formatNumber,
+  formatPercent,
+  localeTag,
+  t,
+  tc,
+} from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
 import { StatusIndicator } from "./ui/StatusIndicator"
+import {
+  formatCompactTokens,
+  formatTokenCountCompact,
+  formatTokenCountExact,
+  formatCompactChars,
+  formatApproxTokens,
+  formatSharePercent,
+  contextBarSegmentLabelKey,
+  formatContextBarSegmentTitle,
+  isCategoryExpandable,
+  formatCategoryMeta,
+} from "./FloatingStatusHud.format"
+import { createCategoryRenderer } from "./FloatingStatusHud.categories"
 
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
 const SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS = 4_000
@@ -73,217 +91,6 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
     board: boardStore.board,
     activeDirectory: activeDirectory(),
   })
-}
-
-const formatCompactTokens = (value: number) => compactTokens(value, localeTag())
-
-function formatTokenCountCompact(value: number): string {
-  return t("floating_hud.token_count", { count: formatCompactTokens(value) })
-}
-
-function formatTokenCountExact(value: number, locale: string): string {
-  return t("floating_hud.token_count", { count: formatExactTokens(value, locale) })
-}
-
-function formatCompactChars(chars: number): string {
-  return formatCompactTokens(chars)
-}
-
-function formatApproxTokens(tokens: number): string {
-  if (tokens <= 0) return "0"
-  return `~${formatCompactTokens(tokens)}`
-}
-
-function formatSharePercent(pct: number, tokens: number): string {
-  if (tokens <= 0) return formatPercent(0)
-  if (pct > 0 && pct < 0.1) return "<" + formatPercent(0.1)
-  return formatPercent(pct)
-}
-
-function contextBarSegmentLabelKey(key: ContextBarSegmentKey): string {
-  switch (key) {
-    case "system":
-      return "floating_hud.ctx.cat.system"
-    case "user":
-      return "floating_hud.ctx.cat.user"
-    case "assistant":
-      return "floating_hud.ctx.cat.assistant"
-    case "compaction":
-      return "floating_hud.ctx.cat.compaction"
-    case "skill":
-      return "floating_hud.ctx.cat.skill"
-    case "tool":
-      return "floating_hud.ctx.cat.tool"
-    case "subagent":
-      return "floating_hud.ctx.cat.subagent"
-    case "free":
-      return "floating_hud.ctx.cat.free"
-    case "used":
-      return "floating_hud.ctx.cat.used"
-  }
-}
-
-function formatContextBarSegmentTitle(segment: ContextCompositionBarSegment, hasLimit: boolean): string {
-  const label = t(contextBarSegmentLabelKey(segment.key))
-  const tokens = formatApproxTokens(segment.tokens)
-  if (segment.key === "free") {
-    return t("floating_hud.ctx.segment_tooltip_free", {
-      label,
-      tokens,
-      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
-    })
-  }
-  if (hasLimit) {
-    return t("floating_hud.ctx.segment_tooltip_window", {
-      label,
-      tokens,
-      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
-      sharePct: formatSharePercent(segment.sharePct, segment.tokens),
-    })
-  }
-  return t("floating_hud.ctx.segment_tooltip_used", {
-    label,
-    tokens,
-    sharePct: formatSharePercent(segment.sharePct, segment.tokens),
-  })
-}
-
-function subagentStatusLabel(status: SubagentContextStatus): string {
-  switch (status) {
-    case "running":
-      return t("floating_hud.ctx.status.running")
-    case "completed":
-      return t("floating_hud.ctx.status.completed")
-    case "error":
-      return t("floating_hud.ctx.status.error")
-    case "idle":
-      return t("floating_hud.ctx.status.idle")
-  }
-}
-
-function isCategoryExpandable(
-  key: ContextCategoryKey,
-  comp: SessionContextComposition | null | undefined,
-): boolean {
-  if (!comp) return false
-  switch (key) {
-    case "system": {
-      const prefTokens = comp.systemDetail.userPreferenceTokens ?? 0
-      const nonZero =
-        (comp.systemDetail.coreTokens > 0 ? 1 : 0) +
-        (prefTokens > 0 ? 1 : 0) +
-        (comp.systemDetail.memoryTokens > 0 ? 1 : 0) +
-        (comp.systemDetail.runtimeTokens > 0 ? 1 : 0)
-      return nonZero > 1
-    }
-    case "user":
-      return comp.userDetail.mediaParts > 0 && comp.userDetail.textTokens > 0
-    case "assistant":
-      return comp.assistantDetail.reasoningTokens > 0
-    case "compaction":
-      return false
-    case "skill":
-      return (
-        comp.skillDetail.skills.length > 0 ||
-        comp.skillDetail.catalogTokens + comp.skillDetail.schemaTokens > 0
-      )
-    case "tool":
-      return comp.toolDetail.tools.length > 0 || comp.toolDetail.schemaTokens > 0
-    case "subagent":
-      return comp.subagentDetail.subagents.length > 0 || comp.subagentDetail.schemaTokens > 0
-  }
-}
-
-function formatCategoryMeta(
-  cat: ContextCategoryBreakdown,
-  comp: SessionContextComposition | null | undefined,
-  locale: string,
-): string {
-  if (!comp) return ""
-  switch (cat.key) {
-    case "system": {
-      const hasPrefs = (comp.systemDetail.userPreferenceTokens ?? 0) > 0
-      const hasMem = comp.systemDetail.memoryTokens > 0
-      if (hasPrefs && hasMem) return t("floating_hud.ctx.meta.has_preferences_and_memory")
-      if (hasPrefs) return t("floating_hud.ctx.meta.has_preferences")
-      if (hasMem) return t("floating_hud.ctx.meta.has_memory")
-      return ""
-    }
-    case "user": {
-      const count = comp.userDetail.activeMessages
-      if (count <= 0) return ""
-      const base = tc("floating_hud.ctx.meta.user_msgs", count, {
-        count: count.toLocaleString(locale),
-      })
-      if (comp.userDetail.mediaParts > 0) {
-        const media = tc("floating_hud.ctx.meta.media_parts", comp.userDetail.mediaParts, {
-          count: comp.userDetail.mediaParts.toLocaleString(locale),
-        })
-        return `${base} · ${media}`
-      }
-      return base
-    }
-    case "assistant": {
-      const steps = comp.assistantDetail.activeSteps
-      if (steps <= 0) return ""
-      const base = tc("floating_hud.steps_count", steps, {
-        count: steps.toLocaleString(locale),
-      })
-      return comp.assistantDetail.reasoningTokens > 0
-        ? `${base} · ${t("floating_hud.ctx.meta.has_reasoning")}`
-        : base
-    }
-    case "compaction":
-      return cat.itemCount > 0
-        ? tc("floating_hud.ctx.meta.compactions", cat.itemCount, {
-            count: cat.itemCount.toLocaleString(locale),
-          })
-        : ""
-    case "skill": {
-      const { loadedSkillsCount, mountedSkills } = comp.skillDetail
-      if (loadedSkillsCount > 0) {
-        return t("floating_hud.ctx.meta.skills_loaded_of", {
-          loaded: loadedSkillsCount.toLocaleString(locale),
-          mounted: Math.max(loadedSkillsCount, mountedSkills).toLocaleString(locale),
-        })
-      }
-      if (mountedSkills > 0) {
-        return t("floating_hud.ctx.meta.skills_mounted", {
-          count: mountedSkills.toLocaleString(locale),
-        })
-      }
-      return ""
-    }
-    case "tool": {
-      const { exposedTools, activeToolCalls } = comp.toolDetail
-      if (activeToolCalls > 0) {
-        return t("floating_hud.ctx.meta.tools_defs_calls", {
-          defs: exposedTools.toLocaleString(locale),
-          calls: activeToolCalls.toLocaleString(locale),
-        })
-      }
-      if (exposedTools > 0) {
-        return t("floating_hud.ctx.meta.tools_defs_only", {
-          defs: exposedTools.toLocaleString(locale),
-        })
-      }
-      return ""
-    }
-    case "subagent": {
-      const { totalSubagents, runningSubagents } = comp.subagentDetail
-      if (totalSubagents <= 0) return ""
-      const base = tc("floating_hud.ctx.meta.subagents_count", totalSubagents, {
-        count: totalSubagents.toLocaleString(locale),
-      })
-      if (runningSubagents > 0) {
-        const running = tc("floating_hud.meta.agents_running", runningSubagents, {
-          count: runningSubagents.toLocaleString(locale),
-        })
-        return `${base} · ${running}`
-      }
-      return base
-    }
-  }
 }
 
 export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
@@ -729,223 +536,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     void openConfigDialog("usage").catch(() => {})
   }
 
-  function renderSubagentRow(sa: DisambiguatedSubagentContextRow): JSX.Element {
-    const loc = locale()
-    const handoffText =
-      sa.parentContextTokens > 0
-        ? t("floating_hud.ctx.sub.subagent_handoff", { tokens: formatCompactTokens(sa.parentContextTokens) })
-        : t("floating_hud.ctx.sub.subagent_handoff_zero")
-    const ownText = t("floating_hud.ctx.sub.subagent_own_ctx", {
-      tokens: formatCompactTokens(sa.ownContextTokens),
-    })
-    const stepsText = tc("floating_hud.steps_count", sa.steps, {
-      count: sa.steps.toLocaleString(loc),
-    })
-    const hitText =
-      sa.cacheHitRatePct !== null && sa.totalPromptTokens > 0
-        ? t("floating_hud.ctx.sub.subagent_cache_hit", { percent: formatPercent(Math.round(sa.cacheHitRatePct)) })
-        : ""
-    const tooltip = t("floating_hud.ctx.sub.subagent_tooltip", {
-      label: sa.roleBadge ? `${sa.displayLabel} (${sa.roleBadge})` : sa.displayLabel,
-      status: subagentStatusLabel(sa.status),
-      handoff: formatExactTokens(sa.parentContextTokens, loc),
-      own: formatExactTokens(sa.ownContextTokens, loc),
-      total: formatExactTokens(sa.totalTokens, loc),
-    })
-
-    return (
-      <div class="oc-ctx-subagent" data-ui="floating-status-hud-subagent-row" title={tooltip}>
-        <div class="oc-ctx-subagent__top">
-          <span class="oc-ctx-subagent__identity">
-            <span class="oc-ctx-subagent__dot" data-status={sa.status} aria-hidden="true" />
-            <span class="oc-ctx-subagent__name">{sa.displayLabel}</span>
-            <Show when={sa.roleBadge}>
-              {(badge) => <span class="oc-ctx-subagent__badge">{badge()}</span>}
-            </Show>
-          </span>
-          <span class="oc-ctx-subagent__handoff">{handoffText}</span>
-        </div>
-        <div class="oc-ctx-subagent__meta">
-          <span>{ownText}</span>
-          <span class="oc-ctx-subagent__dot-sep" aria-hidden="true">
-            ·
-          </span>
-          <span>{stepsText}</span>
-          <Show when={hitText}>
-            <span class="oc-ctx-subagent__dot-sep" aria-hidden="true">
-              ·
-            </span>
-            <span>{hitText}</span>
-          </Show>
-        </div>
-      </div>
-    )
-  }
-
-  function renderCategoryBreakdown(key: ContextCategoryKey, comp: SessionContextComposition): JSX.Element {
-    const loc = locale()
-    switch (key) {
-      case "system":
-        return (
-          <div class="oc-ctx-sublist" data-ui="floating-status-hud-system-breakdown">
-            <Show when={comp.systemDetail.coreTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.system_core")}</span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.systemDetail.coreTokens)}</span>
-              </div>
-            </Show>
-            <Show when={(comp.systemDetail.userPreferenceTokens ?? 0) > 0}>
-              <button
-                type="button"
-                class="oc-ctx-subrow oc-ctx-subrow--action"
-                data-ui="floating-status-hud-open-preferences"
-                aria-label={t("floating_hud.ctx.sub.system_preferences_open")}
-                onClick={() => {
-                  setOpenPill(null)
-                  void openConfigDialog("personal-preferences")
-                }}
-              >
-                <span class="oc-ctx-subrow__label">
-                  <span>{t("floating_hud.ctx.sub.system_preferences")}</span>
-                  <Icon name="open-external" size="compact" />
-                </span>
-                <span class="oc-ctx-subrow__val">
-                  {formatApproxTokens(comp.systemDetail.userPreferenceTokens ?? 0)}
-                </span>
-              </button>
-            </Show>
-            <Show when={comp.systemDetail.memoryTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.system_memory")}</span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.systemDetail.memoryTokens)}</span>
-              </div>
-            </Show>
-            <Show when={comp.systemDetail.runtimeTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.system_runtime")}</span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.systemDetail.runtimeTokens)}</span>
-              </div>
-            </Show>
-          </div>
-        )
-      case "user":
-        return (
-          <div class="oc-ctx-sublist">
-            <div class="oc-ctx-subrow">
-              <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.user_text")}</span>
-              <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.userDetail.textTokens)}</span>
-            </div>
-            <Show when={comp.userDetail.mediaParts > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">
-                  {t("floating_hud.ctx.sub.user_media", {
-                    count: comp.userDetail.mediaParts.toLocaleString(loc),
-                  })}
-                </span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.userDetail.mediaTokens)}</span>
-              </div>
-            </Show>
-          </div>
-        )
-      case "assistant":
-        return (
-          <div class="oc-ctx-sublist">
-            <div class="oc-ctx-subrow">
-              <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.assistant_text")}</span>
-              <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.assistantDetail.textTokens)}</span>
-            </div>
-            <Show when={comp.assistantDetail.reasoningTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.assistant_reasoning")}</span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.assistantDetail.reasoningTokens)}</span>
-              </div>
-            </Show>
-          </div>
-        )
-      case "compaction":
-        return null
-      case "skill": {
-        const catalogAndSchema = comp.skillDetail.catalogTokens + comp.skillDetail.schemaTokens
-        return (
-          <div class="oc-ctx-sublist" data-ui="floating-status-hud-skill-breakdown">
-            <Show when={catalogAndSchema > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">
-                  {t("floating_hud.ctx.sub.skill_catalog", {
-                    count: comp.skillDetail.mountedSkills.toLocaleString(loc),
-                  })}
-                </span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(catalogAndSchema)}</span>
-              </div>
-            </Show>
-            <For each={comp.skillDetail.skills}>
-              {(sk) => (
-                <div class="oc-ctx-subrow">
-                  <span class="oc-ctx-subrow__label">
-                    <span class="oc-ctx-subrow__code">{sk.name}</span>
-                    <span class="oc-ctx-subrow__meta">
-                      {`${sk.calls}×`}
-                      <Show when={sk.filesLoaded > 0}>
-                        {` · ${tc("floating_hud.ctx.sub.skill_files", sk.filesLoaded, {
-                          count: sk.filesLoaded.toLocaleString(loc),
-                        })}`}
-                      </Show>
-                    </span>
-                  </span>
-                  <span class="oc-ctx-subrow__val">{formatApproxTokens(sk.tokens)}</span>
-                </div>
-              )}
-            </For>
-          </div>
-        )
-      }
-      case "tool":
-        return (
-          <div class="oc-ctx-sublist" data-ui="floating-status-hud-tool-breakdown">
-            <Show when={comp.toolDetail.schemaTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">
-                  {t("floating_hud.ctx.sub.tool_schemas", {
-                    count: comp.toolDetail.exposedTools.toLocaleString(loc),
-                  })}
-                </span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.toolDetail.schemaTokens)}</span>
-              </div>
-            </Show>
-            <For each={comp.toolDetail.tools}>
-              {(tool) => (
-                <div class="oc-ctx-subrow">
-                  <span class="oc-ctx-subrow__label">
-                    <span class="oc-ctx-subrow__code">{tool.tool}</span>
-                    <span class="oc-ctx-subrow__meta">
-                      {`${formatNumber(tool.calls)}×`}
-                      <Show when={tool.errors > 0}>
-                        {` · ${t("floating_hud.ctx.sub.tool_errors", {
-                          count: tool.errors.toLocaleString(loc),
-                        })}`}
-                      </Show>
-                    </span>
-                  </span>
-                  <span class="oc-ctx-subrow__val">{formatApproxTokens(tool.tokens)}</span>
-                </div>
-              )}
-            </For>
-          </div>
-        )
-      case "subagent":
-        return (
-          <div class="oc-ctx-sublist oc-ctx-sublist--agents" data-ui="floating-status-hud-subagent-breakdown">
-            <Show when={comp.subagentDetail.schemaTokens > 0}>
-              <div class="oc-ctx-subrow">
-                <span class="oc-ctx-subrow__label">{t("floating_hud.ctx.sub.subagent_schemas")}</span>
-                <span class="oc-ctx-subrow__val">{formatApproxTokens(comp.subagentDetail.schemaTokens)}</span>
-              </div>
-            </Show>
-            <For each={snapshot().context.subagents}>{(sa) => renderSubagentRow(sa)}</For>
-          </div>
-        )
-    }
-  }
+  const renderCategoryBreakdown = createCategoryRenderer({ locale, closePill: () => setOpenPill(null), snapshot })
 
   const dockContent = () => (
     <div

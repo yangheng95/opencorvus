@@ -564,14 +564,19 @@ test("Mission board preserves B's completed current snapshot when A's page settl
     .toEqual({ accepted: true, loading: false, error: undefined })
 })
 
+function missionBoardSnapshot() {
+  const { accepted, loading, records } = missionBoardStore
+  return { accepted, loading, records: [...records] }
+}
+
 test("Mission board accepts a real empty snapshot and retires it with its connection scope", async () => {
   transport(() => ok([]))
   expect(await reloadMissionBoard()).toBe(true)
-  expect(missionBoardStore).toMatchObject({ accepted: true, loading: false, records: [] })
+  expect(missionBoardSnapshot()).toEqual({ accepted: true, loading: false, records: [] })
   retireMissionBoardProjection(false)
-  expect(missionBoardStore).toMatchObject({ accepted: true, loading: false, records: [] })
+  expect(missionBoardSnapshot()).toEqual({ accepted: true, loading: false, records: [] })
   retireMissionBoardProjection()
-  expect(missionBoardStore).toMatchObject({ accepted: false, loading: false, records: [] })
+  expect(missionBoardSnapshot()).toEqual({ accepted: false, loading: false, records: [] })
 })
 
 test("Mission board keeps the accepted list and original failed page until a full read recovers", async () => {
@@ -587,12 +592,12 @@ test("Mission board keeps the accepted list and original failed page until a ful
     return ok(partial)
   })
   await reloadMissionBoard()
-  expect(missionBoardStore).toMatchObject({ accepted: true, loading: false, records: [missionRow] })
+  expect(missionBoardSnapshot()).toEqual({ accepted: true, loading: false, records: [missionRow] })
   expect(missionBoardStore.error?.cause).toBe(failure)
 
   transport(() => recovering.promise)
   const result = reloadMissionBoard()
-  expect(missionBoardStore).toMatchObject({ accepted: true, loading: true, records: [missionRow] })
+  expect(missionBoardSnapshot()).toEqual({ accepted: true, loading: true, records: [missionRow] })
   expect(missionBoardStore.error?.cause).toBe(failure)
   recovering.resolve(ok([updated]))
   expect(await result).toBe(true)

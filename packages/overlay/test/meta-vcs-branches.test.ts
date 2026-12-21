@@ -37,32 +37,36 @@ afterEach(() => {
 })
 
 describe("VCS branch service", () => {
-  test("loads exact branch records through the project-scoped route", async () => {
+  test("a cancelled branch reader and its live sibling share one project inventory", async () => {
     const requests: TransportRequest[] = []
     const read = new AbortController()
+    const pending = Promise.withResolvers<TransportResponse<unknown>>()
     setSettingsStore("directory", DIRECTORY)
     configureApi({ directory: DIRECTORY })
     __setHostTransportForTest(
       fakeTransport((request) => {
         requests.push(request)
-        return ok([
-          { name: "main", current: true },
-          { name: "feature/menu", current: false },
-        ])
+        return pending.promise
       }),
     )
 
-    expect(await loadVcsBranches(DIRECTORY, captureApiAuthority(), read.signal)).toEqual([
+    const authority = captureApiAuthority()
+    const first = loadVcsBranches(DIRECTORY, authority, read.signal)
+    const sibling = loadVcsBranches(DIRECTORY, authority)
+    read.abort()
+    const branches = [
       { name: "main", current: true },
       { name: "feature/menu", current: false },
-    ])
+    ]
+    pending.resolve(ok(branches))
+    await expect(first).rejects.toMatchObject({ name: "AbortError" })
+    expect(await sibling).toEqual(branches)
     expect(requests).toHaveLength(1)
     expect(requests[0]).toMatchObject({
       path: "vcs/branches",
       method: "GET",
       query: { directory: DIRECTORY },
     })
-    expect(requests[0]?.signal).toBe(read.signal)
   })
 
   test("rejects a malformed branch payload instead of manufacturing options", async () => {

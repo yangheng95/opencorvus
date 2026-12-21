@@ -14,7 +14,11 @@ import {
   type ProviderSaveFollowup,
   type ProviderSaveIssue,
 } from "../../../services/provider-save"
-import { onProviderMutation, providerMutationScope, publishProviderMutation } from "../../../services/provider-mutation"
+import {
+  onProviderMutation,
+  providerMutationScope,
+  publishProviderMutation,
+} from "../../../services/provider-mutation"
 import {
   applyProviderForm,
   DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
@@ -22,7 +26,6 @@ import {
   providerFormID,
   providerFormValues,
   validateProviderFormApi,
-  type ProviderFormValues,
 } from "../../../services/provider-form"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { activeDirectory } from "../../../services/workspace"
@@ -56,6 +59,8 @@ import {
   customProviderEntries,
   catalogProviderEntries,
 } from "./model"
+import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
+import { createProviderFields } from "./fields"
 
 export function createProvidersController(): ProvidersController {
   const refs: ProvidersController["refs"] = {}
@@ -471,17 +476,10 @@ export function createProvidersController(): ProvidersController {
   }
 
   // Form state for add/edit
-  const [formId, setFormId] = createSignal("")
-  const [formName, setFormName] = createSignal("")
-  const [formApi, setFormApi] = createSignal("")
-  const [formNpm, setFormNpm] = createSignal<string>(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
-  const [formEnvKey, setFormEnvKey] = createSignal("")
-  const [formApiKey, setFormApiKey] = createSignal("")
-  const [formModels, setFormModels] = createSignal("")
-  const [formDirectory, setFormDirectory] = createSignal<string | null>(null)
-  const [formInitialValues, setFormInitialValues] = createSignal<ProviderFormValues | null>(null)
-  const formApiValidation = createMemo(() => validateProviderFormApi(formApi(), formInitialValues()?.api))
-  const apiInvalid = () => Boolean(formApi().trim()) && !formApiValidation().ok
+  const {
+    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels, fields,
+  } = createProviderFields(invalidateDiscovery)
+  const { formId, formName, formApi, formNpm, formApiKey, formApiValidation } = fields
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
@@ -492,10 +490,6 @@ export function createProvidersController(): ProvidersController {
     discoveryRevision += 1
     setDiscoveringModels(false)
     setDiscoveredModelCount(null)
-  }
-
-  function currentFormValues(): ProviderFormValues {
-    return { name: formName(), api: formApi(), npm: formNpm(), env: formEnvKey(), models: formModels() }
   }
 
   onCleanup(() => {
@@ -523,15 +517,7 @@ export function createProvidersController(): ProvidersController {
     providerFormTrigger = undefined
     invalidateDiscovery()
     setSaving(false)
-    setFormId("")
-    setFormName("")
-    setFormApi("")
-    setFormNpm(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
-    setFormEnvKey("")
-    setFormApiKey("")
-    setFormModels("")
-    setFormDirectory(null)
-    setFormInitialValues(null)
+    resetFields()
     setFormError(null)
     setDiscoveredModelCount(null)
   }
@@ -565,13 +551,7 @@ export function createProvidersController(): ProvidersController {
     resetForm()
     const values = providerFormValues(p)
     setFormDirectory(activeDirectory().trim())
-    setFormInitialValues(values)
-    setFormId(id)
-    setFormName(values.name)
-    setFormApi(values.api)
-    setFormNpm(values.npm ?? "")
-    setFormEnvKey(values.env)
-    setFormModels(values.models)
+    loadFields(id, values)
     setEditing(id)
     openProviderForm(trigger)
   }
@@ -742,33 +722,6 @@ export function createProvidersController(): ProvidersController {
     } finally {
       if (ownsForm()) setSaving(false)
     }
-  }
-
-  function removeProjectApiKeyOverride(cfg: Record<string, any>, providerId: string): void {
-    const providers =
-      cfg.provider && typeof cfg.provider === "object" && !Array.isArray(cfg.provider) ? cfg.provider : null
-    if (!providers) return
-    const current =
-      providers[providerId] && typeof providers[providerId] === "object" && !Array.isArray(providers[providerId])
-        ? { ...providers[providerId] }
-        : null
-    if (!current) return
-    const options =
-      current.options && typeof current.options === "object" && !Array.isArray(current.options)
-        ? { ...current.options }
-        : null
-    if (options && Object.hasOwn(options, "apiKey")) delete options.apiKey
-    if (options && Object.keys(options).length > 0) current.options = options
-    else delete current.options
-    if (Object.keys(current).length === 0) delete providers[providerId]
-    else providers[providerId] = current
-    if (Object.keys(providers).length === 0) delete cfg.provider
-  }
-
-  function removeDisabledProvider(cfg: Record<string, any>, providerId: string): void {
-    if (!Array.isArray(cfg.disabled_providers)) return
-    cfg.disabled_providers = cfg.disabled_providers.filter((id: unknown) => id !== providerId)
-    if (cfg.disabled_providers.length === 0) delete cfg.disabled_providers
   }
 
   function apiKeyPlaceholder(id?: string): string {
@@ -1005,28 +958,13 @@ export function createProvidersController(): ProvidersController {
   const configuredUnavailable = () =>
     providerInfoIssues().some((issue) => ["catalog", "auth", "config"].includes(issue.resource))
 
-  const editField = (set: (value: string) => void) => (value: string) => {
-    invalidateDiscovery()
-    set(value)
-  }
-  const edit = {
-    id: editField(setFormId),
-    name: editField(setFormName),
-    api: editField(setFormApi),
-    npm: editField(setFormNpm),
-    envKey: editField(setFormEnvKey),
-    apiKey: editField(setFormApiKey),
-    models: editField(setFormModels),
-  }
-
   return {
     refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, savingKey, deletingProviders,
     formError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
     providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
     setExpandedCatalogProviderID, discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry,
     providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
-    retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi,
-    formNpm, formEnvKey, formApiKey, formModels, edit, formApiValidation, apiInvalid, startAdd, startEdit,
+    retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, ...fields, startAdd, startEdit,
     formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
     handleSaveApiKey, handleDelete, closeProviderForm, providerEntries, catalogEntries, filteredDiscoveryItems,
     totalProviderCount, visibleProviderCount, hasProviderSearch, configuredProviderCount, catalogProviderCount,

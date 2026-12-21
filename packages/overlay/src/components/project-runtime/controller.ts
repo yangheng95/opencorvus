@@ -1,22 +1,17 @@
 import type { VcsInfo as ProjectVcsInfo } from "@opencorvus-ai/sdk"
-import {
-  batch,
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  createUniqueId,
-  on,
-  onCleanup,
-  untrack,
-} from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
-import { activeTaskID, boardStore, loadBoard } from "../../store/board"
+import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { boardStore, loadBoard } from "../../store/board"
 import { apiPrincipal } from "../../services/api-state"
-import { ApiAuthorityChangedError, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import {
+  ApiAuthorityChangedError,
+  captureApiAuthority,
+  getServerUrl,
+  isApiAuthorityCurrent,
+  type ApiAuthority,
+} from "../../services/api"
 import { appStore } from "../../store/app"
 import { activeDirectory, browseDirectory, openDirectory, pathRevealLabelKey } from "../../services/workspace"
-import { invalidateVcsBranches, loadMeta, loadVcsBranches, switchVcsBranch, type VcsBranch } from "../../services/meta"
+import { invalidateVcsBranches, loadMeta } from "../../services/meta"
 import { formatNumber, localeTag, t } from "../../utils/i18n"
 import { AppLog } from "../../utils/log"
 import { canInitGit, initGitCurrent } from "../../utils/git"
@@ -30,50 +25,28 @@ import {
   type ProjectWorktreeInfo,
 } from "../../services/worktree"
 import { showAppDialog } from "../../services/app-dialog"
-import {
-  changeGroupsRevisionKey,
-  currentChangeGroups,
-  resolveCurrentChangeGroups,
-  summarizeChangeGroups,
-} from "../../services/diff"
-import { fileWorkbenchRevision, loadFileDirectory, selectedFileTarget } from "../../services/file-workbench"
 import { focusGoalSummary } from "../../services/goal-summary-focus"
 import { requestReviewPanel } from "../../services/review-focus"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
-import { cardTreeStore } from "../../store/card-tree"
-import { RIGHT_DOCK_ENVIRONMENT_TOOL_CATALOG, type RightDockPanel } from "../RightDock"
 import { createVcsCommitController } from "../../services/vcs-commit-controller"
-import {
-  compareConfigMergePatch,
-  configDraftMergePatch,
-  currentProjectConfigRequestOptions,
-  patchConfig,
-  projectConfigWriteEvidence,
-} from "../../services/config"
-import { loadConfigInfo } from "../../services/config-load"
 import { subscribeWorkLedgerChanges } from "../../services/sse"
-import { conversationAgentRecordsForSource } from "../../store/conversation-agents"
-import { isSubagentActivityRecord } from "../../utils/subagent-presentation"
-import { isAgentActivityTerminalStatus } from "../../utils/agent-activity"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../../services/command-menu-surface"
 import { settingsStore } from "../../store/settings"
 import { rightDockOpen } from "../../store/right-dock"
 import { layoutTokenPx } from "../../utils/layout-tokens"
-import { currentConversationDeliveryCount } from "../ProjectDeliveries"
 import {
   WORKTREE_PROJECTION_RETRY_MS,
   RUNTIME_PANEL_IDLE_WARM_DELAY_MS,
   RUNTIME_PROJECTION_FRESH_MS,
   errorMessage,
   type ProjectRuntimeToolShortcut,
-  type ProjectRuntimeFileInformation,
   type ProjectRuntimeStatusPanelProps,
-  type LocalEnvironmentVariableDraft,
-  type LocalEnvironmentConfig,
-  type LocalEnvironmentFeedback,
   vcsToneFor,
   vcsArrowsFor,
 } from "./model"
+import { createLocalEnvironment } from "./environment"
+import { createRuntimeProjections } from "./projections"
+import { createRuntimeBranches } from "./branches"
 
 function projectVcsInfo(): ProjectVcsInfo | null {
   return appStore.connected &&
@@ -105,12 +78,6 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   const [localMenuOpen, setLocalMenuOpen] = createSignal(false)
   const localMenuOwner = "project-runtime-local"
   let localMenuAnchor!: HTMLButtonElement
-  const [branchMenu, setBranchMenu] = createSignal<{ phase: "reading" | "open"; request: AbortController }>()
-  const branchMenuOpen = () => branchMenu()?.phase === "open"
-  const branchMenuReading = () => branchMenu()?.phase === "reading"
-  const [branchSwitchBusy, setBranchSwitchBusy] = createSignal("")
-  const [branchError, setBranchError] = createSignal("")
-  const branchMenuOwner = "project-runtime-branch"
   let branchMenuAnchor!: HTMLButtonElement
   const [initializing, setGitBusy] = createSignal(false)
   const git = createVcsCommitController({ directory: dir, blocked: initializing })
@@ -121,28 +88,20 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     selectionEpoch: number
     directoryEpoch: number
   }>()
-  const [localEnvironmentOpen, setLocalEnvironmentOpen] = createSignal(false)
-  const localEnvironmentFormID = `project-runtime-local-environment-${createUniqueId()}`
   let localEnvironmentNameInput: HTMLInputElement | undefined
   let localEnvironmentCheckControl: HTMLButtonElement | undefined
   let localEnvironmentPrimaryControl: HTMLButtonElement | undefined
+  const { resetLocalEnvironment, ...environment } = createLocalEnvironment({
+    dir,
+    ownsProject,
+    closeRuntimePanel,
+    checkControl: () => localEnvironmentCheckControl,
+    primaryControl: () => localEnvironmentPrimaryControl,
+  })
   const runtimePanelOpen = createMemo(
-    () => props.anchorVisible && panelOpen() && !git.open() && !localEnvironmentOpen(),
+    () => props.anchorVisible && panelOpen() && !git.open() && !environment.localEnvironmentOpen(),
   )
-  const deliveryCount = createMemo(() => (runtimePanelOpen() ? currentConversationDeliveryCount() : 0))
   const showingGitMetadata = () => runtimePanelOpen() || git.open()
-  const [localEnvironmentName, setLocalEnvironmentName] = createSignal("")
-  const [localEnvironmentVariables, setLocalEnvironmentVariables] = createStore<LocalEnvironmentVariableDraft[]>([])
-  const [localEnvironmentSetupScript, setLocalEnvironmentSetupScript] = createSignal("")
-  const [localEnvironmentPending, setLocalEnvironmentPending] = createSignal<"saving" | "checking">()
-  const localEnvironmentBusy = () => localEnvironmentPending() !== undefined
-  const [localEnvironmentFeedback, setLocalEnvironmentFeedback] = createSignal<LocalEnvironmentFeedback>()
-  const localEnvironmentFinished = () => {
-    const kind = localEnvironmentFeedback()?.kind
-    return kind === "verified" || kind === "committed"
-  }
-  let localEnvironmentBaseline: LocalEnvironmentConfig | undefined
-  let localEnvironmentVariableID = 0
   let gitOperationID = 0
   const [worktrees, setWorktrees] = createSignal<ProjectWorktreeInfo[]>([])
   const [worktreeDirectory, setWorktreeDirectory] = createSignal("")
@@ -187,11 +146,6 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   let lastWorktreeLoadedAt = 0
   let lastMetaOpenedKey = ""
   let lastMetaOpenedAt = 0
-
-  const [acceptedFileCount, setAcceptedFileCount] = createSignal<{
-    key: string
-    count: number
-  }>()
   const pendingWorktreeRefresh = new Set<string>()
   const visibleWorktrees = createMemo(() => worktrees().filter((item) => item.status !== "primary"))
   const removableWorktrees = createMemo(() => visibleWorktrees().filter((item) => item.removable))
@@ -251,209 +205,9 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
       .join(" · "),
   )
   const triggerTitle = createMemo(() => t("project_runtime.environment_title"))
-  const changeGroups = createMemo(() => (runtimePanelOpen() ? currentChangeGroups() : []))
-  const changeGroupsRequestKey = createMemo(() => {
-    if (!runtimePanelOpen()) return false
-    const taskID = activeTaskID()
-    const groups = changeGroups()
-    return taskID && groups.length > 0
-      ? `${captureApiAuthority().revision}:${taskID}:${changeGroupsRevisionKey(groups)}`
-      : false
+  const { clearFileCount, subagentConversationTarget, ...projections } = createRuntimeProjections({
+    props, dir, runtimePanelOpen, panelWarm, canReadWorktrees, ownsAuthority, ownsProject,
   })
-  const [resolvedChangeGroups] = createResource(changeGroupsRequestKey, async (key) => ({
-    key,
-    groups: await resolveCurrentChangeGroups(),
-  }))
-  const visibleChangeGroups = createMemo(() => {
-    if (!runtimePanelOpen()) return []
-    const resolved = resolvedChangeGroups()
-    return resolved?.key === changeGroupsRequestKey() ? resolved.groups : changeGroups()
-  })
-  const changeTotals = createMemo(() => summarizeChangeGroups(visibleChangeGroups()))
-  const changedFileCount = createMemo(
-    () => new Set(visibleChangeGroups().flatMap((group) => group.changes.map((change) => change.file))).size,
-  )
-  const hasLineChanges = () => {
-    const totals = changeTotals()
-    return totals.additions === null || totals.deletions === null || totals.additions > 0 || totals.deletions > 0
-  }
-  const requestSources = createMemo(() => {
-    if (!runtimePanelOpen()) return []
-    const attachments = (boardStore.board as any)?.task?.attachments
-    return Array.isArray(attachments) ? attachments : []
-  })
-  const subagentRecords = createMemo(() =>
-    runtimePanelOpen()
-      ? conversationAgentRecordsForSource(boardStore.selectedSource).filter(isSubagentActivityRecord)
-      : [],
-  )
-  const workingSubagentCount = createMemo(
-    () =>
-      subagentRecords().filter(
-        (record) => record.status !== "unobserved" && !isAgentActivityTerminalStatus(record.status),
-      ).length,
-  )
-  const doneSubagentCount = createMemo(
-    () => subagentRecords().filter((record) => isAgentActivityTerminalStatus(record.status)).length,
-  )
-  const recordedSubagentCount = createMemo(
-    () => subagentRecords().filter((record) => record.status === "unobserved").length,
-  )
-  const subagentConversationTarget = createMemo(
-    () =>
-      subagentRecords().find(
-        (record) => record.status !== "unobserved" && !isAgentActivityTerminalStatus(record.status),
-      ) ?? subagentRecords().at(-1),
-  )
-  const subagentSummaryLabel = createMemo(() => {
-    const counts = [
-      t("project_runtime.subagents_working", { count: formatNumber(workingSubagentCount()) }),
-      t("project_runtime.subagents_done", { count: formatNumber(doneSubagentCount()) }),
-    ]
-    if (recordedSubagentCount()) {
-      counts.push(t("project_runtime.subagents_recorded", { count: formatNumber(recordedSubagentCount()) }))
-    }
-    return `${t("project_runtime.subagents")}: ${counts.join(", ")}`
-  })
-  const hasGoalInformation = createMemo(() => {
-    if (!runtimePanelOpen()) return false
-    const goals = (boardStore.board as any)?.goals
-    return Array.isArray(goals) && goals.length > 0
-  })
-  const taskScopeShortcuts = createMemo(() => {
-    if (!runtimePanelOpen()) return []
-    const board = boardStore.board as any
-    const requirements = Array.isArray(board?.requirements) ? board.requirements : []
-    const goals = Array.isArray(board?.goals) ? board.goals : []
-    const passedRequirements = requirements.filter((item: any) => item?.acceptance?.accepted === true).length
-    const passedGoals = goals.filter((item: any) => item?.acceptance?.accepted === true).length
-
-    const shortcuts: ProjectRuntimeToolShortcut[] = []
-    if (requirements.length > 0) {
-      shortcuts.push({
-        id: "requirements",
-        label: t("right_dock.tool.requirements"),
-        summary: `${formatNumber(passedRequirements)}/${formatNumber(requirements.length)}`,
-        resource: false,
-      })
-    }
-    if (goals.length > 0) {
-      shortcuts.push({
-        id: "goals",
-        label: t("task_scope.goals"),
-        summary: `${formatNumber(passedGoals)}/${formatNumber(goals.length)}`,
-        resource: false,
-      })
-    }
-    return shortcuts
-  })
-  const browserCanInspect = createMemo(() => {
-    if (!runtimePanelOpen()) return false
-    const read = props.taskBrowserPreview
-    const scope = read.scope()
-    return (
-      !!scope &&
-      scope.taskID === activeTaskID() &&
-      scope.directory === dir().trim() &&
-      (read.loading() || !!read.failure() || !!read.target()?.url?.trim())
-    )
-  })
-  const browserReadSummary = () =>
-    props.taskBrowserPreview.loading()
-      ? t("common.loading")
-      : props.taskBrowserPreview.retryable()
-        ? t("browser_preview.target_read_status")
-        : ""
-  const fileScopeKey = (authority: ApiAuthority, selectionEpoch: number, directory: string) =>
-    `${authority.revision}:${selectionEpoch}:${directory}`
-  const fileInformationScope = createMemo(() => {
-    const directory = dir().trim()
-    if (!appStore.connected || (!runtimePanelOpen() && !panelWarm()) || !directory) return undefined
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    return {
-      directory,
-      signal: controller.signal,
-      refreshKey: fileWorkbenchRevision(),
-      authority: captureApiAuthority(),
-      selectionEpoch: boardStore.selectEpoch,
-    }
-  })
-  const [fileInformation] = createResource(
-    fileInformationScope,
-    async (scope): Promise<ProjectRuntimeFileInformation | undefined> => {
-      const key = fileScopeKey(scope.authority, scope.selectionEpoch, scope.directory)
-      try {
-        const items = await loadFileDirectory("", scope, scope.signal)
-        if (!ownsProject(scope.authority, scope.directory, scope.selectionEpoch) || scope !== fileInformationScope())
-          return undefined
-        setAcceptedFileCount({ key, count: items.length })
-        return { status: "loaded", directory: scope.directory, count: items.length }
-      } catch (error) {
-        if (!ownsProject(scope.authority, scope.directory, scope.selectionEpoch) || scope !== fileInformationScope())
-          return undefined
-        setAcceptedFileCount((current) => (current?.key === key ? undefined : current))
-        const message = errorMessage(error)
-        AppLog.warn("ui", "Failed to load project Files information", {
-          directory: scope.directory,
-          error: message,
-        })
-        return { status: "failed", directory: scope.directory, error: message }
-      }
-    },
-  )
-  const filesHaveInformation = createMemo(() => {
-    const scope = fileInformationScope()
-    if (!scope || !ownsAuthority(scope.authority)) return false
-    const key = fileScopeKey(scope.authority, scope.selectionEpoch, scope.directory)
-    const retained = acceptedFileCount()
-    if (fileInformation.loading) {
-      return Boolean(retained && retained.key === key && retained.count > 0)
-    }
-    const information = fileInformation()
-    if (information && information.directory === scope.directory) {
-      return information.status === "loaded" && information.count > 0
-    }
-    return Boolean(retained && retained.key === key && retained.count > 0)
-  })
-  const resourceToolInformation = createMemo(() =>
-    !runtimePanelOpen()
-      ? new Set<RightDockPanel>()
-      : new Set<RightDockPanel>([
-          ...taskScopeShortcuts().map((shortcut) => shortcut.id),
-          ...(deliveryCount() !== 0 ? (["deliveries"] as const) : []),
-          ...(browserCanInspect() ? (["browser"] as const) : []),
-          ...(changedFileCount() > 0 ? (["diff"] as const) : []),
-          ...(filesHaveInformation() ? (["explorer"] as const) : []),
-          ...(cardTreeStore.screenshotItems.length > 0 ? (["screenshots"] as const) : []),
-          ...(selectedFileTarget() ? (["file"] as const) : []),
-        ]),
-  )
-  const runtimeToolShortcuts = createMemo<ProjectRuntimeToolShortcut[]>(() => {
-    const taskScopeByID = new Map(taskScopeShortcuts().map((shortcut) => [shortcut.id, shortcut]))
-    return RIGHT_DOCK_ENVIRONMENT_TOOL_CATALOG.filter(
-      (meta) => meta.id !== "goals" && resourceToolInformation().has(meta.id),
-    ).map((meta) => {
-      const taskScope = taskScopeByID.get(meta.id)
-      return (
-        taskScope ?? {
-          id: meta.id,
-          label: t(meta.labelKey),
-          summary: meta.id === "deliveries" ? (deliveryCount()?.toLocaleString(localeTag()) ?? "") : "",
-          resource: true,
-        }
-      )
-    })
-  })
-  const taskInformationShortcuts = createMemo(() => runtimeToolShortcuts().filter((shortcut) => !shortcut.resource))
-  const resourceToolShortcuts = createMemo(() => runtimeToolShortcuts().filter((shortcut) => shortcut.resource))
-  const hasRuntimeResourceSections = createMemo(
-    () =>
-      hasGoalInformation() ||
-      taskInformationShortcuts().length > 0 ||
-      canReadWorktrees() ||
-      resourceToolShortcuts().length > 0,
-  )
 
   function closeRuntimePanel(): void {
     setPanelOpen(false)
@@ -474,191 +228,6 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   function openChanges(): void {
     requestReviewPanel()
     closeRuntimePanel()
-  }
-
-  function configuredLocalEnvironment(config = appStore.config): LocalEnvironmentConfig | undefined {
-    const value = config?.local_environment
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as LocalEnvironmentConfig) : undefined
-  }
-
-  const editingLocalEnvironment = () =>
-    Boolean(localEnvironmentOpen() ? localEnvironmentBaseline : configuredLocalEnvironment())
-  const localEnvironmentActionLabel = () =>
-    t(editingLocalEnvironment() ? "project_runtime.local_environment_edit" : "project_runtime.local_environment_create")
-
-  function setLocalEnvironmentDraft(environment: LocalEnvironmentConfig | undefined): void {
-    localEnvironmentBaseline = environment && {
-      ...environment,
-      ...(environment.variables ? { variables: { ...environment.variables } } : {}),
-    }
-    setLocalEnvironmentName(environment?.name?.trim() || t("project_runtime.local_environment_default_name"))
-    setLocalEnvironmentSetupScript(environment?.setup_script ?? "")
-    setLocalEnvironmentVariables(
-      reconcile(
-        Object.entries(environment?.variables ?? {}).map(([key, value]) => ({
-          id: ++localEnvironmentVariableID,
-          key,
-          value,
-        })),
-      ),
-    )
-  }
-
-  function openLocalEnvironmentEditor(): void {
-    setLocalEnvironmentDraft(configuredLocalEnvironment())
-    setLocalEnvironmentFeedback(undefined)
-    closeRuntimePanel()
-    setLocalEnvironmentOpen(true)
-  }
-
-  function closeLocalEnvironmentEditor(): void {
-    if (localEnvironmentBusy()) return
-    localEnvironmentBaseline = undefined
-    setLocalEnvironmentOpen(false)
-    setLocalEnvironmentFeedback(undefined)
-    closeRuntimePanel()
-  }
-
-  function addLocalEnvironmentVariable(): void {
-    setLocalEnvironmentVariables(localEnvironmentVariables.length, {
-      id: ++localEnvironmentVariableID,
-      key: "",
-      value: "",
-    })
-    setLocalEnvironmentFeedback(undefined)
-  }
-
-  function updateLocalEnvironmentVariable(id: number, field: "key" | "value", value: string): void {
-    setLocalEnvironmentVariables((item) => item.id === id, field, value)
-    setLocalEnvironmentFeedback(undefined)
-  }
-
-  function removeLocalEnvironmentVariable(id: number): void {
-    setLocalEnvironmentVariables(reconcile(localEnvironmentVariables.filter((item) => item.id !== id)))
-    setLocalEnvironmentFeedback(undefined)
-  }
-
-  function restoreLocalEnvironmentActionFocus(owns: () => boolean): void {
-    queueMicrotask(() => {
-      if (!localEnvironmentOpen() || !owns() || localEnvironmentBusy()) return
-      const active = document.activeElement
-      if (active !== document.body && active !== document.documentElement) return
-      const feedback = localEnvironmentFeedback()
-      const target = feedback && "patch" in feedback ? localEnvironmentCheckControl : localEnvironmentPrimaryControl
-      if (target?.isConnected) target.focus({ preventScroll: true })
-    })
-  }
-
-  async function saveLocalEnvironment(): Promise<void> {
-    if (!localEnvironmentOpen() || localEnvironmentBusy()) return
-    const name = localEnvironmentName().trim()
-    if (!name) {
-      setLocalEnvironmentFeedback({ kind: "nameRequired" })
-      return
-    }
-    const variables: Record<string, string> = {}
-    for (const item of localEnvironmentVariables) {
-      const key = item.key.trim()
-      if (!key) {
-        setLocalEnvironmentFeedback({ kind: "keyRequired" })
-        return
-      }
-      if (Object.hasOwn(variables, key)) {
-        setLocalEnvironmentFeedback({ kind: "duplicate", key })
-        return
-      }
-      variables[key] = item.value
-    }
-
-    const baseline = localEnvironmentBaseline
-    const setupScript = localEnvironmentSetupScript().trim()
-    const diff = configDraftMergePatch(baseline ? { local_environment: baseline } : {}, {
-      local_environment: {
-        name,
-        ...(Object.keys(variables).length || baseline?.variables ? { variables } : {}),
-        ...(setupScript ? { setup_script: setupScript } : {}),
-      },
-    })
-    if (!diff) {
-      closeLocalEnvironmentEditor()
-      return
-    }
-
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const directory = dir().trim()
-    const ownsSave = () => ownsProject(authority, directory, selectionEpoch)
-    setLocalEnvironmentPending("saving")
-    setLocalEnvironmentFeedback(undefined)
-    try {
-      await patchConfig({ ...diff, expectedLocalEnvironment: baseline ?? null }, { ...currentProjectConfigRequestOptions(), authority })
-      if (ownsSave()) {
-        localEnvironmentBaseline = undefined
-        setLocalEnvironmentOpen(false)
-      }
-    } catch (error) {
-      if (!ownsSave()) return
-      const result = projectConfigWriteEvidence(error)
-      const diagnostic = errorMessage(error)
-      if (result.kind === "committed") {
-        setLocalEnvironmentDraft(configuredLocalEnvironment(result.config))
-        setLocalEnvironmentFeedback({ kind: "committed", diagnostic })
-      } else if (result.kind === "conflict") {
-        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic: t("project_runtime.environment_conflict", {
-          fields: result.fields.join(", "),
-        }) })
-      } else if (result.kind === "rejected") {
-        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic })
-      } else {
-        setLocalEnvironmentFeedback({ kind: "unconfirmed", patch: diff, diagnostic })
-      }
-    } finally {
-      if (ownsSave()) {
-        setLocalEnvironmentPending(undefined)
-        restoreLocalEnvironmentActionFocus(ownsSave)
-      }
-    }
-  }
-
-  async function checkSavedLocalEnvironment(): Promise<void> {
-    const feedback = localEnvironmentFeedback()
-    if (!feedback || !("patch" in feedback) || localEnvironmentBusy()) return
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const directory = dir().trim()
-    const ownsCheck = () => localEnvironmentOpen() && ownsProject(authority, directory, selectionEpoch)
-    setLocalEnvironmentPending("checking")
-    try {
-      let saved: Record<string, unknown> | undefined
-      const issues = await loadConfigInfo(undefined, {
-        ...currentProjectConfigRequestOptions(),
-        authority,
-        onAcceptedConfig: (config) => {
-          saved = config
-        },
-      })
-      if (!ownsCheck()) return
-      if (!saved) {
-        setLocalEnvironmentFeedback({
-          kind: "checkFailed",
-          patch: feedback.patch,
-          diagnostic: issues.find((issue) => issue.resource === "config")?.message,
-        })
-      } else if (compareConfigMergePatch(saved, feedback.patch) === "matches") {
-        setLocalEnvironmentDraft(configuredLocalEnvironment(saved))
-        setLocalEnvironmentFeedback({ kind: "verified" })
-      } else {
-        setLocalEnvironmentFeedback({ kind: "different", patch: feedback.patch })
-      }
-    } catch (error) {
-      if (ownsCheck())
-        setLocalEnvironmentFeedback({ kind: "checkFailed", patch: feedback.patch, diagnostic: errorMessage(error) })
-    } finally {
-      if (ownsCheck()) {
-        setLocalEnvironmentPending(undefined)
-        restoreLocalEnvironmentActionFocus(ownsCheck)
-      }
-    }
   }
 
   function toggleGitAction(): void {
@@ -720,30 +289,13 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     if (!localMenuOpen()) void closeCommandMenuSurface(localMenuOwner)
   })
 
-  createEffect(() => {
-    if (!branchMenuOpen()) void closeCommandMenuSurface(branchMenuOwner)
+  const { resetBranches, prewarmVcsBranches, closeBranchMenu, ...branches } = createRuntimeBranches({
+    dir, ownsProject, lastVcs, gitMetadataFresh, runtimePanelOpen, openRuntimePanel,
+    closeLocalMenu: () => setLocalMenuOpen(false),
   })
-
-  createEffect(
-    on(
-      () => lastVcs()?.branch,
-      () => closeBranchMenu(),
-      { defer: true },
-    ),
-  )
-
   onCleanup(() => {
-    closeBranchMenu()
     void closeCommandMenuSurface(localMenuOwner)
-    void closeCommandMenuSurface(branchMenuOwner)
   })
-
-  function closeBranchMenu(): void {
-    const current = untrack(branchMenu)
-    if (!current) return
-    setBranchMenu(undefined)
-    current.request.abort()
-  }
 
   async function openLocalMenu(anchor: HTMLElement): Promise<void> {
     const authority = captureApiAuthority()
@@ -817,143 +369,10 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     }
   }
 
-  function prewarmVcsBranches(): void {
-    const directory = dir().trim()
-    if (!directory || !appStore.connected || !gitMetadataFresh() || !lastVcs()?.initialized) return
-    void loadVcsBranches(directory, captureApiAuthority()).catch(() => undefined)
-  }
-
   function warmRuntimeProjections(): void {
     if (!props.anchorVisible || !appStore.connected || !dir().trim()) return
     if (!panelWarm()) setPanelWarm(true)
     prewarmVcsBranches()
-  }
-
-  async function openBranchMenu(anchor: HTMLElement): Promise<void> {
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const directory = dir().trim()
-    const ownsMenu = () => runtimePanelOpen() && appStore.connected && ownsProject(authority, directory, selectionEpoch)
-    if (branchMenu()) {
-      closeBranchMenu()
-      return
-    }
-    if (!directory || !ownsMenu() || !gitMetadataFresh()) return
-
-    setLocalMenuOpen(false)
-    setBranchError("")
-    const request = new AbortController()
-    const ownsIntent = () => ownsMenu() && branchMenu()?.request === request
-    let branches: VcsBranch[] = []
-    let failure: string | undefined
-    setBranchMenu({ phase: "reading", request })
-    try {
-      branches = await loadVcsBranches(directory, authority, request.signal)
-    } catch (error) {
-      if (!ownsIntent()) return
-      failure = errorMessage(error)
-      setBranchError(failure)
-      AppLog.warn("ui", "Failed to load project branches", { directory, error: failure })
-    }
-    if (!ownsIntent()) return
-
-    const branchActions = new Map<string, VcsBranch>()
-    const items = failure
-      ? [
-          {
-            id: "branch-error",
-            label: failure,
-            icon: "status-failed" as const,
-            enabled: false,
-          },
-          {
-            id: "branch-retry",
-            label: t("common.retry"),
-            icon: "refresh" as const,
-          },
-        ]
-      : branches.length === 0
-        ? [
-            {
-              id: "branch-empty",
-              label: t("project_runtime.git_unavailable"),
-              icon: "git-branch" as const,
-              enabled: false,
-            },
-          ]
-        : branches.map((branch, index) => {
-            const id = `branch-${index}`
-            branchActions.set(id, branch)
-            return {
-              id,
-              label: branch.name,
-              icon: "git-branch" as const,
-              checked: branch.current,
-              enabled: !branchSwitchBusy(),
-            }
-          })
-
-    try {
-      setBranchMenu({ phase: "open", request })
-      await openCommandMenuSurface({
-        owner: branchMenuOwner,
-        anchor,
-        placement: "right-start",
-        variant: "compact-list",
-        maxHeight: document.documentElement.clientHeight * 0.5,
-        groups: [{ items }],
-        onDismiss: () => {
-          if (ownsIntent()) setBranchMenu(undefined)
-        },
-        onError: (error) => {
-          if (!ownsIntent()) return
-          setBranchError(errorMessage(error))
-          reportError({
-            id: "project-runtime-branch-menu:close",
-            title: t("common.error"),
-            message: errorMessage(error),
-            details: formatErrorDetails(error),
-          })
-        },
-        onAction: (itemID) => {
-          if (!ownsMenu()) return
-          if (itemID === "branch-retry") {
-            void openBranchMenu(anchor)
-            return
-          }
-          const branch = branchActions.get(itemID)
-          if (branch) void selectBranch(branch)
-        },
-      })
-    } catch (error) {
-      if (!ownsMenu() || request.signal.aborted || (branchMenu() && !ownsIntent())) return
-      if (ownsIntent()) closeBranchMenu()
-      setBranchError(errorMessage(error))
-    }
-  }
-
-  async function selectBranch(branch: VcsBranch): Promise<void> {
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const projectDirectory = dir().trim()
-    if (!projectDirectory || !gitMetadataFresh() || branch.current || branchSwitchBusy()) return
-    setBranchSwitchBusy(branch.name)
-    setBranchError("")
-    try {
-      await switchVcsBranch(branch.name, projectDirectory, authority)
-    } catch (err) {
-      if (!ownsProject(authority, projectDirectory, selectionEpoch)) return
-      const message = errorMessage(err)
-      setBranchError(message)
-      openRuntimePanel()
-      AppLog.error("ui", "Failed to switch project branch", {
-        branch: branch.name,
-        directory: projectDirectory,
-        error: message,
-      })
-    } finally {
-      if (ownsProject(authority, projectDirectory, selectionEpoch)) setBranchSwitchBusy("")
-    }
   }
 
   function setDeleting(directories: string[], deleting: boolean): void {
@@ -1264,23 +683,18 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     dir()
     gitOperationID += 1
     setPanelWarm(false)
-    setAcceptedFileCount(undefined)
+    clearFileCount()
 
     lastMetaOpenedKey = ""
     lastMetaOpenedAt = 0
     setGitBusy(false)
-    setBranchSwitchBusy("")
-    localEnvironmentBaseline = undefined
-    setLocalEnvironmentOpen(false)
-    setLocalEnvironmentPending(undefined)
-    setLocalEnvironmentFeedback(undefined)
+    resetLocalEnvironment()
     setDeletingWorktrees(new Set<string>())
     setBulkDeleteOperationDirectory("")
     setOperationError("")
     clearWorktreeProjection()
     setLocalMenuOpen(false)
-    closeBranchMenu()
-    setBranchError("")
+    resetBranches()
   })
 
   onCleanup(invalidateWorktreeProjection)
@@ -1489,24 +903,11 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     setPanelExpanded,
     localMenuOpen,
     setLocalMenuOpen,
-    branchMenuOpen,
-    branchMenuReading,
-    branchError,
+    ...branches,
     git,
     gitBusy,
-    localEnvironmentOpen,
-    localEnvironmentFormID,
+    ...environment,
     runtimePanelOpen,
-    localEnvironmentName,
-    setLocalEnvironmentName,
-    localEnvironmentVariables,
-    localEnvironmentSetupScript,
-    setLocalEnvironmentSetupScript,
-    localEnvironmentPending,
-    localEnvironmentBusy,
-    localEnvironmentFeedback,
-    setLocalEnvironmentFeedback,
-    localEnvironmentFinished,
     worktrees,
     worktreeDirectory,
     worktreeRead,
@@ -1531,32 +932,10 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     branchLabel,
     repositoryCounts,
     triggerTitle,
-    changeTotals,
-    changedFileCount,
-    hasLineChanges,
-    requestSources,
-    subagentRecords,
-    workingSubagentCount,
-    doneSubagentCount,
-    recordedSubagentCount,
-    subagentSummaryLabel,
-    hasGoalInformation,
-    browserReadSummary,
-    taskInformationShortcuts,
-    resourceToolShortcuts,
-    hasRuntimeResourceSections,
+    ...projections,
     closeRuntimePanel,
     setRuntimePanelOpen,
     openChanges,
-    editingLocalEnvironment,
-    localEnvironmentActionLabel,
-    openLocalEnvironmentEditor,
-    closeLocalEnvironmentEditor,
-    addLocalEnvironmentVariable,
-    updateLocalEnvironmentVariable,
-    removeLocalEnvironmentVariable,
-    saveLocalEnvironment,
-    checkSavedLocalEnvironment,
     toggleGitAction,
     closeGitAction,
     focusGitAction,
@@ -1567,7 +946,6 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
     closeBranchMenu,
     openLocalMenu,
     warmRuntimeProjections,
-    openBranchMenu,
     refreshWorktrees,
     handleInitGit,
     removeWorktree,

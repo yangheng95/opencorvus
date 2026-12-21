@@ -10,7 +10,6 @@ import {
   requestOpenFileDiskCheck,
 } from "../services/file-workbench"
 import {
-  excludedLinesForFile,
   filterWorkspaceSearchGroups,
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
@@ -28,14 +27,12 @@ import {
   workspaceHistoryKey,
   highlightLineSegments,
   executeWorkspaceReplacePlan,
-  prepareWorkspaceReplacePlan,
   workspaceMatchCount,
   searchWorkspaceText,
   workspaceSearchRequest,
   type WorkspaceSearchFileGroup,
   type WorkspaceSearchMatch,
   type WorkspaceSearchResult,
-  type WorkspaceReplacePlan,
 } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
@@ -45,43 +42,16 @@ import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { TextField } from "./ui/TextField"
+import { SEARCH_HISTORY_LIMIT, readSearchHistory, writeSearchHistory } from "./WorkspaceSearchPanel.history"
+import { SEARCH_DEBOUNCE_MS, type ReplaceSummaryFeedback } from "./WorkspaceSearchPanel.model"
+import { createReplacementPreview } from "./WorkspaceSearchPanel.preview"
 
 export interface WorkspaceSearchPanelProps {
   active: Accessor<boolean>
   directory: Accessor<string>
 }
 
-const SEARCH_DEBOUNCE_MS = 180
 const SEARCH_RESULT_LIMIT = 200
-const SEARCH_HISTORY_LIMIT = 15
-
-function readSearchHistory(key: string): string[] {
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, SEARCH_HISTORY_LIMIT)
-  } catch {
-    return []
-  }
-}
-
-function writeSearchHistory(key: string, entries: readonly string[]): void {
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(key, JSON.stringify(entries.slice(0, SEARCH_HISTORY_LIMIT)))
-    }
-  } catch {
-    // Ignore storage quota or private browsing errors.
-  }
-}
-
-type ReplaceSummaryFeedback = {
-  tone: "success" | "warning" | "error"
-  message: string
-  details?: string
-}
 
 export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   let resultsEl: HTMLDivElement | undefined
@@ -107,7 +77,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal("")
   const [errorDetails, setErrorDetails] = createSignal("")
   const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
-  const [previewError, setPreviewError] = createSignal<ReplaceSummaryFeedback>()
   let replacementOperation = 0
   const snapshot = () => ({
     selectionEpoch: boardStore.selectEpoch,
@@ -295,8 +264,6 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     ),
   )
 
-
-
   onCleanup(() => {
     disposed = true
     cancelPending()
@@ -413,53 +380,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     buttons[next]?.focus()
   }
 
-  const previewInput = createMemo(() => {
-    const accepted = current()
-    if (!replaceOpen() || !accepted || !visibleGroups().length) return
-    const { directory } = accepted.query
-    const dismissed = dismissedMatchKeys()
-    return {
-      ...accepted.query, replacement: replaceText(), preserveCase: preserveCase(),
-      targets: visibleGroups().map(({ path, matches }) => ({ path, matches, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
-    }
-  })
-  const [prepared, setPrepared] = createSignal<{ input: ReturnType<typeof previewInput>; plan: WorkspaceReplacePlan }>()
-  const preview = createMemo(() => {
-    const value = prepared()
-    return value && value.input === previewInput() ? value.plan : undefined
-  })
-  const previewLines = createMemo(() => {
-    type Change = WorkspaceReplacePlan["files"][number]["changes"][number]
-    const rows = new Map<string, Change[]>()
-    const plan = preview()
-    if (plan) {
-      for (const file of plan.files) {
-        for (const change of file.changes) {
-          const key = searchMatchKey(file.path, change.lineNumber, plan.directory)
-          const row = rows.get(key)
-          if (row) row.push(change)
-          else rows.set(key, [change])
-        }
-      }
-    }
-    return rows
-  })
-  createEffect(() => {
-    const input = previewInput()
-    setPrepared(undefined)
-    setPreviewError(undefined)
-    if (!input) return
-    const controller = new AbortController()
-    const owns = () => !disposed && !controller.signal.aborted && input === previewInput()
-    const timer = setTimeout(async () => {
-      try {
-        const plan = await prepareWorkspaceReplacePlan(input, owns, controller.signal)
-        if (plan && owns()) setPrepared({ input, plan })
-      } catch (error) {
-        if (owns()) setPreviewError({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
-      }
-    }, SEARCH_DEBOUNCE_MS)
-    onCleanup(() => { clearTimeout(timer); controller.abort() })
+  const { preview, previewLines, previewError } = createReplacementPreview({
+    current, visibleGroups, replaceOpen, dismissedMatchKeys, replaceText, preserveCase,
+    disposed: () => disposed,
   })
 
   async function executeReplaceForPaths(paths: readonly string[]) {

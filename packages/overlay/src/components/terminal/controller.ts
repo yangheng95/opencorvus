@@ -1,21 +1,16 @@
 import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { FitAddon } from "@xterm/addon-fit"
-import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
+import { SearchAddon } from "@xterm/addon-search"
 import { Terminal, type IDisposable, type ILink } from "@xterm/xterm"
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import {
   ApiAuthorityChangedError,
-  apiJson,
   captureApiAuthority,
   isApiAuthorityCurrent,
   type ApiAuthority,
 } from "../../services/api"
 import { copyText } from "../../services/clipboard"
-import {
-  clearDetectedPortsForTerminal,
-  detectedPortsForTerminal,
-  recordDetectedPorts,
-} from "../../services/detected-ports"
+import { clearDetectedPortsForTerminal, recordDetectedPorts } from "../../services/detected-ports"
 import { captureTerminalCommands } from "../../services/terminal-command-capture"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { openFileEditor } from "../../services/file-workbench"
@@ -23,7 +18,11 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import {
   clearTerminalTabState,
   createPtySession,
-  lookupTerminalSession, resolveTerminalIntent, terminalOutputRange, type TerminalIntent, type TerminalOutputRange,
+  lookupTerminalSession,
+  resolveTerminalIntent,
+  terminalOutputRange,
+  type TerminalIntent,
+  type TerminalOutputRange,
   terminalReceipt,
   type TerminalOperation,
   loadTerminalProfiles,
@@ -39,7 +38,6 @@ import {
   resizePtySession,
   setTerminalTabState,
   terminalProfileIconName,
-  writePtyInput,
   type PtySessionInfo,
   type TerminalProfileInfo,
 } from "../../services/pty"
@@ -51,9 +49,9 @@ import {
 import type { StreamHandle } from "../../services/host-transport"
 import { localizeTerminal } from "../../utils/terminal-locale"
 import { AppLog } from "../../utils/log"
-import { observeAppliedTheme, resolveTerminalTheme, terminalSearchDecorations } from "../../services/theme"
+import { observeAppliedTheme, resolveTerminalTheme } from "../../services/theme"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
-import { localeTag, t } from "../../utils/i18n"
+import { t } from "../../utils/i18n"
 import { createTerminalLineScanner, extractLocalServersFromText } from "../../utils/terminal-ports"
 import type { TerminalCommandBlock } from "../../utils/terminal-shell-integration"
 import {
@@ -66,104 +64,13 @@ import {
   DEFAULT_TERMINAL_FONT_SIZE,
   sharedTerminalFontSize,
   setSharedTerminalFontSize,
-  parsePackageScripts,
-  type TerminalPanelProps,
   readRecentTerminalBufferText,
   type TerminalPaneProps,
 } from "./model"
+import { createTerminalInput } from "./input"
+import { createTerminalSearch } from "./search"
 
-export function createTerminalPanelController(props: TerminalPanelProps) {
-  const [split, setSplit] = createSignal(false)
-  const [focused, setFocused] = createSignal<0 | 1>(0)
-  const [ratio, setRatio] = createSignal(50)
-  const [wide, setWide] = createSignal(false)
-  const directory = createMemo(() => props.directory().trim())
-  const ports = createMemo(() => detectedPortsForTerminal(props.tabID))
-  const [copyStatus, setCopyStatus] = createSignal<{ url: string; failed: boolean }>()
-  let copyTimer: ReturnType<typeof setTimeout>
-  onCleanup(() => clearTimeout(copyTimer))
-
-  async function copyPort(url: string) {
-    try {
-      await copyText(url)
-      setCopyStatus({ url, failed: false })
-    } catch {
-      setCopyStatus({ url, failed: true })
-    }
-    clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => setCopyStatus(undefined), 1800)
-  }
-  let toolbar!: HTMLDivElement
-  let panes: HTMLDivElement
-
-  function toggleSplit() {
-    setFocused(split() ? 0 : 1)
-    setSplit((value) => !value)
-  }
-
-  function resize(percent: number) {
-    setRatio(Math.max(25, Math.min(75, percent)))
-  }
-
-  function observePanes(element: HTMLDivElement) {
-    panes = element
-    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 640))
-    observer.observe(element)
-    onCleanup(() => observer.disconnect())
-  }
-
-  const [project, setProject] = createSignal<ReturnType<typeof parsePackageScripts>>()
-  createEffect(
-    on(
-      () => [directory(), captureApiAuthority().revision] as const,
-      ([dir]) => {
-        setProject(undefined)
-        if (!dir) return
-        const authority = captureApiAuthority()
-        const controller = new AbortController()
-        onCleanup(() => controller.abort())
-        const query = new URLSearchParams({ path: "package.json", directory: dir, includeDiff: "false" })
-        void apiJson(`file/content?${query.toString()}`, { authority, signal: controller.signal })
-          .then((loaded) => {
-            if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-            const data = loaded as { type?: string; content?: string }
-            if (data.type === "text" && typeof data.content === "string") setProject(parsePackageScripts(data.content))
-          })
-          .catch(() => {
-            // Projects without a root package.json simply omit the scripts section.
-          })
-      },
-    ),
-  )
-
-  const bindings = {
-    get toolbar() {
-      return toolbar
-    },
-    set toolbar(value: typeof toolbar) {
-      toolbar = value
-    },
-    get panes() {
-      return panes
-    },
-  }
-  return {
-    split,
-    focused,
-    setFocused,
-    ratio,
-    wide,
-    directory,
-    ports,
-    copyStatus,
-    copyPort,
-    toggleSplit,
-    resize,
-    observePanes,
-    project,
-    bindings,
-  }
-}
+export { createTerminalPanelController } from "./panel"
 
 export function createTerminalPaneController(props: TerminalPaneProps) {
   const primary = props.paneIndex === 0
@@ -203,9 +110,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   }
   let sentInitialDirectory = false
   let activeSessionRef: TerminalLaunch | undefined
-  let pendingInputBuffer = ""
-  let pendingInputScheduled = false
-  let inputWriteTail = Promise.resolve()
 
   const [profiles, setProfiles] = createSignal<TerminalProfileInfo[]>([])
   const [selectedProfileID, setSelectedProfileID] = createSignal(props.initialProfileID ?? "")
@@ -224,13 +128,20 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   const [errorDetails, setErrorDetails] = createSignal<string>("")
   const [errorKey, setErrorKey] = createSignal("")
   const errorSummary = () => (errorKey() ? t(errorKey()) : "")
-  const [searchOpen, setSearchOpen] = createSignal(false)
-  const [searchQuery, setSearchQuery] = createSignal("")
-  const [searchCaseSensitive, setSearchCaseSensitive] = createSignal(false)
-  const [searchRegex, setSearchRegex] = createSignal(false)
-  const [searchResults, setSearchResults] = createSignal<ISearchResultChangeEvent>({
-    resultIndex: -1,
-    resultCount: 0,
+  const { enqueueInput, resetInput } = createTerminalInput({
+    activeSession: () => activeSessionRef,
+    disposed: () => disposed,
+    running: () => status() === "running",
+    onError(error) {
+      setErrorKey("terminal.stream_error")
+      setErrorDetails(formatErrorDetails(error))
+    },
+  })
+  const { setSearchResults, ...search } = createTerminalSearch({
+    viewport: () => viewportHost,
+    addon: () => searchAddon,
+    input: () => searchInputRef,
+    terminal: () => terminal,
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
@@ -283,17 +194,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   const resolvedTitle = createMemo(
     () => customTitle() || session()?.title || activeProfile()?.label || t("right_dock.tool.terminal"),
   )
-
-  const searchStatusText = createMemo(() => {
-    if (!searchQuery()) return ""
-    const { resultIndex, resultCount } = searchResults()
-    if (!resultCount) return t("artifact.terminal.no_matches")
-    const formatter = new Intl.NumberFormat(localeTag())
-    const count = formatter.format(resultCount)
-    return resultIndex >= 0
-      ? t("artifact.terminal.active_match", { current: formatter.format(resultIndex + 1), count })
-      : t("artifact.terminal.highlighted_matches", { count })
-  })
 
   function publishTabState(nextStatus: TerminalTabRuntimeState["status"], nextExitCode?: number | null) {
     if (!primary) return
@@ -387,46 +287,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     }
   })
 
-  function flushInputQueue() {
-    pendingInputScheduled = false
-    const chunk = pendingInputBuffer
-    pendingInputBuffer = ""
-    const target = activeSessionRef
-    if (!chunk || !target || disposed || !isApiAuthorityCurrent(target.authority)) return
-    inputWriteTail = inputWriteTail
-      .then(async () => {
-        if (disposed || activeSessionRef !== target || !isApiAuthorityCurrent(target.authority)) return
-        await writePtyInput({
-          directory: target.directory,
-          ptyID: target.ptyID,
-          data: chunk,
-          authority: target.authority,
-        })
-      })
-      .catch((error) => {
-        if (
-          disposed ||
-          activeSessionRef !== target ||
-          !isApiAuthorityCurrent(target.authority) ||
-          status() !== "running" ||
-          error instanceof ApiAuthorityChangedError
-        ) {
-          return
-        }
-        setErrorKey("terminal.stream_error")
-        setErrorDetails(formatErrorDetails(error))
-      })
-  }
-
-  function enqueueInput(data: string) {
-    if (!data || !activeSessionRef || status() !== "running") return
-    pendingInputBuffer += data
-    if (!pendingInputScheduled) {
-      pendingInputScheduled = true
-      queueMicrotask(flushInputQueue)
-    }
-  }
-
   function resetTerminalOutput() {
     terminal?.clearSelection()
     terminal?.reset()
@@ -445,7 +305,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     }
     outputStream?.close("consumer-dispose")
     outputStream = undefined
-    pendingInputBuffer = ""
+    resetInput()
     const previous = activeSessionRef
     activeSessionRef = undefined
     if (terminateRemote && previous && !previous.exited && isApiAuthorityCurrent(previous.authority)) {
@@ -618,7 +478,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       resetTerminalOutput()
       outputStream?.close("consumer-dispose")
       outputStream = undefined
-      pendingInputBuffer = ""
+      resetInput()
     } else teardownActiveSession(true)
     setStatus("starting")
     setExitCode(null)
@@ -817,40 +677,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     }
   }
 
-  function searchOptions(incremental = false) {
-    const base = {
-      incremental,
-      caseSensitive: searchCaseSensitive(),
-      regex: searchRegex(),
-    }
-    if (!viewportHost) return base
-    return { ...base, decorations: terminalSearchDecorations(viewportHost) }
-  }
-
-  function runSearch(direction: "next" | "previous", incremental = false) {
-    const query = searchQuery()
-    if (!query || !searchAddon) return
-    const opts = searchOptions(incremental)
-    try {
-      if (direction === "next") searchAddon.findNext(query, opts)
-      else searchAddon.findPrevious(query, opts)
-    } catch {
-      searchAddon.clearDecorations()
-      setSearchResults({ resultIndex: -1, resultCount: 0 })
-    }
-  }
-
-  function toggleSearch() {
-    const next = !searchOpen()
-    setSearchOpen(next)
-    if (next) {
-      queueMicrotask(() => searchInputRef?.focus({ preventScroll: true }))
-    } else {
-      searchAddon?.clearDecorations()
-      terminal?.focus()
-    }
-  }
-
   onMount(() => {
     if (!viewportHost) return
     terminal = new Terminal({
@@ -982,7 +808,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       // Open/focus terminal search without leaking \x06 into the running shell.
       if (mod && !event.altKey && !event.shiftKey && key === "f") {
         event.preventDefault()
-        if (!searchOpen()) toggleSearch()
+        if (!search.searchOpen()) search.toggleSearch()
         else searchInputRef?.focus({ preventScroll: true })
         return false
       }
@@ -1067,7 +893,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     if (props.active() && props.focused) {
       fitScheduler.schedule()
       queueMicrotask(() => {
-        if (!disposed && props.focused && !searchOpen() && !renaming()) terminal?.focus()
+        if (!disposed && props.focused && !search.searchOpen() && !renaming()) terminal?.focus()
       })
     } else {
       setHistoryOpen(false)
@@ -1159,13 +985,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     exitCode,
     errorDetails,
     errorSummary,
-    searchOpen,
-    searchQuery,
-    setSearchQuery,
-    searchCaseSensitive,
-    setSearchCaseSensitive,
-    searchRegex,
-    setSearchRegex,
+    ...search,
     hasSelection,
     scrolledUp,
     setScrolledUp,
@@ -1177,15 +997,12 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     shortDirectory,
     activeProfile,
     resolvedTitle,
-    searchStatusText,
     openRename,
     commitRename,
     sendTerminalToChat,
     outputOwner,
     copyTerminalSelection,
     startSession, retrySession, truncationNotice,
-    runSearch,
-    toggleSearch,
     statusLabel,
     bindings,
   }

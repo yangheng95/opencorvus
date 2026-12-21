@@ -1,13 +1,14 @@
 import { createCollator, createListState, ListKeyboardDelegate } from "@kobalte/core"
-import { ListboxItem, ListboxRoot } from "./ui/Listbox"
+import { ListboxRoot } from "./ui/Listbox"
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js"
+import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
 import {
-  Virtualizer,
-  type CustomContainerComponentProps,
-  type CustomItemComponentProps,
-  type VirtualizerHandle,
-} from "virtua/solid"
-import { changeGroupIdentity, summarizeChangeGroups, type GitReviewActions, type ChangeGroup, type DiffTarget } from "../services/diff"
+  changeGroupIdentity,
+  summarizeChangeGroups,
+  type GitReviewActions,
+  type ChangeGroup,
+  type DiffTarget,
+} from "../services/diff"
 import { matchesSearchTerms } from "../services/text-search"
 import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { changeGroupLabel } from "../utils/file-change-summary"
@@ -17,9 +18,7 @@ import { shortRelativePath } from "../utils/tool"
 import { virtualListPageIndex } from "../utils/virtual-list-navigation"
 import { ChangeLineStats, changeStatusLabel, type FileChange } from "./DiffView"
 import { Icon } from "./ui/Icon"
-import { fileIconName } from "../utils/file-icon"
 import { Button } from "./ui/Button"
-import { FileRowContent } from "./ui/FileRow"
 import { SegmentedControl, type SegmentedControlOption } from "./ui/SegmentedControl"
 import { SearchField } from "./ui/SearchField"
 import { Feedback } from "./ui/Feedback"
@@ -46,6 +45,27 @@ import {
   toggleReviewItemViewed,
   type ReviewSortMode,
 } from "../utils/review-viewed"
+import {
+  type ChangeStatusFilter,
+  CHANGE_STATUS_FILTERS,
+  type ChangeRowModel,
+  type ChangeSelection,
+  type VisibleGroup,
+  type ChangeRowCollectionNode,
+  fileSearchText,
+  splitFilePath,
+  shortCommit,
+  groupTitle,
+  ChangeRow,
+  diffTargetFromRow,
+} from "./FileChangesView.rows"
+import {
+  VIRTUAL_CHANGE_ROW_THRESHOLD,
+  ESTIMATED_CHANGE_ROW_HEIGHT,
+  VIRTUAL_CHANGE_ROW_BUFFER_PIXELS,
+  ChangesVirtualWindow,
+  ChangesVirtualItem,
+} from "./FileChangesView.virtual"
 
 export interface FileChangesViewProps {
   git?: GitReviewActions
@@ -55,210 +75,6 @@ export interface FileChangesViewProps {
   showHeading?: boolean
   scopeKey?: string
   groupsSettled?: boolean
-}
-
-const VIRTUAL_CHANGE_ROW_THRESHOLD = 32
-const ESTIMATED_CHANGE_ROW_HEIGHT = 28
-const VIRTUAL_CHANGE_ROW_BUFFER_PIXELS = ESTIMATED_CHANGE_ROW_HEIGHT * 3
-
-type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
-
-const CHANGE_STATUS_FILTERS: ChangeStatusFilter[] = ["all", "changed", "modified", "added", "deleted"]
-
-interface ChangeRowModel {
-  group: ChangeGroup
-  groupKey: string
-  item: FileChange
-  key: string
-  index: number
-  fileName: string
-  pathLabel: string
-  directory: string
-  groupLabel: string
-  groupTitle: string
-  searchText: string
-}
-
-type ChangeSelection = { key: string; origin: "automatic" | "reader" }
-
-interface VisibleGroup {
-  key: string
-  group: ChangeGroup
-  label: string
-  title: string
-  rows: ChangeRowModel[]
-}
-
-interface ChangeRowCollectionNode {
-  type: "item" | "section"
-  key: string
-  rawValue: ChangeRowModel
-  textValue: string
-  disabled: boolean
-  level: number
-  index: number
-  prevKey?: string
-  nextKey?: string
-}
-
-function fileSearchText(value: string): string {
-  return value.replaceAll("\\", "/").toLowerCase()
-}
-
-function splitFilePath(file: string): { fileName: string; directory: string } {
-  const normalized = String(file || "").replace(/\\/g, "/")
-  const idx = normalized.lastIndexOf("/")
-  if (idx < 0) return { fileName: normalized, directory: "" }
-  return {
-    fileName: normalized.slice(idx + 1) || normalized,
-    directory: normalized.slice(0, idx),
-  }
-}
-
-function shortCommit(ref: string | undefined): string {
-  const value = String(ref || "").trim()
-  return value.length > 12 ? value.slice(0, 12) : value
-}
-
-function groupTitle(group: ChangeGroup): string {
-  return [group.agentID, group.sessionID].filter(Boolean).join(" - ") || changeGroupLabel(group)
-}
-
-function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
-  return (
-    <FileRowContent
-      name={props.row.fileName}
-      icon={fileIconName(props.row.item.file || props.row.fileName)}
-      detail={props.row.directory}
-      prefix={
-        props.showScope ? (
-          <span class="change-scope" title={props.row.groupTitle}>
-            {props.row.groupLabel}
-          </span>
-        ) : undefined
-      }
-      trailing={
-        <>
-          <span class="change-status" data-status={props.row.item.status}>
-            {changeStatusLabel(props.row.item.status, props.row.item.previousPath)}
-          </span>
-          <ChangeLineStats
-            additions={props.row.item.additions}
-            deletions={props.row.item.deletions}
-            isText={props.row.item.isText}
-          />
-        </>
-      }
-    />
-  )
-}
-
-function ChangeRow(props: {
-  git?: GitReviewActions
-  node: ChangeRowCollectionNode
-  row: ChangeRowModel
-  showScope: boolean
-  viewed: boolean
-  onToggleViewed: () => void
-  onSelect: (row: ChangeRowModel) => void
-}) {
-  const open = () => {
-    props.onSelect(props.row)
-  }
-
-  return (
-    <ListboxItem
-      item={props.node}
-      class="oc-file-row change-row"
-      data-clickable="true"
-      data-viewed={props.viewed ? "true" : undefined}
-      data-change-index={props.row.index}
-      title={props.row.pathLabel}
-      id={`change-row-${props.row.index}`}
-      onClick={open}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return
-        event.preventDefault()
-        event.stopPropagation()
-        open()
-      }}
-    >
-      <button
-        type="button"
-        class="change-row__viewed"
-        data-ui="change-row-viewed"
-        data-viewed={props.viewed ? "true" : undefined}
-        aria-pressed={props.viewed}
-        title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
-        aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.fileName}`}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation()
-          props.onToggleViewed()
-        }}
-      >
-        <Icon name="check" size="compact" />
-      </button>
-      <ChangeRowContent row={props.row} showScope={props.showScope} />
-      <Show when={props.row.group.gitScope}>
-        {scope => (
-          <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
-            onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-            <Show when={scope() === "unstaged" && props.row.group.reviewedFiles?.get(props.row.item.file)}>
-              {entry => (
-              <button type="button" disabled={props.git?.busy || entry().conflicted} data-ui="git-discard-file"
-                aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
-                onClick={() => props.git?.discard(entry())}>
-                <Icon name="rewind" size="compact" />
-              </button>
-              )}
-            </Show>
-            <button type="button" disabled={props.git?.busy}
-              data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
-              title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
-              aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
-              onClick={() => props.git?.index(scope(), { paths: [props.row.item.file] })}>
-              <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
-            </button>
-          </span>
-        )}
-      </Show>
-    </ListboxItem>
-  )
-}
-
-function diffTargetFromRow(row: ChangeRowModel): DiffTarget {
-  return {
-    filePath: row.item.file,
-    groupID: row.group.id,
-    ...(row.group.sessionID ? { sessionID: row.group.sessionID } : {}),
-    ...(row.group.agentID ? { agentID: row.group.agentID } : {}),
-  }
-}
-
-function ChangesVirtualWindow(props: CustomContainerComponentProps) {
-  const setRef = (node: HTMLDivElement) => {
-    if (typeof props.ref === "function") props.ref(node)
-  }
-  return (
-    <div ref={setRef} class="changes-list-virtual-window" style={props.style}>
-      {props.children}
-    </div>
-  )
-}
-
-function ChangesVirtualItem(props: CustomItemComponentProps & { onLayout: () => void }) {
-  const setRef = (node: HTMLDivElement) => {
-    if (typeof props.ref === "function") props.ref(node)
-  }
-  createEffect(() => {
-    if (props.style.visibility !== "hidden") queueMicrotask(props.onLayout)
-  })
-  return (
-    <div ref={setRef} class="changes-list-virtual-item" style={props.style}>
-      {props.children}
-    </div>
-  )
 }
 
 export function FileChangesView(props: FileChangesViewProps) {

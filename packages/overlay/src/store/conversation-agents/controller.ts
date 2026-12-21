@@ -1,13 +1,11 @@
-import { createStore } from "solid-js/store"
-import { batch, createMemo, createRoot } from "solid-js"
-import { cancelConversationDeltas, scheduleConversationDeltas } from "../../services/conversation-deltas"
+import { batch } from "solid-js"
+import { scheduleConversationDeltas } from "../../services/conversation-deltas"
 import {
   isAgentActivityTerminalStatus,
   type AgentActivityRecord,
   type AgentActivityStatus,
 } from "../../utils/agent-activity"
 import { normalizeAgentRole } from "../../utils/message"
-import { type BoardSource } from "../board"
 import {
   conversationUserInputTextForMessage,
   projectedConversationMessageFacts,
@@ -17,278 +15,58 @@ import {
 import {
   compareTimelineOrderKeys,
   requireTimelineOrderKey,
-  timelineOrderKeyTime,
   requireTimelineOrderKeyDomain,
 } from "../../utils/timeline-order"
 import { messagePartHasDisplayContent } from "../../utils/message-part"
+import { projectConversationAgentActivityPart } from "@opencorvus-ai/transport-protocol"
+import { sortAgentRecords, requireTodoList, newerTodoSnapshot, newerInputPreview, applyDepth } from "./model"
 import {
-  projectConversationAgentActivityPart,
-  type ConversationAgentActivityItem,
-} from "@opencorvus-ai/transport-protocol"
-import {
-  type ConversationAgentMessageView,
-  type ConversationAgentView,
-  type ConversationAgentStore,
-  type ConversationAgentTargetRecord,
-  type AgentTodoSnapshot,
-  conversationAgentSourceKey,
-  mergeConversationAgentActivity,
-  sortAgentRecords,
-  requireTodoList,
-  newerTodoSnapshot,
-  newerInputPreview,
-  applyDepth,
-} from "./model"
-import {
-  recordForSource,
   agentRenderedTargetFromProjection,
-  agentRecordFromSession,
-  projectedTargetForRecord,
-  clearRecordTarget,
-  clearRecordRenderedProjection,
   recordWithCurrentProjection,
-  recordWithCurrentProjectionPreservingCanonicalTarget,
   mergeTargetIntoRecord,
-  agentTargetRecordsFromMessages,
-  mergeHydratedRecordWithCurrentRecord,
-  validateConversationAgentView,
 } from "./projection"
+import {
+  conversationAgentStore,
+  setConversationAgentStore,
+  conversationAgentIndexForOccurrence,
+  recordsForExecutionOccurrence,
+  pendingTargetsForSource,
+  rememberPendingTodos,
+  takePendingTodos,
+  rememberInputPreview,
+  takePendingInputPreview,
+  forgetPendingTargets,
+} from "./state"
+import {
+  liveActivityParts,
+  pendingLiveActivityPartKeys,
+  liveActivityPartKey,
+  liveActivityPartFromCurrentStore,
+  rememberLiveActivityPart,
+  forgetLiveActivityPart,
+  forgetLiveActivityMessage,
+  flushLiveConversationAgentPartDeltas,
+  applyConversationAgentActivityToStore,
+  removedInputs,
+  rememberChange,
+} from "./activity"
+import { applyTargetRecordsToStore } from "./hydration"
 
-export const [conversationAgentStore, setConversationAgentStore] = createStore<ConversationAgentStore>({
-  taskID: "",
-  records: [],
-})
-// Observe identity and membership only. Activity and token updates leave this index intact.
-const occurrenceMessages = createRoot(() =>
-  createMemo(() => {
-    const index = new Map<string, number>()
-    conversationAgentStore.records.forEach((record, i) => {
-      for (const id of record.messageIDs ?? []) {
-        if (!index.has(id)) index.set(id, i)
-      }
-    })
-    return index
-  }),
-)
-
-function conversationAgentIndexForOccurrence(
-  records: readonly AgentActivityRecord[],
-  input: { sessionID: string; inputMessageID?: string; messageID?: string },
-): number | undefined {
-  if (input.inputMessageID) {
-    const exact = records.findIndex(
-      (record) => record.sessionID === input.sessionID && record.inputMessageID === input.inputMessageID,
-    )
-    return exact >= 0 ? exact : undefined
-  }
-  if (input.messageID) {
-    if (records === conversationAgentStore.records) {
-      const index = occurrenceMessages().get(input.messageID)
-      return index !== undefined && records[index]?.sessionID === input.sessionID ? index : undefined
-    }
-    const exact = records.findIndex(
-      (record) => record.sessionID === input.sessionID && record.messageIDs?.includes(input.messageID!),
-    )
-    return exact >= 0 ? exact : undefined
-  }
-  let selected: number | undefined
-  for (let index = 0; index < records.length; index += 1) {
-    const record = records[index]!
-    if (record.sessionID !== input.sessionID) continue
-    if (
-      selected === undefined ||
-      compareTimelineOrderKeys(record.orderKey, records[selected]!.orderKey, "conversation agent session occurrence") >
-        0
-    ) {
-      selected = index
-    }
-  }
-  return selected
-}
-
-const pendingTargetsBySource = new Map<string, Map<string, ConversationAgentTargetRecord>>()
-const pendingInputPreviewsBySource = new Map<string, Map<string, NonNullable<AgentActivityRecord["inputPreview"]>>>()
-const pendingTodosBySource = new Map<string, Map<string, AgentTodoSnapshot>>()
-const LIVE_ACTIVITY_PART_LIMIT = 512
-const pendingSequences = new WeakMap<object, number>()
-function boundPending<T extends object>(map: Map<string, T>, id: string, sequence?: number) {
-  const value = map.get(id)!
-  if (sequence) pendingSequences.set(value, Math.max(pendingSequences.get(value) ?? 0, sequence))
-  // Unresolved metadata is reconstructible from the next authoritative view.
-  if (map.size > LIVE_ACTIVITY_PART_LIMIT) map.delete(map.keys().next().value!)
-}
-
-function settlePending<T extends object>(sources: Map<string, Map<string, T>>, source: string, cursor?: number) {
-  for (const [owner, entries] of sources) {
-    if (owner !== source) {
-      sources.delete(owner)
-      continue
-    }
-    for (const [id, value] of entries) {
-      if (cursor === undefined || (pendingSequences.get(value) ?? 0) <= cursor) entries.delete(id)
-    }
-    if (!entries.size) sources.delete(owner)
-  }
-}
-type LiveActivityPartSnapshot = {
-  sourceKey: string
-  sessionID: string
-  messageID: string
-  partID: string
-  part: Record<string, unknown>
-  observedAt: number
-}
-const liveActivityParts = new Map<string, LiveActivityPartSnapshot>()
-const pendingLiveActivityPartKeys = new Set<string>()
-
-export function conversationAgentRecordsForSource(source: BoardSource | null): AgentActivityRecord[] {
-  const key = conversationAgentSourceKey(source)
-  return key && conversationAgentStore.taskID === key
-    ? conversationAgentStore.records.map((record) => recordForSource(source, record))
-    : []
-}
-
-export function conversationAgentRecordForSourceSession(
-  source: BoardSource | null,
-  sessionID: string,
-): AgentActivityRecord | undefined {
-  const key = conversationAgentSourceKey(source)
-  if (!key || conversationAgentStore.taskID !== key) return undefined
-  const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, { sessionID })
-  const record = index === undefined ? undefined : conversationAgentStore.records[index]
-  return record ? recordForSource(source, record) : undefined
-}
-
-function liveActivityPartKey(sourceKey: string, sessionID: string, messageID: string, partID: string): string {
-  return `${sourceKey}\u0000${sessionID}\u0000${messageID}\u0000${partID}`
-}
-
-function liveActivityPartFromCurrentStore(
-  sourceKey: string,
-  sessionID: string,
-  messageID: string,
-  partID: string,
-): Record<string, unknown> | undefined {
-  if (conversationAgentStore.taskID !== sourceKey) return undefined
-  const exactIndex = conversationAgentIndexForOccurrence(conversationAgentStore.records, { sessionID, messageID })
-  const fallbackIndex = conversationAgentStore.records.findIndex(
-    (record) =>
-      record.sessionID === sessionID &&
-      record.activity.some((item) => item.id === partID && item.messageID === messageID),
-  )
-  const index = exactIndex ?? (fallbackIndex >= 0 ? fallbackIndex : undefined)
-  if (index === undefined) return undefined
-  const activity = conversationAgentStore.records[index]?.activity.find(
-    (item) => item.id === partID && item.type === "text",
-  )
-  if (!activity || activity.type !== "text" || activity.messageID !== messageID) return undefined
-  return {
-    id: activity.id,
-    orderKey: activity.orderKey,
-    type: "text",
-    text: activity.text,
-    sessionID,
-    messageID: activity.messageID,
-  }
-}
-
-function rememberLiveActivityPart(
-  sourceKey: string,
-  part: Record<string, unknown>,
-  observedAt = 0,
-): string | undefined {
-  const sessionID = String(part.sessionID || "")
-  const messageID = String(part.messageID || "")
-  const partID = String(part.id || "")
-  if (!sessionID || !messageID || !partID) return undefined
-  const key = liveActivityPartKey(sourceKey, sessionID, messageID, partID)
-  liveActivityParts.delete(key)
-  liveActivityParts.set(key, { sourceKey, sessionID, messageID, partID, part: { ...part }, observedAt })
-  if (liveActivityParts.size > LIVE_ACTIVITY_PART_LIMIT) {
-    const oldest = liveActivityParts.keys().next().value!
-    if (pendingLiveActivityPartKeys.has(oldest)) flushLiveConversationAgentPartDeltas()
-    liveActivityParts.delete(oldest)
-  }
-  return key
-}
-
-function forgetLiveActivityPart(sourceKey: string, sessionID: string, messageID: string, partID: string): void {
-  const key = liveActivityPartKey(sourceKey, sessionID, messageID, partID)
-  liveActivityParts.delete(key)
-  pendingLiveActivityPartKeys.delete(key)
-}
-
-function forgetLiveActivityMessage(sourceKey: string, sessionID: string, messageID: string): void {
-  for (const [key, snapshot] of liveActivityParts) {
-    if (snapshot.sourceKey !== sourceKey || snapshot.sessionID !== sessionID || snapshot.messageID !== messageID)
-      continue
-    liveActivityParts.delete(key)
-    pendingLiveActivityPartKeys.delete(key)
-  }
-}
-
-function clearLiveActivityParts(sourceKey?: string): void {
-  if (!sourceKey) {
-    liveActivityParts.clear()
-    pendingLiveActivityPartKeys.clear()
-    cancelConversationDeltas(flushLiveConversationAgentPartDeltas)
-    return
-  }
-  for (const [key, snapshot] of liveActivityParts) {
-    if (snapshot.sourceKey !== sourceKey) continue
-    liveActivityParts.delete(key)
-    pendingLiveActivityPartKeys.delete(key)
-  }
-}
-
-export function flushLiveConversationAgentPartDeltas(): void {
-  cancelConversationDeltas(flushLiveConversationAgentPartDeltas)
-  const keys = [...pendingLiveActivityPartKeys]
-  pendingLiveActivityPartKeys.clear()
-  batch(() => {
-    for (const key of keys) {
-      const snapshot = liveActivityParts.get(key)
-      if (!snapshot || !(snapshot.observedAt > 0)) continue
-      const activity = projectConversationAgentActivityPart(snapshot.part)
-      if (!activity) continue
-      applyConversationAgentActivityToStore(
-        snapshot.sourceKey,
-        snapshot.sessionID,
-        activity,
-        snapshot.observedAt,
-        snapshot.messageID,
-      )
-    }
-  })
-}
-
-function applyConversationAgentActivityToStore(
-  sourceKey: string,
-  sessionID: string,
-  activity: ConversationAgentActivityItem,
-  observedAt: number,
-  messageID?: string,
-): void {
-  if (conversationAgentStore.taskID !== sourceKey) return
-  const index = conversationAgentIndexForOccurrence(conversationAgentStore.records, {
-    sessionID,
-    messageID,
-  })
-  if (index === undefined) {
-    throw new Error(`conversation agent activity ${activity.id} missing canonical session ${sessionID}`)
-  }
-  setConversationAgentStore("records", index, (record) => ({
-    lastObservedAt: Math.max(record.lastObservedAt, observedAt),
-    activity: mergeConversationAgentActivity(record.activity, [activity]),
-  }))
-}
-
-function recordsForExecutionOccurrence(sourceKey: string, sessionID: string): AgentActivityRecord[] {
-  const records = conversationAgentStore.taskID === sourceKey ? conversationAgentStore.records : []
-  const scoped = records.filter((record) => record.sessionID !== sessionID || !!record.inputMessageID)
-  if (scoped.length !== records.length) setConversationAgentStore("records", scoped)
-  return scoped
-}
+export {
+  conversationAgentStore,
+  setConversationAgentStore,
+  conversationAgentRecordsForSource,
+  conversationAgentRecordForSourceSession,
+} from "./state"
+export { flushLiveConversationAgentPartDeltas } from "./activity"
+export {
+  pruneConversationAgentView,
+  resetConversationAgentView,
+  clearConversationAgentRenderedTargets,
+  hydrateConversationAgentView,
+  mergeConversationAgentHistory,
+  attachConversationAgentViewTargets,
+} from "./hydration"
 
 function upsertLiveConversationAgentIdentity(
   sourceKey: string,
@@ -372,367 +150,6 @@ function upsertLiveConversationAgentIdentity(
     taskID: sourceKey,
     records: applyDepth(sortAgentRecords(nextRecords)),
   })
-}
-
-function pendingTargetsForSource(sourceKey: string): Map<string, ConversationAgentTargetRecord> {
-  const existing = pendingTargetsBySource.get(sourceKey)
-  if (existing) return existing
-  const created = new Map<string, ConversationAgentTargetRecord>()
-  pendingTargetsBySource.set(sourceKey, created)
-  return created
-}
-
-function pendingInputPreviewsForSource(
-  sourceKey: string,
-): Map<string, NonNullable<AgentActivityRecord["inputPreview"]>> {
-  const existing = pendingInputPreviewsBySource.get(sourceKey)
-  if (existing) return existing
-  const created = new Map<string, NonNullable<AgentActivityRecord["inputPreview"]>>()
-  pendingInputPreviewsBySource.set(sourceKey, created)
-  return created
-}
-
-function rememberPendingTodos(sourceKey: string, sessionID: string, snapshot: AgentTodoSnapshot, sequence?: number): void {
-  const pending = pendingTodosBySource.get(sourceKey) ?? new Map<string, AgentTodoSnapshot>()
-  pending.set(sessionID, pending.has(sessionID) ? newerTodoSnapshot(pending.get(sessionID)!, snapshot) : snapshot)
-  boundPending(pending, sessionID, sequence)
-  pendingTodosBySource.set(sourceKey, pending)
-}
-
-function takePendingTodos(sourceKey: string, sessionID: string): AgentTodoSnapshot | undefined {
-  const pending = pendingTodosBySource.get(sourceKey)
-  const snapshot = pending?.get(sessionID)
-  if (!snapshot) return undefined
-  pending!.delete(sessionID)
-  if (pending!.size === 0) pendingTodosBySource.delete(sourceKey)
-  return snapshot
-}
-
-function rememberInputPreview(
-  sourceKey: string,
-  inputMessageID: string,
-  preview: NonNullable<AgentActivityRecord["inputPreview"]>,
-  sequence?: number,
-): void {
-  const pending = pendingInputPreviewsForSource(sourceKey)
-  pending.set(inputMessageID, newerInputPreview(pending.get(inputMessageID), preview)!)
-  boundPending(pending, inputMessageID, sequence)
-}
-
-function takePendingInputPreview(sourceKey: string, inputMessageID: string): AgentActivityRecord["inputPreview"] {
-  const pending = pendingInputPreviewsBySource.get(sourceKey)
-  const preview = pending?.get(inputMessageID)
-  if (!preview) return undefined
-  pending!.delete(inputMessageID)
-  if (pending!.size === 0) pendingInputPreviewsBySource.delete(sourceKey)
-  return preview
-}
-
-function rememberPendingTarget(sourceKey: string, target: ConversationAgentTargetRecord): void {
-  const pending = pendingTargetsForSource(sourceKey)
-  const existing = pending.get(target.inputMessageID)
-  if (
-    !existing ||
-    compareTimelineOrderKeys(
-      target.orderKey,
-      existing.orderKey,
-      `conversation agent pending target ${target.sessionID}`,
-    ) >= 0
-  ) {
-    pending.set(target.inputMessageID, target)
-    boundPending(pending, target.inputMessageID)
-  }
-}
-
-function forgetPendingTargets(sourceKey: string, inputMessageIDs: Set<string>): void {
-  const pending = pendingTargetsBySource.get(sourceKey)
-  if (!pending) return
-  for (const inputMessageID of inputMessageIDs) pending.delete(inputMessageID)
-  if (pending.size === 0) pendingTargetsBySource.delete(sourceKey)
-}
-
-function pendingTargetsForCurrentRecords(
-  sourceKey: string,
-  records: AgentActivityRecord[],
-): ConversationAgentTargetRecord[] {
-  const pending = pendingTargetsBySource.get(sourceKey)
-  if (!pending) return []
-  const inputMessageIDs = new Set(records.map((record) => record.inputMessageID || record.id))
-  const current: ConversationAgentTargetRecord[] = []
-  for (const target of pending.values()) {
-    if (!inputMessageIDs.has(target.inputMessageID)) continue
-    if (!projectedTargetForRecord(target)) {
-      pending.delete(target.inputMessageID)
-      continue
-    }
-    current.push(target)
-  }
-  if (pending.size === 0) pendingTargetsBySource.delete(sourceKey)
-  return current
-}
-
-function applyTargetRecordsToStore(sourceKey: string, targets: ConversationAgentTargetRecord[]): void {
-  if (conversationAgentStore.taskID !== sourceKey) {
-    for (const target of targets) rememberPendingTarget(sourceKey, target)
-    return
-  }
-  const currentRecords = conversationAgentStore.records
-  const nextRecords = [...currentRecords]
-  const attachedInputMessageIDs = new Set<string>()
-  let structureChanged = false
-  const byInput = new Map(nextRecords.map((record, i) => [record.inputMessageID, i]))
-  for (const target of targets) {
-    const index = byInput.get(target.inputMessageID)
-    if (index === undefined || nextRecords[index]?.sessionID !== target.sessionID) continue
-    const existing = nextRecords[index]!
-    const updated = mergeTargetIntoRecord(existing, target)
-    structureChanged ||= updated.orderKey !== existing.orderKey || updated.parentSessionID !== existing.parentSessionID
-    nextRecords[index] = updated
-    attachedInputMessageIDs.add(target.inputMessageID)
-  }
-  for (const target of targets) {
-    if (!attachedInputMessageIDs.has(target.inputMessageID)) rememberPendingTarget(sourceKey, target)
-  }
-  forgetPendingTargets(sourceKey, attachedInputMessageIDs)
-  if (structureChanged) {
-    setConversationAgentStore({
-      taskID: sourceKey,
-      records: applyDepth(sortAgentRecords(nextRecords)),
-    })
-    return
-  }
-  for (let index = 0; index < nextRecords.length; index += 1) {
-    if (nextRecords[index] === currentRecords[index]) continue
-    setConversationAgentStore("records", index, nextRecords[index]!)
-  }
-}
-
-// Only persisted Task sequences share the snapshot cursor. Stream delivery
-// cursors and emitted wall times cannot establish that a Part is newer.
-const activityChanges = new Map<string, number>()
-const removedInputs = new Map<string, number>()
-let coveredSequence = 0
-function removedAfter(source: string, record: AgentActivityRecord, cursor?: number) {
-  const sequence = removedInputs.get(liveActivityPartKey(source, record.sessionID, record.inputMessageID || record.id, ""))
-  return sequence !== undefined && (cursor === undefined || sequence > cursor)
-}
-function rememberChange(source: string, session: string, message: string, part: string, event: any) {
-  const sequence = Number(event.sequence)
-  if (!Number.isSafeInteger(sequence) || sequence <= 0 || conversationAgentStore.taskID !== source) return
-  const key = liveActivityPartKey(source, session, message, part)
-  // Sequence evidence is owned by the outstanding snapshot, not the part cache.
-  activityChanges.set(key, Math.max(sequence, activityChanges.get(key) ?? 0))
-}
-
-function mergeHydratedRecordsWithCurrentSource(
-  sourceKey: string,
-  recordsBySession: Map<string, AgentActivityRecord>,
-  snapshotSequence?: number,
-): Map<string, AgentActivityRecord> {
-  if (conversationAgentStore.taskID !== sourceKey) return recordsBySession
-  const merged = new Map(recordsBySession)
-  for (const currentRecord of conversationAgentStore.records.map(
-    recordWithCurrentProjectionPreservingCanonicalTarget,
-  )) {
-    const newer = (message: string, part: string) =>
-      snapshotSequence !== undefined &&
-      (activityChanges.get(liveActivityPartKey(sourceKey, currentRecord.sessionID, message, part)) ?? 0) >
-        snapshotSequence
-    const changed = (item: ConversationAgentActivityItem) => newer(item.messageID, item.id) || newer(item.messageID, "")
-    if (
-      currentRecord.viewSource !== "live" &&
-      !currentRecord.activity.some(changed) &&
-      !merged.get(currentRecord.id)?.activity.some(changed)
-    )
-      continue
-    if (
-      !currentRecord.inputMessageID &&
-      [...merged.values()].some((record) => record.sessionID === currentRecord.sessionID && !!record.inputMessageID)
-    )
-      continue
-    const hydratedRecord = merged.get(currentRecord.id)
-    if (!hydratedRecord) {
-      if (
-        snapshotSequence !== undefined &&
-        ((currentRecord.lifecycleSequence ?? 0) > snapshotSequence || currentRecord.activity.some(changed))
-      )
-        merged.set(currentRecord.id, { ...currentRecord })
-      continue
-    }
-    merged.set(
-      currentRecord.id,
-      mergeHydratedRecordWithCurrentRecord(hydratedRecord, currentRecord, snapshotSequence, changed),
-    )
-  }
-  return merged
-}
-
-export function pruneConversationAgentView(cursor: number, removed: ReadonlySet<string>): void {
-  const source = conversationAgentStore.taskID
-  const retained = conversationAgentStore.records
-    .filter((row) => row.startedAt <= cursor && !removed.has(row.inputMessageID ?? row.id))
-    .map((row) => {
-      const current = removed.has(row.targetMessageID ?? "")
-        ? clearRecordTarget(row)
-        : clearRecordRenderedProjection(row)
-      const activity = row.activity.filter(
-        (part) => !removed.has(part.messageID) && timelineOrderKeyTime(part.orderKey, "rewind activity") <= cursor,
-      )
-      const observed = row.lastObservedAt <= cursor ? row.lastObservedAt : row.startedAt
-      return recordWithCurrentProjection({
-        ...current,
-        messageIDs: row.messageIDs?.filter((id) => !removed.has(id)),
-        activity,
-        lastObservedAt: activity.reduce(
-          (time, part) => Math.max(time, timelineOrderKeyTime(part.orderKey, "rewind activity")),
-          observed,
-        ),
-        ...(row.completedAt && row.completedAt > cursor
-          ? {
-              status: "unobserved" as const,
-              completedAt: undefined,
-              errorReason: undefined,
-              lifecycleOrderKey: undefined,
-              lifecycleObservedAt: undefined,
-              lifecycleSequence: undefined,
-            }
-          : {}),
-      })
-    })
-  resetConversationAgentView()
-  setConversationAgentStore({ taskID: source, records: retained })
-}
-
-export function resetConversationAgentView(): void {
-  activityChanges.clear()
-  removedInputs.clear()
-  coveredSequence = 0
-  pendingTargetsBySource.clear()
-  pendingInputPreviewsBySource.clear()
-  pendingTodosBySource.clear()
-  clearLiveActivityParts()
-  setConversationAgentStore({ taskID: "", records: [] })
-}
-
-export function clearConversationAgentRenderedTargets(sourceKeyInput?: string): void {
-  const sourceKey = String(sourceKeyInput || "").trim()
-  if (sourceKey && conversationAgentStore.taskID !== sourceKey) {
-    pendingTargetsBySource.delete(sourceKey)
-    return
-  }
-  if (sourceKey) pendingTargetsBySource.delete(sourceKey)
-  else pendingTargetsBySource.clear()
-  if (!conversationAgentStore.taskID) return
-  setConversationAgentStore({
-    taskID: conversationAgentStore.taskID,
-    records: applyDepth(sortAgentRecords(conversationAgentStore.records.map(clearRecordRenderedProjection))),
-  })
-}
-
-export function hydrateConversationAgentView(
-  taskID: string,
-  view: ConversationAgentView,
-  options: { validated?: boolean; snapshotSequence?: number } = {},
-): void {
-  if (!options.validated) validateConversationAgentView(view)
-  if (conversationAgentStore.taskID === taskID) {
-    if (options.snapshotSequence !== undefined && options.snapshotSequence < coveredSequence) return
-    flushLiveConversationAgentPartDeltas()
-  } else {
-    activityChanges.clear()
-    removedInputs.clear()
-    coveredSequence = 0
-  }
-  let recordsBySession = new Map<string, AgentActivityRecord>()
-  const sessionRecords = (Array.isArray(view?.sessions) ? view.sessions : [])
-    .map(agentRecordFromSession)
-    .filter((record): record is AgentActivityRecord => !!record)
-  for (const record of sessionRecords) {
-    if (!removedAfter(taskID, record, options.snapshotSequence)) recordsBySession.set(record.id, { ...record })
-  }
-  for (const [executionID, record] of recordsBySession) {
-    const pendingInputPreview = takePendingInputPreview(taskID, record.inputMessageID || record.id)
-    if (!pendingInputPreview) continue
-    recordsBySession.set(executionID, {
-      ...record,
-      inputPreview: newerInputPreview(record.inputPreview, pendingInputPreview),
-    })
-  }
-  const latest = new Map<string, AgentActivityRecord>()
-  for (const record of recordsBySession.values()) {
-    const prior = latest.get(record.sessionID)
-    if (!prior || compareTimelineOrderKeys(record.orderKey, prior.orderKey, "conversation agent pending todos") > 0) {
-      latest.set(record.sessionID, record)
-    }
-  }
-  for (const record of latest.values()) {
-    const executionID = record.id
-    const sessionID = record.sessionID
-    const pendingTodos = takePendingTodos(taskID, sessionID)
-    if (!pendingTodos) continue
-    recordsBySession.set(executionID, {
-      ...record,
-      ...newerTodoSnapshot({ todos: record.todos, todoUpdatedAt: record.todoUpdatedAt }, pendingTodos),
-    })
-  }
-  for (const target of agentTargetRecordsFromMessages(Array.isArray(view?.messages) ? view.messages : [])) {
-    const existing = recordsBySession.get(target.inputMessageID)
-    if (!existing || existing.sessionID !== target.sessionID) continue
-    recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
-  }
-
-  clearLiveActivityParts()
-  recordsBySession = mergeHydratedRecordsWithCurrentSource(taskID, recordsBySession, options.snapshotSequence)
-  if (options.snapshotSequence !== undefined) {
-    coveredSequence = options.snapshotSequence
-    for (const changes of [activityChanges, removedInputs]) {
-      for (const [key, sequence] of changes) if (sequence <= coveredSequence) changes.delete(key)
-    }
-  } else if (taskID.startsWith("session:")) {
-    // Session snapshots have no comparable Task cursor. Retire only acknowledged removals.
-    const present = new Set(sessionRecords.map(record =>
-      liveActivityPartKey(taskID, record.sessionID, record.inputMessageID || record.id, "")))
-    for (const key of removedInputs.keys()) if (!present.has(key)) removedInputs.delete(key)
-  }
-  const sourcePendingTargets = pendingTargetsForCurrentRecords(taskID, [...recordsBySession.values()])
-  for (const target of sourcePendingTargets) {
-    const existing = recordsBySession.get(target.inputMessageID)
-    if (!existing || existing.sessionID !== target.sessionID) continue
-    recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
-  }
-  settlePending(pendingTargetsBySource, taskID, options.snapshotSequence)
-  settlePending(pendingInputPreviewsBySource, taskID, options.snapshotSequence)
-  settlePending(pendingTodosBySource, taskID, options.snapshotSequence)
-  const records = sortAgentRecords([...recordsBySession.values()])
-  setConversationAgentStore({
-    taskID,
-    records: applyDepth(records),
-  })
-}
-
-/** Older pages are additive. Overlapping records keep their current lifecycle
- * and latest Session Todos, while targets are attached to the rebuilt cards. */
-export function mergeConversationAgentHistory(sourceKey: string, view: ConversationAgentView) {
-  validateConversationAgentView(view)
-  if (conversationAgentStore.taskID !== sourceKey) throw new Error("History has a different conversation owner")
-  const records = new Map(conversationAgentStore.records.map((record) => [record.id, record]))
-  const size = records.size
-  for (const session of view.sessions) {
-    const record = agentRecordFromSession(session)
-    if (record && !removedAfter(sourceKey, record) && !records.has(record.id)) records.set(record.id, record)
-  }
-  if (records.size !== size) setConversationAgentStore("records", applyDepth(sortAgentRecords([...records.values()])))
-  attachConversationAgentViewTargets(sourceKey, view)
-}
-
-export function attachConversationAgentViewTargets(
-  sourceKeyInput: string,
-  view: { messages?: ConversationAgentMessageView[] },
-): void {
-  const sourceKey = String(sourceKeyInput || "").trim()
-  if (!sourceKey) throw new Error("conversation agent target attachment requires a source key")
-  const targets = agentTargetRecordsFromMessages(Array.isArray(view?.messages) ? view.messages : [])
-  applyTargetRecordsToStore(sourceKey, targets)
 }
 
 function liveRawStageFromMessageInfo(info: any): string | null {

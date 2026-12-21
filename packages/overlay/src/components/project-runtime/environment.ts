@@ -1,0 +1,261 @@
+import { createSignal, createUniqueId } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
+import { boardStore } from "../../store/board"
+import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { appStore } from "../../store/app"
+import { t } from "../../utils/i18n"
+import {
+  compareConfigMergePatch,
+  configDraftMergePatch,
+  currentProjectConfigRequestOptions,
+  patchConfig,
+  projectConfigWriteEvidence,
+} from "../../services/config"
+import { loadConfigInfo } from "../../services/config-load"
+import {
+  errorMessage,
+  type LocalEnvironmentVariableDraft,
+  type LocalEnvironmentConfig,
+  type LocalEnvironmentFeedback,
+} from "./model"
+
+export function createLocalEnvironment(options: {
+  dir: () => string
+  ownsProject: (authority: ApiAuthority, directory: string, selectionEpoch: number) => boolean
+  closeRuntimePanel: () => void
+  checkControl: () => HTMLButtonElement | undefined
+  primaryControl: () => HTMLButtonElement | undefined
+}) {
+  const { dir, ownsProject, closeRuntimePanel } = options
+  const [localEnvironmentOpen, setLocalEnvironmentOpen] = createSignal(false)
+  const localEnvironmentFormID = `project-runtime-local-environment-${createUniqueId()}`
+  const [localEnvironmentName, setLocalEnvironmentName] = createSignal("")
+  const [localEnvironmentVariables, setLocalEnvironmentVariables] = createStore<LocalEnvironmentVariableDraft[]>([])
+  const [localEnvironmentSetupScript, setLocalEnvironmentSetupScript] = createSignal("")
+  const [localEnvironmentPending, setLocalEnvironmentPending] = createSignal<"saving" | "checking">()
+  const localEnvironmentBusy = () => localEnvironmentPending() !== undefined
+  const [localEnvironmentFeedback, setLocalEnvironmentFeedback] = createSignal<LocalEnvironmentFeedback>()
+  const localEnvironmentFinished = () => {
+    const kind = localEnvironmentFeedback()?.kind
+    return kind === "verified" || kind === "committed"
+  }
+  let localEnvironmentBaseline: LocalEnvironmentConfig | undefined
+  let localEnvironmentVariableID = 0
+
+  function configuredLocalEnvironment(config = appStore.config): LocalEnvironmentConfig | undefined {
+    const value = config?.local_environment
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as LocalEnvironmentConfig) : undefined
+  }
+
+  const editingLocalEnvironment = () =>
+    Boolean(localEnvironmentOpen() ? localEnvironmentBaseline : configuredLocalEnvironment())
+  const localEnvironmentActionLabel = () =>
+    t(editingLocalEnvironment() ? "project_runtime.local_environment_edit" : "project_runtime.local_environment_create")
+
+  function setLocalEnvironmentDraft(environment: LocalEnvironmentConfig | undefined): void {
+    localEnvironmentBaseline = environment && {
+      ...environment,
+      ...(environment.variables ? { variables: { ...environment.variables } } : {}),
+    }
+    setLocalEnvironmentName(environment?.name?.trim() || t("project_runtime.local_environment_default_name"))
+    setLocalEnvironmentSetupScript(environment?.setup_script ?? "")
+    setLocalEnvironmentVariables(
+      reconcile(
+        Object.entries(environment?.variables ?? {}).map(([key, value]) => ({
+          id: ++localEnvironmentVariableID,
+          key,
+          value,
+        })),
+      ),
+    )
+  }
+
+  function openLocalEnvironmentEditor(): void {
+    setLocalEnvironmentDraft(configuredLocalEnvironment())
+    setLocalEnvironmentFeedback(undefined)
+    closeRuntimePanel()
+    setLocalEnvironmentOpen(true)
+  }
+
+  function closeLocalEnvironmentEditor(): void {
+    if (localEnvironmentBusy()) return
+    localEnvironmentBaseline = undefined
+    setLocalEnvironmentOpen(false)
+    setLocalEnvironmentFeedback(undefined)
+    closeRuntimePanel()
+  }
+
+  function addLocalEnvironmentVariable(): void {
+    setLocalEnvironmentVariables(localEnvironmentVariables.length, {
+      id: ++localEnvironmentVariableID,
+      key: "",
+      value: "",
+    })
+    setLocalEnvironmentFeedback(undefined)
+  }
+
+  function updateLocalEnvironmentVariable(id: number, field: "key" | "value", value: string): void {
+    setLocalEnvironmentVariables((item) => item.id === id, field, value)
+    setLocalEnvironmentFeedback(undefined)
+  }
+
+  function removeLocalEnvironmentVariable(id: number): void {
+    setLocalEnvironmentVariables(reconcile(localEnvironmentVariables.filter((item) => item.id !== id)))
+    setLocalEnvironmentFeedback(undefined)
+  }
+
+  function restoreLocalEnvironmentActionFocus(owns: () => boolean): void {
+    queueMicrotask(() => {
+      if (!localEnvironmentOpen() || !owns() || localEnvironmentBusy()) return
+      const active = document.activeElement
+      if (active !== document.body && active !== document.documentElement) return
+      const feedback = localEnvironmentFeedback()
+      const target = feedback && "patch" in feedback ? options.checkControl() : options.primaryControl()
+      if (target?.isConnected) target.focus({ preventScroll: true })
+    })
+  }
+
+  async function saveLocalEnvironment(): Promise<void> {
+    if (!localEnvironmentOpen() || localEnvironmentBusy()) return
+    const name = localEnvironmentName().trim()
+    if (!name) {
+      setLocalEnvironmentFeedback({ kind: "nameRequired" })
+      return
+    }
+    const variables: Record<string, string> = {}
+    for (const item of localEnvironmentVariables) {
+      const key = item.key.trim()
+      if (!key) {
+        setLocalEnvironmentFeedback({ kind: "keyRequired" })
+        return
+      }
+      if (Object.hasOwn(variables, key)) {
+        setLocalEnvironmentFeedback({ kind: "duplicate", key })
+        return
+      }
+      variables[key] = item.value
+    }
+
+    const baseline = localEnvironmentBaseline
+    const setupScript = localEnvironmentSetupScript().trim()
+    const diff = configDraftMergePatch(baseline ? { local_environment: baseline } : {}, {
+      local_environment: {
+        name,
+        ...(Object.keys(variables).length || baseline?.variables ? { variables } : {}),
+        ...(setupScript ? { setup_script: setupScript } : {}),
+      },
+    })
+    if (!diff) {
+      closeLocalEnvironmentEditor()
+      return
+    }
+
+    const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const directory = dir().trim()
+    const ownsSave = () => ownsProject(authority, directory, selectionEpoch)
+    setLocalEnvironmentPending("saving")
+    setLocalEnvironmentFeedback(undefined)
+    try {
+      await patchConfig({ ...diff, expectedLocalEnvironment: baseline ?? null }, { ...currentProjectConfigRequestOptions(), authority })
+      if (ownsSave()) {
+        localEnvironmentBaseline = undefined
+        setLocalEnvironmentOpen(false)
+      }
+    } catch (error) {
+      if (!ownsSave()) return
+      const result = projectConfigWriteEvidence(error)
+      const diagnostic = errorMessage(error)
+      if (result.kind === "committed") {
+        setLocalEnvironmentDraft(configuredLocalEnvironment(result.config))
+        setLocalEnvironmentFeedback({ kind: "committed", diagnostic })
+      } else if (result.kind === "conflict") {
+        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic: t("project_runtime.environment_conflict", {
+          fields: result.fields.join(", "),
+        }) })
+      } else if (result.kind === "rejected") {
+        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic })
+      } else {
+        setLocalEnvironmentFeedback({ kind: "unconfirmed", patch: diff, diagnostic })
+      }
+    } finally {
+      if (ownsSave()) {
+        setLocalEnvironmentPending(undefined)
+        restoreLocalEnvironmentActionFocus(ownsSave)
+      }
+    }
+  }
+
+  async function checkSavedLocalEnvironment(): Promise<void> {
+    const feedback = localEnvironmentFeedback()
+    if (!feedback || !("patch" in feedback) || localEnvironmentBusy()) return
+    const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const directory = dir().trim()
+    const ownsCheck = () => localEnvironmentOpen() && ownsProject(authority, directory, selectionEpoch)
+    setLocalEnvironmentPending("checking")
+    try {
+      let saved: Record<string, unknown> | undefined
+      const issues = await loadConfigInfo(undefined, {
+        ...currentProjectConfigRequestOptions(),
+        authority,
+        onAcceptedConfig: (config) => {
+          saved = config
+        },
+      })
+      if (!ownsCheck()) return
+      if (!saved) {
+        setLocalEnvironmentFeedback({
+          kind: "checkFailed",
+          patch: feedback.patch,
+          diagnostic: issues.find((issue) => issue.resource === "config")?.message,
+        })
+      } else if (compareConfigMergePatch(saved, feedback.patch) === "matches") {
+        setLocalEnvironmentDraft(configuredLocalEnvironment(saved))
+        setLocalEnvironmentFeedback({ kind: "verified" })
+      } else {
+        setLocalEnvironmentFeedback({ kind: "different", patch: feedback.patch })
+      }
+    } catch (error) {
+      if (ownsCheck())
+        setLocalEnvironmentFeedback({ kind: "checkFailed", patch: feedback.patch, diagnostic: errorMessage(error) })
+    } finally {
+      if (ownsCheck()) {
+        setLocalEnvironmentPending(undefined)
+        restoreLocalEnvironmentActionFocus(ownsCheck)
+      }
+    }
+  }
+
+  function resetLocalEnvironment() {
+    localEnvironmentBaseline = undefined
+    setLocalEnvironmentOpen(false)
+    setLocalEnvironmentPending(undefined)
+    setLocalEnvironmentFeedback(undefined)
+  }
+
+  return {
+    resetLocalEnvironment,
+    localEnvironmentOpen,
+    localEnvironmentFormID,
+    localEnvironmentName,
+    setLocalEnvironmentName,
+    localEnvironmentVariables,
+    localEnvironmentSetupScript,
+    setLocalEnvironmentSetupScript,
+    localEnvironmentPending,
+    localEnvironmentBusy,
+    localEnvironmentFeedback,
+    setLocalEnvironmentFeedback,
+    localEnvironmentFinished,
+    editingLocalEnvironment,
+    localEnvironmentActionLabel,
+    openLocalEnvironmentEditor,
+    closeLocalEnvironmentEditor,
+    addLocalEnvironmentVariable,
+    updateLocalEnvironmentVariable,
+    removeLocalEnvironmentVariable,
+    saveLocalEnvironment,
+    checkSavedLocalEnvironment,
+  }
+}

@@ -1,0 +1,26 @@
+export function removeProjectApiKeyOverride(cfg: Record<string, any>, providerId: string): void {
+  const providers =
+    cfg.provider && typeof cfg.provider === "object" && !Array.isArray(cfg.provider) ? cfg.provider : null
+  if (!providers) return
+  const current =
+    providers[providerId] && typeof providers[providerId] === "object" && !Array.isArray(providers[providerId])
+      ? { ...providers[providerId] }
+      : null
+  if (!current) return
+  const options =
+    current.options && typeof current.options === "object" && !Array.isArray(current.options)
+      ? { ...current.options }
+      : null
+  if (options && Object.hasOwn(options, "apiKey")) delete options.apiKey
+  if (options && Object.keys(options).length > 0) current.options = options
+  else delete current.options
+  if (Object.keys(current).length === 0) delete providers[providerId]
+  else providers[providerId] = current
+  if (Object.keys(providers).length === 0) delete cfg.provider
+}
+
+export function removeDisabledProvider(cfg: Record<string, any>, providerId: string): void {
+  if (!Array.isArray(cfg.disabled_providers)) return
+  cfg.disabled_providers = cfg.disabled_providers.filter((id: unknown) => id !== providerId)
+  if (cfg.disabled_providers.length === 0) delete cfg.disabled_providers
+}

@@ -1,0 +1,234 @@
+import { Show } from "solid-js"
+import type { ContinuousGoal } from "../services/continuous-goal"
+import { t } from "../utils/i18n"
+import { Button } from "./ui/Button"
+import { Checkbox } from "./ui/Checkbox"
+import { Disclosure } from "./ui/Disclosure"
+import { Icon } from "./ui/Icon"
+import { TextField } from "./ui/TextField"
+import { needsBudgetIncrease, goalNumber } from "./ContinuousGoalControl.model"
+
+const budgetSummaryValue = (input: string) => {
+  const value = input.trim()
+  if (!value) return t("continuous_goal.unlimited")
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) ? goalNumber(parsed) : value
+}
+
+export function CurrentGoalLimits(props: { current: () => ContinuousGoal }) {
+  const { current } = props
+  return (
+    <div class="continuous-goal__current-limits">
+      <p>{current().objective}</p>
+      <strong>{t("continuous_goal.current_limits")}</strong>
+      <dl class="continuous-goal__budgets">
+        <div>
+          <dt>{t("continuous_goal.token_budget")}</dt>
+          <dd>
+            {current().tokenBudget === undefined ? t("continuous_goal.unlimited") : goalNumber(current().tokenBudget!)}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("continuous_goal.turn_budget")}</dt>
+          <dd>
+            {current().turnBudget === undefined ? t("continuous_goal.unlimited") : goalNumber(current().turnBudget!)}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
+export function renderGoalBudgets(form: {
+  editing: () => ContinuousGoal | undefined
+  isHud: () => boolean
+  readOnly: () => boolean
+  disabled: () => boolean
+  busy: () => boolean
+  creating: () => boolean
+  notice: () => string
+  budgetOptionsOpen: () => boolean
+  setBudgetOptionsOpen: (value: boolean) => void
+  tokens: () => string
+  setTokens: (value: string) => void
+  turns: () => string
+  setTurns: (value: string) => void
+  resume: () => boolean
+  setResume: (value: boolean) => void
+  setValidation: (value: string) => void
+  changeStatus: (status: "active" | "paused", options: { keepOpen: boolean }) => void
+  openCompletion: () => void
+}) {
+  const {
+    editing, isHud, readOnly, disabled, busy, creating, notice, budgetOptionsOpen, setBudgetOptionsOpen,
+    tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus, openCompletion,
+  } = form
+  return (
+    <>
+      <Show when={editing()}>
+        {(active) => (
+          <Show
+            when={isHud()}
+            fallback={
+              <>
+                <div class="continuous-goal__totals">
+                  <span>
+                    {t("continuous_goal.tokens_used", {
+                      count: goalNumber(active().tokensUsed),
+                    })}
+                  </span>
+                  <span>
+                    {t("continuous_goal.turns_used", {
+                      count: goalNumber(active().turnsAccepted),
+                    })}
+                  </span>
+                </div>
+                <p class="continuous-goal__hint">{t("continuous_goal.usage_hint")}</p>
+              </>
+            }
+          >
+            <div class="oc-goal-popover__status-bar">
+              <div class="oc-goal-popover__metrics" title={t("continuous_goal.usage_hint")}>
+                <span>
+                  {t("continuous_goal.tokens_used", {
+                    count: goalNumber(active().tokensUsed),
+                  })}
+                </span>
+                <span>
+                  {t("continuous_goal.turns_used", {
+                    count: goalNumber(active().turnsAccepted),
+                  })}
+                </span>
+              </div>
+              <Show when={(active().status) !== "complete" && !readOnly()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  disabled={disabled()}
+                  onClick={() => {
+                    const current = active()
+                    changeStatus(current.status === "active" ? "paused" : "active", { keepOpen: true })
+                  }}
+                >
+                  {t(
+                    (active()).status === "active"
+                      ? "continuous_goal.pause"
+                      : (active()).status === "budget_limited" || needsBudgetIncrease(active())
+                        ? "continuous_goal.adjust_resume"
+                        : "continuous_goal.resume",
+                  )}
+                </Button>
+              </Show>
+            </div>
+            <Show when={notice()}>
+              <div class="oc-goal-popover__notice" role="status">
+                <Icon name="check" size="compact" />
+                <span>{t(notice())}</span>
+              </div>
+            </Show>
+          </Show>
+        )}
+      </Show>
+      <Disclosure.Root
+        class="continuous-goal__budget-options"
+        open={budgetOptionsOpen()}
+        onOpenChange={setBudgetOptionsOpen}
+        size="md"
+      >
+        <Disclosure.Trigger>
+          {t("continuous_goal.budget_options")}
+          <span class="continuous-goal__budget-summary">
+            {tokens().trim() || turns().trim()
+              ? t("continuous_goal.budget_summary", {
+                  tokens: budgetSummaryValue(tokens()),
+                  turns: budgetSummaryValue(turns()),
+                })
+              : t("continuous_goal.unlimited")}
+          </span>
+        </Disclosure.Trigger>
+        <Disclosure.Content>
+          <div class="continuous-goal__budgets">
+            <TextField.Root as="label">
+              <TextField.Label>{t("continuous_goal.token_budget")}</TextField.Label>
+              <TextField.Input
+                type="number"
+                min="1"
+                max={Number.MAX_SAFE_INTEGER}
+                step="1"
+                required={editing()?.tokenBudget !== undefined}
+                value={tokens()}
+                disabled={readOnly() || busy() || editing()?.status === "complete"}
+                onInvalid={(e) => {
+                  setBudgetOptionsOpen(true)
+                  e.currentTarget.setCustomValidity(t(
+                    e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
+                    { max: goalNumber(Number.MAX_SAFE_INTEGER) },
+                  ))
+                }}
+                onInput={(e) => {
+                  e.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setTokens(e.currentTarget.value)
+                }}
+                placeholder={t("continuous_goal.unlimited")}
+              />
+              <TextField.Description>{t("continuous_goal.token_hint")}</TextField.Description>
+            </TextField.Root>
+            <TextField.Root as="label">
+              <TextField.Label>{t("continuous_goal.turn_budget")}</TextField.Label>
+              <TextField.Input
+                type="number"
+                min="1"
+                max={Number.MAX_SAFE_INTEGER}
+                step="1"
+                required={editing()?.turnBudget !== undefined}
+                value={turns()}
+                disabled={readOnly() || busy() || editing()?.status === "complete"}
+                onInvalid={(e) => {
+                  setBudgetOptionsOpen(true)
+                  e.currentTarget.setCustomValidity(t(
+                    e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
+                    { max: goalNumber(Number.MAX_SAFE_INTEGER) },
+                  ))
+                }}
+                onInput={(e) => {
+                  e.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setTurns(e.currentTarget.value)
+                }}
+                placeholder={t("continuous_goal.unlimited")}
+              />
+              <TextField.Description>{t("continuous_goal.turn_hint")}</TextField.Description>
+            </TextField.Root>
+          </div>
+          <p class="continuous-goal__hint">{t(creating() ? "continuous_goal.create_budget_hint" : "continuous_goal.budget_hint")}</p>
+          <Show when={creating()}>
+            <p class="continuous-goal__hint">{t("continuous_goal.objective_hint")}</p>
+          </Show>
+          <p class="continuous-goal__hint">{t("continuous_goal.pause_hint")}</p>
+        </Disclosure.Content>
+      </Disclosure.Root>
+      <Show when={!readOnly() && editing() && ["paused", "blocked", "budget_limited"].includes(editing()!.status)}>
+        <Checkbox checked={resume()} onChange={setResume} disabled={busy()}>
+          {t("continuous_goal.resume_on_save")}
+        </Checkbox>
+      </Show>
+      <Show when={!isHud() && editing() && editing()!.status !== "complete"}>
+        <div class="continuous-goal__secondary" hidden={readOnly()}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="neutral"
+            disabled={disabled()}
+            onClick={openCompletion}
+          >
+            {t("continuous_goal.mark_complete")}
+          </Button>
+        </div>
+      </Show>
+    </>
+  )
+}
