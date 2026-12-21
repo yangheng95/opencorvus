@@ -1,3 +1,5 @@
+import { isRecord } from "./tree/event-identity"
+import { requireTimelineOrderKey } from "../utils/timeline-order"
 import type { BoardSource } from "../store/board"
 
 export const CONVERSATION_HISTORY_PAGE_LIMIT = 48
@@ -10,31 +12,35 @@ export type HistoryState = {
   limit: number
 }
 
-export function parseHistoryState(raw: any): HistoryState {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("conversation hydrate missing history")
-  }
-  const oldestRaw = raw.oldestTimestamp
-  const oldestTimestamp = oldestRaw === null || oldestRaw === undefined ? null : Number(oldestRaw)
-  if (oldestTimestamp !== null && !Number.isFinite(oldestTimestamp)) {
-    throw new Error(`conversation history oldestTimestamp invalid: ${JSON.stringify(raw)}`)
-  }
-  const oldestOrderKey =
-    typeof raw.oldestOrderKey === "string" && raw.oldestOrderKey.trim() ? raw.oldestOrderKey.trim() : null
-  if (raw.hasMore === true && !oldestOrderKey) {
-    throw new Error(`conversation history oldestOrderKey required when hasMore=true: ${JSON.stringify(raw)}`)
-  }
-  const limit = Number(raw.limit)
-  if (!Number.isInteger(limit) || limit <= 0) {
-    throw new Error(`conversation history limit invalid: ${JSON.stringify(raw)}`)
-  }
-  return {
-    oldestTimestamp,
-    oldestOrderKey,
-    oldestMessageID: typeof raw.oldestMessageID === "string" && raw.oldestMessageID ? raw.oldestMessageID : null,
-    hasMore: raw.hasMore === true,
-    limit,
-  }
+export function requireNonnegativeInteger(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new Error(`conversation payload ${name} must be a nonnegative safe integer`)
+  return value
+}
+
+function cursorText(value: unknown, field: string): string | null {
+  if (value === null) return null
+  if (typeof value !== "string" || !value.trim() || value.trim() !== value)
+    throw new Error(`conversation history ${field} invalid`)
+  return value
+}
+
+export function parseHistoryState(raw: unknown): HistoryState {
+  if (!isRecord(raw)) throw new Error("conversation hydrate missing history")
+  const { hasMore } = raw
+  if (typeof hasMore !== "boolean") throw new Error("Invalid history continuation flag")
+  const oldestOrderKey = cursorText(raw.oldestOrderKey, "oldestOrderKey")
+  const oldestMessageID = cursorText(raw.oldestMessageID ?? null, "oldestMessageID")
+  if (oldestOrderKey !== null) requireTimelineOrderKey(oldestOrderKey, "conversation history")
+  const limit = requireNonnegativeInteger(raw.limit, "history.limit")
+  if (!limit) throw new Error("conversation history limit must be positive")
+  const oldestTimestamp = raw.oldestTimestamp === null
+    ? null
+    : requireNonnegativeInteger(raw.oldestTimestamp, "history.oldestTimestamp")
+  if ((oldestTimestamp === null) !== (oldestOrderKey === null) ||
+      (oldestTimestamp === null && (hasMore || oldestMessageID !== null)))
+    throw new Error("conversation history inconsistent cursor")
+  return { oldestTimestamp, oldestOrderKey, oldestMessageID, hasMore, limit }
 }
 
 export type ConversationCursor = {
@@ -46,7 +52,7 @@ export type ConversationCursor = {
 export function olderCursor(raw: unknown): ConversationCursor | undefined {
   const history = parseHistoryState(raw)
   if (!history.hasMore) return
-  if (!history.oldestTimestamp || !history.oldestOrderKey) throw new Error("Missing conversation history cursor")
+  if (history.oldestTimestamp === null || !history.oldestOrderKey) throw new Error("Missing conversation history cursor")
   return { before: history.oldestTimestamp, beforeOrderKey: history.oldestOrderKey, beforeID: history.oldestMessageID }
 }
 

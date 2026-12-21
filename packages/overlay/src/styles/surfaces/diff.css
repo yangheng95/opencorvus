@@ -208,7 +208,7 @@
   border: 0;
   padding: 0;
   background: var(--accent);
-  color: var(--accent-fg);
+  color: var(--text-on-accent);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);

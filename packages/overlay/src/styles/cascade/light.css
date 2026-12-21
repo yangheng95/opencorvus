@@ -33,7 +33,7 @@
   --text: #27272a;
   --text-strong: var(--palette-light-ink);
   --text-soft: #52525b;
-  --text-muted: #6b6b74;
+  --text-muted: #66666f;
   --accent: var(--palette-light-accent);
   --accent-dim: rgb(24 24 27 / 0.07);
   --accent-hover: #2e2e33;
@@ -42,7 +42,7 @@
   --accent-ring: rgb(24 24 27 / 0.18);
   --info: #2563eb;
   --info-dim: rgb(37 99 235 / 0.09);
-  --good: #15803d;
+  --good: #137438;
   --good-dim: rgb(21 128 61 / 0.09);
   --warn: #b45309;
   --terminal-selection: rgb(24 24 27 / 16%);
@@ -50,7 +50,7 @@
   --pdf-find-current: rgb(255 161 0 / 52%);
   --pdf-text-selection: rgb(70 148 255 / 30%);
   --warn-dim: rgb(180 83 9 / 0.1);
-  --bad: #dc2626;
+  --bad: #cc2222;
   --danger-fill: #c81e1e;
   --danger-fill-hover: #b91c1c;
   --bad-dim: rgb(220 38 38 / 0.09);

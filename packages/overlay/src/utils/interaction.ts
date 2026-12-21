@@ -11,6 +11,10 @@
 // is "claimed" by that card; interactions without sessionID (or whose
 // session has no card yet) are "unclaimed" and surfaced separately.
 
+import type { TaskBoard } from "../store/board"
+import type { QuestionInteraction } from "./question-interaction"
+import type { PermissionInteraction } from "./permission-interaction"
+import type { InteractionPart } from "./message-part"
 import { requireTimelineOrderKeyDomain } from "./timeline-order"
 
 export interface InteractionCardSeed {
@@ -20,30 +24,15 @@ export interface InteractionCardSeed {
     role: string
     time: { created: number }
   }
-  parts: any[]
+  parts: InteractionPart[]
 }
 
-type InteractionHistoryPhase = "request" | "response"
+type Interaction = TaskBoard["interactions"][number] | QuestionInteraction | PermissionInteraction
 
-function interactionHistorySeed(
-  interaction: any,
-  phase: InteractionHistoryPhase,
-  orderKey: string,
-  time: number,
-): InteractionCardSeed {
-  if (typeof interaction.id !== "string" || !interaction.id.trim()) {
-    throw new Error("interaction history missing interaction identity")
-  }
-  if (!Number.isFinite(time) || !(time > 0)) throw new Error(`interaction ${interaction.id} ${phase} history missing time`)
-  return {
-    info: {
-      id: `ctx:interaction:${interaction.id}:${phase}`,
-      orderKey,
-      role: "system",
-      time: { created: time },
-    },
-    parts: [{ type: `interaction-${interaction.type}`, interaction, phase, orderKey }],
-  }
+function interactionTime(id: string, phase: string, time: unknown): number {
+  if (typeof time !== "number" || !Number.isSafeInteger(time) || time <= 0)
+    throw new TypeError(`interaction ${id} ${phase} history missing time`)
+  return time
 }
 
 /** Convert one interaction into the card seed(s) that render it.
@@ -53,65 +42,47 @@ function interactionHistorySeed(
  *  - Resolved permission/question → canonical request/response parts, formatted
  *    by the mounted renderer so locale changes retain their original identities.
  *  Unsupported history contracts are explicit errors. */
-export function interactionToCardSeeds(interaction: any): InteractionCardSeed[] {
-  const role = "system"
-  const requestTime = Number(interaction?.time?.created)
-  const interactionID = interaction?.id || "<unknown>"
-  const orderKey = requireTimelineOrderKeyDomain(
-    interaction?.orderKey,
-    `interaction ${interactionID} orderKey`,
-    "interaction",
+export function interactionToCardSeeds(interaction: Interaction): InteractionCardSeed[] {
+  const id = interaction?.id
+  if (typeof id !== "string" || !id.trim() || id.trim() !== id)
+    throw new TypeError("interaction history missing interaction identity")
+  if (interaction.type !== "question" && interaction.type !== "permission")
+    throw new TypeError(`interaction ${id} has unsupported history type ${String(interaction.type)}`)
+  const requestTime = interactionTime(id, "request", interaction.time?.created)
+  const orderKey = requireTimelineOrderKeyDomain(interaction.orderKey, `interaction ${id} orderKey`, "interaction")
+  const seed = (phase: InteractionPart["phase"], key: string, created: number): InteractionCardSeed => ({
+    info: {
+      id: phase === "pending" ? `ctx:interaction:${id}` : `ctx:interaction:${id}:${phase}`,
+      orderKey: key,
+      role: "system",
+      time: { created },
+    },
+    parts: [{ type: `interaction-${interaction.type}`, interaction, phase, orderKey: key }],
+  })
+  if (interaction.status === "pending") return [seed("pending", orderKey, requestTime)]
+  if (interaction.status === "expired" && interaction.type === "question") {
+    const origin = interaction.response?.origin
+    if (origin !== "deadline" && origin !== "infrastructure")
+      throw new TypeError(`question ${id} has unknown expiry origin ${String(origin)}`)
+  } else if (interaction.status !== "answered" && interaction.status !== "rejected") {
+    throw new TypeError(`interaction ${id} has unsupported history status ${interaction.status}`)
+  }
+  const responseKey = requireTimelineOrderKeyDomain(
+    interaction.responseOrderKey, `interaction ${id} responseOrderKey`, "interaction",
   )
-
-  if (interaction?.status === "pending") {
-    const partType =
-      interaction.type === "question"
-        ? "interaction-question"
-        : interaction.type === "permission"
-          ? "interaction-permission"
-          : null
-    if (partType) {
-      return [
-        {
-          info: {
-            id: `ctx:interaction:${interaction.id}`,
-            orderKey,
-            role,
-            time: { created: requestTime },
-          },
-          parts: [{ type: partType, interaction, phase: "pending" }],
-        },
-      ]
-    }
-  }
-
-  if (interaction?.type !== "question" && interaction?.type !== "permission") {
-    throw new Error(`interaction ${interactionID} has unsupported history type ${String(interaction?.type)}`)
-  }
-  const statuses = interaction.type === "question" ? ["answered", "rejected", "expired"] : ["answered", "rejected"]
-  if (!statuses.includes(interaction.status)) {
-    throw new Error(`${interaction.type} ${interactionID} has unsupported history status ${interaction.status}`)
-  }
-  const responseOrderKey = requireTimelineOrderKeyDomain(
-    interaction.responseOrderKey,
-    `interaction ${interactionID} responseOrderKey`,
-    "interaction",
-  )
-  return [
-    interactionHistorySeed(interaction, "request", orderKey, requestTime),
-    interactionHistorySeed(interaction, "response", responseOrderKey, Number(interaction.time?.resolved)),
-  ]
+  const resolved = interactionTime(id, "response", interaction.time?.resolved)
+  return [seed("request", orderKey, requestTime), seed("response", responseKey, resolved)]
 }
 
 /** Split a list of interactions into per-session buckets (for interactions
  *  whose `sessionID` is a known agent session) and an orphan list for the
  *  rest. `knownSessionIDs` comes from the projected conversation sessions. */
 export function partitionInteractions(
-  interactions: any[] | null | undefined,
+  interactions: Interaction[] | null | undefined,
   knownSessionIDs: ReadonlySet<string>,
-): { bySession: Map<string, any[]>; orphan: any[] } {
-  const bySession = new Map<string, any[]>()
-  const orphan: any[] = []
+): { bySession: Map<string, Interaction[]>; orphan: Interaction[] } {
+  const bySession = new Map<string, Interaction[]>()
+  const orphan: Interaction[] = []
   if (!Array.isArray(interactions)) return { bySession, orphan }
   for (const it of interactions) {
     const sid = typeof it?.sessionID === "string" ? it.sessionID : ""

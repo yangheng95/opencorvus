@@ -4,14 +4,6 @@ import { quitOverlay } from "./window"
 import { nativeConfirm } from "../utils/native"
 import { t } from "../utils/i18n"
 
-interface NativeCloseRequestEvent {
-  preventDefault(): void
-}
-
-interface NativeWindowCloseHandle {
-  onCloseRequested(handler: (event: NativeCloseRequestEvent) => void): Promise<() => void>
-}
-
 function reportNativeCloseError(error: unknown): void {
   reportError({
     id: "native-window:close",
@@ -42,7 +34,7 @@ function observeNativeWindowClose(): void {
  * Code hosts have no Tauri window handle.
  */
 export async function installNativeWindowCloseLifecycle(): Promise<(() => void) | undefined> {
-  const windowHandle = getTauriWindowHandle() as NativeWindowCloseHandle | null
+  const windowHandle = getTauriWindowHandle()
   if (typeof windowHandle?.onCloseRequested !== "function") return undefined
   return windowHandle.onCloseRequested((event) => {
     event.preventDefault()

@@ -1,5 +1,5 @@
 // Resolve an accent colour for a card's stage. Known stages reference the
-// per-stage CSS variables defined in card.css so theme switches keep working.
+// per-stage CSS variables defined in card.01-tokens-root.css so theme switches keep working.
 
 const KNOWN_STAGES = new Set([
   "user",

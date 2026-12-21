@@ -34,7 +34,7 @@ const cases: Array<{
     read: (signal) => loadConversationSearchSnapshot({ kind: "session", id: session.id, directory }, {
       authority: captureApiAuthority(), signal,
     }),
-    body: { transcript: [], history: { hasMore: false, limit: 48 } },
+    body: { transcript: [], history: { oldestTimestamp: null, oldestOrderKey: null, hasMore: false, limit: 48 } },
     expected: { messages: [], older: undefined },
     interruption: "caller",
   },
@@ -45,7 +45,7 @@ const cases: Array<{
     read: (signal) => loadConversationSearchSnapshot({ kind: "task", id: "tas_snapshot", directory }, {
       authority: captureApiAuthority(), signal,
     }),
-    body: { transcript: [], history: { hasMore: false, limit: 48 } },
+    body: { transcript: [], history: { oldestTimestamp: null, oldestOrderKey: null, hasMore: false, limit: 48 } },
     expected: { messages: [], older: undefined },
     interruption: "deadline",
   },

@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Key } from "@solid-primitives/keyed"
 import { createSignal, For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -66,6 +67,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       data-status={terminalTabState(props.tabID)?.status ?? "idle"}
       aria-label={t("right_dock.tool.terminal")}
       onKeyDown={(event) => {
+        if (isImeKeyboardEvent(event)) return
         if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5" && directory()) {
           event.preventDefault()
           event.stopPropagation()
@@ -292,7 +294,6 @@ function TerminalPane(props: TerminalPaneProps) {
     customTitle,
     setCustomTitle,
     renaming,
-    setRenaming,
     renameDraft,
     setRenameDraft,
     status,
@@ -319,7 +320,7 @@ function TerminalPane(props: TerminalPaneProps) {
     resolvedTitle,
     searchStatusText,
     openRename,
-    commitRename,
+    finishRename,
     sendTerminalToChat,
     outputOwner,
     copyTerminalSelection,
@@ -341,6 +342,7 @@ function TerminalPane(props: TerminalPaneProps) {
       data-status={status()}
       aria-label={resolvedTitle()}
       onKeyDown={(event) => {
+        if (isImeKeyboardEvent(event)) return
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
           event.preventDefault()
           event.stopPropagation()
@@ -371,15 +373,15 @@ function TerminalPane(props: TerminalPaneProps) {
                       value={renameDraft()}
                       aria-label={t("terminal.rename")}
                       onInput={(event) => setRenameDraft(event.currentTarget.value)}
-                      onBlur={() => void commitRename()}
+                      onBlur={() => void finishRename("blur")}
                       onKeyDown={(event) => {
+                        if (isImeKeyboardEvent(event)) return
                         if (event.key === "Enter") {
                           event.preventDefault()
-                          void commitRename()
+                          void finishRename("submit")
                         } else if (event.key === "Escape") {
                           event.preventDefault()
-                          setRenaming(false)
-                          bindings.terminal?.focus()
+                          void finishRename("cancel")
                         }
                       }}
                     />

@@ -66,14 +66,16 @@ for (const failure of ["cancel-code", "browser-blocked"] as const) {
     configure({ directory: "" })
     __setHostTransportForTest({
       kind: "browser",
-    capabilities: HOST_CAPABILITIES.browser,
+      capabilities: HOST_CAPABILITIES.browser,
       async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
         requests.push(request)
         return {
           status: 200,
           ok: true,
           headers: {},
-          body: (request.path.endsWith("authorize")
+          body: (request.path.endsWith("prompts")
+            ? []
+            : request.path.endsWith("authorize")
             ? {
                 url: "https://auth.example.test",
                 method: "code",

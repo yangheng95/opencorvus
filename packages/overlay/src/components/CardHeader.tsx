@@ -6,7 +6,7 @@ import {
   collectTodoSummary,
   type CardNode,
 } from "../utils/card-tree"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { CardDurationChip, CardHeaderChrome } from "./CardHeaderChrome"
 import { CardTodoSummary } from "./CardTodoSummary"
 import { Icon, type IconName } from "./ui/Icon"
@@ -51,6 +51,10 @@ export function CardHeader(props: {
   agentSessionID?: string
   onAgentCancel?: (sessionID: string) => Promise<void>
 }) {
+  const subtitle = () => {
+    const attempt = props.node.reviewStream?.attempt
+    return attempt > 0 ? t("integrity.attempt_label", { value: formatNumber(attempt) }) : props.node.subtitle
+  }
   const iconName = () => leadingIconName(props.node)
   const rawToolTitle = () => props.node.kind === "tool" && props.node.toolPart?.tool === props.node.title
   const collapsedActive = () =>
@@ -80,9 +84,9 @@ export function CardHeader(props: {
           <span class="card__title">
             {rawToolTitle() ? describeToolPart(props.node.toolPart)?.label : cardTitleText(props.node.title)}
           </span>
-          <Show when={props.node.subtitle}>
+          <Show when={subtitle()}>
             <span class="card__subtitle">
-              {props.node.subtitle}
+              {subtitle()}
             </span>
           </Show>
           <span class="card__title-spacer" aria-hidden="true" />

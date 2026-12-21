@@ -82,24 +82,26 @@ export function ContinuousGoalControl(props: {
     undefined,
     { equals: (a, b) => a?.key === b?.key },
   )
-  let activeRead: { key: string; controller: AbortController } | undefined
-  const [projection, { refetch }] = createResource(source, async ({ target, authority, key }) => {
+  type Source = NonNullable<ReturnType<typeof source>>
+  let activeRead: { owner: Source; controller: AbortController } | undefined
+  const [projection, { refetch }] = createResource(source, async (owner) => {
+    const { target, authority } = owner
     activeRead?.controller.abort()
     const controller = new AbortController()
-    activeRead = { key, controller }
+    activeRead = { owner, controller }
     const value = await loadContinuousGoal(target, authority, controller.signal)
     controller.signal.throwIfAborted()
-    return { key, value }
+    return { owner, value }
   })
   onCleanup(() => activeRead?.controller.abort())
   createEffect(() => {
-    const key = source()?.key
-    if (activeRead && activeRead.key !== key) activeRead.controller.abort()
+    const owner = source()
+    if (activeRead && activeRead.owner !== owner) activeRead.controller.abort()
   })
   const goal = () => {
     if (projection.error) return undefined
     const current = projection()
-    return current?.key === source()?.key ? current?.value : undefined
+    return current?.owner === source() ? current?.value : undefined
   }
   const [mode, setMode] = createSignal<"details" | "create" | "complete" | "about" | null>(null)
   const [guideReturn, setGuideReturn] = createSignal<"details" | "create" | "complete">()
@@ -148,9 +150,9 @@ export function ContinuousGoalControl(props: {
     const current = mode() ? editing() : goal()
     return continuousGoalReasonLabel(current?.status, current?.reason)
   }
-  const owns = (key: string) => !disposed && source()?.key === key
+  const owns = (owner: Source) => !disposed && source() === owner && isApiAuthorityCurrent(owner.authority)
   const initialLoading = () => projection.state === "pending" || (
-    !!source() && !projection.error && projection()?.key !== source()?.key
+    !!source() && !projection.error && projection()?.owner !== source()
   )
   const editorConflict = createMemo(() => {
     const reviewed = editing()
@@ -168,7 +170,7 @@ export function ContinuousGoalControl(props: {
 
   createEffect(
     on(
-      () => source()?.key,
+      source,
       () => {
         setMode(null)
         setGuideReturn(undefined)
@@ -192,8 +194,7 @@ export function ContinuousGoalControl(props: {
         !projection.loading &&
         document.visibilityState === "visible" &&
         root?.parentElement?.getBoundingClientRect().height &&
-        owns(current.key) &&
-        isApiAuthorityCurrent(current.authority) &&
+        owns(current) &&
         !busy()
       ) {
         refreshPending = false
@@ -201,7 +202,7 @@ export function ContinuousGoalControl(props: {
       }
     }
     const refresh = () => {
-      if (!owns(current.key) || !isApiAuthorityCurrent(current.authority)) return
+      if (!owns(current)) return
       refreshPending = true
       flushRefresh()
     }
@@ -242,7 +243,7 @@ export function ContinuousGoalControl(props: {
     if (props.readOnly && (next === "create" || next === "complete")) next = goal() ? "details" : "about"
     const focusOwner = document.activeElement
     const transfer = mode() !== null && mode() !== next && dialog?.contains(focusOwner)
-      ? { sourceKey: source()?.key, epoch: props.selectionEpoch, authority: captureApiAuthority() }
+      ? { source: source(), epoch: props.selectionEpoch, authority: captureApiAuthority() }
       : undefined
     const returning = mode() === "about" && guideReturn() === next
     if (next === "about") {
@@ -278,7 +279,7 @@ export function ContinuousGoalControl(props: {
     if (!transfer) return
     queueMicrotask(() => {
       if (
-        disposed || mode() !== next || source()?.key !== transfer.sourceKey ||
+        disposed || mode() !== next || source() !== transfer.source ||
         props.selectionEpoch !== transfer.epoch || !isApiAuthorityCurrent(transfer.authority) || !dialog?.isConnected
       ) return
       const active = document.activeElement
@@ -318,12 +319,12 @@ export function ContinuousGoalControl(props: {
     setNotice("")
     try {
       const body = { ...input, requestID: requestID(input) }
+      const draft = "objective" in body ? createDraft() : undefined
       const saved =
         "goalID" in body
           ? await updateContinuousGoal(current.target, body, current.authority)
           : await createContinuousGoal(current.target, body, current.authority)
-      if (!owns(current.key)) return
-      const draft = "objective" in body ? createDraft() : undefined
+      if (!owns(current) || (draft && draft !== createDraft())) return
       if (draft?.revision && !pendingComposerContext()) {
         void clearComposerDraftRevision(draft.revision).catch(reportDraftFailure)
       }
@@ -339,11 +340,11 @@ export function ContinuousGoalControl(props: {
       setNotice(`continuous_goal.saved.${saved.status}`)
       await refetch()
     } catch (error) {
-      if (!owns(current.key)) return
+      if (!owns(current)) return
       setFailure(error)
       void refetch()
     } finally {
-      if (owns(current.key)) setBusy(false)
+      if (owns(current)) setBusy(false)
     }
   }
   function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {

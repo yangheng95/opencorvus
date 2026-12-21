@@ -34,7 +34,7 @@
   --text: #dedee2;
   --text-strong: var(--palette-dark-accent);
   --text-soft: #a1a1aa;
-  --text-muted: #878791;
+  --text-muted: #90909a;
   --accent: var(--palette-dark-accent);
   --accent-dim: rgb(244 244 245 / 0.1);
   --accent-hover: #ffffff;

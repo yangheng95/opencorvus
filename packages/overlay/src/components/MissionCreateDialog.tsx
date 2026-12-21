@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js"
 import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
@@ -123,6 +123,11 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   let leaveFeedback: HTMLDivElement | undefined
   let leaveAction: (() => void) | undefined
   let dialogGeneration = 0
+  let submissionOwner: { generation: number; authority: ApiAuthority } | undefined
+  onCleanup(() => {
+    ++dialogGeneration
+    submissionOwner = undefined
+  })
   let creationAttempt: { input: string; requestID: string } | undefined
   let expertSquadRequestSequence = 0
 
@@ -420,6 +425,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       () => props.open,
       (open) => {
         cancelLeave()
+        submissionOwner = undefined
         if (!open) {
           expertSquadRequestSequence += 1
           return
@@ -446,13 +452,19 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         setSubmitting(false)
         setError(undefined)
         setSubmitAttempted(false)
-        queueMicrotask(() => requestRef?.focus())
+        const generation = dialogGeneration
+        queueMicrotask(() => {
+          if (props.open && dialogGeneration === generation) requestRef?.focus()
+        })
       },
     ),
   )
 
   createEffect(on([() => props.projectDirectories, () => captureApiAuthority().revision], ([directories]) => {
     if (!props.open || targetAvailable()) return
+    submissionOwner = undefined
+    creationAttempt = undefined
+    setSubmitting(false)
     expertSquadRequestSequence++
     setExpertSquadLoading(false)
     if (title() || request()) return
@@ -534,10 +546,16 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   }
 
   async function submit(): Promise<void> {
+    if (!props.open || submitting()) return
+    const owner = { generation: dialogGeneration, authority: captureApiAuthority() }
+    const current = () => props.open && dialogGeneration === owner.generation &&
+      isApiAuthorityCurrent(owner.authority)
+    const owns = () => current() && submissionOwner === owner && targetAvailable()
     const pillar = productPillar()
     setSubmitAttempted(true)
-    if (!canSubmit() || submitting() || !pillar) {
+    if (!canSubmit() || !pillar) {
       queueMicrotask(() => {
+        if (!current() || submitting()) return
         if (mode() === "manual" && !title().trim()) {
           titleRef?.focus()
           return
@@ -546,6 +564,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       })
       return
     }
+    submissionOwner = owner
     setSubmitting(true)
     setError(undefined)
     const createMode = mode()
@@ -565,16 +584,20 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       } else {
         await props.onCreateWithAI(submission)
       }
-      props.onClose()
+      if (owns()) props.onClose()
     } catch (nextError) {
+      if (!owns()) return
       if (nextError instanceof DOMException && nextError.name === "AbortError") return
       const failure = { mode: createMode, cause: nextError }
       setError(failure)
       queueMicrotask(() => {
-        if (props.open && error() === failure) submitFeedback?.focus()
+        if (current() && targetAvailable() && error() === failure) submitFeedback?.focus()
       })
     } finally {
-      setSubmitting(false)
+      if (owns()) {
+        submissionOwner = undefined
+        setSubmitting(false)
+      }
     }
   }
 

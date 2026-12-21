@@ -14,7 +14,7 @@
 
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
 import { appStore } from "../store/app"
-import { boardStore } from "../store/board"
+import { boardStore, currentProjectVcs } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
@@ -212,7 +212,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       providerCatalog: appStore.providerCatalog,
       activeAgentCount: agentInfo().active,
       totalAgentCount: agentInfo().total,
-      gitBranch: typeof boardStore.vcs?.branch === "string" ? boardStore.vcs.branch : "",
+      gitBranch: currentProjectVcs(activeDirectory())?.branch ?? "",
       permissionMode: currentPermissionMode() ?? null,
     })
   })

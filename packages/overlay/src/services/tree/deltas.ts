@@ -1,3 +1,4 @@
+import type { ConversationEvent } from "./event-identity"
 import { cancelConversationDeltas, scheduleConversationDeltas } from "../conversation-deltas"
 import {
   propsOf,
@@ -41,7 +42,7 @@ import {
 } from "./throughput"
 import { requireTimelineOrderKeyDomain, timelineOrderKeyTime } from "../../utils/timeline-order"
 import { retainActualPartFact } from "./message-facts"
-import { type PartEventRouteMeta, type EnsuredPartProjection, type PendingPartFirstMessageInfo } from "./contracts"
+import { type BufferedPartDelta, type PartEventRouteMeta, type EnsuredPartProjection, type PendingPartFirstMessageInfo } from "./contracts"
 import { messageContextKind } from "../../utils/message-origin"
 import { regroupTimelineSegments } from "./timeline"
 import { drainPendingSessionStatus } from "./lifecycle"
@@ -50,26 +51,26 @@ export function cancelBufferedPartDeltaTimer(): void {
   cancelConversationDeltas(flushBufferedPartDeltas)
 }
 
-function validatePartDeltaTarget(event: any): {
-  key: string
-} {
-  const p = propsOf(event)
-  const partID = String(p.partID || "")
-  const sessionID = String(p.sessionID || "")
-  const field = String(p.field || "")
-  if (!partID || !sessionID || field !== "text" || typeof p.value !== "string") {
-    throw new Error("message.part.delta requires partID/sessionID/text field/complete value")
-  }
+function resolvePartDeltaTarget(delta: Partial<BufferedPartDelta>) {
+  const { sessionID, messageID, partID, partType, field, value } = delta
+  if (!sessionID || typeof partID !== "string" || !partID.trim() || typeof messageID !== "string" ||
+      !messageID.trim() || field !== "text" || typeof value !== "string" ||
+      (partType !== "text" && partType !== "reasoning"))
+    throw new TypeError("message.part.delta requires Session/Message/Part/type identity and complete text value")
   const session = requireSessionProjection(sessionID, "message.part.delta")
-  requirePartProjection(session, partID, "message.part.delta")
-  return {
-    key: `${sessionID}|${partID}|${field}`,
-  }
+  const target = requirePartProjection(session, partID, "message.part.delta")
+  const cardBefore = cardTreeStore.cards[target.cardID]
+  const previous = cardBefore?.parts[target.index]
+  if (previous?.id !== partID || previous.sessionID !== sessionID ||
+      previous.messageID !== messageID || previous.type !== partType)
+    throw new TypeError(`message.part.delta owner/type mismatch for ${partID}`)
+  const facts: BufferedPartDelta = { sessionID, messageID, partID, partType, field, value }
+  return { facts, session, target, cardBefore, previous }
 }
 
-export function queuePartDelta(event: any): void {
-  const { key } = validatePartDeltaTarget(event)
-  bufferedPartDeltas.set(key, { event })
+export function queuePartDelta(event: ConversationEvent): void {
+  const { facts } = resolvePartDeltaTarget(propsOf(event))
+  bufferedPartDeltas.set(JSON.stringify([facts.sessionID, facts.partID, facts.field]), facts)
   scheduleConversationDeltas(flushBufferedPartDeltas)
 }
 
@@ -83,33 +84,16 @@ export function flushBufferedPartDeltas(): void {
   batch(() => {
     for (const [key, entry] of entries) {
       bufferedPartDeltas.delete(key)
-      handlePartDelta(entry.event)
+      handlePartDelta(entry)
     }
   })
   scheduleCardTreeDisplayAggregates()
 }
 
-function handlePartDelta(event: any): void {
-  const p = propsOf(event)
-  const partID = String(p.partID || "")
-  const sessionID = String(p.sessionID || "")
-  const field = String(p.field || "")
-  const value = p.value
-  if (!partID || !sessionID || field !== "text" || typeof value !== "string") {
-    throw new Error("message.part.delta requires partID/sessionID/text field/complete value")
-  }
-
-  const session = requireSessionProjection(sessionID, "message.part.delta")
-  const target = requirePartProjection(session, partID, "message.part.delta")
-
-  // Resolve the EXACT card that owns this part. A late delta for an older
-  // message turn must land on that turn's card, never on whatever turn is
-  // currently active for the session (spec §3.3 — primary failure mode).
-  const cardBefore = cardTreeStore.cards[target.cardID]
+function handlePartDelta(delta: BufferedPartDelta): void {
+  const { sessionID, partID, value } = delta
+  const { session, target, cardBefore, previous } = resolvePartDeltaTarget(delta)
   const wasHiddenSessionCard = shouldHideSessionCard(cardBefore)
-  const previous = cardBefore.parts[target.index]
-  if (previous?.type !== "text" && previous?.type !== "reasoning")
-    throw new Error("message.part.delta requires a text or reasoning part")
   setCardTreeStore("cards", target.cardID, "parts", target.index, { ...previous, text: value })
   markCardStatsDirty(target.cardID)
   const deltaPart = cardTreeStore.cards[target.cardID]?.parts?.[target.index]

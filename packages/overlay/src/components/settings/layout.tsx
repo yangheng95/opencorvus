@@ -3,7 +3,7 @@
  * group, row, toolbar, and empty-state structure. These are domain
  * compositions of the canonical controls under components/ui; they are
  * deliberately not a second primitive catalog. Each composite renders
- * the `.s-*` layout contract defined in styles/surfaces/settings.css.
+ * the `.s-*` layout contract defined in styles/surfaces/settings.01-primitives.css.
  *
  * Visual contract: simple groups own one row surface; complex datasets
  * use SettingsDetailSection/SettingsSurface. Both share radius, border,

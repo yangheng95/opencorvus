@@ -75,11 +75,6 @@ interface MailboxProjectGroup {
   items: MailboxItem[]
 }
 
-interface MailboxActionOperation {
-  token: symbol
-  promise: Promise<void>
-}
-
 export function MailboxPanel(props: MailboxPanelProps) {
   const now = useNowTick()
   const [query, setQuery] = createSignal("")
@@ -90,7 +85,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
   const [loading, setLoading] = createSignal(true)
   const [loadingMore, setLoadingMore] = createSignal(false)
   const [loadedAuthorityRevision, setLoadedAuthorityRevision] = createSignal<number>()
-  const [pendingActionTokens, setPendingActionTokens] = createSignal<ReadonlyMap<string, symbol>>(new Map())
+  const [pendingActions, setPendingActions] = createSignal<ReadonlyMap<string, Promise<void>>>(new Map())
   const [markAllReadPending, setMarkAllReadPending] = createSignal(false)
   const [deletePending, setDeletePending] = createSignal(false)
   const [selectedMessageIDs, setSelectedMessageIDs] = createSignal<ReadonlySet<string>>(new Set<string>())
@@ -107,9 +102,26 @@ export function MailboxPanel(props: MailboxPanelProps) {
   let continuationFooter: HTMLDivElement | undefined
   let continuationButton: HTMLButtonElement | undefined
   let disposed = false
-  const mailboxActionOperations = new Map<string, MailboxActionOperation>()
 
   const currentAuthority = createMemo(captureApiAuthority)
+  const mutations = createMemo(() => {
+    const authority = currentAuthority()
+    const connected = appStore.connected
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    return connected ? { authority, signal: controller.signal } : undefined
+  })
+  type Mutation = NonNullable<ReturnType<typeof mutations>>
+  const ownsMutation = (owner: Mutation) =>
+    !disposed && !owner.signal.aborted && isApiAuthorityCurrent(owner.authority) && owner === mutations()
+
+  createEffect(on(mutations, () => {
+    setPendingActions(new Map())
+    setMarkAllReadPending(false)
+    setDeletePending(false)
+    setSelectedMessageIDs(new Set<string>())
+  }, { defer: true }))
+
   const currentSearch = createMemo(() => query().trim())
   const hasAcceptedMailbox = () => loadedAuthorityRevision() === currentAuthority().revision
   const activeCountText = createMemo(() =>
@@ -234,7 +246,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
   }
 
   function mailboxActionPending(messageID: string, action: MailboxAction): boolean {
-    return pendingActionTokens().has(mailboxActionKey(messageID, action))
+    return pendingActions().has(mailboxActionKey(messageID, action))
   }
 
   function focusMailboxItem(item: MailboxItem | undefined): void {
@@ -298,6 +310,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
       let refreshed: MailboxItem[] = []
       do {
         page = await loadMailbox({
+          authority,
           view: requestView,
           search: requestedScope.search,
           limit: MAILBOX_PAGE_SIZE,
@@ -384,20 +397,18 @@ export function MailboxPanel(props: MailboxPanelProps) {
     })
   }
 
-  function applyAction(item: MailboxItem, action: MailboxAction): Promise<void> {
+  function applyAction(item: MailboxItem, action: MailboxAction, mutation = mutations()): Promise<void> {
+    if (!mutation || !ownsMutation(mutation) || !hasAcceptedMailbox()) return Promise.resolve()
     const key = mailboxActionKey(item.id, action)
-    const existing = mailboxActionOperations.get(key)
-    if (existing) return existing.promise
+    const existing = pendingActions().get(key)
+    if (existing) return existing
 
-    const token = Symbol(key)
-    const owner: MailboxActionOperation = { token, promise: Promise.resolve() }
-    mailboxActionOperations.set(key, owner)
-    setPendingActionTokens((current) => new Map(current).set(key, token))
-    owner.promise = (async () => {
+    const operation = (async () => {
       try {
-        await acknowledgeMailboxItem(item.id, action)
-        await refresh()
+        await acknowledgeMailboxItem(item.id, action, mutation.authority, mutation.signal)
+        if (ownsMutation(mutation)) await refresh()
       } catch (error) {
+        if (!ownsMutation(mutation)) return
         reportError({
           id: `mailbox:${action}:${item.id}`,
           title: t("mailbox.action_failed"),
@@ -407,27 +418,28 @@ export function MailboxPanel(props: MailboxPanelProps) {
           taskDirectory: item.taskDirectory,
           taskTitle: item.taskTitle,
         })
-      } finally {
-        if (mailboxActionOperations.get(key)?.token !== token) return
-        mailboxActionOperations.delete(key)
-        setPendingActionTokens((current) => {
-          if (current.get(key) !== token) return current
-          const next = new Map(current)
-          next.delete(key)
-          return next
-        })
       }
-    })()
-    return owner.promise
+    })().finally(() => {
+      setPendingActions((current) => {
+        if (current.get(key) !== operation) return current
+        const next = new Map(current)
+        next.delete(key)
+        return next
+      })
+    })
+    setPendingActions((current) => new Map(current).set(key, operation))
+    return operation
   }
 
   async function markAllAsRead(): Promise<void> {
-    if (!appStore.connected || counts().unread === 0 || markAllReadPending()) return
+    const owner = mutations()
+    if (!owner || !hasAcceptedMailbox() || counts().unread === 0 || markAllReadPending()) return
     setMarkAllReadPending(true)
     try {
-      await markAllMailboxItemsRead()
-      await refresh()
+      await markAllMailboxItemsRead(owner.authority, owner.signal)
+      if (ownsMutation(owner)) await refresh()
     } catch (error) {
+      if (!ownsMutation(owner)) return
       reportError({
         id: "mailbox:read-all",
         title: t("mailbox.action_failed"),
@@ -435,38 +447,43 @@ export function MailboxPanel(props: MailboxPanelProps) {
         details: formatErrorDetails(error),
       })
     } finally {
-      setMarkAllReadPending(false)
+      if (ownsMutation(owner)) setMarkAllReadPending(false)
     }
   }
 
   async function confirmDeleteMessages(deleteItems: MailboxItem[]): Promise<void> {
-    if (deleteItems.length === 0 || deletePending()) return
-    const result = await showAppDialog({
-      title: t("mailbox.delete_title"),
-      message:
-        deleteItems.length === 1
-          ? t("mailbox.delete_confirm", { subject: deleteItems[0]?.subject ?? "" })
-          : t("mailbox.delete_many_confirm", { count: deleteItems.length }),
-      kind: "mailbox-delete",
-      okLabel: t("common.delete"),
-      okTone: "danger",
-      cancel: true,
-    })
-    if (!result.confirmed) return
+    const owner = mutations()
+    if (!owner || !hasAcceptedMailbox() || !deleteItems.length || deletePending()) return
+    const ids = deleteItems.map((item) => item.id)
     setDeletePending(true)
     try {
-      if (deleteItems.length === 1) {
-        const item = deleteItems[0]!
-        await deleteMailboxItem(item.id)
-      } else {
-        await deleteMailboxItems(deleteItems.map((item) => item.id))
-      }
-      setSelectedMessageIDs(new Set<string>())
+      const result = await showAppDialog({
+        openingGuard: () => ownsMutation(owner),
+        signal: owner.signal,
+        title: t("mailbox.delete_title"),
+        message: ids.length === 1
+          ? t("mailbox.delete_confirm", { subject: deleteItems[0]!.subject })
+          : t("mailbox.delete_many_confirm", { count: ids.length }),
+        kind: "mailbox-delete",
+        okLabel: t("common.delete"),
+        okTone: "danger",
+        cancel: true,
+      })
+      if (!result.confirmed || !ownsMutation(owner)) return
+      if (ids.length === 1) await deleteMailboxItem(ids[0]!, owner.authority, owner.signal)
+      else await deleteMailboxItems(ids, owner.authority, owner.signal)
+      if (!ownsMutation(owner)) return
+      setSelectedMessageIDs((current) => {
+        const next = new Set(current)
+        for (const id of ids) next.delete(id)
+        return next
+      })
       await refresh()
     } catch (error) {
+      if (!ownsMutation(owner)) return
       const item = deleteItems.length === 1 ? deleteItems[0] : undefined
       reportError({
-        id: `mailbox:delete:${deleteItems.map((candidate) => candidate.id).join(",")}`,
+        id: `mailbox:delete:${ids.join(",")}`,
         title: t("mailbox.delete_failed"),
         message: error instanceof Error ? error.message : String(error),
         details: formatErrorDetails(error),
@@ -475,7 +492,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
         taskTitle: item?.taskTitle,
       })
     } finally {
-      setDeletePending(false)
+      if (ownsMutation(owner)) setDeletePending(false)
     }
   }
 
@@ -484,14 +501,17 @@ export function MailboxPanel(props: MailboxPanelProps) {
     void confirmDeleteMessages(items().filter((item) => selected.has(item.id)))
   }
 
-  async function openTask(item: MailboxItem): Promise<void> {
+  async function openTask(item: MailboxItem, owner: Mutation): Promise<void> {
     await props.onSelectTask(item.taskID, item.taskDirectory)
-    if (!item.readAt) await applyAction(item, "read")
-    await loadTasks()
+    if (!item.readAt) await applyAction(item, "read", owner)
+    if (ownsMutation(owner)) await loadTasks()
   }
 
   function runOpenTask(item: MailboxItem): void {
-    void openTask(item).catch((error) => {
+    const owner = mutations()
+    if (!owner || !hasAcceptedMailbox()) return
+    void openTask(item, owner).catch((error) => {
+      if (!ownsMutation(owner)) return
       if (error instanceof DOMException && error.name === "AbortError") return
       reportError({
         id: `mailbox:open-task:${item.id}`,

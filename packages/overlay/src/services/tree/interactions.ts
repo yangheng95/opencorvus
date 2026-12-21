@@ -6,7 +6,7 @@ import {
 } from "../../utils/question-interaction"
 import { standaloneInteractions, projection, flushCardStats, markCardTreeVisibleChanged } from "./indexes"
 import { type PermissionInteraction, permissionInteraction } from "../../utils/permission-interaction"
-import { boardStore } from "../../store/board"
+import { boardStore, type Board } from "../../store/board"
 import { regroupTimelineSegments } from "./timeline"
 import { rebuildCardHierarchy } from "./hierarchy"
 import { propsOf } from "./identity"
@@ -48,7 +48,7 @@ export function replaceStandaloneInteractions(
   questions: QuestionInteraction[],
   permissions: PermissionInteraction[],
 ): void {
-  const next = new Map<string, any>()
+  const next = new Map<string, QuestionInteraction | PermissionInteraction>()
   for (const question of questions) {
     next.set(question.id, reuseQuestionInteraction(standaloneInteractions.get(question.id), question))
   }
@@ -137,7 +137,10 @@ export function rebuildBoardDerivedCards(): void {
   })
 }
 
-export function validateConversationBoardInteractions(board: any, standaloneInteractions: any[] = []): void {
+export function validateConversationBoardInteractions(
+  board: Board | null,
+  standaloneInteractions: (QuestionInteraction | PermissionInteraction)[] = [],
+): void {
   const boardInteractions = Array.isArray(board?.interactions) ? board.interactions : []
   const seedIDs = new Set<string>()
   const seeds = [...boardInteractions, ...standaloneInteractions]

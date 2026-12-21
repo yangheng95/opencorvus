@@ -1,3 +1,5 @@
+import { decodeProviderAuth } from "./llm"
+import type { ProviderAuthResponse } from "@opencorvus-ai/sdk"
 import { directoryOwnedPath } from "./task-path"
 import { batch } from "solid-js"
 import { appStore, currentConfigCommitRevision, setAppStore, setConfigSnapshot, type ConfigLoadIssue, type ProviderLoadIssue } from "../store/app"
@@ -233,7 +235,7 @@ export async function loadProviderInfo(
       return []
     const issues: ProviderLoadIssue[] = []
     let providerCatalog: Record<string, unknown> | undefined
-    let providerAuth: Record<string, unknown> | undefined
+    let providerAuth: ProviderAuthResponse | undefined
     if (providerResult.status === "fulfilled") {
       try {
         const response = requireObjectResponse("global/providers", providerResult.value)
@@ -247,7 +249,7 @@ export async function loadProviderInfo(
     }
     if (authResult.status === "fulfilled") {
       try {
-        providerAuth = requireObjectResponse("global/providers/auth", authResult.value)
+        providerAuth = decodeProviderAuth(authResult.value)
       } catch (error) {
         issues.push(providerLoadIssue("auth", error))
       }
@@ -278,7 +280,7 @@ export async function loadProviderInfo(
     return []
   const issues: ProviderLoadIssue[] = []
   let providerCatalog: Record<string, unknown> | undefined
-  let providerAuth: Record<string, unknown> | undefined
+  let providerAuth: ProviderAuthResponse | undefined
   if (catalogResult.status === "fulfilled") {
     try {
       providerCatalog = requireObjectResponse("provider", catalogResult.value)
@@ -291,7 +293,7 @@ export async function loadProviderInfo(
   }
   if (authResult.status === "fulfilled") {
     try {
-      providerAuth = requireObjectResponse("provider/auth", authResult.value)
+      providerAuth = decodeProviderAuth(authResult.value)
     } catch (error) {
       issues.push(providerLoadIssue("auth", error))
     }

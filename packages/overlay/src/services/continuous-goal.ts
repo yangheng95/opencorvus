@@ -1,5 +1,6 @@
 import type { ContinuousGoalCreateData, ContinuousGoalGetResponse, ContinuousGoalUpdateData } from "@opencorvus-ai/sdk"
 import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { isRecord } from "./tree/event-identity"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 
@@ -42,10 +43,12 @@ export function listenContinuousGoalRefresh(
 export function observeContinuousGoalRefresh(
   target: ContinuousGoalTarget,
   authority: ApiAuthority,
-  event: { type?: string; properties?: any; payload?: any },
+  event: { type?: string; properties?: unknown; payload?: unknown },
 ): void {
   if (!isApiAuthorityCurrent(authority)) return
   const properties = event.properties ?? event.payload
+  const info = isRecord(properties) ? properties.info : undefined
+  const status = isRecord(properties) ? properties.status : undefined
   let reason: ContinuousGoalRefreshReason | undefined
   if (event.type === "session.connected" || event.type === "task.connected") reason = "connected"
   else if (
@@ -56,9 +59,9 @@ export function observeContinuousGoalRefresh(
     reason = "intent"
   else if (
     (event.type === "message.updated" &&
-      properties?.info?.role === "assistant" &&
-      typeof properties.info.time?.completed === "number") ||
-    (event.type === "agent.execution.lifecycle" && properties?.status?.type === "terminal") ||
+      isRecord(info) && info.role === "assistant" && isRecord(info.time) &&
+      typeof info.time.completed === "number") ||
+    (event.type === "agent.execution.lifecycle" && isRecord(status) && status.type === "terminal") ||
     event.type === "task.settled" ||
     event.type === "task.stop.settled"
   )
@@ -74,36 +77,63 @@ function goalPath(target: ContinuousGoalTarget): string {
   return directoryScopedPath(`continuous-goal/${target.kind}/${encodeURIComponent(target.id)}`, target.directory)
 }
 
-export function loadContinuousGoal(
+function decodeGoal(value: unknown, target: ContinuousGoalTarget, goalID?: string): ContinuousGoal {
+  const text = (field: unknown): field is string => typeof field === "string" && !!field.trim()
+  const count = (field: unknown): field is number =>
+    typeof field === "number" && Number.isSafeInteger(field) && field >= 0
+  const budget = (field: unknown): field is number | undefined => field === undefined || (count(field) && field > 0)
+  if (!isRecord(value) || !isRecord(value.owner)) throw new TypeError("Invalid continuous goal")
+  const { owner, id, directory, projectID, sessionID, revision, status, objective, reason,
+    tokensUsed, turnsAccepted, tokenBudget, turnBudget, createdAt, updatedAt } = value
+  if (!text(owner.id) || owner.kind !== target.kind || owner.id !== target.id ||
+      !text(directory) || projectDirectoryKey(directory) !== projectDirectoryKey(target.directory) ||
+      !text(sessionID) || (target.kind !== "task" && sessionID !== target.id) || !text(projectID) ||
+      !text(id) || (goalID !== undefined && id !== goalID) || !text(revision) || !text(objective) ||
+      (reason !== undefined && typeof reason !== "string") ||
+      (status !== "active" && status !== "paused" && status !== "blocked" &&
+        status !== "complete" && status !== "budget_limited") ||
+      !count(tokensUsed) || !count(turnsAccepted) || !budget(tokenBudget) || !budget(turnBudget) ||
+      !count(createdAt) || !count(updatedAt))
+    throw new TypeError("Invalid continuous goal response or owner")
+  return { owner: { kind: target.kind, id: owner.id }, id, directory, projectID, sessionID, revision, status,
+    objective, ...(typeof reason === "string" && { reason }), tokensUsed, turnsAccepted,
+    ...(tokenBudget !== undefined && { tokenBudget }), ...(turnBudget !== undefined && { turnBudget }),
+    createdAt, updatedAt }
+}
+
+export async function loadContinuousGoal(
   target: ContinuousGoalTarget,
   authority: ApiAuthority,
   signal?: AbortSignal,
 ): Promise<ContinuousGoal | null> {
-  return apiJson(goalPath(target), { authority, signal })
+  const value = await apiJson(goalPath(target), { authority, signal })
+  return value === null ? null : decodeGoal(value, target)
 }
 
-export function createContinuousGoal(
+export async function createContinuousGoal(
   target: ContinuousGoalTarget,
   input: ContinuousGoalCreateInput,
   authority: ApiAuthority,
 ): Promise<ContinuousGoal> {
-  return apiJson(goalPath(target), {
+  const value = await apiJson(goalPath(target), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   })
+  return decodeGoal(value, target)
 }
 
-export function updateContinuousGoal(
+export async function updateContinuousGoal(
   target: ContinuousGoalTarget,
   input: ContinuousGoalUpdateInput,
   authority: ApiAuthority,
 ): Promise<ContinuousGoal> {
-  return apiJson(goalPath(target), {
+  const value = await apiJson(goalPath(target), {
     authority,
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   })
+  return decodeGoal(value, target, input.goalID)
 }

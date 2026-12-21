@@ -57,7 +57,7 @@ import { AppLog } from "../utils/log"
 import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { conversationEventOwner } from "./event-policy"
-import { conversationHistoryPath, parseHistoryState, type HistoryState, CONVERSATION_HISTORY_PAGE_LIMIT } from "./conversation-history-path"
+import { conversationHistoryPath, parseHistoryState, requireNonnegativeInteger, type HistoryState, CONVERSATION_HISTORY_PAGE_LIMIT } from "./conversation-history-path"
 import { captureMainReadingPosition } from "../store/conversation-ui"
 import { ConversationHistoryPageReader } from "./conversation-history-page-reader"
 import { preparePermissionInteractions } from "../utils/permission-interaction"
@@ -154,34 +154,19 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
-function parseEventReplay(raw: unknown): EventReplay {
-  if (!isRecord(raw)) {
-    throw new Error("conversation hydrate missing eventReplay")
-  }
-  const replay = {
-    cursor: Number(raw.cursor),
-    latestSequence: Number(raw.latestSequence),
-    complete: raw.complete === true,
-    limit: Number(raw.limit),
-    sinceTimestamp: raw.sinceTimestamp === null || raw.sinceTimestamp === undefined ? null : Number(raw.sinceTimestamp),
-  }
-  if (!Number.isInteger(replay.cursor) || replay.cursor < 0) {
-    throw new Error(`conversation eventReplay.cursor invalid: ${JSON.stringify(raw)}`)
-  }
-  if (!Number.isInteger(replay.latestSequence) || replay.latestSequence < 0) {
-    throw new Error(`conversation eventReplay.latestSequence invalid: ${JSON.stringify(raw)}`)
-  }
-  if (!Number.isInteger(replay.limit) || replay.limit <= 0) {
-    throw new Error(`conversation eventReplay.limit invalid: ${JSON.stringify(raw)}`)
-  }
-  if (replay.sinceTimestamp !== null && !Number.isFinite(replay.sinceTimestamp)) {
-    throw new Error(`conversation eventReplay.sinceTimestamp invalid: ${JSON.stringify(raw)}`)
-  }
-  if (typeof raw.complete !== "boolean" || replay.cursor > replay.latestSequence ||
-      (!replay.complete && replay.cursor === replay.latestSequence)) {
+export function parseEventReplay(raw: unknown): EventReplay {
+  if (!isRecord(raw)) throw new Error("conversation hydrate missing eventReplay")
+  const cursor = requireNonnegativeInteger(raw.cursor, "eventReplay.cursor")
+  const latestSequence = requireNonnegativeInteger(raw.latestSequence, "eventReplay.latestSequence")
+  const limit = requireNonnegativeInteger(raw.limit, "eventReplay.limit")
+  const sinceTimestamp = raw.sinceTimestamp == null
+    ? null
+    : requireNonnegativeInteger(raw.sinceTimestamp, "eventReplay.sinceTimestamp")
+  const complete = raw.complete
+  // An exhausted filtered page may end before the task's latest sequence.
+  if (!limit || typeof complete !== "boolean" || cursor > latestSequence || (!complete && cursor === latestSequence))
     throw new Error("conversation eventReplay inconsistent bounds")
-  }
-  return replay
+  return { cursor, latestSequence, limit, sinceTimestamp, complete }
 }
 
 function requireArray<T = unknown>(raw: unknown, name: string): T[] {
@@ -262,18 +247,10 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   batch(() => applyConversationTurnArtifacts(summaries))
 }
 
-function requireNonnegativeInteger(raw: unknown, name: string): number {
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`conversation payload ${name} must be a nonnegative integer`)
-  }
-  return value
-}
-
 function parseRewindCursor(raw: unknown): number | null {
   if (raw === null || raw === undefined) return null
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value <= 0) {
+  const value = requireNonnegativeInteger(raw, "rewindCursor")
+  if (value === 0) {
     throw new Error(`conversation board rewindCursor invalid: ${JSON.stringify(raw)}`)
   }
   return value
@@ -283,10 +260,12 @@ function transcriptActivityTimestamp(transcript: VisibleMessageWithParts[]): num
   let activityAt = 0
   for (const message of transcript) {
     const messageTime = message?.info?.time
-    activityAt = Math.max(activityAt, Number((messageTime && "completed" in messageTime && messageTime.completed) || messageTime?.created || 0))
+    const completed = messageTime && "completed" in messageTime ? messageTime.completed : undefined
+    activityAt = Math.max(activityAt, requireNonnegativeInteger(completed ?? messageTime?.created, "message.time"))
     for (const part of Array.isArray(message?.parts) ? message.parts : []) {
       const time: unknown = "time" in part ? part.time : undefined
-      if (isRecord(time)) activityAt = Math.max(activityAt, Number(time.end || time.start || 0))
+      if (isRecord(time) && (time.end !== undefined || time.start !== undefined))
+        activityAt = Math.max(activityAt, requireNonnegativeInteger(time.end ?? time.start, "part.time"))
     }
   }
   return activityAt
@@ -557,7 +536,9 @@ async function continueConversationReplay(
     const nextReplay = parseEventReplay(page?.eventReplay)
     if (projectDirectoryKey(conversationSourceDirectory({ kind: "task", id: taskID })) !== projectDirectoryKey(directory))
       throw new DOMException("Conversation replay directory changed", "AbortError")
-    if (nextReplay.latestSequence !== initialReplay.latestSequence || nextReplay.cursor < replay.cursor ||
+    if (nextReplay.latestSequence !== initialReplay.latestSequence ||
+        nextReplay.sinceTimestamp !== initialReplay.sinceTimestamp || nextReplay.limit !== initialReplay.limit ||
+        nextReplay.cursor < replay.cursor ||
         (!nextReplay.complete && nextReplay.cursor === replay.cursor)) {
       throw new Error(`conversation replay cursor did not advance: cursor=${replay.cursor}, next=${nextReplay.cursor}`)
     }

@@ -6,7 +6,6 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import {
   expertSquadCatalogScopeIdentity,
   expertSquadCatalogRequestKeyForScope,
-  expertSquadCatalogScope,
   expertSquadSettingsScope,
 } from "../../services/expert-squad-scope"
 import {
@@ -46,7 +45,7 @@ interface CapturedInstallScope {
   authority: ReturnType<typeof captureApiAuthority>
   targetScope: ExpertSquadInstallationScope
   directory: string
-  identity: string
+  project: ReturnType<typeof expertSquadSettingsScope>
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -95,12 +94,15 @@ export default function ExpertSquadMarketPanel() {
     onCleanup(() => window.clearTimeout(timer))
   })
 
+  const settingsScope = createMemo(expertSquadSettingsScope, undefined, {
+    equals: (a, b) => !!a && expertSquadCatalogScopeIdentity(a) === expertSquadCatalogScopeIdentity(b),
+  })
   const marketDirectory = createMemo(() => {
-    const scope = expertSquadSettingsScope()
+    const scope = settingsScope()
     return scope.kind === "project" ? scope.directory : ""
   })
   const marketSource = createMemo(() => {
-    const scope = expertSquadSettingsScope()
+    const scope = settingsScope()
     if (scope.kind !== "project") return undefined
     const { directory } = scope
     const query = debouncedQuery()
@@ -255,53 +257,61 @@ export default function ExpertSquadMarketPanel() {
     return t(marketSource() ? "expert_squad.market_count_loading" : "expert_squad.market_count_scope_required")
   }
 
-  const installScopeIdentity = createMemo(() => expertSquadCatalogScopeIdentity(expertSquadCatalogScope()))
+  let activeInstall: CapturedInstallScope | undefined
+  const ownsInstall = (owner: CapturedInstallScope) =>
+    activeInstall === owner && settingsScope() === owner.project && isApiAuthorityCurrent(owner.authority)
   createEffect(() => {
-    installScopeIdentity()
-    pendingArchiveScope = null
+    settingsScope()
+    onCleanup(() => {
+      activeInstall = undefined
+      pendingArchiveScope = null
+    })
     setBusyAction(null)
     setNotice("")
     setError("")
   })
-  const captureInstallScope = (): CapturedInstallScope | null => {
-    const scope = expertSquadCatalogScope()
-    if (scope.kind !== "project" && scope.kind !== "session") return null
-    return Object.freeze({
-      directory: scope.directory,
-      authority: scope.authority,
-      identity: expertSquadCatalogScopeIdentity(scope),
-      targetScope: installationScope(),
-    })
+  const captureInstallScope = (targetScope = installationScope()): CapturedInstallScope | null => {
+    const project = settingsScope()
+    if (project.kind !== "project" || busyAction()) return null
+    activeInstall = { project, authority: project.authority, directory: project.directory, targetScope }
+    return activeInstall
+  }
+
+  const finishInstall = (owner: CapturedInstallScope) => {
+    if (!ownsInstall(owner)) return
+    activeInstall = undefined
+    setBusyAction(null)
   }
 
   const importFolder = async () => {
+    if (getHostTransport().kind !== "tauri") return
     const captured = captureInstallScope()
-    if (!captured || getHostTransport().kind !== "tauri" || busyAction()) return
+    if (!captured) return
     const { targetScope } = captured
     setBusyAction("import-folder")
     setError("")
     setNotice("")
     try {
       const sourceDirectory = await pickDirectory(captured.directory)
-      if (!sourceDirectory.trim() || installScopeIdentity() !== captured.identity) return
+      if (!sourceDirectory.trim() || !ownsInstall(captured)) return
       const result = await importExpertSquadFolder({
         directory: captured.directory,
         authority: captured.authority,
         sourceDirectory,
         installationScope: targetScope,
       })
-      if (installScopeIdentity() !== captured.identity) return
+      if (!ownsInstall(captured)) return
       setNotice(t("expert_squad.local_installed", { id: result.after.id }))
     } catch (caught) {
-      if (installScopeIdentity() === captured.identity) setError(caught instanceof Error ? caught.message : String(caught))
+      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      if (installScopeIdentity() === captured.identity) setBusyAction(null)
+      finishInstall(captured)
     }
   }
 
   const openArchivePicker = () => {
     const captured = captureInstallScope()
-    if (!captured || busyAction()) return
+    if (!captured) return
     pendingArchiveScope = captured
     archiveInput?.click()
   }
@@ -309,8 +319,9 @@ export default function ExpertSquadMarketPanel() {
   const importArchive = async (file: File | undefined) => {
     const captured = pendingArchiveScope
     pendingArchiveScope = null
-    if (!captured || !file || installScopeIdentity() !== captured.identity) {
-      if (archiveInput) archiveInput.value = ""
+    if (!captured || !ownsInstall(captured)) return
+    if (!file) {
+      finishInstall(captured)
       return
     }
     const { targetScope } = captured
@@ -319,7 +330,7 @@ export default function ExpertSquadMarketPanel() {
     setNotice("")
     try {
       const archiveBase64 = await blobToBase64(file)
-      if (installScopeIdentity() !== captured.identity) return
+      if (!ownsInstall(captured)) return
       const result = await importExpertSquadArchive({
         directory: captured.directory,
         authority: captured.authority,
@@ -327,26 +338,26 @@ export default function ExpertSquadMarketPanel() {
         filename: file.name,
         installationScope: targetScope,
       })
-      if (installScopeIdentity() !== captured.identity) return
+      if (!ownsInstall(captured)) return
       setNotice(t("expert_squad.local_installed", { id: result.after.id }))
     } catch (caught) {
-      if (installScopeIdentity() === captured.identity) setError(caught instanceof Error ? caught.message : String(caught))
+      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      if (installScopeIdentity() === captured.identity) setBusyAction(null)
-      if (archiveInput) archiveInput.value = ""
+      if (ownsInstall(captured) && archiveInput) archiveInput.value = ""
+      finishInstall(captured)
     }
   }
 
   const installMarketEntry = async (entry: ExpertSquadMarketIndexItem) => {
     const captured = captureInstallScope()
-    if (!captured || busyAction()) return
+    if (!captured) return
     const { targetScope } = captured
     setBusyAction(`market:${entry.id}`)
     setError("")
     setNotice("")
     try {
       const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope, captured.authority)
-      if (installScopeIdentity() !== captured.identity) return
+      if (!ownsInstall(captured)) return
       if (outcome.kind === "receipt") {
         setNotice(t("expert_squad.local_installed", { id: outcome.receipt.after.id }))
       } else if (outcome.kind === "confirmed") {
@@ -356,19 +367,20 @@ export default function ExpertSquadMarketPanel() {
       }
       void retryMarketRead()
     } catch (caught) {
-      if (installScopeIdentity() === captured.identity) {
+      if (ownsInstall(captured)) {
         setError(caught instanceof Error ? caught.message : String(caught))
       }
     } finally {
-      if (installScopeIdentity() === captured.identity) setBusyAction(null)
+      finishInstall(captured)
     }
   }
 
   const installHostedHandoff = async (installationScope: ExpertSquadInstallationScope) => {
     const handoff = expertSquadInstallHandoff()
-    const captured = captureInstallScope()
-    if (!handoff || !captured || busyAction()) return
-    const owns = () => installScopeIdentity() === captured.identity && expertSquadInstallHandoff() === handoff
+    if (!handoff) return
+    const captured = captureInstallScope(installationScope)
+    if (!captured) return
+    const owns = () => ownsInstall(captured) && expertSquadInstallHandoff() === handoff
 
     setBusyAction(`handoff:${installationScope}`)
     setError("")
@@ -391,7 +403,7 @@ export default function ExpertSquadMarketPanel() {
         authority: captured.authority,
         archiveBase64,
         filename: `${handoff.id}-${handoff.version}.zip`,
-        installationScope,
+        installationScope: captured.targetScope,
       })
       if (!owns()) return
       if (
@@ -405,16 +417,13 @@ export default function ExpertSquadMarketPanel() {
       clearExpertSquadInstallHandoff(handoff)
       setNotice(t("expert_squad.hosted_handoff_installed", { id: result.after.id }))
     } catch (caught) {
-      if (installScopeIdentity() === captured.identity) setError(caught instanceof Error ? caught.message : String(caught))
+      if (owns()) setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      if (installScopeIdentity() === captured.identity) setBusyAction(null)
+      finishInstall(captured)
     }
   }
 
-  const scopeAvailable = () => {
-    const scope = expertSquadCatalogScope()
-    return scope.kind === "project" || scope.kind === "session"
-  }
+  const scopeAvailable = () => settingsScope().kind === "project"
 
   return (
     <SettingsPanel class="expert-squad-market-entry-panel">
@@ -698,6 +707,7 @@ export default function ExpertSquadMarketPanel() {
             class="expert-squad-file-input"
             type="file"
             accept=".zip,application/zip"
+            onCancel={() => void importArchive(undefined)}
             onChange={(event) => void importArchive(event.currentTarget.files?.[0])}
           />
         </SettingsSurface>

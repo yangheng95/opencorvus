@@ -297,6 +297,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   }
 
   function teardownActiveSession(terminateRemote: boolean) {
+    ++renameGeneration
+    setRenaming(false)
     resetTerminalOutput()
     clearPorts()
     if (resizeTimer) {
@@ -325,27 +327,30 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   }
 
   function openRename() {
+    const generation = ++renameGeneration
     setRenameDraft(resolvedTitle())
     setRenaming(true)
     queueMicrotask(() => {
+      if (disposed || generation !== renameGeneration || !renaming()) return
       renameInputRef?.focus({ preventScroll: true })
       renameInputRef?.select()
     })
   }
 
-  async function commitRename() {
+  async function finishRename(intent: "submit" | "blur" | "cancel") {
+    if (!renaming() || disposed) return
     const nextTitle = renameDraft().trim()
-    setRenaming(false)
-    if (!nextTitle || nextTitle === resolvedTitle()) {
-      terminal?.focus()
-      return
-    }
     const target = activeSessionRef
+    const generation = renameGeneration
+    // Claim the editor before removing its input. A resulting blur cannot resubmit.
+    setRenaming(false)
+    if (intent !== "blur" && props.active() && props.focused && target && !target.exited &&
+        activeSessionRef === target && isApiAuthorityCurrent(target.authority)) terminal?.focus()
+    if (intent === "cancel" || !nextTitle || nextTitle === resolvedTitle()) return
     if (!target || target.exited || !isApiAuthorityCurrent(target.authority)) {
       setOperationFailure({ operation: "rename", error: t("terminal.stream_error") })
       return
     }
-    const generation = ++renameGeneration
     const receipt = await terminalReceipt("rename", () =>
       renamePtySession({
         directory: target.directory,
@@ -375,7 +380,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     }
     const currentStatus = status()
     if (currentStatus !== "idle") publishTabState(currentStatus, exitCode())
-    terminal?.focus()
   }
 
   function outputOwner() {
@@ -978,7 +982,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     customTitle,
     setCustomTitle,
     renaming,
-    setRenaming,
     renameDraft,
     setRenameDraft,
     status,
@@ -998,7 +1001,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     activeProfile,
     resolvedTitle,
     openRename,
-    commitRename,
+    finishRename,
     sendTerminalToChat,
     outputOwner,
     copyTerminalSelection,

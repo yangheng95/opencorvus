@@ -1,6 +1,5 @@
-import type { VcsInfo as ProjectVcsInfo } from "@opencorvus-ai/sdk"
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
-import { boardStore, loadBoard } from "../../store/board"
+import { boardStore, currentProjectMetadata, currentProjectVcs, loadBoard } from "../../store/board"
 import { apiPrincipal } from "../../services/api-state"
 import {
   ApiAuthorityChangedError,
@@ -47,14 +46,6 @@ import {
 import { createLocalEnvironment } from "./environment"
 import { createRuntimeProjections } from "./projections"
 import { createRuntimeBranches } from "./branches"
-
-function projectVcsInfo(): ProjectVcsInfo | null {
-  return appStore.connected &&
-    boardStore.vcsDirectory === activeDirectory() &&
-    boardStore.metadataAuthorityRevision === captureApiAuthority().revision
-    ? (boardStore.vcs as ProjectVcsInfo | null)
-    : null
-}
 
 export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeStatusPanelProps) {
   const dir = createMemo(activeDirectory)
@@ -150,12 +141,11 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   const visibleWorktrees = createMemo(() => worktrees().filter((item) => item.status !== "primary"))
   const removableWorktrees = createMemo(() => visibleWorktrees().filter((item) => item.removable))
   const bulkDeleteBusy = createMemo(() => bulkDeleteBusyFor(worktreeDirectory()))
-  const metadataCurrent = () =>
-    boardStore.vcsDirectory === dir() && boardStore.metadataAuthorityRevision === captureApiAuthority().revision
+  const metadataCurrent = () => currentProjectMetadata(dir())
   const pathReadFailure = () => (metadataCurrent() ? boardStore.pathError : null)
   const gitReadFailure = () => (metadataCurrent() ? boardStore.vcsError : null)
   const metadataBusy = () => metadataCurrent() && (boardStore.pathLoading || boardStore.vcsLoading)
-  const lastVcs = createMemo(projectVcsInfo)
+  const lastVcs = createMemo(() => currentProjectVcs(dir()))
   const vcs = createMemo(() => (gitReadFailure() ? null : lastVcs()))
   const gitMetadataFresh = () => !!vcs() && !boardStore.vcsLoading
   const canDeleteAll = createMemo(

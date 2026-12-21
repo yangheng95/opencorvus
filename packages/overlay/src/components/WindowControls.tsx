@@ -39,7 +39,7 @@ function runWindowControlAction(owner: string, action: () => void | Promise<void
  */
 export function WindowControls() {
   const [isMaximized, setIsMaximized] = createSignal(false)
-  const [tauriWindow, setTauriWindow] = createSignal<any | null>(null)
+  const [tauriWindow, setTauriWindow] = createSignal<ReturnType<typeof getTauriWindowHandle>>(null)
 
   if (!usesApplicationWindowControls()) return null
 
@@ -47,7 +47,7 @@ export function WindowControls() {
   let cleanupResized: (() => void) | undefined
   let titlebar: HTMLElement | null = null
 
-  const syncMaximized = async (windowHandle: any): Promise<void> => {
+  const syncMaximized = async (windowHandle: NonNullable<ReturnType<typeof getTauriWindowHandle>>): Promise<void> => {
     const maximized = await windowHandle.isMaximized?.().catch(() => false)
     if (!disposed) setIsMaximized(Boolean(maximized))
   }

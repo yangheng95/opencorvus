@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { boardStore } from "../store/board"
@@ -594,6 +595,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   disabled={replacing() || loading()}
                   onInput={(event) => setReplaceText(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                       event.preventDefault()
                       void replaceAllVisible()
@@ -642,6 +644,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   aria-label={t("workspace_search.include_label")}
                   onInput={(event) => setIncludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter") {
                       event.preventDefault()
                       void runSearch(true)
@@ -657,6 +660,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   aria-label={t("workspace_search.exclude_label")}
                   onInput={(event) => setExcludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter") {
                       event.preventDefault()
                       void runSearch(true)

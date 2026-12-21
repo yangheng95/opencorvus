@@ -18,6 +18,11 @@ function palette() {
     --danger-fill-hover: #000;
     --text-muted: var(--ink);
     --surface-inset: var(--paper);
+    --surface-hover: var(--paper);
+    --text-on-accent: var(--paper);
+    --accent: var(--ink);
+    --bad: var(--ink);
+    --good: var(--ink);
   `)
 }
 
@@ -26,6 +31,10 @@ test("the theme policy resolves aliases and measures rest, hover/focus and inset
     { foreground: "--text-on-danger", background: "--danger-fill", ratio: 21 },
     { foreground: "--text-on-danger", background: "--danger-fill-hover", ratio: 21 },
     { foreground: "--text-muted", background: "--surface-inset", ratio: 21 },
+    { foreground: "--text-on-accent", background: "--accent", ratio: 21 },
+    { foreground: "--text-muted", background: "--surface-hover", ratio: 21 },
+    { foreground: "--bad", background: "--surface-inset", ratio: 21 },
+    { foreground: "--good", background: "--surface-inset", ratio: 21 },
   ])
 })
 
@@ -34,6 +43,9 @@ test("contrast failures identify the theme and pair before display rounding", ()
     ["--danger-fill", "--text-on-danger on --danger-fill"],
     ["--danger-fill-hover", "--text-on-danger on --danger-fill-hover"],
     ["--text-muted", "--text-muted on --surface-inset"],
+    ["--accent", "--text-on-accent on --accent"],
+    ["--bad", "--bad on --surface-inset"],
+    ["--good", "--good on --surface-inset"],
   ] as const) {
     expect(() => checkThemeContrast("sample", palette().set(token, "#777773"))).toThrow(
       `sample: ${pair} has contrast 4.496`,

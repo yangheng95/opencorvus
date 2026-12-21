@@ -4,13 +4,12 @@ import { directoryOwnedPath } from "./task-path"
 
 import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
-import type { ProviderAccountUsageCapability } from "./config"
-import type { ProviderConnectionTestResult } from "@opencorvus-ai/sdk"
+import type { ProviderAccountUsageCapability, ProviderAuthMethod, ProviderAuthPrompt, ProviderAuthResponse, ProviderConnectionTestResult } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 
 // ── Local helpers ──
 
-function record(value: any): value is Record<string, any> {
+function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -43,13 +42,7 @@ export interface ProviderEntry {
   models?: Record<string, any>
 }
 
-export interface AuthMethodItem {
-  id?: string
-  type: "oauth" | "api" | "external"
-  label: string
-  index: number
-  preferred?: boolean
-}
+export type AuthMethodItem = ProviderAuthMethod & { index: number }
 
 export interface ProviderStatusInfo {
   tone: "" | "active" | "ready" | "warn" | "error"
@@ -65,6 +58,7 @@ export function readProviderTestResult(value: unknown): ProviderTestResult | und
     !record(value) ||
     typeof value.ok !== "boolean" ||
     (value.status !== "connected" && value.status !== "error") ||
+    typeof value.code !== "string" ||
     !["connected", "provider_unavailable", "no_models", "request_failed"].includes(value.code) ||
     typeof value.providerID !== "string" ||
     typeof value.modelID !== "string" ||
@@ -75,22 +69,6 @@ export function readProviderTestResult(value: unknown): ProviderTestResult | und
   }
   return value as ProviderTestResult
 }
-
-/** Prompt descriptor returned by providerAuthPrompt */
-export type AuthPrompt =
-  | {
-      type: "text"
-      key: string
-      message: string
-      placeholder: string
-    }
-  | {
-      type: "select"
-      key: string
-      message: string
-      selectValue: string
-      options: Array<{ label: string; value: string; hint?: string }>
-    }
 
 /** Callbacks injected by DOM-side callers into auth flows. */
 export interface AuthDialogCallbacks {
@@ -185,49 +163,33 @@ export function providerAccountUsageCapability(providerID: string): ProviderAcco
   return capability === "monetary_balance" || capability === "rate_limits" ? capability : undefined
 }
 
-/**
- * Return the available auth methods for a provider.
- * Each item has { type, label, index }.
- */
-export function providerAuthMethods(providerID: string): AuthMethodItem[] {
-  const items: any[] = Array.isArray(appStore.providerAuth?.[providerID]) ? appStore.providerAuth[providerID] : []
+function authText(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim()
+}
 
-  const result: AuthMethodItem[] = []
-  let index = 0
-  for (const item of items) {
-    if (record(item)) {
-      const type: "oauth" | "api" | "external" =
-        item.type === "oauth" ? "oauth" : item.type === "external" ? "external" : "api"
-      const label =
-        typeof item.label === "string" && item.label.trim()
-          ? item.label.trim()
-          : type === "oauth"
-            ? "OAuth"
-            : type === "external"
-              ? t("llm.external_credentials")
-              : t("llm.api_key")
-      result.push({
-        ...(typeof item.id === "string" && item.id.trim() ? { id: item.id.trim() } : {}),
-        type,
-        label,
-        index,
-        ...(item.preferred === true ? { preferred: true } : {}),
-      })
-    } else if (typeof item === "string") {
-      const value = item.trim()
-      if (value) {
-        const type: "oauth" | "api" | "external" = /oauth/i.test(value)
-          ? "oauth"
-          : /external/i.test(value)
-            ? "external"
-            : "api"
-        const label = value === "api_key" ? t("llm.api_key") : value === "external" ? t("llm.external_credentials") : value
-        result.push({ type, label, index })
+export function decodeProviderAuth(raw: unknown): ProviderAuthResponse {
+  if (!record(raw)) throw new TypeError("Invalid provider auth response")
+  return Object.fromEntries(Object.entries(raw).map(([id, methods]) => {
+    if (!authText(id) || !Array.isArray(methods)) throw new TypeError("Invalid provider auth method list")
+    return [id, methods.map((item: unknown): ProviderAuthMethod => {
+      if (!record(item) || !authText(item.label) ||
+          (item.type !== "oauth" && item.type !== "api" && item.type !== "external") ||
+          (item.id !== undefined && !authText(item.id)) ||
+          (item.preferred !== undefined && typeof item.preferred !== "boolean"))
+        throw new TypeError(`Invalid provider auth method for ${id}`)
+      return {
+        type: item.type, label: item.label,
+        ...(typeof item.id === "string" && { id: item.id }),
+        ...(typeof item.preferred === "boolean" && { preferred: item.preferred }),
       }
-    }
-    index++
-  }
-  return result
+    })]
+  }))
+}
+
+export function providerAuthMethods(providerID: string): AuthMethodItem[] {
+  const auth = appStore.providerAuth
+  if (!auth || !Object.hasOwn(auth, providerID)) return []
+  return auth[providerID].map((method, index) => ({ ...method, index }))
 }
 
 /**
@@ -390,62 +352,32 @@ export async function testProviderConnection(
 
 // ── Provider auth prompt parsing ──
 
-/**
- * Validate and normalise a raw prompt descriptor from the server.
- * Returns null for invalid descriptors.
- */
-export function providerAuthPrompt(prompt: any): AuthPrompt | null {
-  if (!record(prompt) || typeof prompt.key !== "string" || typeof prompt.message !== "string") {
-    return null
-  }
-
-  if (prompt.type === "text") {
-    return {
-      type: "text",
-      key: prompt.key,
-      message: prompt.message,
-      placeholder: typeof prompt.placeholder === "string" ? prompt.placeholder : "",
+export function decodeProviderAuthPrompts(raw: unknown): ProviderAuthPrompt[] {
+  if (!Array.isArray(raw)) throw new TypeError("Invalid provider auth prompts: expected array")
+  const keys = new Set<string>()
+  return raw.map((prompt: unknown): ProviderAuthPrompt => {
+    if (!record(prompt) || !authText(prompt.key) || keys.has(prompt.key) || !authText(prompt.message))
+      throw new TypeError("Invalid provider auth prompt")
+    const { key, message, type, placeholder, selectValue } = prompt
+    keys.add(key)
+    if (type === "text") {
+      if (placeholder !== undefined && typeof placeholder !== "string")
+        throw new TypeError("Invalid provider auth placeholder")
+      return { type, key, message, ...(typeof placeholder === "string" && { placeholder }) }
     }
-  }
-
-  if (prompt.type !== "select") return null
-  if (!Array.isArray(prompt.options)) {
-    throw new Error(`Provider auth select prompt ${prompt.key} requires options`)
-  }
-
-  const options = (prompt.options as any[]).flatMap((item: any) => {
-    if (!record(item) || typeof item.label !== "string" || typeof item.value !== "string") {
-      return []
-    }
-    return [
-      {
-        label: item.label,
-        value: item.value,
-        ...(typeof item.hint === "string" ? { hint: item.hint } : {}),
-      },
-    ]
+    if (type !== "select" || !Array.isArray(prompt.options) || !authText(selectValue))
+      throw new TypeError("Invalid provider auth select prompt")
+    const values = new Set<string>()
+    const options = prompt.options.map((item: unknown) => {
+      if (!record(item) || !authText(item.label) || !authText(item.value) || values.has(item.value) ||
+          (item.hint !== undefined && typeof item.hint !== "string"))
+        throw new TypeError("Invalid provider auth prompt option")
+      values.add(item.value)
+      return { label: item.label, value: item.value, ...(typeof item.hint === "string" && { hint: item.hint }) }
+    })
+    if (!values.has(selectValue)) throw new TypeError("Invalid provider auth prompt selectValue")
+    return { type, key, message, options, selectValue }
   })
-
-  if (!options.length) {
-    throw new Error(`Provider auth select prompt ${prompt.key} requires options`)
-  }
-  const selectValue = typeof prompt.selectValue === "string" ? prompt.selectValue : ""
-  if (!selectValue) {
-    throw new Error(`Provider auth select prompt ${prompt.key} requires selectValue`)
-  }
-  if (!options.some((option) => option.value === selectValue)) {
-    throw new Error(
-      `Provider auth select prompt ${prompt.key} selectValue ${JSON.stringify(selectValue)} is not in options`,
-    )
-  }
-
-  return {
-    type: "select",
-    key: prompt.key,
-    message: prompt.message,
-    selectValue,
-    options,
-  }
 }
 
 function initialAuthMethod(providerID: string, methods: AuthMethodItem[]): AuthMethodItem {
@@ -475,7 +407,7 @@ export async function providerAuthInputs(
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   options = { ...options, authority }
-  const inputs: Record<string, string> = {}
+  const inputs: Record<string, string> = Object.create(null)
   const label = providerLabel(providerID)
 
   while (true) {
@@ -488,9 +420,7 @@ export async function providerAuthInputs(
     })
 
     assertApiAuthorityCurrent(authority)
-    const list: AuthPrompt[] = Array.isArray(prompts)
-      ? (prompts.map(providerAuthPrompt).filter(Boolean) as AuthPrompt[])
-      : []
+    const list = decodeProviderAuthPrompts(prompts)
 
     const prompt = list.find((item) => !Object.hasOwn(inputs, item.key))
     if (!prompt) return inputs
@@ -517,7 +447,9 @@ export async function providerAuthInputs(
 
     assertApiAuthorityCurrent(authority)
     if (value == null) return null
-    inputs[prompt.key] = String(value).trim()
+    if (prompt.type === "select" && !prompt.options.some((option) => option.value === value))
+      throw new TypeError("Invalid provider auth selection")
+    inputs[prompt.key] = prompt.type === "select" ? value : value.trim()
   }
 }
 

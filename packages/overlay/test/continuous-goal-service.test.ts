@@ -61,8 +61,8 @@ afterEach(() => __setHostTransportForTest(undefined))
 for (const kind of ["chat", "task", "mission"] as const)
   test(`${kind} reads its exact encoded owner and project from the canonical API`, async () => {
     const owner = { kind, id: "owner/one", directory }
-    responder = async () => ready({ ...view, owner: { kind, id: owner.id } })
-    expect(await loadContinuousGoal(owner, captureApiAuthority())).toEqual({ ...view, owner: { kind, id: owner.id } })
+    responder = async () => ready({ ...view, sessionID: owner.id, owner: { kind, id: owner.id } })
+    expect(await loadContinuousGoal(owner, captureApiAuthority())).toEqual({ ...view, sessionID: owner.id, owner: { kind, id: owner.id } })
     const url = new URL(requests[0]!.path, "http://goal-contract.invalid")
     expect({ path: url.pathname, directory: requests[0]!.query?.directory, method: requests[0]!.method }).toEqual({
       path: `/continuous-goal/${kind}/owner%2Fone`,
@@ -74,6 +74,7 @@ for (const kind of ["chat", "task", "mission"] as const)
 test("an existing owner with no goal returns the explicit empty projection", async () => {
   responder = async () => ready(null)
   expect(await loadContinuousGoal({ kind: "chat", id: "session-1", directory }, captureApiAuthority())).toBeNull()
+  expect(requests[0]).toMatchObject({ path: "continuous-goal/chat/session-1", method: "GET", query: { directory } })
 })
 
 test("creation transmits the explicit objective, budgets and idempotent request identity", async () => {

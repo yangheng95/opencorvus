@@ -13,7 +13,7 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   type BrowserPreviewLatestEvidenceScope, type BrowserPreviewLatestEvidenceResult, isAbortError,
   type BrowserPreviewRenderedEvidence, type BrowserPreviewNativeScope,
-  type BrowserPreviewEvidenceImageLoadResult, type BrowserPreviewEvidenceImage,
+  type BrowserPreviewEvidenceImageLoadResult,
   type BrowserPreviewPanelProps,
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage } from "./BrowserPreviewPanel.format"
@@ -224,66 +224,48 @@ export function createBrowserEvidence(
       return renderedEvidence()
     })
 
-    let captureImageAbort: AbortController | undefined
-    const [captureImage, { mutate: setCaptureImage }] = createResource(
-      () => {
-        if (!panelActive() || isLive()) return undefined
-        if (nativePreviewScope()) return undefined
-        const evidence = renderedEvidence()
-        if (!evidence?.captureAvailable || !evidence.id) {
-          return undefined
-        }
-        const directory = props.directory()
-        if (!directory) return undefined
-        return {
-          taskID: evidence.taskID,
-          directory,
-          evidenceID: evidence.id,
-          viewportID: evidence.viewportID,
-          authority: captureApiAuthority(),
-        }
-      },
-      async (scope): Promise<BrowserPreviewEvidenceImageLoadResult> => {
-        captureImageAbort?.abort()
-        const controller = new AbortController()
-        captureImageAbort = controller
-        try {
-          const capture = await loadTaskBrowserPreviewEvidenceCaptureObjectUrl({
-            ...scope,
-            signal: controller.signal,
-          })
-          const currentEvidence = renderedEvidence()
-          const stillOwnsScope =
-            panelActive() &&
-            isApiAuthorityCurrent(scope.authority) &&
-            captureImageAbort === controller &&
-            !controller.signal.aborted &&
-            props.directory() === scope.directory &&
-            currentEvidence?.taskID === scope.taskID &&
-            currentEvidence.id === scope.evidenceID &&
-            currentEvidence.viewportID === scope.viewportID
-          if (!stillOwnsScope) {
+    const [captureImage, setCaptureImage] = createSignal<BrowserPreviewEvidenceImageLoadResult>()
+    createEffect(() => {
+      setCaptureImage(undefined)
+      if (!panelActive()) {
+        latestEvidenceAbort?.abort()
+        return
+      }
+      if (isLive() || nativePreviewScope()) return
+      const evidence = renderedEvidence()
+      const directory = props.directory()
+      if (!evidence?.captureAvailable || !evidence.id || !directory) return
+      const scope = {
+        taskID: evidence.taskID,
+        directory,
+        evidenceID: evidence.id,
+        viewportID: evidence.viewportID,
+        authority: captureApiAuthority(),
+      }
+      const controller = new AbortController()
+      let acceptedUrl: string | undefined
+      onCleanup(() => {
+        controller.abort()
+        if (acceptedUrl) URL.revokeObjectURL(acceptedUrl)
+      })
+      const current = () => !controller.signal.aborted && isApiAuthorityCurrent(scope.authority) &&
+        panelActive() && !isLive() && !nativePreviewScope() && renderedEvidence() === evidence &&
+        props.directory() === directory
+      void loadTaskBrowserPreviewEvidenceCaptureObjectUrl({ ...scope, signal: controller.signal }).then(
+        (capture) => {
+          if (!current()) {
             URL.revokeObjectURL(capture.url)
-            throw new DOMException("Browser Preview capture scope changed", "AbortError")
+            return
           }
-          return {
-            ...scope,
-            status: "loaded",
-            url: capture.url,
-            resourceUrl: capture.resourceUrl,
-          }
-        } catch (error) {
-          if (isAbortError(error)) throw error
-          return {
-            ...scope,
-            status: "failed",
-            message: browserPreviewErrorMessage(error),
-          }
-        } finally {
-          if (captureImageAbort === controller) captureImageAbort = undefined
-        }
-      },
-    )
+          acceptedUrl = capture.url
+          setCaptureImage({ ...scope, status: "loaded", url: capture.url, resourceUrl: capture.resourceUrl })
+        },
+        (error) => {
+          if (current() && !isAbortError(error))
+            setCaptureImage({ ...scope, status: "failed", message: browserPreviewErrorMessage(error) })
+        },
+      )
+    })
     const currentCaptureImage = createMemo(() => {
       const evidence = renderedEvidence()
       const image = captureImage()
@@ -316,28 +298,6 @@ export function createBrowserEvidence(
         return undefined
       }
       return feedbackText({ key: "browser_preview.evidence.image_failed", diagnostic: result.message })
-    })
-
-    createEffect<BrowserPreviewEvidenceImage | undefined>((previous) => {
-      const current = captureImage()
-      if (previous?.url && (current?.status !== "loaded" || previous.url !== current.url))
-        URL.revokeObjectURL(previous.url)
-      return current?.status === "loaded" ? current : undefined
-    })
-
-    createEffect(() => {
-      if (panelActive()) return
-      latestEvidenceAbort?.abort()
-      captureImageAbort?.abort()
-      const current = captureImage()
-      if (current?.status === "loaded") URL.revokeObjectURL(current.url)
-      setCaptureImage(undefined)
-    })
-
-    onCleanup(() => {
-      captureImageAbort?.abort()
-      const current = captureImage()
-      if (current?.status === "loaded") URL.revokeObjectURL(current.url)
     })
 
     return { evidenceForDisplay, currentCaptureImage, currentCaptureImageError }

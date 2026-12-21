@@ -128,7 +128,7 @@ export interface AppState {
   /** LLM provider catalog from models.dev / server */
   providerCatalog: any
   /** Current provider authentication status */
-  providerAuth: any
+  providerAuth: import("@opencorvus-ai/sdk").ProviderAuthResponse | null
   /** Independently settled Provider resource and Provider-projection failures. */
   providerLoadIssues: ProviderLoadIssue[]
   /** Provider authentication refresh revision; increments after provider catalog/auth reloads. */

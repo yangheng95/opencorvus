@@ -204,7 +204,7 @@ test("global provider load publishes the complete global configuration with cata
   setSettingsStore("directory", "")
   const accepted = { locale: "en-US" }
   const catalog = { connected: ["owned-global"] }
-  const authentication = { "owned-global": { type: "api" } }
+  const authentication = { "owned-global": [{ type: "api", label: "API key" }] }
   setConfigSnapshot({ server: { publicUrl: "http://127.0.0.1:2" }, locale: "zh-CN" })
   transport((request) => request.path === "global/providers"
     ? { catalog }
@@ -315,7 +315,7 @@ test("project config reload projects the selected server and project after an ea
 
 test("unchanged provider reload preserves catalog identity and auth revision until payload changes", async () => {
   let connected = ["project-provider"]
-  transport((request) => (request.path === "provider" ? { connected } : { "project-provider": { type: "api" } }))
+  transport((request) => (request.path === "provider" ? { connected } : { "project-provider": [{ type: "api", label: "API key" }] }))
   await loadProviderInfo()
   const initialCatalog = appStore.providerCatalog
   const initialAuth = appStore.providerAuth

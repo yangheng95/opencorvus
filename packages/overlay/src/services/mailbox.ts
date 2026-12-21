@@ -1,5 +1,5 @@
-import { apiJson } from "./api"
-import type { MailboxListResponse } from "@opencorvus-ai/sdk"
+import { apiJson, type ApiAuthority } from "./api"
+import type { MailboxListResponse, MailboxDeleteResponse } from "@opencorvus-ai/sdk"
 import { subscribeMailboxChanges } from "./sse"
 
 export type MailboxView = "active" | "archived"
@@ -23,6 +23,7 @@ export async function loadMailbox(input: {
   search?: string
   cursor?: MailboxCursor | null
   signal?: AbortSignal
+  authority?: ApiAuthority
 }): Promise<MailboxPage> {
   const params = new URLSearchParams({ view: input.view })
   if (typeof input.limit === "number") params.set("limit", String(input.limit))
@@ -31,30 +32,47 @@ export async function loadMailbox(input: {
     params.set("cursorCreatedAt", String(input.cursor.createdAt))
     params.set("cursorID", input.cursor.id)
   }
-  return apiJson<MailboxPage>(`mailbox?${params.toString()}`, { signal: input.signal })
+  return apiJson<MailboxPage>(`mailbox?${params.toString()}`, { authority: input.authority, signal: input.signal })
 }
 
 export async function acknowledgeMailboxItem(
   messageID: string,
   action: MailboxAction,
+  authority: ApiAuthority,
+  signal?: AbortSignal,
 ): Promise<void> {
   await apiJson(`mailbox/${encodeURIComponent(messageID)}`, {
+    authority,
+    signal,
     method: "PATCH",
     body: JSON.stringify({ action }),
     headers: { "Content-Type": "application/json" },
   })
 }
 
-export async function markAllMailboxItemsRead(): Promise<MailboxReadAllResult> {
-  return apiJson<MailboxReadAllResult>("mailbox/read-all", { method: "PATCH" })
+export async function markAllMailboxItemsRead(
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+): Promise<MailboxReadAllResult> {
+  return apiJson<MailboxReadAllResult>("mailbox/read-all", { authority, signal, method: "PATCH" })
 }
 
-export async function deleteMailboxItem(messageID: string): Promise<void> {
-  await apiJson(`mailbox/${encodeURIComponent(messageID)}`, { method: "DELETE" })
+export async function deleteMailboxItem(
+  messageID: string,
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+): Promise<MailboxDeleteResponse> {
+  return apiJson<MailboxDeleteResponse>(`mailbox/${encodeURIComponent(messageID)}`, { authority, signal, method: "DELETE" })
 }
 
-export async function deleteMailboxItems(messageIDs: string[]): Promise<MailboxDeleteResult> {
+export async function deleteMailboxItems(
+  messageIDs: readonly string[],
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+): Promise<MailboxDeleteResult> {
   return apiJson<MailboxDeleteResult>("mailbox", {
+    authority,
+    signal,
     method: "DELETE",
     body: JSON.stringify({ messageIDs }),
     headers: { "Content-Type": "application/json" },
