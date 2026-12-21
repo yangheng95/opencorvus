@@ -9,6 +9,7 @@
 - [完整产物校验、控制看板与隔离长测](2026-12-21-full-verification-board-and-24h.md)
 - [长任务资源、工程恢复与诊断投影治理](2026-12-21-runtime-resource-retention.md)
 
+- [OpenCorvus 第十一轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 60–66）](2026-12-21-round11-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 52–59）](2026-12-21-round10-systemic-coherence-audit-and-consolidation.md)
 - [Post-Wave 47 全链路算法与可见桌面端 GUI 深度端到端验证与缺陷修复方案](2026-12-21-post-wave47-e2e-gui-and-algorithm-verification.md)
 - [OpenCorvus 第九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 46–51）](2026-12-21-round9-systemic-coherence-audit-and-consolidation.md)
