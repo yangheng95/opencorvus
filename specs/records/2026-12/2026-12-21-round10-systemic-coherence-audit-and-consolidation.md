@@ -92,12 +92,12 @@
 ## 4. 执行状态追踪
 
 - [x] Round 10 四切片只读深度审计（`Slices AG / AH / AI / AJ`）完成并由主架构师逐行复核全部 4 项 P0 缺陷
-- [x] Round 10 主治理方案落盘并更新 `specs/README.md` 与 `specs/records/2026-12/README.md`
-- [ ] Wave 52（Slice AG 核心运行时修复 + 进程监督器修复）实现、复验与原子提交
-- [ ] Wave 55（Slice AI Overlay 核心运行修复、Top-10 `any` 消除与 RSI 单测修复）实现、复验与原子提交
-- [ ] Wave 53（Slice AH 服务商/Copilot/SDK/传输/通道/CLI/ACP/路由修复 + 9 项拆分 + OpenAPI `$ref` 文档同步）实现、复验与原子提交
-- [ ] Wave 56（Slice AI Overlay 3 项组件拆分 + 对比度/状态修复 + 6 项 CSS 巨石层叠拆分）实现、复验与原子提交
-- [ ] Wave 54（Slice AG 剩余 11 项后端巨石 0 组合循环拆分）实现、复验与原子提交
-- [ ] Wave 57（Slice AJ Rust Tauri 桌面壳与托管后端权威修复）实现、复验与原子提交
-- [ ] Wave 58（Slice AJ 零组合循环 CI 守卫、CI/脚本整合、官网双语与架构文档同步、Nix 对齐）实现、复验与原子提交
-- [ ] Wave 59（Overlay + 官网真实有头双语多主题视觉验收、全轮法证 `ls-tree` 复核、上游合并与完整 `.husky/pre-push` 推送）
+- [x] Round 10 主治理方案落盘并更新 `specs/README.md` 与 `specs/records/2026-12/README.md`（提交 `1255dcdfd`）
+- [x] Wave 55（Slice AI Overlay 核心运行修复、Top-10 热点 330 个显式 `any` 归零与 RSI 单测修复，58 文件）独立复验并通过原子提交（`1255dcdfd`）
+- [x] Wave 52（Slice AG 核心运行时 16 项修复 + Slice AJ 进程监督器 6 项修复 + `cancel()`/`retire()` 竞态互锁，76 文件）独立复验并通过原子提交（`2d1cbb508`）
+- [x] Wave 56（Slice AI Overlay 3 项零循环组件拆分 + 双主题 WCAG 对比度/卡片状态修复 + 6 项 CSS 巨石 55 文件层叠拆分，95 文件）独立复验并通过原子提交（`f2807ca84`）
+- [x] Wave 57（Slice AJ Rust Tauri 桌面壳与托管后端权威修复，29 文件，双特性 `cargo test` 各 107/107 通过）独立复验并通过原子提交（`3f514f495`）
+- [x] Wave 53（Slice AH 服务商/Copilot/SDK/传输/通道/CLI/ACP/路由 21 项修复 + 9 项零循环拆分 + 清除全部 4 处类型抑制与 `TS6196` + OpenAPI `$ref` 文档同步，124 文件）独立复验并通过原子提交（`f24a97ea0`）
+- [x] Wave 54（Slice AG 剩余 11 项 >1.4K 行后端巨石零组合循环拆分 -> 新增 26 子模块 + `knip.config.js` 动态 Worker 入口登记，40 文件）独立复验并通过原子提交（`edeaf323b`）
+- [x] Wave 58（Slice AJ 零组合循环 CI 回归硬门禁、CI/发布契约整合、官网双语与 4 份架构文档同步、Nix 对齐，39 文件）独立复验并通过原子提交（`038763bf7`）
+- [x] Wave 59（Overlay `en-US`/`zh-CN` × 亮/暗四组合 + 双语官网共 13 张真实可见有头 Chromium 截图人工视觉复核通过，Overlay 控制台/页面/API 错误全 0；全轮 `ls-tree` 法证审计、远端合并与完整 `.husky/pre-push` 推送）
