@@ -4,6 +4,54 @@
 
 ## 未发布
 
+## 0.3.2 - 2026-12-21
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.2.4 或 0.3.1beta 升级时，应用会自动备份第二代数据库（OCV2）并迁移到第 24 版，保留会话与任务。新增的渠道投递记录会保存消息分段和服务商回执。
+- **从 0.1.63、0.2.0beta 或更早版本升级前，请单独备份数据目录并保留旧版。** 首次打开旧数据库时，应用会在同目录的 `legacy-backups/` 中保存快照，然后新建空库。历史会话不会自动导入。
+
+#### 新增
+
+- 交付前，智能体可以按已记录的个人和项目习惯检查执行结果。默认每轮最多自动返工两次，仍未满足的要求会随回复列出。检查和返工会增加模型用量，可能产生费用。可在设置中切换为仅提醒或关闭。
+- 自进化面板可查看从日常任务中提炼的技能与专家团，跟踪隔离回放、审批和回滚。技能详情会标明适用范围，符合条件的项目技能可提议推广到全局。
+- 右侧工作台支持实时浏览器预览与调试、编辑器诊断和跳转、Git 分项暂存与储藏，以及分屏终端。命令行支持多行输入、粘贴图片、智能补全和分页查看差异。
+
+#### 调整
+
+- 对话状态栏显示生成速度与缓存命中情况。工作区搜索在结果被截断时更清楚地呈现整份文件的替换范围和部分完成的结果。
+- 多渠道回复按项目、对话和消息分段记录发送状态，区分待发送、结果待确认和已确认的投递。
+
+#### 修复
+
+- 在丢弃文件改动或应用、弹出、删除储藏前重新核对内容。文件或储藏在审阅后发生变化时会报告冲突，避免误删新改动。
+- 修复从欢迎页首次发送消息可能中断、空闲会话显示忙碌、浏览器预览切换时旧结果覆盖新内容，以及在 macOS 上升级数据库可能因备份失败而回滚的问题。
+
+### en-US
+
+#### Before upgrading
+
+- When you upgrade from 0.2.4 or 0.3.1beta, OpenCorvus backs up your second-generation database (OCV2) and migrates it to revision 24, preserving sessions and tasks. The new delivery records store message parts and provider receipts.
+- **If you use 0.1.63, 0.2.0beta or earlier, back up your data directory and keep the old app before upgrading.** On first opening a legacy database, OpenCorvus saves a snapshot in the adjacent `legacy-backups/` directory and creates an empty database. Historical sessions are not imported automatically.
+
+#### Added
+
+- Agents can check completed work against saved personal and project preferences. By default, an agent can make up to two corrections per turn and reports any remaining issues in its reply. Reviews and corrections use additional model calls and may incur charges. You can switch to warnings only or turn reviews off in Settings.
+- The self-evolution panel shows skills and Expert Squads derived from daily work. You can follow isolated replays, approvals and rollbacks, see where each skill applies and propose eligible project skills for global use.
+- The right dock adds live browser previews and debugging, editor diagnostics and navigation, selective Git staging and stashes, and split terminals. The command line adds multiline input, image pasting, completion and paged diffs.
+
+#### Changed
+
+- The conversation status bar shows generation speed and cache hits. Workspace search clarifies the scope of whole-file replacements when results are truncated and keeps partial results visible.
+- Channel replies now track each message part by project and conversation, distinguishing pending sends, uncertain outcomes and confirmed deliveries.
+
+#### Fixed
+
+- OpenCorvus rechecks files before discarding changes and verifies stashes before applying, popping or dropping them. If the item changed after review, the action reports a conflict to protect newer work.
+- Fixed interrupted first messages from the welcome page, idle sessions appearing busy, stale browser results overwriting newer previews and database backup failures that could roll back upgrades on macOS.
+
 ## 0.3.1beta - 2026-12-21
 
 ### zh-CN

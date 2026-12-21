@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 0.3.2 正式版发布](2026-12-21-release-0.3.2.md)
 - [Post-Wave 47 全链路算法与可见桌面端 GUI 深度端到端验证与缺陷修复方案](2026-12-21-post-wave47-e2e-gui-and-algorithm-verification.md)
 - [OpenCorvus 第九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 46–51）](2026-12-21-round9-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 40–45）](2026-12-21-round8-systemic-coherence-audit-and-consolidation.md)
