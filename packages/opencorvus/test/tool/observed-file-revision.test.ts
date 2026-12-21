@@ -1,4 +1,5 @@
-import { afterAll, expect, test } from "bun:test"
+import { Filesystem } from "../../src/util/filesystem"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
@@ -424,14 +425,25 @@ test.each(["single", "batch"] as const)("a %s read commits file revisions only a
       await fs.writeFile(other, "external change")
     }
     await fs.writeFile(rule, "Read the guide\n@./guide.md\n")
-    await fs.mkdir(reference)
+    await fs.writeFile(reference, "Keep the header")
     const input = kind === "batch" ? { files: [other, target] } : { filePath: target }
     const diagnostic = `Failed to read instruction file ${reference}`
-    if (kind === "single") {
-      const { state, content } = await readTurn(directory, ctx.sessionID, { filePath: target })
-      expect(state).toMatchObject({ status: "error", failure: { message: expect.stringContaining(diagnostic) } })
-      expect(content).toContain(diagnostic)
-    } else await expect(reader.execute(input, ctx)).rejects.toThrow(diagnostic)
+    // Only regular files are instruction sources. Fail the selected read
+    // after resolution, then retry against the same physical file.
+    const readText = Filesystem.readText
+    const failure = spyOn(Filesystem, "readText").mockImplementation(async file => {
+      if (file === reference) throw new Error("instruction read interrupted")
+      return readText(file)
+    })
+    try {
+      if (kind === "single") {
+        const { state, content } = await readTurn(directory, ctx.sessionID, { filePath: target })
+        expect(state).toMatchObject({ status: "error", failure: { message: expect.stringContaining(diagnostic) } })
+        expect(content).toContain(diagnostic)
+      } else await expect(reader.execute(input, ctx)).rejects.toThrow(diagnostic)
+    } finally {
+      failure.mockRestore()
+    }
     if (kind === "batch") {
       const conflict = await writer.execute({ filePath: other, content: "new" }, ctx).catch(error => error)
       expect(conflict).toMatchObject({ name: "FileWriteConflictError", data: { path: other } })
@@ -442,8 +454,6 @@ test.each(["single", "batch"] as const)("a %s read commits file revisions only a
     )
     expect(await fs.readFile(target, "utf8")).toBe("original")
 
-    await fs.rmdir(reference)
-    await fs.writeFile(reference, "Keep the header")
     const retry = await reader.execute(input, ctx)
     expect(retry.output).toContain("Keep the header")
     expect(retry.metadata).toMatchObject({ loaded: [rule, reference] })
