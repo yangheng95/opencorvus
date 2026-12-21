@@ -23,7 +23,7 @@ afterEach(resetMemoryDatabase)
 type Value = Awaited<ReturnType<typeof permissionMessageResult>>
 const events = ["requested", "allowed_once", "execution_started", "execution_succeeded", "stale"]
 
-async function scope(run: (value: Value, owner: SessionPromptOwner.Authority) => Promise<void>, deferredTool = false) {
+async function scope(run: (value: Value, owner: SessionPromptOwner.Authority, finish: () => Promise<boolean>) => Promise<void>, deferredTool = false) {
   await using project = await memoryProject()
   const source = path.join(path.dirname(project.path), `retirement-${Identifier.ascending("part")}.csv`)
   await fs.writeFile(source, "item,quantity\nMaple,3\nIris,4\n")
@@ -37,10 +37,12 @@ async function scope(run: (value: Value, owner: SessionPromptOwner.Authority) =>
       const value = read ? { ...read, request: request! } : await permissionMessageResult(source)
       const abort = SessionPromptState.start(value.session.id)
       if (!abort) throw Error("Exact Prompt owner required")
+      let released: Promise<boolean> | undefined
+      const finish = () => released ??= SessionPromptState.finish(value.session.id, abort)
       try {
-        await run(value, SessionPromptOwner.current(value.session.id)!)
+        await run(value, SessionPromptOwner.current(value.session.id)!, finish)
       } finally {
-        await SessionPromptState.finish(value.session.id, abort)
+        await finish()
       }
     } })
   } finally {
@@ -108,8 +110,9 @@ async function assertCompleted(value: Value, candidate: Message.Assistant) {
 
 for (const writer of ["update", "silent", "bundle", "atomic", "import"] as const) {
   test(`${writer} commits the real completion candidate and its exact Permission retirement together`, async () => {
-    await scope(async (value, owner) => {
+    await scope(async (value, owner, finish) => {
       const candidate = completionCandidate(value, owner)
+      if (writer === "import") await finish()
       const parts = await MessageStore.parts(value.assistant.id)
       const originalOutbox = snapshot(value).outbox
       if (writer === "update") await Session.updateMessage(candidate)
@@ -223,8 +226,9 @@ test("atomic afterWrite failure rolls back the completion and retirement accepte
 
 test("supported foreign-ambient import retires the original Session Project's actual invocation", async () => {
   await using other = await memoryProject()
-  await scope(async (value, owner) => {
+  await scope(async (value, owner, finish) => {
     const candidate = completionCandidate(value, owner)
+    await finish()
     const parts = await MessageStore.parts(value.assistant.id)
     await Instance.provide({ directory: other.path, fn: async () => {
       expect(Instance.directory).toBe(other.path)

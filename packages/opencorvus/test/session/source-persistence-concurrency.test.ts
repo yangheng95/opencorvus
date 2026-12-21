@@ -154,27 +154,19 @@ describe("source commit identity", () => {
     await Instance.provide({ directory: project.path, fn: async () => {
       const scope = await assistant(project.path)
       const observed: { id: string; titles: (string | undefined)[] }[] = []
-      const publications: Bus.Publication[] = []
-      const publish = Bus.publishOwnedInTransaction
-      using publicationObserver = spyOn(Bus, "publishOwnedInTransaction").mockImplementation((definition, properties) => {
-        const publication = publish(definition, properties)
-        if (definition.type === Message.Event.PartUpdated.type) {
-          const { part } = Message.Event.PartUpdated.properties.parse(properties)
-          if (part.messageID === scope.messageID) publications.push(publication)
-        }
-        return publication
-      })
+      const sources = [source("one"), source("two")]
+      const delivered = Promise.withResolvers<void>()
       const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties }) => {
         if (properties.part.messageID !== scope.messageID) return
         observed.push({
           id: properties.part.id,
           titles: Database.immediateTransaction((db) => MessageStore.sourcePartsInTransaction(db, scope).map((part) => part.title)),
         })
+        if (observed.length === sources.length) delivered.resolve()
       })
       try {
-        const committed = await persistMessageSources({ ...scope, sources: [source("one"), source("two")] })
-        expect(publications).toHaveLength(2)
-        await Promise.all(publications.map((publication) => publication.retry()))
+        const committed = await persistMessageSources({ ...scope, sources })
+        await delivered.promise
         expect(observed).toEqual(committed.map((part) => ({ id: part.id, titles: ["one", "two"] })))
       } finally { stop() }
     } })
