@@ -49,11 +49,10 @@ describe("bounded Session tree traversal", () => {
         expect(result.stdout).toContain("READY")
         return sibling
       } })
-      Database.transaction(db => Session.deleteExactTreeInProject(db, {
-        sessionID: root.id, projectID: root.projectID, expectedSessionIDs: [root.id, child.id],
-      }))
-      return { id: sibling.id, childID: child.id }
+      return { id: sibling.id, childID: child.id, rootID: root.id, projectID: root.projectID }
     } })
+    const deletion = await EngineService.deleteSession(sibling.rootID, { projectID: sibling.projectID })
+    expect(deletion).toMatchObject({ status: "physically_deleted", sessionHistoryRetained: false, residue: [] })
     await Database.awaitEffectIdle(30_000)
     expect(retired).toEqual([sibling.childID, "review"])
     await Instance.provide({ directory, fn: async () => {

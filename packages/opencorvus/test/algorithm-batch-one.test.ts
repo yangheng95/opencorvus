@@ -1077,7 +1077,7 @@ describe("worktree ownership critical section", () => {
         })
         expect({ replaced, failure: failure?.name, replacement, cleanup }).toEqual({
           replaced: true,
-          failure: "WorktreeRemoveFailedError",
+          failure: "WorktreeOccurrenceChangedError",
           replacement: "preserve\n",
           cleanup: {
             directory: worktree.directory,

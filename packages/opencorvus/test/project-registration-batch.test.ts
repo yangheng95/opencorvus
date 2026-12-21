@@ -1,13 +1,20 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
 import { ProjectDirectoryAdmission as Admission } from "@/project/directory-admission"
 import { Project } from "@/project/project"
+import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
+import { Database } from "@/storage/db"
 import { withTimeout } from "@/util/await-with-timeout"
 import { tmpdir } from "./fixture/fixture"
 import { resetMemoryDatabase } from "./fixture/memory"
 
+beforeEach(() => {
+  // The one-second bounds measure admission after database startup.
+  Database.Client()
+  currentRuntimeProcessOccurrence()
+})
 afterEach(resetMemoryDatabase)
 
 test("a cancelled batch settles its accepted registration and returns the original abort reason", async () => {
