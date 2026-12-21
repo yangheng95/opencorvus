@@ -51,7 +51,7 @@ export function topK(model: ProviderModel) {
 const WIDELY_SUPPORTED_EFFORTS = ["low", "medium", "high"]
 const OPENAI_EFFORTS = ["none", "minimal", ...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
 
-export function variants(model: ProviderModel): Record<string, Record<string, any>> {
+export function variants(model: ProviderModel): Record<string, Record<string, unknown>> {
   if (!model.capabilities.reasoning) return {}
 
   const id = model.id.toLowerCase()

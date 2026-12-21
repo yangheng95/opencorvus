@@ -19,7 +19,6 @@ import { withTimeout } from "@/util/await-with-timeout"
 import { recoverTaskArtifactsDuringBootstrap } from "@/task-artifact/recovery"
 import { withTaskArtifactPublication } from "@/task-artifact/store"
 import { compileBoard, compileConversationBoard } from "@/workbench/board"
-import { listTaskConversationAgentSessions } from "@/orchestrator/task-event"
 import { ProtocolStore } from "@/protocol/store"
 
 afterEach(resetMemoryDatabase)
@@ -61,7 +60,7 @@ test("control and conversation readers project bounded incidents with exact evid
       taskID, component: "build-host-observation", operation: "collect-git-workspace", reason,
     })
     const task = compileBoard({ taskID })
-    const conversation = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID)).board
+    const conversation = compileConversationBoard(taskID).board
     for (const board of [task, conversation]) {
       const incident = board.processIncidents.find(item => item.id === artifactID)!
       expect(incident.source).toBe("infrastructure")

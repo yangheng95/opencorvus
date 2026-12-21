@@ -5,7 +5,6 @@ import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
 import type { Model } from "@opencorvus-ai/sdk"
 import { Installation } from "../../installation"
 import { providerRequestOrigin } from "@/util/provider-response-observation"
-import { iife } from "@/util/iife"
 import { ManagedOAuthDeviceAuthorization, OAUTH_AUTHORIZATION_TIMEOUT_MS } from "../oauth-lifecycle"
 import { CopilotModels } from "./models"
 
@@ -15,6 +14,25 @@ const USER_API_VERSION = "2025-04-01"
 // Add a small safety buffer when polling to avoid hitting the server
 // slightly too early due to clock skew / timer drift.
 const OAUTH_POLLING_SAFETY_MARGIN_MS = 3000 // 3 seconds
+export function isCopilotVisionRequest(url: string, body: unknown): boolean {
+  function record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+  }
+  function some(value: unknown, match: (item: Record<string, unknown>) => boolean) {
+    return Array.isArray(value) && value.some((item: unknown) => record(item) && match(item))
+  }
+  if (!record(body)) return false
+  if (url.includes("completions")) {
+    return some(body.messages, message => some(message.content, part => part.type === "image_url"))
+  }
+  if ("input" in body) {
+    return some(body.input, item => item.type === "input_image" || some(item.content, part => part.type === "input_image"))
+  }
+  return some(body.messages, message => some(message.content, part =>
+    part.type === "image" || (part.type === "tool_result" && some(part.content, nested => nested.type === "image")),
+  ))
+}
+
 function normalizeDomain(url: string) {
   return url.replace(/^https?:\/\//, "").replace(/\/$/, "")
 }
@@ -120,48 +138,8 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
             const url = request instanceof URL ? request.href : typeof request === "string" ? request : request.url
             const origin = providerRequestOrigin(init)
             if (!origin) throw new Error("Copilot request requires a physical request origin")
-            const { isVision } = iife(() => {
-              const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
-
-              // Completions API
-              if (body?.messages && url.includes("completions")) {
-                return {
-                  isVision: body.messages.some(
-                    (msg: any) =>
-                      Array.isArray(msg.content) && msg.content.some((part: any) => part.type === "image_url"),
-                  ),
-                }
-              }
-
-              // Responses API
-              if (body?.input) {
-                return {
-                  isVision: body.input.some(
-                    (item: any) =>
-                      Array.isArray(item?.content) && item.content.some((part: any) => part.type === "input_image"),
-                  ),
-                }
-              }
-
-              // Messages API
-              if (body?.messages) {
-                return {
-                  isVision: body.messages.some(
-                    (item: any) =>
-                      Array.isArray(item?.content) &&
-                      item.content.some(
-                        (part: any) =>
-                          part?.type === "image" ||
-                          // images can be nested inside tool_result content
-                          (part?.type === "tool_result" &&
-                            Array.isArray(part?.content) &&
-                            part.content.some((nested: any) => nested?.type === "image")),
-                      ),
-                  ),
-                }
-              }
-              return { isVision: false }
-            })
+            const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
+            const isVision = isCopilotVisionRequest(url, body)
 
             const headers = new Headers(init?.headers)
             headers.delete("x-api-key")

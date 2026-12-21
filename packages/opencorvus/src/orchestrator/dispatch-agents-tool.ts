@@ -31,7 +31,7 @@ import { dispatchAgentExecutionContract, type DispatchAgentExecutionContract } f
 
 type DispatchAgentTool = {
   inputSchema: unknown
-  execute?: (...args: any[]) => any
+  execute?: unknown
 }
 
 type DispatchAgentsRuntime = {
@@ -102,7 +102,8 @@ function createDispatchAgentsToolWithRuntime(
   runtime: DispatchAgentsRuntime,
   child: DispatchAgentExecutionContract,
 ) {
-  if (!dispatchAgentTool.execute) throw new Error("dispatch_agents requires an executable dispatch_agent Tool")
+  const executeMember = dispatchAgentTool.execute
+  if (typeof executeMember !== "function") throw new Error("dispatch_agents requires an executable dispatch_agent Tool")
   const inputSchema = createDispatchAgentsInputSchema(child.inputSchema)
   const providerInputSchema = jsonSchema<z.infer<typeof inputSchema>>(
     z.toJSONSchema(inputSchema, { cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
@@ -216,7 +217,7 @@ function createDispatchAgentsToolWithRuntime(
           let result: DispatchCollectionMemberResult
           try {
             const outcome = DispatchOutcomeSchema.parse(
-              await dispatchAgentTool.execute!(member.request, {
+              await executeMember(member.request, {
                 ...(optionRecord as object),
                 toolCallId: outer.toolCallID,
                 opencorvus: {

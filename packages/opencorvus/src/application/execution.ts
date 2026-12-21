@@ -29,6 +29,7 @@ export const projectExecution = executionBinding<{
 }>("projectExecution")
 
 export const configEffects = executionBinding<{
+  reconcilePlugins: typeof import("@/plugin/host/state-and-services").reconcilePlugins
   agents: () => Promise<
     Pick<typeof import("@/agent/native-agent-registry-lifecycle").NativeAgentRegistryLifecycle, "reset" | "resetAll">
   >

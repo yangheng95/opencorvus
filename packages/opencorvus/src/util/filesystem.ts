@@ -159,7 +159,7 @@ export namespace Filesystem {
     return readFile(p, "utf-8")
   }
 
-  export async function readJson<T = any>(p: string): Promise<T> {
+  export async function readJson<T = unknown>(p: string): Promise<T> {
     return JSON.parse(await readFile(p, "utf-8"))
   }
 
@@ -376,7 +376,10 @@ export namespace Filesystem {
       await mkdir(dir, { recursive: true })
     }
 
-    const nodeStream = stream instanceof ReadableStream ? Readable.fromWeb(stream as any) : stream
+    const nodeStream =
+      stream instanceof ReadableStream
+        ? Readable.fromWeb(stream as unknown as import("node:stream/web").ReadableStream<Uint8Array>)
+        : stream
     const writeStream = createWriteStream(p)
     await pipeline(nodeStream, writeStream)
 

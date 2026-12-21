@@ -56,10 +56,10 @@ import { type CancelTaskOptions, type DestructiveTaskOptions } from "./contracts
 
 const log = Log.create({ service: "assistant" })
 
-export async function awaitTaskRootIngressSettled(task: TaskRow, inactivityTimeoutMs: number): Promise<void> {
+export async function awaitTaskRootIngressSettled(task: TaskRow, inactivityTimeoutMs: number, signal?: AbortSignal): Promise<void> {
   if (!task.session_id) return
   try {
-    await SessionPromptState.waitForTaskRootIngressIdle(task.session_id, inactivityTimeoutMs)
+    await SessionPromptState.waitForTaskRootIngressIdle(task.session_id, inactivityTimeoutMs, signal)
   } catch (cause) {
     throw createTaskCancellationIncomplete({
       taskID: task.id,

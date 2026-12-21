@@ -123,15 +123,14 @@ export function providerToolResultToModelOutput(args: unknown) {
 }
 
 export function createStructuredOutputTool(input: {
-  schema: Record<string, any>
+  schema: Record<string, unknown>
   onSuccess: (output: unknown) => void
 }): AITool {
   const { $schema, ...toolSchema } = input.schema
-  const inputSchema = jsonSchema(toolSchema as any)
+  const inputSchema = jsonSchema(toolSchema as import("@ai-sdk/provider").JSONSchema7)
   const payloadValidator = compileStructuredOutputPayloadValidator(toolSchema)
   return strictTool(
     tool({
-      id: "StructuredOutput" as any,
       description: STRUCTURED_OUTPUT_DESCRIPTION,
       inputSchema,
       async execute(args) {

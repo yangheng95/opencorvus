@@ -1,3 +1,4 @@
+import { Database } from "@/storage/db"
 import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
 import { ProtocolStore } from "@/protocol/store"
 import { Instance } from "@/project/instance"
@@ -93,23 +94,27 @@ export async function getTask(taskID: string) {
 export async function getProgress(taskID: string) {
   // Do NOT call syncTask here — it triggers synchronous evaluation inside the GET request,
   // which blocks for minutes and causes request timeouts. The poll loop drives state advancement.
-  const task = requireTaskInCurrentProject(taskID)
-  const item = listTaskRows([task])[0]
-  const board = compileBoard({ taskID })
-  return {
-    task: viewTask(task, { directory: item?.directory }),
-    goals: board.goals,
-    pendingInteractions: listInteractions(taskID)
-      .filter((item) => item.status === "pending")
-      .map(viewInteraction),
-    snapshots: listSnapshots(taskID).map(viewSnapshot),
-    ownedPromptSessions: listOwnedPromptSessionsForTask(taskID),
-  }
+  return Database.readSnapshot(() => {
+    const task = requireTaskInCurrentProject(taskID)
+    const item = listTaskRows([task])[0]
+    const board = compileBoard({ taskID })
+    return {
+      task: viewTask(task, { directory: item?.directory }),
+      goals: board.goals,
+      pendingInteractions: listInteractions(taskID)
+        .filter((item) => item.status === "pending")
+        .map(viewInteraction),
+      snapshots: listSnapshots(taskID).map(viewSnapshot),
+      ownedPromptSessions: listOwnedPromptSessionsForTask(taskID),
+    }
+  })
 }
 
 export async function getBrief(input: { taskID: string }) {
-  const task = requireTaskInCurrentProject(input.taskID)
-  const brief = compileBrief(task, listCurrentGoals(task.id))
+  const brief = Database.readSnapshot(() => {
+    const task = requireTaskInCurrentProject(input.taskID)
+    return compileBrief(task, listCurrentGoals(task.id))
+  })
   return TaskBrief.parse({
     content: brief.content,
     goals: brief.goals.map((goal) => ({
@@ -130,8 +135,10 @@ export async function getBrief(input: { taskID: string }) {
  * that did nothing. The parameter is gone rather than silently ignored.
  */
 export async function getBoard(taskID: string) {
-  requireTaskInCurrentProject(taskID)
-  return compileBoard({ taskID })
+  return Database.readSnapshot(() => {
+    requireTaskInCurrentProject(taskID)
+    return compileBoard({ taskID })
+  })
 }
 
 export async function getTaskRootIngressDebug(taskID: string) {

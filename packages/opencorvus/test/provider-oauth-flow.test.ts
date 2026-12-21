@@ -1210,7 +1210,8 @@ describe.serial("Provider OAuth flow occurrence", () => {
       metadata: { routers: "old" },
     }
     await Auth.set(PROVIDER, observed)
-    await Auth.updateApiMetadata(PROVIDER, observed, { routers: "current", routers_fetched_at: "123" })
+    const { generation } = await Auth.observe(PROVIDER)
+    expect(await Auth.updateApiMetadata(PROVIDER, generation, { routers: "current", routers_fetched_at: "123" })).toBe("updated")
     const updated = await Auth.get(PROVIDER)
 
     const replacement: Extract<Auth.Info, { type: "oauth" }> = {
@@ -1220,7 +1221,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       expires: 999,
     }
     await Auth.set(PROVIDER, replacement)
-    await Auth.updateApiMetadata(PROVIDER, observed, { routers: "stale" })
+    expect(await Auth.updateApiMetadata(PROVIDER, generation, { routers: "stale" })).toBe("generation_conflict")
 
     expect({ updated, current: await Auth.get(PROVIDER) }).toEqual({
       updated: {

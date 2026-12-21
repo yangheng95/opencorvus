@@ -311,7 +311,7 @@ export function dispatchAgentExecutionContract(tool: object) {
 export function createDispatchAgentTool(input: {
   taskID: string
   projectedAgents: readonly PromptProfileResolver.ResolvedProjectedAgent[]
-  adapterTool: (id: AgentDispatchAdapterID) => { execute?: (...args: any[]) => unknown }
+  adapterTool: (id: AgentDispatchAdapterID) => { execute?: unknown }
   signal?: AbortSignal
   openLineage: OpenDispatchAgentLineage
   runInWorktree: RunDispatchAgentInWorktree
@@ -324,7 +324,7 @@ export function createDispatchAgentTool(input: {
   }
   const workflowProjection = workflowProjectionFromProjectedAgents(input.projectedAgents)
   const agentsByID = new Map<string, DispatchBinding>()
-  const variants: z.ZodObject<any>[] = []
+  const variants: z.ZodObject<z.ZodRawShape>[] = []
   // These are one Provider contract shared by every target variant. Keeping
   // one schema identity lets the emitted JSON Schema reference the common
   // workflow/continuation definitions instead of inlining the same contract
@@ -406,7 +406,7 @@ export function createDispatchAgentTool(input: {
     const acceptedAdapterFields = Object.keys(publicAdapterInputSchema.shape).sort((a, b) => a.localeCompare(b))
     const execute = input.adapterTool(dispatchAdapterID).execute
     if (typeof execute !== "function") throw new Error(`Dispatch adapter ${dispatchAdapterID} has no internal executor`)
-    agentsByID.set(agentID, { projectedAgent, execute })
+    agentsByID.set(agentID, { projectedAgent, execute: (args, context) => execute(args, context) })
     const commonShape = {
       target: z
         .literal(agentID)
@@ -450,7 +450,9 @@ export function createDispatchAgentTool(input: {
     )
   }
 
-  const dispatchSchema = z.discriminatedUnion("target", variants as [z.ZodObject<any>, ...z.ZodObject<any>[]])
+  const [firstVariant, ...remainingVariants] = variants
+  if (!firstVariant) throw new Error("Dispatch requires a projected agent")
+  const dispatchSchema = z.discriminatedUnion("target", [firstVariant, ...remainingVariants])
   const inputSchema = z
     .object({
       dispatch: dispatchSchema.describe(

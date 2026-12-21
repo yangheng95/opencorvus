@@ -480,7 +480,7 @@ export namespace SessionProcessor {
                     input: cloneToolInputForPersistence(staged.state.input),
                     time: { start: toolStartTime(staged) },
                   },
-                  ...(metadata ? { metadata: metadata as Record<string, any> } : {}),
+                  ...(metadata ? { metadata: metadata as Record<string, unknown> } : {}),
                 }
                 const part = signal
                   ? await processorSession.updatePartWithSignal(signal, nextPart)
@@ -1737,7 +1737,7 @@ export namespace SessionProcessor {
                 await SessionSummary.summarize({ sessionID: input.sessionID })
               }
             }
-          } catch (e: any) {
+          } catch (e: unknown) {
             await abortSpeculativeExecutions(speculativeStepExecutions)
             // A terminal preparation error still needs a real assistant and
             // its accepted inputs before publishing the failure.

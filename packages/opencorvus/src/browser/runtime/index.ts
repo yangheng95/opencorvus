@@ -24,8 +24,8 @@ export namespace BrowserRuntime {
         handleSIGHUP: false
         handleSIGINT: false
         handleSIGTERM: false
-      }): Promise<any>
-      connectOverCDP(endpointURL: string, input: { timeout: number; headers?: Record<string, string>; noDefaults?: boolean }): Promise<any>
+      }): Promise<import("playwright-core").Browser>
+      connectOverCDP(endpointURL: string, input: { timeout: number; headers?: Record<string, string>; noDefaults?: boolean }): Promise<import("playwright-core").Browser>
     }
   }
 
@@ -302,7 +302,7 @@ export namespace BrowserRuntime {
     args?: string[]
     proxyServer?: string
     timeoutMs?: number
-  }): Promise<any> {
+  }): Promise<import("playwright-core").Browser> {
     if (typeof Bun !== "undefined") {
       throw new RuntimeError({
         code: "browser_launch_failed",

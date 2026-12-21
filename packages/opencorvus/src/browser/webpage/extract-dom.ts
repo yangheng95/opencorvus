@@ -167,8 +167,7 @@ export function browserExtract(args: {
         val !== "0px" &&
         val !== "rgba(0, 0, 0, 0)"
       ) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(styles as any)[prop] = val
+        styles[prop] = val
       }
     }
 

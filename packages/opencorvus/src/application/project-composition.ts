@@ -19,6 +19,7 @@ projectLifecycle.install({
 })
 
 configEffects.install({
+  reconcilePlugins: async config => (await import("@/plugin/host/state-and-services")).reconcilePlugins(config),
   agents: async () => (await import("@/agent/native-agent-registry-lifecycle")).NativeAgentRegistryLifecycle,
   validate: async (input) => (await import("@/config/candidate-validation")).validateConfigCandidate(input),
   provider: async () => (await import("@/provider/provider")).Provider,

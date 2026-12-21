@@ -152,11 +152,17 @@ export namespace GlobalUserMemory {
     const { snapshot, sources, diff, live } = Database.transaction((db) => {
       const stored = readStoredEnvelope(db) ?? initialGlobalEnvelope()
       const currentSources = collectActiveGlobalSources(db)
+      const changes = diffGlobalSources(stored.consolidatedSources, currentSources)
+      const admitted = new Set(changes.evidence)
       return {
         snapshot: stored,
-        sources: currentSources.sources,
+        sources: changes.evidence,
         live: currentSources.live,
-        diff: diffGlobalSources(stored.consolidatedSources, currentSources),
+        diff: {
+          ...changes,
+          added: changes.added.filter(source => admitted.has(source)),
+          updated: changes.updated.filter(source => admitted.has(source)),
+        },
       }
     })
 

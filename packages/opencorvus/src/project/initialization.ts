@@ -235,11 +235,10 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
         projectID: Instance.project.id, projectDirectory: Instance.directory, signal,
       }),
     )
-    if (report.status === "corrupt") {
-      Log.Default.error("task artifact corruption isolated during project open", {
-        ...lifecycleContext,
-        ...report.error,
-      })
+    if (report.status !== "completed") {
+      for (const failure of report.failures) {
+        Log.Default.error("task artifact recovery failed during project open", { ...lifecycleContext, ...failure })
+      }
     }
   })
   await mountIndependentPostGcSubsystems()

@@ -211,11 +211,11 @@ const interleavedReasoning: NormalizeMessages = (msgs, model) => {
   return msgs.map((msg) => {
     if (msg.role === "assistant" && Array.isArray(msg.content)) {
       const contentWithInlineThink = msg.content
-      const reasoningParts = contentWithInlineThink.filter((part: any) => part.type === "reasoning")
-      const reasoningText = reasoningParts.map((part: any) => part.text).join("")
-      const existingReasoningText = (msg.providerOptions as any)?.openaiCompatible?.[field]
-      const filteredContent = contentWithInlineThink.filter((part: any) => part.type !== "reasoning")
-      const hasToolCalls = filteredContent.some((part: any) => part.type === "tool-call")
+      const reasoningParts = contentWithInlineThink.filter((part) => part.type === "reasoning")
+      const reasoningText = reasoningParts.map((part) => part.text).join("")
+      const existingReasoningText = msg.providerOptions?.openaiCompatible?.[field]
+      const filteredContent = contentWithInlineThink.filter((part) => part.type !== "reasoning")
+      const hasToolCalls = filteredContent.some((part) => part.type === "tool-call")
       if (reasoningParts.length === 0 && existingReasoningText === undefined && !hasToolCalls) {
         return msg
       }
@@ -226,7 +226,7 @@ const interleavedReasoning: NormalizeMessages = (msgs, model) => {
         providerOptions: {
           ...msg.providerOptions,
           openaiCompatible: {
-            ...(msg.providerOptions as any)?.openaiCompatible,
+            ...msg.providerOptions?.openaiCompatible,
             [field]: reasoningParts.length > 0 ? reasoningText : (existingReasoningText ?? ""),
           },
         },

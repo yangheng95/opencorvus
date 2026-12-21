@@ -1,4 +1,4 @@
-import { missionExecution } from "@/application/execution"
+import { missionExecution, sessionExecution } from "@/application/execution"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Bus } from "@/bus"
@@ -85,12 +85,13 @@ export type MissionRetentionCommitResult<T> = { status: "committed"; value: T } 
  * occurrence and absence of a delete intent are proved under the same write
  * lock as the projection update, so a wake or delete request linearizes first.
  */
-export function commitMissionArchiveRetention(input: {
+export async function commitMissionArchiveRetention(input: {
   missionID: string
   sessionID: string
   expectedClosureEventID: string
   archived: boolean
-}): MissionRetentionCommitResult<Session.Info> {
+}): Promise<MissionRetentionCommitResult<Session.Info>> {
+  const pauseGoal = input.archived ? await sessionExecution.get().archiveGoal() : undefined
   return Database.immediateTransaction((db) => {
     const intent = currentMissionDeleteRetentionIntentInTransaction(db, input.sessionID)
     if (intent) throw deleteRequestedError(intent)
@@ -102,6 +103,7 @@ export function commitMissionArchiveRetention(input: {
     if (closure.state !== "closed" || closure.eventID !== input.expectedClosureEventID) {
       return { status: "occurrence_changed" as const }
     }
+    pauseGoal?.({ sessionID: input.sessionID })
     const now = Date.now()
     const row = db
       .update(SessionTable)
@@ -282,6 +284,14 @@ export async function resumeMissionDeleteRetention(input: {
     await missionExecution.get().deleteSession(intent.sessionID, {
       deleteTasks: true,
       projectID: input.projectID,
+      signal: deadline.signal,
+      assertDeletionOwner: db => assertControlLeaseInTransaction(db, {
+        target: "lifecycle",
+        targetID,
+        leaseID: acquired.lease.id,
+        ownerOccurrenceID,
+        now: Date.now(),
+      }),
       cancellationOrigin: cancellationOrigin(intent),
     })
     if (renewalFailure) throw renewalFailure

@@ -40,6 +40,7 @@ import { CreateTaskInput } from "@/engine/model"
 import { installInProcessServerApp } from "./in-process-client"
 import { projectRouteContextKind } from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
+import { initializeEventProjectRecovery } from "@/engine/host-recovery"
 import { AutomationService } from "@/scheduler/automation-service"
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
 import { Scheduler } from "@/scheduler"
@@ -842,6 +843,7 @@ export namespace Server {
       configureCorsOrigins(opts.cors)
       if (initializeGlobalServices) {
         initializeGlobalAutomation()
+        initializeEventProjectRecovery()
         SchedulerMessageDeliveryService.initGlobal()
       }
 

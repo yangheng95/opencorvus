@@ -246,6 +246,15 @@ describe("TaskArtifact bootstrap batch digest verification and recovery", () => 
         }
         await fs.writeFile(lateTarget, Buffer.from("corrupted-17\n"))
 
+        const authority = { projectID: Instance.project.id, projectDirectory: project.path, taskID }
+        const mismatch = { ...lateRef, bytes: lateRef.bytes + 1 }
+        await expect(verifyTaskArtifactRefs({ ...authority, refs: [secondRef, mismatch] }))
+          .rejects.toThrow("TaskArtifactStore: artifact bytes do not match ref")
+        await expect(verifyTaskArtifactRefs({ ...authority, refs: [mismatch, secondRef] }))
+          .rejects.toThrow("TaskArtifactStore: artifact ref does not match its manifest")
+        await expect(verifyTaskArtifactRefs({ ...authority, refs: [secondRef, { ...lateRef, bytes: -1 }] }))
+          .rejects.toThrow("TaskArtifactStore: artifact bytes do not match ref")
+
         await expect(
           verifyTaskArtifactRefs({
             projectID: Instance.project.id,
@@ -261,11 +270,12 @@ describe("TaskArtifact bootstrap batch digest verification and recovery", () => 
         })
         expect(report).toEqual({
           status: "corrupt",
-          error: {
+          removed: [],
+          failures: [{ taskID, status: "corrupt", error: {
             name: "Error",
             message: `TaskArtifact recovery found an invalid resource reference in Engine Artifact ${artifactID}@${row.catalog_revision}: ${secondRef.tree}/${secondRef.path}`,
             cause: "Error: TaskArtifactStore: artifact bytes do not match ref",
-          },
+          } }],
         })
 
         const snapshotsAfter = await listTaskArtifactSnapshots({
@@ -370,3 +380,34 @@ test("a new database at the same path preserves the other database's published T
     expect(await fs.readFile(published.file, "utf8")).toBe("foreign evidence")
   } })
 })
+
+test("bootstrap reports a corrupt reservation per Task and still reclaims a healthy sibling", async () => {
+  await using project = await memoryProject("wave62-artifact-isolation")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const owner = { projectDirectory: project.path, projectID: Instance.project.id }
+    async function orphan() {
+      const taskID = await createEstablishedTask(project.path)
+      const sourcePath = path.join(ProjectRuntimePaths.taskRoot(project.path, taskID), "report.txt")
+      await fs.mkdir(path.dirname(sourcePath), { recursive: true })
+      await fs.writeFile(sourcePath, "reviewed")
+      const { snapshot } = await publishEngineArtifactResources({
+        ...owner, taskID, producer: { owner_kind: "core", component_id: "contract", operation_id: "publish" },
+        files: [{ sourcePath, resourcePath: "report.txt", mediaType: "text/plain" }],
+      })
+      return { taskID, root: ProjectRuntimePaths.taskArtifactSnapshotRoot(project.path, taskID, snapshot.snapshot_id) }
+    }
+    const damaged = await orphan()
+    const healthy = await orphan()
+    const sequences = ProjectRuntimePaths.taskArtifactPublicationSequenceRoot(project.path, damaged.taskID)
+    await fs.writeFile(path.join(sequences, "1"), "damaged\n")
+    expect(await recoverTaskArtifactsDuringBootstrap(owner)).toMatchObject({
+      status: "corrupt",
+      failures: [{ taskID: damaged.taskID, status: "corrupt", error: {
+        message: "TaskArtifactStore: publication sequence reservation 1 is corrupt",
+      } }],
+      removed: [healthy.root],
+    })
+    await fs.writeFile(path.join(sequences, "1"), "1\n")
+    expect(await recoverTaskArtifactsDuringBootstrap(owner)).toEqual({ status: "completed", removed: [damaged.root] })
+  } })
+}, 60000)

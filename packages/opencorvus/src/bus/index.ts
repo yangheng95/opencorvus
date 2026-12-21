@@ -89,9 +89,9 @@ export namespace Bus {
   }
 
   function publishPrepared(
-    payload: Envelope<any>,
+    payload: Envelope,
     directory: string,
-    subscriptions: Map<any, Subscription[]>,
+    subscriptions: Map<string, Subscription[]>,
     ownerSignal?: AbortSignal,
   ): Publication {
     let result: Promise<void>
@@ -130,10 +130,17 @@ export namespace Bus {
     return observed
   }
 
+  function recordEnvelope(event: Envelope): Envelope<Record<string, unknown>> {
+    if (!event.properties || typeof event.properties !== "object" || Array.isArray(event.properties)) {
+      throw new TypeError("Bus event properties must be a record: " + event.type)
+    }
+    return event as Envelope<Record<string, unknown>>
+  }
+
   async function executePublication(
-    payload: Envelope<any>,
+    payload: Envelope,
     directory: string,
-    subscriptions: Map<any, Subscription[]>,
+    subscriptions: Map<string, Subscription[]>,
     signal: AbortSignal,
   ): Promise<void> {
     signal.throwIfAborted()
@@ -159,7 +166,7 @@ export namespace Bus {
       })
     }
     signal.addEventListener("abort", observeAbort, { once: true })
-    const deliveryPayload = { ...payload } as Envelope<any>
+    const deliveryPayload = { ...payload } as Envelope
     Object.defineProperty(deliveryPayload, "signal", { value: signal, enumerable: false })
     const failures: unknown[] = []
     try {
@@ -172,7 +179,7 @@ export namespace Bus {
       activity.phase = "global"
       try {
         await subscriberScope.provide(signal,
-          () => GlobalBus.emitAndWait("event", { directory, payload: deliveryPayload }))
+          () => GlobalBus.emitAndWait("event", { directory, payload: recordEnvelope(deliveryPayload) }))
       } catch (error) {
         failures.push(error)
       }
@@ -203,7 +210,7 @@ export namespace Bus {
       )
   }
 
-  function retryPrepared(payload: Envelope<any>, directory: string): Publication {
+  function retryPrepared(payload: Envelope, directory: string): Publication {
     let reservation: RuntimeExecutionReservation | undefined
     let operation: Promise<void>
     try {
@@ -472,7 +479,7 @@ export namespace Bus {
     }
     Database.use((db) => assertPublicationOwner(db, row))
     const deferred = deferredPhases(row)
-    const payload: Envelope<any> = {
+    const payload: Envelope = {
       occurrenceID: row.occurrence_id,
       type: row.event_type,
       properties: row.properties,
@@ -505,7 +512,7 @@ export namespace Bus {
     )
     if (!deferred.has("global") && !phaseSettled(row, "global")) {
       try {
-        const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload }).map((target) => ({
+        const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload: recordEnvelope(payload) }).map((target) => ({
           id: target.id,
           durable: target.durable,
           effectContract: target.effectContract,
@@ -661,7 +668,7 @@ export namespace Bus {
   // Only transaction-owned, explicitly rebuildable projections can be live.
   // Freeze the transient recipients in the writer snapshot so that a later
   // scheduler definition cannot consume this change during post-commit drain.
-  function localProjection(db: Database.TxOrDb, projectID: string, payload: Envelope<any>) {
+  function localProjection(db: Database.TxOrDb, projectID: string, payload: Envelope) {
     if (GlobalBus.hasDurableTargets() || (!state().features.taskControlPlane && requiresControl(payload.type))) return
     const recipients = new Map<string, Subscription[]>()
     let definitionsChecked = false
@@ -963,7 +970,7 @@ export namespace Bus {
     callback: (event: Envelope<z.infer<Definition["properties"]>, Definition["type"]>) => unknown | Promise<unknown>,
     options?: { durableID: string; effect: "idempotent_by_occurrence" },
   ) {
-    return raw(def.type, callback, options)
+    return raw(def.type, event => callback(event as Envelope<z.output<Definition["properties"]>, Definition["type"]>), options, undefined, callback)
   }
 
   export class TransactionalPublicationRequiredError extends Error {
@@ -985,8 +992,8 @@ export namespace Bus {
     options: { durableID: string; effect: "idempotent_by_occurrence" },
     ..._synchronousOnly: Result extends PromiseLike<unknown> ? [never] : []
   ) {
-    const transaction = (event: Envelope<any>, db: Database.TxOrDb): void => {
-      const result = callback(event, db)
+    const transaction = (event: Envelope, db: Database.TxOrDb): void => {
+      const result = callback(event as Envelope<z.output<Definition["properties"]>, Definition["type"]>, db)
       if (result && typeof (result as unknown as PromiseLike<unknown>).then === "function") {
         throw new TypeError(`Transactional Bus subscriber ${options.durableID} must complete synchronously`)
       }
@@ -1026,10 +1033,10 @@ export namespace Bus {
   }
 
   export function subscribeAll(
-    callback: (event: any) => unknown | Promise<unknown>,
+    callback: (event: Envelope<Record<string, unknown>>) => unknown | Promise<unknown>,
     options?: WildcardSubscription,
   ) {
-    return raw("*", callback, options)
+    return raw("*", event => callback(recordEnvelope(event)), options, undefined, callback)
   }
 
   export function subscriptionStats() {
@@ -1118,7 +1125,7 @@ export namespace Bus {
 
   function raw(
     type: string,
-    callback: (event: any) => unknown | Promise<unknown>,
+    callback: (event: Envelope) => unknown | Promise<unknown>,
     scope?: WildcardSubscription,
     transaction?: Subscription["transaction"],
     callbackIdentity: unknown = callback,

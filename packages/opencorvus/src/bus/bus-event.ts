@@ -84,7 +84,7 @@ export namespace BusEvent {
           })
       })
     return z
-      .discriminatedUnion("type", payloadSchemas as any)
+      .discriminatedUnion("type", payloadSchemas as [typeof payloadSchemas[number], ...typeof payloadSchemas])
       .meta({
         ref: "Event",
       })

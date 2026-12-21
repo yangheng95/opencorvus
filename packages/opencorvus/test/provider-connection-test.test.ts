@@ -73,6 +73,7 @@ beforeAll(async () => {
   originalCatalog = await readFile(ModelsDev.catalogPath(), "utf8")
   project = await memoryProject("provider-connection-test")
   projectPath = path.join(project.path, ".opencorvus", "opencorvus.jsonc")
+  await mkdir(path.dirname(authPath), { recursive: true })
   await mkdir(path.dirname(projectPath), { recursive: true })
 
   // A real loopback TCP/SSE participant exercises the production SDK and stream.

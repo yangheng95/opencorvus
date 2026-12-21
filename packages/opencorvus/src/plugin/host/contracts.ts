@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { type ParseError, parse as parseJsonc } from "jsonc-parser"
 import type { Hooks, PluginServiceRegistration } from "@opencorvus-ai/plugin"
 import type { PhysicalProviderHooks } from "../physical-provider-hooks"
 import { Log } from "../../util/log"
@@ -76,3 +79,14 @@ export const PluginManifest = z.object({
     }),
   ),
 })
+
+export function readPluginManifest(plugin: string) {
+  const manifestPath = plugin.startsWith("file://") ? fileURLToPath(plugin) : plugin
+  const raw = readFileSync(manifestPath, "utf8")
+  const errors: ParseError[] = []
+  const parsed: unknown = manifestPath.endsWith(".jsonc")
+    ? parseJsonc(raw, errors, { allowTrailingComma: true })
+    : JSON.parse(raw)
+  if (errors.length) throw new Error(`Invalid plugin manifest ${plugin} at offset ${errors[0]!.offset}`)
+  return { manifestPath, raw, manifest: PluginManifest.parse(parsed) }
+}

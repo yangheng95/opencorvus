@@ -201,7 +201,6 @@ export async function finalizeStandardToolResult<
     final = containsInlineBase64DataUrl(output)
       ? await materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, signal: input.abortSignal, value: output })
       : output
-    input.abortSignal?.throwIfAborted()
     return final
   } finally {
     settleInstructions?.(final)

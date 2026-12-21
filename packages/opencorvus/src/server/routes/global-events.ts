@@ -59,10 +59,10 @@ export function GlobalEventRoutes() {
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          let handler = (_event: any) => {}
+          let handler = (_event: import("@/bus/global").GlobalEvent) => {}
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
-          handler = bind((event: any) => {
+          handler = bind((event: import("@/bus/global").GlobalEvent) => {
             if (toolProgressSuperseded(event.payload)) return
             void writeData(JSON.stringify(event))
           })

@@ -73,7 +73,7 @@ cli
 try {
   await cli.parseAsync()
 } catch (e) {
-  let data: Record<string, any> = {}
+  let data: Record<string, unknown> = {}
   if (e instanceof NamedError) {
     const obj = e.toObject()
     Object.assign(data, {

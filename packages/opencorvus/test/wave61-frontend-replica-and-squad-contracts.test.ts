@@ -27,7 +27,6 @@ import type { TaskToolExecutionScope } from "../src/tool/task-tool-execution-sco
 import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
-import prepareSourceContext from "@squads/frontend-replica/agents/frontend-replica-source-researcher/tools/prepare-source-context"
 import {
   renderSourceDomProject,
   renderSourceDomRuntimeTs,
@@ -315,14 +314,9 @@ test("all seven compiler sidecars survive immutable Task Artifact publication, m
     const locator = await invoke(
       researcher,
       "frontend-replica/" + researcher + "/prepare-source-context",
-      async ({ context }) =>
+      async ({ execute }) =>
         TaskArtifactSnapshotLocatorSchema.parse(
-          JSON.parse(
-            await prepareSourceContext.execute(
-              prepareSourceContext.inputSchema.parse({ webpage_evidence_path: evidence.relative }),
-              context,
-            ),
-          ),
+          JSON.parse(await execute({ webpage_evidence_path: evidence.relative })),
         ),
     )
     const modeler = "frontend-replica-interface-modeler"

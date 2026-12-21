@@ -11,7 +11,8 @@ import {
 import { assertTaskArtifactReadAuthority, withTaskArtifactPublication, taskArtifactOwnership } from "./authority"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
-import { readRegularFile } from "./verified-window"
+import { joinAll, mapBounded } from "@/util/queue"
+import { readRegularFile, BATCH_VERIFY_CONCURRENCY } from "./verified-window"
 import { publishEngineResourceSnapshot } from "./commit"
 import { type TaskArtifactReadAuthority } from "./contracts"
 import { Lock } from "@/util/lock"
@@ -30,6 +31,7 @@ export async function publishEngineArtifactResources(input: {
   projectID: string
   projectDirectory: string
   taskID: string
+  signal?: AbortSignal
   producer: ArtifactProducer
   files: readonly {
     sourcePath: string
@@ -44,24 +46,26 @@ export async function publishEngineArtifactResources(input: {
   }
   assertTaskArtifactReadAuthority(authority)
   const taskRuntimeRoot = path.resolve(ProjectRuntimePaths.taskRoot(input.projectDirectory, input.taskID))
-  const resources = await Promise.all(
-    input.files.map(async (file, index) => {
+  const resources = await mapBounded(
+    [...input.files.entries()], BATCH_VERIFY_CONCURRENCY, async ([index, file]) => {
+      input.signal?.throwIfAborted()
       const sourcePath = path.resolve(file.sourcePath)
       if (!Filesystem.contains(taskRuntimeRoot, sourcePath)) {
         throw new Error(`Engine Artifact resource source is outside Task runtime: ${file.sourcePath}`)
       }
-      const [realTaskRoot, realSourcePath] = await Promise.all([fs.realpath(taskRuntimeRoot), fs.realpath(sourcePath)])
+      const [realTaskRoot, realSourcePath] = await joinAll([fs.realpath(taskRuntimeRoot), fs.realpath(sourcePath)])
       if (!Filesystem.contains(realTaskRoot, realSourcePath)) {
         throw new Error(`Engine Artifact resource source resolves outside Task runtime: ${file.sourcePath}`)
       }
       return {
         path: `${String(index).padStart(4, "0")}/${TaskArtifactRelativePathSchema.parse(file.resourcePath)}`,
         mediaType: file.mediaType,
-        bytes: await readRegularFile(sourcePath, "Engine Artifact resource source"),
+        bytes: await readRegularFile(sourcePath, "Engine Artifact resource source", undefined, input.signal),
       }
-    }),
+    },
   )
   return publishEngineResourceSnapshot({
+    signal: input.signal,
     targetProjectID: input.projectID,
     targetProjectDirectory: input.projectDirectory,
     targetTaskID: input.taskID,
@@ -75,13 +79,14 @@ export async function publishEngineArtifactResources(input: {
 export async function discardEngineArtifactResources(
   input: TaskArtifactReadAuthority & {
     snapshot: TaskArtifactSnapshotIdentity
+    signal?: AbortSignal
   },
 ): Promise<boolean> {
-  return withTaskArtifactPublication([input], () => discardUnreferencedSnapshot(input))
+  return withTaskArtifactPublication([input], () => discardUnreferencedSnapshot(input), input.signal)
 }
 
 async function discardUnreferencedSnapshot(
-  input: TaskArtifactReadAuthority & { snapshot: TaskArtifactSnapshotIdentity },
+  input: TaskArtifactReadAuthority & { snapshot: TaskArtifactSnapshotIdentity; signal?: AbortSignal },
 ) {
   assertTaskArtifactReadAuthority(input)
   if (input.snapshot.project_id !== input.projectID || input.snapshot.task_id !== input.taskID) {
@@ -92,7 +97,7 @@ async function discardUnreferencedSnapshot(
     // The catalog lock is intentionally non-reentrant. Verify through the
     // unlocked catalog reader while this write lock owns the complete Task
     // snapshot namespace.
-    const records = await listCommittedSnapshotRecordsUnlocked(input)
+    const records = await listCommittedSnapshotRecordsUnlocked(input, undefined, input.signal)
     const record = records.find((candidate) => candidate.identity.snapshot_id === input.snapshot.snapshot_id)
     if (!record) {
       throw new Error("Engine Artifact resource cleanup snapshot does not exist")
@@ -141,6 +146,7 @@ async function discardUnreferencedSnapshot(
       return false
     })
     if (referenced) return false
+    input.signal?.throwIfAborted()
     await removeExact(root, "Engine Artifact resource cleanup")
     await syncDirectoryMetadata(path.dirname(root), "Engine Artifact resource cleanup catalog")
     return true

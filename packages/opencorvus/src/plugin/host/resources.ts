@@ -1,5 +1,4 @@
 import type { PluginResources, PluginResourceManifestEntry, PluginResource } from "@opencorvus-ai/plugin"
-import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { capturePluginResource, publishPluginResource } from "./artifacts"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
@@ -11,10 +10,6 @@ export function emptyResources(): PluginResources {
       throw new Error(`Plugin resource not available: ${id}`)
     },
   }
-}
-
-export function pluginManifestPath(plugin: string) {
-  return plugin.startsWith("file://") ? fileURLToPath(plugin) : plugin
 }
 
 function pluginManifestResourceRoot(manifestPath: string) {

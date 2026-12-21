@@ -1,9 +1,19 @@
-import type { Argv, CommandModule } from "yargs"
+import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs"
 import { commands } from "./command-info"
 import { localized } from "./interactive/i18n"
 
-function lazy(info: { command: string; describe: string }, load: () => Promise<CommandModule<any, any>>) {
-  return { ...info, load }
+function lazy<Input, Output>(info: { command: string; describe: string }, load: () => Promise<CommandModule<Input, Output>>) {
+  return {
+    ...info,
+    async load() {
+      const command = await load()
+      return {
+        builder: command.builder,
+        // yargs invokes this handler only after this command's builder ran.
+        handler: (options: ArgumentsCamelCase<{}>) => command.handler(options as ArgumentsCamelCase<Output>),
+      }
+    },
+  }
 }
 
 const groups = {

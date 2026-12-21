@@ -90,7 +90,9 @@ function artifactMetadata(item: Pick<ArtifactRow, "id" | "task_id" | "catalog_re
 }
 
 export function compileBoard(input: { taskID: string }) {
-  const { artifacts, ...board } = buildBoard(input.taskID, listTaskConversationAgentSessions(input.taskID), "control")
+  const { artifacts, ...board } = Database.readSnapshot(() =>
+    buildBoard(input.taskID, listTaskConversationAgentSessions(input.taskID), "control"),
+  )
   const entries = artifacts.map(item => ({
     ...artifactMetadata(item),
     payload: undefined as Record<string, unknown> | undefined,
@@ -123,33 +125,36 @@ function recentArtifactIDs(db: Database.TxOrDb, taskID: string) {
 }
 
 /** Conversation refreshes never materialize the control board's diagnostic payloads. */
-export function compileConversationBoard(taskID: string, sessions: readonly ConversationAgentSessionLedgerRow[]) {
-  const { artifacts, executionProjection, ...fields } = buildBoard(taskID, sessions, "conversation")
-  const a = EngineArtifactTable
-  const recent = Database.use(db => db.select({
-    id: a.id, task_id: a.task_id, kind: a.kind, label: a.label,
-    catalog_revision: a.catalog_revision, payload_sha256: a.payload_sha256,
-    time_created: a.time_created, time_updated: a.time_updated,
-  }).from(a).where(inArray(a.id, recentArtifactIDs(db, taskID)))
-    .orderBy(desc(a.time_created), desc(a.id)).all())
-  const board = versionedBoard({
-    ...fields,
-    artifacts: recent.reverse().map(artifactMetadata),
-    buildObservations: artifacts.filter(item => item.kind === "build_host_observation").map(item => {
-      const observation = viewBuildHostObservationArtifact(item)
-      return {
-        id: item.id, session_id: observation.session_id, task_id: observation.task_id,
-        contribution_commit_ref: observation.commit_ref, published_commit_ref: observation.published_commit_ref,
-        diff_base_ref: observation.diff_base_ref, diff_head_ref: observation.diff_head_ref, diffs: observation.diffs,
-      }
-    }),
-    executionProjection: {
-      ...executionProjection,
-      total: executionProjection.occurrences.length,
-      occurrences: conversationExecutionWindow(executionProjection.occurrences).map(({ events, ...summary }) => summary),
-    },
+export function compileConversationBoard(taskID: string) {
+  return Database.readSnapshot(() => {
+    const sessions = listTaskConversationAgentSessions(taskID)
+    const { artifacts, executionProjection, ...fields } = buildBoard(taskID, sessions, "conversation")
+    const a = EngineArtifactTable
+    const recent = Database.use(db => db.select({
+      id: a.id, task_id: a.task_id, kind: a.kind, label: a.label,
+      catalog_revision: a.catalog_revision, payload_sha256: a.payload_sha256,
+      time_created: a.time_created, time_updated: a.time_updated,
+    }).from(a).where(inArray(a.id, recentArtifactIDs(db, taskID)))
+      .orderBy(desc(a.time_created), desc(a.id)).all())
+    const board = versionedBoard({
+      ...fields,
+      artifacts: recent.reverse().map(artifactMetadata),
+      buildObservations: artifacts.filter(item => item.kind === "build_host_observation").map(item => {
+        const observation = viewBuildHostObservationArtifact(item)
+        return {
+          id: item.id, session_id: observation.session_id, task_id: observation.task_id,
+          contribution_commit_ref: observation.commit_ref, published_commit_ref: observation.published_commit_ref,
+          diff_base_ref: observation.diff_base_ref, diff_head_ref: observation.diff_head_ref, diffs: observation.diffs,
+        }
+      }),
+      executionProjection: {
+        ...executionProjection,
+        total: executionProjection.occurrences.length,
+        occurrences: conversationExecutionWindow(executionProjection.occurrences).map(({ events, ...summary }) => summary),
+      },
+    })
+    return { board, executionProjection, agentSessions: sessions }
   })
-  return { board, executionProjection }
 }
 
 function readTaskFacts(

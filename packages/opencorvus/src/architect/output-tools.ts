@@ -164,7 +164,7 @@ const ManageGoalActionInputSchemas = {
   register_goal: ArchitectGoalContractFieldsSchema,
   modify_goal: ModifyGoalToolInputSchema,
   remove_goal: RemoveGoalToolInputSchema,
-} satisfies Record<string, z.ZodObject<any>>
+} satisfies Record<string, z.ZodObject<z.ZodRawShape>>
 
 type ManageGoalActionName = keyof typeof ManageGoalActionInputSchemas
 
@@ -182,9 +182,7 @@ const ManageGoalUnionFields = [
   ...new Set(MANAGE_GOAL_ACTION_NAMES.flatMap((action) => [...ManageGoalActionFieldSets[action]])),
 ]
 
-const ManageGoalInputSchema = z.discriminatedUnion(
-  "action",
-  MANAGE_GOAL_ACTION_NAMES.map((action) =>
+const manageGoalVariants = MANAGE_GOAL_ACTION_NAMES.map((action) =>
     ManageGoalActionInputSchemas[action].safeExtend({
       ...Object.fromEntries(
         ManageGoalUnionFields.filter((field) => !ManageGoalActionFieldSets[action].has(field)).map((field) => [
@@ -199,7 +197,10 @@ const ManageGoalInputSchema = z.discriminatedUnion(
       ),
       action: z.literal(action).describe("Delivery Slice contract mutation to record through the single Architect Goal tool."),
     }),
-  ) as any,
+  )
+if (manageGoalVariants.length === 0) throw new Error("Expected at least one management action")
+const ManageGoalInputSchema = z.discriminatedUnion(
+  "action", [manageGoalVariants[0]!, ...manageGoalVariants.slice(1)],
 )
 
 function normalizedManageGoalActionInput(

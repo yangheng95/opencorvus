@@ -96,6 +96,7 @@ export async function publishEngineResourceSnapshot(input: {
   targetProjectID: string
   targetProjectDirectory: string
   targetTaskID: string
+  signal?: AbortSignal
   allowUncommittedTarget: boolean
   producer: ArtifactProducer
   files: readonly EngineResourceFile[]
@@ -161,6 +162,7 @@ export async function publishEngineResourceSnapshot(input: {
         publication_sequence: await reservePublicationSequence(
           targetScope,
           input.allowUncommittedTarget ? () => undefined : () => assertTaskArtifactReadAuthority(targetScope),
+          input.signal,
         ),
         created_at_ms: Date.now(),
         producer: input.producer,
@@ -212,5 +214,5 @@ export async function publishEngineResourceSnapshot(input: {
     } finally {
       publicationLock[Symbol.dispose]()
     }
-  })
+  }, input.signal)
 }

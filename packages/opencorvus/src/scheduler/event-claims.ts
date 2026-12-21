@@ -63,21 +63,29 @@ export function renewFireLease(fireID: string, ownerID: string): boolean {
   return true
 }
 
-export function fenceEventWakeCommit(input: { fireID: string; ownerID: string; sessionID: string }): void {
+export class EventWakeOwnershipConflictError extends Error {
+  constructor(readonly fireID: string) {
+    super(`Event fire ${fireID} lost its lease before wake admission`)
+    this.name = "EventWakeOwnershipConflictError"
+  }
+}
+
+export function assertEventWakeOwnerInTransaction(
+  db: Database.TxOrDb,
+  input: { fireID: string; ownerID: string; sessionID: string },
+): void {
+  Database.requireActiveTransaction("assertEventWakeOwnerInTransaction")
   const committedAt = Date.now()
-  const authority = Database.use((db) => {
-    const row = db.select().from(EventJobFireTable).where(eq(EventJobFireTable.id, input.fireID)).get()
-    const fire = row ? projectEventFireInTransaction(db, row, committedAt) : undefined
-    if (fire) assertEventProjectOwner(db, fire)
-    return fire
-  })
+  const row = db.select().from(EventJobFireTable).where(eq(EventJobFireTable.id, input.fireID)).get()
+  const authority = row ? projectEventFireInTransaction(db, row, committedAt) : undefined
+  if (authority) assertEventProjectOwner(db, authority)
   if (
     authority?.status !== "running" ||
     authority.owner_id !== input.ownerID ||
     authority.lease_until <= committedAt ||
     authority.target_session_id !== input.sessionID
   ) {
-    throw new Error(`Event fire ${input.fireID} lost its lease before wake Message commit`)
+    throw new EventWakeOwnershipConflictError(input.fireID)
   }
 }
 

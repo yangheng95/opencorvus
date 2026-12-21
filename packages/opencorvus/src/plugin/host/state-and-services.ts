@@ -1,115 +1,57 @@
 import type { RuntimeProfile } from "@/runtime/extension-host"
 import { createInstanceState } from "../../project/instance-state"
 import { Instance } from "../../project/instance"
-import { loadState } from "./mount"
+import { loadState, prepareGeneration } from "./mount"
 import { Config } from "../../config/config"
-import type { PluginServiceRegistration } from "@opencorvus-ai/plugin"
-import {
-  PluginServiceRegistrationSchema,
-  type PluginServiceInfo,
-  PluginServiceRegistrationError,
-  PluginServiceDuplicateIDError,
-} from "./contracts"
+import { Lock } from "@/util/lock"
 
 export const activeProfilesByDirectory = new Map<string, RuntimeProfile>()
 
-export const state = createInstanceState(
+const mounted = createInstanceState(
   async () => {
     const directory = Instance.directory
-    const loaded = await loadState((await Config.get()).plugin ?? [])
+    const loaded = await loadState(await Config.get())
     activeProfilesByDirectory.set(directory, loaded.host.profile)
-    return { ...loaded, directory }
+    return loaded
   },
-  async (loaded) => {
+  async loaded => {
     loaded.unregisterLifecycle()
     activeProfilesByDirectory.delete(loaded.directory)
-    await loaded.host.dispose()
+    try {
+      await loaded.host.dispose()
+    } finally {
+      await loaded.current.retire()
+    }
   },
   "plugin",
 )
 
-function registrationList(result: PluginServiceRegistration | PluginServiceRegistration[] | void) {
-  if (!result) return []
-  return (Array.isArray(result) ? result : [result]).map((registration) =>
-    PluginServiceRegistrationSchema.parse(registration),
-  )
+export function sameSpecifiers(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((specifier, index) => specifier === right[index])
 }
 
-function manifestServiceOwner(entry: { specifier: string; serviceID?: string }) {
-  return entry.serviceID ? `${entry.specifier}\u0000${entry.serviceID}` : undefined
+export async function reconcilePlugins(config: Config.Info) {
+  const existing = mounted.peek(Instance.directory)
+  if (!existing) return
+  const loaded = await existing
+  if (sameSpecifiers(loaded.current.specifiers, config.plugin ?? [])) return
+  await using lock = await Lock.write("plugin-generation:" + Instance.directory)
+  if (sameSpecifiers(loaded.current.specifiers, config.plugin ?? [])) return
+  const next = await prepareGeneration(config)
+  try {
+    for (const id of next.services.keys()) {
+      if (!loaded.current.services.has(id) && loaded.host.listServices().has(id))
+        throw new Error("Plugin service shadows a mounted extension: " + id)
+    }
+  } catch (error) {
+    await next.retire()
+    throw error
+  }
+  await loaded.replace(next)
 }
 
-export const registeredServices = createInstanceState(
-  async () => {
-    const current = await state()
-    const services = new Map<string, PluginServiceInfo>()
-    const manifestOwners = new Map<string, { specifier: string; serviceID: string }>()
-    const fulfilledManifestOwners = new Set<string>()
-    for (const entry of current.hooks) {
-      const owner = manifestServiceOwner(entry)
-      if (owner && entry.serviceID) {
-        manifestOwners.set(owner, { specifier: entry.specifier, serviceID: entry.serviceID })
-      }
-    }
-    for (const entry of current.hooks) {
-      if (!entry.hook.service) continue
-      let registrations: PluginServiceRegistration[]
-      try {
-        registrations = registrationList(await entry.hook.service())
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause)
-        throw new PluginServiceRegistrationError(
-          { message, serviceID: entry.serviceID, specifier: entry.specifier },
-          { cause },
-        )
-      }
-      if (entry.serviceID) {
-        const mismatch = registrations.find((registration) => registration.id !== entry.serviceID)
-        if (mismatch) {
-          throw new PluginServiceRegistrationError({
-            message: `Manifest plugin declared service ${entry.serviceID} but registered ${mismatch.id}`,
-            serviceID: entry.serviceID,
-            specifier: entry.specifier,
-          })
-        }
-        const owner = manifestServiceOwner(entry)
-        if (registrations.length > 0 && owner) fulfilledManifestOwners.add(owner)
-      }
-      for (const registration of registrations) {
-        const existing = services.get(registration.id)
-        if (existing) {
-          const error = new PluginServiceDuplicateIDError({
-            message: `Plugin service ${registration.id} is registered by both ${existing.specifier} and ${entry.specifier}`,
-            serviceID: registration.id,
-            firstSpecifier: existing.specifier,
-            secondSpecifier: entry.specifier,
-          })
-          throw error
-        }
-        services.set(registration.id, { ...registration, specifier: entry.specifier })
-      }
-    }
-    for (const [owner, manifest] of manifestOwners) {
-      if (fulfilledManifestOwners.has(owner)) continue
-      throw new PluginServiceRegistrationError({
-        message: `Manifest plugin did not register declared service ${manifest.serviceID}`,
-        serviceID: manifest.serviceID,
-        specifier: manifest.specifier,
-      })
-    }
-    if (services.size > 0 && !current.host.hasExtension("builtin:plugin-services")) {
-      await current.host.register({
-        id: "builtin:plugin-services",
-        kind: "subsystem",
-        register(ctx) {
-          for (const [serviceID, serviceInfo] of services) {
-            ctx.registerService(serviceID, serviceInfo)
-          }
-        },
-      })
-    }
-    return services
-  },
-  undefined,
-  "plugin-services",
-)
+export function state() {
+  // A mounted host is already the committed execution surface. Re-reading
+  // configuration inside a running hook can deadlock the writer draining it.
+  return mounted.peek(Instance.directory) ?? Config.withConfigGenerationRead(() => mounted())
+}

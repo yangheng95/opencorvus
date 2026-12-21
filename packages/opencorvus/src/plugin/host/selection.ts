@@ -1,10 +1,10 @@
 import { resolveRuntimeProfile } from "@/runtime/extension-host"
-import { type HookEntry, log, type RuntimeHooks, PluginManifest } from "./contracts"
+import { type HookEntry, log, type RuntimeHooks, PluginManifest, readPluginManifest } from "./contracts"
 import { credentials, sessions, INTERNAL_PLUGINS } from "./internal-providers"
 import { Instance } from "../../project/instance"
 import { IN_PROCESS_BASE_URL } from "@/server/in-process-client"
 import type { PluginResources, PluginInput, Plugin as PluginInstance } from "@opencorvus-ai/plugin"
-import { emptyResources, pluginFailure, pluginManifestPath, createPluginResources } from "./resources"
+import { emptyResources, pluginFailure, createPluginResources } from "./resources"
 import { supervisedHostProcessFacade } from "@/util/process-facade"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Installation } from "@/installation"
@@ -16,8 +16,6 @@ import {
   publishPluginModuleArtifact,
 } from "./artifacts"
 import { pathToFileURL } from "node:url"
-import { readFile } from "node:fs/promises"
-import { type ParseError, parse as parseJsonc } from "jsonc-parser"
 import { Config } from "../../config/config"
 import { BunProc } from "../../bun"
 
@@ -110,14 +108,7 @@ export async function loadSelection(specifiers: readonly string[]) {
   async function loadPluginSpecifier(plugin: string) {
     if (plugin.endsWith(".json") || plugin.endsWith(".jsonc")) {
       try {
-        const manifestPath = pluginManifestPath(plugin)
-        const raw = await readFile(manifestPath, "utf8")
-        const errors: ParseError[] = []
-        const parsed = plugin.endsWith(".jsonc")
-          ? parseJsonc(raw, errors, { allowTrailingComma: true })
-          : JSON.parse(raw)
-        if (errors.length) throw new Error(`Invalid plugin manifest ${plugin} at offset ${errors[0]!.offset}`)
-        const manifest = PluginManifest.parse(parsed)
+        const { manifest, manifestPath, raw } = readPluginManifest(plugin)
         const backend = manifestModuleSpecifier(manifest)
         const backendArtifact = await buildPluginModuleArtifact(backend)
         const resourceSnapshot = await createPluginResources(manifestPath, manifest.resources)

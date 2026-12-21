@@ -3,25 +3,20 @@ import { Bus } from "@/bus"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, and, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import type { SessionWake } from "@/session/wake"
-import { Identifier } from "@/id/id"
 import { randomUUID } from "node:crypto"
-import { isDeepStrictEqual } from "node:util"
-import { EventJobFireReceiptTable, EventJobFireTable, EventJobTable, EventOccurrenceTable } from "./event.sql"
-import { BusPublicationOutboxTable, BusPublicationOwnerTable } from "@/bus/bus.sql"
+import { EventJobFireTable, EventJobTable } from "./event.sql"
 import {
   currentEventFireHeadForDefinitionInTransaction,
   currentEventFireHeadPageInTransaction,
-  nextEventFireQueuePositionsInTransaction,
   projectEventFireInTransaction,
   projectEventJobForFireInTransaction,
-  unresolvedEventProjectPageInTransaction,
+  unresolvedEventProjectIDs,
 } from "./event-projection"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Project } from "@/project/project"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
@@ -29,27 +24,25 @@ import { createSchedulerExecutionInactivityFence } from "./execution-inactivity"
 import {
   MissionExecutionWakeClosedError,
   MissionExecutionWakeNotOpenedError,
-  type MissionExecutionWakeAdmission
+  type MissionExecutionWakeAdmission,
 } from "@/mission/execution-closure"
-import {
-  MissionSchedulerOccurrenceClosedError
-} from "@/protocol/delivery"
-import { schedulerMissionReservationInTransaction } from "./mission-reservation"
-import { FifoPermitPool } from "@/util/queue"
+import { MissionSchedulerOccurrenceClosedError } from "@/protocol/delivery"
+import { FifoPermitPool, settledWork } from "@/util/queue"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
-import { assertSchedulerProjectOwner, schedulerProjectDisposition } from "./project-owner"
+import { schedulerProjectDisposition } from "./project-owner"
 import { Filesystem } from "@/util/filesystem"
-import { type EventEnvelope, type EventJob, type EventJobFire, type FireCausation } from "./event-contracts"
+import { type EventEnvelope, type EventJob, type EventJobFire } from "./event-contracts"
 import * as definitions from "./event-definitions"
 import {
   claimFire,
   renewFireLease,
-  fenceEventWakeCommit,
+  assertEventWakeOwnerInTransaction,
   assertEventProjectOwner,
   deterministicEventWakeID,
   findWakeMessageID,
 } from "./event-claims"
-import { resolveCausation } from "./event-causation"
+import { acceptOccurrence } from "./event-acceptance"
+import { createEventSettlement, errorMessage } from "./event-settlement"
 
 export type { CreateEventJobInput, EventJobView } from "./event-contracts"
 
@@ -87,8 +80,7 @@ export namespace EventService {
    */
   const FIRE_RUNNING_HEAD_POLL_MS = 2_500
   const FIRE_LEASE_RENEW_MS = 5_000
-  const FIRE_RETRY_BASE_MS = 1_000
-  const FIRE_RETRY_MAX_MS = 60_000
+  const PROJECT_RECOVERY_CONCURRENCY = 4
   const executionPermits = new FifoPermitPool(4)
   let executionCapacityForTest: number | undefined
   let afterExecutionPermitForTest: ((cancel: (reason: unknown) => void) => void | Promise<void>) | undefined
@@ -113,7 +105,6 @@ export namespace EventService {
     () => ({
       unsub: undefined as undefined | (() => void),
       lifecycle: new AbortController(),
-      ownerID: `event-fire-owner:${randomUUID()}`,
       directory: Instance.directory,
       running: new Map<string, Promise<void>>(),
       discovery: undefined as Promise<void> | undefined,
@@ -182,14 +173,12 @@ export namespace EventService {
 
   async function resumeProcessSettlementProjects(projectIDs: ReadonlySet<string>): Promise<void> {
     await beforeProcessRollbackRecoveryForTest?.()
-    const failures: unknown[] = []
-    for (const projectID of projectIDs) {
-      const project = Project.get(projectID)
-      if (!project) {
-        failures.push(new Error(`Event fire recovery references missing project ${projectID}`))
-        continue
-      }
-      try {
+    const results = await settledWork({
+      items: projectIDs,
+      concurrency: PROJECT_RECOVERY_CONCURRENCY,
+      run: async (projectID) => {
+        const project = Project.get(projectID)
+        if (!project) throw new Error(`Event fire recovery references missing project ${projectID}`)
         await runWithInitializedIndependentProject({
           directory: project.worktree,
           fn: async () => {
@@ -197,13 +186,12 @@ export namespace EventService {
               throw new Error(`Event fire rollback resolved project ${Instance.project.id}, expected ${projectID}`)
             }
             recoverProjectFires()
-            await TestHooks.waitForIdle()
+            await waitForIdle()
           },
         })
-      } catch (error) {
-        failures.push(error)
-      }
-    }
+      },
+    })
+    const failures = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
     if (failures.length > 0) {
       throw new AggregateError(failures, "Failed to resume Event fire projects after runtime rollback")
     }
@@ -212,18 +200,7 @@ export namespace EventService {
   export function acquireProcessSettlementGate(): ProcessSettlementGate {
     if (processSettlementGate) throw new Error("Event fire process settlement is already in progress")
     const token = Symbol("event-fire-process-settlement")
-    const projectIDs = Database.use((db) => {
-      const selected = new Set<string>()
-      let afterProjectID: string | undefined
-      while (true) {
-        const page = unresolvedEventProjectPageInTransaction(db, { afterProjectID })
-        for (const projectID of page.projectIDs) selected.add(projectID)
-        if (!page.hasMore) break
-        afterProjectID = page.projectIDs.at(-1)
-        if (!afterProjectID) throw new Error("Event unresolved Project page has no cursor")
-      }
-      return selected
-    })
+    const projectIDs = Database.readSnapshot(() => new Set(unresolvedEventProjectIDs()))
     processSettlementGate = { token, projectIDs }
     let decision: "pending" | "commit" | "rollback" = "pending"
     let disposed = false
@@ -270,78 +247,19 @@ export namespace EventService {
   export const remove = definitions.remove
   export const removeFromTool = definitions.removeFromTool
 
+  const { settleSuccess, settleDisposition, deferFire, scheduleRetry } = createEventSettlement(
+    log, recoverProjectFires, scheduleLeaseRecovery,
+  )
+
   async function accept(event: EventEnvelope): Promise<void> {
     if (event.type === Bus.InstanceDisposed.type) return
     const s = state()
     if (s.lifecycle.signal.aborted) return
-    const now = Date.now()
-    let replayed = false
-    const fires = Database.immediateTransaction((db) => {
-      assertSchedulerProjectOwner(db, {
-        occurrenceID: event.occurrenceID,
-        projectID: Instance.project.id,
-        generation: Instance.projectGeneration,
-      })
-      const outbox = db
-        .select()
-        .from(BusPublicationOutboxTable)
-        .where(eq(BusPublicationOutboxTable.occurrence_id, event.occurrenceID))
-        .get()
-      if (
-        outbox &&
-        (outbox.project_id !== Instance.project.id ||
-          outbox.event_type !== event.type ||
-          !isDeepStrictEqual(outbox.properties, event.properties))
-      )
-        throw new Error(`Event occurrence ${event.occurrenceID} conflicts with its immutable input fact`)
-      if (outbox) {
-        const owner = db
-          .select()
-          .from(BusPublicationOwnerTable)
-          .where(eq(BusPublicationOwnerTable.occurrence_id, outbox.occurrence_id))
-          .get()
-        if (!owner) throw new Error(`Event source ${event.occurrenceID} has no immutable owner fact`)
-        assertSchedulerProjectOwner(db, {
-          occurrenceID: event.occurrenceID,
-          projectID: outbox.project_id,
-          generation: owner.project_generation,
-        })
+    const { fires, replayed } = acceptOccurrence(event, () => {
+      if (createFireFailuresForTest > 0) {
+        createFireFailuresForTest -= 1
+        throw new Error("injected Event fire durable insert failure")
       }
-      const existing = db
-        .select()
-        .from(EventOccurrenceTable)
-        .where(eq(EventOccurrenceTable.id, event.occurrenceID))
-        .get()
-      const occurrence = {
-        id: event.occurrenceID,
-        bus_outbox_id: outbox?.occurrence_id ?? null,
-        project_id: outbox ? null : Instance.project.id,
-        event_type: outbox ? null : event.type,
-        properties: outbox ? null : event.properties,
-        time_created: now,
-      }
-      if (existing) {
-        if (
-          existing.bus_outbox_id !== occurrence.bus_outbox_id ||
-          existing.project_id !== occurrence.project_id ||
-          existing.event_type !== occurrence.event_type ||
-          !isDeepStrictEqual(existing.properties, occurrence.properties)
-        )
-          throw new Error(`Event occurrence ${event.occurrenceID} conflicts with its immutable input fact`)
-        replayed = true
-        return []
-      }
-      // This fact and all matched Fires share this writer snapshot. Durable
-      // empty acceptance is an effect too; a later definition cannot consume it.
-      if (outbox) db.insert(EventOccurrenceTable).values(occurrence).run()
-      const accepted: EventJobFire[] = []
-      let causation: FireCausation | undefined
-      for (const jobs of definitions.matchingDefinitions(db, event)) {
-        if (!outbox && accepted.length === 0) db.insert(EventOccurrenceTable).values(occurrence).run()
-        causation ??= resolveCausation(event)
-        accepted.push(...createFires({ jobs, occurrenceID: event.occurrenceID, causation, now }))
-      }
-      return accepted
     })
     await occurrenceAcceptedHookForTest?.({
       occurrenceID: event.occurrenceID,
@@ -356,73 +274,11 @@ export namespace EventService {
     recoverProjectFires()
   }
 
-  function createFires(input: {
-    jobs: Array<typeof EventJobTable.$inferSelect>
-    occurrenceID: string
-    causation: FireCausation
-    now: number
-  }): EventJobFire[] {
-    if (createFireFailuresForTest > 0) {
-      createFireFailuresForTest -= 1
-      throw new Error("injected Event fire durable insert failure")
+  export function recoverProjectFires(): void {
+    if (processSettlementGate) {
+      processSettlementGate.projectIDs.add(Instance.project.id)
+      return
     }
-    return Database.immediateTransaction((db) => {
-      const queuePositions = nextEventFireQueuePositionsInTransaction(
-        db,
-        input.jobs.map((job) => job.definition_id),
-      )
-      return input.jobs.map((job) => {
-        const fireID = Identifier.ascending("call")
-        const queuePosition = queuePositions.get(job.definition_id)
-        if (!queuePosition) throw new Error(`Event definition ${job.definition_id} has no queue position`)
-        const cycle = input.causation.ancestry.some((entry) => entry.jobID === job.definition_id)
-        const missionReservation = schedulerMissionReservationInTransaction(db, job.session_id)
-        const inserted = db
-          .insert(EventJobFireTable)
-          .values({
-            id: fireID,
-            definition_id: job.definition_id,
-            queue_position: queuePosition,
-            event_job_revision_id: job.id,
-            event_occurrence_id: input.occurrenceID,
-            project_generation: Instance.projectGeneration,
-            causation_fire_id: input.causation.parentFireID,
-            causal_cycle: cycle,
-            created_session_id: job.session_id === null ? Identifier.ascending("session") : null,
-            mission_opened_event_id: missionReservation.openedEventID,
-            mission_disposition: missionReservation.disposition,
-            mission_closure_event_id: missionReservation.closureEventID,
-            time_created: input.now,
-          })
-          .onConflictDoNothing({
-            target: [EventJobFireTable.event_job_revision_id, EventJobFireTable.event_occurrence_id],
-          })
-          .returning()
-          .get()
-        if (inserted) {
-          return projectEventFireInTransaction(db, inserted, input.now)
-        }
-        const existing = db
-          .select()
-          .from(EventJobFireTable)
-          .where(
-            and(
-              eq(EventJobFireTable.event_job_revision_id, job.id),
-              eq(EventJobFireTable.event_occurrence_id, input.occurrenceID),
-            ),
-          )
-          .get()
-        if (!existing) {
-          throw new Error(
-            `Event occurrence ${input.occurrenceID} conflict has no durable fire for job ${job.definition_id}`,
-          )
-        }
-        return projectEventFireInTransaction(db, existing, input.now)
-      })
-    })
-  }
-
-  function recoverProjectFires(): void {
     const s = state()
     if (s.lifecycle.signal.aborted) return
     s.discoveryRequested = true
@@ -539,6 +395,7 @@ export namespace EventService {
 
   function resumeAdmittedEventWake(
     input: {
+      ownerID: string
       session: Session.Info
       messageID: string
       fire: EventJobFire
@@ -552,7 +409,7 @@ export namespace EventService {
       directory: input.session.directory,
       signal: input.signal,
       ownerPreflight: (db) => {
-        assertEventProjectOwner(db, input.fire)
+        assertEventWakeOwnerInTransaction(db, { fireID: input.fire.id, ownerID: input.ownerID, sessionID: input.session.id })
         missionAdmission?.ownerPreflight?.(db)
       },
       ownerLifecycle: missionAdmission?.ownerLifecycle,
@@ -560,6 +417,7 @@ export namespace EventService {
   }
 
   async function resumeEventWake(input: {
+    ownerID: string
     session: Session.Info
     messageID: string
     fire: EventJobFire
@@ -572,12 +430,14 @@ export namespace EventService {
 
   async function processFire(fireID: string, runtimeSignal: AbortSignal): Promise<void> {
     const s = state()
-    const claimed = claimFire(fireID, s.ownerID)
+    // A delayed preflight from an earlier attempt must not inherit a new lease in this Instance.
+    const ownerID = `event-fire-owner:${randomUUID()}`
+    const claimed = claimFire(fireID, ownerID)
     if (!claimed) {
       scheduleLeaseRecovery(fireID)
       return
     }
-    const leaseFence = createEventFireLeaseFence(claimed.id, s.ownerID)
+    const leaseFence = createEventFireLeaseFence(claimed.id, ownerID)
     using inactivityFence = await createSchedulerExecutionInactivityFence({
       occurrence: `Event fire ${claimed.id}`,
       signals: [s.lifecycle.signal, runtimeSignal, leaseFence.signal],
@@ -591,7 +451,7 @@ export namespace EventService {
     renewTimer.unref()
     let job: EventJob | undefined
     try {
-      await afterEventFireClaimForTest?.({ fire: claimed, ownerID: s.ownerID, signal })
+      await afterEventFireClaimForTest?.({ fire: claimed, ownerID, signal })
       throwIfAborted(signal)
       const ownerDisposition = Database.use((db) =>
         schedulerProjectDisposition(db, {
@@ -600,7 +460,7 @@ export namespace EventService {
         }),
       )
       if (ownerDisposition) {
-        settleDisposition(claimed, s.ownerID, ownerDisposition, null)
+        settleDisposition(claimed, ownerID, ownerDisposition, null)
         return
       }
       Database.use((db) => assertEventProjectOwner(db, claimed))
@@ -619,42 +479,42 @@ export namespace EventService {
       inactivityFence.touch("job resolved")
       const missionDisposition = missionDispositionForEventFire(claimed)
       if (missionDisposition?.kind === "mission_closed") {
-        settleDisposition(claimed, s.ownerID, "mission_closed", null, missionDisposition.closureEventID)
+        settleDisposition(claimed, ownerID, "mission_closed", null, missionDisposition.closureEventID)
         return
       }
       if (claimed.causal_cycle) {
-        settleDisposition(claimed, s.ownerID, "causal_cycle", "Event causation cycle")
+        settleDisposition(claimed, ownerID, "causal_cycle", "Event causation cycle")
         return
       }
       if (Database.use((db) => Session.deletedInTransaction(db, claimed.target_session_id))) {
-        settleDisposition(claimed, s.ownerID, "target_deleted", null)
+        settleDisposition(claimed, ownerID, "target_deleted", null)
         return
       }
       await Bus.withCausation({ source: "scheduler.event", occurrenceID: claimed.id }, async () => {
         if (existingMessageID) {
           const session = await Session.get(claimed.target_session_id)
-          await beforeSessionWakeForTest?.({ fire: claimed, ownerID: s.ownerID, signal })
+          await beforeSessionWakeForTest?.({ fire: claimed, ownerID, signal })
           throwIfAborted(signal)
-          await resumeEventWake({ session, messageID: existingMessageID, fire: claimed, signal })
+          await resumeEventWake({ session, messageID: existingMessageID, fire: claimed, ownerID, signal })
           throwIfAborted(signal)
-          settleSuccess(claimed, job, s.ownerID, claimed.target_session_id, existingMessageID)
+          settleSuccess(claimed, job, ownerID, claimed.target_session_id, existingMessageID)
           return
         }
         if (!job || !job.enabled) {
-          settleDisposition(claimed, s.ownerID, "job_disabled", "Event Job is no longer enabled")
+          settleDisposition(claimed, ownerID, "job_disabled", "Event Job is no longer enabled")
           return
         }
         if (!definitions.ready(job, Date.now())) {
-          settleDisposition(claimed, s.ownerID, "cooldown", "Event Job cooldown has not elapsed")
+          settleDisposition(claimed, ownerID, "cooldown", "Event Job cooldown has not elapsed")
           return
         }
 
         const activeJob = job
         inactivityFence.touch("wake dispatch")
-        const result = await (wakeExecutorForTest ?? executeWake)({ fire: claimed, job: activeJob, ownerID: s.ownerID, signal })
+        const result = await (wakeExecutorForTest ?? executeWake)({ fire: claimed, job: activeJob, ownerID, signal })
         throwIfAborted(signal)
         inactivityFence.touch("durable success settlement")
-        settleSuccess(claimed, activeJob, s.ownerID, result.sessionID, result.messageID)
+        settleSuccess(claimed, activeJob, ownerID, result.sessionID, result.messageID)
       })
     } catch (error) {
       try {
@@ -669,22 +529,22 @@ export namespace EventService {
           }),
         )
         if (ownerDisposition && !leaseFence.lost) {
-          settleDisposition(claimed, s.ownerID, ownerDisposition, null)
+          settleDisposition(claimed, ownerID, ownerDisposition, null)
         } else if (missionAdmissionRejected && !leaseFence.lost) {
           const disposition = missionDispositionForEventFire(claimed)
           if (disposition?.kind !== "mission_closed") throw error
-          settleDisposition(claimed, s.ownerID, "mission_closed", null, disposition.closureEventID)
+          settleDisposition(claimed, ownerID, "mission_closed", null, disposition.closureEventID)
         } else if (
           !leaseFence.lost &&
           Database.use((db) => Session.deletedInTransaction(db, claimed.target_session_id))
         ) {
-          settleDisposition(claimed, s.ownerID, "target_deleted", null)
+          settleDisposition(claimed, ownerID, "target_deleted", null)
         } else if (leaseFence.lost) {
           scheduleLeaseRecovery(claimed.id)
         } else if (s.lifecycle.signal.aborted || runtimeSignal.aborted) {
-          deferFire(claimed, s.ownerID, error)
+          deferFire(claimed, ownerID, error)
         } else {
-          scheduleRetry(claimed, s.ownerID, error)
+          scheduleRetry(claimed, ownerID, error)
         }
       } catch (settlementError) {
         log.error("event fire failure settlement failed", {
@@ -876,8 +736,8 @@ export namespace EventService {
         await createRightSidebarConversationSession("work", {
           id: input.fire.target_session_id,
           title: input.job.name,
-          commitInTransaction: (_db, session) =>
-            fenceEventWakeCommit({
+          commitInTransaction: (db, session) =>
+            assertEventWakeOwnerInTransaction(db, {
               fireID: input.fire.id,
               ownerID: input.ownerID,
               sessionID: session.id,
@@ -912,15 +772,15 @@ export namespace EventService {
           if (message.id !== messageID || !parts.some((part) => part.id === textPartID)) {
             throw new Error(`Event fire ${input.fire.id} wake materialized identities outside its durable authority`)
           }
-          fenceEventWakeCommit({
+          Database.use(db => assertEventWakeOwnerInTransaction(db, {
             fireID: input.fire.id,
             ownerID: input.ownerID,
             sessionID: message.sessionID,
-          })
+          }))
         },
         preflightBundle: missionAdmission?.preflightBundle,
         ownerPreflight: (db) => {
-          assertEventProjectOwner(db, input.fire)
+          assertEventWakeOwnerInTransaction(db, { fireID: input.fire.id, ownerID: input.ownerID, sessionID: session.id })
           missionAdmission?.ownerPreflight?.(db)
         },
         ownerLifecycle: missionAdmission?.ownerLifecycle,
@@ -930,7 +790,7 @@ export namespace EventService {
         throwIfAborted(input.signal)
         if (findWakeMessageID(input.fire) !== messageID) throw error
         const resumed = await resumeAdmittedEventWake(
-          { session, messageID, fire: input.fire, signal: input.signal },
+          { session, messageID, fire: input.fire, ownerID: input.ownerID, signal: input.signal },
           missionAdmission,
         )
         return { sessionID: session.id, messageID, ...resumed }
@@ -944,169 +804,6 @@ export namespace EventService {
     return { sessionID, messageID: persistedMessageID }
   }
 
-  function settleSuccess(
-    fire: EventJobFire,
-    job: EventJob | undefined,
-    ownerID: string,
-    sessionID: string,
-    messageID: string,
-  ): void {
-    const now = Date.now()
-    Database.immediateTransaction((db) => {
-      assertEventProjectOwner(db, fire)
-      const terminal = db
-        .select()
-        .from(EventJobFireReceiptTable)
-        .where(
-          and(eq(EventJobFireReceiptTable.fire_id, fire.id), sql`${EventJobFireReceiptTable.outcome} <> 'retry_wait'`),
-        )
-        .get()
-      if (terminal) {
-        if (terminal.outcome !== "succeeded" || terminal.message_id !== messageID)
-          throw new Error(`Event fire ${fire.id} conflicts with its immutable terminal receipt`)
-        return
-      }
-      const lease = currentControlLeaseInTransaction(db, "event_fire", fire.id)
-      if (
-        !lease ||
-        lease.owner_occurrence_id !== ownerID ||
-        lease.expires_at <= now ||
-        fire.target_session_id !== sessionID
-      )
-        throw new Error(`Event fire ${fire.id} owner is no longer authoritative at success`)
-      db.insert(EventJobFireReceiptTable)
-        .values({
-          id: Identifier.ascending("call"),
-          fire_id: fire.id,
-          definition_id: fire.definition_id,
-          queue_position: fire.queue_position,
-          outcome: "succeeded",
-          disposition: null,
-          message_id: messageID,
-          retry_at: null,
-          error: null,
-          time_created: now,
-        })
-        .run()
-      releaseControlLeaseInTransaction(db, {
-        target: "event_fire",
-        targetID: fire.id,
-        leaseID: lease.id,
-        ownerOccurrenceID: ownerID,
-        now,
-      })
-    })
-    recoverProjectFires()
-    log.info("event job fire settled", {
-      jobId: fire.event_job_id,
-      fireID: fire.id,
-      event: fire.event_type,
-      sessionID,
-      messageID,
-      oneShot: job?.one_shot ?? false,
-    })
-  }
-
-  function settleDisposition(
-    fire: EventJobFire,
-    ownerID: string,
-    disposition:
-      | "causal_cycle"
-      | "cooldown"
-      | "job_disabled"
-      | "mission_closed"
-      | "target_deleted"
-      | "owner_unresolved",
-    error: string | null,
-    closureEventID: string | null = null,
-  ): void {
-    const now = Date.now()
-    const settled = Database.immediateTransaction((db) => {
-      const terminal = db
-        .select()
-        .from(EventJobFireReceiptTable)
-        .where(
-          and(eq(EventJobFireReceiptTable.fire_id, fire.id), sql`${EventJobFireReceiptTable.outcome} <> 'retry_wait'`),
-        )
-        .get()
-      if (terminal) {
-        if (
-          terminal.outcome !== "disposition" ||
-          terminal.disposition !== disposition ||
-          terminal.closure_event_id !== closureEventID ||
-          terminal.error !== error
-        )
-          throw new Error(`Event fire ${fire.id} conflicts with its immutable terminal receipt`)
-        return true
-      }
-      const lease = currentControlLeaseInTransaction(db, "event_fire", fire.id)
-      if (!lease || lease.owner_occurrence_id !== ownerID || lease.expires_at <= now) return false
-      db.insert(EventJobFireReceiptTable)
-        .values({
-          id: Identifier.ascending("call"),
-          fire_id: fire.id,
-          definition_id: fire.definition_id,
-          queue_position: fire.queue_position,
-          outcome: "disposition",
-          disposition,
-          closure_event_id: closureEventID,
-          message_id: null,
-          retry_at: null,
-          error,
-          time_created: now,
-        })
-        .run()
-      releaseControlLeaseInTransaction(db, {
-        target: "event_fire",
-        targetID: fire.id,
-        leaseID: lease.id,
-        ownerOccurrenceID: ownerID,
-        now,
-      })
-      return true
-    })
-    if (settled) recoverProjectFires()
-  }
-
-  function deferFire(fire: EventJobFire, ownerID: string, error: unknown): void {
-    log.info("event fire deferred to its current owner", { fireID: fire.id, ownerID, error: errorMessage(error) })
-  }
-
-  function scheduleRetry(fire: EventJobFire, ownerID: string, error: unknown): void {
-    const now = Date.now()
-    const message = errorMessage(error)
-    const retryAt = now + Math.min(FIRE_RETRY_MAX_MS, FIRE_RETRY_BASE_MS * 2 ** Math.min(16, fire.attempt - 1))
-    const settled = Database.immediateTransaction((db) => {
-      const lease = currentControlLeaseInTransaction(db, "event_fire", fire.id)
-      if (!lease || lease.owner_occurrence_id !== ownerID || lease.expires_at <= now) return false
-      db.insert(EventJobFireReceiptTable)
-        .values({
-          id: Identifier.ascending("call"),
-          fire_id: fire.id,
-          definition_id: fire.definition_id,
-          queue_position: fire.queue_position,
-          outcome: "retry_wait",
-          disposition: null,
-          message_id: null,
-          retry_at: retryAt,
-          error: message,
-          time_created: now,
-        })
-        .run()
-      // The receipt owns the retry time. Holding the lease past it would make
-      // the lease duration the retry period instead.
-      releaseControlLeaseInTransaction(db, {
-        target: "event_fire",
-        targetID: fire.id,
-        leaseID: lease.id,
-        ownerOccurrenceID: ownerID,
-        now,
-      })
-      return true
-    })
-    if (settled) scheduleLeaseRecovery(fire.id)
-  }
-
   function throwIfAborted(signal: AbortSignal): void {
     if (!signal.aborted) return
     throw signal.reason instanceof Error ? signal.reason : new Error("Event fire execution aborted")
@@ -1118,10 +815,15 @@ export namespace EventService {
     return sessionWake
   }
 
-  function errorMessage(error: unknown): string {
-    if (!(error instanceof Error)) return String(error)
-    const prefix = `${error.name}: `
-    return error.message.startsWith(prefix) ? error.message : `${prefix}${error.message}`
+  async function waitForIdle(): Promise<void> {
+    const s = state()
+    while (s.recoveryOperations.size > 0 || s.discovery || s.running.size > 0) {
+      await Promise.allSettled([
+        ...s.recoveryOperations,
+        ...s.running.values(),
+        ...(s.discovery ? [s.discovery] : []),
+      ])
+    }
   }
 
   export const TestHooks = {
@@ -1220,16 +922,7 @@ export namespace EventService {
       return state().recoveryTimers.has(fireID)
     },
     messageID: (fireID: string) => deterministicEventWakeID("msg", fireID),
-    async waitForIdle(): Promise<void> {
-      const s = state()
-      while (s.recoveryOperations.size > 0 || s.discovery || s.running.size > 0) {
-        await Promise.allSettled([
-          ...s.recoveryOperations,
-          ...s.running.values(),
-          ...(s.discovery ? [s.discovery] : []),
-        ])
-      }
-    },
+    waitForIdle,
     executionSnapshot() {
       return { ...executionPermits.snapshot, reservations: state().running.size, discovery: Boolean(state().discovery) }
     },

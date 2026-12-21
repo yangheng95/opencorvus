@@ -24,11 +24,15 @@ export const getUsage = fn(
     const reasoningTokens = safe(input.usage.outputTokenDetails?.reasoningTokens)
     const textOutputTokens = safe(input.usage.outputTokenDetails?.textTokens ?? outputTokens - reasoningTokens)
     const cacheReadInputTokens = safe(input.usage.inputTokenDetails?.cacheReadTokens)
+    function providerUsage(provider: string, field: string) {
+      const usage = input.metadata?.[provider]?.usage
+      if (usage && typeof usage === "object" && !Array.isArray(usage)) return usage[field]
+    }
     const cacheWriteInputTokens = safe(
       (input.usage.inputTokenDetails?.cacheWriteTokens ??
         input.metadata?.["anthropic"]?.["cacheCreationInputTokens"] ??
-        (input.metadata?.["bedrock"] as any)?.["usage"]?.["cacheWriteInputTokens"] ??
-        (input.metadata?.["venice"] as any)?.["usage"]?.["cacheCreationInputTokens"] ??
+        providerUsage("bedrock", "cacheWriteInputTokens") ??
+        providerUsage("venice", "cacheCreationInputTokens") ??
         0) as number,
     )
 

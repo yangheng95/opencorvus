@@ -17,13 +17,15 @@ function pluginRequest(input: { request: Request; serviceID: string }) {
 export function PluginRoutes() {
   return new Hono().all("/:id/*", async (c) => {
     const serviceID = c.req.param("id")
-    const service = (await Plugin.services()).get(serviceID)
-    if (!service) {
-      throw new Plugin.PluginServiceNotFoundError({
-        message: `Plugin service ${serviceID} is not registered`,
-        serviceID,
-      })
-    }
-    return service.app.fetch(pluginRequest({ request: c.req.raw, serviceID }), c.env)
+    return Plugin.withServices(async registry => {
+      const service = registry.get(serviceID)
+      if (!service) {
+        throw new Plugin.PluginServiceNotFoundError({
+          message: `Plugin service ${serviceID} is not registered`,
+          serviceID,
+        })
+      }
+      return service.app.fetch(pluginRequest({ request: c.req.raw, serviceID }), c.env)
+    })
   })
 }

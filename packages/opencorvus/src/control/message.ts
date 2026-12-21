@@ -241,7 +241,7 @@ async function run(
           model,
           byteMaterializationProjectID: controlSession.info.projectID,
           extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
-          parts: parts as any,
+          parts,
         }, { signal }),
       )
     const result = await (signal
@@ -309,7 +309,7 @@ async function resolveModel(explicitModel?: string) {
 }
 
 function buildUserParts(input: z.infer<typeof ControlMessageInput>) {
-  const parts: Array<Record<string, unknown>> = [
+  const parts: Parameters<typeof SessionPrompt.prompt>[0]["parts"] = [
     {
       type: "text" as const,
       text: input.text,

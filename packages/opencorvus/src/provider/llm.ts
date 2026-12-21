@@ -40,9 +40,13 @@ export namespace ProviderLLM {
         middleware: [
           {
             specificationVersion: "v4",
-            async transformParams(args: any) {
+            async transformParams(args) {
               if (args.type === "stream") {
-                args.params.prompt = await ProviderTransform.message(args.params.prompt, model, args.params.abortSignal)
+                const prompt = await ProviderTransform.message(args.params.prompt, model, args.params.abortSignal)
+                // The physical model accepts only part arrays for non-system roles.
+                args.params.prompt = prompt.map(message => message.role !== "system" && typeof message.content === "string"
+                  ? { ...message, content: [{ type: "text", text: message.content }] }
+                  : message) as LanguageModelV4CallOptions["prompt"]
               }
               return args.params
             },

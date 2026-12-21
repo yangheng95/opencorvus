@@ -28,7 +28,7 @@ type LanguageModelProvider = {
   languageModel(modelId: string): LanguageModel
 }
 
-export const BUNDLED_PROVIDERS: Record<string, (options: any) => LanguageModelProvider> = {
+export const BUNDLED_PROVIDERS: Record<string, (options: Record<string, unknown> & { name: string; apiKey?: string; baseURL?: string; headers?: Record<string, string> }) => LanguageModelProvider> = {
   "@ai-sdk/amazon-bedrock": createAmazonBedrock,
   "@ai-sdk/amazon-bedrock/mantle": createBedrockMantle,
   "@ai-sdk/anthropic": createAnthropic,
@@ -37,7 +37,10 @@ export const BUNDLED_PROVIDERS: Record<string, (options: any) => LanguageModelPr
   "@ai-sdk/google-vertex": createVertex,
   "@ai-sdk/google-vertex/anthropic": createVertexAnthropic,
   "@ai-sdk/openai": createOpenAI,
-  "@ai-sdk/openai-compatible": createOpenAICompatible,
+  "@ai-sdk/openai-compatible": options => {
+    if (typeof options.baseURL !== "string") throw new TypeError("OpenAI-compatible provider requires baseURL")
+    return createOpenAICompatible({ ...options, baseURL: options.baseURL })
+  },
   "@openrouter/ai-sdk-provider": createOpenRouter,
   "@ai-sdk/xai": createXai,
   "@ai-sdk/mistral": createMistral,

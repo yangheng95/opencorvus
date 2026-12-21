@@ -1,3 +1,4 @@
+import { ArtifactIntegrityError } from "./contracts"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { workerURL } from "@/runtime/compiled-binary"
@@ -15,13 +16,13 @@ async function runLane(files: DigestFile[], signal?: AbortSignal) {
   const worker = new Worker(workerURL("artifactDigest"), { workerData: { files, stop }, env: {} })
   const cancel = () => Atomics.store(stop, 0, 1)
   try {
-    const result = await new Promise<{ index: number; message: string } | null>((resolve, reject) => {
+    const result = await new Promise<{ index: number; message: string; integrity: boolean; code?: string } | null>((resolve, reject) => {
       worker.once("message", resolve)
       worker.once("error", reject)
       worker.once("exit", code => reject(new Error(`Artifact digest worker exited before settlement (${code})`)))
       signal?.addEventListener("abort", cancel, { once: true })
     })
-    return result && { index: result.index, error: new Error(result.message) }
+    return result && { index: result.index, error: result.integrity ? new ArtifactIntegrityError(result.message) : Object.assign(new Error(result.message), { code: result.code }) }
   } finally {
     signal?.removeEventListener("abort", cancel)
     await worker.terminate()

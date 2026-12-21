@@ -3,7 +3,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
 import { randomUUID } from "node:crypto"
 
-type GlobalEvent = { directory?: string; payload: any }
+export type GlobalEvent = { directory?: string; payload: { type: string; properties: Record<string, unknown>; occurrenceID?: string; signal?: AbortSignal } }
 type GlobalEventFilter = (event: GlobalEvent) => boolean
 
 type GlobalBusEvents = {
@@ -126,7 +126,7 @@ class GlobalEventBus {
     const pending = typeof occurrenceID === "string"
       ? new Map<string, { id: string; durable: boolean; source?: string }>()
       : undefined
-    if (pending) this.activeDeliveries.set(deliveryID, { occurrenceID, pending })
+    if (pending && occurrenceID !== undefined) this.activeDeliveries.set(deliveryID, { occurrenceID, pending })
     const settled = await Promise.allSettled(
       listeners.map(async (registration) => {
         pending?.set(registration.id, {

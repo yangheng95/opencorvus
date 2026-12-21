@@ -177,9 +177,13 @@ function rememberMessageInfo(messageID: string, info: MessageEventIdentity) {
   }
 }
 
+function eventRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>
+}
+
 function cacheMessageInfo(properties: Record<string, unknown>) {
-  const info = properties.info as any
-  if (!info?.id) return
+  const info = eventRecord(properties.info)
+  if (typeof info?.id !== "string" || !info.id) return
   if (typeof info.role !== "string" || info.role.length === 0) {
     throw new Error(
       `cacheMessageInfo: message ${info.id} missing info.role — every emitter ` +
@@ -335,7 +339,7 @@ function infoForEvent(properties: Record<string, unknown>): {
   orderKey: string
   originSource: string
 } {
-  const info = properties.info as any
+  const info = eventRecord(properties.info)
   if (info && typeof info === "object" && info.role) {
     if (typeof info.orderKey !== "string" || info.orderKey.length === 0) {
       throw new Error(`bridge: message ${String(info.id || "<unknown>")} missing info.orderKey`)
@@ -356,8 +360,9 @@ function infoForEvent(properties: Record<string, unknown>): {
       originSource: originSourceFromMessageExtra(info.extra),
     }
   }
-  const part = properties.part as any
-  const messageID = part?.messageID || (properties as any).messageID || ""
+  const part = eventRecord(properties.part)
+  const id = part?.messageID ?? properties.messageID
+  const messageID = typeof id === "string" ? id : ""
   if (messageID && messageInfoCache.has(messageID)) {
     return messageInfoCache.get(messageID)!
   }
@@ -397,13 +402,13 @@ export function enrichMessageEventProperties(
     enriched.part = { ...partRecord(properties), orderKey: partOrderKey }
     enriched.orderKey = messageOrderKey
   } else if (enriched.info && typeof enriched.info === "object") {
-    const infoWithMeta = {
-      ...(enriched.info as any),
+    const infoWithMeta: Record<string, unknown> = {
+      ...eventRecord(enriched.info),
       ...meta,
       originSource: info.originSource,
     }
     if (typeof infoWithMeta.orderKey !== "string" || infoWithMeta.orderKey.length === 0) {
-      throw new Error(`bridge: message ${String((infoWithMeta as any).id || "<unknown>")} missing info.orderKey`)
+      throw new Error(`bridge: message ${String(infoWithMeta.id || "<unknown>")} missing info.orderKey`)
     }
     enriched.info = {
       ...infoWithMeta,

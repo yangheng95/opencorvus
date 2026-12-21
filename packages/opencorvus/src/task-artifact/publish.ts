@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { type ExecutionContext } from "./contracts"
@@ -14,7 +15,6 @@ import {
 } from "@opencorvus-ai/plugin/task-artifact"
 import {
   withTaskArtifactPublication,
-  stageRecords,
   assertManagedDirectoryPath,
   assertTaskScope,
   taskArtifactSnapshotResourceRefs,
@@ -57,11 +57,13 @@ export function publishOperations({ scope, stages, publications, owner, track }:
         withTaskArtifactPublication([scope], async () => {
           const publicationLock = await Lock.write(catalogLockKey(scope))
           try {
-            const record = stageRecords.get(handle)
-            if (!record || record.execution !== owner() || !stages.delete(record)) {
+            // Capsule RPC copies the handle. Only this execution can redeem its
+            // opaque ID and the original immutable tree mapping, exactly once.
+            const record = stages.get(handle?.id)
+            if (!record || record.execution !== owner() || !isDeepStrictEqual(record.handle, handle)) {
               throw new Error("TaskArtifactStore: stage handle is foreign, stale, or already consumed")
             }
-            stageRecords.delete(handle)
+            stages.delete(record.handle.id)
             let finalRoot = ProjectRuntimePaths.taskArtifactSnapshotRoot(
               scope.projectDirectory,
               scope.taskID,

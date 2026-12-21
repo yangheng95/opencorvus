@@ -170,20 +170,29 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
   return {
     notes,
     sources: allSources.slice(0, evidenceLimit),
+    allSources,
     live: new Map(allSources.map(({ sourceKey, label, digest }) => [sourceKey, { sourceKey, label, digest }])),
   }
 }
 
 export function diffGlobalSources(
   previous: readonly z.infer<typeof ConsolidatedSourceSchema>[],
-  { sources: current, live }: ReturnType<typeof collectActiveGlobalSources>,
+  { sources: current, live, allSources }: ReturnType<typeof collectActiveGlobalSources>,
 ) {
   const prevMap = new Map(previous.map((item) => [item.sourceKey, item]))
   const added: ActiveGlobalSource[] = []
   const updated: ActiveGlobalSource[] = []
   const removed: z.infer<typeof ConsolidatedSourceSchema>[] = []
 
-  for (const item of current) {
+  const ranked = new Set(current.map(item => item.sourceKey))
+  const changed = allSources.filter(item => {
+    const old = prevMap.get(item.sourceKey)
+    return old ? old.digest !== item.digest : ranked.has(item.sourceKey)
+  })
+  // Admit previously consolidated updates even below the ranked window.
+  // Only identities actually sent to the organizer can advance on commit.
+  const evidence = [...new Set([...changed, ...current])].slice(0, current.length)
+  for (const item of changed) {
     const old = prevMap.get(item.sourceKey)
     if (!old) added.push(item)
     else if (old.digest !== item.digest) updated.push(item)
@@ -193,6 +202,7 @@ export function diffGlobalSources(
   }
 
   return {
+    evidence,
     added,
     updated,
     removed,

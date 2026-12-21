@@ -12,7 +12,7 @@ export const DeliverySliceRevisionSubjectsSchema = z
 
 /** The shared field schema owns its semantic role. Keeping a second adapter
  * field-name declaration silently dropped subjects from otherwise valid inputs. */
-export function deliverySliceRevisionSubjectField(schema: z.ZodObject<any>): string | undefined {
+export function deliverySliceRevisionSubjectField(schema: z.ZodObject<z.ZodRawShape>): string | undefined {
   const fields = Object.entries(schema.shape)
     .filter(([, field]) => field === DeliverySliceRevisionSubjectsSchema)
     .map(([name]) => name)

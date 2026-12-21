@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+import { joinAll } from "@/util/queue"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import fs from "node:fs/promises"
@@ -205,11 +207,12 @@ function taskCleanupTarget(task: Pick<TaskRow, "id" | "project_id" | "session_id
   }
 }
 
-async function settleTaskCleanupOwners(cleanupTargets: readonly TaskCleanupTarget[]): Promise<void> {
+async function settleTaskCleanupOwners(cleanupTargets: readonly TaskCleanupTarget[], signal?: AbortSignal): Promise<void> {
   // Cleanup owners remain immutable facts after a Task tombstone. Resolve all
   // pending/retained physical ref ownership before recording that boundary.
   for (const target of cleanupTargets) {
     for (const owner of target.cleanupOwners) {
+      signal?.throwIfAborted()
       await settleBuildObservationCleanup({
         observationID: owner.observation_id,
         releaseRetained: true,
@@ -601,11 +604,19 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
   async function deleteSession(
     sessionID: string,
     input?: {
+      signal?: AbortSignal
+      assertDeletionOwner?: (db: Database.TxOrDb) => void
       deleteTasks?: boolean
       projectID?: string
       cancellationOrigin?: TaskCancellationOriginValue
     },
   ): Promise<SessionDeleteResult> {
+    const signal = input?.signal
+    const admit = (db: Database.TxOrDb) => {
+      signal?.throwIfAborted()
+      input?.assertDeletionOwner?.(db)
+    }
+    signal?.throwIfAborted()
     const current = Instance.current()
     const replay = await replaySessionDeletion(sessionID, {
       projectID: input?.projectID,
@@ -646,6 +657,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       sessionID,
       projectID: root.projectID,
       handle: "EngineService.deleteSession",
+      admission: admit,
       origin: executionCancellationOrigin,
     })
     let ids = requested.sessionIDs
@@ -656,6 +668,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         sessionID,
         projectID: root.projectID,
         handle: "EngineService.deleteSession",
+        admission: admit,
         origin: executionCancellationOrigin,
       })
       if (cancellation.sessionIDs.length !== ids.length || cancellation.sessionIDs.some((id) => !ids.includes(id))) {
@@ -667,18 +680,22 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       }
       const sessionsByDirectory = Map.groupBy(cancellation.promptSessions, session => session.directory)
       const reason = `Session tree ${sessionID} deleted before the Tool invocation ran`
+      signal?.throwIfAborted()
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
       })
+      signal?.throwIfAborted()
       await assertSessionPromptSubtreeFinished({
         sessions: cancellation.cancelledSessions,
         failures: cancellation.failures,
         handle: "EngineService.deleteSession",
+        signal,
         publishTerminalStatus: false,
       })
       // Registry cleanup uses the exact directory, even after the Instance lease closes.
-      await Promise.all(cancellation.promptSessions.map(async ({ id, directory }) => {
+      signal?.throwIfAborted()
+      await joinAll(cancellation.promptSessions.map(async ({ id, directory }) => {
         const stops = await Promise.allSettled([
           BackgroundProcessRegistry.disposeSession(id, directory),
           PersistentShellRegistry.disposeSession(id, "session deleted", directory),
@@ -689,22 +706,28 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       // Prompt settlement is the closed producer boundary. A second fixed-page
       // reduction catches requests admitted before cancellation was observed;
       // the physical deletion fence rejects every later requested row.
+      signal?.throwIfAborted()
       await Question.cancelPendingForSessions({ projectID: root.projectID, sessionIDs: ids, reason })
+      signal?.throwIfAborted()
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
       })
-      await Promise.all(
+      signal?.throwIfAborted()
+      await joinAll(
         [...sessionsByDirectory].map(([directory, sessions]) =>
           Instance.tryProvideActive({
             directory,
+            signal,
             fn: async () => {
-              await Promise.all(
+              signal?.throwIfAborted()
+              await joinAll(
                 sessions.map(async ({ id }) => {
                   const [{ getBrowserUseService }, { getComputerUseService }] = await Promise.all([
                     import("@/browser-use/service"),
                     import("@/computer-use/service"),
                   ])
+                  signal?.throwIfAborted()
                   const releases = [
                     ["mcp", () => HostSessionMcpRuntime.dispose(id)],
                     ["browser", () => getBrowserUseService().disposeConversation(id)],
@@ -742,16 +765,19 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
           if (!input.cancellationOrigin) {
             throw new Error(`deleteSession requires cancellation origin while task ${item.id} is running.`)
           }
+          signal?.throwIfAborted()
           await cancelTask(item.id, { origin: input.cancellationOrigin })
           tasksForDelete.push(requireTaskInCurrentProject(item.id))
         }
         for (const item of tasksForDelete) {
-          await awaitTaskRootIngressSettled(item, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
+          await awaitTaskRootIngressSettled(item, CANCEL_INGRESS_SETTLE_INACTIVITY_MS, signal)
+          signal?.throwIfAborted()
           await Worktree.releaseManagedWorktreeTaskOwners(item.id)
         }
       }
       const cleanupTargets = tasksForDelete.map(taskCleanupTarget)
-      await settleTaskCleanupOwners(cleanupTargets)
+      signal?.throwIfAborted()
+      await settleTaskCleanupOwners(cleanupTargets, signal)
       const settlementDeadline =
         Date.now() + retainedSessionDeletionSettlementTimeoutForTest(sessionID, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
       let worktrees: ReturnType<typeof sessionDeletionWorktrees>
@@ -762,6 +788,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
         try {
           worktrees = Database.immediateTransaction((db) => {
+            admit(db)
             const terminalSessionIDs = Session.treeInProjectInTransaction(db, {
               sessionID,
               projectID: root.projectID,
@@ -813,8 +840,9 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
               `Session deletion ${sessionID} did not settle within ${terminalRounds} terminal rounds`,
             )
           }
-          await Bun.sleep(
+          await sleep(
             Math.max(1, Math.min(RETAINED_SESSION_DELETION_RETRY_INTERVAL_MS, settlementDeadline - Date.now())),
+            undefined, { signal },
           )
         }
       }
@@ -829,12 +857,14 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       })
     }
     const tasksForDelete: TaskRow[] = []
+    signal?.throwIfAborted()
     let cleanupPlan = await createSessionDeletionCleanupPlan({
       projectID: root.projectID,
       rootSessionID: sessionID,
       rootIdentity: sessionDeletionRootIdentity(root),
       sessions: deletionSessions,
     })
+    signal?.throwIfAborted()
     const claim = claimSessionDeletionCleanup(cleanupPlan)
     if (!claim.acquired) {
       const joined = await replaySessionDeletion(sessionID, {
@@ -872,9 +902,11 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         }
       })
       await settleRuntime()
+      signal?.throwIfAborted()
       await stageSessionDeletionCleanup(cleanupPlan)
       Database.immediateTransaction((db) => {
         assertSessionDeletionAuthorityInTransaction(db, claim.authority)
+        admit(db)
         assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
         const currentBoundTasks = readBoundTasks(db)
         if (!input?.deleteTasks && currentBoundTasks.length > 0) {

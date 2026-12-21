@@ -1,3 +1,4 @@
+import { readPluginManifest } from "@/plugin/host/contracts"
 import { PackageInstallReceipt } from "@/bun/install-receipt"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import path from "path"
@@ -281,7 +282,7 @@ export async function loadPlugin(dir: string) {
 
 /**
  * Extracts a canonical plugin name from a plugin specifier.
- * - For file:// URLs: extracts filename without extension
+ * - File manifests are identified by the declared service. Modules use the filename stem.
  * - For npm packages: extracts package name without version
  *
  * @example
@@ -291,6 +292,7 @@ export async function loadPlugin(dir: string) {
  */
 export function getPluginName(plugin: string): string {
   if (plugin.startsWith("file://")) {
+    if (/\.jsonc?$/.test(plugin)) return "service:" + readPluginManifest(plugin).manifest.serviceID
     return path.parse(new URL(plugin).pathname).name
   }
   const lastAt = plugin.lastIndexOf("@")

@@ -9,6 +9,7 @@ import type {
   Config,
   ProcessFacade,
 } from "@opencorvus-ai/sdk"
+import type { ZodType } from "zod"
 import type { Hono } from "hono"
 
 export * from "./tool.js"
@@ -50,7 +51,7 @@ export type PluginSessions = {
 export type ProviderContext = {
   source: "env" | "config" | "custom" | "api"
   info: Provider
-  options: Record<string, any>
+  options: Record<string, unknown>
 }
 
 type UserMessage = Extract<VisibleMessage, { role: "user" }>
@@ -135,7 +136,7 @@ export type AuthPromptDescriptor =
 
 export type AuthHook = {
   provider: string
-  loader?: (auth: () => Promise<Auth>, provider: Provider) => Promise<Record<string, any>>
+  loader?: (auth: () => Promise<Auth>, provider: Provider) => Promise<Record<string, unknown>>
   /** Best-effort remote token revocation invoked on disconnect/logout. */
   revoke?: (auth: Auth) => Promise<void>
   methods: (
@@ -236,7 +237,7 @@ export type ProviderHook = {
 }
 
 export interface Hooks {
-  event?: (input: { event: Event }) => Promise<void>
+  event?: (input: { event: Event; signal?: AbortSignal }) => Promise<void>
   service?: () => Promise<PluginServiceRegistration | PluginServiceRegistration[] | void>
   config?: (input: Config) => Promise<void>
   auth?: AuthHook
@@ -265,7 +266,7 @@ export interface Hooks {
       topP: number | undefined
       topK: number | undefined
       maxOutputTokens: number | undefined
-      options: Record<string, any>
+      options: Record<string, unknown>
     },
   ) => Promise<void>
   "chat.headers"?: (
@@ -278,18 +279,18 @@ export interface Hooks {
   ) => Promise<void>
   "tool.execute.before"?: (
     input: { tool: string; sessionID: string; callID: string; abortSignal?: AbortSignal },
-    output: { args: any },
+    output: { args: unknown },
   ) => Promise<void>
   "shell.env"?: (
     input: { cwd: string; sessionID?: string; callID?: string },
     output: { env: Record<string, string> },
   ) => Promise<void>
   "tool.execute.after"?: (
-    input: { tool: string; sessionID: string; callID: string; args: any; abortSignal?: AbortSignal },
+    input: { tool: string; sessionID: string; callID: string; args: unknown; abortSignal?: AbortSignal },
     output: {
       title: string
       output: string
-      metadata: any
+      metadata: Record<string, unknown>
     },
   ) => Promise<void>
   "experimental.chat.messages.transform"?: (
@@ -321,5 +322,5 @@ export interface Hooks {
   /**
    * Modify tool definitions (description and parameters) sent to LLM
    */
-  "tool.definition"?: (input: { toolID: string }, output: { description: string; parameters: any }) => Promise<void>
+  "tool.definition"?: (input: { toolID: string }, output: { description: string; parameters: ZodType }) => Promise<void>
 }
