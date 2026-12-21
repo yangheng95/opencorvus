@@ -177,6 +177,7 @@ test("actual local response chunk error publishes safe origin with genuine helpe
   const failure = Object.assign(new TypeError("private fixture content"), { code: "EPIPE" })
   const context: ProviderRequestContext = {
     sessionID: "actual-helper-session",
+    origin: "agent",
     streamRequest: { requestID: "helper-input", agentID: "helper-agent", providerID: "local", modelID: "authorized-model", apiModelID: "authorized-model" },
     activity: { id: "helper-activity", attempt: 2 },
   }
@@ -205,7 +206,7 @@ test("exact reader binding projects genuine caller, unknown caller and credentia
     fetch: () => new Response("actual identity observation bytes") })
   const redactor = new CredentialRedactor()
   redactor.collect({ provider: { key: "identity-fixture-secret" } })
-  const context = { sessionID: "session-owned", streamRequest: { requestID: "request-owned", agentID: "agent-owned",
+  const context = { sessionID: "session-owned", origin: "user" as const, streamRequest: { requestID: "request-owned", agentID: "agent-owned",
     providerID: "provider-owned", modelID: "catalog-owned", apiModelID: "authorized-model" },
     activity: { id: "activity-owned", attempt: 1, assistantMessageID: "assistant-owned" } }
   const originalContext = structuredClone(context)
@@ -221,7 +222,7 @@ test("exact reader binding projects genuine caller, unknown caller and credentia
     values.push(await consumeObservedResponse(await request(), { ...originalContext, sessionID: "identity-fixture-secret" }))
     values.push(await consumeObservedResponse(await request(), { ...originalContext,
       activity: { ...originalContext.activity, assistantMessageID: "identity-fixture-secret" } }))
-    const helperContext = { sessionID: originalContext.sessionID, streamRequest: { ...originalContext.streamRequest, agentID: "title" } }
+    const helperContext = { sessionID: originalContext.sessionID, origin: "agent" as const, streamRequest: { ...originalContext.streamRequest, agentID: "title" } }
     values.push(await consumeObservedResponse(await request(), helperContext))
     expect(values).toEqual(Array(5).fill("actual identity observation bytes"))
     expect(audit.requests.map((entry) => ({ state: entry.response_reader.state,
@@ -279,6 +280,7 @@ test("concurrent actual response bindings publish both reading identities before
   const bodies = ["first actual transport body", "second actual transport body"]
   const contexts: ProviderRequestContext[] = bodies.map((_, index) => ({
     sessionID: `session-${index}`,
+    origin: index === 0 ? "user" : "agent",
     streamRequest: { requestID: `input-${index}`, agentID: "work", providerID: "local", modelID: "authorized-model", apiModelID: "authorized-model" },
     activity: { id: `activity-${index}`, attempt: index, assistantMessageID: `assistant-${index}` },
   }))

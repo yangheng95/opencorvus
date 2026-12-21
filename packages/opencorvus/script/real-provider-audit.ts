@@ -358,7 +358,12 @@ export class RealProviderAudit implements Disposable {
                   .some((value) => identityRedactor?.containsCredential(value))) observed.identityState = "redacted"
                 else {
                   observed.identityState = "observed"
-                  observed.requestContext = { sessionID: context.sessionID, streamRequest: { ...context.streamRequest }, ...(context.activity ? { activity: { ...context.activity } } : {}) }
+                  observed.requestContext = {
+                    sessionID: context.sessionID,
+                    origin: context.origin,
+                    streamRequest: { ...context.streamRequest },
+                    ...(context.activity ? { activity: { ...context.activity } } : {}),
+                  }
                 }
                 // Readers of disk snapshots need the bound identity before EOF.
                 this.#publish(entry)

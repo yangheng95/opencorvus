@@ -16,7 +16,7 @@ afterEach(async () => {
 const providerID = "request-association"
 const modelID = "local-stream-model"
 function context(agentID: string, requestID: string) {
-  return { sessionID: "session-concurrent", streamRequest: {
+  return { sessionID: "session-concurrent", origin: "agent" as const, streamRequest: {
     requestID, agentID, providerID, modelID, apiModelID: modelID,
   } }
 }
