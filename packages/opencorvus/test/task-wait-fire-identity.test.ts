@@ -4,6 +4,7 @@ import path from "node:path"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { DATABASE_MIGRATIONS } from "../src/storage/migrations"
 import { SCHEMA_DDL } from "../src/storage/ddl"
+import { readSchemaObjects } from "../src/storage/schema-contract"
 import { DATABASE_APPLICATION_ID, migrateSchema, schemaVersion } from "../src/storage/schema-migration"
 import {
   EngineTaskRootIngressPolicyTable,
@@ -476,7 +477,7 @@ describe("native Task wait occurrence", () => {
         expect(history).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "superseded", ingressID: expect.any(String) },
         ])
-        Database.use(db => {
+        Database.immediateTransaction(db => {
           using reads = spyOn(db, "select")
           expect(createTaskWait(registration)).toEqual(history[0]!)
           expect(reads.mock.calls.length).toBe(2)
@@ -585,7 +586,8 @@ describe("native Task wait occurrence", () => {
         const { wait: pending } = await register("Still due")
         const { wait, occurrence } = await register("Original deadline")
         const databasePath = path.join(project.path, "wait-v9.db")
-        Database.Client().$client.run("VACUUM INTO ?", [databasePath])
+        const factsPath = path.join(project.path, "wait-facts.db")
+        Database.Client().$client.run("VACUUM INTO ?", [factsPath])
         await accept(wait)
         const ingress = Database.use(db => db.select().from(EngineTaskRootIngressTable)
           .where(eq(EngineTaskRootIngressTable.source_id, wait.id)).get()!)
@@ -604,7 +606,27 @@ describe("native Task wait occurrence", () => {
         try {
           // Replay the v9 write set: registration, policy and ingress. Only the
           // automatic scheduler used to append the settlement afterwards.
-          archive.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA user_version=9")
+          archive.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; BEGIN")
+          for (const migration of DATABASE_MIGRATIONS.slice(0, 9)) archive.exec(migration.ddl ?? migration.sql!)
+          archive.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=9`)
+          archive.run("ATTACH DATABASE ? AS facts", [factsPath])
+          // Restore committed rows like a SQLite dump. A completed message cannot
+          // accept its original tool request again as a new append.
+          const tables = [
+            "project", "session", "message", "tool_part_request", "engine_task",
+            "engine_task_root_ingress_policy", "engine_task_root_ingress",
+            "engine_control_activation_lease", "engine_control_activation_lease_grant",
+            "engine_task_wait_registration", "engine_task_wait_settlement",
+          ]
+          const triggers = readSchemaObjects(archive).filter(obj => obj.type === "trigger" && tables.includes(obj.table_name))
+          for (const trigger of triggers) archive.exec(`DROP TRIGGER "${trigger.name}"`)
+          for (const table of tables) {
+            const columns = archive.query<{ name: string }, []>(`PRAGMA main.table_info("${table}")`)
+              .all().map(column => `"${column.name}"`).join(", ")
+            archive.exec(`INSERT INTO main."${table}" (${columns}) SELECT ${columns} FROM facts."${table}"`)
+          }
+          for (const trigger of triggers) archive.exec(trigger.sql!)
+          archive.exec("COMMIT; DETACH DATABASE facts")
           const legacy = drizzle({ client: archive })
           legacy.insert(EngineTaskRootIngressPolicyTable).values(policy).onConflictDoNothing().run()
           legacy.insert(EngineTaskRootIngressTable).values(ingress).run()
