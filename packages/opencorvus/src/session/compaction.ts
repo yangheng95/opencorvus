@@ -1525,10 +1525,22 @@ export namespace SessionCompaction {
           text: userText(dispatchAnchorMessage),
         }
       : undefined
+    const replacedTailEnd = selected.tail_start_id
+      ? replaceableHistory.findIndex((message) => message.info.id === selected.tail_start_id)
+      : replaceableHistory.length
+    const replacedStart = repeated && anchorIndex >= 0 ? anchorIndex + 1 : -1
+    const replacedHistory =
+      replacedStart >= 0 && replacedTailEnd > replacedStart
+        ? replaceableHistory.slice(replacedStart, replacedTailEnd)
+        : selected.head
     const source = await Message.toModelProjection(selected.head, continuationModel, { signal: abort })
-    const sourceTokens = RequestBudget.estimate({ messages: source.messages }).totalTokensEst
+    const replacedProjection =
+      replacedHistory === selected.head
+        ? source
+        : await Message.toModelProjection(replacedHistory, continuationModel, { signal: abort })
+    const sourceTokens = RequestBudget.estimate({ messages: replacedProjection.messages }).totalTokensEst
     const coveredParts = CompactionCoverage.snapshot(selected.head)
-    const replacedIDs = new Set(selected.head.map((message) => message.info.id))
+    const replacedIDs = new Set(replacedHistory.map((message) => message.info.id))
     const wholeRetainedIDs = new Set(
       history.filter((message) => !replacedIDs.has(message.info.id)).map((message) => message.info.id),
     )

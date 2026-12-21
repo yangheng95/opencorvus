@@ -67,6 +67,17 @@ const STREAM_FAILURE_PROMPT_CAP = 5
 const INFRASTRUCTURE_FAILURE_PROMPT_CAP = 5
 const AGENT_FAILURE_PROMPT_CAP = 5
 const TOOL_EXECUTE_FAILURE_PROMPT_CAP = 5
+const FAILURE_REASON_PROMPT_MAX_CHARS = 1_000
+const FAILURE_REASON_PROMPT_HEAD_CHARS = 600
+const FAILURE_REASON_PROMPT_TAIL_CHARS = 300
+
+function boundFailureReason(text: string): string {
+  if (text.length <= FAILURE_REASON_PROMPT_MAX_CHARS) return text
+  const omitted = text.length - FAILURE_REASON_PROMPT_HEAD_CHARS - FAILURE_REASON_PROMPT_TAIL_CHARS
+  const head = sliceUtf16(text, 0, FAILURE_REASON_PROMPT_HEAD_CHARS)
+  const tail = text.slice(text.length - FAILURE_REASON_PROMPT_TAIL_CHARS)
+  return `${head}\n...[truncated ${omitted} chars; inspect artifact for full text]...\n${tail}`
+}
 const OPEN_TOOL_CALL_PROMPT_CAP = 5
 const AGENT_COORDINATION_PROMPT_CAP = 8
 const TASK_SCHEDULED_WAIT_PROMPT_CAP = 5
@@ -719,7 +730,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
       time_created: row.time_created,
       component: typeof payload.component === "string" ? payload.component : row.label,
       operation: typeof payload.operation === "string" ? payload.operation : "",
-      reason: typeof payload.reason === "string" ? payload.reason : "",
+      reason: typeof payload.reason === "string" ? boundFailureReason(payload.reason) : "",
       error_name: typeof payload.errorName === "string" ? payload.errorName : undefined,
       session_id: typeof payload.sessionID === "string" ? payload.sessionID : undefined,
       ...(recovery ? { recovery } : {}),
@@ -735,7 +746,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
     return {
       artifact_id: row.id,
       time_created: row.time_created,
-      reason: typeof payload.reason === "string" ? payload.reason : "",
+      reason: typeof payload.reason === "string" ? boundFailureReason(payload.reason) : "",
       error_name: typeof payload.errorName === "string" ? payload.errorName : undefined,
       session_id: typeof payload.sessionID === "string" ? payload.sessionID : undefined,
     }
@@ -759,7 +770,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
       part_id: typeof payload.partID === "string" ? payload.partID : undefined,
       tool_name: typeof payload.toolName === "string" ? payload.toolName : "",
       call_id: typeof payload.callID === "string" ? payload.callID : "",
-      reason: parsedFailure.success ? renderToolFailureCause(parsedFailure.data) : "",
+      reason: parsedFailure.success ? boundFailureReason(renderToolFailureCause(parsedFailure.data)) : "",
     }
   })
 
@@ -780,7 +791,7 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
       .orderBy(desc(DecisionLogTable.time_created), desc(DecisionLogTable.id))
       .limit(AGENT_FAILURE_PROMPT_CAP)
       .all()
-      .map(row => ({ ...row, goal_id: row.goal_id ?? undefined })),
+      .map(row => ({ ...row, reason: boundFailureReason(row.reason), goal_id: row.goal_id ?? undefined })),
   )
   const pendingAgentCoordinationTotal = countPendingAgentCoordinationRequests(task.id)
   const allPendingAgentCoordination = listPendingAgentCoordinationRequests(task.id, undefined, {
