@@ -258,6 +258,16 @@ test("project containment, parameterized image bytes and native React property v
   expect(compiledWebpageReactAttribute("html", "img", "loading", "lazy")).toEqual({ name: "loading", value: "lazy" })
 })
 
+test("archive compilation decodes embedded CSV data and preserves the owning attribute spelling", () => {
+  const { assetGraph, assetContents } = compileArchivedWebpageHtml({
+    html: '<a download="明细.csv" HREF="data:text/csv,region,company%0A&#x5317;,A&amp;B">CSV</a>',
+  })
+  expect(assetGraph.assets).toMatchObject([
+    { kind: "data-uri", mime: "text/csv", usedBy: [{ attribute: "HREF", role: "attribute-data-uri" }] },
+  ])
+  expect(assetContents[assetGraph.assets[0]!.id]).toBe("data:text/csv,region,company%0A北,A&B")
+})
+
 function capture() {
   const html =
     '<style>main { color: red }</style><script>throw Error("inert")</script><main title="' +
