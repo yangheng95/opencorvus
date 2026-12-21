@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
+import { createServer } from "node:net"
+import { once } from "node:events"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
 
@@ -117,6 +119,40 @@ test("the archive CLI preserves retained native bytes, hidden evidence and direc
     await owned.close()
   }
 }, 60_000)
+
+test.skipIf(process.platform === "win32")(
+  "the archive records live local endpoints and preserves ordinary file bytes beside them",
+  async () => {
+    const owned = await fixture()
+    const server = createServer()
+    // Keep the socket path within the macOS local socket address limit, including in a deep test home.
+    const source = await fs.mkdtemp("/tmp/oc-archive-")
+    const socketDir = path.join(source, "run-endpoints")
+    try {
+      await fs.mkdir(socketDir)
+      const name = path.basename(socketDir)
+      const socket = path.join(socketDir, "control")
+      const fifo = path.join(socketDir, "events")
+      const ready = once(server, "listening")
+      server.listen(socket)
+      await ready
+      expect(spawnSync("mkfifo", [fifo], { timeout: 5000 }).status).toBe(0)
+      await fs.writeFile(path.join(socketDir, "data.bin"), bytes)
+      const { result, output, report } = await archive(owned.root, source, ["run-"])
+      expect({ exit: result.status, status: report.status }).toEqual({ exit: 0, status: "complete" })
+      expect(report.endpoints).toEqual([
+        { path: `${name}/control`, kind: "socket", mode: expect.any(Number), mtimeMs: expect.any(Number) },
+        { path: `${name}/events`, kind: "fifo", mode: expect.any(Number), mtimeMs: expect.any(Number) },
+      ])
+      expect(tar(output, ["-xOzf", report.archive, `${name}/data.bin`])).toEqual(bytes)
+    } finally {
+      if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
+      await fs.rm(source, { recursive: true, force: true })
+      await owned.close()
+    }
+  },
+  60_000,
+)
 
 test.skipIf(process.platform !== "win32")(
   "Windows directory permissions map the actual reader result to the complete archive or explicit error",
