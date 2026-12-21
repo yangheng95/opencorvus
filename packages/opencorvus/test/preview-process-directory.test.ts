@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { mkdir, realpath, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { Config } from "@/config/config"
 import { requireTask } from "@/engine/store"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
@@ -50,6 +51,8 @@ test.each([
   await Instance.provide({
     directory: worker,
     fn: async () => {
+      // The test service needs to bind a loopback socket under the project policy.
+      await Config.updateProjectPatch({ sandbox: { allow_network: true } })
       const parentID = requireTask(taskID).session_id!
       const session = await Session.create({ parentID, kind: "build", title: "Service process" })
       const preview = await BrowserPreviewTool.init()
@@ -83,7 +86,7 @@ test.each([
         })
       }
       const result = await preview.execute(params, context)
-      expect(result.metadata.targetStatus).toBe("ready")
+      expect(result.metadata.targetStatus, result.metadata.output).toBe("ready")
       expect(result.metadata.startupCandidates).toContainEqual({
         source: "process-output", url: blockedUrl, reachable: false, skipReason: reason,
       })

@@ -225,7 +225,7 @@ describe("native Task package-tool process authority", () => {
         await expect(executePackageToolInCapsule({ prepared, taskID, cwd: project.path,
           host: { ...host, engineArtifacts: { ...host.engineArtifacts,
             read: (read: ArtifactReadRequest) => readTaskArtifact({ authority: artifactCatalogAuthority(taskID), read }),
-          } }, context: { ...context, messageID: Identifier.ascending("message") },
+          } }, context: { ...context, agent: "viral-audience-researcher", messageID: Identifier.ascending("message") },
           args: { artifact: { artifact_type: "viral-content/audience-dossier", payload: {
             workflow_id: "evidence-backed-content-campaign",
             segments: [{ name: "Maintainers", need: "Exact errors", evidence_urls: ["https://example.invalid/test"] }],
