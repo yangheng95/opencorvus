@@ -136,7 +136,7 @@ test("Copilot protocols preserve overload facts and one definitive terminal outc
 })
 
 test("provider discovery cancels an active response and the caller owns connectivity cancellation", async () => {
-  const started = Promise.withResolvers<void>()
+  const reading = Promise.withResolvers<void>()
   const disconnected = Promise.withResolvers<void>()
   const cancelled = Promise.withResolvers<void>()
   const requests: string[] = []
@@ -150,10 +150,6 @@ test("provider discovery cancels an active response and the caller owns connecti
         start(stream) {
           stream.enqueue(new TextEncoder().encode('{"data":['))
         },
-        pull() {
-          // The first chunk has been consumed, but the model list is still open.
-          started.resolve()
-        },
         cancel() {
           cancelled.resolve()
         },
@@ -164,9 +160,17 @@ test("provider discovery cancels an active response and the caller owns connecti
   const controller = new AbortController()
   const scope = { signal: controller.signal, global: true, config: async () => ({}) }
   const reason = new Error("Discovery stopped")
+  // A server pull can precede delivery of the response headers to the client.
+  const modelsURL = new URL("models", server.url).href
+  const text = Response.prototype.text
+  const observe = spyOn(Response.prototype, "text").mockImplementation(function (this: Response) {
+    const body = text.call(this)
+    if (this.url === modelsURL && this.bodyUsed) reading.resolve()
+    return body
+  })
   try {
     const pending = discoverProviderModels({ api: server.url.href }, scope)
-    await waitForFixturePhase(started.promise, pending, "discovery response body")
+    await waitForFixturePhase(reading.promise, pending, "discovery response body")
     controller.abort(reason)
     await expect(pending).rejects.toBe(reason)
     await withTimeout(Promise.all([disconnected.promise, cancelled.promise]), 5_000, "Discovery request and response closure")
@@ -174,6 +178,7 @@ test("provider discovery cancels an active response and the caller owns connecti
     await expect(testProviderConnection("example", "model", scope)).rejects.toBe(reason)
     await expect(Provider.refreshModels({}, controller.signal)).rejects.toBe(reason)
   } finally {
+    observe.mockRestore()
     controller.abort(reason)
     await server.stop(true)
   }
