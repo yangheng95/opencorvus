@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import { Hono } from "hono"
 import { createParser } from "eventsource-parser"
 import { Instance } from "@/project/instance"

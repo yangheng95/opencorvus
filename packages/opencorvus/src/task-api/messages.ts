@@ -510,7 +510,7 @@ export async function deliverContinuousGoalMessage(input: {
   text: string
   signal?: AbortSignal
 }) {
-  const { admitGoalContinuation } = await import("@/continuous-goal/controller")
+  const { admitGoalContinuation } = await import("@/continuous-goal/admission")
   const { goalContinuationIdentity } = await import("@/continuous-goal/store")
   const identity = goalContinuationIdentity(input.request)
   const task = requireTaskInCurrentProject(input.owner.id)

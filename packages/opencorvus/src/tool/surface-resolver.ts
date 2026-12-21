@@ -1,3 +1,4 @@
+import { type ResolvedToolSurfaceState, resolvedToolSurfaces, visibleChatSkillNames, toolExecutionExtra, coordinateResolvedToolExecutionSurface, type TurnToolSurfaceCache, isSkillLoader, resolveSkillTool } from "./resolved-surface-state"
 import z from "zod"
 import { isDeepStrictEqual } from "node:util"
 import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
@@ -36,9 +37,6 @@ import { PermissionAuthority } from "@/permission/authority"
 import { assertNativeTaskToolBinding, nativeTaskToolBindingOf } from "@/tool/native-task-tool-binding"
 import { bindProjectedTaskToolRuntime, projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
 import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
-import type { ResolvedSkillSurface } from "@/skill/surface"
-import { skillLoaderAvailable } from "@/skill/eligibility"
-import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { CapabilityRules } from "@/capability/rules"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { SessionStatus } from "@/session/status"
@@ -60,15 +58,12 @@ import type { Config } from "@/config/config"
 import { normalizeToolInput, readInputPaths } from "@/session/tool-input-norm"
 import {
   sessionRuntimeToolOwner,
-  SessionRuntimeContractStore,
-  type SessionRuntimeContract,
+  SessionRuntimeContractStore
 } from "@/session/runtime-contract"
 import {
   createMcpAppToolLifecycle,
   mcpAppAuthorityForRuntimeTool,
 } from "@/interactive-artifact/mcp-app-lifecycle"
-import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
-import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import {
   bindHarnessProjection,
   harnessGrantedRefs,
@@ -102,9 +97,7 @@ import {
   type ActivatedCapability,
   measureToolDefinition,
   type MeasuredToolDefinition,
-  type PriorSessionRevealedCapability,
-  type SearchReceiptCache,
-  type TurnCapabilityProjectionV3,
+  type PriorSessionRevealedCapability, type TurnCapabilityProjectionV3
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
 import { routineToolRefs } from "@/capability/routine-tools"
@@ -121,11 +114,8 @@ import {
   bindToolSelfCommittedCompletion,
   copyToolCoordinationBindings,
   ToolResultDelivery,
-  ToolTurnExecutionCoordinator,
-  toolDecisionDeclarationOf,
-  toolExecutionModeOf,
-  type ToolExecutionModeDeclaration,
-  type ToolRepeatCallPolicyResolver,
+  ToolTurnExecutionCoordinator, type ToolExecutionModeDeclaration,
+  type ToolRepeatCallPolicyResolver
 } from "@/tool/execution-mode"
 import { internalStageToolBindingOf, stageToolMaterializerBindingOf } from "@/agent/stage-tool-materializer"
 import { Log } from "@/util/log"
@@ -139,232 +129,11 @@ import {
   prepareProviderTool,
   providerBoundInputSchema,
 } from "./provider-tool"
+export { visibleChatSkillNames, toolExecutionExtra, finalizeResolvedToolSkillSurface, skillSurfaceForResolvedTools, capabilityProjectionForResolvedTools, routineSurfaceForResolvedTools, executionCoordinatorForResolvedTools, bindReservedProviderTool, coordinateResolvedToolExecutionSurface, type TurnToolSurfaceCache, createTurnToolSurfaceCache } from "./resolved-surface-state"
 
 export { prepareProviderTool, providerBoundInputSchema }
 
 const log = Log.create({ service: "tool.surface-resolver" })
-
-interface ResolvedToolSurfaceState {
-  coordinator: ToolTurnExecutionCoordinator
-  coordinatedTools: WeakSet<object>
-  providerToolNameOwners: Map<string, ProviderToolNameOwner>
-  skillSurface?: ResolvedSkillSurface
-  skillFinalizer?: (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
-  capabilityProjection?: TurnCapabilityProjectionV3
-  routine?: {
-    catalog: LiveCapabilityCatalog
-    permanentRefs: readonly CapabilityRef[]
-    visibleToolIDs: readonly string[]
-    explicitSkillNames: readonly string[]
-  }
-}
-
-const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
-
-export function visibleChatSkillNames(messages: readonly Message.WithParts[], turn?: Message.Assistant): string[] {
-  const accepted = turn && new Set(Message.acceptedInputMessageIDs(turn))
-  const names = new Set<string>()
-  for (const message of messages) {
-    if (message.info.role !== "user" || (accepted && !accepted.has(message.info.id))) continue
-    for (const part of message.parts) {
-      if (!isUserTextPart(part)) continue
-      for (const name of visibleComposerReferences(part.text).skillNames) names.add(name)
-    }
-  }
-  return [...names]
-}
-
-export function toolExecutionExtra(input: { messageExtra?: Record<string, unknown>; model: Provider.Model }) {
-  const { taskID: _untrustedTaskID, ...messageExtra } = input.messageExtra ?? {}
-  return {
-    ...messageExtra,
-    model: input.model,
-  }
-}
-
-export async function finalizeResolvedToolSkillSurface(
-  tools: Record<string, AITool>,
-  availableToolNames: Iterable<string>,
-) {
-  const surface = resolvedToolSurfaces.get(tools)
-  if (!surface?.skillFinalizer) return surface?.skillSurface
-  return await surface.skillFinalizer(availableToolNames)
-}
-
-export function skillSurfaceForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolSurfaces.get(tools)?.skillSurface
-}
-
-export function capabilityProjectionForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolSurfaces.get(tools)?.capabilityProjection
-}
-
-export function routineSurfaceForResolvedTools(tools: Record<string, AITool>) {
-  const routine = resolvedToolSurfaces.get(tools)?.routine
-  if (!routine) throw new Error("Resolved tool surface is missing its routine definitions")
-  return routine
-}
-
-export function executionCoordinatorForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolSurfaces.get(tools)?.coordinator
-}
-
-export function bindReservedProviderTool(
-  tools: Record<string, AITool>,
-  name: string,
-  owner: ProviderToolNameOwner,
-  value: AITool,
-): void {
-  const owners = resolvedToolSurfaces.get(tools)?.providerToolNameOwners
-  if (!owners) throw new Error("Resolved Tool surface is missing its Provider name authority")
-  admitProviderToolName(owners, name, owner)
-  tools[name] = value
-}
-
-export function coordinateResolvedToolExecutionSurface(tools: Record<string, AITool>): void {
-  const surface = resolvedToolSurfaces.get(tools)
-  if (!surface) throw new Error("Resolved Tool surface is missing its execution coordinator")
-  for (const [name, current] of Object.entries(tools)) {
-    if (surface.coordinatedTools.has(current as object)) continue
-    const execute = current.execute
-    if (!execute) continue
-    const declaration = toolDecisionDeclarationOf(current as object)
-    const coordinated = {
-      ...current,
-      execute(args: unknown, options: ToolExecutionOptions<Record<string, unknown>>) {
-        const mode = toolExecutionModeOf(current as object, args)
-        const decision = declaration
-          ? {
-              command: declaration.command,
-              ...(declaration.allowMultipleSameCommand
-                ? { allowMultipleSameCommand: true }
-                : {}),
-              ...(declaration.completionCommits
-                ? { completionCommits: (result: unknown) => declaration.completionCommits!(args, result) }
-                : {}),
-              commits: (() => {
-                try {
-                  return declaration.commits(args)
-                } catch {
-                  return false
-                }
-              })(),
-            }
-          : undefined
-        return surface.coordinator.run(mode, () => execute(args, options), decision)
-      },
-    } as AITool
-    copyToolCoordinationBindings(current as object, coordinated as object)
-    MCP.copyAppToolBinding(current as object, coordinated as object)
-    surface.coordinatedTools.add(coordinated as object)
-    tools[name] = coordinated
-  }
-}
-
-export interface TurnToolSurfaceCache {
-  readonly searchReceipts: SearchReceiptCache
-  baseToolsKey?: string
-  baseTools?: Awaited<ReturnType<typeof ToolRegistry.exactRuntimeTools>>
-  skillSurfaceKey?: string
-  skillSurface?: {
-    surface: ResolvedSkillSurface
-    tool: Awaited<ReturnType<typeof resolveSkillTool>>["tool"]
-  }
-  clear(): void
-}
-
-export function createTurnToolSurfaceCache(): TurnToolSurfaceCache {
-  return {
-    searchReceipts: new Map(),
-    clear() {
-      this.searchReceipts.clear()
-      this.baseToolsKey = undefined
-      this.baseTools = undefined
-      this.skillSurfaceKey = undefined
-      this.skillSurface = undefined
-    },
-  }
-}
-
-function isSkillLoader(id: string) {
-  return id === SkillTool.id || id === MissionSkillTool.id
-}
-
-async function resolveSkillTool(input: {
-  agent: SessionAgentRuntime
-  agentID: string
-  sessionKind: string
-  config: Config.Info
-  runtimeContract?: SessionRuntimeContract
-  availableToolNames: Iterable<string>
-  explicitSkillNames?: Iterable<string>
-  activeSkillNames: readonly string[]
-  missionSurface?: Extract<ResolvedSkillSurface, { family: "mission" }>
-}) {
-  const skillRuntime = input.agent
-  let surface: ResolvedSkillSurface
-  const runtimeIdentity = input.runtimeContract?.identity
-  if (runtimeIdentity) {
-    const { SkillMount } = await import("@/skill/mounts")
-    const skillProjection = input.runtimeContract?.skillProjection
-    if (!skillProjection) {
-      throw new Error(`Projected skill owner ${runtimeIdentity.agentID} is missing its turn-owned skill projection.`)
-    }
-    const projectDirectory = input.runtimeContract?.projectDirectory
-    if (!projectDirectory) {
-      throw new Error(`Projected skill owner ${runtimeIdentity.agentID} is missing its project directory.`)
-    }
-    surface = await SkillMount.resolve({
-      identity: runtimeIdentity,
-      runtime: skillRuntime,
-      scope: "session",
-      projectDirectory,
-      skillProjection,
-      availableToolNames: input.availableToolNames,
-      explicitSkillNames: input.explicitSkillNames,
-      activeSkillNames: input.activeSkillNames,
-    })
-  } else if (input.agentID === "mission") {
-    if (!input.missionSurface) throw new Error("Mission Skill catalog is missing its runtime eligibility snapshot.")
-    const active = new Set(input.activeSkillNames)
-    surface = {
-      ...input.missionSurface,
-      skills: input.missionSurface.skills.filter((row) => active.has(row.name)),
-    }
-  } else if (ConversationCapability.isAgentID(input.agentID)) {
-    surface = await ConversationCapability.resolveSkillSurface({
-      agentID: input.agentID,
-      config: input.config,
-      runtime: skillRuntime,
-      scope: "session",
-      availableToolNames: input.availableToolNames,
-      explicitSkillNames: input.explicitSkillNames,
-      activeSkillNames: input.activeSkillNames,
-    })
-  } else {
-    if (input.activeSkillNames.length) {
-      throw new Error(`Native ${input.agentID} has no Skill catalog owner for the requested Skill scope.`)
-    }
-    surface = {
-      family: "production",
-      tool_id: "skill",
-      agent: input.agentID,
-      base_role: input.agentID,
-      scope: "session",
-      unmounted_pool_count: 0,
-      skills: [],
-      tool_available: skillLoaderAvailable({
-        runtime: skillRuntime,
-        toolID: "skill",
-        allowedToolIDs: AgentToolPool.visibleToolIDs(skillRuntime.tools),
-        availableToolNames: new Set(input.availableToolNames),
-      }),
-    }
-  }
-  const loader = surface.family === "mission" ? MissionSkillTool : SkillTool
-  const tool = await ToolRegistry.initialize(loader, { config: input.config, skillSurface: surface })
-  return { surface, tool }
-}
 
 function wrapExtraTool(
   name: string,

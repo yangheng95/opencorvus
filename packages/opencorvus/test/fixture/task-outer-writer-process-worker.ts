@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import fs from "node:fs"
 import path from "node:path"
 import z from "zod"

@@ -1,5 +1,3 @@
-export const TASK_PROCESS_MODE_ENV = "OPENCORVUS_TASK_PROCESS_MODE" as const
+import "@/application/composition"
 
-export function declareNativeTaskProcessDeployment(): void {
-  if (process.env[TASK_PROCESS_MODE_ENV] === undefined) process.env[TASK_PROCESS_MODE_ENV] = "native"
-}
+export { TASK_PROCESS_MODE_ENV, declareNativeTaskProcessDeployment } from "./task-process-mode"

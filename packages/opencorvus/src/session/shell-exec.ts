@@ -1,5 +1,5 @@
 import path from "path"
-import { provideInitializedProjectExecution } from "../project/independent-project-owner"
+import { provideInitializedProjectExecution } from "../project/independent-project-execution"
 import { Filesystem } from "@/util/filesystem"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"

@@ -1,12 +1,12 @@
 import { cancelSessionPromptInScope, awaitSessionPromptFinishedInScope } from "@/engine/cancellation-scope"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
-import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
 import { MessageStore } from "./message-store"
-import { SessionPrompt } from "./prompt"
+import { SessionPrompt } from "./prompt/execution"
 import {
   ExecutionCancellationError,
   isExecutionCancellationError,

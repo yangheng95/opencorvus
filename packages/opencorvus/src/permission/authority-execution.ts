@@ -1,3 +1,4 @@
+import { sessionExecution } from "@/application/execution"
 import { hasAutomaticReplyPublication, permissionAttemptIdentity as attemptID, permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError, type PermissionRequestFacts } from "./ledger-facts"
 import { Bus } from "@/bus"
 import { EffectiveConfig } from "@/config/effective"
@@ -701,8 +702,7 @@ function pendingOrRequestedRequest(requestIDValue: string): Request | undefined 
 }
 
 export async function resumeRequest(request: Request): Promise<SessionLoopContinuationOutcome> {
-  const { SessionLoop } = await import("@/session/loop")
-  return SessionLoop.resumePermissionContinuation(request)
+  return sessionExecution.get().resumePermission(request)
 }
 
 /** Exact approval identity belongs to one invocation, not its next model Turn. */

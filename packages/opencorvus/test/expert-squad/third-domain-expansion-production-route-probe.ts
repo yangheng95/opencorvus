@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import fs from "node:fs/promises"
 import { Hono } from "hono"
 import { Instance } from "../../src/project/instance"

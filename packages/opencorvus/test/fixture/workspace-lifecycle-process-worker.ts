@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 const [directory, workspaceID, barrierPath, releasePath] = process.argv.slice(2)
 if (!directory || !workspaceID) {
   throw new Error("usage: workspace-lifecycle-process-worker <directory> <workspace-id>")

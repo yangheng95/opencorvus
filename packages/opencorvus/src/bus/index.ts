@@ -434,7 +434,7 @@ export namespace Bus {
         `${payload.type}:${payload.occurrenceID}:retry`,
       )
       operation = (async () => {
-        const { runWithInitializedIndependentProject } = await import("../project/independent-project-owner")
+        const { runWithInitializedIndependentProject } = await import("../project/independent-project-execution")
         await runWithInitializedIndependentProject({
           directory,
           signal: reservation!.signal,
@@ -1101,7 +1101,7 @@ export namespace Bus {
                   },
                 })
                 if (resumedActive) return
-                const { runWithInitializedIndependentProject } = await import("../project/independent-project-owner")
+                const { runWithInitializedIndependentProject } = await import("../project/independent-project-execution")
                 await runWithInitializedIndependentProject({
                   directory: owner.directory,
                   signal: reservation!.signal,

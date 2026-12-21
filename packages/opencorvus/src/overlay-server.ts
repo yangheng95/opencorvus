@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { installProcessShims } from "@/runtime/shims"
 
 installProcessShims()

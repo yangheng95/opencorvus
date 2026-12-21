@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance } from "../project/instance"
 import { Server } from "../server/server"

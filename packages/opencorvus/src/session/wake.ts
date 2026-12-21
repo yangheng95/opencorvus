@@ -1,8 +1,9 @@
+import * as wakeReason from "./wake-reason"
 import { Session } from "./index"
 import { Instance } from "@/project/instance"
-import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { Log } from "@/util/log"
-import { SessionPrompt } from "./prompt"
+import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
@@ -113,33 +114,9 @@ export namespace SessionWake {
     completion: Promise<WakeCompletion>
   }
 
-  export function consumedWakeControls(reason: WakeReason, controlID?: string): NonNullable<UserMessagePersistenceHooks["controls"]> {
-    return (info) => [{
-      id: controlID,
-      sessionID: info.sessionID,
-      kind: "wake_reason",
-      status: "consumed",
-      owner: reason.source,
-      payload: { messageID: info.id, wake_reason: reason },
-    }]
-  }
-
-  export function reasonExtra(reason: WakeReason): { wake_reason: WakeReason } {
-    return { wake_reason: WakeReason.parse(reason) }
-  }
-
-  /**
-   * JSON path to one wake-reason field inside a persisted Message row.
-   *
-   * `reasonExtra` is the only encoder, so the shape it produces is stated here
-   * too rather than copied into SQL string literals in other modules. Callers
-   * bind the returned path as a `json_extract` argument; the field name is
-   * checked against the union so a renamed discriminant fails to compile
-   * instead of silently matching nothing.
-   */
-  export function reasonJSONPath(field: WakeReason extends infer R ? (R extends object ? keyof R : never) : never) {
-    return `$.extra.wake_reason.${String(field)}`
-  }
+  export const consumedWakeControls = wakeReason.consumedWakeControls
+  export const reasonExtra = wakeReason.reasonExtra
+  export const reasonJSONPath = wakeReason.reasonJSONPath
 
   /** Persist one wake and expose the exact assistant reply's truthful completion. */
   export async function wakeWithReceipt(input: WakeInput): Promise<WakeReceipt> {

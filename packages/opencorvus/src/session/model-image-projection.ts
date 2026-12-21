@@ -1,3 +1,4 @@
+import { rolloutResources } from "@/application/execution"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -94,8 +95,7 @@ export async function verifiedOriginal(
   admission?: AdmitInput,
 ) {
   signal?.throwIfAborted()
-  const { AttachmentStore } = await import("@/storage/attachment-store")
   const projectID = ProjectInstanceContext.use().project.id
-  const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime, signal, admission })
+  const verify = () => rolloutResources.get().readVerified({ projectID, url, mime, signal, admission })
   return load ? load(JSON.stringify([projectID, url, mime]), verify) : verify()
 }

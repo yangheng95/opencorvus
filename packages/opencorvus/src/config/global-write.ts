@@ -1,3 +1,5 @@
+import { managedRoot } from "@/skill/replacement-publication"
+import { configEffects } from "@/application/execution"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import path from "path"
 import os from "os"
@@ -41,8 +43,7 @@ async function globalProjectDirectories(): Promise<string[]> {
 
 async function commitGlobalCandidate(merged: Source, persist: () => Promise<void>) {
   const effectiveGlobal = await resolveGlobalCandidate(merged)
-  const { SkillManager } = await import("@/skill/manager")
-  const managedSkillRoot = SkillManager.managedRoot()
+  const managedSkillRoot = managedRoot()
   for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
     const expanded = Filesystem.expandHomePrefix(configuredPath, Global.Path.home)
     const resolved = path.isAbsolute(expanded) ? expanded : path.resolve(Global.Path.config, expanded)
@@ -90,7 +91,7 @@ async function commitGlobalProjectCandidates(
   persist: () => Promise<void>,
   directories: readonly string[],
 ) {
-  const { validateConfigCandidate } = await import("@/config/candidate-validation")
+  const { validate: validateConfigCandidate } = configEffects.get()
   const { Instance } = await import("@/project/instance")
   const loadedDirectories = new Set(stateSource.inspectAll().map((entry) => Filesystem.resolve(entry.key)))
   const { ProjectDirectoryAdmission } = await import("@/project/directory-admission")
@@ -145,10 +146,10 @@ async function commitGlobalProjectCandidates(
 }
 
 async function reconcileGlobalProjectTransitions(transitions: readonly GlobalProjectTransition[]) {
-  const [{ Instance }, { Provider }, { NativeAgentRegistryLifecycle }] = await Promise.all([
+  const [{ Instance }, Provider, NativeAgentRegistryLifecycle] = await Promise.all([
     import("@/project/instance"),
-    import("@/provider/provider"),
-    import("@/agent/native-agent-registry-lifecycle"),
+    configEffects.get().provider(),
+    configEffects.get().agents(),
   ])
   const cacheSettlements = await Promise.allSettled([Provider.resetAll(), NativeAgentRegistryLifecycle.resetAll()])
   await TestHooks.beforeGlobalRuntimeSettlement?.({

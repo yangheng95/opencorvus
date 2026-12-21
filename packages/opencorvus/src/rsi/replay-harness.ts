@@ -1,3 +1,4 @@
+import { projectExecution, sessionExecution } from "@/application/execution"
 import { skillExposure, microToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
@@ -90,15 +91,15 @@ export namespace ReplayHarness {
     genome: EffectiveGenome.Compiled,
   ): Promise<ReplayReceipt> {
     signal.throwIfAborted()
-    const [{ Instance }, { Session }, { SessionHarnessDriver }, { Snapshot }] = await Promise.all([
+    const [{ Instance }, { Session }, SessionHarnessDriver, { Snapshot }] = await Promise.all([
       import("@/project/instance"),
       import("@/session"),
-      import("@/session/harness-driver"),
+      sessionExecution.get().harness(),
       import("@/snapshot"),
     ])
     assertIsolation(process.cwd())
     const { Project } = await import("@/project/project")
-    const { runWithIndependentProjectIdentity } = await import("@/project/independent-project-owner")
+    const { runWithIndependentProjectIdentity } = await import("@/project/independent-project-identity")
     const source = Project.get(capsule.workspace.projectID)
     if (!source) throw new RsiDomainError("workspace_unreproducible")
     const workspace = await runWithIndependentProjectIdentity({
@@ -107,7 +108,7 @@ export namespace ReplayHarness {
     })
     const root = workspace.root
     try {
-      const init = capsule.execution ? (await import("@/project/bootstrap")).InstanceBootstrap : undefined
+      const init = capsule.execution ? await projectExecution.get().initialize() : undefined
       return await Sandbox.withReplayIsolation(root, row.id, () =>
         EffectiveGenome.provide(genome, () =>
           Instance.provide({

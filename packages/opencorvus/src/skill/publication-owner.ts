@@ -1,3 +1,4 @@
+import { projectLifecycle } from "@/application/execution"
 import { Context } from "@/util/context"
 import { SkillReplacementPublication } from "./replacement-publication"
 import { SkillReadDiagnostics } from "./read-diagnostics"
@@ -15,8 +16,7 @@ export async function withCatalogCallback<T>(run: (reentrant: boolean) => Promis
 export async function recoverOpenSkillReplacement() {
   const entry = await SkillReplacementPublication.open()
   if (!entry) return "absent"
-  const { convergeSkillReplacement } = await import("./publication-recovery")
-  return convergeSkillReplacement(entry)
+  return projectLifecycle.get().recoverSkill(entry)
 }
 
 /** The global-config writer and Skill replacement share this exact lock

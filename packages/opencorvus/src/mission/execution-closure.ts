@@ -1,3 +1,4 @@
+import { projectExecution, sessionExecution } from "@/application/execution"
 import { settleOccurrence } from "@/rsi/occurrence"
 import { createHash, randomUUID } from "node:crypto"
 import z from "zod"
@@ -32,7 +33,7 @@ import { MessageStore } from "@/session/message-store"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
-import { runWithIndependentProjectIdentity } from "@/project/independent-project-owner"
+import { runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
 import type { UserMessagePersistenceHooks } from "@/session/prompt/parts"
 import { PersistedWakeReplay } from "@/session/persisted-wake-replay"
 import type { SessionWake } from "@/session/wake"
@@ -888,11 +889,11 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
     assertOperatorWakeMessageBundle({
       ...input, acceptedInput, requestFingerprint, admission, message: userMessage.info, parts: message.parts,
     })
-    const { SessionWake } = await import("@/session/wake")
+    const resumePersistedWakeWithReceipt = await sessionExecution.get().resumeWake()
     const receipt = {
       sessionID: session.id,
       messageID,
-      ...SessionWake.resumePersistedWakeWithReceipt({
+      ...resumePersistedWakeWithReceipt({
         sessionID: session.id,
         messageID,
         directory: session.directory,
@@ -1088,8 +1089,7 @@ async function settleMissionClosing(
   try {
     // A disconnected caller has already committed closing. Install its
     // recovery owner before observing that caller's aborted signal.
-    const { initializeProjectCleanupControl } = await import("@/project/bootstrap")
-    await initializeProjectCleanupControl()
+    await projectExecution.get().cleanup()
     deadline.signal.throwIfAborted()
     await afterCloseLeaseAcquiredForTest?.(ownedClosing)
     await executeMissionClosingEffects({ closure: ownedClosing, signal: deadline.signal })

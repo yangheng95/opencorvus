@@ -1,3 +1,4 @@
+import { inboxExecution } from "@/application/execution"
 import { isDeepStrictEqual } from "node:util"
 import { currentMissionExecutionClosure, currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { Instance, reenterActiveInstance } from "@/project/instance"
@@ -61,7 +62,7 @@ function publish(input: {
       const initial = Database.transaction(target)
       if (!initial) return
       const summary = await input.inspectWorktree?.().catch(() => undefined)
-      const { SessionInboxRunner } = await import("./inbox-runner")
+      const SessionInboxRunner = await inboxExecution.get().runner()
       if (input.isConsumed()) return
       SessionInboxRunner.enqueueAndWake({
         sessionID, requestID, lane: "next_turn",

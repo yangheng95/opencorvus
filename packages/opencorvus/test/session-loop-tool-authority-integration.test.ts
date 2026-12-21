@@ -786,7 +786,9 @@ describe("SessionLoop Tool execution authority integration", () => {
             }) as Awaited<ReturnType<typeof LLM.stream>>,
         )
         try {
-          expect(await PermissionAuthority.resumeApprovedContinuations()).toBe(1)
+          expect(await PermissionAuthority.resumeApprovedContinuations()).toEqual({
+            resumed: 1, live: 0, retired: 0, retryable: 0,
+          })
           await PermissionAuthority.reply({
             requestID: created.request.id,
             decision: "allow_once",

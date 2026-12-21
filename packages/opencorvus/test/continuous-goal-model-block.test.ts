@@ -1,4 +1,4 @@
-import * as ProjectOwners from "@/project/independent-project-owner"
+import * as ProjectOwners from "@/project/independent-project-execution"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"

@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 const [primaryDirectory, worktreeDirectory, barrierPath] = process.argv.slice(2)
 if (!primaryDirectory || !worktreeDirectory || !barrierPath) {
   throw new Error("usage: worktree-registration-process-worker <primary-directory> <worktree-directory> <barrier-path>")

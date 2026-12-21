@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import fs from "node:fs/promises"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"

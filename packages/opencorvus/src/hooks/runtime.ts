@@ -1,10 +1,11 @@
+import { extensionExecution } from "@/application/execution"
 import { Log } from "@/util/log"
 import { dispatchRegisteredLifecycleHook, type RuntimeDeclarativeHookInput } from "./dispatch"
 export { registerExtensionHostHookDispatcher, activeHookDirectory, dispatchRuntimeDeclarativeHook,
   hasRuntimeDeclarativeHooksForEvent, type RuntimeDeclarativeHookInput } from "./dispatch"
 
 export function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput) {
-  return dispatchRegisteredLifecycleHook(input, async () => (await import("@/plugin")).Plugin.extensionHost())
+  return dispatchRegisteredLifecycleHook(input, extensionExecution.get().host)
 }
 
 const log = Log.create({ service: "hooks.runtime" })

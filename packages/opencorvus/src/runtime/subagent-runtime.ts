@@ -1,3 +1,4 @@
+import { sessionExecution } from "@/application/execution"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
@@ -192,7 +193,7 @@ async function defaultCancelSession(input: {
   session: SubagentSessionTarget
   origin: ExecutionCancellationOrigin
 }): Promise<void> {
-  const { SessionPrompt } = await import("@/session/prompt")
+  const SessionPrompt = await sessionExecution.get().prompt()
   SessionPrompt.cancel(input.session.id, input.session.directory, input.origin)
 }
 
@@ -361,7 +362,7 @@ export namespace SubagentRuntime {
     input: SubagentTurnExecutionInput & { signal: AbortSignal },
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
-    const { SessionPrompt } = await import("@/session/prompt")
+    const SessionPrompt = await sessionExecution.get().prompt()
     const streamErrors: SubagentStreamError[] = []
     const errorUnsub = subscribeSessionStreamErrors({
       sessionID: session.id,

@@ -1,3 +1,4 @@
+import { configEffects } from "@/application/execution"
 import { prepareMcpReconciliation } from "./mcp-reconciliation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
@@ -104,9 +105,9 @@ async function prepareProjectRuntimeTransition(
   transition: RuntimeTransition,
   options: { resetDerivedCaches?: boolean; ownsTransition?: () => boolean } = {},
 ): Promise<() => Promise<void>> {
-  const [{ Provider }, { NativeAgentRegistryLifecycle }, { ChannelSupervisor }] = await Promise.all([
-    import("@/provider/provider"),
-    import("@/agent/native-agent-registry-lifecycle"),
+  const [Provider, NativeAgentRegistryLifecycle, { ChannelSupervisor }] = await Promise.all([
+    configEffects.get().provider(),
+    configEffects.get().agents(),
     import("@/channel/supervisor"),
   ])
   const reconcileMcp = await prepareMcpReconciliation({

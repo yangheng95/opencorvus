@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import fs from "node:fs/promises"
 
 const phase = process.argv[2]
@@ -30,12 +31,8 @@ if (phase === "approve") {
   if (!deferred) throw new Error("process B did not persist approval before its explicit recovery failure")
   await Instance.disposeAll()
 } else if (phase === "recover") {
-  const { installDefaultControlPlaneToolLoaders } = await import("../../src/tool/control-plane-tool-composition")
-  installDefaultControlPlaneToolLoaders()
-  const { SessionLoop } = await import("../../src/session/loop")
   const { Instance } = await import("../../src/project/instance")
   const { Provider } = await import("../../src/provider/provider")
-  void SessionLoop
   const original = Provider.getModel
   Provider.getModel = (async () => ({
     id: "authority-integration-model",

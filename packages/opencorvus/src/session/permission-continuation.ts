@@ -1,3 +1,4 @@
+import { missionExecution } from "@/application/execution"
 import type { Tool as AITool } from "ai"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import type { HarnessGrantSet } from "@/capability/harness-projection"
@@ -259,8 +260,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     if (session.kind === "mission") {
       // Mission owns its interrupted frontier and recovery wake. Claiming a
       // generic Prompt here would consume its sole dead-owner evidence.
-      const { recoverMissionProcessSession } = await import("@/mission/process-recovery")
-      const recovery = await recoverMissionProcessSession(session.id)
+      const recovery = await missionExecution.get().recover(session.id)
       if (recovery.status === "live" || recovery.status === "owned") return "live"
       const recovered = permissionInvocation(request)
       return PermissionAuthority.resumeExactContinuation(request, async () => {

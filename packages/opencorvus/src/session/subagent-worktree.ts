@@ -8,7 +8,7 @@ import { Bus } from "@/bus"
 import { FileTime } from "@/file/time"
 import { Global } from "@/global"
 import { Identifier } from "@/id/id"
-import { InstanceBootstrap } from "@/project/bootstrap"
+import { projectExecution } from "@/application/execution"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
@@ -437,7 +437,7 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
 
     const baselineDigests = await Instance.provide({
       directory: worktreeDir,
-      init: InstanceBootstrap,
+      init: await projectExecution.get().initialize(),
       fn: async () => worktreeVersions(await worktreeChanges(worktreeDir, baseHead, {})),
     })
 

@@ -1,3 +1,4 @@
+import { rolloutResources } from "@/application/execution"
 import type { AttachmentStore as Store } from "@/storage/attachment-store"
 import path from "node:path"
 import z from "zod"
@@ -150,7 +151,7 @@ async function fileReferences(messages: readonly RolloutHydrationMessage[], arti
     }
   }
   if (artifacts.length) {
-    const { interactiveArtifactAttachments } = await import("@/interactive-artifact/persist")
+    const { interactiveArtifactAttachments } = await rolloutResources.get().artifacts()
     for (const { payload } of artifacts) interactiveArtifactAttachments(payload).forEach(add)
   }
   return { refs, sources }
@@ -161,7 +162,7 @@ async function addSourceFiles(projectID: string, paths: Set<string>, refs: Map<s
   if (!paths.size) return
   const { Project } = await import("@/project/project")
   const { PromotionJournal } = await import("@/project/promotion-journal")
-  const { AttachmentStore } = await import("@/storage/attachment-store")
+  const AttachmentStore = await rolloutResources.get().attachments()
   const owner = Project.occurrence(projectID)
   if (!owner) invalidRollout("Missing attachment source project")
   for (const file of paths) {
@@ -193,7 +194,7 @@ export async function packRolloutResources(
   await addSourceFiles(projectID, sources, refs)
   const files: Resources["files"] = []
   if (refs.size) {
-    const { AttachmentStore } = await import("@/storage/attachment-store")
+    const AttachmentStore = await rolloutResources.get().attachments()
     for (const [url, group] of refs) {
       if (attachmentNameFromUrl(url)?.projectID !== projectID) invalidRollout("Attachment is outside its project")
       const { reference, bytes } = await AttachmentStore.readVerifiedReference({ projectID, url })
@@ -233,7 +234,7 @@ export async function prepareRolloutResources(
   const urls = new Map<string, string>()
   const sourcePaths = new Map<string, string>()
   if (refs.size || sources.size || resources.files.length) {
-    const { AttachmentStore } = await import("@/storage/attachment-store")
+    const AttachmentStore = await rolloutResources.get().attachments()
     // Windows basename also recognizes POSIX separators. Never open an archived source path.
     const names = new Map<string, string>()
     for (const file of resources.files) {
@@ -265,7 +266,7 @@ export async function prepareRolloutResources(
   }
 
   if (artifacts.size) {
-    const { interactiveArtifactAttachments, validateInteractiveArtifact } = await import("@/interactive-artifact/persist")
+    const { interactiveArtifactAttachments, validateInteractiveArtifact } = await rolloutResources.get().artifacts()
     for (const { payload } of artifacts.values()) {
       await validateInteractiveArtifact(payload, async ({ url }) => {
         const { reference, content } = verified.get(url)!
@@ -276,7 +277,7 @@ export async function prepareRolloutResources(
   }
   async function publish() {
     if (!verified.size) return
-    const { AttachmentStore } = await import("@/storage/attachment-store")
+    const AttachmentStore = await rolloutResources.get().attachments()
     for (const { reference, content } of verified.values()) {
       await AttachmentStore.write(projectID, content, reference.mime, reference.filename)
     }

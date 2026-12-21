@@ -1,3 +1,4 @@
+import { missionExecution } from "@/application/execution"
 import { latestTaskIngressInTransaction } from "@/engine/task-stop-fence"
 import { Database, sql } from "@/storage/db"
 import { sleepAbortable } from "@/util/abort"
@@ -115,13 +116,11 @@ export async function coordinate(
   }
   const [
     { createMissionDraft },
-    { dispatchMissionDraft },
     { missionRecord },
     { closeMissionExecutionOperation },
     { SessionStatus },
   ] = await Promise.all([
     import("@/mission/session"),
-    import("@/mission/dispatch"),
     import("@/mission/projection"),
     import("@/mission/execution-closure"),
     import("@/session/status"),
@@ -137,7 +136,7 @@ export async function coordinate(
   })
   try {
     signal.throwIfAborted()
-    await dispatchMissionDraft(mission, requestID, model, validateModel, () => {
+    await missionExecution.get().dispatch(mission, requestID, model, validateModel, () => {
       throw new RsiDomainError("workspace_unreproducible")
     })
     while (true) {

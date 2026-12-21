@@ -75,6 +75,8 @@ test("the production graph links each caller to its runtime owner and isolates d
   }
 
   const components = stronglyConnectedComponents(withLazyImports)
+  expect(components.filter(component => component.length === 1)).toHaveLength(withLazyImports.size)
+
   for (const name of [
     "util/process-facade", "shell/process-supervisor/index", "shell/process-supervisor/task-spawn",
     "execution-capsule/runtime", "engine/git-process", "session/ownership-reader",

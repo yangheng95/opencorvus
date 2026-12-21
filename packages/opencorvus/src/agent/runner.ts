@@ -1,3 +1,4 @@
+import { sessionExecution } from "@/application/execution"
 /**
  * runAgentSession — the single entry point every OpenCorvus WORKER agent runs through.
  *
@@ -665,7 +666,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       }
       byteMaterializationProjectID = input.byteMaterializationProjectID
     }
-    const { SessionPrompt } = await import("@/session/prompt")
+    const SessionPrompt = await sessionExecution.get().prompt()
     try {
       errorUnsub = SubagentRuntime.subscribeSessionStreamErrors({
         sessionID: session.id,

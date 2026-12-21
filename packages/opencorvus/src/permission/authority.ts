@@ -155,7 +155,7 @@ export namespace PermissionAuthority {
           if (!waiterCount) {
             // An approval that committed during cancellation still owns its
             // execution. Resume that exact invocation under its own Project.
-            const { runWithInitializedIndependentProject } = await import("@/project/independent-project-owner")
+            const { runWithInitializedIndependentProject } = await import("@/project/independent-project-execution")
             await awaitWithinSessionDeletionDeadline(
               runWithInitializedIndependentProject({ directory: owner.directory, fn: () => resumeRequest(request) }),
               options.deadline,

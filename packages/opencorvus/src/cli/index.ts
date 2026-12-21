@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { EOL } from "node:os"
 import { VERSION } from "../installation/version"
 import { FormatError } from "./error"

@@ -1,3 +1,4 @@
+import { extensionExecution, sessionExecution } from "@/application/execution"
 import { loadSelection } from "./selection"
 import { ExtensionHost, type ExtensionHookHandler } from "@/runtime/extension-host"
 import type { RuntimeHooks } from "./contracts"
@@ -74,9 +75,9 @@ export async function loadState(specifiers: readonly string[]) {
         })
       },
     })
-    const [{ VisionToolkitExtension }, { RsiGenomeMicroToolExtension }] = await Promise.all([
+    const [{ VisionToolkitExtension }, RsiGenomeMicroToolExtension] = await Promise.all([
       import("@/vision-toolkit/extension"),
-      import("@/rsi/micro-tool-provider"),
+      extensionExecution.get().microTools(),
     ])
     await host.register(VisionToolkitExtension)
     await host.register(RsiGenomeMicroToolExtension)
@@ -90,7 +91,7 @@ export async function loadState(specifiers: readonly string[]) {
           "builtin:harness-protocol",
           Object.freeze({
             open: async (sessionID: string) => {
-              const { SessionHarnessDriver } = await import("@/session/harness-driver")
+              const SessionHarnessDriver = await sessionExecution.get().harness()
               return SessionHarnessDriver.open(sessionID)
             },
           }),

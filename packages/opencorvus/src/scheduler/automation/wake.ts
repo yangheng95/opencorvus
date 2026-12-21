@@ -26,7 +26,7 @@ import { assertSchedulerProjectOwner } from "../project-owner"
 import { ProjectTable } from "@/project/project.sql"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
-import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { PanelSurface } from "@/panel/capability"
 
 export function findAutomationWake(

@@ -1,3 +1,4 @@
+import { projectExecution } from "@/application/execution"
 import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
@@ -7,7 +8,7 @@ import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
 import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
 import { EngineProtocol } from "@/engine/protocol"
 import { Instance } from "@/project/instance"
-import { runWithIndependentProjectIdentity, runWithProjectDeletionIdentity } from "@/project/independent-project-owner"
+import { runWithIndependentProjectIdentity, runWithProjectDeletionIdentity } from "@/project/independent-project-identity"
 import { Project } from "@/project/project"
 import { Ownership } from "@/engine/ownership"
 import { Question } from "@/question"
@@ -443,8 +444,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       return true
     }
     const cancellationOrigin = parsedCancellation.request.origin
-    const { initializeProjectCleanupControl } = await import("@/project/bootstrap")
-    await initializeProjectCleanupControl()
+    await projectExecution.get().cleanup()
     const executionCancellationOrigin = createExecutionCancellationOrigin({
       actor: cancellationOrigin.actor,
       source: cancellationOrigin.source,

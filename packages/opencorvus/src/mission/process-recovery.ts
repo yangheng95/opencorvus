@@ -7,7 +7,7 @@ import {
 } from "@/engine/control-lease"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
-import { SessionPrompt } from "@/session/prompt"
+import { SessionPrompt } from "@/session/prompt/execution"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
 import { Database, and, desc, eq, sql } from "@/storage/db"

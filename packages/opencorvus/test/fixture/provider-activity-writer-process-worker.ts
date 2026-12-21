@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { recordProviderActivityEvent } from "@/session/provider-activity-facts"

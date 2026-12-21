@@ -1,3 +1,4 @@
+import { configEffects } from "@/application/execution"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -25,14 +26,14 @@ export async function withConfigMutationAuthority<T>(mutate: () => Promise<T>): 
 /** Own one complete configuration mutation, including staged effects that
  * precede the actual file writer. Generation writes remain the writer's job. */
 export async function withMutationOwner<T>(mutate: () => Promise<T>): Promise<T> {
-  const [{ withConversationCapabilityReferenceMutation }, { withSkillCatalogMutation }, { SkillManager }] =
+  const [{ withConversationCapabilityReferenceMutation }, { withSkillCatalogMutation }, { withCatalogMutationOwner }] =
     await Promise.all([
       import("@/conversation/capability-transaction"),
       import("@/skill/reference-lock"),
-      import("@/skill/manager"),
+      import("@/skill/publication-owner"),
     ])
   return withSkillCatalogMutation(() =>
-    withConversationCapabilityReferenceMutation(() => SkillManager.withCatalogMutationOwner(mutate)),
+    withConversationCapabilityReferenceMutation(() => withCatalogMutationOwner(mutate)),
   )
 }
 
@@ -52,7 +53,7 @@ export async function writeProjectPatch(
         await state.reset()
         const before = structuredClone(await get())
         const candidate = await resolveProjectCandidate(merged)
-        const { validateConfigCandidate } = await import("@/config/candidate-validation")
+        const { validate: validateConfigCandidate } = configEffects.get()
         await validateConfigCandidate({
           config: candidate,
           root: "config",

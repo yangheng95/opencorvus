@@ -1,7 +1,8 @@
+import { type ResultMode as DirectoryResultMode, type PromptState, statesByDirectory, sessionDirectoryIndex, directoryKey, stateEntry, existingStateEntryBySessionID, existingStateEntryByAbort, existingStateEntryForSession, deleteDirectoryIfEmpty } from "./state-directory"
+import { inboxExecution } from "@/application/execution"
 import { partition } from "remeda"
 import { Instance } from "../../project/instance"
 import { Log } from "../../util/log"
-import { Filesystem } from "../../util/filesystem"
 import { Message } from "../message"
 import { recordOperatorInputStop } from "../completed-reply"
 import { SessionStatus } from "../status"
@@ -17,8 +18,7 @@ import {
 import { AsyncLocalStorage } from "node:async_hooks"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import {
-  releaseManagedWorktreeSessionOwner,
-  type ManagedWorktreeSessionOwnerAuthority,
+  releaseManagedWorktreeSessionOwner
 } from "@/worktree/managed-session-owner"
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
@@ -48,49 +48,13 @@ export class SessionPromptReplyError extends Error {
 
 export namespace SessionPromptState {
   export const log = Log.create({ service: "session.prompt" })
-  export type ResultMode = "reply" | "summary"
+  export type ResultMode = DirectoryResultMode
 
   class BusyError extends Error {
     constructor(public readonly sessionID: string) {
       super(`Session ${sessionID} is busy`)
       this.name = "BusyError"
     }
-  }
-
-  // Sessions manage their exact prompt controller via explicit cancel(sessionID).
-  type PromptState = Record<
-    string,
-    {
-      abort: AbortController
-      messageIDs: Set<string>
-      latestMessageID?: string
-      callbacks: {
-        resolve(input: Message.WithParts): void
-        reject(reason?: any): void
-        resultMode: ResultMode
-        replyToMessageID?: string
-        summaryControlID?: string
-      }[]
-      finished: Promise<void>
-      finish(error?: unknown): void
-      reusable: Promise<void>
-      reuse(): void
-      standby?: boolean
-      terminating?: "closing" | "releasing"
-      cancellationSettlementRequired?: boolean
-      timeCreated: number
-      timeUpdated: number
-      timeCancelled?: number
-      cancellation?: ExecutionCancellationError
-      durableOwner: SessionPromptOwner.Authority
-      directoryOwnership: Disposable
-      ownerLifecycle?: Disposable
-      worktreeOwnerAuthority: ManagedWorktreeSessionOwnerAuthority
-    }
-  >
-
-  function createPromptState(): PromptState {
-    return {}
   }
 
   function createFinishSignal() {
@@ -102,8 +66,6 @@ export namespace SessionPromptState {
     return { finished, finish: settle }
   }
 
-  const statesByDirectory = new Map<string, PromptState>()
-  const sessionDirectoryIndex = new Map<string, string>()
   export type CancellationReceipt = {
     directory: string
     owner: AbortSignal
@@ -170,48 +132,6 @@ export namespace SessionPromptState {
     if (!target || target.notified === entry.abort.signal) return
     target.capture(entry.abort.signal, startedOwner, entry.durableOwner.generation)
     target.notified = entry.abort.signal
-  }
-
-  function directoryKey(directory?: string) {
-    return Filesystem.resolve(directory ?? Instance.directory)
-  }
-
-  function stateEntry(directory?: string) {
-    const key = directoryKey(directory)
-    let promptState = statesByDirectory.get(key)
-    if (!promptState) {
-      promptState = createPromptState()
-      statesByDirectory.set(key, promptState)
-    }
-    return { key, promptState }
-  }
-
-  function existingStateEntry(directory?: string) {
-    const key = directoryKey(directory)
-    return { key, promptState: statesByDirectory.get(key) }
-  }
-
-  function existingStateEntryBySessionID(sessionID: string) {
-    const key = sessionDirectoryIndex.get(sessionID)
-    if (key === undefined) return undefined
-    const promptState = statesByDirectory.get(key)
-    return promptState?.[sessionID] ? { key, promptState } : undefined
-  }
-
-  function existingStateEntryByAbort(sessionID: string, abort: AbortSignal) {
-    const entry = existingStateEntryBySessionID(sessionID)
-    return entry?.promptState[sessionID]?.abort.signal === abort ? entry : undefined
-  }
-
-  function existingStateEntryForSession(sessionID: string, directory?: string) {
-    if (directory !== undefined) return existingStateEntry(directory)
-    return existingStateEntryBySessionID(sessionID) ?? { key: undefined, promptState: undefined }
-  }
-
-  function deleteDirectoryIfEmpty(key: string, promptState: PromptState) {
-    if (Object.keys(promptState).length === 0 && statesByDirectory.get(key) === promptState) {
-      statesByDirectory.delete(key)
-    }
   }
 
   export function state(directory?: string) {
@@ -1407,7 +1327,7 @@ export namespace SessionPromptState {
         if (!receipt.settlementRequired) cancellationReceipts.delete(sessionID)
       }
       if (through) {
-        const { SessionInboxRunner } = await import("../inbox-runner")
+        const SessionInboxRunner = await inboxExecution.get().runner()
         return SessionInboxRunner.wakeReleased(sessionID, retained.authority.directory, through)
       }
       return false
@@ -1418,7 +1338,7 @@ export namespace SessionPromptState {
       // Deleting the durable owner already consumed this generation's wake.
       // Transfer it before surfacing any independent cleanup failure.
       try {
-        const { SessionInboxRunner } = await import("../inbox-runner")
+        const SessionInboxRunner = await inboxExecution.get().runner()
         resumed = SessionInboxRunner.wakeReleased(sessionID, release.wake.directory, release.wake.through)
       } catch (error) {
         if (release.terminalError) throw new AggregateError([release.terminalError, error], "Session release and inbox wake failed")

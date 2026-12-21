@@ -1,3 +1,4 @@
+import { deploymentHealth } from "@/application/execution"
 import { execFileSync } from "node:child_process"
 import fsSync from "node:fs"
 import fs from "node:fs/promises"
@@ -949,8 +950,7 @@ GenomeTreeCache.registerDeploymentProvider({
     // Record this pinned deployment outside its admitting transaction.
     Database.runOutsideContext(() =>
       Database.effect(async () => {
-        const { RsiRuntimeHealth } = await import("./runtime-health")
-        await RsiRuntimeHealth.record({
+        await deploymentHealth.get().record({
           activationID,
           scopeKey,
           occurrenceID: "integrity:" + activationID,

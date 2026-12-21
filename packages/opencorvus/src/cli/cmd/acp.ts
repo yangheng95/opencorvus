@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { commands } from "../command-info"
 import path from "node:path"
 import { cmd } from "./cmd"

@@ -1,15 +1,11 @@
+import { buildAgentContextSections, FactCheckStageInputSchema, resolveFactCheckTargetScope, stageDispatchBinding } from "./stage-authority"
+import { createDispatchMaterializer, type AfterDispatchLineageClaim } from "./dispatch-materializer"
 /**
  * Orchestrator tools — AI SDK tool() definitions wrapping existing services.
  *
  * Created per-task via createExactOrchestratorTool({ taskID, toolID, ... }).
  * The taskID is captured in the closure — no global registry needed.
  */
-import type { AgentDispatchAuthorityCommit } from "@/agent/runner"
-import { isDeepStrictEqual } from "node:util"
-import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import { assertProjectedWorkerContinuationCompatible } from "@/agent/projected-worker-identity"
-import { requirePromptAttachments } from "@/agent/prompt-projection"
-import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { Config } from "@/config/config"
 import { createPublishInteractiveArtifactAiTool } from "@/tool/publish-interactive-artifact"
 import {
@@ -18,8 +14,6 @@ import {
   createArtifactSelectAiTool,
   createArtifactSnapshotAiTool,
 } from "@/tool/artifact-catalog"
-import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
-import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import {
   agentCoordinationQuestionID,
   agentCoordinationQuestionAskedOccurrenceID,
@@ -27,37 +21,13 @@ import {
   completeAgentCoordinationAction,
   createAgentCoordinationResponse,
   failAgentCoordinationAction,
-  findAgentCoordinationAction,
-  findAgentCoordinationRequest,
-  type AgentCoordinationDecision,
+  findAgentCoordinationAction, type AgentCoordinationDecision
 } from "@/engine/agent-coordination"
-import {
-  claimDispatchLineage,
-  createDispatchLineageOrigin,
-  holdDispatchAdmission,
-  releaseDispatchAdmissionOnError,
-  resolveDispatchContinuationSourceID,
-  findDispatchLineageByArtifactID,
-  findDispatchLineageByDispatchID,
-  findDispatchLineageByToolExecution,
-  findDispatchLineageByCollectionMember,
-  listDispatchLineage,
-  recordDispatchLineage,
-} from "@/engine/dispatch-lineage"
-import { findDispatchSettlementByDispatchID, settleDispatchPreparationFailure } from "@/engine/dispatch-settlement"
-import { ControlLeaseFenceLostError } from "@/engine/control-lease"
-import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { findInteractionByExternal, requireTask } from "@/engine/store"
-import { taskIDForSession } from "@/engine/task-session-lineage"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { owningMissionSchedulerEndpoint, taskSchedulerEndpoint } from "@/protocol/delivery"
 import type { sendSchedulerMessage as sendSchedulerMessageContract } from "@/protocol/scheduler-message"
-import {
-  runWithIndependentProjectIdentity,
-  runWithInitializedIndependentProject,
-} from "@/project/independent-project-owner"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Session } from "@/session"
 import type { TaskRootMessageKind } from "@/protocol/task-root-message-schema"
@@ -66,28 +36,24 @@ import { createContinuousGoalAiTool } from "@/tool/continuous-goal"
 import { bindNativeTaskTool, nativeTaskToolProviderKind } from "@/tool/native-task-tool-binding"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { bindToolDecisionDeclaration, bindToolExecutionMode } from "@/tool/execution-mode"
-import { and, Database, eq, NotFoundError } from "@/storage/db"
-import { MessageTable, PartTable, ToolPartRequestTable } from "@/session/session.sql"
+import { NotFoundError } from "@/storage/db"
 import { executeWait } from "@/tool/wait"
 import { WaitToolDescription, WaitToolParameters } from "@/tool/wait-contract"
 import { Log } from "@/util/log"
 import { tool, type Tool as AITool } from "ai"
 import z from "zod"
-import { type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { AgentCoordinationActionSupersededError } from "@/engine/agent-coordination-errors"
 import { Question } from "@/question"
 import { createAnalyzeIntentTool } from "./analyze-intent-tool"
 import { createArchitectStageDispatcher } from "./architect-stage"
 import { createBuildTool } from "./build-tool"
 import { createDeepResearchStageDispatcher } from "./deep-research-stage"
-import { dispatchAdapterContinuationPrompt, requireDispatchAdapterExecutionContext, type DispatchAdapterExecutionContext } from "./dispatch-adapter-execution-context"
+import { requireDispatchAdapterExecutionContext } from "./dispatch-adapter-execution-context"
 import {
-  createDispatchAgentTool,
   dispatchAgentExecutionContract,
-  type OpenDispatchAgentLineage,
+  type OpenDispatchAgentLineage
 } from "./dispatch-agent-tool"
 import { createDispatchAgentsTool } from "./dispatch-agents-tool"
-import { DispatchOutcome, DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
 import { createExploreTool } from "./explore-tool"
 import { createDelegatedWorkerTool } from "./delegated-worker-tool"
 import { createFactCheckTool } from "./fact-check-tool"
@@ -119,25 +85,11 @@ import {
   orchestratorDecisionToolCompletionEffect,
   orchestratorDecisionToolResultCommits,
 } from "@/engine/decision-tool-names"
-import { sameSelectedWorkflowBinding } from "@/engine/workflow-binding"
-import { currentTaskAcceptanceRepair, openAcceptanceCriteria } from "@/mission/acceptance-ledger"
-import type { MissionAcceptanceOpenCriterion } from "@/mission/acceptance-gap"
-import {
-  acceptanceRepairEvidenceLocators,
-  DispatchTurnSchema,
-  controlTextSHA256,
-  taskRequestSHA256,
-  type AcceptanceRepairDispatch,
-  type TaskAuthorityAnchor,
-} from "./dispatch-turn-projection"
-import { waitForDispatchClaimChange, resolveDispatchReplay, commitAcceptedDispatchLineage } from "./dispatch-replay"
 import {
   assertDirectReplySessionLineage,
   assertAgentCoordinationRequestSessionLineage,
   requireAgentCoordinationRequestForResponse,
-  redispatchBindingFromActionResult,
-  requireAgentCoordinationRedispatchBindingForRequest,
-  requireAgentCoordinationWorkerWorkScope,
+  redispatchBindingFromActionResult, requireAgentCoordinationWorkerWorkScope,
   requireInstalledAgentCoordinationWorkerBinding,
   replayedAgentCoordinationActionResult,
   requireAgentCoordinationQuestionInteraction,
@@ -146,7 +98,7 @@ import {
   operatorRejectionFromInteraction,
   renderAgentCoordinationAskUserTerminal,
   waitForQuestionInteraction,
-  agentCoordinationResponseInputSchema,
+  agentCoordinationResponseInputSchema
 } from "./coordination-actions"
 import {
   RequirementsInputSchema,
@@ -195,14 +147,7 @@ export namespace AgentCoordinationToolTestHooks {
 async function runAgentCoordinationEffectAdmissionHook(input: Parameters<AgentCoordinationEffectAdmissionHook>[0]) {
   await agentCoordinationEffectAdmissionHookForTest?.(input)
 }
-let afterDispatchLineageClaimForTest:
-  | ((input: {
-      lineage: ReturnType<typeof claimDispatchLineage>["lineage"]
-      turn: z.infer<typeof DispatchTurnSchema>
-      projectedAgent: PromptProfileResolver.ResolvedProjectedAgent
-      workScope: Parameters<OpenDispatchAgentLineage>[0]["workScope"]
-    }) => void | Promise<void>)
-  | undefined
+let afterDispatchLineageClaimForTest: AfterDispatchLineageClaim
 let toolFactoryObserverForTest: ((toolID: string) => void) | undefined
 
 export const OrchestratorToolsTestHooks = Object.freeze({
@@ -232,170 +177,6 @@ export const OrchestratorToolsTestHooks = Object.freeze({
 })
 
 const log = Log.create({ service: "task-tools" })
-
-async function taskAuthorityAnchor(input: {
-  task: TaskWithRootSession
-  existingSessionID?: string
-}): Promise<TaskAuthorityAnchor> {
-  const base = {
-    task_id: input.task.id,
-    root_session_id: input.task.session_id,
-    request_sha256: taskRequestSHA256(input.task.request),
-  }
-  if (!input.existingSessionID) {
-    return {
-      ...base,
-      initial_control_text_parts: [],
-    }
-  }
-  const descriptor = WorkerTurnDescriptor.latestForSession(input.existingSessionID)
-  const authority = descriptor?.payload.dispatchTurn?.task_authority
-  if (!descriptor || !authority) {
-    throw new Error(`Continuation Session ${input.existingSessionID} has no persisted Task authority descriptor`)
-  }
-  if (
-    authority.task_id !== base.task_id ||
-    authority.root_session_id !== base.root_session_id ||
-    authority.request_sha256 !== base.request_sha256
-  ) {
-    throw new Error(`Continuation Session ${input.existingSessionID} Task authority does not match the durable Task`)
-  }
-  if (!authority.initial_user_message_id || authority.initial_control_text_parts.length === 0) {
-    throw new Error(`Continuation Session ${input.existingSessionID} has incomplete initial control-text authority`)
-  }
-  const messages = await Session.messages({ sessionID: input.existingSessionID })
-  const initial = messages.find((message) => message.info.id === authority.initial_user_message_id)
-  if (!initial) {
-    throw new Error(`Continuation Session ${input.existingSessionID} is missing its authoritative initial user message`)
-  }
-  const actualTextParts = initial.parts.filter((part) => part.type === "text")
-  const expectedPartIDs = new Set(authority.initial_control_text_parts.map((part) => part.part_id))
-  const controlTextParts = actualTextParts.filter(
-    (part) => expectedPartIDs.has(part.id) || !isHostRuntimeContextPart(part),
-  )
-  if (
-    controlTextParts.length !== authority.initial_control_text_parts.length ||
-    controlTextParts.some((part) => !expectedPartIDs.has(part.id))
-  ) {
-    throw new Error(
-      `Continuation Session ${input.existingSessionID} initial control-text Part set does not match persisted authority`,
-    )
-  }
-  for (const control of authority.initial_control_text_parts) {
-    const part = initial.parts.find((candidate) => candidate.id === control.part_id)
-    if (!part || part.type !== "text" || controlTextSHA256(part.text) !== control.text_sha256) {
-      throw new Error(
-        `Continuation Session ${input.existingSessionID} control-text authority ${control.part_id} does not match persisted content`,
-      )
-    }
-  }
-  return authority
-}
-
-function buildAgentContextSections(
-  entries: Array<{
-    title: string
-    body: string | undefined
-  }>,
-): string[] {
-  return entries.flatMap((entry) => {
-    const body = entry.body?.trim()
-    return body ? [`## ${entry.title}\n\n${body}`] : []
-  })
-}
-
-const FactCheckStageInputSchema = z
-  .object({
-    target_session_id: z.string().min(1),
-    target_agent: z.string().min(1),
-    reason: z.string().min(10),
-    target_message_id: z.string().min(1),
-    target_message_content_hash: z.string().min(1),
-  })
-  .strict()
-
-async function resolveFactCheckTargetScope(input: {
-  taskID: string
-  targetSessionID: string
-  targetMessageID: string
-  assertedTargetAgent?: string
-}): Promise<{ targetAgent: string; targetMessageID: string; targetMessageContentHash: string } | { error: string }> {
-  const owningTaskID = taskIDForSession(input.targetSessionID)
-  if (owningTaskID !== input.taskID) {
-    return {
-      error:
-        owningTaskID === undefined
-          ? `target_session_id ${input.targetSessionID} is not owned by any task.`
-          : `target_session_id ${input.targetSessionID} belongs to task ${owningTaskID}, not current task ${input.taskID}.`,
-    }
-  }
-  const session = await Session.get(input.targetSessionID)
-  const snapshot = await Session.snapshotAssistantMessage({
-    sessionID: input.targetSessionID,
-    messageID: input.targetMessageID,
-  })
-  if (!snapshot.finished) {
-    return {
-      error:
-        `target_message_id ${input.targetMessageID} is not a completed assistant message in ` +
-        `${input.targetSessionID} (reason=${snapshot.reason}).` + ("error" in snapshot ? ` ${snapshot.error}` : ""),
-    }
-  }
-  const descriptor = snapshot.workerTurnDescriptor
-  if (descriptor.payload.lifecycle.taskID !== input.taskID) {
-    return { error: `target message descriptor ${descriptor.id} does not belong to task ${input.taskID}.` }
-  }
-  const targetAgent = snapshot.agentID
-  if (descriptor.payload.identity.agentID !== targetAgent) {
-    return {
-      error:
-        `target assistant identity mismatch for ${input.targetSessionID}: message agent ${targetAgent}, ` +
-        `descriptor agent ${descriptor.payload.identity.agentID}.`,
-    }
-  }
-  if (descriptor.payload.identity.sessionKind !== session.kind) {
-    return {
-      error:
-        `target session template mismatch for ${input.targetSessionID}: session kind ${session.kind}, ` +
-        `descriptor session kind ${descriptor.payload.identity.sessionKind}.`,
-    }
-  }
-  // Fact-check binds immutable terminal output through durable descriptor evidence;
-  // process-local runtime contracts belong to live continuation and disappear on restart.
-  const asserted = input.assertedTargetAgent?.trim()
-  if (asserted && asserted !== targetAgent) {
-    return {
-      error:
-        `target_agent mismatch for ${input.targetSessionID}: caller asserted ${asserted}, ` +
-        `but the terminal assistant identity is ${targetAgent}.`,
-    }
-  }
-  return {
-    targetAgent,
-    targetMessageID: snapshot.messageID,
-    targetMessageContentHash: snapshot.contentHash,
-  }
-}
-
-/** Shared session and member authority for specialized dispatch stages. */
-function stageDispatchBinding(execution: DispatchAdapterExecutionContext) {
-  return {
-    agentID: execution.agentID,
-    packageRevision: execution.projectedAgent.packageRevision,
-    workScope: execution.workScope,
-    newSessionID: execution.newSessionID,
-    existingSessionID: execution.existingSessionID,
-    continuationPrompt: dispatchAdapterContinuationPrompt(execution),
-    dispatchTurn: execution.dispatch.turn,
-    teamCharter: execution.dispatch.teamCharter,
-    signal: execution.signal,
-    onSessionCreated: async (sessionID: string) => {
-      execution.dispatch.observeSession(sessionID)
-    },
-    onDispatchAuthorityCommit: ((sessionID, descriptor) =>
-      execution.dispatch.commitSession(sessionID, descriptor)) as AgentDispatchAuthorityCommit,
-  }
-}
 
 export function createExactOrchestratorTool(input: {
   taskID: string
@@ -1397,632 +1178,10 @@ export function createExactOrchestratorTool(input: {
     return tool
   }
 
-  let dispatchAgentToolCache: ReturnType<typeof createDispatchAgentTool> | undefined
-  const materializeDispatchAgentTool = () => {
-    if (dispatchAgentToolCache) return dispatchAgentToolCache
-    const activeAcceptanceRepair = currentTaskAcceptanceRepair(taskID)
-    const dispatchAgentTool = createDispatchAgentTool({
-    taskID,
-    projectedAgents: input.dispatchAgents,
-    adapterTool: internalTool,
-    signal: input.signal,
-    ...(activeAcceptanceRepair ? { acceptanceRepair: activeAcceptanceRepair } : {}),
-    runDetached: (run) =>
-      runWithInitializedIndependentProject({
-        directory: taskProjectDirectory,
-        fn: run,
-      }),
-    runDetachedRecovery: (run) =>
-      runWithIndependentProjectIdentity({
-        directory: taskProjectDirectory,
-        fn: run,
-      }),
-      runInWorktree: async ({
-        taskID: worktreeTaskID,
-        sessionID,
-        existingSessionID,
-        targetAgentID,
-        dispatchID,
-        run,
-      }) => {
-      const { Worktree } = await import("@/worktree")
-      const { Instance } = await import("@/project/instance")
-      if (existingSessionID) {
-        const session = await Session.get(existingSessionID)
-        log.info("dispatch_agent reused isolated worktree", {
-          taskID: worktreeTaskID,
-          targetAgentID,
-          dispatchID,
-          sessionID: existingSessionID,
-          directory: session.directory,
-        })
-        return await Instance.provide({ directory: session.directory, fn: run })
-      }
-      const workspace = await Worktree.create({
-        name: `dispatch-${dispatchID.slice(-12)}`,
-        taskID: worktreeTaskID,
-        sessionID,
-      })
-      Worktree.assertReady(workspace)
-      log.info("dispatch_agent created isolated worktree", {
-        taskID: worktreeTaskID,
-        targetAgentID,
-        dispatchID,
-        directory: workspace.directory,
-        branch: workspace.branch,
-      })
-      return await Instance.provide({ directory: workspace.directory, fn: run })
-    },
-    openLineage: (async ({
-      taskID: ownershipTaskID,
-      targetAgentID,
-      projectedAgent,
-      workScope,
-      deliverySliceRevisionIDs,
-      workflowBinding,
-      workflowNodeID,
-      coordinationActionID,
-      continuationDispatchID,
-      signal,
-      toolOptions,
-      adapterInput,
-      continuationGuidance,
-      evidenceLocators,
-      acceptanceRepair,
-    }) => {
-      const toolExecution = await requireTaskOrchestratorToolExecutionContext(toolOptions, "dispatch_agent", {
-        taskID: ownershipTaskID,
-        agentSessionID: input.agentSessionID,
-      })
-      const collectionMember = toolExecution.collectionMember
-      if (toolExecution.visibleToolName === "dispatch_agents" && !collectionMember) {
-        throw new Error("dispatch_agent collection execution is missing its exact member index and count")
-      }
-      if (toolExecution.visibleToolName === "dispatch_agent" && collectionMember) {
-        throw new Error("direct dispatch_agent execution cannot carry collection member identity")
-      }
-      if (toolExecution.visibleToolName !== "dispatch_agent" && toolExecution.visibleToolName !== "dispatch_agents") {
-        throw new Error(`dispatch_agent cannot execute under visible Tool ${toolExecution.visibleToolName}`)
-      }
-      const replayLineage = collectionMember
-        ? findDispatchLineageByCollectionMember({
-            taskID: ownershipTaskID,
-            toolPartID: toolExecution.toolPartID,
-            toolCallID: toolExecution.toolCallID,
-            memberIndex: collectionMember.index,
-            memberCount: collectionMember.count,
-          })
-        : findDispatchLineageByToolExecution({
-            taskID: ownershipTaskID,
-            toolPartID: toolExecution.toolPartID,
-            toolCallID: toolExecution.toolCallID,
-          })
-      if (replayLineage) {
-        if (
-          replayLineage.payload.target_agent_id !== targetAgentID ||
-          !isDeepStrictEqual(replayLineage.payload.work_scope, workScope) ||
-            (adapterInput !== undefined && !isDeepStrictEqual(replayLineage.payload.adapter_input, adapterInput))
-        ) {
-          throw new Error(
-            `dispatch_agent exact tool occurrence ${toolExecution.toolPartID}/${toolExecution.toolCallID} input drift`,
-          )
-        }
-        const replay = resolveDispatchReplay(replayLineage)
-        if (replay) return replay
-      }
-      signal?.throwIfAborted()
-      let coordinationBinding: ReturnType<typeof requireAgentCoordinationRedispatchBindingForRequest> | undefined
-      let coordinationSourceSessionID: string | undefined
-      let sourceDispatchLineageArtifactID: string | undefined
-      let exactWorkflowBinding = workflowBinding
-      let exactWorkflowNodeID = workflowNodeID
-      let exactWorkflowOccurrenceID: string | undefined
-      let exactDeliverySliceRevisionIDs = deliverySliceRevisionIDs
-      let existingSessionID: string | undefined
-      let preparedSessionID: string | undefined
-      let preparedUseWorktree: boolean | undefined
-      let exactAdapterInput = { ...adapterInput }
-      if (coordinationActionID) {
-        const action = findAgentCoordinationAction({ taskID: ownershipTaskID, actionID: coordinationActionID })
-        if (!action) throw new Error(`dispatch_agent coordination action ${coordinationActionID} does not exist`)
-        if (action.payload.action !== "redispatch_worker" || action.payload.status !== "pending") {
-          throw new Error(
-            `dispatch_agent coordination action ${coordinationActionID} is ${action.payload.action}/${action.payload.status}, not pending redispatch_worker`,
-          )
-        }
-        const request = findAgentCoordinationRequest({
-          taskID: ownershipTaskID,
-          requestID: action.payload.request_id,
-        })
-        if (!request) throw new Error(`dispatch_agent coordination action ${coordinationActionID} has no request`)
-        coordinationSourceSessionID = request.payload.session_id
-        coordinationBinding = requireAgentCoordinationRedispatchBindingForRequest({
-          taskID: ownershipTaskID,
-          request,
-        })
-        const expectedScope = requireAgentCoordinationWorkerWorkScope({ request, binding: coordinationBinding })
-        assertProjectedWorkerContinuationCompatible({
-          previous: coordinationBinding.identity,
-          current: projectedAgent.identity,
-          subject: `dispatch_agent coordination action ${coordinationActionID}`,
-        })
-        if (expectedScope.kind !== workScope.kind) {
-          throw new Error(`dispatch_agent coordination action ${coordinationActionID} work scope does not match`)
-        }
-        const sourceLineage = findDispatchLineageByArtifactID({
-          taskID: ownershipTaskID,
-          artifactID: coordinationBinding.sourceDispatchLineageID,
-        })
-        if (
-          !sourceLineage ||
-          sourceLineage.dispatchID !== coordinationBinding.sourceDispatchID ||
-          sourceLineage.payload.child_session_id !== request.payload.session_id ||
-          sourceLineage.payload.workflow_node_id !== coordinationBinding.workflowNodeID ||
-          sourceLineage.payload.workflow_occurrence_id !== coordinationBinding.workflowOccurrenceID ||
-          !sameSelectedWorkflowBinding(sourceLineage.payload.workflow_binding, coordinationBinding.workflowBinding) ||
-          JSON.stringify(sourceLineage.payload.delivery_slice_revision_ids) !==
-            JSON.stringify(coordinationBinding.deliverySliceRevisionIDs)
-        ) {
-          throw new Error(
-            `dispatch_agent coordination action ${coordinationActionID} source workflow occurrence does not match its immutable lineage binding`,
-          )
-        }
-        exactWorkflowBinding = coordinationBinding.workflowBinding
-        exactWorkflowNodeID = coordinationBinding.workflowNodeID
-        exactWorkflowOccurrenceID = coordinationBinding.workflowOccurrenceID
-        exactDeliverySliceRevisionIDs = coordinationBinding.deliverySliceRevisionIDs
-        exactAdapterInput = { ...sourceLineage.payload.adapter_input }
-        existingSessionID = coordinationSourceSessionID
-        sourceDispatchLineageArtifactID = sourceLineage.artifactID
-      } else if (continuationDispatchID) {
-        const sourceLineage = findDispatchLineageByDispatchID({
-          taskID: ownershipTaskID,
-          dispatchID: continuationDispatchID,
-        })
-        if (!sourceLineage) {
-          // Name the exact continuable dispatches. Without them the caller can
-          // only guess at an opaque identity it has already mistranscribed
-          // once, and every retry repeats the same failure.
-          const continuable = listDispatchLineage(ownershipTaskID)
-            .filter((row) => row.payload.target_agent_id === targetAgentID)
-            .filter((row) => {
-              const latest = WorkerTurnDescriptor.latestForSession(row.payload.child_session_id)?.payload.dispatchTurn
-              return !latest || latest.current_dispatch_id === row.dispatchID
-            })
-            .map((row) => row.dispatchID)
-          throw new Error(
-            `dispatch_agent continuation source ${continuationDispatchID} does not name a dispatch_id in Task ${ownershipTaskID}; a dispatch_lineage Artifact ID is a different identity. ` +
-              (continuable.length
-                ? `Exact continuable dispatch identities for ${targetAgentID}: ${continuable.join(", ")}.`
-                : `Task ${ownershipTaskID} has no prior dispatch of ${targetAgentID} to continue; dispatch an initial Turn instead.`),
-          )
-        }
-        assertProjectedWorkerContinuationCompatible({
-          previous: sourceLineage.payload.projected_worker_identity,
-          current: projectedAgent.identity,
-          subject: `dispatch_agent continuation source ${continuationDispatchID}`,
-        })
-        if (JSON.stringify(sourceLineage.payload.work_scope) !== JSON.stringify(workScope)) {
-          throw new Error(`dispatch_agent continuation source ${continuationDispatchID} work scope does not match`)
-        }
-        exactWorkflowBinding = sourceLineage.payload.workflow_binding
-        exactWorkflowNodeID = sourceLineage.payload.workflow_node_id
-        exactWorkflowOccurrenceID = sourceLineage.payload.workflow_occurrence_id
-        exactDeliverySliceRevisionIDs = sourceLineage.payload.delivery_slice_revision_ids
-        const sourceSessionID = sourceLineage.payload.child_session_id
-        const latestTurn = WorkerTurnDescriptor.latestForSession(sourceSessionID)?.payload.dispatchTurn
-        if (latestTurn) {
-          if (latestTurn.current_dispatch_id !== continuationDispatchID) {
-              throw new Error(
-                `dispatch_agent continuation source ${continuationDispatchID} is stale for Session ${sourceSessionID}; exact current dispatch is ${latestTurn.current_dispatch_id}. Use that current dispatch identity explicitly for the successor Turn.`,
-              )
-          }
-          existingSessionID = sourceSessionID
-        } else {
-            const settlement = findDispatchSettlementByDispatchID({
-              taskID: ownershipTaskID,
-              dispatchID: sourceLineage.dispatchID,
-            })
-            if (
-              settlement?.payload.outcome.kind !== "infrastructure_failure" ||
-              settlement.payload.outcome.session_id
-            ) {
-              throw new Error(
-                `Dispatch ${sourceLineage.dispatchID} has no accepted worker or settled preparation failure`,
-              )
-          }
-            const initial = findDispatchLineageByDispatchID({
-              taskID: ownershipTaskID,
-              dispatchID: sourceLineage.payload.workflow_occurrence_id,
-            })
-          if (!initial) throw new Error(`Dispatch ${sourceLineage.dispatchID} has no initial placement authority`)
-            const request = Database.use((db) =>
-              db
-                .select()
-                .from(ToolPartRequestTable)
-                .where(eq(ToolPartRequestTable.id, initial.payload.tool_part_id))
-                .get(),
-            )
-            const outer = request?.data.input as
-              | {
-                  dispatch?: { turn?: { kind?: string; use_worktree?: boolean } }
-                  dispatches?: Array<{ dispatch?: { turn?: { kind?: string; use_worktree?: boolean } } }>
-                }
-              | undefined
-            const original =
-              initial.payload.tool_name === "dispatch_agents"
-            ? outer?.dispatches?.[initial.payload.collection_member_index!]?.dispatch
-            : outer?.dispatch
-            if (original?.turn?.kind !== "initial")
-              throw new Error(`Dispatch ${initial.dispatchID} has no initial Tool placement input`)
-          preparedSessionID = sourceSessionID
-          preparedUseWorktree = original.turn.use_worktree ?? false
-        }
-        exactAdapterInput = { ...sourceLineage.payload.adapter_input }
-        sourceDispatchLineageArtifactID = sourceLineage.artifactID
-      } else if (!exactWorkflowBinding || exactWorkflowNodeID === undefined) {
-        throw new Error(`dispatch_agent ${targetAgentID} initial dispatch has no workflow binding`)
-      }
-      // Resolve the successor's complete explicit input only after proving
-      // the predecessor authority. Historical input stays immutable; the new
-      // lineage is the sole input authority for execution and recovery.
-      if (adapterInput !== undefined) {
-        exactAdapterInput = DispatchAdapterContractRegistry.modelFacingInputSchema(
-          projectedAgent.identity.dispatchAdapterID,
-        ).parse(adapterInput)
-        exactDeliverySliceRevisionIDs = DispatchAdapterContractRegistry.deliverySliceRevisionIDs(
-          projectedAgent.identity.dispatchAdapterID,
-          exactAdapterInput,
-        )
-      }
-      const sourceDispatchID = resolveDispatchContinuationSourceID({
-        continuationDispatchID,
-        coordinationSourceDispatchID: coordinationBinding?.sourceDispatchID,
-      })
-      let canonicalAcceptanceRepair: AcceptanceRepairDispatch | undefined
-      let acceptanceEvidenceLocators: EvidenceLocator[] = []
-      if (activeAcceptanceRepair) {
-        if (!acceptanceRepair || (existingSessionID && !sourceDispatchLineageArtifactID)) {
-          throw new Error(
-            `Acceptance gap ${activeAcceptanceRepair.revision.gap.gap_id} requires the current acceptance obligation and exact dispatch authority.`,
-          )
-        }
-        if (!exactWorkflowBinding) throw new Error("Acceptance repair dispatch requires an exact workflow subject.")
-        if (
-          acceptanceRepair.gap_id !== activeAcceptanceRepair.revision.gap.gap_id ||
-          acceptanceRepair.ledger_revision_artifact_id !== activeAcceptanceRepair.artifactID ||
-          acceptanceRepair.ledger_revision !== activeAcceptanceRepair.ledgerRevision
-        ) {
-            throw new Error(
-              `dispatch_agent acceptance-repair authority does not match the current Task ledger revision.`,
-            )
-        }
-        const criteria = new Map(
-            openAcceptanceCriteria(activeAcceptanceRepair.revision.gap).map((criterion) => [
-              criterion.criterion_id,
-              criterion,
-            ]),
-        )
-        const selectedCriteria: MissionAcceptanceOpenCriterion[] = []
-        for (const criterionID of acceptanceRepair.criterion_ids) {
-          const criterion = criteria.get(criterionID)
-          if (!criterion) {
-            throw new Error(`Acceptance gap ${acceptanceRepair.gap_id} has no open criterion ${criterionID}.`)
-          }
-          selectedCriteria.push(criterion)
-        }
-        canonicalAcceptanceRepair = {
-          gap_id: acceptanceRepair.gap_id,
-          ledger_revision_artifact_id: acceptanceRepair.ledger_revision_artifact_id,
-          ledger_revision: acceptanceRepair.ledger_revision,
-          criteria: selectedCriteria,
-          checkpoint_required: true,
-        }
-        acceptanceEvidenceLocators = acceptanceRepairEvidenceLocators(canonicalAcceptanceRepair)
-      } else if (acceptanceRepair) {
-        throw new Error(`dispatch_agent supplied acceptance-repair authority without an active Task acceptance gap.`)
-      }
-      const origin = createDispatchLineageOrigin({
-        taskID: ownershipTaskID,
-        orchestratorSessionID: toolExecution.orchestratorSessionID,
-        orchestratorMessageID: toolExecution.orchestratorMessageID,
-        toolCallID: toolExecution.toolCallID,
-        toolPartID: toolExecution.toolPartID,
-        toolName: toolExecution.visibleToolName as "dispatch_agent" | "dispatch_agents",
-        ...(collectionMember
-          ? {
-              collectionMemberIndex: collectionMember.index,
-              collectionMemberCount: collectionMember.count,
-            }
-          : {}),
-        targetAgentID,
-        projectedWorkerIdentity: projectedAgent.identity,
-        workScope,
-        deliverySliceRevisionIDs: exactDeliverySliceRevisionIDs,
-        workflowBinding: exactWorkflowBinding,
-        workflowNodeID: exactWorkflowNodeID,
-        ...(exactWorkflowOccurrenceID ? { workflowOccurrenceID: exactWorkflowOccurrenceID } : {}),
-        ...(coordinationActionID ? { coordinationActionID } : {}),
-        ...(sourceDispatchID ? { continuationOfDispatchID: sourceDispatchID } : {}),
-        adapterInput: exactAdapterInput,
-      })
-      const task = await assertTaskRootSessionLineageForConfig(requireTask(ownershipTaskID))
-      if (Object.hasOwn(exactAdapterInput, "attachment_refs")) {
-          requirePromptAttachments(
-            task.attachments ?? undefined,
-            z.array(z.string().min(1)).parse(exactAdapterInput.attachment_refs),
-          )
-      }
-      const authority = await taskAuthorityAnchor({ task, existingSessionID })
-      const selectedEvidence = [
-        ...new Map(
-          [...acceptanceEvidenceLocators, ...(evidenceLocators ?? [])].map((locator) => [
-            JSON.stringify(locator),
-            locator,
-          ]),
-        ).values(),
-      ]
-      const exactEvidenceLocators = await assertTaskEvidenceLocators({
-        taskID: ownershipTaskID,
-        evidenceLocators: selectedEvidence,
-      })
-      const turn = DispatchTurnSchema.parse(
-        existingSessionID
-          ? {
-              kind: "continuation",
-              current_dispatch_id: origin.dispatchID,
-              source_dispatch_id: sourceDispatchID,
-              child_session_id: existingSessionID,
-              workflow_binding: origin.workflowBinding,
-              workflow_node_id: origin.workflowNodeID,
-              workflow_occurrence_id: origin.workflowOccurrenceID,
-              delivery_slice_revision_ids: origin.deliverySliceRevisionIDs ?? [],
-              evidence_locators: exactEvidenceLocators,
-              task_authority: authority,
-              ...(canonicalAcceptanceRepair ? { acceptance_repair: canonicalAcceptanceRepair } : {}),
-            }
-          : {
-              kind: "initial",
-              current_dispatch_id: origin.dispatchID,
-                ...(preparedSessionID
-                  ? { preparation_recovery: { source_dispatch_id: sourceDispatchID, guidance: continuationGuidance } }
-                  : {}),
-              workflow_binding: origin.workflowBinding,
-              workflow_node_id: origin.workflowNodeID,
-              workflow_occurrence_id: origin.workflowOccurrenceID,
-              delivery_slice_revision_ids: origin.deliverySliceRevisionIDs ?? [],
-              evidence_locators: exactEvidenceLocators,
-              task_authority: authority,
-                ...(canonicalAcceptanceRepair
-                  ? { acceptance_repair: { ...canonicalAcceptanceRepair, checkpoint_required: false } }
-                  : {}),
-            },
-      )
-      const claimedSessionID =
-          existingSessionID ??
-          preparedSessionID ??
-          Identifier.deterministic("session", `dispatch-worker-session\0${origin.dispatchID}`)
-      let recordedLineage: ReturnType<typeof recordDispatchLineage> | undefined
-      let admission: ReturnType<typeof claimDispatchLineage>["admission"]
-      let admissionHold: ReturnType<typeof holdDispatchAdmission> | undefined
-      let admissionClosed = false
-      const closeAdmissionHold = () => {
-        if (admissionClosed) return
-        admissionClosed = true
-        admissionHold?.[Symbol.dispose]()
-      }
-      const releaseAdmission = () => {
-        if (admissionClosed) return
-        closeAdmissionHold()
-        releaseDispatchAdmissionOnError(admission!)
-      }
-      const settlePreparationFailure = (outcome: z.infer<typeof DispatchOutcomeSchema>) => {
-        const settled = settleDispatchPreparationFailure(recordedLineage!, admission!, outcome)
-        closeAdmissionHold()
-        return settled
-      }
-      let waitMilliseconds = 10
-      for (;;) {
-        signal?.throwIfAborted()
-        const claim = claimDispatchLineage({ origin, childSessionID: claimedSessionID })
-        recordedLineage = claim.lineage
-        if (claim.admission) {
-          admission = claim.admission
-          admissionHold = holdDispatchAdmission(admission)
-          try {
-            await afterDispatchLineageClaimForTest?.({
-              lineage: claim.lineage,
-              turn,
-              projectedAgent,
-              workScope,
-            })
-            const replay = resolveDispatchReplay(claim.lineage, admission)
-            if (replay) {
-              closeAdmissionHold()
-              return replay
-            }
-          } catch (error) {
-            try {
-              if (isExecutionCancellationError(error) || error instanceof ControlLeaseFenceLostError) throw error
-              signal?.throwIfAborted()
-              admissionHold.signal.throwIfAborted()
-                settlePreparationFailure(
-                  DispatchOutcome.infrastructureFailure({
-                operation: "prepare-dispatch-admission",
-                message: error instanceof Error ? error.message : String(error),
-                errorName: error instanceof Error ? error.name : undefined,
-                    recoveryAuthority: {
-                      occurrence_status: "occurrence_committed",
-                      dispatch_id: origin.dispatchID,
-                      dispatch_lineage_id: claim.lineage.artifactID,
-                    },
-                  }),
-                )
-            } finally {
-              releaseAdmission()
-            }
-            throw error
-          }
-          break
-        }
-        const replay = resolveDispatchReplay(claim.lineage)
-        if (replay) return replay
-        await waitForDispatchClaimChange(signal, waitMilliseconds)
-        waitMilliseconds = Math.min(waitMilliseconds * 2, 250)
-      }
-      if (!admission || !admissionHold || !recordedLineage) {
-        throw new Error(`dispatch_agent ${targetAgentID} failed to acquire its exact admission owner`)
-      }
-      const observeSession = (sessionID: string) => {
-        if (recordedLineage && recordedLineage.payload.child_session_id !== sessionID) {
-          throw new Error(
-            `dispatch_agent ${targetAgentID} already recorded session ${recordedLineage.payload.child_session_id}, not ${sessionID}`,
-          )
-        }
-      }
-      return {
-        dispatchID: origin.dispatchID,
-        deliverySliceRevisionIDs: [...(origin.deliverySliceRevisionIDs ?? [])],
-        existingSessionID,
-        ...(existingSessionID ? {} : { newSessionID: claimedSessionID }),
-        ...(preparedUseWorktree !== undefined ? { preparedUseWorktree } : {}),
-        ...(collectionMember ? { frontierWriteMemberCount: collectionMember.writeCount } : {}),
-        ...(collectionMember?.member && collectionMember?.roster
-          ? {
-              teamCharter: Object.freeze({
-                member: collectionMember.member,
-                roster: collectionMember.roster,
-                joinMode: collectionMember.joinMode ?? "all",
-                ownershipOverlaps: collectionMember.ownershipOverlaps ?? [],
-              }),
-            }
-          : {}),
-        turn,
-        adapterInput: Object.freeze({ ...exactAdapterInput }),
-        signal: admissionHold.signal,
-        ...(existingSessionID ? { continuationGuidance } : {}),
-        observeSession,
-        settlePreparationFailure,
-        commitSession(sessionID: string, descriptor: WorkerTurnDescriptor.Info) {
-          observeSession(sessionID)
-          const persistedDescriptor = WorkerTurnDescriptor.get({ id: descriptor.id, sessionID })
-          if (!persistedDescriptor) {
-            throw new Error(
-              `dispatch_agent ${targetAgentID} cannot commit Session ${sessionID} without its exact durable Turn descriptor`,
-            )
-          }
-          if (
-            persistedDescriptor.id !== descriptor.id ||
-            persistedDescriptor.sessionID !== descriptor.sessionID ||
-            persistedDescriptor.hash !== descriptor.hash
-          ) {
-            throw new Error(
-              `dispatch_agent ${targetAgentID} Session ${sessionID} durable Turn descriptor identity does not match ${descriptor.id}`,
-            )
-          }
-          const descriptorTurn = descriptor.payload.dispatchTurn
-          if (!descriptorTurn) {
-            throw new Error(`dispatch_agent ${targetAgentID} Session ${sessionID} descriptor has no dispatch Turn`)
-          }
-          const descriptorMatchesDispatch = (() => {
-            if (descriptorTurn.kind !== turn.kind) return false
-            if (turn.kind === "continuation") {
-              return isDeepStrictEqual(descriptorTurn, turn)
-            }
-            if (descriptorTurn.kind !== "initial") return false
-            const {
-              initial_user_message_id: _messageID,
-              initial_control_text_parts: _parts,
-              ...descriptorBase
-            } = descriptorTurn.task_authority
-            const {
-              initial_user_message_id: _baseMessageID,
-              initial_control_text_parts: _baseParts,
-              ...turnBase
-            } = turn.task_authority
-            return (
-              turn.task_authority.initial_user_message_id === undefined &&
-              turn.task_authority.initial_control_text_parts.length === 0 &&
-              descriptorTurn.task_authority.initial_user_message_id !== undefined &&
-              descriptorTurn.task_authority.initial_control_text_parts.length > 0 &&
-              isDeepStrictEqual(
-                { ...descriptorTurn, task_authority: descriptorBase },
-                { ...turn, task_authority: turnBase },
-              )
-            )
-          })()
-          if (!descriptorMatchesDispatch) {
-            throw new Error(
-              `dispatch_agent ${targetAgentID} Session ${sessionID} descriptor does not match dispatch ${origin.dispatchID}`,
-            )
-          }
-          const currentMessageAuthority = descriptor.payload.messageAuthority
-          if (
-            descriptorTurn.kind === "initial" &&
-            (currentMessageAuthority.user_message_id !== descriptorTurn.task_authority.initial_user_message_id ||
-              !isDeepStrictEqual(
-                currentMessageAuthority.control_text_parts,
-                descriptorTurn.task_authority.initial_control_text_parts,
-              ))
-          ) {
-            throw new Error(
-              `dispatch_agent ${targetAgentID} Session ${sessionID} initial and current message authority differ`,
-            )
-          }
-          {
-            const messageID = currentMessageAuthority.user_message_id
-            const message = Database.use((db) =>
-              db
-                .select({ id: MessageTable.id })
-                .from(MessageTable)
-                .where(and(eq(MessageTable.id, messageID), eq(MessageTable.session_id, sessionID)))
-                .get(),
-            )
-            const textParts = Database.use((db) =>
-              db
-                .select({ id: PartTable.id, data: PartTable.data })
-                .from(PartTable)
-                .where(eq(PartTable.message_id, messageID))
-                .all()
-                .filter((part) => part.data.type === "text"),
-            )
-            const expected = new Map(
-              currentMessageAuthority.control_text_parts.map((part) => [part.part_id, part.text_sha256]),
-            )
-            const controlTextParts = textParts.filter(
-              (part) => expected.has(part.id) || !isHostRuntimeContextPart(part.data),
-            )
-            if (
-              !message ||
-              controlTextParts.length !== expected.size ||
-              controlTextParts.some((part) => {
-                const data = part.data
-                const text = (data as { text?: unknown }).text
-                return (
-                    data.type !== "text" ||
-                    typeof text !== "string" ||
-                    expected.get(part.id) !== controlTextSHA256(text)
-                )
-              })
-            ) {
-              throw new Error(
-                `dispatch_agent ${targetAgentID} Session ${sessionID} initial message bundle does not match its descriptor`,
-              )
-            }
-          }
-          const lineage = recordedLineage
-          if (!lineage) throw new Error(`dispatch_agent ${targetAgentID} has no preclaimed lineage`)
-          commitAcceptedDispatchLineage(lineage, admission)
-          closeAdmissionHold()
-          return { artifactID: lineage.artifactID }
-        },
-        releaseAdmission,
-      }
-    }) satisfies OpenDispatchAgentLineage,
-    })
-    dispatchAgentToolCache = dispatchAgentTool
-    return dispatchAgentTool
-  }
+  const materializeDispatchAgentTool = createDispatchMaterializer({
+    input, taskProjectDirectory, internalTool, log,
+    afterClaim: () => afterDispatchLineageClaimForTest,
+  })
 
   const materializeManageTaskTool = () =>
     bindToolExecutionMode(

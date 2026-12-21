@@ -1,3 +1,4 @@
+import { stageFactories } from "@/application/execution"
 import { createHash } from "node:crypto"
 import type { Tool as AITool } from "ai"
 import type { AgentDispatchAdapterID } from "./dispatch-adapter-contract"
@@ -146,14 +147,14 @@ export async function materializeBoundStageTool(input: {
   }
   switch (binding.id) {
     case "requirements.register-decision":
-      return (await import("@/requirements/output-tools")).materializeRequirementsRegisterDecisionTool(binding.input)
+      return (await stageFactories.get().requirementsRegisterDecision())(binding.input)
     case "build.merge-back":
-      return (await import("@/build/merge-back-tool")).materializeBuildMergeBackTool(binding.input)
+      return (await stageFactories.get().buildMergeBack())(binding.input)
     case "integrity.run-command":
-      return (await import("@/integrity/acceptance-tools")).materializeIntegrityRunCommandTool(binding.input, input.signal)
+      return (await stageFactories.get().integrityRunCommand())(binding.input, input.signal)
     case "visual-qa.problem-dom-region":
-      return (await import("@/visual-qa/output-tools")).materializeVisualQaProblemDomRegionTool(binding.input)
+      return (await stageFactories.get().visualQaProblemDomRegion())(binding.input)
     case "frontend-design.capture-visual-evidence":
-      return (await import("@/frontend-design/output-tools")).materializeFrontendCaptureVisualEvidenceTool(binding.input)
+      return (await stageFactories.get().frontendCaptureVisualEvidence())(binding.input)
   }
 }

@@ -1,3 +1,4 @@
+import { projectLifecycle } from "@/application/execution"
 import { ProjectReplayContext } from "./instance-context"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
@@ -267,7 +268,7 @@ export namespace Project {
     // An abandoned reset owns a child namespace that would otherwise close
     // registration of the whole Project. Its domain settles exact dead owners
     // from durable evidence before this new registration is admitted.
-    await (await import("../worktree")).Worktree.recoverAbandonedResets({ projectID: data.id, directory })
+    await projectLifecycle.get().recoverResets({ projectID: data.id, directory })
     const proposedSandbox =
       data.sandbox !== data.worktree && !(await sameFilesystemLocation(data.sandbox, data.worktree))
         ? data.sandbox

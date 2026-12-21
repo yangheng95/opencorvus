@@ -1,3 +1,5 @@
+import { hasCatalogOwner, withCatalogMutationOwner } from "@/skill/publication-owner"
+import { projectLifecycle } from "@/application/execution"
 import { Log } from "@/util/log"
 import { Context as RuntimeContext } from "../util/context"
 import { Project } from "./project"
@@ -316,13 +318,12 @@ function seedProjectDeletionIdentity(
  */
 async function waitForIdentityAdmission(entry: CacheEntry, signal?: AbortSignal): Promise<() => boolean> {
   if (lifecycleQuiet(entry)) return () => lifecycleQuiet(entry)
-  const { SkillManager } = await import("@/skill/manager")
   const draining = () => entry.teardownParks.size > 0 && [...entry.teardownParks].every((park) => !park.entered)
   const ready = () =>
-    lifecycleQuiet(entry) || (SkillManager.hasCatalogOwner() && entry.exclusive.depth === 0 && draining())
+    lifecycleQuiet(entry) || (hasCatalogOwner() && entry.exclusive.depth === 0 && draining())
   while (!ready()) {
     signal?.throwIfAborted()
-    if (SkillManager.hasCatalogOwner() && draining() && entry.exclusive.depth > 0) {
+    if (hasCatalogOwner() && draining() && entry.exclusive.depth > 0) {
       await awaitWithAbort(entry.exclusive.tail, signal)
     } else {
       await waitForLifecycleQuiet(entry, signal)
@@ -332,8 +333,7 @@ async function waitForIdentityAdmission(entry: CacheEntry, signal?: AbortSignal)
 }
 
 async function withPreparationAuthority<T>(run: () => Promise<T>): Promise<T> {
-  const { SkillManager } = await import("@/skill/manager")
-  return SkillManager.withCatalogMutationOwner(run)
+  return withCatalogMutationOwner(run)
 }
 
 /** Acquire a tail turn, bounded. Lifecycle disposers own settlement budgets;
@@ -1025,9 +1025,8 @@ async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly
   await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
     ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
   )
-  const { ExpertSquadRegistry } = await import("@/expert-squad/registry")
   await ProjectOpenLifecycle.stage("expert-squad.discover", lifecycleContext, async () => {
-    const result = await ExpertSquadRegistry.discoverAvailable(ctx.project.worktree)
+    const result = await projectLifecycle.get().discover(ctx.project.worktree)
     for (const issue of result.issues) {
       Log.Default.error("expert squad package quarantined during project open", {
         ...lifecycleContext,
@@ -1035,9 +1034,8 @@ async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly
       })
     }
   })
-  const { AttachmentStore } = await import("@/storage/attachment-store")
   await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
-    AttachmentStore.sweep(ctx.project.id),
+    projectLifecycle.get().sweep(ctx.project.id),
   )
   await ProjectOpenLifecycle.stage("instance.init", lifecycleContext, async () => {
     for (const init of inits) await runContextInit(entry, init)
@@ -1277,19 +1275,13 @@ export function reenterActiveInstance<R>(
   return runOutsideInstanceContext(() => Instance.tryProvideActive(input))
 }
 
-type AdmissionRecovery = () => Promise<{ retryable: number }>
-let admissionRecovery: AdmissionRecovery | undefined
 const recoveryContext = RuntimeContext.create<CacheEntry>("instance-admission-recovery")
-
-export function configureInstanceRecovery(recover: AdmissionRecovery) {
-  admissionRecovery = recover
-}
 
 // Publish before calling the capability. A continuation can itself re-enter
 // this project, in which case joining its own scan would deadlock.
 function recoverAfterAdmission(entry: CacheEntry, delay = 100): Promise<void> | undefined {
-  const recover = admissionRecovery
-  if (!recover || recoveryContext.tryUse() === entry) return
+  if (recoveryContext.tryUse() === entry) return
+  const recover = projectLifecycle.get().recoverPermissions
   if (entry.recovery) return entry.recovery
   const operation = Promise.resolve()
     .then(() => recoveryContext.provide(entry, recover))
@@ -2120,13 +2112,12 @@ export const Instance: InstanceApi = {
     disposal.all = iife(async () => {
       Log.Default.info("disposing all instances")
       const entries = [...cache.entries()]
-      const { Scheduler } = await import("@/scheduler")
       const errors: unknown[] = []
       // Scheduled tasks can retain Project leases until their cancellation
       // settles. Cancel both owner classes before draining either: a scheduled
       // task may itself be waiting for instance-owned background work.
       for (const [, entry] of entries) cancelInstanceBackgroundWork(entry, "global instance disposal")
-      await Scheduler.disposeGlobal()
+      await projectLifecycle.get().disposeScheduler()
       for (const [key, entry] of entries) {
         await Promise.all([...entry.activeLeases].map((lease) => lease.closedSignal))
         let release = await acquireEntryTurn(entry)

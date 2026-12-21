@@ -1,3 +1,4 @@
+import { rolloutResources } from "@/application/execution"
 import { createHash } from "node:crypto"
 import { lstat, readFile } from "node:fs/promises"
 import path from "node:path"
@@ -36,7 +37,7 @@ function outputReferences(messages: readonly RolloutHydrationMessage[]) {
 async function outputLocation(projectID: string, sessionID: string) {
   const { Project } = await import("@/project/project")
   const { taskIDForSession } = await import("@/engine/task-session-lineage")
-  const { sessionToolOutputLocation } = await import("@/project/task-runtime-root")
+  const sessionToolOutputLocation = await rolloutResources.get().outputLocation()
   const owner = Project.occurrence(projectID)
   if (!owner) invalidRollout("Missing tool output project")
   const worktree = owner.project.worktree

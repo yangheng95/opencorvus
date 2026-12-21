@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 const [action, projectID, destinationParent, name, requestedCut, requestedRelease] = process.argv.slice(2)
 if (!action || !destinationParent) {
   throw new Error(

@@ -3,7 +3,7 @@ import { GlobalBus } from "@/bus/global"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { isDeepStrictEqual } from "node:util"
 import { Instance, runOutsideInstanceContext, type ProjectDeletionAdmission } from "@/project/instance"
-import { runWithProjectDeletionIdentity } from "@/project/independent-project-owner"
+import { runWithProjectDeletionIdentity } from "@/project/independent-project-identity"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import {
   originSourceFromMessageExtra,

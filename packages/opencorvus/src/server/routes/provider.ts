@@ -12,15 +12,14 @@ import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { settleCanonicalProviderCatalogInvalidation } from "../provider-refresh"
+import {
+  providerRefreshResponse,
+  ProviderAuthMutationResponse,
+  ProviderCatalogRefreshResponse,
+  ProviderModelsRefreshResponse,
+  settleCanonicalProviderCatalogInvalidation
+} from "../provider-refresh"
 import { ProviderAccountUsage } from "../../provider/account-usage"
-
-const ProviderAuthMutationResponse = z
-  .object({
-    ok: z.literal(true),
-    issues: Provider.LoadIssue.array(),
-  })
-  .strict()
 
 export const ProviderRoutes = lazy(() =>
   new Hono()
@@ -212,26 +211,14 @@ export const ProviderRoutes = lazy(() =>
             description: "Refresh outcome",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    ok: z.boolean(),
-                    fetchedAt: z.number().optional(),
-                    error: z.string().optional(),
-                    issues: Provider.LoadIssue.array().optional(),
-                  }),
-                ),
+                schema: resolver(ProviderCatalogRefreshResponse),
               },
             },
           },
         },
       }),
       async (c) => {
-        const result = await Provider.refreshCatalog()
-        if (result.ok) {
-          const issues = await settleCanonicalProviderCatalogInvalidation()
-          return c.json({ ...result, ...(issues.length > 0 ? { issues } : {}) })
-        }
-        return c.json(result)
+        return c.json(await providerRefreshResponse(await Provider.refreshCatalog()))
       },
     )
     .post(
@@ -246,23 +233,7 @@ export const ProviderRoutes = lazy(() =>
             description: "Refresh result",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    ok: z.boolean(),
-                    fetchedAt: z.number().optional(),
-                    providers: z
-                      .array(
-                        z.object({
-                          providerID: z.string(),
-                          count: z.number(),
-                          ids: z.array(z.string()),
-                        }),
-                      )
-                      .optional(),
-                    error: z.string().optional(),
-                    issues: Provider.LoadIssue.array().optional(),
-                  }),
-                ),
+                schema: resolver(ProviderModelsRefreshResponse),
               },
             },
           },
@@ -270,12 +241,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const result = await Provider.refreshModels()
-        if (result.ok) {
-          const issues = await settleCanonicalProviderCatalogInvalidation()
-          return c.json({ ...result, ...(issues.length > 0 ? { issues } : {}) })
-        }
-        return c.json(result)
+        return c.json(await providerRefreshResponse(await Provider.refreshModels()))
       },
     )
     .get(

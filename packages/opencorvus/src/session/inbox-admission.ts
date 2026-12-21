@@ -1,3 +1,4 @@
+import { consumedWakeControls, reasonExtra } from "./wake-reason"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import {
   currentMissionExecutionClosure,
@@ -73,14 +74,13 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
       context: { surface: "session.inbox", itemID: entry.id, parts: entry.parts },
     },
   })
-  const { SessionWake } = await import("./wake")
   const reason = missionOperatorWakeReason(admission, session.missionID)
   prompt.messageID = admission.messageID
-  prompt.extra = { ...prompt.extra, ...SessionWake.reasonExtra(reason) }
+  prompt.extra = { ...prompt.extra, ...reasonExtra(reason) }
   prompt.parts = text
     ? prompt.parts.map((part) => part === text ? { ...part, id: admission.textPartID } : part)
     : [{ id: admission.textPartID, type: "text", text: "" }, ...prompt.parts]
-  return { admission, controls: SessionWake.consumedWakeControls(reason, admission.controlID) }
+  return { admission, controls: consumedWakeControls(reason, admission.controlID) }
 }
 
 /**

@@ -1,3 +1,4 @@
+import { admitEventSessionWake, missionDispositionForEventFire } from "./event-mission-admission"
 import { Bus } from "@/bus"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { createRightSidebarConversationSession } from "@/chat/session"
@@ -23,20 +24,15 @@ import {
 import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Project } from "@/project/project"
-import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { createSchedulerExecutionInactivityFence } from "./execution-inactivity"
-import { requireMissionSession } from "@/mission/session"
 import {
-  admitMissionExecutionWake,
   MissionExecutionWakeClosedError,
   MissionExecutionWakeNotOpenedError,
-  type MissionExecutionWakeAdmission,
+  type MissionExecutionWakeAdmission
 } from "@/mission/execution-closure"
 import {
-  assertMissionSchedulerOccurrenceAdmission,
-  MissionSchedulerOccurrenceClosedError,
-  missionSchedulerOccurrenceDisposition,
-  type MissionSchedulerOccurrenceDisposition,
+  MissionSchedulerOccurrenceClosedError
 } from "@/protocol/delivery"
 import { schedulerMissionReservationInTransaction } from "./mission-reservation"
 import { FifoPermitPool } from "@/util/queue"
@@ -541,35 +537,6 @@ export namespace EventService {
     runtimeReservation.settleWith(current)
   }
 
-  async function admitEventSessionWake<Receipt extends { activation: Promise<unknown> }>(
-    session: Session.Info,
-    fire: EventJobFire,
-    wake: (admission?: MissionExecutionWakeAdmission) => Receipt | Promise<Receipt>,
-  ): Promise<Receipt> {
-    if (session.kind !== "mission") {
-      const receipt = await wake()
-      await receipt.activation
-      return receipt
-    }
-    const mission = await requireMissionSession(session.id)
-    // Mission admission owns the same activation wait under its opening fence.
-    return admitMissionExecutionWake({
-      missionID: mission.missionID,
-      sessionID: mission.id,
-      wake: (admission) => {
-        if (!fire.mission_opened_event_id) {
-          throw new Error(`Event fire ${fire.id} has no exact Mission opened occurrence binding`)
-        }
-        assertMissionSchedulerOccurrenceAdmission({
-          sessionID: session.id,
-          openedEventID: fire.mission_opened_event_id,
-          admissionOpenedEventID: admission.closureEventID,
-        })
-        return wake(admission)
-      },
-    })
-  }
-
   function resumeAdmittedEventWake(
     input: {
       session: Session.Info
@@ -601,33 +568,6 @@ export namespace EventService {
     return admitEventSessionWake(input.session, input.fire, (missionAdmission) =>
       resumeAdmittedEventWake(input, missionAdmission),
     )
-  }
-
-  function missionDispositionForEventFire(
-    fire: Pick<
-      EventJobFire,
-      "target_session_id" | "mission_opened_event_id" | "mission_disposition" | "mission_closure_event_id"
-    >,
-  ): MissionSchedulerOccurrenceDisposition | undefined {
-    const session = Database.use((db) =>
-      db
-        .select({ id: SessionTable.id })
-        .from(SessionTable)
-        .where(and(eq(SessionTable.id, fire.target_session_id), eq(SessionTable.kind, "mission")))
-        .get(),
-    )
-    if (!session) return undefined
-    if (fire.mission_disposition === "mission_closed" && fire.mission_closure_event_id) {
-      return {
-        kind: "mission_closed",
-        openedEventID: null,
-        closureEventID: fire.mission_closure_event_id,
-      }
-    }
-    return missionSchedulerOccurrenceDisposition({
-      sessionID: session.id,
-      openedEventID: fire.mission_opened_event_id,
-    })
   }
 
   async function processFire(fireID: string, runtimeSignal: AbortSignal): Promise<void> {

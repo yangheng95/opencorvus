@@ -1,3 +1,4 @@
+import type { UserMessagePersistenceHooks } from "./prompt/parts"
 import { Identifier } from "@/id/id"
 import { MissionOperatorWakeReason } from "@/mission/operator-wake-reason"
 import { SchedulerEventWakeReason } from "@/protocol/scheduler-event-wake-reason"
@@ -39,3 +40,31 @@ export const SessionWakeReason = z.discriminatedUnion("source", [
 ])
 
 export type SessionWakeReason = z.infer<typeof SessionWakeReason>
+
+export function consumedWakeControls(reason: SessionWakeReason, controlID?: string): NonNullable<UserMessagePersistenceHooks["controls"]> {
+  return (info) => [{
+    id: controlID,
+    sessionID: info.sessionID,
+    kind: "wake_reason",
+    status: "consumed",
+    owner: reason.source,
+    payload: { messageID: info.id, wake_reason: reason },
+  }]
+}
+
+export function reasonExtra(reason: SessionWakeReason): { wake_reason: SessionWakeReason } {
+  return { wake_reason: SessionWakeReason.parse(reason) }
+}
+
+/**
+ * JSON path to one wake-reason field inside a persisted Message row.
+ *
+ * `reasonExtra` is the only encoder, so the shape it produces is stated here
+ * too rather than copied into SQL string literals in other modules. Callers
+ * bind the returned path as a `json_extract` argument; the field name is
+ * checked against the union so a renamed discriminant fails to compile
+ * instead of silently matching nothing.
+ */
+export function reasonJSONPath(field: SessionWakeReason extends infer R ? (R extends object ? keyof R : never) : never) {
+  return `$.extra.wake_reason.${String(field)}`
+}

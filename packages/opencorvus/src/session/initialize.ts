@@ -2,7 +2,7 @@ import z from "zod"
 import { Command } from "../command"
 import { Identifier } from "../id/id"
 import { fn } from "@opencorvus-ai/util/fn"
-import { SessionPrompt } from "./prompt"
+import { SessionPrompt } from "./prompt/execution"
 
 export namespace SessionInitializer {
   export const initialize = fn(

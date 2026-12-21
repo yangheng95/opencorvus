@@ -1,3 +1,5 @@
+import { managedRoot } from "./replacement-publication"
+export { managedRoot } from "./replacement-publication"
 import path from "path"
 import type z from "zod"
 import { Config } from "@/config/config"
@@ -197,10 +199,6 @@ export async function readManifest(dir: string, root: string) {
     if (parent === current || current === root) return undefined
     current = parent
   }
-}
-
-export function managedRoot() {
-  return path.join(Global.Path.config, "skills-market")
 }
 
 export type InventoryInput = { catalog: Awaited<ReturnType<typeof Skill.state>>; paths: string[] }

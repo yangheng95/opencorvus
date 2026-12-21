@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm"
 import { realpath } from "node:fs/promises"
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { TASK_PROCESS_MODE_ENV } from "@/runtime/task-process-deployment"
+import { TASK_PROCESS_MODE_ENV } from "@/runtime/task-process-mode"
 import {
   activeExecutionCapsuleRuntimeFact,
   ExecutionCapsuleRuntimeUnavailableError,

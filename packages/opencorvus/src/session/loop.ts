@@ -1,3 +1,4 @@
+import "@/application/project-composition"
 import { LLM } from "./llm"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import z from "zod"
@@ -52,7 +53,7 @@ import { SessionPromptLoopFinishedError, SessionPromptReplyError, SessionPromptS
 import { SessionPromptOwner } from "./prompt/owner"
 import { isExecutionCancellationError } from "./prompt/cancellation"
 import { runSessionPrompt } from "./prompt/run"
-import { muteAISdkWarnings } from "@/runtime/shims"
+import { muteAISdkWarnings } from "@/runtime/ai-sdk-warnings"
 import type { Config } from "@/config/config"
 import { configureSessionShellResume } from "./shell-exec"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"

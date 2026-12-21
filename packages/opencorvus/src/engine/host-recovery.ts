@@ -1,8 +1,8 @@
+import { projectControlReentry, runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
+import { projectExecution } from "@/application/execution"
 import {
-  projectControlReentry,
-  runWithIndependentProjectIdentity,
   runWithInitializedIndependentProject,
-} from "@/project/independent-project-owner"
+} from "@/project/independent-project-execution"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
@@ -364,8 +364,7 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
   await Promise.all(directories.map(async directory => {
     try {
       await runWithIndependentProjectIdentity({ directory, fn: async () => {
-        const { initializeProjectCleanupControl } = await import("@/project/bootstrap")
-        await initializeProjectCleanupControl()
+        await projectExecution.get().cleanup()
         const cancellations = await EngineService.reconcilePendingTaskCancellations()
         for (const failure of cancellations.failures) {
           result.failures.push({

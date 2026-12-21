@@ -1,3 +1,4 @@
+import { Bus } from "../../src/bus"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { stat } from "node:fs/promises"
 import { Project } from "../../src/project/project"
@@ -302,25 +303,39 @@ describe("Session fork commits the target and its transcript in one transaction"
 
         expect(footprint()).toEqual(before)
 
-        const fork = await Session.fork({ sessionID: source.id })
+        // Creation is durable. Updated is a rebuildable live projection, so
+        // observe it on the owning project instead of slicing the outbox.
+        const updated = Promise.withResolvers<string>()
+        const unsubscribe = Bus.subscribe(Session.Event.Updated, ({ properties }) => {
+          if (Session.forkLineage(properties.info.metadata)?.sourceSessionID === source.id) {
+            updated.resolve(properties.info.id)
+          }
+        })
+        let fork: Session.Info
+        try {
+          fork = await Session.fork({ sessionID: source.id })
+          expect(await updated.promise).toBe(fork.id)
+        } finally {
+          unsubscribe()
+        }
         await Database.awaitEffectIdle(5_000)
         const forked = await Session.messages({ sessionID: fork.id })
         const childForks = await Session.forks(source.id)
-        const forkOutboxEvents = Database.use((db) => db.select().from(BusPublicationOutboxTable).all())
-          .slice(before.outbox.length)
-          .map((row) => row.event_type)
+        const created = Database.use(db => db.select({ properties: BusPublicationOutboxTable.properties })
+          .from(BusPublicationOutboxTable)
+          .where(sql`${BusPublicationOutboxTable.event_type} = ${Session.Event.Created.type}
+            AND json_extract(${BusPublicationOutboxTable.properties}, '$.info.id') = ${fork.id}`).all())
+        expect(created).toMatchObject([{ properties: { info: { id: fork.id } } }])
         expect({
           forkParentID: fork.parentID,
           childIDs: childForks.map((row) => row.id),
           forkedRoles: forked.map((message) => message.info.role),
           forkedTexts: forked.map((message) => (message.parts[0] as { text?: string })?.text),
-          forkOutboxEvents,
         }).toEqual({
           forkParentID: undefined,
           childIDs: [fork.id],
           forkedRoles: ["user", "assistant"],
           forkedTexts: ["source input", "source reply"],
-          forkOutboxEvents: [Session.Event.Created.type, Session.Event.Updated.type],
         })
       },
     })

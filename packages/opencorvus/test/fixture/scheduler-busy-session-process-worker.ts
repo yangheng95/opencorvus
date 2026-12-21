@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import {

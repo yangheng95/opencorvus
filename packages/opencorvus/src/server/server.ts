@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
 import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"

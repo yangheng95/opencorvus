@@ -267,7 +267,10 @@ test("following a waking steer covers startup and standby through the final assi
     const history = await Session.messages({ sessionID: session.id })
     const replies = history.flatMap(({ info }) => info.role === "assistant" ? [info.agent] : [])
     expect(replies).toHaveLength(3)
-    expect(calls.map(call => call.agent)).toEqual(["title", ...replies])
+    // The organizer also bills this session. Compare the title and assistant
+    // executions with the same request population as provider.promptRequests().
+    const turnAgents = new Set(["title", ...replies])
+    expect(calls.flatMap(({ agent }) => agent && turnAgents.has(agent) ? [agent] : [])).toEqual(["title", ...replies])
     expect(provider.promptRequests()).toHaveLength(4)
     expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
   })

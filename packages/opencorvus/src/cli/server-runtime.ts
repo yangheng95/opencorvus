@@ -1,3 +1,4 @@
+import "@/application/composition"
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
 import { Server } from "@/server/server"
 import { Database } from "@/storage/db"
@@ -12,7 +13,6 @@ import { recoverProjectDeletionCleanup } from "@/project/deletion-cleanup"
 import { recoverSessionDeletionCleanup } from "@/session/deletion-cleanup"
 import { recoverProjectMaintenanceFences } from "@/project/deletion-registry"
 import { ImplicitProject } from "@/project/implicit-project"
-import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
 import { RunScriptTool } from "@/tool/run-script"
 import { builtInGlobalTools } from "@/tool/global-tools"
 import { Log } from "@/util/log"
@@ -61,7 +61,6 @@ export async function prepareServerRuntimeForListener(input: {
   // Resolve the shared definitions alongside their protocol imports. Loading
   // them on the first turn can mix source revisions in a long-lived dev server
   // and cache a rejected registry for every project. Tool.init stays project-local.
-  installDefaultControlPlaneToolLoaders()
   await builtInGlobalTools(RunScriptTool)
 
   // Opening owns its own rollback. Runtime settlement needs the database

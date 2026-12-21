@@ -1,3 +1,4 @@
+import "@/application/composition"
 import type { Argv } from "yargs"
 import { local } from "../interactive/i18n"
 import { runErrorObject } from "../run-error"

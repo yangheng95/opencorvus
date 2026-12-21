@@ -35,15 +35,15 @@ export function builtInToolProviderState(
 let builtInGlobalToolLoad: Promise<readonly Tool.Info[]> | undefined
 
 async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonly Tool.Info[]> {
-  const { ContinuousGoalTools } = await import("./continuous-goal")
   const controlPlaneToolLoaders = requireControlPlaneToolLoaders()
+  const ContinuousGoalTools = await controlPlaneToolLoaders.continuousGoal()
   const [
-    { DelegateAgentTool },
+    DelegateAgentTool,
     { QuestionTool },
-    { BashTool },
-    { ProcessTool },
+    BashTool,
+    ProcessTool,
     { CodeIntelTool },
-    { BrowserPreviewTool },
+    BrowserPreviewTool,
     { BrowserPreviewCaptureTool },
     { BrowserPreviewCaptureInteractionStateTool },
     { ReadTool },
@@ -58,9 +58,9 @@ async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonl
     { ExternalCodeSearchTool },
     { MissionSkillTool, SkillTool },
     { ApplyPatchTool },
-    { MemoryTool },
+    MemoryTool,
     { MissionStateTool },
-    { SchedulerMessageTool },
+    SchedulerMessageTool,
     { AnalyticsTool },
     { PublishInteractiveArtifactTool },
     { WorkArtifactInspectTool, WorkArtifactAuthorTool, WorkArtifactValidateTool, WorkArtifactDeliverTool },
@@ -69,14 +69,14 @@ async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonl
     { ExpertSquadAuthorTool },
     { CapabilitySearchTool },
     { SkillMarketTool },
-    { PanelLeafTools },
+    PanelLeafTools,
   ] = await Promise.all([
-    import("./delegate-agent"),
+    controlPlaneToolLoaders.delegateAgent(),
     import("./question"),
-    import("./bash"),
-    import("./process"),
+    controlPlaneToolLoaders.bash(),
+    controlPlaneToolLoaders.process(),
     import("./code-intel"),
-    import("./browser-preview"),
+    controlPlaneToolLoaders.browserPreview(),
     import("./browser-preview-capture"),
     import("./browser-preview-capture-interaction-state"),
     import("./read"),
@@ -91,9 +91,9 @@ async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonl
     import("./codesearch"),
     import("./skill"),
     import("./apply_patch"),
-    import("./memory"),
+    controlPlaneToolLoaders.memory(),
     import("./mission-state"),
-    import("./scheduler-message"),
+    controlPlaneToolLoaders.schedulerMessage(),
     import("./analytics"),
     import("./publish-interactive-artifact"),
     import("./work-artifact"),
@@ -102,7 +102,7 @@ async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonl
     import("./expert-squad-author"),
     import("./capability-search"),
     import("./skill-market"),
-    import("./panel"),
+    controlPlaneToolLoaders.panel(),
   ])
   const [ScheduleTool, WaitTool, RequestOrchestratorDecisionTool, SendMailboxMessageTool, TeamCollabTool] =
     await Promise.all([

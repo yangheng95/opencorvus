@@ -102,7 +102,7 @@ export namespace EvalBank {
     if (!source || !before || before.snapshotTreeOID !== spec.failureRef) throw new RsiDomainError("invalid_oracle")
     const [{ Snapshot }, { runWithIndependentProjectIdentity }] = await Promise.all([
       import("@/snapshot"),
-      import("@/project/independent-project-owner"),
+      import("@/project/independent-project-identity"),
     ])
     return runWithIndependentProjectIdentity({
       directory: source.directory,

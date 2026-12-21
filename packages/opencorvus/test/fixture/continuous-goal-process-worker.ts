@@ -1,3 +1,4 @@
+import "../../src/application/composition"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"

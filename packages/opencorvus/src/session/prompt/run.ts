@@ -1,4 +1,4 @@
-import { provideInitializedProjectExecution } from "../../project/independent-project-owner"
+import { provideInitializedProjectExecution } from "../../project/independent-project-execution"
 import { Session } from ".."
 import { SessionContext } from "../context"
 import {

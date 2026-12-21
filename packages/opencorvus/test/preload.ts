@@ -132,8 +132,7 @@ await Log.init({
   level: "DEBUG",
 })
 
-const { installDefaultControlPlaneToolLoaders } = await import("../src/tool/control-plane-tool-composition")
-installDefaultControlPlaneToolLoaders()
+await import("../src/application/composition")
 const { TestHooks: TaskRootIngressTestHooks } = await import("../src/engine/task-root-ingress-delivery")
 terminalIngressRuntimeOverride = TaskRootIngressTestHooks.replaceTerminalIngressDeliveryRuntime(`test-runtime:${process.pid}`)
   })()

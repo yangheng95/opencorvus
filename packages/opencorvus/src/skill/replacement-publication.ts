@@ -201,3 +201,7 @@ export namespace SkillReplacementPublication {
     return digestFilesystemTree(directory)
   }
 }
+
+export function managedRoot() {
+  return path.join(Global.Path.config, "skills-market")
+}

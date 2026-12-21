@@ -16,7 +16,7 @@ import {
   type FinishingOAuthFlow,
   publishOAuthFinish,
 } from "./oauth-flow-state"
-import { runWithInitializedIndependentProject } from "../project/independent-project-owner"
+import { runWithInitializedIndependentProject } from "../project/independent-project-execution"
 import { state } from "./instance-state"
 import { Global } from "@/global"
 import { Database } from "../storage/db"

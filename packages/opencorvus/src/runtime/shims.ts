@@ -1,3 +1,5 @@
+import { muteAISdkWarnings } from "./ai-sdk-warnings"
+export { muteAISdkWarnings } from "./ai-sdk-warnings"
 // Centralized process-level shims.
 // All global side-effects that run once at startup are collected here
 // so they are easy to audit and test.
@@ -87,9 +89,4 @@ export function installRuntimeProcessShims() {
   } catch (error) {
     warn("detect system proxy", error)
   }
-}
-
-export function muteAISdkWarnings() {
-  // @ts-ignore
-  globalThis.AI_SDK_LOG_WARNINGS = false
 }

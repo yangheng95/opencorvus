@@ -15,6 +15,14 @@ type ControlPlaneToolRecovery = (input: {
 }) => Promise<RecoveredControlPlaneToolResult | undefined>
 
 export interface ControlPlaneToolLoaders {
+  continuousGoal: () => Promise<typeof import("./continuous-goal").ContinuousGoalTools>
+  bash: () => Promise<typeof import("./bash").BashTool>
+  process: () => Promise<typeof import("./process").ProcessTool>
+  browserPreview: () => Promise<typeof import("./browser-preview").BrowserPreviewTool>
+  schedulerMessage: () => Promise<typeof import("./scheduler-message").SchedulerMessageTool>
+  memory: () => Promise<typeof import("./memory").MemoryTool>
+  panel: () => Promise<typeof import("./panel").PanelLeafTools>
+  delegateAgent: () => Promise<typeof import("./delegate-agent").DelegateAgentTool>
   schedule: () => Promise<Tool.Info>
   wait: () => Promise<Tool.Info>
   requestOrchestratorDecision: () => Promise<Tool.Info>
