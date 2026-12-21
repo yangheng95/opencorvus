@@ -376,7 +376,15 @@ export namespace ProjectRuntimePaths {
     }
   }
 
+  function projectLocksRoot(projectDir: string): string {
+    return path.join(projectRuntimeRoot(projectDir), "project", "locks")
+  }
+
   export function projectGitLock(projectDir: string): string {
-    return path.join(projectRuntimeRoot(projectDir), "project", "locks", "project-git.lock")
+    return path.join(projectLocksRoot(projectDir), "project-git.lock")
+  }
+
+  export function taskArtifactPublicationLockTarget(projectDir: string, taskID: string): string {
+    return path.join(projectLocksRoot(projectDir), `artifact-${typedIdentitySegment("task", taskID)}`)
   }
 }

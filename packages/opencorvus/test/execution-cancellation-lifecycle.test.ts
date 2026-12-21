@@ -85,6 +85,7 @@ for (const source of ["user", "mission", "provider", "standby", "before-step"] a
       fn: async () => {
         ensureTaskMessageProtocolBridge()
         let standbyOwner: AbortSignal | undefined
+        let standbyReceipt: SessionPromptState.CancellationReceipt | undefined
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({
           runner: async (input) => {
             if (!input.signal) throw new Error("Expected the Task ingress owner signal")
@@ -120,13 +121,6 @@ for (const source of ["user", "mission", "provider", "standby", "before-step"] a
             if (!standbyOwner) throw new Error("Expected the actual standby Prompt owner")
             SessionPrompt.capturePromptOwner(sessionID, project.path)
             if (source === "standby") SessionRuntimeContractStore.consumeWake(sessionID)
-            standbyOwner.addEventListener(
-              "abort",
-              () => {
-                void SessionPromptState.finish(sessionID, standbyOwner!, project.path)
-              },
-              { once: true },
-            )
           }
           SessionStatus.beginExecutionOccurrence(sessionID, inputID, standbyOwner)
           const statusOptions = { taskID, promptGenerationOwner: standbyOwner }
@@ -174,6 +168,8 @@ for (const source of ["user", "mission", "provider", "standby", "before-step"] a
               settlementRequired: true,
             })
             if (!receipt) throw new Error("Expected the actual settled-input cancellation receipt")
+            standbyReceipt = receipt
+            await SessionPromptState.finish(sessionID, receipt.owner, project.path, receipt.error)
             throw receipt.error
           }
           throw cancellation
@@ -193,6 +189,10 @@ for (const source of ["user", "mission", "provider", "standby", "before-step"] a
         )
         await waitForIngressDeliveryHooksForTest()
         await awaitTaskMessageProtocolBridgeIdle()
+        if (source === "standby" || source === "before-step") {
+          expect(standbyReceipt?.owner).toBe(standbyOwner)
+          expect(standbyReceipt?.outcome).toBe("succeeded")
+        }
         expect(lifecycle(sessionID, inputID)).toMatchObject({
           inputMessageID: inputID,
           status:
