@@ -176,13 +176,18 @@ test("concurrent task cancellation and recovery converge on the same durable sto
   const origin = {
     actor: "user", source: "task.cancel", surface: "api", requestID: "wave25-stop", reason: "Stop task",
   } as const
-  const accepted = await EngineService.requestTaskCancellation(taskID, { origin })
-  const [stopped, recovered] = await Promise.all([
-    EngineService.cancelTask(taskID, { origin }),
-    EngineService.reconcilePendingTaskCancellation(taskID),
-  ])
-  expect([stopped, recovered]).toEqual([true, true])
-  expect(settledTaskStopProjection(taskID)).toMatchObject({ ...origin, status: "stopped", requestEventID: accepted.requestEventID })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+        const accepted = await EngineService.requestTaskCancellation(taskID, { origin })
+        const [stopped, recovered] = await Promise.all([
+          EngineService.cancelTask(taskID, { origin }),
+          EngineService.reconcilePendingTaskCancellation(taskID),
+        ])
+        expect([stopped, recovered]).toEqual([true, true])
+        expect(settledTaskStopProjection(taskID)).toMatchObject({ ...origin, status: "stopped", requestEventID: accepted.requestEventID })
+    },
+  })
 })
 
 test("task metadata, archive and delete return the documented literal true", async () => {

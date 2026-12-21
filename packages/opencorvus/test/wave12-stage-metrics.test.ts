@@ -348,6 +348,7 @@ test("isolated calls retain their own crop and manifest for the same task and pa
                 source_order: 1,
                 source_bbox: { x: 0, y: 0, width: 200, height: 80 + i },
                 viewport: "desktop",
+                state_id: "default",
                 region_scope: "panel",
                 crop_intent: "full-region",
                 target_route: "/",
@@ -404,6 +405,9 @@ test("frontend inspection and final snapshot distinguish missing fields and sema
   const snapshot = await kit.snapshotCurrent()
   expect(snapshot.status).toBe("snapshot_validation_findings")
   expect(snapshot.error).toContain("visual_baseline_allowed requires frontend_project.role=visual_baseline_input")
-  expect(status).toContain("FRONTEND_DESIGN_FACT_STATUS: " + snapshot.status)
-  expect(status).toContain(snapshot.error!)
+  expect(JSON.parse(status)).toMatchObject({
+    status: snapshot.status,
+    missing_fields: [],
+    issues: [{ code: snapshot.status, path: [], message: snapshot.error }],
+  })
 })

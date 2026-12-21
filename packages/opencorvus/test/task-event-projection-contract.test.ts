@@ -314,7 +314,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       const first = await appendOccurrence("occurrence-one", 10)
       const second = await appendOccurrence("occurrence-two", 20)
       const inputs = [first, second, first].map((event) => String(event.payload?.inputMessageID))
-      const window = (ids: string[]) => Database.use(db => {
+      const window = (ids: string[]) => Database.readSnapshot(db => {
         using reads = spyOn(db, "select")
         const receipts = ProtocolStore.latestSessionOccurrenceEvents(worker.id, "agent.execution.lifecycle", ids)
         return { reads: reads.mock.calls.length, actors: receipts.map(event => [event.id, event.payload?.agentID]) }
@@ -392,7 +392,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       const connected = ProtocolStore.createSessionExecutionReader(id => id === worker.id || id === sibling.id)
       const observe = (after: number, expected: typeof first[]) => {
         const replay = () => ProtocolStore.listTaskEventsAfter(taskID, after)
-        return [replay, committed, connected].map(read => Database.use(db => {
+        return [replay, committed, connected].map(read => Database.readSnapshot(db => {
           using queries = spyOn(db, "select")
           const results = read().filter(event => event.taskID === taskID && event.type === "agent.execution.lifecycle")
           const identity = (event: typeof first) => [event.id, event.sessionID, event.payload?.agentID, event.orderKey]
