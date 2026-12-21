@@ -33,10 +33,7 @@ export function publicRuntimePackageBuildCommands(repoRoot: string): PublicRunti
   ]
 }
 
-export async function preparePackageBuildEnvironment(
-  repoRoot: string,
-  baseEnv: NodeJS.ProcessEnv,
-): Promise<NodeJS.ProcessEnv> {
+async function preparePackageRuntimePaths(repoRoot: string, baseEnv: NodeJS.ProcessEnv) {
   // Runtime overrides belong to the application. Build-time module evaluation
   // and child processes always own this repository-local validation root.
   const root = path.join(path.resolve(repoRoot), PACKAGE_RUNTIME_RELATIVE_PATH)
@@ -47,6 +44,14 @@ export async function preparePackageBuildEnvironment(
     root,
   })
   await initializeOpenCorvusRuntimeDirectories(paths)
+  return paths
+}
+
+export async function preparePackageBuildEnvironment(
+  repoRoot: string,
+  baseEnv: NodeJS.ProcessEnv,
+): Promise<NodeJS.ProcessEnv> {
+  const paths = await preparePackageRuntimePaths(repoRoot, baseEnv)
   // Source generators launch supervised commands before the packaged helper is built.
   const supervisor = baseEnv.OPENCORVUS_PROCESS_SUPERVISOR || prepareTestProcessSupervisor()
   return {
@@ -78,8 +83,8 @@ export async function withPackageQualificationWorkspace<T>(
     else {
       console.error(`[package-qualification] Retained failed execution evidence: ${directory}`)
       try {
-        const environment = await preparePackageBuildEnvironment(repoRoot, process.env)
-        const snapshot = await fs.mkdtemp(path.join(environment.TEMP!, prefix))
+        const paths = await preparePackageRuntimePaths(repoRoot, process.env)
+        const snapshot = await fs.mkdtemp(path.join(paths.temporary, prefix))
         await fs.cp(directory, path.join(snapshot, "workspace"), { recursive: true, errorOnExist: true, force: false })
         console.error(`[package-qualification] Retained failure snapshot: ${snapshot}`)
       } catch (error) {

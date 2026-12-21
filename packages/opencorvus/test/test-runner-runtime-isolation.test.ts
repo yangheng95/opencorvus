@@ -14,6 +14,14 @@ function requireAbsoluteEnvironmentPath(name: string): string {
   return path.resolve(value)
 }
 
+test("the isolated test runtime opens with its data and temporary directories ready", async () => {
+  const root = requireAbsoluteEnvironmentPath("OPENCORVUS_HOME")
+  for (const directory of [Global.Path.data, Global.Path.temporary]) {
+    expect(path.dirname(await fs.realpath(directory))).toBe(await fs.realpath(root))
+    expect((await fs.stat(directory)).isDirectory()).toBe(true)
+  }
+})
+
 test("the isolated check can run the installed Rust tools with per-process homes", async () => {
   const root = requireAbsoluteEnvironmentPath("OPENCORVUS_TEST_PROCESS_ROOT")
   for (const [name, home] of [["CARGO", "CARGO_HOME"], ["RUSTC", "RUSTUP_HOME"]] as const) {
