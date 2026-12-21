@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test"
-import { eventProperties } from "../src/services/task-runtime-activity"
+import { eventProperties } from "../src/services/tree/event-identity"
 import { activityHitTime, extractTodoList } from "../src/utils/card-activity"
 import { testPartOrderKey } from "./fixtures/timeline-order"
 
 test("runtime events retain the canonical properties and payload identities", () => {
   const properties = { taskID: "tsk_1" }
   const payload = { sessionID: "ses_1" }
-  expect(eventProperties({ properties, payload })).toBe(properties)
+  expect(eventProperties({ properties, payload })).toEqual({ taskID: "tsk_1", sessionID: "ses_1" })
   expect(eventProperties({ payload })).toBe(payload)
 })
 
