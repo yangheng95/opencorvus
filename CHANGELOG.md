@@ -4,9 +4,59 @@
 
 ## 未发布
 
+## 0.3.3 - 2026-12-21
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.2.4 或 0.3.1beta 升级时，应用会自动备份第二代数据库（OCV2），保留会话和任务并迁移到第 24 版。渠道回复会按消息分段保存发送状态和服务商回执。
+- **从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。** 应用在 `legacy-backups/` 中归档旧库后会创建空库，历史会话不会自动导入。
+
+#### 新增
+
+- 本版包含未公开的 [0.3.2 候选版](https://github.com/yangheng95/opencorvus/tree/v0.3.2) 的功能。智能体可按个人和项目习惯检查交付结果，默认每轮最多自动返工两次。检查和返工可能产生额外模型费用，可在设置中改为仅提醒或关闭。
+- 自进化面板支持查看日常任务中提炼的技能与专家团，跟踪隔离回放、审批和回滚。右侧工作台新增浏览器实时预览与调试、编辑器诊断和跳转、Git 分项暂存与储藏、分屏终端。命令行支持多行输入、图片粘贴、补全和分页查看差异。
+
+#### 调整
+
+- 评估项目技能时，在相同项目记忆条件下对比执行结果，判断技能是否带来额外收益。对话状态栏显示生成速度和缓存命中情况。
+- 日志以摘要记录二进制数据，并限制过长的错误文本，减少长任务的日志占用。
+
+#### 修复
+
+- 修复 Word 文档和 Excel 工作簿在内容相同的情况下，因预览图表边缘的绘制差异被误判为已变更、导致交付失败的问题。交付前仍会逐页复验。
+- 修复从欢迎页首次发送消息可能中断、空闲会话显示忙碌和 macOS 上数据库升级备份失败的问题。丢弃文件改动或操作储藏前会检查审阅后是否发生变化，发现冲突时保留新改动。
+
+### en-US
+
+#### Before upgrading
+
+- When upgrading from 0.2.4 or 0.3.1beta, OpenCorvus backs up your second-generation database (OCV2) and migrates it to revision 24, preserving sessions and tasks. Channel replies now record delivery status and provider receipts for each message part.
+- **If you use 0.1.63, 0.2.0beta or earlier, back up your data directory and keep the old app before upgrading.** OpenCorvus archives the legacy database in `legacy-backups/` and creates an empty database. Historical sessions are not imported automatically.
+
+#### Added
+
+- This version includes the features of the unpublished [0.3.2 candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.2). Agents can review work against saved personal and project preferences and make up to two corrections per turn by default. Reviews and corrections may incur additional model charges. You can switch to warnings only or turn reviews off in Settings.
+- The self-evolution panel shows skills and Expert Squads derived from daily work, isolated replays, approvals and rollbacks. The right dock adds live browser previews and debugging, editor diagnostics and navigation, selective Git staging and stashes, and split terminals. The command line supports multiline input, image pasting, completion and paged diffs.
+
+#### Changed
+
+- Project skills are evaluated against a baseline with the same project memory to measure the benefit of the skill itself. The conversation status bar shows generation speed and cache hits.
+- Logs summarize binary data and limit long error messages to reduce disk usage during extended tasks.
+
+#### Fixed
+
+- Fixed a delivery failure where differences in how chart edges were drawn could cause an unchanged Word document or Excel workbook to be flagged as modified. Delivery still checks every preview page.
+- Fixed interrupted first messages from the welcome page, idle sessions appearing busy and database backup failures during upgrades on macOS. File discards and stash operations now check for changes since review and preserve newer work when there is a conflict.
+
 ## 0.3.2 - 2026-12-21
 
 ### zh-CN
+
+#### 发布状态
+
+- [0.3.2 候选版](https://github.com/yangheng95/opencorvus/tree/v0.3.2) 因 Office 预览复验失败保留为草稿，未公开发布安装包。下列内容记录该候选版的计划改动。
 
 #### 升级前请读
 
@@ -30,6 +80,10 @@
 - 修复从欢迎页首次发送消息可能中断、空闲会话显示忙碌、浏览器预览切换时旧结果覆盖新内容，以及在 macOS 上升级数据库可能因备份失败而回滚的问题。
 
 ### en-US
+
+#### Release status
+
+- The [0.3.2 candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.2) remains a draft after Office preview revalidation failed. Its installers were not published. The following notes describe the planned changes.
 
 #### Before upgrading
 

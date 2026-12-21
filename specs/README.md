@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 0.3.3 正式版与 Office 交付复验](records/2026-12/2026-12-21-release-0.3.3.md)
 - [OpenCorvus 0.3.2 正式版发布](records/2026-12/2026-12-21-release-0.3.2.md)
 - [完整产物校验、控制看板与隔离长测](records/2026-12/2026-12-21-full-verification-board-and-24h.md)
 - [长任务资源、工程恢复与诊断投影治理](records/2026-12/2026-12-21-runtime-resource-retention.md)
