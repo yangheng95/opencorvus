@@ -3,6 +3,7 @@ import path from "node:path"
 import { readFile, symlink } from "node:fs/promises"
 import { insertTaskProcessBinding, prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { Config } from "@/config/config"
 import { Tool } from "@/tool/tool"
 import { WriteTool } from "@/tool/write"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -75,6 +76,7 @@ test("designer file authoring and capture share the primary Task root from an is
         projectID,
         directory: workerDirectory,
       })
+      await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
       const session = await Session.create({ kind: "frontend-design", parentID: rootID, title: "Designer" })
       const ctx: Tool.Context = {
         sessionID: session.id,

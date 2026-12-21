@@ -166,7 +166,7 @@ async function recordTool(message: Message.Assistant, tool: string, command: str
   const start = Date.now()
   await Session.updatePart({ ...part, state: { status: "running", input, time: { start } } })
   await Session.updatePart({ ...part, state: {
-    status: "completed", input, metadata, title: tool, output: command, time: { start, end: Date.now() },
+    status: "completed", input, metadata, title: tool, output: command, time: Message.completedToolTime(start),
   } })
   return id
 }

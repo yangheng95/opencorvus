@@ -258,7 +258,8 @@ async function exists(file: string) {
 
 async function resolvePtyNodeRuntime() {
   const packaged = packagedBrowserNodeRuntimePaths()
-  const nodePtyRequirePath = runtimePackageRequire().resolve("@lydell/node-pty")
+  const require = runtimePackageRequire()
+  const nodePtyRequirePath = require.resolve("@lydell/node-pty")
   if (await exists(packaged.nodeExecutable)) {
     const runtimeRoot = path.dirname(packaged.nodeExecutable)
     return {
