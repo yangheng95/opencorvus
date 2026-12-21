@@ -10,28 +10,21 @@ import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { Identifier } from "@/id/id"
 import { taskIDForSession } from "@/engine/task-session-lineage"
-import { and, asc, eq, inArray, sql } from "@/storage/db"
+import { and, eq, sql } from "@/storage/db"
 import { Database } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable, type EngineArtifactKind } from "./engine.sql"
 import { insertEngineArtifact } from "./artifact"
 import { findDispatchLineageBySession } from "./dispatch-lineage"
-import { parseDispatchLineagePayload } from "./dispatch-lineage-facts"
 import { persistCoordinationIngressInTransaction } from "./task-root-ingress-delivery"
 import { assertTaskEvidenceLocators } from "./evidence-locator"
 import type { AgentCoordinationDecision } from "./agent-coordination-decision"
-import {
-  currentTaskIngressEpochInTransaction,
-  coordinationCoveredByStop,
-  isTaskStoppingInTransaction,
-} from "./task-stop-fence"
+import { currentTaskIngressEpochInTransaction, isTaskStoppingInTransaction } from "./task-stop-fence"
 import {
   AgentCoordinationActionFactSchema,
   AgentCoordinationActionOutcomeFactSchema,
   AgentCoordinationRequestFactSchema,
   AgentCoordinationWorkerToolInputSchema,
   AgentCoordinationResponseFactSchema,
-  type AgentCoordinationActionFact,
-  type AgentCoordinationActionOutcomeFact,
   type AgentCoordinationRequestFact,
 } from "./agent-coordination-facts"
 import { canonicalDigestSource } from "@/util/canonical-digest"
@@ -49,10 +42,6 @@ export {
   type AgentCoordinationRedispatchBinding,
 } from "./agent-coordination-redispatch"
 import {
-  AgentCoordinationRedispatchBindingSchema,
-  type AgentCoordinationRedispatchBinding,
-} from "./agent-coordination-redispatch"
-import {
   type AgentCoordinationActionKind,
   type AgentCoordinationActionPayload,
   type AgentCoordinationRequestRow,
@@ -65,17 +54,37 @@ import {
   outcomeFactFromArtifact,
   coordinationBoundary,
   coordinationProjectionInTransaction,
-  requestRowsFromArtifacts,
   requestRowFromArtifact,
   responseRowFromArtifact,
   actionKindForDecision,
-  projectedActionPayload,
   actionRowFromArtifact,
   assertAgentCoordinationActionPayload,
 } from "./coordination-projection"
-export { type AgentCoordinationRequestRow, type AgentCoordinationActionRow } from "./coordination-projection"
+import { listPendingAgentCoordinationRequests, assertCurrentAgentCoordinationActionInTransaction } from "./agent-coordination-queries"
+import {
+  type AgentCoordinationSeverity,
+  assertRequestedDecisionIsNotRedispatchActionLiteral,
+  assertReplayMatchesExistingRequest,
+  assertReplayMatchesExistingOperatorSteerRequest,
+  assertReplayMatchesExistingResponse,
+  redispatchBindingFromExistingAction,
+  deriveAgentCoordinationRedispatchBinding,
+  actionErrorMessage,
+} from "./agent-coordination-replay"
 
-type AgentCoordinationSeverity = "info" | "blocked" | "failure"
+export {
+  listPendingAgentCoordinationRequests,
+  countPendingAgentCoordinationRequests,
+  findAgentCoordinationRequest,
+  findAgentCoordinationResponse,
+  findAgentCoordinationAction,
+  findAgentCoordinationActionsByIDs,
+  assertCurrentAgentCoordinationActionInTransaction,
+  assertActiveAgentCoordinationActionInTransaction,
+} from "./agent-coordination-queries"
+export { assertOperatorSteerCoordinationRequestReplay } from "./agent-coordination-replay"
+
+export { type AgentCoordinationRequestRow, type AgentCoordinationActionRow } from "./coordination-projection"
 
 export function agentCoordinationQuestionID(actionID: string): string {
   return Identifier.ascending("question", `que_agent_coordination_${actionID}`)
@@ -139,240 +148,6 @@ function emitAgentCoordinationActionEventInTransaction(input: {
       causationID: input.payload.action_id,
     },
   )
-}
-
-function actionErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function assertRequestedDecisionIsNotRedispatchActionLiteral(value: string): void {
-  const normalized = value.trim().toLowerCase()
-  if (normalized === "redispatch" || normalized === "redispatch_worker") {
-    throw new Error(
-      "Agent coordination requested_decision must describe the scheduling question, not the redispatch response action literal.",
-    )
-  }
-}
-
-function sameRedispatchBinding(left: unknown, right: AgentCoordinationRedispatchBinding | undefined): boolean {
-  const parsed = AgentCoordinationRedispatchBindingSchema.safeParse(left)
-  if (!parsed.success || !right) return !parsed.success && right === undefined
-  return (
-    sameProjectedWorkerBinding(parsed.data, right) &&
-    parsed.data.sourceDispatchLineageID === right.sourceDispatchLineageID &&
-    parsed.data.sourceDispatchID === right.sourceDispatchID &&
-    sameSelectedWorkflowBinding(parsed.data.workflowBinding, right.workflowBinding) &&
-    parsed.data.workflowNodeID === right.workflowNodeID &&
-    parsed.data.workflowOccurrenceID === right.workflowOccurrenceID &&
-    JSON.stringify(parsed.data.deliverySliceRevisionIDs) === JSON.stringify(right.deliverySliceRevisionIDs)
-  )
-}
-
-function normalizeRedispatchBinding(
-  value: unknown,
-  expectedAgent: string,
-): AgentCoordinationRedispatchBinding | undefined {
-  const parsed = AgentCoordinationRedispatchBindingSchema.safeParse(value)
-  if (!parsed.success || parsed.data.identity.agentID !== expectedAgent) return undefined
-  return parsed.data
-}
-
-function deriveAgentCoordinationRedispatchBinding(input: {
-  decision: AgentCoordinationDecision
-  request: AgentCoordinationRequestRow
-  db: Database.TxOrDb
-}): AgentCoordinationRedispatchBinding | undefined {
-  if (input.decision !== "redispatch") return undefined
-  const sourceDispatchLineageID = input.request.payload.dispatch_lineage_id
-  if (!sourceDispatchLineageID) {
-    throw new Error(
-      `Agent coordination redispatch request ${input.request.payload.request_id} has no original dispatch lineage`,
-    )
-  }
-  const sourceRow = input.db
-    .select()
-    .from(EngineArtifactTable)
-    .where(
-      and(
-        eq(EngineArtifactTable.task_id, input.request.payload.task_id),
-        eq(EngineArtifactTable.id, sourceDispatchLineageID),
-        eq(EngineArtifactTable.kind, "dispatch_lineage"),
-      ),
-    )
-    .get()
-  if (!sourceRow) {
-    throw new Error(`Agent coordination redispatch source lineage ${sourceDispatchLineageID} does not exist`)
-  }
-  const source = parseDispatchLineagePayload(sourceRow.payload, sourceRow.id)
-  if (
-    source.child_session_id !== input.request.payload.session_id ||
-    source.target_agent_id !== input.request.payload.agent ||
-    !sameProjectedWorkerBinding(input.request.payload.worker_binding, {
-      ...input.request.payload.worker_binding,
-      identity: source.projected_worker_identity,
-    })
-  ) {
-    throw new Error(
-      `Agent coordination redispatch source lineage ${sourceDispatchLineageID} does not match the frozen request`,
-    )
-  }
-  return AgentCoordinationRedispatchBindingSchema.parse({
-    ...input.request.payload.worker_binding,
-    sourceDispatchLineageID,
-    sourceDispatchID: source.dispatch_id,
-    workflowBinding: source.workflow_binding,
-    workflowNodeID: source.workflow_node_id,
-    workflowOccurrenceID: source.workflow_occurrence_id,
-    deliverySliceRevisionIDs: source.delivery_slice_revision_ids,
-  })
-}
-
-function redispatchBindingFromExistingAction(input: {
-  request: AgentCoordinationRequestRow
-  existingAction: AgentCoordinationActionRow
-}): AgentCoordinationRedispatchBinding | undefined {
-  if (input.existingAction.payload.action !== "redispatch_worker") return undefined
-  const rawBinding = input.existingAction.payload.result?.redispatch_binding
-  if (!rawBinding || typeof rawBinding !== "object" || Array.isArray(rawBinding)) {
-    throw new Error(
-      `Agent coordination redispatch action ${input.existingAction.payload.action_id} has malformed redispatch_binding`,
-    )
-  }
-  const binding = normalizeRedispatchBinding(rawBinding, input.request.payload.agent)
-  if (!binding) {
-    throw new Error(
-      `Agent coordination redispatch action ${input.existingAction.payload.action_id} has invalid redispatch_binding`,
-    )
-  }
-  return binding
-}
-
-function assertReplayMatchesExistingResponse(input: {
-  existingResponse: AgentCoordinationResponseRow
-  existingAction: AgentCoordinationActionRow
-  requestID: string
-  taskID: string
-  orchestratorSessionID: string
-  orchestratorMessageID: string
-  orchestratorToolCallID: string
-  orchestratorToolPartID: string
-  decision: AgentCoordinationDecision
-  reason: string
-  message?: string
-  redispatchBinding?: AgentCoordinationRedispatchBinding
-}): void {
-  const response = input.existingResponse.payload
-  const action = input.existingAction.payload
-  const mismatches: string[] = []
-  if (response.request_id !== input.requestID) mismatches.push("request_id")
-  if (response.task_id !== input.taskID) mismatches.push("task_id")
-  if (response.orchestrator_session_id !== input.orchestratorSessionID) mismatches.push("orchestrator_session_id")
-  if (response.orchestrator_message_id !== input.orchestratorMessageID) mismatches.push("orchestrator_message_id")
-  if (response.orchestrator_tool_call_id !== input.orchestratorToolCallID) mismatches.push("orchestrator_tool_call_id")
-  if (response.orchestrator_tool_part_id !== input.orchestratorToolPartID) mismatches.push("orchestrator_tool_part_id")
-  if (response.decision !== input.decision) mismatches.push("decision")
-  if (response.reason !== input.reason) mismatches.push("reason")
-  if ((response.message ?? undefined) !== (input.message ?? undefined)) mismatches.push("message")
-  if (!sameRedispatchBinding(action.redispatch_binding, input.redispatchBinding)) {
-    mismatches.push("redispatch_binding")
-  }
-  if (mismatches.length > 0) {
-    throw new AgentCoordinationFrontierConflictError({
-      message: `Agent coordination response replay mismatch for ${input.requestID}: ${mismatches.join(", ")}`,
-      taskID: input.taskID,
-      requestID: input.requestID,
-      frontierID: input.existingResponse.payload.frontier_id,
-      mismatches,
-    })
-  }
-}
-
-function sameEvidenceLocatorList(
-  left: readonly EvidenceLocator[] | undefined,
-  right: readonly EvidenceLocator[] | undefined,
-): boolean {
-  const leftList = left ?? []
-  const rightList = right ?? []
-  if (leftList.length !== rightList.length) return false
-  return leftList.every((value, index) => JSON.stringify(value) === JSON.stringify(rightList[index]))
-}
-
-function assertReplayMatchesExistingRequest(input: {
-  existing: AgentCoordinationRequestRow
-  callID?: string
-  agent: string
-  workerBinding: ProjectedWorkerBinding
-  summary: string
-  details: string
-  blocking: boolean
-  requestedDecision: string
-  toolInput: z.input<typeof AgentCoordinationWorkerToolInputSchema>
-  evidenceLocators?: EvidenceLocator[]
-  severity: AgentCoordinationSeverity
-  deliverySliceSubject?: string
-}): void {
-  const payload = input.existing.payload
-  const mismatches: string[] = []
-  if (payload.origin !== "worker_handoff") mismatches.push("origin")
-  if ((payload.tool_call_id ?? "") !== (input.callID ?? "")) mismatches.push("tool_call_id")
-  if (payload.agent !== input.agent) mismatches.push("agent")
-  if (!sameProjectedWorkerBinding(payload.worker_binding, input.workerBinding)) mismatches.push("worker_binding")
-  if (
-    canonicalDigestSource("agent-coordination-worker-tool-input.v1", payload.tool_input ?? {}).bytes !==
-    canonicalDigestSource("agent-coordination-worker-tool-input.v1", input.toolInput).bytes
-  ) {
-    mismatches.push("tool_input")
-  }
-  if (payload.summary !== input.summary) mismatches.push("summary")
-  if (payload.details !== input.details) mismatches.push("details")
-  if (payload.blocking !== input.blocking) mismatches.push("blocking")
-  if (payload.requested_decision !== input.requestedDecision) mismatches.push("requested_decision")
-  if (!sameEvidenceLocatorList(payload.evidence_locators, input.evidenceLocators)) {
-    mismatches.push("evidence_locators")
-  }
-  if (payload.severity !== input.severity) mismatches.push("severity")
-  if ((payload.delivery_slice_subject ?? undefined) !== (input.deliverySliceSubject ?? undefined)) {
-    mismatches.push("delivery_slice_subject")
-  }
-  if (mismatches.length === 0) return
-  throw new Error(
-    `Agent coordination request replay for message ${payload.message_id} conflicts with existing request ${payload.request_id}: ${mismatches.join(", ")}`,
-  )
-}
-
-function assertReplayMatchesExistingOperatorSteerRequest(input: {
-  existing: AgentCoordinationRequestRow
-  taskID: string
-  sessionID: string
-  requestID: string
-  operatorMessage: string
-}): void {
-  const payload = input.existing.payload
-  const mismatches: string[] = []
-  if (payload.origin !== "operator_steer") mismatches.push("origin")
-  if (payload.task_id !== input.taskID) mismatches.push("task_id")
-  if (payload.session_id !== input.sessionID) mismatches.push("session_id")
-  if (payload.operator_steer_id !== input.requestID) mismatches.push("request_id")
-  if ((payload.operator_message ?? "") !== input.operatorMessage) mismatches.push("operator_message")
-  if (mismatches.length === 0) return
-  throw new OperatorSteerRequestConflictError({
-    message: `Operator steer request ${input.requestID} conflicts with its immutable accepted request: ${mismatches.join(", ")}`,
-    taskID: input.taskID,
-    sessionID: input.sessionID,
-    requestID: input.requestID,
-    mismatches,
-  })
-}
-
-export function assertOperatorSteerCoordinationRequestReplay(input: {
-  existing: AgentCoordinationRequestRow
-  taskID: string
-  sessionID: string
-  requestID: string
-  operatorMessage: string
-}): AgentCoordinationRequestRow {
-  assertReplayMatchesExistingOperatorSteerRequest(input)
-  return input.existing
 }
 
 export function resolveAgentCoordinationSessionLineage(input: {
@@ -743,268 +518,6 @@ export async function createOperatorSteerCoordinationRequest(input: {
     timeUpdated: now,
     createdNow: true,
   }
-}
-
-export function listPendingAgentCoordinationRequests(
-  taskID: string,
-  transaction?: Database.TxOrDb,
-  options?: { sessionID?: string; limit?: number },
-): AgentCoordinationRequestRow[] {
-  const read = (db: Database.TxOrDb) => {
-    const epoch = currentTaskIngressEpochInTransaction(db, taskID)
-    const limit = options?.limit ?? 64
-    const rows = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(pendingAgentCoordinationPredicate(taskID, epoch, options?.sessionID))
-      .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
-      .limit(limit)
-      .all()
-    return requestRowsFromArtifacts(db, rows).filter((row) => row.payload.status === "pending")
-  }
-  return transaction ? read(transaction) : Database.use(read)
-}
-
-function pendingAgentCoordinationPredicate(
-  taskID: string,
-  epoch: number,
-  sessionID?: string,
-) {
-  return and(
-    eq(EngineArtifactTable.task_id, taskID),
-    eq(EngineArtifactTable.kind, "agent_coordination_request"),
-    sql`json_extract(${EngineArtifactTable.payload}, '$.execution_epoch') = ${epoch}`,
-    sql`NOT ${coordinationCoveredByStop(taskID, sql`${EngineArtifactTable.id}`)}`,
-    ...(sessionID ? [sql`json_extract(${EngineArtifactTable.payload}, '$.session_id') = ${sessionID}`] : []),
-    sql`NOT EXISTS (
-      SELECT 1 FROM engine_artifact action INDEXED BY engine_agent_coordination_action_request_idx
-      WHERE action.task_id=${EngineArtifactTable.task_id}
-        AND action.kind='agent_coordination_action'
-        AND json_extract(action.payload,'$.request_id')=${EngineArtifactTable.id}
-        AND NOT EXISTS (
-          SELECT 1 FROM engine_artifact failed INDEXED BY engine_agent_coordination_outcome_action_idx
-          WHERE failed.task_id=action.task_id
-            AND failed.kind='agent_coordination_action_outcome'
-            AND json_extract(failed.payload,'$.action_id')=action.id
-            AND json_extract(failed.payload,'$.status')='failed'
-        )
-    )`,
-  )
-}
-
-export function countPendingAgentCoordinationRequests(taskID: string): number {
-  return Database.use((db) => {
-    const epoch = currentTaskIngressEpochInTransaction(db, taskID)
-    return (
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(EngineArtifactTable)
-        .where(pendingAgentCoordinationPredicate(taskID, epoch))
-        .get()?.count ?? 0
-    )
-  })
-}
-
-export function findAgentCoordinationRequest(input: {
-  taskID: string
-  requestID: string
-}): AgentCoordinationRequestRow | undefined {
-  return Database.use((db) => {
-    const row = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.id, input.requestID),
-          eq(EngineArtifactTable.kind, "agent_coordination_request"),
-        ),
-      )
-      .get()
-    return row ? requestRowFromArtifact(db, row) : undefined
-  })
-}
-
-export function findAgentCoordinationResponse(input: {
-  taskID: string
-  responseID: string
-}): AgentCoordinationResponseRow | undefined {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.id, input.responseID),
-          eq(EngineArtifactTable.kind, "agent_coordination_response"),
-        ),
-      )
-      .get(),
-  )
-  if (!row) return undefined
-  return responseRowFromArtifact(row)
-}
-
-export function findAgentCoordinationAction(input: {
-  taskID: string
-  actionID: string
-}): AgentCoordinationActionRow | undefined {
-  return Database.use((db) => {
-    const row = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.id, input.actionID),
-          eq(EngineArtifactTable.kind, "agent_coordination_action"),
-        ),
-      )
-      .get()
-    return row ? actionRowFromArtifact(db, row) : undefined
-  })
-}
-
-/** Resolve one bounded recovery page without scanning Task action history or
- * issuing one outcome query per Interaction. */
-export function findAgentCoordinationActionsByIDs(actionIDs: readonly string[]): AgentCoordinationActionRow[] {
-  if (actionIDs.length === 0) return []
-  if (actionIDs.length > 64) throw new Error(`Agent coordination recovery page exceeds 64 actions`)
-  const exactIDs = [...new Set(actionIDs.map((id) => Identifier.schema("artifact").parse(id)))]
-  return Database.use((db) => {
-    const rows = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.kind, "agent_coordination_action"),
-          inArray(EngineArtifactTable.id, exactIDs),
-        ),
-      )
-      .all()
-    const taskIDs = [...new Set(rows.map((row) => row.task_id))]
-    const outcomeRows = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.kind, "agent_coordination_action_outcome"),
-          inArray(sql<string>`json_extract(${EngineArtifactTable.payload}, '$.action_id')`, exactIDs),
-        ),
-      )
-      .all()
-    const boundaries = new Map(taskIDs.map((taskID) => [taskID, coordinationBoundary(db, taskID)]))
-    const outcomesByAction = new Map<string, AgentCoordinationActionOutcomeFact[]>()
-    for (const outcomeRow of outcomeRows) {
-      const outcome = outcomeFactFromArtifact(outcomeRow)
-      const current = outcomesByAction.get(outcome.action_id) ?? []
-      current.push(outcome)
-      outcomesByAction.set(outcome.action_id, current)
-    }
-    return rows.map((row) => {
-      const action = actionFactFromArtifact(row)
-      return {
-        artifactID: row.id,
-        taskID: row.task_id,
-        payload: projectedActionPayload(
-          action,
-          outcomesByAction.get(action.action_id) ?? [],
-          boundaries.get(action.task_id)!.supersedes(action),
-        ),
-        timeCreated: row.time_created,
-        timeUpdated: row.time_updated,
-      }
-    })
-  })
-}
-
-/** Admit an action-owned downstream effect at its real commit boundary.
- * The caller must invoke this from the same immediate transaction (or while
- * holding that transaction's write lock) that makes the effect observable. */
-export function assertCurrentAgentCoordinationActionInTransaction(
-  db: Database.TxOrDb,
-  input: {
-    taskID: string
-    actionID: string
-    executionEpoch: number
-    action: AgentCoordinationActionKind
-  },
-): AgentCoordinationActionFact {
-  const row = db
-    .select()
-    .from(EngineArtifactTable)
-    .where(
-      and(
-        eq(EngineArtifactTable.task_id, input.taskID),
-        eq(EngineArtifactTable.id, input.actionID),
-        eq(EngineArtifactTable.kind, "agent_coordination_action"),
-      ),
-    )
-    .get()
-  if (!row) throw new Error(`Agent coordination action not found: ${input.actionID}`)
-  const action = actionFactFromArtifact(row)
-  if (action.execution_epoch !== input.executionEpoch || action.action !== input.action) {
-    throw new Error(
-      `Agent coordination action ${input.actionID} authority mismatch: ` +
-        `expected ${input.action}@${input.executionEpoch}, found ${action.action}@${action.execution_epoch}`,
-    )
-  }
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
-  const currentStatus = taskDeletedInTransaction(db, input.taskID)
-    ? "deleted"
-    : isTaskStoppingInTransaction(db, input.taskID)
-      ? "cancelling"
-      : "running"
-  if (currentEpoch !== input.executionEpoch) {
-    throw new AgentCoordinationActionSupersededError({
-      message:
-        `Agent coordination action ${input.actionID} belongs to execution epoch ${input.executionEpoch}, ` +
-        `current=${currentEpoch}`,
-      taskID: input.taskID,
-      actionID: input.actionID,
-      expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: currentEpoch,
-      currentTaskStatus: currentStatus,
-    })
-  }
-  const projection = actionRowFromArtifact(db, row)
-  if (projection.payload.status === "superseded") {
-    throw new AgentCoordinationActionSupersededError({
-      message: `Agent coordination action ${input.actionID} is superseded`,
-      taskID: input.taskID,
-      actionID: input.actionID,
-      expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: currentEpoch,
-      currentTaskStatus: currentStatus,
-    })
-  }
-  if (projection.payload.status !== "pending") {
-    throw new Error(`Agent coordination action ${input.actionID} is ${projection.payload.status}`)
-  }
-  return action
-}
-
-export function assertActiveAgentCoordinationActionInTransaction(
-  db: Database.TxOrDb,
-  input: Parameters<typeof assertCurrentAgentCoordinationActionInTransaction>[1],
-): AgentCoordinationActionFact {
-  const action = assertCurrentAgentCoordinationActionInTransaction(db, input)
-  const deleted = taskDeletedInTransaction(db, input.taskID)
-  const stopping = isTaskStoppingInTransaction(db, input.taskID)
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
-  if (deleted || stopping) {
-    const status = deleted ? "deleted" : "cancelling"
-    throw new AgentCoordinationActionSupersededError({
-      message: `Agent coordination action ${input.actionID} cannot affect Task ${input.taskID}: Task is ${status}`,
-      taskID: input.taskID,
-      actionID: input.actionID,
-      expectedExecutionEpoch: input.executionEpoch,
-      currentExecutionEpoch: currentEpoch,
-      currentTaskStatus: status,
-    })
-  }
-  return action
 }
 
 export async function createAgentCoordinationResponse(input: {

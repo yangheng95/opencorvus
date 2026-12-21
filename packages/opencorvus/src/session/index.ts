@@ -6,11 +6,9 @@ import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { bindReplaySession, persistGenomePin } from "@/rsi/session-pin"
 import { SkillAttribution } from "@/rsi/skill-attribution"
 import { Slug } from "@opencorvus-ai/util/slug"
-import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
-import { Config } from "../config/config"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 import { Database, NotFoundError, eq, and, desc, inArray, sql } from "../storage/db"
@@ -43,7 +41,6 @@ import {
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
-import { SessionEvents } from "./events"
 import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
 import { FileTime } from "@/file/time"
@@ -51,25 +48,15 @@ import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@opencorvus-ai/util/fn"
-import { FileDiff as SnapshotFileDiff } from "@/snapshot/types"
 import { CapabilityRules } from "@/capability/rules"
-import { NamedError } from "@opencorvus-ai/util/error"
-import { Context } from "@/util/context"
 import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { requireTimelineEntityOrderKey, timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
-import { withKeyedLock } from "@/util/lock"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { SessionStatus as SessionStatusLifecycle } from "./status"
 import { SessionPromptState } from "./prompt/state"
-import {
-  TaskPromptProfileImmutableError,
-  requireTaskPackageRevisionBinding,
-  requireTaskResolvedPackageRevision,
-  taskRootOwnsPackageRevisionBinding,
-} from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
 import { ConversationHistory } from "@/memory/conversation-history"
 // Part-write invariant violations are deterministic Host faults: they are
@@ -100,16 +87,18 @@ import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
-import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
-import { sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
-import {
-  SessionForkLineage, listDirectSessionForkRows, resolveSessionCacheAffinityKey,
-  sessionForkLineage
-} from "./fork-lineage"
+import { TREE_QUERY_PAGE_SIZE } from "./tree-sql"
+import { SessionForkLineage, resolveSessionCacheAffinityKey, sessionForkLineage } from "./fork-lineage"
 import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
 import * as SessionOwnership from "./ownership-reader"
+import * as tree from "./session-tree"
+import * as mutations from "./message-mutations"
+import * as config from "./session-config"
+
+const { withMutationTransaction, assertMutationOwner } = mutations
+const { normalizeMetadataOverlay, MetadataPatchInput } = config
 
 export namespace Session {
   const log = Log.create({ service: "session" })
@@ -127,9 +116,8 @@ export namespace Session {
     ).test(title)
   }
 
-  export const deletedInTransaction = sessionDeletedInTransaction
-
-  export const fromRow = model.fromRow
+  export const deletedInTransaction = tree.deletedInTransaction
+  export const fromRow = tree.fromRow
 
   export const relocateProject = relocation.relocateProject
   export type ProjectRelocationSnapshot = relocation.ProjectRelocationSnapshot
@@ -142,51 +130,14 @@ export namespace Session {
   export const forkLineage = sessionForkLineage
   export const cacheAffinityKey = resolveSessionCacheAffinityKey
 
-  export const Info = model.Info
-  export type Info = model.Info
+  export const Info = tree.Info
+  export type Info = tree.Info
   export const ProjectInfo = model.ProjectInfo
   export type ProjectInfo = model.ProjectInfo
   export const GlobalInfo = model.GlobalInfo
   export type GlobalInfo = model.GlobalInfo
 
-  export const Event = {
-    Created: BusEvent.define(
-      "session.created",
-      z.object({
-        info: Info,
-      }),
-    ),
-    Updated: BusEvent.define(
-      "session.updated",
-      z.object({
-        info: Info,
-        titleChanged: z.literal(true).optional(),
-        archiveUpdated: z.literal(true).optional(),
-      }),
-      undefined,
-      () => ({ rebuildable: true }),
-    ),
-    Deleted: BusEvent.define(
-      "session.deleted",
-      z.object({
-        info: Info,
-      }),
-    ),
-    Diff: BusEvent.define(
-      "session.diff",
-      z.object({
-        sessionID: z.string(),
-        diff: SnapshotFileDiff.array(),
-      }),
-    ),
-    ConfigChanged: BusEvent.define(
-      "config.changed",
-      z.object({
-        sessionID: z.string(),
-      }),
-    ),
-    Error: SessionEvents.Error,
-  }
+  export const Event = config.Event
 
   export async function provisionWorktree({ requestID, title }: { requestID: string; title?: string }) {
     const projectID = Instance.project.id
@@ -260,11 +211,6 @@ export namespace Session {
   export const touch = fn(Identifier.schema("session"), async (sessionID) =>
     Database.immediateTransaction(db => touchInTransaction(db, sessionID)),
   )
-
-  function normalizeMetadataOverlay(metadata: Info["metadata"]) {
-    if (metadata?.configOverlay === undefined) return metadata
-    return { ...metadata, configOverlay: Config.applyOverlayPatch({}, Config.Overlay.parse(metadata.configOverlay)) }
-  }
 
   function preparedNextInfo(input: PrepareNextInput): Info {
     return {
@@ -360,8 +306,8 @@ export namespace Session {
   }
   export const lineageInProjectInTransaction = SessionOwnership.lineageInProjectInTransaction
   export const getRoot = SessionOwnership.getRoot
-  export const readLiveInTransaction = SessionOwnership.readLiveInTransaction
-  export const getInProject = SessionOwnership.getInProject
+  export const readLiveInTransaction = config.readLiveInTransaction
+  export const getInProject = tree.getInProject
   export const assertLineageInProject = SessionOwnership.assertLineageInProject
   export const get = SessionOwnership.get
 
@@ -398,254 +344,15 @@ export namespace Session {
     },
   )
 
-  /**
-   * A session config overlay (model / prompt / temperature) is owned by the
-   * ROOT session only (task root or standalone root) — R5.1 item 2. Child
-   * execution sessions run normally but never own a config overlay; they
-   * inherit the task-root overlay at resolution time (R5.1 item 5). The
-   * settings UI must target the root session, so both GET and PATCH of the
-   * session config reject a child session here (single guard, rule 8).
-   */
-  export const SecurityTransitionConflict = NamedError.create(
-    "SessionSecurityTransitionConflict",
-    z.object({ message: z.string(), sessionID: z.string() }),
-  )
-
-  export const ChildSessionConfigError = NamedError.create(
-    "ChildSessionConfigError",
-    z.object({
-      sessionID: z.string(),
-      parentID: z.string(),
-      message: z.string(),
-    }),
-  )
-
-  export function assertConfigurableRoot(session: Info): void {
-    if (session.parentID) {
-      throw new ChildSessionConfigError({
-        sessionID: session.id,
-        parentID: session.parentID,
-        message:
-          `Session ${session.id} is a child session (parent ${session.parentID}); ` +
-          `it does not own a config overlay. Target its root session for model/prompt settings.`,
-      })
-    }
-  }
-
-  /**
-   * Merge `patch` into `session.metadata`, preserving keys not listed in patch.
-   * Atomic at row-level (single UPDATE under transaction). Caller-side merges
-   * race with concurrent writers; collapse all metadata writes for one session
-   * through the same code path to avoid lost updates.
-   */
-  const MetadataPatchInput = z.object({
-    sessionID: Identifier.schema("session"),
-    patch: z.record(z.string(), z.any()),
-  })
-
-  export function mergeMetadataInTransaction(
-    db: Database.TxOrDb,
-    input: z.output<typeof MetadataPatchInput> | { sessionID: string; patch: (current: Info) => Record<string, unknown> },
-  ): Info {
-    Database.requireActiveTransaction("Session.mergeMetadataInTransaction")
-    assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-    const row = db.select().from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
-    if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-    const patch = typeof input.patch === "function" ? input.patch(fromRow(row)) : input.patch
-    const next = { ...row.metadata, ...normalizeMetadataOverlay(patch) }
-    const updated = db
-      .update(SessionTable)
-      .set({ metadata: next })
-      .where(eq(SessionTable.id, input.sessionID))
-      .returning()
-      .get()!
-    const info = fromRow(updated)
-    Bus.publishOwnedInTransaction(Event.Updated, { info })
-    return info
-  }
-
-  export const mergeMetadata = fn(MetadataPatchInput, async (input) =>
-    Database.immediateTransaction((db) => mergeMetadataInTransaction(db, input)),
-  )
-
-  const MergeConfigOverlayInput = z.object({
-    sessionID: Identifier.schema("session"),
-    patch: z.lazy(() => Config.Overlay),
-  })
-
-  const configOverlayLocks = new Map<string, Promise<unknown>>()
-
-  type ValidateOverlay = (base: Config.Info, effective: Config.Info, overlay: Config.Overlay) => Promise<void>
-
-  type PreparedConfigOverlayMerge = {
-    readonly effective: Config.Info
-    commitInTransaction(db: Database.TxOrDb): Info
-  }
-
-  /**
-   * Validate an overlay merge and hand back its synchronous commit, so a
-   * caller can bind the overlay write into ITS OWN transaction — the
-   * task-message acceptance commits the overlay together with the Message,
-   * ingress, attachments and reopen epoch. The commit re-checks the stored
-   * overlay inside the transaction, so a prepared merge that lost a race
-   * fails the caller's whole transaction instead of committing a stale view.
-   */
-  export async function prepareConfigOverlayMergeInProject(input: {
-    sessionID: string
-    projectID: string
-    patch: Config.Overlay | ((current: Readonly<Config.Overlay>) => Config.Overlay)
-    validate?: ValidateOverlay
-  }): Promise<PreparedConfigOverlayMerge> {
-        const initialSession = Database.use((db) => readLiveInTransaction(db, input))
-        assertConfigurableRoot(initialSession)
-        const current = Config.parseStoredOverlay(initialSession.metadata?.configOverlay)
-        const owningProject = Project.get(input.projectID)
-        if (!owningProject) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
-        const capabilityProjectDirectory = owningProject.worktree
-        const baseConfig = await Instance.provideProjectIdentity({
-          directory: capabilityProjectDirectory,
-          fn: () => Config.get(),
-        })
-        const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
-        const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, patch)
-        if (input.validate) await input.validate(baseConfig, effective, nextOverlay)
-        const currentProfileID = current.prompt_profile?.active ?? baseConfig.prompt_profile.active
-        const nextProfileID = effective.prompt_profile.active
-        const engineSql = await import("@/engine/engine.sql")
-        const initialTask = Database.use((db) =>
-          db
-            .select({ id: engineSql.EngineTaskTable.id })
-            .from(engineSql.EngineTaskTable)
-            .where(
-              and(
-                eq(engineSql.EngineTaskTable.session_id, input.sessionID),
-                eq(engineSql.EngineTaskTable.project_id, input.projectID),
-              ),
-            )
-            .get(),
-        )
-        const assertPinnedTaskProfile = (taskID: string, db?: Database.TxOrDb) => {
-          const pinnedPackageRevision = requireTaskPackageRevisionBinding(taskID, db)
-          if (nextProfileID === pinnedPackageRevision.id) return
-          throw new TaskPromptProfileImmutableError({
-            message: `Task ${taskID} is permanently bound to expert squad ${pinnedPackageRevision.id}`,
-            taskID,
-            pinnedPackageRevision,
-            requestedProfileID: nextProfileID,
-          })
-        }
-        if (initialTask) assertPinnedTaskProfile(initialTask.id)
-        if (patch.skill_mounts !== undefined || currentProfileID !== nextProfileID) {
-          await sessionExecution.get().validateMounts({
-            projectDirectory: capabilityProjectDirectory,
-            config: effective,
-            packageRevision: initialTask ? requireTaskResolvedPackageRevision(initialTask.id) : undefined,
-          })
-        }
-        // Process liveness is sampled outside the writer lock. Recheck both
-        // generation and current input inside the same transaction as the patch.
-        const security = Config.hasSecurityOverlay(patch)
-        const observed = security ? SessionPromptOwner.observeCurrent(input.sessionID) : undefined
-        return {
-          effective,
-          commitInTransaction(db: Database.TxOrDb): Info {
-          assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-          const row = db
-            .select()
-            .from(SessionTable)
-            .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
-            .get()
-          if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-          const session = fromRow(row)
-          assertConfigurableRoot(session)
-          if (security) {
-            const execution = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, session.id, observed)
-            if (!execution.stable || execution.active) {
-              throw new SecurityTransitionConflict({
-                sessionID: session.id,
-                message: "Session security cannot change during execution or ownership transfer",
-              })
-            }
-          }
-          const transactionStored = Config.parseStoredOverlay(session.metadata?.configOverlay)
-          if (JSON.stringify(transactionStored) !== JSON.stringify(current)) {
-            throw new Error(`Session config overlay changed while validating ${input.sessionID}.`)
-          }
-          const task = db
-            .select({ id: engineSql.EngineTaskTable.id })
-            .from(engineSql.EngineTaskTable)
-            .where(
-              and(
-                eq(engineSql.EngineTaskTable.session_id, input.sessionID),
-                eq(engineSql.EngineTaskTable.project_id, input.projectID),
-              ),
-            )
-            .get()
-          if (task) {
-            assertPinnedTaskProfile(task.id, db)
-          }
-          const committedOverlay = task
-            ? Config.Overlay.parse({
-                ...nextOverlay,
-                prompt_profile: { active: nextProfileID },
-              })
-            : nextOverlay
-          const metadata = {
-            ...((row.metadata ?? {}) as Record<string, unknown>),
-            configOverlay: committedOverlay,
-          }
-          const updated = db
-            .update(SessionTable)
-            .set({ metadata, time_updated: Date.now() })
-            .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
-            .returning()
-            .get()!
-          const info = fromRow(updated)
-          Bus.publishOwnedInTransaction(Event.Updated, { info })
-          Bus.publishOwnedInTransaction(Event.ConfigChanged, { sessionID: input.sessionID })
-          return info
-          },
-        }
-  }
-
-  const ProjectOverlayInput = MergeConfigOverlayInput.extend({ projectID: z.string().min(1) })
-
-  export async function mergeConfigOverlayInProject(raw: z.input<typeof ProjectOverlayInput>, validate?: ValidateOverlay) {
-    const input = ProjectOverlayInput.parse(raw)
-    const lockKey = `${input.projectID}:${input.sessionID}`
-    return withKeyedLock(configOverlayLocks, lockKey, async () => {
-      const prepared = await prepareConfigOverlayMergeInProject({ ...input, validate })
-      const session = Database.immediateTransaction((db) => prepared.commitInTransaction(db))
-      return { session, effective: prepared.effective }
-    })
-  }
-
-  /** Repair an unfrozen root under the same session owner used by overlay edits. */
-  export async function replaceRootPromptProfile(sessionID: string, from: string, to: string) {
-    const identity = { sessionID, projectID: Instance.project.id }
-    return withKeyedLock(configOverlayLocks, `${identity.projectID}:${sessionID}`, async () => {
-      if (taskRootOwnsPackageRevisionBinding(identity)) return false
-      let selected = false
-      const prepared = await prepareConfigOverlayMergeInProject({
-        ...identity,
-        patch: (current) => {
-          selected = current.prompt_profile?.active === from
-          return selected ? { prompt_profile: { active: to } } : {}
-        },
-      })
-      if (!selected) return false
-      return Database.immediateTransaction((db) => {
-        if (taskRootOwnsPackageRevisionBinding(identity)) return false
-        prepared.commitInTransaction(db)
-        return true
-      })
-    })
-  }
-
-  export const mergeConfigOverlay = fn(MergeConfigOverlayInput, async (input) => {
-    const { session } = await mergeConfigOverlayInProject({ ...input, projectID: Instance.project.id })
-    return session
-  })
+  export const SecurityTransitionConflict = config.SecurityTransitionConflict
+  export const ChildSessionConfigError = config.ChildSessionConfigError
+  export const assertConfigurableRoot = config.assertConfigurableRoot
+  export const mergeMetadataInTransaction = config.mergeMetadataInTransaction
+  export const mergeMetadata = config.mergeMetadata
+  export const prepareConfigOverlayMergeInProject = config.prepareConfigOverlayMergeInProject
+  export const mergeConfigOverlayInProject = config.mergeConfigOverlayInProject
+  export const replaceRootPromptProfile = config.replaceRootPromptProfile
+  export const mergeConfigOverlay = config.mergeConfigOverlay
 
   export const setArchived = fn(
     z.object({
@@ -833,92 +540,11 @@ export namespace Session {
   export const latestOrchestrator = queries.latestOrchestrator
   export const children = queries.children
 
-  export const forks = fn(Identifier.schema("session"), async (sourceSessionID) => {
-    const project = Instance.project
-    await getInProject({ sessionID: sourceSessionID, projectID: project.id })
-    const rows = Database.use((db) =>
-      listDirectSessionForkRows(db, {
-        sourceSessionID,
-        projectID: project.id,
-      }),
-    )
-    return rows.map(fromRow)
-  })
-
-  // Flat list of session IDs in the subtree rooted at `sessionID`, parent
-  // first then descendants. Lives here as the single source for "walk the
-  // session tree" — callers that need to cancel/abort/cleanup every session
-  // under a parent must use this instead of rolling their own recursion
-  // (rule 8 single source, rule 9 shared abstraction). Previously duplicated
-  // as private `sessionTree` helpers in engine/writer.ts and task-api/index.ts.
-  export function treeInProjectInTransaction(
-    db: Database.TxOrDb,
-    input: {
-      sessionID: string
-      projectID: string
-      includeDeletedRoot?: boolean
-      observePage?: (page: { stage: "children" | "task_owner" | "delete"; inputCount: number; rowCount: number }) => void
-    },
-  ): string[] {
-    const root = db
-      .select({ id: SessionTable.id })
-      .from(SessionTable)
-      .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
-      .get()
-    if (!root || (!input.includeDeletedRoot && deletedInTransaction(db, input.sessionID))) {
-      throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-    }
-    const ids: string[] = [input.sessionID]
-    const seen = new Set(ids)
-    for (let offset = 0; offset < ids.length;) {
-      const parentIDs = ids.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
-      offset += parentIDs.length
-      let cursor: { timeCreated: number; id: string } | undefined
-      while (true) {
-        const children = db.all<{ id: string; timeCreated: number }>(
-          sessionChildrenPageSql(input.projectID, parentIDs, cursor),
-        )
-        input.observePage?.({ stage: "children", inputCount: parentIDs.length, rowCount: children.length })
-        for (const child of children) {
-          const childID = child.id
-          if (seen.has(childID)) throw new Error(`Session tree cycle detected at ${childID}`)
-          seen.add(childID)
-          ids.push(childID)
-        }
-        if (children.length < TREE_QUERY_PAGE_SIZE) break
-        const last = children.at(-1)!
-        cursor = { timeCreated: last.timeCreated, id: last.id }
-      }
-    }
-    return ids
-  }
-
-  export const treeInProject = fn(SessionOwnership.SessionProjectInput, async ({ sessionID, projectID }) => {
-    return Database.use((db) => treeInProjectInTransaction(db, { sessionID, projectID }))
-  })
-
-  /** Retained history belongs to the physical tree, but cannot own a live prompt. */
-  export function promptSessionsInTransaction(db: Database.TxOrDb, sessionIDs: readonly string[]) {
-    const promptSessions: Pick<Info, "id" | "directory">[] = []
-    for (let offset = 0; offset < sessionIDs.length; offset += TREE_QUERY_PAGE_SIZE) {
-      const ids = sessionIDs.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
-      const rows = db.select({ id: SessionTable.id, directory: SessionTable.directory })
-        .from(SessionTable)
-        .where(and(inArray(SessionTable.id, ids), sessionNotDeletedSql(SessionTable.id)))
-        .all()
-      const byID = new Map(rows.map(row => [row.id, row]))
-      for (const id of ids) {
-        const session = byID.get(id)
-        if (session) promptSessions.push(session)
-      }
-    }
-    return promptSessions
-  }
-
-  export const promptTreeInProject = fn(SessionOwnership.SessionProjectInput, input => Database.transaction(db => {
-    const sessionIDs = treeInProjectInTransaction(db, input)
-    return { sessionIDs, promptSessions: promptSessionsInTransaction(db, sessionIDs) }
-  }))
+  export const forks = tree.forks
+  export const treeInProjectInTransaction = tree.treeInProjectInTransaction
+  export const treeInProject = tree.treeInProject
+  export const promptSessionsInTransaction = tree.promptSessionsInTransaction
+  export const promptTreeInProject = tree.promptTreeInProject
 
   export function deleteExactTreeInProject(
     tx: Database.TxOrDb,
@@ -1645,76 +1271,11 @@ export namespace Session {
     }
   }
 
-  /** Explicit mutation refusal. Keep the detailed reason in host diagnostics only. */
-  export class ImmutableContentError extends HostProcessingFaultError {
-    constructor(
-      message: string,
-      readonly code: "immutable_part" | "immutable_message" | "immutable_tool_request" | "immutable_tool_outcome" = "immutable_part",
-    ) {
-      super(message)
-    }
-  }
-
-  const processorOwner = Context.create<{ sessionID: string; generation?: string; owner: AbortSignal }>("processor-write")
-
-  export function processorWrites(sessionID: string, owner: AbortSignal) {
-    const generation = SessionPromptState.generationForOwner(sessionID, owner)
-    return <T>(fn: () => T) => processorOwner.provide({ sessionID, owner, generation }, fn)
-  }
-
-  /** Clear any ambient processor write owner before entering an independent execution loop. */
-  export function withoutProcessorWrites<T>(fn: () => T): T {
-    return processorOwner.without(fn)
-  }
-
-  /**
-   * Run a SQLite mutation transaction while keeping `processorOwner` strictly inside the
-   * synchronous SQLite callback. Post-commit `Database.effect` / `Bus` callbacks drain
-   * outside `processorOwner` so subscribers and detached workers never inherit a turn's
-   * prompt generation authority.
-   */
-  function withMutationTransaction<T>(
-    callback: (db: Database.TxOrDb) => T,
-    ...synchronousOnly: T extends PromiseLike<unknown> ? [never] : []
-  ): T {
-    const execution = processorOwner.tryUse()
-    if (!execution || Database.hasActiveTransaction()) return Database.immediateTransaction(callback, ...synchronousOnly)
-    return processorOwner.without(() =>
-      Database.immediateTransaction((db) => processorOwner.provide(execution, () => callback(db)), ...synchronousOnly),
-    )
-  }
-
-  export function assertExternalMutationAllowed(sessionID: string) {
-    Database.use(db => assertPromptIdle(db, sessionID))
-  }
-
-  function assertPromptIdle(db: Database.TxOrDb, sessionID: string) {
-    const local = SessionPromptState.localPromptOccupancy(sessionID)
-    if (local.status === "busy") throw new BusyError(sessionID)
-    const owner = SessionPromptOwner.currentInTransaction(db, sessionID)
-    if (!owner) return
-    if (
-      local.status === "idle_standby" &&
-      owner.generation === local.generation &&
-      owner.active_input_message_id === null
-    ) {
-      return
-    }
-    throw new BusyError(sessionID)
-  }
-
-  function assertMutationOwner(db: Database.TxOrDb, sessionID: string, external = false) {
-    Bus.assertSubscriberActive()
-    const execution = processorOwner.tryUse()
-    if (execution?.sessionID === sessionID && execution.generation) {
-      if (SessionPromptState.generationForOwner(sessionID, execution.owner) !== execution.generation ||
-          SessionPromptOwner.currentInTransaction(db, sessionID)?.generation !== execution.generation) {
-        throw new SessionPromptOwner.GenerationLostError(sessionID)
-      }
-      return
-    }
-    if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID)
-  }
+  export const ImmutableContentError = mutations.ImmutableContentError
+  export type ImmutableContentError = mutations.ImmutableContentError
+  export const processorWrites = mutations.processorWrites
+  export const withoutProcessorWrites = mutations.withoutProcessorWrites
+  export const assertExternalMutationAllowed = mutations.assertExternalMutationAllowed
 
   export const removeMessage = fn(
     z.object({
@@ -2379,7 +1940,7 @@ export namespace Session {
           },
         },
       })
-      await processorOwner.without(() =>
+      await withoutProcessorWrites(() =>
         Bus.publish(
           Message.Event.PartUpdated,
           {
@@ -2483,11 +2044,8 @@ export namespace Session {
     return Database.use((db) => taskRootMessageIsImmutable(db, messageID, operation))
   }
 
-  export class BusyError extends Error {
-    constructor(public readonly sessionID: string) {
-      super(`Session ${sessionID} is busy`)
-    }
-  }
+  export const BusyError = mutations.BusyError
+  export type BusyError = mutations.BusyError
 }
 
 export { Message } from "./message"

@@ -1,21 +1,17 @@
 import z from "zod"
 import { awaitWithAbort } from "@/util/abort"
-import { resolveRuntimeProfile, type RuntimeProfileFeatures } from "@/runtime/extension-host"
-import { Log } from "../util/log"
-import { createInstanceState } from "../project/instance-state"
 import { currentProjectDirectory } from "../project/instance-context"
 import { BusEvent } from "./bus-event"
 import { busRuntimeID, recordPeerChange } from "./peer-change"
 import { DurableBusSubscriptionIdentityConflictError, GlobalBus } from "./global"
 import { isBusTraceEnabled, traceBus } from "../util/debug-trace"
 import { randomUUID } from "node:crypto"
-import { Context } from "../util/context"
 import {
   RuntimeExecutionAdmissionClosedError,
   RuntimeExecutionSettlement,
   type RuntimeExecutionReservation,
 } from "../runtime/execution-settlement"
-import { Database, and, asc, eq, inArray, isNotNull, isNull, sql } from "../storage/db"
+import { Database, and, asc, eq, sql } from "../storage/db"
 import {
   BusPublicationAttemptReceiptTable,
   BusPublicationDeliveryReceiptTable,
@@ -26,19 +22,11 @@ import {
 } from "./bus.sql"
 import { Instance, runAsInstanceActivity, runOutsideInstanceContext } from "../project/instance"
 import { Identifier } from "@/id/id"
-import {
-  ControlLeaseFenceLostError,
-  acquireControlLeaseInTransaction,
-  currentControlLeaseInTransaction,
-  releaseControlLeaseInTransaction,
-  renewControlLease,
-} from "@/engine/control-lease"
-import { commitDeliveryTransaction } from "./delivery-transaction"
+import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
 import { ProjectTable } from "../project/project.sql"
 import { EventJobTable } from "../scheduler/event.sql"
 import {
   type DurableRow,
-  type DurablePhase,
   durableRow,
   publicationOwner,
   assertPublicationOwner,
@@ -48,65 +36,36 @@ import {
   durableAttemptProjection,
   phaseSettled,
   unfinishedPublication,
-  settlePhase,
 } from "./outbox-facts"
+import * as subscriptions from "./bus-subscriptions"
+import * as deliveryPhases from "./bus-delivery-phases"
+import * as durableTargets from "./bus-durable-targets"
+
+const {
+  log,
+  publicationActivity,
+  dispatchTo,
+  subscriberScope,
+  state,
+  matchingSubscriptions,
+  occurrenceID,
+  causationContext,
+  runtimeSubscriberPrefix,
+} = subscriptions
+type OwnedPublication = subscriptions.OwnedPublication
+type Subscription = subscriptions.Subscription
+type PublicationActivityState = subscriptions.PublicationActivityState
+type WildcardSubscription = subscriptions.WildcardSubscription
+const { deferredPhases, requiresControl } = deliveryPhases
+const { durableOutboxExists, dispatchDurableTargets } = durableTargets
 
 export namespace Bus {
-  const log = Log.create({ service: "bus" })
-  export type Envelope<Properties = unknown, Type extends string = string> = {
-    occurrenceID: string
-    type: Type
-    properties: Properties
-    causation?: Causation
-    /** Physical publication ownership; subscribers doing async work must stop on abort. */
-    signal?: AbortSignal
-  }
-
-  export type Causation = {
-    source: string
-    occurrenceID: string
-  }
-
-  const causationContext = Context.create<Causation>("bus-causation")
-
-  export function withCausation<R>(causation: Causation, fn: () => R): R {
-    return causationContext.provide(causation, fn)
-  }
-
-  type DurableSubscription = {
-    durableID: string
-    effect: "idempotent_by_occurrence"
-    requiresProjection?: (payload: Envelope<any>) => boolean
-  }
-  type WildcardSubscription = DurableSubscription | { matches: (type: string) => boolean }
-
-  type Subscription = {
-    callback: (event: Envelope<any>) => unknown | Promise<unknown>
-    callbackIdentity: unknown
-    matches?: (type: string) => boolean
-    requiresProjection?: DurableSubscription["requiresProjection"]
-    transaction?: (event: Envelope<any>, db: Database.TxOrDb) => unknown
-    id: string
-    durable: boolean
-    effectContract?: "idempotent_by_occurrence"
-    source?: string
-  }
-  const runtimeSubscriberPrefix = `runtime:${busRuntimeID}:`
+  export type Envelope<Properties = unknown, Type extends string = string> = subscriptions.Envelope<Properties, Type>
+  export type Causation = subscriptions.Causation
+  export const withCausation = subscriptions.withCausation
 
   let subscriptionSequence = 0
-  export type Publication = Promise<void> & {
-    readonly occurrenceID: string
-    retry(): Publication
-  }
-  type OwnedPublication = {
-    occurrenceID: string
-    directory: string
-    current: Publication
-    pending?: Promise<void>
-    error?: unknown
-    retryTimer?: ReturnType<typeof setTimeout>
-    retryEpoch: number
-  }
+  export type Publication = subscriptions.Publication
 
   type ProcessSettlementScope = {
     token: symbol
@@ -115,194 +74,12 @@ export namespace Bus {
 
   let processSettlementGate: ProcessSettlementScope | undefined
 
-  type PublicationActivityState = {
-    executionID: string
-    occurrenceID: string
-    type: string
-    phase: "local" | "global"
-    pending: Map<
-      string,
-      {
-        phase: "exact" | "wildcard"
-        id: string
-        durable: boolean
-        source?: string
-      }
-    >
-    aborted: boolean
-    abortReason?: string
-  }
+  export const InstanceDisposed = subscriptions.InstanceDisposed
 
-  const publicationActivity = new Map<string, PublicationActivityState>()
-
-  function occurrenceID() {
-    return `bus-occurrence:${randomUUID()}`
-  }
-
-  export const InstanceDisposed = BusEvent.define(
-    "server.instance.disposed",
-    z.object({
-      directory: z.string(),
-    }),
-  )
-
-  function matchingSubscriptions(subscriptions: Map<any, Subscription[]>, key: string, type: string) {
-    return (subscriptions.get(key) ?? []).filter(sub => !sub.matches || sub.matches(type))
-  }
-
-  async function dispatchPhase(
-    subscriptions: Map<any, Subscription[]>,
-    payload: Envelope<any>,
-    key: string,
-    activity?: PublicationActivityState,
-  ) {
-    const pending: Array<Promise<unknown>> = []
-    let index = 0
-    const match = matchingSubscriptions(subscriptions, key, payload.type)
-    for (const sub of match) {
-      if (isBusTraceEnabled()) {
-        index += 1
-        traceBus({
-          phase: "before-dispatch",
-          type: payload.type,
-          key,
-          index,
-          source: sub.source,
-        })
-      }
-      const label = `${payload.type}/${sub.source ?? "unknown"}`
-      const phase = key === "*" ? "wildcard" : "exact"
-      const activityKey = `${phase}:${sub.id}`
-      activity?.pending.set(activityKey, {
-        phase,
-        id: sub.id,
-        durable: sub.durable,
-        source: sub.source,
-      })
-      let result: unknown
-      try {
-        result = payload.signal
-          ? subscriberScope.provide(payload.signal, () => sub.callback(payload))
-          : sub.callback(payload)
-      } catch (err) {
-        result = Promise.reject(err)
-      }
-      pending.push(
-        Promise.resolve(result)
-          .catch((err) => {
-            log.warn("subscriber failed", { type: payload.type, label, error: String(err) })
-            throw err
-          })
-          .finally(() => activity?.pending.delete(activityKey)),
-      )
-    }
-    const settled = await Promise.allSettled(pending)
-    const failures = settled
-      .filter((result): result is PromiseRejectedResult => result.status === "rejected")
-      .map((result) => result.reason)
-    return { settled, failures }
-  }
-
-  async function dispatchTo(
-    subscriptions: Map<any, Subscription[]>,
-    payload: Envelope<any>,
-    activity?: PublicationActivityState,
-  ) {
-    if (payload.type === "*") {
-      const exact = await dispatchPhase(subscriptions, payload, payload.type, activity)
-      if (exact.failures.length === 1) throw exact.failures[0]
-      if (exact.failures.length > 1) {
-        throw new AggregateError(exact.failures, `${exact.failures.length} Bus subscribers failed for ${payload.type}`)
-      }
-      return exact.settled
-    }
-    // Start both local phases before awaiting either receipt. A slow peer on
-    // the exact channel must not prevent the durable wildcard consumer from
-    // accepting the same occurrence.
-    const [exact, wildcard] = await Promise.all([
-      dispatchPhase(subscriptions, payload, payload.type, activity),
-      dispatchPhase(subscriptions, payload, "*", activity),
-    ])
-    const failures = [...exact.failures, ...wildcard.failures]
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) {
-      throw new AggregateError(failures, `${failures.length} Bus subscribers failed for ${payload.type}`)
-    }
-    return [...exact.settled, ...wildcard.settled]
-  }
-
-  const state = createInstanceState(
-    () => {
-      const subscriptions = new Map<any, Subscription[]>()
-
-      return {
-        subscriptions,
-        features: resolveRuntimeProfile().features,
-        durableSubscriptions: new Map<string, Subscription>(),
-      }
-    },
-    async (current) => {
-      await dispatchTo(current.subscriptions, {
-        occurrenceID: occurrenceID(),
-        type: InstanceDisposed.type,
-        properties: {
-          directory: currentProjectDirectory(),
-        },
-      })
-    },
-    "bus",
-  )
-
-  // An immutable event type determines the business phases even for a
-  // pre-bootstrap writer or an outbox row with no delivery requests yet.
-  const interactions = ["permission.asked", "permission.replied", "permission.terminated",
-    "question.asked", "question.replied", "question.rejected", "question.expired", "question.abandoned"]
-  const messageBridge = ["message.updated", "message.part.updated", "message.removed", "message.part.removed",
-    "message.part.delta", "todo.updated", "agent.execution.lifecycle"]
-  const controlPhases = {
-    exact: new Set([...interactions, ...messageBridge, "message.moved"]),
-    wildcard: new Set([...interactions, "session.diff", "config.changed", "session.inbox.updated"]),
-    global: new Set([...messageBridge.filter(type => type !== "agent.execution.lifecycle"), "session.error"]),
-  }
-
-  export function configureDelivery(features: Readonly<RuntimeProfileFeatures>) {
-    state().features = features
-  }
-
-  function requiresControl(type: string) {
-    return Object.values(controlPhases).some(types => types.has(type))
-  }
-
-  function deferredPhases(row: DurableRow) {
-    const { features, durableSubscriptions } = state()
-    const deferred = new Set<DurablePhase>()
-    if (!features.taskControlPlane) {
-      for (const phase of ["exact", "wildcard", "global"] as const) {
-        if (controlPhases[phase].has(row.event_type)) deferred.add(phase)
-      }
-    }
-    if (!features.memoryOrganizer && row.event_type === "project.memory.organize.requested") deferred.add("exact")
-    Database.use(db => {
-      if ((!features.taskControlPlane || !features.schedulers) &&
-          db.select({ id: EventJobTable.id }).from(EventJobTable).where(eq(EventJobTable.project_id, row.project_id)).limit(1).get()) {
-        deferred.add("wildcard")
-      }
-      const table = BusPublicationDeliveryTable
-      for (const request of db.select({ phase: table.phase, id: table.subscriber_id }).from(table)
-        .where(and(eq(table.occurrence_id, row.occurrence_id), isNotNull(table.effect_contract))).all()) {
-        if (request.phase === "global" || request.id === ownerVerifierID) continue
-        const key = request.phase === "exact" ? row.event_type : "*"
-        if (!durableSubscriptions.has(`${key}\u0000${request.id}`)) deferred.add(request.phase as DurablePhase)
-      }
-    })
-    return deferred
-  }
+  export const configureDelivery = deliveryPhases.configureDelivery
 
   const ownedPublicationOwners = new Map<string, OwnedPublication>()
   let automaticDrainSuppressedForTest = false
-  let beforeDurableDeliveryLeaseForTest:
-    | ((input: { occurrenceID: string; phase: DurablePhase; subscriberID: string }) => Promise<void>)
-    | undefined
 
   function observePublishPromise<T extends Promise<unknown>>(promise: T, type: string): T {
     void promise.catch((err) => {
@@ -677,339 +454,14 @@ export namespace Bus {
       },
     }
   }
-  type DurableTarget = {
-    id: string
-    durable: boolean
-    effectContract?: "idempotent_by_occurrence"
-    settleFailure?: boolean
-    deliver: () => unknown | Promise<unknown>
-    transaction?: (db: Database.TxOrDb) => unknown
-  }
-
-  function durableOutboxExists(id: string) {
-    return Database.use((db) =>
-      Boolean(
-        db
-          .select({ id: BusPublicationOutboxTable.occurrence_id })
-          .from(BusPublicationOutboxTable)
-          .where(eq(BusPublicationOutboxTable.occurrence_id, id))
-          .get(),
-      ),
-    )
-  }
-
-  async function dispatchDurableTargets(
-    row: DurableRow, payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[], deferSettlement = false,
-  ) {
-    const activeIDs = new Set(targets.map((target) => target.id))
-    const deliveryOutcome = (subscriberID: string) =>
-      Database.use((db) => {
-        const outcomes = db
-          .select({ outcome: BusPublicationDeliveryReceiptTable.outcome })
-          .from(BusPublicationDeliveryReceiptTable)
-          .where(
-            and(
-              eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-              eq(BusPublicationDeliveryReceiptTable.phase, phase),
-              eq(BusPublicationDeliveryReceiptTable.subscriber_id, subscriberID),
-            ),
-          )
-          .orderBy(asc(BusPublicationDeliveryReceiptTable.time_created), asc(BusPublicationDeliveryReceiptTable.id))
-          .all()
-        if (outcomes.some((receipt) => receipt.outcome === "succeeded")) return "succeeded" as const
-        if (outcomes.some((receipt) => receipt.outcome === "ignored")) return "ignored" as const
-        return outcomes.at(-1)?.outcome
-      })
-    await commitDeliveryTransaction((db) => {
-      const stale = db
-        .select()
-        .from(BusPublicationDeliveryTable)
-        .where(
-          and(
-            eq(BusPublicationDeliveryTable.occurrence_id, payload.occurrenceID),
-            eq(BusPublicationDeliveryTable.phase, phase),
-            isNull(BusPublicationDeliveryTable.effect_contract),
-          ),
-        )
-        .all()
-      for (const receipt of stale) {
-        if (activeIDs.has(receipt.subscriber_id)) continue
-        const settled = db
-          .select({ outcome: BusPublicationDeliveryReceiptTable.outcome })
-          .from(BusPublicationDeliveryReceiptTable)
-          .where(
-            and(
-              eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-              eq(BusPublicationDeliveryReceiptTable.phase, phase),
-              eq(BusPublicationDeliveryReceiptTable.subscriber_id, receipt.subscriber_id),
-            ),
-          )
-          .all()
-          .some((row) => row.outcome === "succeeded" || row.outcome === "ignored")
-        if (!settled)
-          db.insert(BusPublicationDeliveryReceiptTable)
-            .values({
-              id: Identifier.ascending("call"),
-              occurrence_id: payload.occurrenceID,
-              phase,
-              subscriber_id: receipt.subscriber_id,
-              outcome: "ignored",
-              error: null,
-              retry_at: null,
-              time_created: Date.now(),
-            })
-            .run()
-      }
-      for (const target of targets) {
-        if (target.durable && target.effectContract !== "idempotent_by_occurrence") {
-          throw new Error(`Durable Bus subscriber ${target.id} must declare occurrenceID idempotency`)
-        }
-        db.insert(BusPublicationDeliveryTable)
-          .values({
-            occurrence_id: payload.occurrenceID,
-            phase,
-            subscriber_id: target.id,
-            effect_contract: target.effectContract ?? null,
-            time_created: Date.now(),
-          })
-          .onConflictDoNothing()
-          .run()
-        const request = db
-          .select()
-          .from(BusPublicationDeliveryTable)
-          .where(
-            and(
-              eq(BusPublicationDeliveryTable.occurrence_id, payload.occurrenceID),
-              eq(BusPublicationDeliveryTable.phase, phase),
-              eq(BusPublicationDeliveryTable.subscriber_id, target.id),
-            ),
-          )
-          .get()
-        if (
-          !request ||
-          (request.effect_contract !== null) !== target.durable ||
-          request.effect_contract !== (target.effectContract ?? null)
-        ) {
-          throw new Error(`Durable Bus subscriber ${target.id} changed its immutable delivery contract`)
-        }
-      }
+  function acquireDeliveryLease(db: Database.TxOrDb, deliveryID: string, ownerID: string) {
+    return acquireControlLeaseInTransaction(db, {
+      target: "bus_delivery",
+      targetID: deliveryID,
+      ownerOccurrenceID: ownerID,
+      now: Date.now(),
+      leaseMilliseconds: 30_000,
     })
-
-    const failures: unknown[] = []
-    for (const target of targets) {
-      const prior = deliveryOutcome(target.id)
-      if (prior === "succeeded" || prior === "ignored") continue
-      await beforeDurableDeliveryLeaseForTest?.({ occurrenceID: payload.occurrenceID, phase, subscriberID: target.id })
-      const deliveryID = `${payload.occurrenceID}\0${phase}\0${target.id}`
-      const ownerID = `bus:${busRuntimeID}`
-      // Receipts now end their own lease, so a live lease for this exact
-      // delivery is a real concurrent owner rather than this runtime's own
-      // leftover. Reusing one would have been a way of tolerating a lease that
-      // nothing handed back.
-      const lease = await commitDeliveryTransaction((db) => {
-        const terminal = db
-          .select({ id: BusPublicationDeliveryReceiptTable.id })
-          .from(BusPublicationDeliveryReceiptTable)
-          .where(
-            and(
-              eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-              eq(BusPublicationDeliveryReceiptTable.phase, phase),
-              eq(BusPublicationDeliveryReceiptTable.subscriber_id, target.id),
-              inArray(BusPublicationDeliveryReceiptTable.outcome, ["succeeded", "ignored"]),
-            ),
-          )
-          .get()
-        if (terminal) return undefined
-        return acquireControlLeaseInTransaction(db, {
-          target: "bus_delivery",
-          targetID: deliveryID,
-          ownerOccurrenceID: ownerID,
-          now: Date.now(),
-          leaseMilliseconds: 30_000,
-        })
-      })
-      if (!lease) continue
-      if (!lease.acquired) {
-        failures.push(new Error(`Durable Bus delivery ${deliveryID} is leased by another runtime`))
-        continue
-      }
-      const renewal = setInterval(() => {
-        try {
-          renewControlLease({
-            target: "bus_delivery",
-            targetID: deliveryID,
-            leaseID: lease.lease.id,
-            ownerOccurrenceID: ownerID,
-            leaseMilliseconds: 30_000,
-          })
-        } catch (error) {
-          // A lost fence means another runtime took this lease; the receipt
-          // fence surfaces that when this delivery settles, and renewing again
-          // is pointless. Anything else — a busy database, shutdown-in-progress
-          // — is transient, and ending renewal on it would let a long delivery
-          // outlive its lease over a hiccup. Renewal cannot lose to this
-          // delivery's own receipt: its committed write resolves before the
-          // next timer callback, and the Promise continuation clears renewal.
-          const fenceLost = error instanceof ControlLeaseFenceLostError
-          log.warn("durable Bus delivery lease renewal failed", {
-            deliveryID,
-            fenceLost,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          if (fenceLost) clearInterval(renewal)
-        }
-      }, 10_000)
-      renewal.unref()
-      const recordSuccess = (db: Database.TxOrDb) => {
-        // The source is immutable. Revalidate its current Project generation
-        // without decoding the entire publication again for each recipient.
-        assertPublicationOwner(db, row, false)
-        const settledAt = Date.now()
-        const current = currentControlLeaseInTransaction(db, "bus_delivery", deliveryID)
-        if (
-          !current ||
-          current.id !== lease.lease.id ||
-          current.owner_occurrence_id !== ownerID ||
-          current.expires_at <= settledAt
-        )
-          throw new Error(`Durable Bus delivery ${deliveryID} lost its lease before receipt`)
-        db.insert(BusPublicationDeliveryReceiptTable)
-          .values({
-            id: Identifier.ascending("call"),
-            occurrence_id: payload.occurrenceID,
-            phase,
-            subscriber_id: target.id,
-            outcome: "succeeded",
-            error: null,
-            retry_at: null,
-            time_created: settledAt,
-          })
-          .run()
-        releaseControlLeaseInTransaction(db, {
-          target: "bus_delivery",
-          targetID: deliveryID,
-          leaseID: lease.lease.id,
-          ownerOccurrenceID: ownerID,
-          now: settledAt,
-        })
-      }
-      try {
-        if (target.transaction) {
-          // Run in this delivery's Instance context. The shared batched receipt
-          // queue can contain writes from other Projects and cannot own effects.
-          Database.immediateTransaction((db) => {
-            assertPublicationOwner(db, row)
-            target.transaction!(db)
-            recordSuccess(db)
-          })
-        } else {
-          Database.use((db) => assertPublicationOwner(db, row))
-          await target.deliver()
-          await commitDeliveryTransaction(recordSuccess)
-        }
-      } catch (error) {
-        const outcome = target.settleFailure ? ("ignored" as const) : ("failed" as const)
-        const settled = await commitDeliveryTransaction((db) => {
-          const terminal = db
-            .select({ outcome: BusPublicationDeliveryReceiptTable.outcome })
-            .from(BusPublicationDeliveryReceiptTable)
-            .where(
-              and(
-                eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-                eq(BusPublicationDeliveryReceiptTable.phase, phase),
-                eq(BusPublicationDeliveryReceiptTable.subscriber_id, target.id),
-                inArray(BusPublicationDeliveryReceiptTable.outcome, ["succeeded", "ignored"]),
-              ),
-            )
-            .get()
-          const settledAt = Date.now()
-          const current = currentControlLeaseInTransaction(db, "bus_delivery", deliveryID)
-          const held =
-            current &&
-            current.id === lease.lease.id &&
-            current.owner_occurrence_id === ownerID &&
-            current.expires_at > settledAt
-          if (terminal) {
-            // Somebody else — the stale-subscriber sweep, or another runtime —
-            // already settled this delivery. This owner writes nothing, so the
-            // only thing it still has to do is stop holding the lease.
-            if (held)
-              releaseControlLeaseInTransaction(db, {
-                target: "bus_delivery",
-                targetID: deliveryID,
-                leaseID: lease.lease.id,
-                ownerOccurrenceID: ownerID,
-                now: settledAt,
-              })
-            return { kind: "terminal" as const, outcome: terminal.outcome }
-          }
-          if (!held) return { kind: "stale" as const }
-          db.insert(BusPublicationDeliveryReceiptTable)
-            .values({
-              id: Identifier.ascending("call"),
-              occurrence_id: payload.occurrenceID,
-              phase,
-              subscriber_id: target.id,
-              outcome,
-              error: error instanceof Error ? error.message : String(error),
-              retry_at: null,
-              time_created: settledAt,
-            })
-            .run()
-          // This delivery has its terminal receipt, so its owner is done.
-          releaseControlLeaseInTransaction(db, {
-            target: "bus_delivery",
-            targetID: deliveryID,
-            leaseID: lease.lease.id,
-            ownerOccurrenceID: ownerID,
-            now: settledAt,
-          })
-          return { kind: "written" as const }
-        })
-        if (settled.kind === "terminal") continue
-        if (settled.kind === "stale") {
-          failures.push(
-            new Error(`Durable Bus delivery ${deliveryID} lost its lease before failure receipt`, { cause: error }),
-          )
-          continue
-        }
-        if (target.settleFailure) {
-          log.warn("transient Bus projection failed", {
-            occurrenceID: payload.occurrenceID,
-            subscriberID: target.id,
-            error: error instanceof Error ? error.message : String(error),
-          })
-        } else {
-          failures.push(error)
-        }
-      } finally {
-        clearInterval(renewal)
-      }
-    }
-    if (deferSettlement && !failures.length) return
-    const durableRequests = Database.use((db) =>
-      db
-        .select({ id: BusPublicationDeliveryTable.subscriber_id })
-        .from(BusPublicationDeliveryTable)
-        .where(
-          and(
-            eq(BusPublicationDeliveryTable.occurrence_id, payload.occurrenceID),
-            eq(BusPublicationDeliveryTable.phase, phase),
-            isNotNull(BusPublicationDeliveryTable.effect_contract),
-          ),
-        )
-        .all(),
-    )
-    const durablePending = durableRequests.filter((entry) => {
-      const outcome = deliveryOutcome(entry.id)
-      return outcome !== "succeeded" && outcome !== "ignored"
-    })
-    if (durablePending.some((entry) => !activeIDs.has(entry.id))) {
-      failures.push(new Error(`Durable Bus ${phase} subscriber is unavailable for ${payload.occurrenceID}`))
-    }
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, `Durable Bus ${phase} phase failed`)
-    await settlePhase(payload.occurrenceID, phase)
   }
 
   async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
@@ -1044,7 +496,7 @@ export namespace Bus {
           // A base subscriber can still consume the live projection. Its
           // delivery receipt never closes an unmounted business phase.
           if (targets.length || !deferred.has(phase)) {
-            await dispatchDurableTargets(row, payload, phase, targets, deferred.has(phase))
+            await dispatchDurableTargets(acquireDeliveryLease, row, payload, phase, targets, deferred.has(phase))
           }
         } catch (error) {
           failures.push(error)
@@ -1060,7 +512,7 @@ export namespace Bus {
           settleFailure: !target.durable,
           deliver: target.deliver,
         }))
-        await dispatchDurableTargets(row, payload, "global", targets)
+        await dispatchDurableTargets(acquireDeliveryLease, row, payload, "global", targets)
       } catch (error) {
         failures.push(error)
       }
@@ -1550,11 +1002,7 @@ export namespace Bus {
     )
   }
 
-  const subscriberScope = Context.create<AbortSignal>("plugin-event")
-
-  export function assertSubscriberActive() {
-    subscriberScope.tryUse()?.throwIfAborted()
-  }
+  export const assertSubscriberActive = subscriptions.assertSubscriberActive
 
   /** Each plugin receives an isolated payload and a revocable execution lifetime. */
   export async function deliverPluginEvent(
@@ -1595,17 +1043,7 @@ export namespace Bus {
   }
 
   export namespace TestHooks {
-    export function installBeforeDurableDeliveryLease(
-      hook: NonNullable<typeof beforeDurableDeliveryLeaseForTest>,
-    ): Disposable {
-      if (beforeDurableDeliveryLeaseForTest) throw new Error("Bus delivery lease hook is already installed")
-      beforeDurableDeliveryLeaseForTest = hook
-      return {
-        [Symbol.dispose]() {
-          beforeDurableDeliveryLeaseForTest = undefined
-        },
-      }
-    }
+    export const installBeforeDurableDeliveryLease = durableTargets.installBeforeDurableDeliveryLease
     export function ownedPublications() {
       return [...ownedPublicationOwners.entries()].map(([id, entry]) => ({
         directory: entry.directory,

@@ -1,0 +1,198 @@
+import type { Message } from "./message"
+import { MessageStore } from "./message-store"
+import type { SessionCompaction } from "./compaction"
+import { CompactionHandoff } from "./compaction-handoff"
+import { SessionControl } from "./control"
+import { compactionControlKinds } from "./session.sql"
+import { SessionEventLog } from "./event-log"
+import { type ControlLeaseAcquisition, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
+import { Database } from "@/storage/db"
+import { SessionPromptOwner } from "./prompt/owner"
+import {
+  compactionMaterial as compactionMaterialImpl,
+  completedCompactionForSource as completedCompactionForSourceImpl,
+} from "@/runtime/agent-loop"
+import { terminalizeRecoveredIncompleteAssistant as terminalizeRecoveredIncompleteAssistantImpl } from "./interrupted-assistant-recovery"
+
+export const actionableControlKinds: readonly SessionControl.Kind[] = compactionControlKinds
+
+function compactionControlErrorText(error: unknown): string {
+  if (error && typeof error === "object") {
+    const value = error as { name?: unknown; data?: { message?: unknown } }
+    if (typeof value.name === "string" && typeof value.data?.message === "string") {
+      return `${value.name}: ${value.data.message}`
+    }
+  }
+  if (error instanceof Error) return `${error.name}: ${error.message}`
+  return String(error)
+}
+
+function compactionControlSettlementConflict(input: {
+  control: SessionControl.Record
+  intendedStatus: "consumed" | "failed"
+  cause?: unknown
+}): Error {
+  return new Error(
+    `Compaction control ${input.control.id} was no longer pending while settling ${input.intendedStatus}.`,
+    input.cause === undefined ? undefined : { cause: input.cause },
+  )
+}
+
+export async function executeCompactionControl(
+  input: {
+    control: SessionControl.Record
+    sessionID: string
+    ownerGeneration: string
+    run: (leaseSignal: AbortSignal) => Promise<SessionCompaction.ProcessResult>
+  },
+  acquireLease: (controlID: string, owner: string, duration: number) => ControlLeaseAcquisition,
+): Promise<"continue" | "stop" | { status: "leased"; expiresAt: number }> {
+  // A control attempt has its own lease ID. Its physical owner is this Prompt generation.
+  const ownerOccurrenceID = input.ownerGeneration
+  const leaseMilliseconds = 120_000
+  const acquired = acquireLease(input.control.id, ownerOccurrenceID, leaseMilliseconds)
+  if (!acquired.acquired) return { status: "leased", expiresAt: acquired.lease.expires_at }
+  const attempt = {
+    target: "session_control" as const, targetID: input.control.id, leaseID: acquired.lease.id, ownerOccurrenceID,
+  }
+  const leaseAbort = new AbortController()
+  const heartbeat = setInterval(() => {
+    try {
+      renewControlLease({ ...attempt, leaseMilliseconds })
+    } catch (error) {
+      leaseAbort.abort(error)
+    }
+  }, 30_000)
+  heartbeat.unref?.()
+  let result: SessionCompaction.ProcessSuccess | { status: "failed"; error: unknown }
+  try {
+    const unfinished = await MessageStore.byIDs({
+      sessionID: input.sessionID,
+      messageIDs: SessionPromptOwner.unfinishedAssistantMessageIDs(input.sessionID),
+      partIDs: [],
+    })
+    const abandoned = unfinished.flatMap((message) =>
+      message.info.role === "assistant" &&
+      message.info.author === "compaction" &&
+      message.info.parentID === input.control.payload.source_user_message_id &&
+      message.info.time.completed === undefined
+        ? [{ messageID: message.info.id, completedAt: Math.max(Date.now(), message.info.time.created + 1) }]
+        : [],
+    )
+    if (abandoned.length > 0) {
+      await terminalizeRecoveredIncompleteAssistant(input.sessionID, leaseAbort.signal, abandoned)
+    }
+    result = await input.run(leaseAbort.signal)
+  } catch (error) {
+    result = { status: "failed", error }
+  } finally {
+    clearInterval(heartbeat)
+  }
+
+  let settled: SessionControl.Record | undefined
+  try {
+    leaseAbort.signal.throwIfAborted()
+    const target = {
+      id: input.control.id, sessionID: input.sessionID,
+      lease: { leaseID: attempt.leaseID, ownerOccurrenceID },
+    }
+    settled = result.status === "failed"
+      ? SessionControl.fail({ ...target, error: compactionControlErrorText(result.error) })
+      : SessionControl.consume({
+          ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
+        })
+  } catch (error) {
+    // The terminal write and its handback rolled back together. Retire only this attempt.
+    const handback = releaseControlLeaseOnErrorPath({ ...attempt, now: Date.now() })
+    const errors = result.status === "failed" && !leaseAbort.signal.aborted ? [result.error, error] : [error]
+    if ("error" in handback) errors.push(handback.error)
+    if (errors.length > 1) throw new AggregateError(errors, "Compaction control settlement failed", { cause: errors[0] })
+    throw error
+  }
+  if (!settled) {
+    throw compactionControlSettlementConflict({
+      control: input.control,
+      intendedStatus: result.status === "failed" ? "failed" : "consumed",
+      cause: result.status === "failed" ? result.error : undefined,
+    })
+  }
+  if (result.status === "failed") throw result.error
+  return result.disposition
+}
+
+export const completedCompactionForSource = completedCompactionForSourceImpl
+export const compactionMaterial = compactionMaterialImpl
+
+export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
+
+export function summaryControlFailure(control: SessionControl.Record) {
+  const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
+  const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`)
+  error.name = "SessionPromptSummaryControlError"
+  return error
+}
+
+export type SummaryTarget = {
+  sessionID: string
+  sourceMessageID: string
+  controlID: string
+}
+
+export function summaryControl(input: SummaryTarget) {
+  const control = SessionControl.get(input.controlID)
+  if (!control || control.sessionID !== input.sessionID) {
+    throw new Error(`Session ${input.sessionID} summary control ${input.controlID} is missing`)
+  }
+  if (
+    !actionableControlKinds.includes(control.kind) ||
+    control.payload.source_user_message_id !== input.sourceMessageID
+  ) {
+    throw new Error(
+      `Session ${input.sessionID} summary control ${input.controlID} does not belong to source ${input.sourceMessageID}`,
+    )
+  }
+  return control
+}
+
+export async function settledSummaryForControl(input: SummaryTarget, control = summaryControl(input)): Promise<Message.WithParts | undefined> {
+  if (control.status === "pending") return undefined
+  if (control.status === "failed") throw summaryControlFailure(control)
+  const summaryMessageID = control.payload.result_summary_message_id
+  if (typeof summaryMessageID !== "string") {
+    throw new Error(`Session ${input.sessionID} summary control ${input.controlID} has no durable result binding`)
+  }
+  const summary = await MessageStore.get({ sessionID: input.sessionID, messageID: summaryMessageID })
+  if (
+    summary.info.role !== "assistant" ||
+    summary.info.parentID !== input.sourceMessageID ||
+    !CompactionHandoff.isCheckpoint(summary)
+  ) {
+    throw new Error(
+      `Session ${input.sessionID} summary control ${input.controlID} result ${summaryMessageID} is not its valid summary`,
+    )
+  }
+  return summary
+}
+
+export function completedCompactionControlDisposition(input: {
+  control: SessionControl.Record
+  summary: Message.WithParts
+  messages: Message.WithParts[]
+}): "compact" | "reuse" {
+  const material = compactionMaterial(input.messages, input.summary)
+  if (material === "new") return "compact"
+  if (material === "covered") return "reuse"
+  const marker = input.summary.parts.find((part) => part.type === "compaction")
+  if (input.control.sessionID !== input.summary.info.sessionID || !marker) {
+    throw new Error("Compaction control and checkpoint must belong to the same Session")
+  }
+  // Settlement appends another event under the same control ID. Compare creation
+  // with publication in one snapshot, independent of later receipts.
+  const { sessionID, id } = input.control
+  const [control, checkpoint] = Database.readSnapshot(() => [
+    SessionEventLog.list(sessionID, { kinds: ["session_control"], refID: id, limit: 1 })[0],
+    SessionEventLog.list(sessionID, { kinds: ["compaction_checkpoint"], refID: marker.id, limit: 1 })[0],
+  ])
+  if (!control || !checkpoint) throw new Error("Compaction control and checkpoint require canonical event identities")
+  return control.seq > checkpoint.seq ? "compact" : "reuse"
+}

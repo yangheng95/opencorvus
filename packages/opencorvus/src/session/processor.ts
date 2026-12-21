@@ -4,25 +4,21 @@ import { SessionEventLog } from "./event-log"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { Message } from "./message"
 import { isExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
-import { Log } from "@/util/log"
 import { FifoPermitPool } from "@/util/queue"
 import { sleepAbortable } from "@/util/abort"
 import { safeStringify } from "@/util/log-safety"
-import { NamedError } from "@opencorvus-ai/util/error"
 import { createStepTimingTracker } from "@opencorvus-ai/util/token-throughput"
-import { Database, NotFoundError } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { continuationSource } from "./completed-reply"
 import { MessageStore } from "./message-store"
 import type { CompactionCheck } from "@/runtime/agent-loop"
 import { Identifier } from "@/id/id"
 import { Session } from "."
-import { Snapshot } from "@/snapshot"
 import { SessionSummary } from "./summary"
 import { Bus } from "@/bus"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { Plugin } from "@/plugin"
 import type { Provider } from "@/provider/provider"
-import { ProviderError } from "@/provider/error"
 import { LLM } from "./llm"
 import { recordProviderActivityEvent } from "./provider-activity-facts"
 import { EngineConfig } from "@/engine/config"
@@ -44,25 +40,21 @@ import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/to
 import {
   ToolPersistenceConvergenceFailure,
   failureOccurrenceAnchor,
-  sameFailureOccurrence,
   toolFailureCauseFromMessageError,
   toolFailureCauseFromUnknown,
-  type FailureOccurrenceAnchor,
   type ProcessorObservationFailure,
   type ToolFailureCause,
 } from "./tool-failure-cause"
-import { toolResultControl, toolResultDisposition, type ToolResultControl } from "./tool-result-control"
+import { toolResultDisposition, type ToolResultControl } from "./tool-result-control"
 import { parsePartialJson, ToolChoiceViolationError } from "ai"
 import {
   abortSpeculativeExecutions,
-  createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
   projectWireToolsForStream,
   startSpeculativeToolExecution,
   ToolWavePreemptedError,
   type CollectedToolCall,
   type SpeculativeToolExecution,
-  type ToolExecutionBatchMonitor,
 } from "@/runtime/tool-pipeline"
 import {
   registerMcpAppToolLifecycleController,
@@ -70,13 +62,11 @@ import {
 } from "@/interactive-artifact/mcp-app-lifecycle"
 import { cloneToolInputForPersistence } from "@/tool/result-attachment-materialization"
 import { Instance } from "@/project/instance"
-import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
-import { persistMessageSources } from "./source-persistence"
+import { isSpeculativeStreamReadOnlyBuiltin } from "@/permission/invocation"
 import { type CanonicalToolResult, normalizeToolResult, SESSION_TOOL_NOTICE } from "./tool-result-normalization"
 import { reconcileToolRequestFact, toolRequestData } from "./tool-part-facts"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalJSONValue, canonicalWireSha256 } from "@/util/canonical-digest"
-import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
@@ -88,173 +78,38 @@ import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf } from "@/tool/execution-mode"
 import {
   DOOM_LOOP_THRESHOLD,
-  REPEATED_CALL_SOFT_THRESHOLD,
-  REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-  REPEATED_CALL_MAX_CYCLE_LENGTH,
-  REPEATED_CALL_RUN_IDLE_MS,
-  type RepeatedToolCallDecision as RepeatDecision,
   RepeatedToolCallSoftWarningError,
   RepeatedToolCallHardBreakerError,
-  type ToolLoopState as LiveToolLoopState,
   wouldSkipOrBreakRepeatCall,
-  observeRepeatedToolCallDetail,
-  observeRepeatedToolCall,
-  repeatedCallThreshold,
   withSystemReminder,
   repeatMetadata,
   repeatFailure,
   evaluateRepeatedToolCall,
-  MAX_MID_STREAM_TOOL_CONTINUATIONS,
   consumeMidStreamToolContinuation,
 } from "./repeated-tool-call"
+import * as continuation from "./processor-continuation"
+import * as parts from "./processor-parts"
+import { createProcessorToolState } from "./processor-tool-state"
+
+const { ToolBatchTimeout, continuationRetention } = continuation
+const { log, createPartPublisher } = parts
+type AttemptWriteScope = parts.AttemptWriteScope
+type AssistantMessageSnapshot = parts.AssistantMessageSnapshot
 
 export namespace SessionProcessor {
-  export type RepeatedToolCallDecision = RepeatDecision
+  export type RepeatedToolCallDecision = continuation.RepeatedToolCallDecision
+  export type ToolLoopState = continuation.ToolLoopState
+  export const createToolLoopState = continuation.createToolLoopState
+  export const RepeatedCallTestHooks = continuation.RepeatedCallTestHooks
+  export const MidStreamContinuationTestHooks = continuation.MidStreamContinuationTestHooks
+  export const ContinuationTestHooks = continuation.ContinuationTestHooks
 
-  // Keep the existing wire error while identifying the failed stage at convergence.
-  class ToolBatchTimeout extends NamedError.Unknown {}
-  export type ToolLoopState = LiveToolLoopState
-
-  export function createToolLoopState(sessionID: string): ToolLoopState {
-    return { sessionID, calls: [] }
-  }
-
-  export const RepeatedCallTestHooks = {
-    observeRepeatedToolCall,
-    observeRepeatedToolCallDetail,
-    evaluateRepeatedToolCall,
-    repeatedCallThreshold,
-    DOOM_LOOP_THRESHOLD,
-    REPEATED_CALL_SOFT_THRESHOLD,
-    REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-    REPEATED_CALL_MAX_CYCLE_LENGTH,
-    REPEATED_CALL_RUN_IDLE_MS,
-  }
-
-  export const MidStreamContinuationTestHooks = {
-    MAX_MID_STREAM_TOOL_CONTINUATIONS,
-  }
-
-  function continuationRetention(input: {
-    continuationIsSafe: boolean
-    retainAssistantOnToolContinuation: boolean
-    finishIncludesTool: boolean
-    ownedContinuationDecision: boolean | undefined
-  }) {
-    const toolContinuation =
-      input.retainAssistantOnToolContinuation &&
-      input.finishIncludesTool &&
-      input.continuationIsSafe &&
-      input.ownedContinuationDecision !== false
-    const ownedContinuation = !toolContinuation && input.ownedContinuationDecision === true
-    return {
-      toolContinuation,
-      ownedContinuation,
-      retainAssistant: toolContinuation || ownedContinuation,
-    }
-  }
-
-  export const ContinuationTestHooks = { continuationRetention }
-
-  const log = Log.create({ service: "session.processor" })
-
-  export class ProcessorLostPartsError extends Error {
-    constructor(public readonly partIDs: string[]) {
-      super(`SessionProcessor lost open tool parts: ${partIDs.join(", ")}`)
-      this.name = "ProcessorLostPartsError"
-    }
-  }
-
-  export class ProcessorUnsafeRetryError extends Error {
-    constructor(
-      public readonly attempt: number,
-      public readonly partIDs: string[],
-      public override readonly cause: unknown,
-    ) {
-      const causes: string[] = []
-      const seen = new Set<Error>()
-      let current = cause
-      while (current !== undefined) {
-        if (!(current instanceof Error)) {
-          causes.push(String(current))
-          break
-        }
-        if (seen.has(current)) {
-          causes.push("[circular error cause]")
-          break
-        }
-        seen.add(current)
-        const code = Object.getOwnPropertyDescriptor(current, "code")?.value
-        causes.push(`${current.name}: ${current.message}${typeof code === "string" ? ` (code=${code})` : ""}`)
-        current = current.cause
-      }
-      const retryCause = ProviderError.redactSensitiveProviderText(causes.join(" <- "))
-      super(
-        `SessionProcessor cannot retry activity attempt ${attempt} inside the same assistant message after tool execution started. Created parts: ${partIDs.join(", ") || "(none)"}. Retry cause: ${retryCause}`,
-      )
-      this.name = "ProcessorUnsafeRetryError"
-    }
-  }
-
-  export class ProcessorConvergenceError extends Error {
-    constructor(public readonly evidence: ToolPersistenceConvergenceFailure) {
-      super(
-        `SessionProcessor could not persist the canonical failure on Tool parts: ${evidence.unconverged_part_ids.join(", ")}`,
-      )
-      this.name = "ProcessorConvergenceError"
-    }
-  }
-
-  type AssistantMessageSnapshot = {
-    cost: number
-    tokens: Message.Assistant["tokens"]
-    billing?: Message.Assistant["billing"]
-    finish?: Message.Assistant["finish"]
-    error?: Message.Assistant["error"]
-  }
-
-  function createPartPublisher(
-    publish: (signal: AbortSignal) => Promise<void>,
-    report?: (error: unknown) => void,
-  ) {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let active: Promise<void> | undefined
-    let failure: unknown
-
-    const schedule = (signal: AbortSignal) => {
-      if (timer || signal.aborted || failure !== undefined) return
-      const scheduled = setTimeout(async () => {
-        // Later deltas can queue one batch while a slow subscriber holds the last.
-        await active
-        if (timer !== scheduled) return
-        timer = undefined
-        if (signal.aborted || failure !== undefined) return
-        active = publish(signal).catch((error) => {
-          if (signal.aborted && error === signal.reason) return
-          if (report) report(error)
-          else failure = error
-        })
-      }, 200)
-      timer = scheduled
-    }
-    const join = async () => {
-      await active
-      if (failure !== undefined) throw failure
-    }
-    const settle = () => {
-      if (timer) clearTimeout(timer)
-      timer = undefined
-      return join()
-    }
-    return { schedule, join, settle }
-  }
-
-  type AttemptWriteScope = {
-    createdPartIDs: Set<string>
-    toolCallIDs: Set<string>
-    toolExecutionStarted: boolean
-    messageSnapshot: AssistantMessageSnapshot
-  }
+  export const ProcessorLostPartsError = parts.ProcessorLostPartsError
+  export type ProcessorLostPartsError = parts.ProcessorLostPartsError
+  export const ProcessorUnsafeRetryError = parts.ProcessorUnsafeRetryError
+  export type ProcessorUnsafeRetryError = parts.ProcessorUnsafeRetryError
+  export const ProcessorConvergenceError = parts.ProcessorConvergenceError
+  export type ProcessorConvergenceError = parts.ProcessorConvergenceError
 
   export type Info = Awaited<ReturnType<typeof create>>
 
@@ -306,38 +161,37 @@ export namespace SessionProcessor {
       | undefined
     >
   }) {
-    const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
-    const withWrites = Session.processorWrites(input.sessionID, statusOwner.promptGenerationOwner)
-    // Scope prompt-generation write authority strictly to direct Session persistence
-    // mutations so tool executions, detached workers, LLM streams, and Bus subscribers
-    // never inherit this turn's AsyncLocalStorage generation across turns.
-    const processorSession = {
-      updatePart: (...args: Parameters<typeof Session.updatePart>) =>
-        withWrites(() => Session.updatePart(...args)),
-      updatePartWithSignal: (...args: Parameters<typeof Session.updatePartWithSignal>) =>
-        withWrites(() => Session.updatePartWithSignal(...args)),
-      removePart: (...args: Parameters<typeof Session.removePart>) =>
-        withWrites(() => Session.removePart(...args)),
-      persistCompletedToolResult: (...args: Parameters<typeof Session.persistCompletedToolResult>) =>
-        withWrites(() => Session.persistCompletedToolResult(...args)),
-      persistMessageSources: (...args: Parameters<typeof persistMessageSources>) =>
-        withWrites(() => persistMessageSources(...args)),
-      updateMessage: (...args: Parameters<typeof Session.updateMessage>) =>
-        withWrites(() => Session.updateMessage(...args)),
-      publishCompactionCheckpoint: (...args: Parameters<typeof Session.publishCompactionCheckpoint>) =>
-        withWrites(() => Session.publishCompactionCheckpoint(...args)),
-      persistMessageWithCommitInTransaction: (
-        ...args: Parameters<typeof Session.persistMessageWithCommitInTransaction>
-      ) => withWrites(() => Session.persistMessageWithCommitInTransaction(...args)),
-    }
+    const toolState = createProcessorToolState(input)
+    const {
+      statusOwner,
+      processorSession,
+      activeToolParts,
+      mcpAppToolLifecycles,
+      mcpAppCalls,
+      toolPauseOwner,
+      withToolPartLock,
+      publishToolInputDraft,
+      retireToolInputDraft,
+      persistedToolPart,
+      priorToolPart,
+      openPartForFailure,
+      preserveSelfCommittedToolPart,
+      openToolParts,
+      toolStartTime,
+      failToolPart,
+      convergeOpenToolParts,
+      removeAttemptPart,
+      discardToolInputDraft,
+      discardPendingToolInputDrafts,
+      completeToolPart,
+      beginToolBatch,
+      endToolBatch,
+      observeWorkspaceAccess,
+      captureStepEnd,
+      publishSnapshotPatch,
+    } = toolState
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
     if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
-    const activeToolParts = new Map<string, Message.ToolPart>()
-    const mcpAppToolLifecycles = new Map<string, McpAppToolLifecycleController>()
-    const mcpAppCalls = new Map<string, McpAppToolLifecycleController>()
-    const toolPartLocks = new Map<string, Promise<void>>()
-    const toolPauseOwner = (toolCallID: string) => `tool-call:${toolCallID}`
-    let activeBatchMonitor: ToolExecutionBatchMonitor | undefined
     let activePhase1ToolAdmission:
       | {
           resolveStagedPart: (
@@ -348,362 +202,6 @@ export namespace SessionProcessor {
           onDurableToolRequestPersisted: () => void
         }
       | undefined
-
-    const withToolPartLock = async <T>(toolCallID: string, fn: () => Promise<T>): Promise<T> => {
-      const previous = toolPartLocks.get(toolCallID)
-      let release!: () => void
-      const current = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      toolPartLocks.set(toolCallID, current)
-      try {
-        if (previous) await previous.catch(() => {})
-        return await fn()
-      } finally {
-        release()
-        if (toolPartLocks.get(toolCallID) === current) toolPartLocks.delete(toolCallID)
-      }
-    }
-
-    // A Provider input draft is live transport, not an admitted Tool request.
-    // Publish a complete snapshot so a new subscriber can render it without
-    // reconstructing an unpersisted Part from orphan incremental deltas.
-    const publishToolInputDraft = async (part: Message.ToolPart, signal?: AbortSignal) => {
-      signal?.throwIfAborted()
-      if (part.state.status !== "pending") return
-      await Bus.publish(
-        Message.Event.PartUpdated,
-        {
-          orderKey: timelineMessageOrderKey({ info: input.assistantMessage }),
-          part: {
-            ...part,
-            orderKey: timelinePartOrderKey({
-              id: part.id,
-              timeCreated: Math.max(input.assistantMessage.time.created, part.state.time.start),
-            }),
-          },
-        },
-        { signal },
-      )
-      signal?.throwIfAborted()
-    }
-    const retireToolInputDraft = async (part: Message.ToolPart | undefined, signal?: AbortSignal) => {
-      signal?.throwIfAborted()
-      if (part?.state.status !== "pending") return
-      await Bus.publish(
-        Message.Event.PartRemoved,
-        {
-          sessionID: part.sessionID,
-          messageID: part.messageID,
-          partID: part.id,
-          partType: "tool",
-        },
-        { signal },
-      )
-      signal?.throwIfAborted()
-    }
-
-    // Completed calls leave the active map. A redelivery must reuse the durable
-    // Part for this message and call ID to preserve the provider's result pairing.
-    const persistedToolPart = (callID: string) =>
-      MessageStore.toolPartByCall({ sessionID: input.sessionID, messageID: input.assistantMessage.id, callID })
-    const priorToolPart = (callID: string) => activeToolParts.get(callID) ?? persistedToolPart(callID)
-
-    // A concurrent owner may have finalized this exact request while execution
-    // was being admitted. Drafts still live only in the current processor.
-    const openPartForFailure = (callID: string) => {
-      const active = activeToolParts.get(callID)
-      if (active?.state.status === "pending") return active
-      const stored = persistedToolPart(callID)
-      if (active && stored?.id !== active.id) throw new Error(`Tool request changed for call ${callID}`)
-      if (stored?.state.status === "running") return stored
-      activeToolParts.delete(callID)
-    }
-
-    const preserveSelfCommittedToolPart = (
-      part: Message.ToolPart | undefined,
-      toolName: string,
-      toolInput?: unknown,
-      toolDef?: object,
-    ): Message.ToolPart | undefined => {
-      if (!part || part.state.status !== "completed") return undefined
-      const partSelfCommitted = isSelfCommittedToolMetadata(part.state.metadata)
-      const toolSelfCommitted = isSelfCommittedCompletionTool(toolDef)
-      if (!partSelfCommitted && !toolSelfCommitted) return undefined
-      if (part.tool !== toolName) {
-        throw new Error(`Self-committed Tool call ${part.callID} changed Tool identity from ${part.tool} to ${toolName}.`)
-      }
-      if (
-        toolInput !== undefined &&
-        canonicalJSONValue(part.state.input) !== canonicalJSONValue(cloneToolInputForPersistence(toolInput))
-      ) {
-        throw new Error(`Self-committed Tool call ${part.callID} changed persisted input during replay.`)
-      }
-      return part
-    }
-
-    const confirmSelfCommittedCompletion = (
-      part: Message.ToolPart,
-      value: {
-        input?: unknown
-        output: { output: string; title: string; metadata: Record<string, unknown> }
-      },
-      toolDef?: object,
-    ): boolean => {
-      if (part.state.status !== "completed") return false
-      if (!isSelfCommittedToolMetadata(part.state.metadata) && !isSelfCommittedCompletionTool(toolDef)) return false
-      const resolvedInput = value.input === undefined ? part.state.input : cloneToolInputForPersistence(value.input)
-      if (
-        canonicalJSONValue(part.state.input) !== canonicalJSONValue(resolvedInput) ||
-        part.state.output !== value.output.output ||
-        part.state.title !== value.output.title ||
-        canonicalJSONValue(part.state.metadata) !== canonicalJSONValue(value.output.metadata)
-      ) {
-        throw new Error(`Self-committed Tool call ${part.callID} replay result changed after its CAS completion.`)
-      }
-      return true
-    }
-
-    const openToolParts = () =>
-      MessageStore.openToolParts({ sessionID: input.sessionID, messageID: input.assistantMessage.id })
-
-    const toolStartTime = (part: Message.ToolPart): number => part.state.time.start
-    const failToolPart = async (part: Message.ToolPart, failure: ToolFailureCause): Promise<void> => {
-      if (await recoverCompletedToolResult(part)) {
-        activeToolParts.delete(part.callID)
-        return
-      }
-      const start = toolStartTime(part)
-      await processorSession.updatePart({
-        ...part,
-        state: {
-          status: "error",
-          input: part.state.input,
-          failure,
-          time: Message.completedToolTime(start),
-        },
-      })
-      activeToolParts.delete(part.callID)
-    }
-
-    const convergeOpenToolParts = async (
-      failure: ToolFailureCause,
-      occurrence: FailureOccurrenceAnchor,
-    ): Promise<ProcessorConvergenceError | undefined> => {
-      let parts: Message.ToolPart[]
-      try {
-        parts = openToolParts()
-      } catch (error) {
-        return new ProcessorConvergenceError(
-          ToolPersistenceConvergenceFailure.parse({
-            failure_occurrence: occurrence,
-            unconverged_part_ids: [],
-            write_errors: [],
-            inspection_error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-          }),
-        )
-      }
-      const writeErrors: Array<{ part_id: string; message: string }> = []
-      for (const part of parts) {
-        try {
-          await failToolPart(part, failure)
-        } catch (error) {
-          writeErrors.push({
-            part_id: part.id,
-            message: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-          })
-        }
-      }
-      let persisted: Message.Part[]
-      try {
-        persisted = await MessageStore.parts(input.assistantMessage.id)
-      } catch (error) {
-        return new ProcessorConvergenceError(
-          ToolPersistenceConvergenceFailure.parse({
-            failure_occurrence: occurrence,
-            unconverged_part_ids: [],
-            write_errors: writeErrors,
-            inspection_error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-          }),
-        )
-      }
-      const byID = new Map(persisted.map((part) => [part.id, part]))
-      const unconverged = parts.filter((part) => {
-        const stored = byID.get(part.id)
-        if (stored?.type !== "tool") return true
-        if (stored.state.status === "completed") return false
-        if (stored.state.status !== "error") return true
-        const storedOccurrence = stored.state.failure.data?.failure_occurrence as FailureOccurrenceAnchor | undefined
-        return !storedOccurrence || !sameFailureOccurrence(storedOccurrence, occurrence)
-      })
-      for (const part of parts) {
-        if (!unconverged.some((candidate) => candidate.id === part.id)) activeToolParts.delete(part.callID)
-      }
-      if (writeErrors.length === 0 && unconverged.length === 0) return
-      return new ProcessorConvergenceError(
-        ToolPersistenceConvergenceFailure.parse({
-          failure_occurrence: occurrence,
-          unconverged_part_ids: unconverged.map((part) => part.id),
-          write_errors: writeErrors,
-        }),
-      )
-    }
-
-    /**
-     * Remove one attempt-created Part during rollback, treating an
-     * already-absent Part as done. Convergence discard and retry cleanup can
-     * both roll back the same draft (luna9: the second removal's NotFoundError
-     * killed the retry itself, and the session died silently 15 minutes into a
-     * recoverable stall), and an absent Part is exactly the state rollback
-     * seeks. Any other failure still propagates.
-     */
-    const removeAttemptPart = async (input: { sessionID: string; messageID: string; partID: string }) => {
-      try {
-        await processorSession.removePart(input)
-      } catch (error) {
-        if (NotFoundError.isInstance(error)) {
-          log.warn("attempt part rollback found the part already removed", {
-            sessionID: input.sessionID,
-            messageID: input.messageID,
-            partID: input.partID,
-          })
-          return
-        }
-        throw error
-      }
-    }
-
-    const discardToolInputDraft = async (part: Message.ToolPart, reason: string): Promise<void> => {
-      if (part.state.status !== "pending") {
-        throw new Error(`Tool input draft ${part.id} is ${part.state.status}, not pending`)
-      }
-      const lifecycle = mcpAppCalls.get(part.callID)
-      if (lifecycle) {
-        await lifecycle.cancel(part.callID, part.state.input as Record<string, unknown>, reason)
-        mcpAppCalls.delete(part.callID)
-      }
-      await retireToolInputDraft(part)
-      activeToolParts.delete(part.callID)
-    }
-
-    const discardPendingToolInputDrafts = async (reason: string): Promise<void> => {
-      const drafts = [...activeToolParts.values()].filter((part) => part.state.status === "pending")
-      for (const draft of drafts) await discardToolInputDraft(draft, reason)
-    }
-
-    const completeToolPart = async (
-      value: {
-        toolCallId: string
-        input?: unknown
-        output: CanonicalToolResult
-        signal?: AbortSignal
-      },
-      onPartCreated: (partID: string) => void = () => {},
-      toolDef?: object,
-    ): Promise<ToolResultControl | undefined> => {
-      const { metadata, attachments, display, sources } = value.output
-      const control = toolResultControl(metadata)
-      await withToolPartLock(value.toolCallId, async () => {
-        const persisted = persistedToolPart(value.toolCallId)
-        const persistedSelfCommitted =
-          persisted?.state.status === "completed" &&
-          (isSelfCommittedToolMetadata(persisted.state.metadata) || isSelfCommittedCompletionTool(toolDef))
-        const match = persistedSelfCommitted ? persisted : (activeToolParts.get(value.toolCallId) ?? persisted)
-        if (match && confirmSelfCommittedCompletion(match, value, toolDef)) {
-          // Replays skip the result writer that validates fresh source payloads.
-          if (Array.isArray(sources)) for (const source of sources) Message.SourcePayload.parse(source)
-          activeToolParts.delete(value.toolCallId)
-          return
-        }
-        if (!match || (match.state.status !== "running" && match.state.status !== "pending")) {
-          throw new Error(`Open ToolPart not found for Tool call ${value.toolCallId}`)
-        }
-        const resolvedInput = value.input === undefined ? match.state.input : cloneToolInputForPersistence(value.input)
-        const completed = await processorSession.persistCompletedToolResult({
-          tool: { ...match, state: {
-            status: "completed",
-            input: resolvedInput,
-            output: value.output.output,
-            metadata,
-            title: value.output.title,
-            time: Message.completedToolTime(toolStartTime(match)),
-            attachments: Array.isArray(attachments) ? attachments : undefined,
-          } },
-          publications: value.output.publications,
-          mcpAppResult: mcpAppToolLifecycles.has(match.tool) ? value.output : undefined,
-          signal: value.signal ?? input.abort,
-          display: Array.isArray(display) ? display : undefined,
-          sources: Array.isArray(sources) ? sources : undefined,
-        })
-        activeToolParts.delete(value.toolCallId)
-        for (const part of completed.parts) onPartCreated(part.id)
-      })
-      mcpAppCalls.delete(value.toolCallId)
-      return control
-    }
-
-    let pendingSnapshot: { before: string; after?: string } | undefined
-    let stepSnapshotPromise: Promise<void> | undefined
-
-    function beginToolBatch(idleMs: number) {
-      const monitor = createToolExecutionBatchMonitor({
-        idleMs,
-        signal: input.abort,
-        publishActivityMonitor: activity => SessionStatus.registerActivityMonitor(input.sessionID, activity),
-      })
-      activeBatchMonitor = monitor
-      return monitor
-    }
-
-    function endToolBatch(monitor: ToolExecutionBatchMonitor) {
-      if (activeBatchMonitor === monitor) {
-        activeBatchMonitor = undefined
-        stepSnapshotPromise = undefined
-      }
-      monitor.dispose()
-    }
-
-    function observeWorkspaceAccess(tool: string, args: unknown) {
-      if (!activeBatchMonitor) return
-      if (mcpAppToolLifecycles.has(tool) || !isWorkspaceReadOnlyBuiltin(tool, args)) {
-        return stepSnapshotPromise ??= captureStepStart(activeBatchMonitor.signal)
-      }
-    }
-
-    async function captureStepStart(signal: AbortSignal) {
-      signal.throwIfAborted()
-      const before = await Snapshot.track()
-      signal.throwIfAborted()
-      if (before) pendingSnapshot = { before }
-    }
-
-    async function captureStepEnd() {
-      if (!pendingSnapshot) return
-      const { before } = pendingSnapshot
-      // A failed capture must not be replaced by a later view of the worktree.
-      pendingSnapshot = undefined
-      const after = await Snapshot.trackRequired()
-      pendingSnapshot = { before, after }
-      return after
-    }
-
-    async function publishSnapshotPatch() {
-      const step = pendingSnapshot
-      pendingSnapshot = undefined
-      if (!step) return false
-      const patch = await Snapshot.patch(step.before, step.after)
-      Snapshot.assertPatchEvidenceIntegrity(patch)
-      if (!patch.files.length) return false
-      await processorSession.updatePart({
-        id: Identifier.ascending("part"),
-        messageID: input.assistantMessage.id,
-        sessionID: input.sessionID,
-        type: "patch",
-        hash: patch.hash,
-        files: patch.files,
-      })
-      return true
-    }
 
     let needsCompaction = false
     function recordFailure(error: NonNullable<Message.Assistant["error"]>) {
@@ -731,10 +229,10 @@ export namespace SessionProcessor {
       },
       observeWorkspaceAccess,
       holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline) {
-        if (!activeBatchMonitor) {
+        if (!toolState.activeBatchMonitor) {
           throw new Error("Execution deadline requires the exact active SDK Tool call")
         }
-        activeBatchMonitor.holdDeadline(toolCallID, deadline)
+        toolState.activeBatchMonitor.holdDeadline(toolCallID, deadline)
       },
       registerMcpAppToolLifecycle(toolName: string, lifecycle: McpAppToolLifecycleController) {
         return registerMcpAppToolLifecycleController(mcpAppToolLifecycles, toolName, lifecycle)
@@ -2362,7 +1860,7 @@ export namespace SessionProcessor {
           // model response or sealing the owning Task's accepted source.
           if (requestDeferred && !input.assistantMessage.error) return "deferred"
           await closeOpenParts()
-          if (pendingSnapshot) {
+          if (toolState.hasPendingSnapshot) {
             try {
               await publishSnapshotPatch()
             } catch (e) {

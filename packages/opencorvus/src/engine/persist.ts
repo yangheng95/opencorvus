@@ -1,10 +1,7 @@
 import { Identifier } from "@/id/id"
-import { diagnosticExcerpt } from "@/util/utf8"
-import { MAX_LOG_ERROR_TEXT_CHARS } from "@/util/log-safety"
 import { releaseControlLeaseInTransaction } from "./control-lease"
 import { isDeepStrictEqual } from "node:util"
 import { Database, and, eq, sql } from "@/storage/db"
-import { Event } from "./model"
 import {
   EngineArtifactTable,
   EngineBuildObservationCleanupTable,
@@ -12,13 +9,10 @@ import {
   EngineGoalTable,
   EngineTaskTable,
 } from "./engine.sql"
-import type { ToolFailureCause } from "@/session/tool-failure-cause"
 import { createIntegrityReviewArtifactPayload } from "@/integrity/review-artifact"
 import type { IntegrityReview } from "@/integrity/team-schema"
-import { EngineProtocol } from "./protocol"
-import { insertEngineArtifact, recordEngineArtifact } from "./artifact"
-import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
-import { assertCurrentDeliverySliceRevisionIDs, findGoal, type GoalRow } from "./store"
+import { insertEngineArtifact } from "./artifact"
+import { assertCurrentDeliverySliceRevisionIDs } from "./store"
 import type { BuildFileObservation } from "@/snapshot/types"
 import {
   ArchitectContractGraphSchema,
@@ -35,16 +29,8 @@ import {
   GoalGraphProjectionArtifactPayloadSchema,
   GoalGraphRemovalSchema,
   type GoalGraphRemoval,
-  type GoalGraphMutationProducer,
   type GoalGraphProjectionConflict,
 } from "./goal-graph-projection"
-import {
-  ResearchBriefSchema,
-  validateResearchBriefIntegrity,
-  validateResearchBriefTaskBoundary,
-  type ResearchBrief,
-} from "@/research/schema"
-import { ResearchPartialDraftSchema, type ResearchPartialDraft } from "@/research/output-tools"
 import {
   RequirementCoverageDeclarationSchema,
   RequirementCoverageReceiptSchema,
@@ -55,22 +41,9 @@ import {
 } from "@/requirements/types"
 import { IntentAnalysisArtifactPayloadSchema, type IntentAnalysisArtifactPayload } from "@/intent-analysis/artifact"
 import { assertTaskAssistantProducerMessage } from "./producer-turn"
-import {
-  ArtifactConsumptionProvenanceSchema,
-  EngineArtifactEnvelopeSchema,
-  EngineArtifactLocatorSchema,
-  type ArtifactReadLocator,
-  type EngineArtifactLocator,
-} from "@opencorvus-ai/plugin/artifact-catalog"
+import { EngineArtifactLocatorSchema, type ArtifactReadLocator, type EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { requireEngineArtifactByLocator } from "./engine-artifact-version-facts"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import type { TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
-import { FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE, FRONTEND_RESEARCH_BRIEF_PRODUCER } from "./artifact-catalog-constants"
-import {
-  FrontendResearchBriefArtifactPayloadSchema,
-  parseFrontendResearchBriefArtifactEnvelope,
-  type FrontendResearchVisualEvidence,
-} from "@/research/frontend-research-artifact"
 import { researchEvidenceRefsForArtifactLocators } from "@/research/evidence-ref-projection"
 import { artifactProvenanceForAgentTurn } from "@/agent/artifact-read-facts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -89,7 +62,6 @@ import {
   acceptanceContractIDs,
   assertArchitectReferenceIntegrity,
   relevantGraphSlice,
-  stableJSONStringify,
   goalContractSignature,
   mapArchitectFidelity,
   goalFidelitySlice,
@@ -97,31 +69,29 @@ import {
   selectedPriorProjection,
   exactPriorContractGraphFromProjection,
 } from "./goal-graph-integrity"
+import { artifactConsumptionProvenance, insertOrReuseExactEngineArtifact } from "./persist-research"
+import { goalSlug } from "./goal-mutation"
+
+export {
+  ResearchArtifactContractError,
+  persistTaskResearchBrief,
+  persistTaskFrontendResearchBrief,
+  persistTaskResearchPartial,
+} from "./persist-research"
+export {
+  recordOrchestratorStreamError,
+  type TaskInfrastructureErrorInput,
+  recordTaskInfrastructureErrorInTransaction,
+  recordTaskInfrastructureError,
+  recordToolExecuteError,
+} from "./persist-failures"
+export {
+  type ApplyGoalGraphMutationInput,
+  type ApplyGoalGraphMutationResult,
+  applyGoalGraphMutationInTransaction,
+} from "./goal-mutation"
+
 export { GoalGraphProjectionConflictError } from "./goal-graph-integrity"
-
-function artifactConsumptionProvenance(input: {
-  observedArtifactLocators?: readonly ArtifactReadLocator[]
-  sourceArtifactLocators?: readonly ArtifactReadLocator[]
-}) {
-  return ArtifactConsumptionProvenanceSchema.parse({
-    observed_artifact_locators: input.observedArtifactLocators ?? [],
-    source_artifact_locators: input.sourceArtifactLocators ?? [],
-  })
-}
-
-/**
- * Derive a human-readable slug from a goal title. Display-only — goal_id
- * remains the sole identity. Immutable once set.
- */
-function goalSlug(title: string): string {
-  return (
-    title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "goal"
-  )
-}
 
 export function persistRequirementSet(
   db: Database.TxOrDb,
@@ -788,543 +758,6 @@ export function persistArchitectGoalProjection(
   }
 }
 
-type GoalMutationContractValues = Partial<
-  Pick<
-    typeof EngineGoalTable.$inferInsert,
-    "title" | "objective" | "acceptance_specs" | "owned_paths" | "priority" | "kind"
-  >
->
-
-export type ApplyGoalGraphMutationInput = {
-  taskID: string
-  producer: GoalGraphMutationProducer
-  now?: number
-  mutation:
-    | { operation: "add"; goal: GoalRowInput }
-    | { operation: "modify"; goalID: string; values: GoalMutationContractValues }
-    | { operation: "remove"; goalID: string }
-}
-
-export type ApplyGoalGraphMutationResult =
-  | {
-      status: "unchanged"
-      goalID: string
-      goalGraphProjectionArtifactLocator: EngineArtifactLocator
-    }
-  | {
-      status: "applied"
-      goalID?: string
-      supersedeOf?: string
-      goalGraphProjectionArtifactLocator: EngineArtifactLocator
-    }
-
-export function applyGoalGraphMutationInTransaction(
-  db: Database.TxOrDb,
-  input: ApplyGoalGraphMutationInput,
-): ApplyGoalGraphMutationResult {
-  if (input.producer.operation !== input.mutation.operation) {
-    throw new Error(
-      `GoalGraph producer operation ${input.producer.operation} does not match mutation ${input.mutation.operation}`,
-    )
-  }
-  const now = input.now ?? Date.now()
-  const current = currentGoalGraphProjection(db, input.taskID)
-  const currentLocator = current
-    ? EngineArtifactLocatorSchema.parse({
-        source: "engine_artifact",
-        artifact_id: current.row.id,
-        catalog_revision: current.row.catalog_revision,
-        expected_sha256: current.row.payload_sha256,
-      })
-    : null
-  const currentGoalIDs = current?.payload.projection?.goal_revision_ids ?? []
-  const allGoals = db.select().from(EngineGoalTable).where(eq(EngineGoalTable.task_id, input.taskID)).all()
-  const goalsByID = new Map(allGoals.map((goal) => [goal.id, goal]))
-  const currentGoalsByID = new Map(
-    currentGoalIDs.map((goalID) => {
-      const goal = goalsByID.get(goalID)
-      if (!goal) {
-        throw new Error(`Current GoalGraph projection ${current?.row.id} references missing Goal ${goalID}`)
-      }
-      return [goalID, goal] as const
-    }),
-  )
-  const graphBinding = exactArtifactLocatorBinding(db, {
-    taskID: input.taskID,
-    locator: current?.payload.contract_graph_artifact_locator ?? undefined,
-    kind: "architect_contract_graph",
-  })
-  const graphRow = graphBinding.row ?? undefined
-  const graphPayload = graphRow ? parseGraphPayloadInTransaction(graphRow) : undefined
-  const requirementSet = exactArtifactLocatorBinding(db, {
-    taskID: input.taskID,
-    locator: graphPayload?.requirement_set_artifact_locator ?? undefined,
-    kind: "requirement_set",
-  })
-  const nextMembership = [...currentGoalIDs]
-  let goalID: string | undefined
-  let supersedeOf: string | undefined
-  let removals: GoalGraphRemoval[] = []
-  const nextGoalRows: GoalRow[] = []
-  let finding:
-    | {
-        code:
-          | "architect_graph_not_reauthored_after_goal_add"
-          | "architect_graph_not_reauthored_after_goal_modify"
-          | "architect_graph_references_removed_goal"
-        message: string
-      }
-    | undefined
-
-  const insertRevision = (goal: GoalRow, values: GoalMutationContractValues, reason: string) => {
-    const id = Identifier.ascending("goal")
-    const title = values.title ?? goal.title
-    db.insert(EngineGoalTable)
-      .values({
-        ...goal,
-        id,
-        title,
-        slug: title === goal.title ? goal.slug : goalSlug(title),
-        objective: values.objective ?? goal.objective,
-        acceptance_specs: values.acceptance_specs ?? goal.acceptance_specs,
-        owned_paths: values.owned_paths ?? goal.owned_paths,
-        priority: values.priority ?? goal.priority,
-        kind: values.kind ?? goal.kind,
-        requirement_set_artifact_id: requirementSet.id,
-        requirement_set_artifact_revision: requirementSet.revision,
-        requirement_set_artifact_sha256: requirementSet.sha256,
-        contract_graph_artifact_id: graphBinding.id,
-        contract_graph_artifact_revision: graphBinding.revision,
-        contract_graph_artifact_sha256: graphBinding.sha256,
-        supersede_of: goal.id,
-        metadata: {
-          ...(goal.metadata ?? {}),
-          revision_reason: reason,
-        },
-        time_created: now,
-        time_updated: now,
-      })
-      .run()
-    const inserted = db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, id)).get()
-    if (!inserted) throw new Error(`Goal revision ${id} was not persisted`)
-    goalsByID.set(id, inserted)
-    nextGoalRows.push(inserted)
-    return inserted
-  }
-
-  if (input.mutation.operation === "add") {
-    const id = input.mutation.goal.goalID ?? Identifier.ascending("goal")
-    if (goalsByID.has(id)) throw new Error(`GoalGraph add Goal ID already exists: ${id}`)
-    const orderIndex = allGoals.reduce((maximum, goal) => Math.max(maximum, goal.order_index), -1) + 1
-    db.insert(EngineGoalTable)
-      .values({
-        id,
-        task_id: input.taskID,
-        requirement_set_artifact_id: requirementSet.id,
-        requirement_set_artifact_revision: requirementSet.revision,
-        requirement_set_artifact_sha256: requirementSet.sha256,
-        contract_graph_artifact_id: graphBinding.id,
-        contract_graph_artifact_revision: graphBinding.revision,
-        contract_graph_artifact_sha256: graphBinding.sha256,
-        title: input.mutation.goal.title,
-        slug: goalSlug(input.mutation.goal.title),
-        objective: input.mutation.goal.objective,
-        acceptance_specs: input.mutation.goal.acceptance_specs,
-        owned_paths: input.mutation.goal.owned_paths ?? [],
-        kind: input.mutation.goal.kind ?? "feature",
-        metadata: input.mutation.goal.metadata ?? {},
-        priority: input.mutation.goal.priority ?? "blocking",
-        source: input.mutation.goal.source ?? "system",
-        supersede_of: null,
-        order_index: orderIndex,
-        time_created: now,
-        time_updated: now,
-      })
-      .run()
-    const inserted = db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, id)).get()
-    if (!inserted) throw new Error(`Goal ${id} was not persisted`)
-    goalsByID.set(id, inserted)
-    nextGoalRows.push(inserted)
-    nextMembership.push(id)
-    goalID = id
-    finding = {
-      code: "architect_graph_not_reauthored_after_goal_add",
-      message: `Goal ${id} was added by ${input.producer.kind}; the referenced Architect graph was not rewritten by this command.`,
-    }
-  } else {
-    const target = currentGoalsByID.get(input.mutation.goalID)
-    if (!target) {
-      throw new Error(`Goal ${input.mutation.goalID} is not an exact member of the current GoalGraph`)
-    }
-    if (input.producer.target_goal_id !== null && input.producer.target_goal_id !== target.id) {
-      throw new Error(
-        `GoalGraph producer target ${input.producer.target_goal_id} does not match mutation target ${target.id}`,
-      )
-    }
-    const targetIndex = nextMembership.indexOf(target.id)
-    if (input.mutation.operation === "modify") {
-      const values = input.mutation.values
-      const changed = Object.entries(values).some(
-        ([key, value]) =>
-          value !== undefined && stableJSONStringify(value) !== stableJSONStringify(target[key as keyof GoalRow]),
-      )
-      if (!changed) {
-        if (!currentLocator) {
-          throw new Error(`Goal ${target.id} has no current GoalGraph projection`)
-        }
-        return {
-          status: "unchanged",
-          goalID: target.id,
-          goalGraphProjectionArtifactLocator: currentLocator,
-        }
-      }
-      const revised = insertRevision(target, values, input.producer.reason)
-      nextMembership[targetIndex] = revised.id
-      goalID = revised.id
-      supersedeOf = target.id
-      finding = {
-        code: "architect_graph_not_reauthored_after_goal_modify",
-        message: `Goal ${target.id} was revised as ${revised.id} by ${input.producer.kind}; the referenced Architect graph remains immutable provenance.`,
-      }
-    } else {
-      nextMembership.splice(targetIndex, 1)
-      removals = [{ goal_id: target.id, reason: input.producer.reason }]
-      goalID = target.id
-      finding = {
-        code: "architect_graph_references_removed_goal",
-        message: `Goal ${target.id} was removed by ${input.producer.kind}; any references in the immutable Architect graph remain visible until Architect re-entry.`,
-      }
-    }
-  }
-
-  const projectionArtifactID = Identifier.ascending("artifact")
-  const projectionPayload = GoalGraphProjectionArtifactPayloadSchema.parse({
-    producer: input.producer,
-    observed_artifact_locators: [],
-    source_artifact_locators: [],
-    prior_projection_artifact_locator: currentLocator,
-    contract_graph_artifact_locator: current?.payload.contract_graph_artifact_locator ?? null,
-    projection: {
-      goal_revision_ids: nextMembership,
-      removals,
-    },
-    projected_goals: nextMembership.map((goalID) => {
-      const goal = goalsByID.get(goalID)
-      if (!goal) throw new Error(`GoalGraph projection references missing Goal ${goalID}`)
-      return {
-        id: goal.id,
-        title: goal.title,
-        objective: goal.objective,
-        acceptance_specs: goal.acceptance_specs,
-        owned_paths: goal.owned_paths,
-        priority: goal.priority,
-        kind: goal.kind,
-        source: goal.source,
-      }
-    }),
-    candidate_goals: [],
-    candidate_removals: [],
-    findings: finding ? [finding] : [],
-    conflicts: [],
-    observed_current_projection_artifact_locator: null,
-  })
-  insertEngineArtifact(db, {
-    id: projectionArtifactID,
-    taskID: input.taskID,
-    kind: "goal_graph_projection",
-    label: "GoalGraphProjection",
-    payload: projectionPayload,
-    timeCreated: now,
-  })
-  const goalGraphProjectionArtifactLocator = insertedEngineArtifactLocator(db, {
-    taskID: input.taskID,
-    artifactID: projectionArtifactID,
-    kind: "goal_graph_projection",
-  })
-  return {
-    status: "applied",
-    goalID,
-    supersedeOf,
-    goalGraphProjectionArtifactLocator,
-  }
-}
-
-function persistResearchBrief(
-  db: Database.TxOrDb,
-  input: {
-    taskID: string
-    goalID?: string
-    brief: ResearchBrief
-    observedArtifactLocators?: ArtifactReadLocator[]
-    sourceArtifactLocators?: ArtifactReadLocator[]
-    now: number
-  },
-) {
-  return persistResearchBriefArtifact(db, {
-    ...input,
-    kind: "research_brief",
-  })
-}
-
-function persistFrontendResearchBrief(
-  db: Database.TxOrDb,
-  input: {
-    taskID: string
-    goalID?: string
-    brief: ResearchBrief
-    observedArtifactLocators?: ArtifactReadLocator[]
-    sourceArtifactLocators?: ArtifactReadLocator[]
-    artifactResources: {
-      resources: readonly TaskArtifactRef[]
-      resourceRoles: {
-        full_markdown: number
-        evidence_json: number
-        citation_map: number
-      }
-      visualEvidence: readonly FrontendResearchVisualEvidence[]
-    }
-    now: number
-  },
-) {
-  return persistResearchBriefArtifact(db, {
-    ...input,
-    kind: "frontend_research_brief",
-  })
-}
-
-export class ResearchArtifactContractError extends Error {
-  readonly issues: readonly {
-    code: "research_brief_integrity" | "research_brief_task_boundary"
-    path: readonly (string | number)[]
-    message: string
-  }[]
-
-  constructor(input: {
-    artifactKind: "research_brief" | "frontend_research_brief"
-    code: "research_brief_integrity" | "research_brief_task_boundary"
-    path: readonly (string | number)[]
-    message: string
-  }) {
-    super(`${input.artifactKind}: ${input.message}`)
-    this.name = "ResearchArtifactContractError"
-    this.issues = [
-      {
-        code: input.code,
-        path: [...input.path],
-        message: input.message,
-      },
-    ]
-  }
-}
-
-type ResearchBriefArtifactPersistenceInput = {
-  taskID: string
-  goalID?: string
-  brief: ResearchBrief
-  observedArtifactLocators?: ArtifactReadLocator[]
-  sourceArtifactLocators?: ArtifactReadLocator[]
-  now: number
-} & (
-  | {
-      kind: "research_brief"
-      artifactResources?: never
-    }
-  | {
-      kind: "frontend_research_brief"
-      artifactResources: {
-        resources: readonly TaskArtifactRef[]
-        resourceRoles: {
-          full_markdown: number
-          evidence_json: number
-          citation_map: number
-        }
-        visualEvidence: readonly FrontendResearchVisualEvidence[]
-      }
-    }
-)
-
-function persistResearchBriefArtifact(db: Database.TxOrDb, input: ResearchBriefArtifactPersistenceInput) {
-  if (input.goalID) {
-    const goal = findGoal(input.goalID)
-    if (!goal || goal.task_id !== input.taskID) {
-      throw new ResearchArtifactContractError({
-        artifactKind: input.kind,
-        code: "research_brief_task_boundary",
-        path: ["goal_id"],
-        message: `Goal ${input.goalID} is missing or belongs to another Task`,
-      })
-    }
-  }
-  const brief = ResearchBriefSchema.parse(input.brief)
-  const integrityError = validateResearchBriefIntegrity(brief)
-  if (integrityError) {
-    throw new ResearchArtifactContractError({
-      artifactKind: input.kind,
-      code: "research_brief_integrity",
-      path: [],
-      message: integrityError,
-    })
-  }
-  const boundaryError = validateResearchBriefTaskBoundary(brief, input.taskID)
-  if (boundaryError) {
-    throw new ResearchArtifactContractError({
-      artifactKind: input.kind,
-      code: "research_brief_task_boundary",
-      path: ["bundle"],
-      message: boundaryError,
-    })
-  }
-  const id = Identifier.ascending("artifact")
-  const provenance = artifactConsumptionProvenance(input)
-  const payload =
-    input.kind === "frontend_research_brief"
-      ? parseFrontendResearchBriefArtifactEnvelope(
-          EngineArtifactEnvelopeSchema.parse({
-            artifact_type: FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE,
-            schema_version: 1,
-            producer: FRONTEND_RESEARCH_BRIEF_PRODUCER,
-            payload: FrontendResearchBriefArtifactPayloadSchema.parse({
-              goal_id: input.goalID ?? null,
-              brief,
-              resource_roles: input.artifactResources.resourceRoles,
-              visual_evidence: input.artifactResources.visualEvidence,
-            }),
-            resources: input.artifactResources.resources,
-            ...provenance,
-          }),
-        ).envelope
-      : {
-          goal_id: input.goalID ?? null,
-          ...brief,
-          ...provenance,
-        }
-  insertEngineArtifact(db, {
-    id,
-    taskID: input.taskID,
-    kind: input.kind,
-    label: input.kind === "research_brief" ? "ResearchBrief" : "FrontendResearchBrief",
-    payload,
-    timeCreated: input.now,
-  })
-  return id
-}
-
-export function persistTaskResearchBrief(input: {
-  taskID: string
-  goalID?: string
-  brief: ResearchBrief
-  observedArtifactLocators?: ArtifactReadLocator[]
-  sourceArtifactLocators?: ArtifactReadLocator[]
-  now?: number
-}) {
-  return Database.use((db) =>
-    persistResearchBrief(db, {
-      taskID: input.taskID,
-      goalID: input.goalID,
-      brief: input.brief,
-      observedArtifactLocators: input.observedArtifactLocators,
-      sourceArtifactLocators: input.sourceArtifactLocators,
-      now: input.now ?? Date.now(),
-    }),
-  )
-}
-
-export function persistTaskFrontendResearchBrief(input: {
-  taskID: string
-  goalID?: string
-  brief: ResearchBrief
-  observedArtifactLocators?: ArtifactReadLocator[]
-  sourceArtifactLocators?: ArtifactReadLocator[]
-  artifactResources: {
-    resources: readonly TaskArtifactRef[]
-    resourceRoles: {
-      full_markdown: number
-      evidence_json: number
-      citation_map: number
-    }
-    visualEvidence: readonly FrontendResearchVisualEvidence[]
-  }
-  now?: number
-}) {
-  return Database.use((db) =>
-    persistFrontendResearchBrief(db, {
-      taskID: input.taskID,
-      goalID: input.goalID,
-      brief: input.brief,
-      observedArtifactLocators: input.observedArtifactLocators,
-      sourceArtifactLocators: input.sourceArtifactLocators,
-      artifactResources: input.artifactResources,
-      now: input.now ?? Date.now(),
-    }),
-  )
-}
-
-export function persistTaskResearchPartial(input: {
-  taskID: string
-  goalID?: string
-  kind: "research_brief" | "frontend_research_brief"
-  sessionID: string
-  finalMessageID: string
-  missing: string[]
-  draft: ResearchPartialDraft
-  observedArtifactLocators?: ArtifactReadLocator[]
-  sourceArtifactLocators?: ArtifactReadLocator[]
-  now?: number
-}) {
-  if (input.goalID) {
-    const goal = findGoal(input.goalID)
-    if (!goal || goal.task_id !== input.taskID) {
-      throw new ResearchArtifactContractError({
-        artifactKind: input.kind,
-        code: "research_brief_task_boundary",
-        path: ["goal_id"],
-        message: `Goal ${input.goalID} is missing or belongs to another Task`,
-      })
-    }
-  }
-  const draft = ResearchPartialDraftSchema.parse(input.draft)
-  const provenance = artifactConsumptionProvenance(input)
-  return recordEngineArtifact({
-    taskID: input.taskID,
-    kind: input.kind,
-    label: "partial",
-    payload: {
-      status: "partial",
-      goal_id: input.goalID ?? null,
-      session_id: input.sessionID,
-      final_message_id: input.finalMessageID,
-      ...provenance,
-      missing: [...input.missing],
-      draft,
-    },
-    timeCreated: input.now ?? Date.now(),
-  })
-}
-
-function insertOrReuseExactEngineArtifact(
-  db: Database.TxOrDb,
-  input: Parameters<typeof insertEngineArtifact>[1] & { id: string },
-): { id: string; inserted: boolean } {
-  const existing = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, input.id)).get()
-  if (!existing) return { id: insertEngineArtifact(db, input), inserted: true }
-  assertEngineArtifactPayloadIdentity({
-    id: existing.id,
-    kind: existing.kind,
-    payload: existing.payload,
-    payloadSHA256: existing.payload_sha256,
-    payloadBytes: existing.payload_bytes,
-  })
-  if (
-    existing.task_id !== input.taskID ||
-    existing.kind !== input.kind ||
-    existing.label !== input.label ||
-    !isDeepStrictEqual(existing.payload, input.payload)
-  ) {
-    throw new Error(`Engine Artifact ${input.id} exact publication identity drift`)
-  }
-  return { id: existing.id, inserted: false }
-}
-
 export function recordTaskLevelBuildHostObservation(input: {
   id: string
   taskID: string
@@ -1511,142 +944,5 @@ export function recordIntegrityReview(input: {
       timeCreated: now,
     })
     return id
-  })
-}
-
-/**
- * Record an orchestrator stream-error fact as an append-only artifact.
- *
- * Used when the orchestrator's own LLM stream aborts mid-decision (provider
- * onError, stream-idle watchdog, mid-stream protocol violation). Per rule 23
- * we do NOT transition the task to terminal `failed` on a transient stream
- * error and we do NOT auto-rewake from this artifact — both would be
- * state-machine reactions. The orchestrator reads the artifact via describe
- * on its next external wake and decides for itself whether to retry,
- * re-dispatch, propose a new task, or fail_task.
- */
-export function recordOrchestratorStreamError(input: {
-  taskID: string
-  reason: string
-  errorName?: string
-  sessionID?: string
-  now: number
-}) {
-  return recordEngineArtifact({
-    taskID: input.taskID,
-    kind: "orchestrator-stream-error",
-    label: "orchestrator-stream-error",
-    payload: {
-      reason: input.reason,
-      ...(input.errorName ? { errorName: input.errorName } : {}),
-      ...(input.sessionID ? { sessionID: input.sessionID } : {}),
-    },
-    timeCreated: input.now,
-  })
-}
-
-/** Persist a Host/runtime/tooling failure without converting it into an
- * expert, Session, Goal, or Task business conclusion. */
-export type TaskInfrastructureErrorInput = {
-  id?: string
-  taskID: string
-  component: string
-  operation: string
-  reason: string
-  errorName?: string
-  sessionID?: string
-  context?: Record<string, unknown>
-  now?: number
-}
-
-export function recordTaskInfrastructureErrorInTransaction(db: Database.TxOrDb, input: TaskInfrastructureErrorInput) {
-  const now = input.now ?? Date.now()
-  const artifactID = input.id ?? Identifier.ascending("artifact")
-  const publication = insertOrReuseExactEngineArtifact(db, {
-    id: artifactID,
-    taskID: input.taskID,
-    kind: "task-infrastructure-error",
-    label: input.component,
-    payload: {
-      component: input.component,
-      operation: input.operation,
-      reason: input.reason,
-      ...(input.errorName ? { errorName: input.errorName } : {}),
-      ...(input.sessionID ? { sessionID: input.sessionID } : {}),
-      ...(input.context ? { context: input.context } : {}),
-    },
-    timeCreated: now,
-  })
-  const artifact = db
-    .select({
-      digest: EngineArtifactTable.payload_sha256,
-      catalogRevision: EngineArtifactTable.catalog_revision,
-    })
-    .from(EngineArtifactTable)
-    .where(eq(EngineArtifactTable.id, artifactID))
-    .get()
-  if (!artifact) throw new Error(`Task infrastructure error Artifact ${artifactID} was not persisted`)
-  if (publication.inserted) {
-    EngineProtocol.emitInTransaction(
-      Event.TaskInfrastructureFailed,
-      {
-        taskID: input.taskID,
-        component: input.component,
-        operation: input.operation,
-        summary: `${input.component} infrastructure failure`,
-        details: diagnosticExcerpt(input.reason, MAX_LOG_ERROR_TEXT_CHARS),
-        errorName: input.errorName,
-        evidenceLocators: [
-          {
-            source: "engine_artifact",
-            artifact_id: artifactID,
-            catalog_revision: artifact.catalogRevision,
-            expected_sha256: artifact.digest,
-          },
-        ],
-      },
-      {
-        sessionID: input.sessionID,
-        source: "host",
-        target: "operator",
-        causationID: artifactID,
-        correlationID: artifactID,
-      },
-    )
-  }
-  return artifactID
-}
-
-/** Persist a Host/runtime/tooling failure without converting it into an
- * expert, Session, Goal, or Task business conclusion. */
-export function recordTaskInfrastructureError(input: TaskInfrastructureErrorInput) {
-  return Database.transaction((db) => recordTaskInfrastructureErrorInTransaction(db, input))
-}
-
-export function recordToolExecuteError(input: {
-  taskID: string
-  sessionID: string
-  messageID: string
-  partID: string
-  toolName: string
-  callID: string
-  input: unknown
-  failure: ToolFailureCause
-  now: number
-}) {
-  return recordEngineArtifact({
-    taskID: input.taskID,
-    kind: "tool-execute-error",
-    label: "tool-execute-error",
-    payload: {
-      sessionID: input.sessionID,
-      messageID: input.messageID,
-      partID: input.partID,
-      toolName: input.toolName,
-      callID: input.callID,
-      input: input.input,
-      failure: input.failure,
-    },
-    timeCreated: input.now,
   })
 }

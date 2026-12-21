@@ -50,7 +50,7 @@ const owners = [
   ["expert-squad/manager/import", "expert-squad/package-archive-input"],
   ["engine/git", "engine/repository-tree"],
   ["orchestrator/agent", "orchestrator/invocation-failure"],
-  ["provider/transform", "provider/transform-schema"],
+  ["provider/transform-options", "provider/transform-schema"],
   ["session/event-log", "session/rollout-hydration"],
   ["cli/cmd/github-impl", "cli/cmd/github-format"],
   ["expert-squad/registry/inventory", "expert-squad/package-journal"],
