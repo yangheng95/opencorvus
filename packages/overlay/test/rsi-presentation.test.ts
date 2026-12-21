@@ -128,10 +128,11 @@ describe("rsi-presentation", () => {
     expect(resolveDockTarget("skills", true)).toEqual({ view: "settings", devTool: "assets" })
   })
 
-  test("selects the primary action for each deployed skill lifecycle", () => {
+  test("maps deployed skill scope and lifecycle to promotion or archival", () => {
     expect(recommendedSkillAction({ scope: "global", lifecycle: "prune_candidate" })).toBe("archive")
     expect(recommendedSkillAction({ scope: "project", lifecycle: "candidate_global" })).toBe("promote_global")
     expect(recommendedSkillAction({ scope: "global", lifecycle: "experimental" })).toBe("archive")
+    expect(recommendedSkillAction({ scope: "project", lifecycle: "experimental" })).toBe("archive")
     expect(recommendedSkillAction({ scope: "global", lifecycle: "active" })).toBe("archive")
   })
 

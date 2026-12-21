@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 0.3.2 正式版发布](2026-12-21-release-0.3.2.md)
 - [长任务资源、工程恢复与诊断投影治理](2026-12-21-runtime-resource-retention.md)
 
 - [OpenCorvus 第十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 52–59）](2026-12-21-round10-systemic-coherence-audit-and-consolidation.md)
