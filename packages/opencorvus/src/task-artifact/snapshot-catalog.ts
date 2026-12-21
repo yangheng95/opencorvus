@@ -1,3 +1,4 @@
+import { sameFileIdentity } from "./file-digest"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { type TaskArtifactReadAuthority, type SnapshotFile, type TaskArtifactSnapshotRecord } from "./contracts"
@@ -6,7 +7,6 @@ import {
   missing,
   writeSyncedExclusiveFile,
   syncDirectoryMetadata,
-  sameFileIdentity,
   exactStrings,
   sha256,
   deepFreeze,

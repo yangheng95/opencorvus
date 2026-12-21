@@ -5,7 +5,6 @@ import { createHash } from "node:crypto"
 import { type TaskArtifactSnapshotManifest } from "@opencorvus-ai/plugin/task-artifact"
 import { type ArtifactProducer } from "@opencorvus-ai/plugin/artifact-catalog"
 import { Filesystem } from "@/util/filesystem"
-import { type BigIntStats } from "node:fs"
 
 export function catalogLockKey(scope: TaskArtifactReadAuthority): string {
   return `task-artifact-catalog:${scope.projectID}:${scope.taskID}`
@@ -96,13 +95,6 @@ export function exactStrings(actual: readonly string[], expected: readonly strin
   if (actual.length !== expected.length || actual.some((value, index) => value !== expected[index])) {
     throw new Error(`${context}: expected ${expected.join(",")}, found ${actual.join(",")}`)
   }
-}
-
-export function sameFileIdentity(
-  left: Readonly<Pick<BigIntStats, "dev" | "ino">>,
-  right: Readonly<Pick<BigIntStats, "dev" | "ino">>,
-): boolean {
-  return left.dev === right.dev && left.ino === right.ino
 }
 
 export async function assertProjectFileAncestors(input: {

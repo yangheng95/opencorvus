@@ -186,7 +186,8 @@ describe("TaskArtifact bootstrap batch digest verification and recovery", () => 
         for (let index = 0; index < 20; index++) {
           const name = `item-${String(index).padStart(2, "0")}.bin`
           const src = path.join(stageDir, name)
-          const buf = index === 2 ? Buffer.alloc(1_800_000, 0x41) : Buffer.from(`payload-${index}\n`)
+          // Put the two corruption sites in separate digest lanes.
+          const buf = index === 2 || index === 17 ? Buffer.alloc(9 * 1024 * 1024, 0x41) : Buffer.from(`payload-${index}\n`)
           await fs.writeFile(src, buf)
           files.push({
             sourcePath: src,

@@ -37,8 +37,9 @@ test("artifact builds project one shared compiled execution identity", async () 
   }
 })
 
-test("both standalone launchers embed the script, lookup and comparison workers", () => {
-  const workers = ["./src/tool/run-script-worker.ts", "./src/util/which-worker.ts", "./src/browser-preview/visual/compare-worker.ts"]
+test("both standalone launchers embed the script, lookup, comparison and digest workers", () => {
+  const workers = ["./src/tool/run-script-worker.ts", "./src/util/which-worker.ts",
+    "./src/browser-preview/visual/compare-worker.ts", "./src/task-artifact/digest-worker.ts"]
   expect({
     cli: artifactEntrypoints("cli"),
     overlay: artifactEntrypoints("overlay-server"),

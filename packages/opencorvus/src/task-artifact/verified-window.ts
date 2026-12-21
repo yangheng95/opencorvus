@@ -1,5 +1,6 @@
 import fs from "node:fs/promises"
-import { sha256, sameFileIdentity } from "./filesystem"
+import { sha256 } from "./filesystem"
+import { sameFileIdentity } from "./file-digest"
 import { createHash } from "node:crypto"
 
 export type ResourceWindow = { offset: number; maxBytes: number }
@@ -111,67 +112,4 @@ export async function readRegularFile(file: string, context: string, window?: Ve
   return bytes
 }
 
-export const STREAM_DIGEST_CHUNK_BYTES = 1024 * 1024
 export const BATCH_VERIFY_CONCURRENCY = 16
-
-export async function verifyRegularFileDigest(
-  file: string,
-  expectedBytes: number,
-  expectedSHA256: string,
-  context: string,
-  scratch: Buffer = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES),
-  signal?: AbortSignal,
-): Promise<void> {
-  const lexical = await fs.lstat(file, { bigint: true })
-  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
-  if (lexical.nlink !== 1n) throw new Error(`${context}: hard links are not allowed`)
-  const handle = await fs.open(file, "r")
-  let totalBytes = 0
-  let digest = ""
-  let primaryFailure: unknown
-  try {
-    const before = await handle.stat({ bigint: true })
-    if (!before.isFile() || before.nlink !== 1n || !sameFileIdentity(lexical, before)) {
-      throw new Error(`${context}: opened file identity does not match its path`)
-    }
-    const hash = createHash("sha256")
-    for (;;) {
-      signal?.throwIfAborted()
-      const { bytesRead } = await handle.read(scratch, 0, scratch.length, totalBytes)
-      if (bytesRead === 0) break
-      hash.update(bytesRead === scratch.length ? scratch : scratch.subarray(0, bytesRead))
-      totalBytes += bytesRead
-    }
-    digest = hash.digest("hex")
-    const [after, lexicalAfter] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true })])
-    if (
-      !after.isFile() ||
-      after.nlink !== 1n ||
-      !lexicalAfter.isFile() ||
-      lexicalAfter.isSymbolicLink() ||
-      lexicalAfter.nlink !== 1n ||
-      !sameFileIdentity(before, after) ||
-      !sameFileIdentity(after, lexicalAfter) ||
-      before.size !== after.size ||
-      BigInt(totalBytes) !== after.size
-    ) {
-      throw new Error(`${context}: file changed while it was read`)
-    }
-  } catch (cause) {
-    primaryFailure = cause
-  }
-  let closeFailure: unknown
-  try {
-    await handle.close()
-  } catch (cause) {
-    closeFailure = cause
-  }
-  if (primaryFailure && closeFailure) {
-    throw new AggregateError([primaryFailure, closeFailure], `${context}: read and descriptor cleanup both failed`)
-  }
-  if (primaryFailure) throw primaryFailure
-  if (closeFailure) throw closeFailure
-  if (totalBytes !== expectedBytes || digest !== expectedSHA256) {
-    throw new Error("TaskArtifactStore: artifact bytes do not match ref")
-  }
-}

@@ -8850,6 +8850,14 @@ comparison after the actual Task record lookup. A Board read does not advance
 Task execution, but may fill its existing derived Brief cache; this validator
 does not change that cache policy or claim large-Board performance.
 
+The control Board reserves space for its complete mandatory projection, all
+artifact locators and the serialized version before admitting optional
+artifact previews. The newest conversation-window-sized set of artifacts
+competes for the remaining bytes, newest first, under a 1 MiB (1,048,576 byte)
+uncompressed UTF-8 JSON budget. An omitted preview leaves its locator usable
+for the exact read. Required facts take precedence if they alone exceed the
+budget. Goal and review derivation still reads all relevant historical facts.
+
 The current board contains:
 
 ```text

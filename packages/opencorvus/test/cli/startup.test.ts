@@ -130,6 +130,7 @@ test("CLI compilation preserves ESM and embeds the launcher and workers as bytec
     "./src/tool/run-script-worker.ts",
     "./src/util/which-worker.ts",
     "./src/browser-preview/visual/compare-worker.ts",
+    "./src/task-artifact/digest-worker.ts",
   ])
 })
 

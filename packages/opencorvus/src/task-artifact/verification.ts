@@ -1,5 +1,4 @@
 import path from "node:path"
-import fs from "node:fs/promises"
 import { type TaskArtifactReadAuthority, type TaskArtifactSnapshotRecord } from "./contracts"
 import {
   type TaskArtifactSnapshotIdentity,
@@ -19,15 +18,14 @@ import {
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Lock } from "@/util/lock"
 import { mapBounded } from "@/util/queue"
-import { catalogLockKey, deepFreeze, sameFileIdentity, sha256 } from "./filesystem"
+import { catalogLockKey, deepFreeze, sha256 } from "./filesystem"
 import { assertTaskArtifactReadAuthority, taskArtifactResourceSetRefs } from "./authority"
-import { type BigIntStats } from "node:fs"
+import { verifiedArtifactParentDirectories, revalidateArtifactParentDirectories, verifyRegularFileDigest } from "./file-digest"
+import { verifyFileBatch } from "./verify-batch"
 import {
   type ResourceWindow,
   readRegularFile,
-  verifyRegularFileDigest,
   BATCH_VERIFY_CONCURRENCY,
-  STREAM_DIGEST_CHUNK_BYTES,
 } from "./verified-window"
 
 export async function verifySnapshotAtRoot(
@@ -138,35 +136,6 @@ export async function readTaskArtifactResourceSet(
   const locator = TaskArtifactResourceSetLocatorSchema.parse(input.resourceSet)
   const record = await readTaskArtifactSnapshotManifest({ ...input, snapshot: locator.snapshot })
   return taskArtifactResourceSetRefs(record, locator)
-}
-
-type VerifiedDirectory = Readonly<{
-  path: string
-  identity: BigIntStats
-}>
-
-async function verifiedArtifactParentDirectories(root: string, tree: string, artifactPath: string) {
-  const relativeDirectories = [tree, ...artifactPath.split("/").slice(0, -1)]
-  const directories: VerifiedDirectory[] = []
-  let current = root
-  for (const segment of relativeDirectories) {
-    current = path.join(current, segment)
-    const identity = await fs.lstat(current, { bigint: true })
-    if (!identity.isDirectory() || identity.isSymbolicLink()) {
-      throw new Error(`TaskArtifactStore: artifact parent must be a real directory at ${current}`)
-    }
-    directories.push(Object.freeze({ path: current, identity }))
-  }
-  return directories
-}
-
-async function revalidateArtifactParentDirectories(directories: readonly VerifiedDirectory[]) {
-  for (const directory of directories) {
-    const current = await fs.lstat(directory.path, { bigint: true })
-    if (!current.isDirectory() || current.isSymbolicLink() || !sameFileIdentity(directory.identity, current)) {
-      throw new Error(`TaskArtifactStore: artifact parent changed during read at ${directory.path}`)
-    }
-  }
 }
 
 export async function readVerifiedTaskArtifactRef(
@@ -304,45 +273,14 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
     }
   }
 
+  const failure = await verifyFileBatch(parsedRefs.map((ref, index) => ({
+    index, root: uniqueSnapshots.get(ref.snapshot.snapshot_id)!.root,
+    tree: ref.tree, path: ref.path, bytes: ref.bytes, sha256: ref.sha256,
+  })), signal)
+  if (failure) return { records, firstFailure: { item: items[failure.index]!, error: failure.error } }
+
   const failures = new Array<unknown>(items.length)
   let earliestFailureIndex = items.length
-  let cursor = 0
-  const workerCount = Math.min(BATCH_VERIFY_CONCURRENCY, items.length)
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      const scratch = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES)
-      for (;;) {
-        const index = cursor++
-        if (signal?.aborted || index >= items.length || index >= earliestFailureIndex) return
-        const ref = parsedRefs[index]!
-        const root = uniqueSnapshots.get(ref.snapshot.snapshot_id)!.root
-        try {
-          const parentDirectories = await verifiedArtifactParentDirectories(root, ref.tree, ref.path)
-          await verifyRegularFileDigest(
-            path.join(root, ref.tree, ...ref.path.split("/")),
-            ref.bytes,
-            ref.sha256,
-            "TaskArtifactStore artifact",
-            scratch,
-            signal,
-          )
-          await revalidateArtifactParentDirectories(parentDirectories)
-        } catch (error) {
-          failures[index] = error
-          if (index < earliestFailureIndex) earliestFailureIndex = index
-        }
-      }
-    }),
-  )
-  // Join every active reader before releasing the catalog lock on cancellation.
-  signal?.throwIfAborted()
-  if (earliestFailureIndex < items.length) {
-    return {
-      records,
-      firstFailure: { item: items[earliestFailureIndex]!, error: failures[earliestFailureIndex] },
-    }
-  }
-
   const afterBySnapshotID = new Map<string, TaskArtifactSnapshotManifest>()
   await mapBounded([...uniqueSnapshots.values()], BATCH_VERIFY_CONCURRENCY, async ({ identity, firstIndex }) => {
     if (signal?.aborted || firstIndex >= earliestFailureIndex) return

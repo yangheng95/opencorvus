@@ -50,7 +50,7 @@ import { parseProcessRecoveryFactContext } from "@/engine/process-recovery-fact"
 import { projectTaskTeamSnapshot } from "@/engine/team-collaboration"
 import { StreamRequestIdentity } from "@/session/stream-request"
 
-const BOARD_SNAPSHOT_LIMIT = 80
+const CONTROL_BOARD_BYTES = 1024 * 1024
 const BOARD_SUMMARY_LIMIT = 4000
 const BOARD_ARTIFACT_STRING_LIMIT = 1200
 const BOARD_ARTIFACT_ARRAY_LIMIT = 8
@@ -76,9 +76,13 @@ function artifactPayloadRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {}
 }
 
+function boardVersion(digest: string) {
+  return `W/"task-board-v1:${digest}"`
+}
+
 function versionedBoard<T extends object>(projection: T) {
   const digest = canonicalWireSha256("opencorvus.task-board-json.v1", projection)
-  return { ...projection, snapshotVersion: `W/"task-board-v1:${digest}"` }
+  return { ...projection, snapshotVersion: boardVersion(digest) }
 }
 
 function artifactMetadata(item: Pick<ArtifactRow, "id" | "task_id" | "catalog_revision" | "payload_sha256" | "kind" | "label" | "time_created" | "time_updated">) {
@@ -102,15 +106,35 @@ function artifactMetadata(item: Pick<ArtifactRow, "id" | "task_id" | "catalog_re
 
 export function compileBoard(input: { taskID: string }) {
   const { artifacts, ...board } = buildBoard(input.taskID, listTaskConversationAgentSessions(input.taskID), "control")
-  return versionedBoard({
-    ...board,
-    artifacts: artifacts.map(item => ({
-      ...artifactMetadata(item),
-      payload: item.kind === "build_host_observation"
-        ? compactBuildObservationPayload(item)
-        : compactArtifactPayload(item.kind, item.payload),
-    })),
-  })
+  const entries = artifacts.map(item => ({
+    ...artifactMetadata(item),
+    payload: undefined as Record<string, unknown> | undefined,
+  }))
+  const projection = { ...board, artifacts: entries }
+  // Reserve the exact JSON wire size of the opaque version and every locator.
+  // Only optional previews compete for the remaining bytes, newest first.
+  let remaining = CONTROL_BOARD_BYTES - Buffer.byteLength(JSON.stringify({
+    ...projection, snapshotVersion: boardVersion("0".repeat(64)),
+  }))
+  const firstPreview = Math.max(0, artifacts.length - CONVERSATION_TAIL_MESSAGE_LIMIT)
+  for (let i = artifacts.length - 1; i >= firstPreview && remaining > 0; i--) {
+    const item = artifacts[i]!
+    const payload = item.kind === "build_host_observation"
+      ? compactBuildObservationPayload(item)
+      : compactArtifactPayload(item.kind, item.payload)
+    if (!payload) continue
+    const cost = ',"payload":'.length + Buffer.byteLength(JSON.stringify(payload))
+    if (cost > remaining) continue
+    entries[i]!.payload = payload as Record<string, unknown>
+    remaining -= cost
+  }
+  return versionedBoard(projection)
+}
+
+function recentArtifactIDs(db: Database.TxOrDb, taskID: string) {
+  const a = EngineArtifactTable
+  return db.select({ id: a.id }).from(a).where(eq(a.task_id, taskID))
+    .orderBy(desc(a.time_created), desc(a.id)).limit(CONVERSATION_TAIL_MESSAGE_LIMIT)
 }
 
 /** Conversation refreshes never materialize the control board's diagnostic payloads. */
@@ -121,8 +145,7 @@ export function compileConversationBoard(taskID: string, sessions: readonly Conv
     id: a.id, task_id: a.task_id, kind: a.kind, label: a.label,
     catalog_revision: a.catalog_revision, payload_sha256: a.payload_sha256,
     time_created: a.time_created, time_updated: a.time_updated,
-  }).from(a).where(inArray(a.id, db.select({ id: a.id }).from(a)
-    .where(eq(a.task_id, taskID)).orderBy(desc(a.time_created), desc(a.id)).limit(CONVERSATION_TAIL_MESSAGE_LIMIT)))
+  }).from(a).where(inArray(a.id, recentArtifactIDs(db, taskID)))
     .orderBy(desc(a.time_created), desc(a.id)).all())
   const board = versionedBoard({
     ...fields,
@@ -151,20 +174,19 @@ function readTaskFacts(
   purpose: "control" | "conversation",
 ) {
   const goals = listCurrentGoals(task.id)
-  const artifacts = Database.use((db) =>
-    db
-      .select({ ...getColumns(EngineArtifactTable), payload: boardPayload() })
-      .from(EngineArtifactTable)
-      .where(and(
-        eq(EngineArtifactTable.task_id, task.id),
-        purpose === "conversation" ? inArray(EngineArtifactTable.kind, [
-          "dispatch_lineage", "integrity_review", "visual_review", "fact_check_review",
-          "build_host_observation", "requirement_set", "architect_contract_graph",
-        ]) : undefined,
-      ))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all(),
-  )
+  const artifacts = Database.use((db) => {
+    const a = EngineArtifactTable
+    const facts = inArray(a.kind, [
+      "dispatch_lineage", "integrity_review", "visual_review", "fact_check_review",
+      "build_host_observation", "requirement_set", "architect_contract_graph",
+    ])
+    // Keep every fact required by goal/review derivation, even outside the preview window.
+    const payload = purpose === "conversation" ? a.payload
+      : sql`CASE WHEN ${facts} OR ${inArray(a.id, recentArtifactIDs(db, task.id))} THEN ${boardPayload()} END`.mapWith(a.payload)
+    return db.select({ ...getColumns(a), payload }).from(a)
+      .where(and(eq(a.task_id, task.id), purpose === "conversation" ? facts : undefined))
+      .orderBy(a.time_created, a.id).all()
+  })
   const executionProjection = taskExecutionProjectionForTask(task.id, { sessions: agentSessions })
   return {
     goals, artifacts,

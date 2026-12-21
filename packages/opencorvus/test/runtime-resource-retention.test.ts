@@ -79,6 +79,26 @@ test("cancelled artifact maintenance propagates teardown and a new pass verifies
   expect(await recoverTaskArtifactsDuringBootstrap(scope)).toEqual({ status: "completed", removed: [] })
 }, 60_000)
 
+test("control board budgets escaped UTF-8 previews and preserves every exact artifact locator", async () => {
+  await using project = await memoryProject("control-budget")
+  const { taskID } = await createTask(project.path, "Bounded control response")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const detail = '测量"\n'.repeat(300)
+    const ids = Array.from({ length: 96 }, (_, index) => recordTaskInfrastructureError({
+      taskID, component: "measurement", operation: "replay", reason: "Observation " + index,
+      context: { rows: Array(8).fill(detail) }, now: Date.now() + index,
+    }))
+    const board = compileBoard({ taskID })
+    expect(Buffer.byteLength(JSON.stringify(board))).toBeLessThanOrEqual(1024 * 1024)
+    const items = board.artifacts.filter(item => item.kind === "task-infrastructure-error")
+    expect(items.map(item => item.locator.artifact_id)).toEqual(ids)
+    expect(items.at(-1)?.payload).toMatchObject({ reason: "Observation 95" })
+    expect(board.processIncidents.filter(item => item.source === "infrastructure")).toHaveLength(ids.length)
+    expect(findArtifact({ taskID, artifactID: items[0]!.locator.artifact_id })?.payload)
+      .toMatchObject({ context: { rows: Array(8).fill(detail) } })
+  } })
+}, 90_000)
+
 test("settled streamed turns retain a bounded number of live cancellation signals", async () => {
   await using project = await memoryProject("stream-lifetime")
   const model = { providerID: "resource-local", modelID: "controlled-stream" }
