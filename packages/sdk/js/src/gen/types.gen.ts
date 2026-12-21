@@ -8357,7 +8357,14 @@ export type VcsReviewConflictError = {
     current: string | null
     expected: string
     message: string
-    reason: "stash_changed" | "file_changed"
+    reason: "stash_changed" | "file_changed" | "discard_partial"
+    recovery?: {
+      completed: Array<string>
+      conflicted: Array<string>
+      pending: Array<string>
+      restored: Array<string>
+      uncertain: Array<string>
+    }
     target: string
   }
   name: "VcsReviewConflictError"
