@@ -19,6 +19,7 @@ import { Database, eq } from "../../src/storage/db"
 import { requireTask } from "../../src/engine/store"
 import { describeTask } from "../../src/engine/describe"
 import {
+  reconcileTaskControlPlane,
   TestHooks as IngressTestHooks,
   waitForIngressDeliveryHooksForTest,
 } from "../../src/engine/task-root-ingress-delivery"
@@ -34,15 +35,9 @@ import {
   renderTaskProjectionContext,
 } from "../../src/orchestrator/agent"
 import { createReadAgentMessageTool } from "../../src/tool/read-agent-message"
-import {
-  createDispatchAgentTool,
-  waitForDetachedDispatchPipelinesForTest,
-} from "../../src/orchestrator/dispatch-agent-tool"
-import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
-import { requireOrchestratorToolExecutionContext } from "../../src/orchestrator/tool-execution-context"
-import { createExactOrchestratorTool } from "../../src/orchestrator/tools"
-import { taskRequestSHA256 } from "../../src/orchestrator/dispatch-turn-projection"
-import { createDelegatedWorkerTool } from "../../src/orchestrator/delegated-worker-tool"
+import { waitForDetachedDispatchPipelinesForTest } from "../../src/orchestrator/dispatch-agent-tool"
+import { createExactOrchestratorTool, OrchestratorToolsTestHooks } from "../../src/orchestrator/tools"
+import { currentControlLease } from "../../src/engine/control-lease"
 import { Instance } from "../../src/project/instance"
 import { ProtocolStore } from "../../src/protocol/store"
 import { sendSchedulerMessage } from "../../src/protocol/scheduler-message"
@@ -393,6 +388,7 @@ describe("Light Expert Squad package", () => {
             assertControlOwnerInTransaction: () => undefined,
           })
           if (!activation.acquired) throw new Error("Light fixture could not acquire its creator ingress")
+          await reconcileTaskControlPlane(taskID)
           const orchestrator = await Session.create({
             kind: "orchestrator",
             parentID: root.id,
@@ -661,93 +657,6 @@ describe("Light Expert Squad package", () => {
             } as any
           })
 
-          const workerTool = createDelegatedWorkerTool({
-            taskID,
-            agentSessionID: orchestrator.id,
-            requireCurrentTaskAndAgentSessionLineage: async () => requireTask(taskID),
-          }).delegated_worker
-          const dispatchTool = createDispatchAgentTool({
-            taskID,
-            projectedAgents: skillProjection.projectedAgents,
-            adapterTool: id => id === "delegated_worker" ? workerTool : {
-              execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
-            },
-            runDetached: async (run) => run(),
-            runDetachedRecovery: async (run) => run(),
-            runInWorktree: async ({ run }) => run(),
-            openLineage({
-              targetAgentID,
-              projectedAgent,
-              workScope,
-              deliverySliceRevisionIDs,
-              workflowBinding,
-              workflowNodeID,
-              adapterInput,
-              toolOptions,
-            }) {
-              if (!adapterInput) throw new Error("Light dispatch requires its current adapter input")
-              if (!workflowBinding || workflowBinding.kind !== "direct" || workflowNodeID !== null)
-                throw new Error("Light dispatch must retain direct workflow authority")
-              const toolExecution = requireOrchestratorToolExecutionContext(toolOptions, "dispatch_agent")
-              if (toolExecution.visibleToolName !== "dispatch_agents" || !toolExecution.collectionMember) {
-                throw new Error("Light dispatch must be owned by one canonical collection member")
-              }
-              const origin = createDispatchLineageOrigin({
-                taskID,
-                orchestratorSessionID: toolExecution.orchestratorSessionID,
-                orchestratorMessageID: toolExecution.orchestratorMessageID,
-                toolPartID: toolExecution.toolPartID,
-                toolCallID: toolExecution.toolCallID,
-                toolName: "dispatch_agents",
-                collectionMemberIndex: toolExecution.collectionMember.index,
-                collectionMemberCount: toolExecution.collectionMember.count,
-                targetAgentID,
-                projectedWorkerIdentity: projectedAgent.identity,
-                workScope,
-                deliverySliceRevisionIDs,
-                workflowBinding,
-                workflowNodeID,
-                adapterInput,
-              })
-              const dispatchID = origin.dispatchID
-              const childSessionID = Identifier.deterministic("session", `light-dispatch\0${origin.dispatchID}`)
-              const lineage = recordTestDispatchLineage({ origin, childSessionID })
-              return {
-                dispatchID,
-                deliverySliceRevisionIDs,
-                adapterInput,
-                newSessionID: childSessionID,
-                signal: new AbortController().signal,
-                turn: {
-                  kind: "initial",
-                  current_dispatch_id: dispatchID,
-                  workflow_binding: workflowBinding,
-                  workflow_node_id: workflowNodeID,
-                  workflow_occurrence_id: origin.workflowOccurrenceID!,
-                  delivery_slice_revision_ids: deliverySliceRevisionIDs,
-                  evidence_locators: [],
-                  task_authority: {
-                    task_id: taskID,
-                    root_session_id: root.id,
-                    request_sha256: taskRequestSHA256(taskRequest),
-                    initial_control_text_parts: [],
-                  },
-                },
-                observeSession() {},
-                commitSession(sessionID: string, descriptor: WorkerTurnDescriptor.Info) {
-                  expect(WorkerTurnDescriptor.get({ id: descriptor.id, sessionID })).toEqual(descriptor)
-                  if (sessionID !== childSessionID) throw new Error("Light dispatch Session identity drift")
-                  return { artifactID: lineage.artifactID }
-                },
-                releaseAdmission() {},
-                settlePreparationFailure(outcome) {
-                  return recordDispatchSettlement({ taskID, dispatchID, outcome }).payload.outcome
-                },
-              }
-            },
-          })
-          if (!dispatchTool.execute) throw new Error("dispatch_agent has no production executor")
-
           const targets = ["light-planner", "light-planner", "light-investigator", "light-investigator"] as const
           const requests = targets.map((target, index) => ({
             dispatch: {
@@ -787,8 +696,18 @@ describe("Light Expert Squad package", () => {
             tool: "dispatch_agents",
             state: { status: "running", input: collection, time: { start: Date.now() } },
           })
-          const collectionTool = createDispatchAgentsTool(dispatchTool)
-          if (!collectionTool.execute) throw new Error("dispatch_agents has no production executor")
+          const collectionTool = projectedSchedulerTools.dispatch_agents
+          const claimedDispatches = new Map<number, string>()
+          using scan = OrchestratorToolsTestHooks.replaceAfterDispatchLineageClaim(async ({ lineage }) => {
+            // Run the real recovery scan in the gap before the worker descriptor is durable.
+            await IngressTestHooks.reconcileAbandonedDispatches(taskID)
+            const admission = currentControlLease("dispatch_admission", lineage.artifactID)
+            expect(admission?.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())
+            const index = lineage.payload.collection_member_index
+            if (index === undefined) throw new Error("Light dispatch requires a collection member index")
+            claimedDispatches.set(index, lineage.dispatchID)
+          })
+          if (!collectionTool?.execute) throw new Error("dispatch_agents has no production executor")
           const collectionResult = (await collectionTool.execute(
             collection as never,
             {
@@ -803,25 +722,29 @@ describe("Light Expert Squad package", () => {
             } as never,
           )) as { output: string }
           const collectionMembers = JSON.parse(collectionResult.output).members
-            expect(collectionMembers).toMatchObject(
-              targets.map((target, member_index) => ({
-            member_index,
-            target,
-            status: "completed",
-            outcome: { kind: "accepted" },
-              })),
-            )
+          expect(collectionMembers).toMatchObject(
+            targets.map((target, member_index) => ({
+              member_index,
+              target,
+              status: "completed",
+              outcome: { kind: "accepted" },
+            })),
+          )
           const receipts = collectionMembers.map(
             (member: { status: string; outcome?: { kind: string; session_id?: string } }) => member.outcome,
           ) as Array<{ kind: string; session_id?: string }>
           expect(receipts.map((receipt) => receipt.kind)).toEqual(["accepted", "accepted", "accepted", "accepted"])
-          await requireWithin(allStarted, "four overlapping Light worker processors", workerProgress)
-          if (failAfterStarted) throw injectedFailure
-          childSessionIDs = receipts.map((receipt) => {
+          childSessionIDs = receipts.map((receipt, index) => {
             if (receipt.kind !== "accepted") throw new Error(`Expected accepted dispatch, got ${receipt.kind}`)
             if (!receipt.session_id) throw new Error("Accepted Light dispatch lost its child Session")
+            const dispatchID = claimedDispatches.get(index)
+            if (!dispatchID) throw new Error(`Light member ${index} lost its admission`)
+            const descriptor = WorkerTurnDescriptor.findForDispatch({ sessionID: receipt.session_id, dispatchID })
+            expect(descriptor?.payload.identity.agentID).toBe(targets[index])
             return receipt.session_id
           })
+          await requireWithin(allStarted, "four overlapping Light worker processors", workerProgress)
+          if (failAfterStarted) throw injectedFailure
           expect(new Set(childSessionIDs).size).toBe(4)
           expect(processorStarts).toBe(4)
           for (const agentID of Object.keys(agentRoles)) {
@@ -868,14 +791,7 @@ describe("Light Expert Squad package", () => {
               count: targets.length,
             })),
           )
-            expect(lineages.map((lineage) => lineage.payload.workflow_binding.kind)).toEqual(
-              targets.map(() => "direct"),
-            )
-          expect(
-            childSessionIDs
-              .map((sessionID) => WorkerTurnDescriptor.latestForSession(sessionID)?.payload.identity.agentID)
-              .sort(),
-          ).toEqual([...targets].sort())
+          expect(lineages.map((lineage) => lineage.payload.workflow_binding.kind)).toEqual(targets.map(() => "direct"))
           expect(requests.map((request) => request.dispatch.turn.use_worktree)).toEqual([false, false, false, false])
 
           const runningProjection = renderTaskProjectionContext(undefined, await describeTask(taskID))

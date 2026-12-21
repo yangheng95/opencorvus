@@ -704,14 +704,16 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           }
 
           const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+          // Name the built-in module so a fresh PowerShell process can load
+          // these cmdlets without scanning unrelated installed modules.
           const input = operation === "read"
             ? {
-                command: "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt",
+                command: String.raw`Microsoft.PowerShell.Management\Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt`,
                 workdir: project.path,
                 description: "Read UTF-8 alongside ordinary Bash",
               }
             : {
-                command: "Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked",
+                command: String.raw`Microsoft.PowerShell.Management\Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked`,
                 workdir: project.path,
                 description: "Attempt kernel-blocked write under Low-Integrity",
               }
