@@ -1,0 +1,305 @@
+.file-editor-pane {
+  container-type: inline-size;
+  container-name: file-editor-pane;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--chat-canvas);
+}
+
+.file-editor-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  background: var(--chat-canvas);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.file-editor-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  min-height: var(--oc-density-icon-button);
+}
+
+.file-editor-identity {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.file-editor-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  font-family: var(--font);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--text-strong);
+}
+
+.file-editor-copy-path.oc-button {
+  --oc-button-color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.file-editor-copy-path.oc-button:is(:hover, :focus-visible) {
+  --oc-button-color: var(--text-strong);
+}
+
+.file-editor-copy-ref {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-soft);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-copy-ref:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.file-editor-copy-ref[data-copied="true"] {
+  background: color-mix(in srgb, var(--good-dim) 55%, transparent);
+  color: var(--good);
+}
+
+.file-editor-actions {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-3xs);
+}
+
+.file-editor-more-menu.oc-menu {
+  min-width: calc(196px * var(--ui-scale));
+}
+
+@container file-editor-pane (width < 480px) {
+  .file-editor-revert > span {
+    display: none;
+  }
+
+  .file-editor-revert.oc-button {
+    padding-inline: var(--ui-gap-xs);
+  }
+}
+
+.file-editor-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  padding-bottom: var(--ui-gap-3xs);
+}
+
+.file-editor-meta-end {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  margin-inline-start: auto;
+}
+
+.file-editor-breadcrumbs {
+  flex: 1 1 14ch;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+}
+
+.file-editor-breadcrumb-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ui-gap-3xs);
+  border: 0;
+  border-radius: var(--oc-radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-breadcrumb-btn:hover,
+.file-editor-breadcrumb-btn:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  outline: none;
+}
+
+.file-editor-breadcrumb-btn:focus-visible {
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
+}
+
+.file-editor-breadcrumb-sep {
+  color: var(--text-muted);
+  opacity: var(--ui-opacity-dim);
+  user-select: none;
+}
+
+.file-editor-breadcrumb-leaf {
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.file-editor-breadcrumb-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  max-width: 100%;
+  border: var(--oc-border-width) solid var(--divider-soft);
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-breadcrumb-symbol:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text-strong);
+  outline: none;
+}
+
+.file-editor-breadcrumb-symbol:focus-visible {
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
+}
+
+.file-editor-breadcrumb-symbol__kind {
+  flex: 0 0 auto;
+  color: var(--accent-fg);
+  font-weight: var(--ui-font-weight-medium);
+  text-transform: lowercase;
+}
+
+.file-editor-breadcrumb-symbol__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-strong);
+}
+
+.file-editor-title-path {
+  flex: 1 1 14ch;
+  min-width: 0;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+}
+
+.file-editor-title-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.file-editor-save-status {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.file-editor-save-status[data-dirty="true"] {
+  color: var(--warn);
+}
+
+.file-editor-header .oc-button[data-ui="file-editor-save"] {
+  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-padding-x: calc(8px * var(--ui-scale));
+
+  font-size: var(--ui-font-body);
+}
+
+.file-editor-header .oc-button[data-ui="file-editor-save"]:not([data-dirty="true"]) {
+  --oc-button-color: var(--text-soft);
+}
+
+.file-editor-header .oc-button[data-ui="file-editor-close"] {
+  --oc-button-color: var(--text-muted);
+}
+
+.file-editor-header .oc-button[data-ui="file-editor-close"]:hover,
+.file-editor-header .oc-button[data-ui="file-editor-close"]:focus-visible {
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-color: var(--text-strong);
+}
+
+.file-editor-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-editor-body[data-md-split="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
+  border-top: var(--oc-border-width) solid var(--border);
+  overflow: auto;
+}
+
+@container file-editor-pane (min-width: 600px) {
+  .file-editor-body[data-md-split="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
+    border-top: 0;
+    border-inline-start: var(--oc-border-width) solid var(--border);
+  }
+}
+

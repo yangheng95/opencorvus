@@ -278,14 +278,14 @@
 
   /* The --oc-stage-* palette (default / goal / architect / planner /
    * executor) was retired 2026-08-24. It was the last survivor of the
-   * per-agent brand hues that surfaces/card.css retired in iter51.
+   * per-agent brand hues retired from the card surface in iter51.
    * Fixed stage colors had poor contrast across themes. Against the light
    * theme's surfaces the five contrast ratios ranged from 1.87 to 3.82.
    *
    * Three had no consumer at all. The two that did now derive their colour
    * from the palette at the point of use (surfaces/mission-board.css,
    * surfaces/automations.css), which is how the live per-stage rails in
-   * card.css have always worked. */
+   * the card surface have always worked. */
 }
 
 /* Derived colors inherit the active :root[data-theme] palette on body.
@@ -324,7 +324,7 @@ body {
   /* Native form-control tint (checkbox / radio / range / progress / select
    * indeterminate stripes). Single source of truth — surface CSS used to
    * sprinkle `accent-color: var(--accent)` per-component (field.css,
-   * settings.css, titlebar.css), each one a copy of the same intent
+   * settings and titlebar styles), each one a copy of the same intent
    * (rule 9). One declaration here covers every native control without
    * the per-surface dance. */
   accent-color: var(--accent);

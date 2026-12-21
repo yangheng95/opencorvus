@@ -1,0 +1,396 @@
+/* ── ExtensionsPanel.tsx (Skill / Channel sections) ─────── */
+
+/* Section head: card-shaped header that opens the section body
+   beneath. Hover/focus-within wash routed through the shared
+   `--hover-accent-*` tokens; the inset-highlight white wash
+   converted to color-mix. */
+.extension-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: 0;
+  border: 0 solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+
+.extension-head:hover,
+.extension-head:focus-within {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.extension-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+}
+
+.settings-search-keyboard-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.extension-settings-row .s-row-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  font-size: var(--ui-font-body);
+  color: var(--text-strong);
+}
+
+.extension-settings-row .s-row-desc,
+.extension-settings-row .s-row-meta {
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+  color: var(--text-soft);
+}
+
+.extension-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-sm);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* ── ChannelsPanel.tsx (channel docs + actions) ──────────── */
+
+.channel-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Channel-doc card: borderless inset card carrying the channel's
+   docs link + credit + CTA button. The transition declaration
+   that previously lived in a late-tail dupe at the styles.css
+   tail is folded into the canonical here per rule 8. */
+.channel-doc-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  box-shadow: none;
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.channel-doc-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+}
+
+.channel-doc-title {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  color: var(--text-strong);
+}
+
+.channel-doc-credit {
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+}
+
+.channel-doc-card .oc-button {
+  white-space: nowrap;
+}
+
+/* ── Shared Skill / MCP resource management ──────────────── */
+
+.skill-market-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--ui-gap-md);
+}
+
+.skill-market-search .dialog-actions {
+  margin: 0;
+  padding: 0;
+}
+
+.skill-market-detail {
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+}
+
+.skill-market-detail-actions {
+  justify-content: flex-end;
+  padding-top: var(--ui-gap-md);
+}
+
+.skill-market-code {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.skill-market-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  margin-top: var(--ui-gap-xs);
+}
+
+.skill-market-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  font-size: var(--ui-font-caption);
+}
+
+.skill-market-file-chip > code {
+  font-family: var(--mono);
+  color: var(--text-strong);
+}
+
+.skill-market-file-chip > small {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-market-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(32px * var(--ui-scale));
+  height: calc(32px * var(--ui-scale));
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent-fg);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+}
+.skill-load-issue.oc-feedback[data-tone="warning"] {
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-color: var(--border);
+  background: var(--surface-inset);
+}
+.skill-load-issue .oc-feedback__copy {
+  grid-template-columns: minmax(0, 1fr);
+}
+.skill-load-issue .oc-feedback__title {
+  min-width: 0;
+  overflow: hidden;
+}
+.skill-load-issue__head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.skill-load-issue__kind {
+  flex: none;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 32%, transparent);
+  border-radius: var(--oc-radius-xs);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+.skill-load-issue__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+}
+.skill-load-issue .oc-feedback__body {
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+.skill-installed-list {
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow-canvas);
+}
+.skill-installed-item + .skill-installed-item {
+  border-top: var(--oc-border-width) solid var(--border);
+}
+.skill-installed-item[data-size="sm"] > .oc-disclosure__trigger {
+  align-items: start;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  gap: var(--ui-gap-lg);
+  scroll-margin-block: var(--ui-gap-xs);
+  transition: background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+.skill-installed-item[data-size="sm"] > .oc-disclosure__trigger:hover {
+  background: var(--surface-hover);
+}
+.skill-installed-item .oc-badge[data-tone="muted"] {
+  border-color: var(--border);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+}
+.skill-installed-item > .oc-disclosure__content {
+  padding: var(--ui-gap-md) var(--ui-gap-xl) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+.skill-installed-item .s-row-meta small {
+  display: inline-block;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+.skill-installed-item .oc-disclosure__indicator {
+  margin-top: var(--ui-gap-3xs);
+}
+.skill-installed-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: var(--ui-gap-xs);
+}
+.skill-installed-copy strong {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+.skill-installed-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+  font-weight: var(--ui-font-weight-body);
+}
+.skill-installed-item[open] .skill-installed-preview {
+  display: none;
+}
+.skill-installed-item .s-row {
+  padding-top: 0;
+  flex-direction: column;
+}
+.skill-installed-item .s-row-actions {
+  justify-content: flex-start;
+}
+.skill-detail-desc-stack,
+.skill-location-stack,
+.mcp-discovery-desc-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-xs);
+}
+.skill-compatibility-note,
+.skill-merged-locations-caption,
+.mcp-discovery-native-note,
+.mcp-discovery-env-note {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+.mcp-discovery-title-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.skill-drop-zone {
+  min-height: var(--oc-density-control-height);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border: var(--oc-border-width) dashed color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-inset));
+  color: var(--text-muted);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.skill-drop-zone[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-inset));
+  color: var(--text-strong);
+}
+
+.extension-settings-group[data-skill-drop-active="true"] .skill-drop-zone {
+  border-color: color-mix(in srgb, var(--accent) 76%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
+  color: var(--text-strong);
+}
+
+.skill-drop-zone__icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: var(--accent-fg);
+}
+
+.skill-drop-zone__copy {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+}
+
+.skill-drop-zone__copy strong {
+  font-size: var(--ui-font-body);
+  color: var(--text-strong);
+}
+
+.skill-drop-zone__copy span {
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+  color: var(--text-muted);
+}
+
+#logDialog .log-viewer-dialog-form {
+  width: min(calc(1040px * var(--ui-scale)), calc(100% - calc(32px * var(--ui-scale))));
+  max-width: calc(100% - calc(32px * var(--ui-scale)));
+  min-width: min(calc(640px * var(--ui-scale)), calc(100% - calc(32px * var(--ui-scale))));
+  height: min(calc(720px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(48px * var(--ui-scale))));
+  min-height: min(calc(520px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(48px * var(--ui-scale))));
+  max-height: calc(var(--ui-overlay-shell-height) - calc(24px * var(--ui-scale)));
+  overflow: hidden;
+}
+

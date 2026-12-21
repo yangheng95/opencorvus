@@ -59,18 +59,12 @@
   color: var(--text-strong);
 }
 
-.md-content th,
-.md-content td {
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
-}
 .md-content thead th {
   background: transparent;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
   letter-spacing: var(--ui-letter-spacing-loose);
-  border-bottom: var(--oc-border-width) solid var(--border);
 }
 .md-content tbody tr:last-child td {
   border-bottom: none;
@@ -97,11 +91,7 @@
 }
 
 .md-content hr {
-  border: 0;
   height: var(--oc-border-width);
-  /* A thematic break inside prose is a pause, not a wall: soft divider
-   * tone plus extra leading, instead of the strong chrome border. */
-  margin: var(--ui-gap-xl) 0;
   background: var(--divider-soft);
 }
 
@@ -119,8 +109,11 @@
 .md-content h6 {
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-strong);
-  margin: var(--ui-gap-lg) 0 var(--ui-gap-xs);
   line-height: var(--ui-line-height-tight);
+}
+.msg-text :is(h3, h4, h5, h6),
+.md-content :is(h3, h4, h5, h6) {
+  margin: var(--ui-gap-lg) 0 var(--ui-gap-xs);
 }
 .msg-text h1,
 .md-content h1 {
@@ -404,9 +397,12 @@ a[data-api-resource-url][aria-busy="true"],
 .msg-text td {
   min-inline-size: var(--md-column-min, 12ch);
   border: 0;
-  border-bottom: var(--oc-border-width) solid var(--border);
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md) 0;
   vertical-align: top;
+}
+.md-content td,
+.msg-text td {
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 .md-content :is(th, td):last-child,
 .msg-text :is(th, td):last-child {

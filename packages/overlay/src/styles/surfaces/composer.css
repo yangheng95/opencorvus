@@ -370,7 +370,7 @@
 
 .chat-textarea {
   position: relative;
-  z-index: 1;
+  z-index: var(--ui-z-decoration);
   flex: 1;
   min-width: 0;
   min-height: var(--chat-textarea-height);
@@ -432,7 +432,7 @@
 .chat-mention-presentation {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: var(--ui-z-base);
   box-sizing: border-box;
   overflow: hidden;
   padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
@@ -618,9 +618,7 @@
   --oc-button-height: var(--ui-chat-send-size);
   --oc-button-padding-x: 0;
   --oc-button-gap: calc(var(--ui-gap-sm) * var(--chat-compose-scale));
-  --oc-button-bg: var(--accent);
   --oc-button-border: 0 solid transparent;
-  --oc-button-color: var(--text-on-accent);
 
   align-self: center;
   width: var(--ui-chat-send-size);
@@ -628,8 +626,14 @@
   min-height: var(--ui-chat-send-size);
   border-radius: var(--oc-radius-pill);
   flex-shrink: 0;
-  box-shadow: none;
   transition: background-color var(--ui-duration-fast) ease;
+}
+
+/* Stop inherits the solid danger palette and focus ring from the button primitive. */
+.chat-compose-meta-right .oc-button[data-mode="send"] {
+  --oc-button-bg: var(--accent);
+  --oc-button-color: var(--text-on-accent);
+  box-shadow: none;
 }
 
 .chat-compose-meta-right .oc-button[data-mode="send"]:hover:not(:disabled),

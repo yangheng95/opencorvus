@@ -1,0 +1,205 @@
+/* Log viewer container — scrollable mono-font region that holds
+   the log lines. LogViewer owns the dialog height, so the list flexes
+   with the resizable form instead of staying capped at a short fixed size. */
+.log-viewer-search {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.log-viewer-search-count {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.log-viewer {
+  flex: 1 1 auto;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  box-sizing: border-box;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-viewer:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
+}
+
+.log-viewer-loading {
+  display: grid;
+  place-items: center;
+  font-family: var(--font);
+  word-break: normal;
+}
+
+.log-viewer-loading-message {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  color: var(--text-muted);
+}
+
+.log-copy-feedback {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--good);
+  color: var(--good);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.log-copy-feedback[data-tone="error"] {
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
+  color: var(--bad);
+}
+
+/* Log line: each row uses content-visibility: auto to skip layout
+   for off-screen rows, and contain-intrinsic-size reserves a
+   ~48px slot so the scrollbar stays accurate. The previous
+   border-bottom routed through a `--border-subtle` fallback hex
+   that has no canonical token; replaced with a direct
+   `color-mix` on white so the surface stays palette-clean. */
+.log-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  /* --divider-soft: the previous --ui-highlight-tone is a white tint, which
+   * disappears entirely on the light theme's pale surfaces. */
+  border-bottom: var(--oc-border-width) solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: 0 calc(48px * var(--ui-scale));
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.log-line:hover {
+  background: var(--hover-wash);
+}
+
+.log-line:last-child {
+  border-bottom: none;
+}
+
+.log-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+/* Log level tone pills — matched with .log-source pill rhythm. */
+.log-level {
+  --log-level-tone: var(--text-soft);
+
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--log-level-tone) 24%, var(--border));
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--log-level-tone) 10%, var(--surface));
+  color: var(--log-level-tone);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-flat);
+}
+
+.log-level-debug {
+  --log-level-tone: var(--text-soft);
+}
+
+.log-level-info {
+  --log-level-tone: var(--accent-fg);
+}
+
+.log-level-warn {
+  --log-level-tone: var(--warn);
+}
+
+.log-level-error {
+  --log-level-tone: var(--bad);
+}
+
+.log-ts {
+  color: var(--text-muted);
+}
+
+.log-delta {
+  color: var(--text-muted);
+}
+
+.log-service {
+  color: var(--good);
+}
+
+.log-msg {
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+}
+
+/* Log field chip: pill-shaped tag carrying a key=value pair. */
+.log-chip {
+  display: inline-flex;
+  max-width: 100%;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  border: var(--oc-border-width) solid var(--border);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-detail {
+  margin: 0;
+}
+
+.log-detail > .oc-disclosure__content {
+  padding: 0 var(--ui-gap-sm) var(--ui-gap-sm);
+}
+
+.log-detail-block + .log-detail-block {
+  margin-top: var(--ui-gap-md);
+}
+
+.log-detail-title {
+  margin-bottom: var(--ui-gap-xs);
+  color: var(--text-muted);
+}
+
+.log-detail-pre {
+  margin: 0;
+  padding: var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--settings-surface-hover);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+

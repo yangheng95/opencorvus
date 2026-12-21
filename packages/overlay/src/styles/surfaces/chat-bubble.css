@@ -589,6 +589,10 @@
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+.habit-guard-notice__header,
+.habit-guard-notice__title {
   gap: var(--ui-gap-sm);
 }
 

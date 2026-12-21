@@ -1,0 +1,316 @@
+/* ── Workspace Surface ──
+ * Owns: center workbench layout, diff-preview panel, code .file-link inline.
+ * Loaded in index.html before styles.css.
+ * Do not add solo rules for these classes anywhere else. */
+
+/* ── Diff Preview Panel ── */
+.diff-preview-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* diff-preview-head replaced by oc-panel__header override below */
+.diff-preview-panel > .oc-panel__header {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--chat-canvas);
+}
+
+.diff-preview-header-actions {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.diff-preview-file-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  height: calc(28px * var(--ui-scale));
+  padding: 0 var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-xs);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+
+.diff-preview-file-nav > .oc-button {
+  --oc-button-height: calc(22px * var(--ui-scale));
+
+  width: calc(22px * var(--ui-scale));
+  min-width: calc(22px * var(--ui-scale));
+}
+
+.diff-preview-file-nav__count {
+  padding: 0 var(--ui-gap-3xs);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.diff-preview-open-file {
+  justify-content: flex-start;
+}
+
+.diff-preview-panel > .oc-panel__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.diff-preview-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+}
+
+.diff-preview-copy--rename {
+  flex-basis: 100%;
+}
+
+.diff-preview-paths {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  margin: 0;
+  min-width: 0;
+}
+
+/* File-scope context label inside the diff preview header. */
+.diff-preview-scope {
+  font-size: var(--ui-font-body);
+  color: var(--text-soft);
+}
+
+.diff-preview-path-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.diff-preview-copy-path {
+  flex: 0 0 auto;
+}
+
+.diff-preview-path {
+  margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  color: var(--text-strong);
+}
+
+.diff-preview-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex-shrink: 0;
+}
+
+.diff-preview-body {
+  /* flex:1 and overflow:auto removed — oc-panel__body handles those */
+  padding: var(--ui-gap-sm);
+}
+
+.diff-preview-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ui-gap-3xl);
+  background: color-mix(in srgb, var(--surface-inset) 92%, transparent);
+}
+
+/* ── File Link (inline code → selected IDE opener) ── */
+code .file-link {
+  color: var(--accent-fg);
+  text-decoration: none;
+  cursor: pointer;
+}
+code .file-link:hover,
+code .file-link:focus-visible {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+code .file-link:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-soft);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Extracted from styles.css 2026-05-04: workspace shell flex
+   layout, pane resizer, body row/col resize cursor pinning.
+   ───────────────────────────────────────────────────────────── */
+
+/* Corvus Satin · Paired Floating Wings shell:
+ * .workspace-main is a transparent chassis frame holding two independent 20px
+ * floating porcelain/obsidian wings (.conversation-workspace & .right-dock)
+ * separated by an 8px --chrome breathing channel (.right-dock-resizer). */
+.workspace-main {
+  --conversation-agent-rail-width: var(--oc-density-icon-button);
+
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: 0;
+  margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
+  padding: 0;
+  position: relative;
+  z-index: var(--ui-z-raised);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  isolation: isolate;
+}
+
+.left-activity-shell[data-collapsed="true"] ~ .workspace-main {
+  margin-inline-start: var(--ui-gap-md);
+}
+
+.conversation-workspace {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--chat-canvas);
+  box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
+  isolation: isolate;
+}
+
+.center-workbench {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: transparent;
+}
+
+.center-workbench[hidden],
+.center-workbench[data-open="false"] {
+  display: none;
+}
+
+.center-workbench-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.center-workbench-view {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.center-workbench-view[data-open="false"] {
+  display: none;
+}
+
+.center-workbench-view[data-open="true"] {
+  min-width: 0;
+}
+
+.center-workbench-view[data-open="true"],
+.center-workbench-activity {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.center-workbench-activity {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.chat-conversation-activity {
+  container: chat-workbench / inline-size;
+  padding: 0;
+  background: var(--chat-canvas);
+}
+
+.chat-conversation-activity .chat {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--chat-canvas);
+  box-shadow: none;
+}
+
+.chat-content-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  background: transparent;
+}
+
+.chat-message-pane {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chat-file-editor-activity {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-editor-mount {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  display: flex;
+  border-left: 0;
+  background: var(--chat-canvas);
+}
+
+.file-editor-mount > div {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+

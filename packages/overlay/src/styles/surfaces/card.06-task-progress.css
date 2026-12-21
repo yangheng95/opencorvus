@@ -1,0 +1,176 @@
+/* ==========================================================================
+   Overlay Workbench Card Redesign
+   Final card layer: compact timeline rows, explicit status rails, no lifted
+   decorative card stack. Conversation items should scan like an event log.
+   ========================================================================== */
+
+/* Environment Information owns the single embedded Goals overview. */
+.task-progress {
+  --task-progress-leading-inset: calc(2.5px * var(--ui-scale));
+
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--ui-gap-md) 0;
+  background: transparent;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+  box-sizing: border-box;
+}
+
+.task-progress__header {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  flex: none;
+}
+.task-progress__body {
+  min-height: 0;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  overflow: visible;
+  padding-bottom: 0;
+}
+.task-progress .oc-button.task-progress__heading {
+  --oc-button-height: calc(24px * var(--ui-scale));
+  --oc-button-padding-x: 0;
+  --oc-button-bg: transparent;
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+
+  min-width: 0;
+  margin-inline-start: var(--task-progress-leading-inset);
+  justify-content: flex-start;
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-normal);
+  text-transform: none;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+}
+.task-progress__summary {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.task-progress .oc-button[data-ui="task-progress-fold"] {
+  --oc-button-height: calc(22px * var(--ui-scale));
+  --oc-button-padding-x: 0;
+  --oc-button-padding-y: 0;
+  --oc-button-color: var(--text-soft);
+  --oc-button-bg: transparent;
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+
+  width: calc(22px * var(--ui-scale));
+  min-width: calc(22px * var(--ui-scale));
+  transition:
+    --oc-button-bg var(--ui-duration-base) var(--ui-timing-standard),
+    --oc-button-color var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+.task-progress .oc-button[data-ui="task-progress-fold"]:hover,
+.task-progress .oc-button[data-ui="task-progress-fold"]:focus-visible {
+  --oc-button-bg: var(--card-bg-hover);
+  --oc-button-color: var(--text-strong);
+}
+
+.task-progress__pills {
+  display: grid;
+  grid-template-columns: calc(14px * var(--ui-scale)) max-content minmax(0, 1fr);
+  grid-auto-rows: minmax(calc(26px * var(--ui-scale)), auto);
+  align-content: start;
+  flex: none;
+  min-height: 0;
+  column-gap: var(--ui-gap-sm);
+  row-gap: var(--ui-gap-3xs);
+  overflow: visible;
+}
+
+.task-progress[data-folded="true"] .task-progress__pills {
+  display: none;
+}
+
+.task-progress .oc-button[data-ui="task-progress-pill"] {
+  --oc-button-height: auto;
+  --oc-button-padding-x: var(--task-progress-leading-inset);
+  --oc-button-padding-y: calc(3px * var(--ui-scale));
+  --oc-button-gap: calc(5px * var(--ui-scale));
+  --oc-button-border: 0 solid transparent;
+  height: 100%;
+  --oc-button-bg: transparent;
+  --oc-button-color: var(--text-soft);
+  --oc-button-shadow: none;
+
+  font-size: var(--ui-font-caption);
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  justify-content: flex-start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    --oc-button-bg var(--ui-duration-base) var(--ui-timing-standard),
+    --oc-button-border var(--ui-duration-base) var(--ui-timing-standard),
+    --oc-button-color var(--ui-duration-base) var(--ui-timing-standard);
+}
+.task-progress .oc-button[data-ui="task-progress-pill"]:hover,
+.task-progress .oc-button[data-ui="task-progress-pill"]:focus-visible {
+  --oc-button-bg: var(--hover-wash);
+  --oc-button-border: 0 solid transparent;
+  --oc-button-color: var(--text-strong);
+}
+.task-progress__pill-icon {
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--text-muted);
+}
+.task-progress__pill-id {
+  flex: none;
+  justify-self: stretch;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  font-size: var(--ui-font-caption);
+  color: color-mix(in srgb, var(--text-muted) 92%, var(--text-soft));
+}
+.task-progress__pill-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  justify-self: stretch;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+/* state colours now live on the leading icon; the pill body stays neutral. */
+.task-progress .oc-button[data-ui="task-progress-pill"][data-state="accepted"] .task-progress__pill-icon {
+  color: var(--good);
+}
+.task-progress .oc-button[data-ui="task-progress-pill"][data-state="unaccepted"] .task-progress__pill-icon {
+  color: var(--text-muted);
+}
+.task-progress .oc-button[data-ui="task-progress-pill"][data-state="unaccepted"] {
+  opacity: var(--ui-opacity-dim);
+}

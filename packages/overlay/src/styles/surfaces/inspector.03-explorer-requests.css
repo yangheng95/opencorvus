@@ -1,0 +1,670 @@
+.file-explorer-panel {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  --file-explorer-row-depth: 0;
+  --oc-header-padding-x: var(--ui-gap-lg);
+}
+
+.file-explorer-context-menu {
+  position: fixed;
+  width: min(calc(260px * var(--ui-scale)), calc(100cqw - calc(16px * var(--ui-scale))));
+}
+
+.file-explorer-project {
+  display: grid;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg) 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.file-explorer-project-label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
+}
+
+.file-explorer-project-directory {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.file-explorer-project-name {
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.file-explorer-context-menu[hidden] {
+  display: none;
+}
+
+.file-explorer-menu-item {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+}
+
+.file-explorer-menu-item[data-tone="danger"] {
+  color: var(--bad);
+}
+
+:is(.file-explorer-menu-item-label, .file-explorer-menu-item-detail) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-explorer-menu-item-label {
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.file-explorer-menu-item-detail {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.file-explorer-menu-item:not([data-disabled]):is(:hover, [data-highlighted], :focus-visible) .file-explorer-menu-item-detail {
+  color: var(--text-soft);
+}
+
+.file-explorer-panel .oc-surface-header[data-ui="file-explorer-toolbar"] {
+  padding-bottom: var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+}
+
+.file-explorer-panel .oc-surface-header[data-ui="file-explorer-toolbar"] .oc-surface-header__actions {
+  width: 100%;
+  flex: 1 1 auto;
+  margin-inline-start: 0;
+}
+
+.file-explorer-panel :where(.file-explorer-search) {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.file-explorer-new {
+  flex: 0 0 auto;
+}
+
+.file-explorer-search-selection {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--ui-gap-sm);
+  margin-inline: var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.file-explorer-keyboard-hint {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
+.file-explorer-upload-input {
+  --px-exact: 1px;
+  position: fixed;
+  width: var(--px-exact);
+  height: var(--px-exact);
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
+}
+
+.file-explorer-feedback-stack {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40%;
+  overflow-y: auto;
+  margin-inline: var(--ui-gap-sm);
+}
+
+.file-explorer-feedback {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+}
+
+.file-explorer-action-feedback {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.file-explorer-feedback .oc-feedback__diagnostic {
+  max-height: min(30vh, calc(200px * var(--ui-scale)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.file-explorer-read-feedback {
+  margin: var(--ui-gap-sm);
+}
+
+.file-explorer-list {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  contain: layout;
+}
+
+.file-explorer-list[data-drop-target="move"],
+.file-explorer-list[data-drop-target="upload"] {
+  outline: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 60%, var(--border));
+  outline-offset: calc(-2px * var(--ui-scale));
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.file-explorer-list[data-drop-target="invalid"] {
+  outline: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 62%, var(--border));
+  outline-offset: calc(-2px * var(--ui-scale));
+  background: color-mix(in srgb, var(--bad) 5%, transparent);
+}
+
+.file-explorer-virtual-item {
+  width: 100%;
+  min-width: 0;
+}
+
+.file-explorer-row {
+  --oc-button-height: var(--file-explorer-row-height);
+  --oc-button-padding-x: 0;
+  --oc-button-padding-y: 0;
+  --oc-button-gap: var(--file-explorer-row-gap);
+  --oc-button-color: var(--text-soft);
+  --oc-button-bg: transparent;
+  --oc-file-row-height: var(--file-explorer-row-height);
+  --oc-file-row-indent: var(--file-explorer-row-indent);
+  --oc-file-row-padding-start: var(--file-explorer-row-padding-start);
+  --oc-file-row-padding-end: var(--file-explorer-row-padding-end);
+  --oc-file-row-depth: var(--file-explorer-row-depth);
+
+  height: var(--file-explorer-row-height);
+  border-radius: var(--oc-radius-soft);
+}
+
+.file-explorer-row:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1px * var(--ui-scale));
+}
+
+.file-explorer-row[data-search-result]:not([data-distinct-location]) .oc-file-row__copy:has(.oc-file-row__detail) .oc-file-row__name {
+  flex-shrink: 0;
+  max-inline-size: 60%;
+}
+
+.file-explorer-row[data-distinct-location] {
+  height: auto;
+  padding-block: var(--ui-gap-xs);
+}
+
+.file-explorer-row[data-distinct-location] .oc-file-row__copy {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.file-explorer-row[data-distinct-location] :is(.oc-file-row__name, .oc-file-row__detail) {
+  text-overflow: clip;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+
+.file-explorer-row[data-active="true"],
+.file-explorer-row[data-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 11%, var(--ui-list-selected-bg));
+  --oc-button-color: var(--text-strong);
+}
+
+.file-explorer-row[data-dragging="true"] {
+  opacity: var(--ui-opacity-disabled);
+}
+
+.file-explorer-row[data-drop-target="move"],
+.file-explorer-row[data-drop-target="upload"] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-hover));
+  --oc-button-color: var(--text-strong);
+  outline: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 74%, var(--border));
+  outline-offset: calc(-1px * var(--ui-scale));
+}
+
+.file-explorer-row[data-drop-target="invalid"] {
+  background: color-mix(in srgb, var(--bad) 14%, var(--surface-hover));
+  --oc-button-color: var(--text-strong);
+  outline: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 72%, var(--border));
+  outline-offset: calc(-1px * var(--ui-scale));
+}
+
+.file-explorer-row[data-ignored="true"] {
+  --oc-button-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.file-explorer-empty {
+  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.file-explorer-empty .oc-button[data-ui="file-explorer-retry"] {
+  margin-top: var(--ui-gap-md);
+}
+
+.task-scope-section-stack {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border-radius: 0;
+  background: transparent;
+}
+
+.task-scope-disclosure-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.task-scope-disclosure-item {
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: var(--oc-border-width) solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.task-scope-disclosure-item:last-child {
+  border-bottom: 0;
+}
+
+.task-scope-disclosure-item > .task-scope-disclosure-trigger {
+  min-height: var(--oc-density-control-height);
+  padding: 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-sm);
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.task-scope-disclosure-item > .task-scope-disclosure-trigger:is(:hover, :focus-visible),
+.task-scope-disclosure-item[open] > .task-scope-disclosure-trigger {
+  background: color-mix(in srgb, var(--surface-hover) 68%, transparent);
+  color: var(--text-strong);
+}
+
+.task-scope-disclosure-item > .task-scope-disclosure-trigger > .oc-disclosure__indicator {
+  width: calc(16px * var(--ui-scale));
+  height: calc(16px * var(--ui-scale));
+  margin-left: 0;
+}
+
+.task-scope-disclosure-content {
+  border-top: var(--oc-border-width) solid var(--border);
+  background: transparent;
+}
+
+/* GWG (Goal Group) card — flat shell. Status is carried by
+   the icon and header/body content, not a decorative left rail. The
+   native Disclosure owns interaction while this surface owns only Goal
+   layout and state tint. */
+.gwg {
+  --gwg-surface-base: color-mix(in srgb, var(--surface-inset) 88%, transparent);
+  --gwg-surface-hover: color-mix(in srgb, var(--surface-hover) 72%, var(--surface));
+  --gwg-surface-muted: color-mix(in srgb, var(--surface) 82%, var(--surface-inset));
+  --gwg-surface-emphasis: color-mix(in srgb, var(--surface-strong) 74%, var(--surface));
+
+  position: relative;
+  scroll-margin-block: var(--ui-gap-lg);
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* GWG header bar: clickable summary row carrying the status icon,
+   goal title, and optional priority/revision tags. Status modifiers stay
+   beside the base and use the canonical theme semantics for every state. */
+.gwg > .gwg-header {
+  display: grid;
+  grid-template-columns:
+    calc(14px * var(--ui-scale))
+    var(--gwg-revision-column-width)
+    minmax(0, 1fr)
+    auto
+    calc(16px * var(--ui-scale));
+  column-gap: var(--ui-gap-md);
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.gwg > .gwg-header:focus-visible {
+  outline-offset: calc(-2px * var(--ui-scale));
+}
+
+.gwg-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+}
+
+.gwg-header-meta {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-xs);
+}
+
+/* Delivery Slice acceptance uses the same compact Icon primitive and transparent
+   14-pixel alignment slot as the Environment Goal list. */
+.gwg-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+  flex-shrink: 0;
+  line-height: var(--ui-line-height-flat);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+.gwg[data-presentation-status="accepted"] .gwg-status-icon {
+  color: var(--good);
+}
+
+.gwg-execution-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: calc(18px * var(--ui-scale));
+  padding: 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--accent-dim);
+  color: var(--accent-fg);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-flat);
+  white-space: nowrap;
+}
+
+.gwg-execution-state[data-status="accepted"] {
+  background: var(--good-dim);
+  color: var(--good);
+}
+
+.gwg-execution-state[data-status="unaccepted"] {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.gwg-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+  font-weight: var(--ui-font-weight-body);
+  line-height: inherit;
+  letter-spacing: var(--ui-letter-spacing-normal);
+  color: var(--text);
+}
+
+.gwg-revision {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: inherit;
+  font-weight: var(--ui-font-weight-body);
+  letter-spacing: var(--ui-letter-spacing-normal);
+  color: var(--text-muted);
+  line-height: inherit;
+}
+
+@container side-activity (max-width: 340px) {
+  .task-scope-panel .gwg-header-meta {
+    flex: 0 0 auto;
+    padding-top: var(--ui-gap-3xs);
+  }
+
+}
+
+/* GWG body opens beneath the shared summary row. The shared task-scope
+   disclosure content owns its separator, wash, and motion. */
+.gwg-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: 0 var(--ui-gap-sm) var(--ui-gap-sm);
+}
+
+/* Objective block: Architect-written execution directive. Kept flat so
+   the GWG body does not become card-in-card chrome. */
+.gwg-objective {
+  margin-bottom: 0;
+  padding: var(--ui-gap-lg) var(--ui-gap-lg);
+  background: transparent;
+  border: 0 solid transparent;
+  border-radius: 0;
+}
+
+.gwg-objective-label {
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  color: var(--text-muted);
+  margin-bottom: var(--ui-gap-xs);
+}
+
+.gwg-objective-text {
+  font-size: var(--ui-font-body);
+  color: var(--text);
+  line-height: var(--ui-line-height-reading);
+  word-break: break-word;
+}
+
+/* Done-definition block — Architect's success criteria for this
+   goal. Same flat chrome as the objective. */
+.gwg-done-definition {
+  margin-bottom: 0;
+  padding: var(--ui-gap-lg) var(--ui-gap-lg);
+  background: transparent;
+  border: 0 solid transparent;
+  border-radius: 0;
+}
+
+.gwg-done-definition-label {
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  color: var(--text-muted);
+  margin-bottom: var(--ui-gap-xs);
+}
+
+.gwg-done-definition-text {
+  font-size: var(--ui-font-body);
+  color: var(--text);
+  line-height: var(--ui-line-height-reading);
+}
+
+.gwg-objective-text .msg-text,
+.gwg-objective-text .md-frozen-block,
+.gwg-done-definition-text .msg-text,
+.gwg-done-definition-text .md-frozen-block {
+  margin: 0;
+}
+
+.gwg-objective-text .msg-text > :first-child,
+.gwg-done-definition-text .msg-text > :first-child {
+  margin-top: 0;
+}
+
+.gwg-objective-text .msg-text > :last-child,
+.gwg-done-definition-text .msg-text > :last-child {
+  margin-bottom: 0;
+}
+
+/* Requirements panel (RequirementsPanel.tsx): each row uses the same
+   task-scope disclosure rhythm as Goals, with a one-line indexed summary
+   and the complete description + metadata in its animated body. */
+.req-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+}
+
+.req-item {
+  font-size: var(--ui-font-body);
+}
+
+.req-item > .req-item-summary {
+  display: grid;
+  grid-template-columns: calc(74px * var(--ui-scale)) minmax(0, 1fr) calc(16px * var(--ui-scale));
+  align-items: center;
+  gap: var(--ui-gap-lg);
+  min-width: 0;
+}
+
+.req-index {
+  font-family: var(--mono);
+  font-size: inherit;
+  font-weight: var(--ui-font-weight-strong);
+  color: var(--accent-fg);
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.req-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-item-body {
+  display: grid;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-lg) var(--ui-gap-lg) var(--ui-gap-lg);
+}
+
+.req-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+/* Type / status pill family: flat dim-tinted chip carrying
+   uppercase short label. Three type variants and three status
+   variants each pull their tone from the corresponding
+   `--{semantic}-dim` / `--{semantic}` token pair. */
+.req-type,
+.req-status {
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  text-transform: uppercase;
+  letter-spacing: var(--ui-letter-spacing-loose);
+  padding: var(--ui-badge-padding-y) var(--ui-badge-padding-x);
+  border-radius: var(--oc-radius-pill);
+  flex-shrink: 0;
+}
+
+.req-type--explicit {
+  background: var(--accent-dim);
+  color: var(--accent-fg);
+}
+
+.req-type--inferred {
+  background: var(--warn-dim);
+  color: var(--warn);
+}
+
+.req-type--system {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.req-status[data-req-status="accepted"] {
+  background: var(--good-dim);
+  color: var(--good);
+}
+
+.req-status[data-req-status="unaccepted"] {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.req-desc {
+  min-width: 0;
+  color: var(--text);
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+/* Priority pill: separate from type/status because it always
+   renders with the warn-tone palette regardless of value. */
+.req-priority {
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  text-transform: uppercase;
+  padding: var(--ui-badge-padding-y) var(--ui-badge-padding-x);
+  border-radius: var(--oc-radius-pill);
+  background: var(--warn-dim);
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+.integrity__summary {
+  margin: 0;
+  font-size: var(--ui-font-body);
+  color: var(--text);
+  line-height: var(--ui-line-height-normal);
+}
+
+.integrity__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+}
+
+.integrity__section-title {
+  margin: 0;
+  font-weight: var(--ui-font-weight-strong);
+  color: var(--text-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+}
+

@@ -1,0 +1,160 @@
+/* Task-scope and Right Dock surface chrome. The filename is historical;
+   the retired Inspector aggregate panel no longer exists. */
+
+.sections {
+  width: 100%;
+  max-width: none;
+  flex: 1 1 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--chat-canvas);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.sections[data-collapsed="true"] {
+  width: var(--ui-collapsed-pane-width);
+  min-width: var(--ui-collapsed-pane-width);
+  max-width: var(--ui-collapsed-pane-width);
+  flex: 0 0 var(--ui-collapsed-pane-width);
+}
+
+.task-scope-activity {
+  padding: 0;
+  background: var(--chat-canvas);
+  container: side-activity / inline-size;
+}
+
+.task-scope-panel {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--chat-canvas);
+}
+
+.task-scope-panel .oc-surface-header[data-ui="task-scope-toolbar"] {
+  --oc-header-height: calc(34px * var(--ui-scale));
+  --oc-header-padding-x: calc(6px * var(--ui-scale));
+  --task-scope-toolbar-leading-inset: calc(var(--ui-gap-md) + var(--ui-gap-md));
+
+  flex: 0 0 auto;
+  gap: var(--ui-gap-sm);
+  padding-inline-start: var(--task-scope-toolbar-leading-inset);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: transparent;
+}
+
+.task-scope-panel__badge {
+  flex: 0 0 auto;
+  min-width: calc(22px * var(--ui-scale));
+  min-height: calc(20px * var(--ui-scale));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--surface-inset) 84%, transparent);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-flat);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-scope-panel__badge[data-tone="accent"] {
+  color: var(--accent-fg);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.task-scope-panel__badge[data-tone="good"] {
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 12%, transparent);
+}
+
+.task-scope-panel__badge[data-tone="bad"] {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+
+.task-scope-panel__badge[data-variant="metric"] {
+  font-family: var(--mono);
+}
+
+.task-scope-panel__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.task-scope-panel__stack {
+  border-radius: 0;
+  background: transparent;
+}
+
+.task-scope-panel__stack.task-scope-section-stack {
+  gap: var(--ui-gap-sm);
+}
+
+.task-scope-panel__content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) 0 var(--ui-gap-3xs) var(--ui-gap-md);
+}
+
+.task-scope-panel__content--goals {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.task-scope-panel__description {
+  margin: 0 0 var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+/* Section card stack: scrollable body that holds task-scope cards.
+   Stack gap + outer padding share `--ui-gap-sm` (6px) so the space
+   above the first card matches the gap between siblings — the
+   right-rail's single spacing rhythm. */
+.sections-stack {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm);
+  overflow-y: auto;
+}
+
+/* Activity body container: inactive activities collapse via data-active. */
+.right-dock-panel-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.right-dock-panel-body[data-active="false"] {
+  display: none;
+}
+
+.right-dock-panel-body[data-right-dock-panel] {
+  display: flex;
+  min-height: 0;
+}
+
+.right-dock-panel-body[data-right-dock-panel][data-active="false"] {
+  display: none;
+}
+

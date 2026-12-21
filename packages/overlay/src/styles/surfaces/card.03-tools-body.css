@@ -1,0 +1,251 @@
+/* ── Stage accent (left border) ──────────────────────────── */
+/* Top-level cards: the accent colour is injected as an inline --card-stage
+   CSS variable by <Card> (see card-color.ts / card-tree.ts). Known stages
+   resolve to the palette below via `var(--card-stage-<name>)`; unknown
+   stages (custom subagents) get a deterministic HSL accent.
+   Nested cards inherit their parent container unless they have their own
+   --card-stage set. */
+
+/* iter51: stage rails fold from the prior 14-color palette to
+   the 4 semantic tones declared at :root. Per-stage
+   --card-stage CSS variable injection (set by `Card.tsx` via
+   inline style) still works as an override channel for the
+   rail; without it the rule falls back to --card-stage-info
+   (accent). The depth-0 left-rail thickness drops from 3px
+   to 2px to match the calm/flat trajectory. */
+
+/* iter51: stage colour title tinting dropped — the per-stage
+   hue tints made the conversation a rainbow of agent identities.
+   Title now stays --text-strong; agents are identified by their
+   header label + icon, not by hue. */
+
+/* Tool cards rely on their status badge and title row, not a side rail. */
+.card[data-depth="0"][data-kind="tool"].card--collapsed {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  margin: var(--ui-gap-3xs) 0;
+}
+
+.card[data-depth="0"][data-kind="tool"].card--collapsed:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.card[data-depth="0"][data-kind="tool"].card--collapsed > .card__head {
+  min-height: calc(30px * var(--ui-scale));
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.card[data-depth="0"][data-kind="tool"].card--collapsed > .card__head:hover,
+.card[data-depth="0"][data-kind="tool"].card--collapsed > .card__head:focus-within {
+  border-color: var(--border);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow-pill);
+}
+
+.card:not([data-depth="0"])[data-kind="tool"] {
+  border-left: 0 solid transparent;
+}
+.card[data-kind="tool"] .card__title-row {
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--ui-gap-sm);
+}
+.card[data-kind="tool"] .card__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--mono);
+  font-weight: var(--ui-font-weight-body);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Tool rows repeat in long runs; the name is scannable chrome, not
+   * content, so it steps down from the default title presence and the
+   * args fade one step further (three levels: name > args > icon). */
+  color: var(--text-soft);
+}
+.card[data-kind="tool"] .card__icon {
+  opacity: var(--ui-opacity-dim);
+}
+.card[data-kind="tool"] .card__title-spacer {
+  display: none;
+}
+.card[data-kind="tool"] .card__subtitle {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-normal);
+  padding-left: 0;
+  margin-left: 0;
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+}
+.card[data-kind="tool"] .card__subtitle::before {
+  content: none;
+}
+.card[data-kind="tool"].card--expanded {
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+}
+.card[data-kind="tool"].card--expanded .card__main {
+  min-width: min(100%, max-content);
+}
+.card[data-kind="tool"].card--expanded .card__subtitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+/* ── Body ────────────────────────────────────────────────── */
+
+.card__body {
+  padding: var(--ui-gap-lg) var(--card-pad-x);
+  border-top: 0 solid transparent;
+  background: transparent;
+  font-size: var(--ui-font-body);
+  color: var(--text-strong);
+  line-height: var(--ui-line-height-normal);
+  min-width: 0;
+}
+.card:not([data-depth="0"]) > .card__body {
+  padding: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-md) var(--ui-gap-lg);
+  border-top: none;
+}
+
+.card__children {
+  margin-top: var(--ui-gap-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+/* ── Flattened chronological messages ───────────────────── */
+
+.card-message-run {
+  position: relative;
+  min-width: 0;
+}
+
+.card-message-run + .card-message-run {
+  margin-top: var(--ui-gap-lg);
+}
+
+/* ── Compatibility: make sure inline tool chips inside a card
+      still look okay (they were styled against .msg-bubble before).
+      Most rules are already in styles.css; only tweak spacing here. ── */
+
+.card__body .msg-tool {
+  margin: var(--ui-gap-3xs) 0;
+}
+.card__body .msg-text {
+  margin: var(--ui-gap-3xs) 0;
+}
+
+/* Model, context and usage share one ordinary icon in the header. The
+   structured tooltip keeps the values readable at the application control
+   tier instead of projecting three undersized text chips into the toolbar. */
+.card-metadata-tooltip {
+  min-width: calc(240px * var(--ui-scale));
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+}
+
+.card-metadata-tooltip__rows {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  margin: 0;
+}
+
+.card-metadata-tooltip__row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ui-gap-xl);
+  font-size: var(--ui-font-body);
+}
+
+.card-metadata-tooltip__row dt,
+.card-metadata-tooltip__row dd {
+  margin: 0;
+}
+
+.card-metadata-tooltip__row dt {
+  color: var(--text-muted);
+}
+
+.card-metadata-tooltip__row dd {
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.card-metadata-tooltip__row[data-kind="model"] dd {
+  color: var(--accent-fg);
+}
+
+/* Tool start time and running-or-finished duration share the trailing timing
+   projection. Both values appear together only while the Tool header is
+   hovered or keyboard-focused. */
+.card__tool-start-time,
+.card[data-kind="tool"] .card__duration {
+  display: none;
+}
+
+.card__tool-start-time {
+  flex: 0 0 auto;
+  font-size: var(--ui-font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ui-letter-spacing-loose);
+  color: var(--text-muted);
+  opacity: var(--ui-opacity-subtle);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.card__head:hover .card__tool-start-time,
+.card__head:focus-within .card__tool-start-time,
+.card[data-kind="tool"] .card__head:hover .card__duration,
+.card[data-kind="tool"] .card__head:focus-within .card__duration {
+  display: inline;
+}
+
+.card__duration {
+  flex: 0 0 auto;
+  padding: 0 var(--ui-gap-xs);
+  font-size: var(--ui-font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ui-letter-spacing-loose);
+  color: var(--text-muted);
+  opacity: var(--ui-opacity-dim);
+  white-space: nowrap;
+  user-select: none;
+}
+.card__head:hover .card__duration {
+  opacity: var(--ui-opacity-subtle);
+}
+

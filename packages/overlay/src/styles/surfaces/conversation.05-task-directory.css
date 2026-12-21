@@ -1,0 +1,78 @@
+/* ── TaskDirBar (chat header working-directory bar) ──────── */
+
+.workspace-editor-select-icon,
+.workspace-editor-select-caret,
+.workspace-editor-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.workspace-editor-select-icon {
+  width: calc(20px * var(--ui-scale));
+  height: calc(20px * var(--ui-scale));
+  color: var(--accent-fg);
+}
+
+.workspace-editor-select-caret {
+  color: var(--text-muted);
+}
+
+.workspace-editor-menu {
+  position: fixed;
+  width: max-content;
+  min-width: calc(180px * var(--ui-scale));
+}
+
+.workspace-editor-menu[hidden] {
+  display: none;
+}
+
+.workspace-editor-option {
+  display: grid;
+  grid-template-columns: calc(22px * var(--ui-scale)) minmax(0, 1fr);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+}
+
+.workspace-editor-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-editor-option-icon {
+  width: calc(22px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
+}
+
+.workspace-editor-option[data-editor="vscode"] .workspace-editor-option-icon {
+  color: var(--accent-fg);
+}
+
+.workspace-editor-option[data-editor="pycharm"] .workspace-editor-option-icon {
+  color: var(--good);
+}
+
+.workspace-editor-option[data-editor="webstorm"] .workspace-editor-option-icon {
+  color: var(--accent-start);
+}
+
+.workspace-editor-option[data-editor="intellij"] .workspace-editor-option-icon {
+  color: var(--accent-end);
+}
+
+.workspace-editor-option[data-editor="cursor"] .workspace-editor-option-icon {
+  color: var(--text-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-worktree-head-actions .oc-button[data-busy="true"] svg,
+  .project-runtime-project-row .oc-button[data-ui="project-runtime-meta-refresh"][data-busy="true"] svg,
+  .project-runtime-info-row .oc-button[data-ui="project-init-git"][data-busy="true"] svg,
+  .project-worktree-row .oc-button[data-ui="project-worktree-remove"][data-busy="true"] svg {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
+}
+

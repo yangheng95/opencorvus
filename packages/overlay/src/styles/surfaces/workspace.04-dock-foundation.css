@@ -1,0 +1,154 @@
+.right-dock {
+  --right-dock-width: calc(396px * var(--ui-scale));
+  container-type: inline-size;
+  container-name: right-dock-shell;
+  flex: 0 0 var(--right-dock-width);
+  width: var(--right-dock-width);
+  max-width: min(
+    var(--ui-right-dock-max-width),
+    max(var(--ui-workbench-panel-min-width), calc(100% - var(--ui-chat-min-width) - var(--ui-gap-md)))
+  );
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--chat-canvas);
+  color: var(--text);
+  box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
+  isolation: isolate;
+  opacity: var(--ui-opacity-full);
+  /* Zero layout-reflow width transitions — compositor opacity only. */
+  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+.right-dock[data-open="false"] {
+  flex-basis: 0;
+  width: 0;
+  max-width: 0;
+  border-width: 0;
+  box-shadow: none;
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
+}
+
+/* 8px --chrome breathing channel separating the two floating 20px wings.
+ * A subtle 3px pill handle appears centered on hover/focus/drag. */
+.right-dock-resizer {
+  flex: 0 0 var(--ui-gap-md);
+  width: var(--ui-gap-md);
+  min-width: var(--ui-gap-md);
+  align-self: stretch;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  z-index: calc(var(--ui-z-raised) + 2);
+  opacity: var(--ui-opacity-full);
+}
+
+.right-dock-resizer[data-open="false"] {
+  flex-basis: 0;
+  width: 0;
+  min-width: 0;
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
+}
+
+.right-dock-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(3px * var(--ui-scale));
+  height: calc(36px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  transform: translate(-50%, -50%);
+  background: var(--border-hover);
+  opacity: var(--ui-opacity-hidden);
+  transition:
+    opacity var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.right-dock-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-3px * var(--ui-scale));
+  cursor: col-resize;
+}
+
+.right-dock-resizer:hover::before,
+.right-dock-resizer:focus-visible::before,
+.right-dock-resizer[data-active="true"]::before {
+  background: color-mix(in srgb, var(--accent) 72%, var(--border-hover));
+  opacity: var(--ui-opacity-full);
+}
+
+.chat-home-dock-toggle {
+  position: absolute;
+  top: var(--ui-gap-md);
+  inset-inline-end: var(--ui-gap-md);
+  z-index: calc(var(--ui-z-raised) + 3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-pill);
+  background: var(--chat-canvas);
+}
+
+.right-dock-resizer:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(1px * var(--ui-scale));
+}
+
+/* Codex-style Dock tabs use a compact independent selected surface. */
+.right-dock-tabs-root {
+  display: contents;
+}
+
+.right-dock-tabs {
+  --right-dock-control-height: var(--ui-header-control-height);
+
+  flex: 0 0 auto;
+  height: calc(44px * var(--ui-scale));
+  min-height: calc(44px * var(--ui-scale));
+  max-height: calc(44px * var(--ui-scale));
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: transparent;
+}
+
+.right-dock-tab-strip.oc-tabs {
+  --oc-tabs-height: var(--right-dock-control-height);
+  --oc-tabs-gap: calc(6px * var(--ui-scale));
+  --oc-tabs-padding-x: 0;
+
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: center;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.workspace-main[data-right-dock-expanded="true"] .conversation-workspace,
+.workspace-main[data-right-dock-expanded="true"] .right-dock-resizer,
+.workspace-main[data-right-dock-expanded="true"] .rsi-dock-resizer {
+  display: none;
+}
+
+.workspace-main[data-right-dock-expanded="true"] .right-dock[data-open="true"],
+.workspace-main[data-right-dock-expanded="true"] .rsi-dock[data-open="true"] {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+}
+

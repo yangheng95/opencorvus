@@ -198,7 +198,6 @@ body .sidebar-header.oc-surface-header {
    10px / 12 / 8 / 2 — late wins, surface declares the rendered values). */
 .sidebar-body {
   flex: 1;
-  min-height: 0;
   overflow: hidden;
   padding: var(--ui-gap-sm) var(--ui-left-rail-body-inline-inset);
   display: flex;

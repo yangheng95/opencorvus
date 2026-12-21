@@ -1,0 +1,557 @@
+/* ── MemoryPanel.tsx (Knowledge tab) ─────────────────────── */
+
+.memory-panel {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+}
+
+.memory-panel[data-compact="true"] {
+  flex: 1 1 0;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-md);
+  overflow: hidden;
+}
+
+.memory-project-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.memory-project-control {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+.memory-project-control .oc-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.memory-project-picker .oc-feedback {
+  margin: 0;
+}
+
+.memory-project-value-hint {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.memory-project-directory {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.oc-select-option-copy .memory-project-option-hint {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.memory-project-document:focus-visible {
+  border-radius: var(--oc-radius-soft);
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--ui-gap-xs);
+}
+
+.memory-project-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  margin-bottom: var(--ui-gap-md);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-project-meta > span {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
+}
+
+.memory-global-document .oc-feedback,
+.memory-project-document .oc-feedback {
+  margin-bottom: var(--ui-gap-md);
+}
+
+.memory-project-content {
+  margin: 0;
+  max-height: calc(280px * var(--ui-scale));
+  overflow: auto;
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  color: var(--text);
+  background: var(--surface-inset);
+  font-family: inherit;
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-global-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-global-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+}
+
+.memory-global-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-sm);
+}
+
+.memory-global-notes-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  margin-top: var(--ui-gap-lg);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.memory-global-notes-title {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.memory-global-note-form {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.memory-global-note-form .oc-text-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.memory-global-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-global-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+}
+
+.memory-global-note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+  overflow-wrap: anywhere;
+}
+
+.habit-guard-settings .s-row {
+  flex-wrap: wrap;
+  row-gap: var(--ui-gap-sm);
+}
+
+.habit-guard-settings .s-row-main {
+  flex-basis: 40%;
+}
+
+.habit-guard-settings .s-row-actions {
+  margin-inline-start: auto;
+}
+
+.habit-guard-settings__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-gap-sm);
+  margin-block-start: var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+
+.habit-guard-settings__status .oc-icon {
+  flex: none;
+  margin-block-start: var(--ui-gap-3xs);
+}
+
+.memory-rollouts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+}
+
+.memory-rollout-handoff {
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.memory-rollout-citation {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.memory-rollout-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-rollout-chip-label {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.memory-rollout-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+
+/* Toolbar above the knowledge list. Settings uses a flat toolbar:
+   controls own their chrome, the toolbar itself does not draw a card. */
+.knowledge-toolbar {
+  display: block;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  padding: 0;
+  border: 0 solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+
+.knowledge-toolbar:hover,
+.knowledge-toolbar:focus-within {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.knowledge-toolbar .memory-search {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.memory-panel[data-compact="true"] .knowledge-toolbar {
+  display: block;
+}
+
+.memory-panel[data-compact="true"] .knowledge-toolbar .oc-button {
+  flex: 0 0 auto;
+}
+
+.memory-panel[data-compact="true"] .knowledge-toolbar .tool-panel-action-label {
+  display: none;
+}
+
+/* Knowledge list: scrollable column inside the panel body. The
+   layout properties (display/flex-direction/gap) and the
+   scroll-clamp (max-height/overflow-y) used to live in two
+   separate solo rules in styles.css; folded into one block here
+   per rule 8. */
+.knowledge-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  padding-right: var(--ui-gap-xs);
+  scrollbar-width: auto;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+.knowledge-list::-webkit-scrollbar {
+  width: var(--session-scrollbar-size);
+}
+
+.knowledge-list::-webkit-scrollbar-track {
+  background: var(--session-scrollbar-track);
+  border-radius: var(--oc-radius-pill);
+}
+
+.knowledge-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--oc-radius-pill);
+  border: calc(2px * var(--ui-scale)) solid transparent;
+  background-clip: padding-box;
+}
+
+.knowledge-list::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: calc(2px * var(--ui-scale)) solid transparent;
+  background-clip: padding-box;
+}
+
+.memory-panel .knowledge-list > .s-empty {
+  margin-top: var(--ui-gap-sm);
+  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  border: 0;
+  border-radius: var(--oc-radius-medium);
+  background: transparent;
+}
+
+.memory-panel[data-compact="true"] .knowledge-list {
+  flex: 1 1 0;
+  padding-right: var(--ui-gap-3xs);
+}
+
+/* Memory item row in the list. The original solo declared a
+   `border-bottom: 1px solid var(--border)` that a late
+   cross-surface rule zeroed out; declaring the rendered value
+   directly here keeps the surface canonical accurate. */
+.knowledge-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-bottom: none;
+  border-radius: var(--oc-radius-large);
+  transition: background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.knowledge-item:hover,
+.knowledge-item:focus-within {
+  background: var(--settings-surface-muted);
+}
+
+.knowledge-item:last-child {
+  border-bottom: none;
+}
+
+.memory-panel[data-compact="true"] .knowledge-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) 0;
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.memory-panel[data-compact="true"] .knowledge-item:last-child {
+  border-bottom: 0;
+}
+
+.knowledge-item-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  scroll-margin-block: var(--ui-gap-xs);
+}
+
+.knowledge-item-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  border-radius: var(--oc-radius-soft);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.memory-panel[data-compact="true"] .knowledge-item-main {
+  width: 100%;
+  min-width: 0;
+}
+
+.knowledge-item-title {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.memory-panel[data-compact="true"] .knowledge-item-title {
+  line-height: var(--ui-line-height-tight);
+}
+
+.knowledge-item-meta {
+  color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-panel[data-compact="true"] .knowledge-item-meta {
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-item-excerpt {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.knowledge-item-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.knowledge-item-meta-row .knowledge-item-meta {
+  flex: 0 1 auto;
+}
+
+.knowledge-item-meta-row .knowledge-scope {
+  flex: 0 0 auto;
+  min-width: auto;
+}
+
+.knowledge-item-row > .oc-button[data-action="delete-memory"] {
+  flex: 0 0 auto;
+  min-width: auto;
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
+  transition:
+    opacity var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.knowledge-item:hover > .knowledge-item-row > .oc-button[data-action="delete-memory"],
+.knowledge-item:focus-within > .knowledge-item-row > .oc-button[data-action="delete-memory"] {
+  opacity: var(--ui-opacity-full);
+  pointer-events: auto;
+}
+
+/* Scope placement only. The canonical Badge primitive owns its typography,
+   density, colour and shape. */
+.knowledge-scope {
+  max-width: 100%;
+}
+
+/* Memory inline detail — expanded inside the selected list row. */
+.memory-inline-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  margin-top: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
+  cursor: text;
+}
+
+.memory-panel[data-compact="true"] .memory-inline-detail {
+  margin-top: var(--ui-gap-xs);
+}
+
+.memory-detail-meta {
+  display: flex;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: var(--ui-gap-md) 0;
+  font-size: var(--ui-font-body);
+  color: var(--text-soft);
+}
+
+.memory-panel[data-compact="true"] .memory-detail-meta {
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  font-size: var(--ui-font-caption);
+}
+
+.memory-detail-content {
+  max-height: calc(400px * var(--ui-scale));
+  overflow-y: auto;
+  padding: var(--ui-gap-lg);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  font-size: var(--ui-font-body);
+  font-family: var(--mono);
+  line-height: var(--ui-line-height-reading);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.memory-detail-content:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
+}
+
+.memory-panel[data-compact="true"] .memory-detail-content {
+  max-height: calc(220px * var(--ui-scale));
+  padding: var(--ui-gap-md);
+  font-size: var(--ui-font-code);
+}
+
+/* Current search results retain their relevance styling. */
+.knowledge-item[data-mode="search"] .knowledge-item-meta {
+  color: var(--good);
+}
+
+.knowledge-results-query {
+  margin: 0;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-body);
+  overflow-wrap: anywhere;
+}
+

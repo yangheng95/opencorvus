@@ -1,0 +1,227 @@
+.msg-artifact-media {
+  padding: var(--ui-gap-lg);
+}
+
+.msg-artifact-media .msg-img-wrap,
+.msg-artifact-media .msg-video-wrap,
+.msg-artifact-media .msg-audio-wrap {
+  margin: 0;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-image-trigger {
+  width: 100%;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-img {
+  max-width: 100%;
+  max-height: none;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-audio {
+  max-width: none;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-artifact-media:has(.md-video) {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--ui-gap-md);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-video-wrap {
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .md-video {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  object-fit: contain;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-video-wrap > .msg-file-download {
+  justify-self: start;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Media"] .msg-artifact-media:has(.md-video) > .msg-artifact-media__caption {
+  margin: 0;
+}
+
+.msg-artifact-media__caption {
+  margin: var(--ui-gap-md) 0 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  text-align: center;
+}
+
+.msg-artifact-pdf {
+  --pdf-reading-height-budget: calc(620px * var(--ui-scale));
+  --pdf-inline-page-height: var(--pdf-reading-height-budget);
+  display: block;
+  height: min(
+    var(--pdf-reading-height-budget),
+    calc(var(--pdf-inline-page-height) + 2 * var(--ui-gap-lg))
+  );
+  max-height: var(--pdf-reading-height-budget);
+  padding: var(--ui-gap-lg);
+  overflow: auto;
+  background: color-mix(in srgb, var(--surface-inset) 84%, var(--text) 4%);
+  text-align: center;
+}
+
+.msg-artifact-pdf:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
+}
+
+.msg-artifact-pdf__page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  width: max-content;
+  margin-inline: auto;
+}
+
+.msg-artifact-pdf__page[aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.msg-artifact-file__page-status {
+  /* Changing paint status must never wrap the toolbar and resize the observed viewport. */
+  position: absolute;
+  grid-row: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-pdf canvas {
+  display: block;
+  max-width: none;
+  box-shadow: var(--shadow-md);
+}
+
+/* PDF.js keeps the text layer at base, selectable spans one level up,
+   and clickable annotations raised above the page and its text. */
+.msg-artifact-pdf__annotations {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  z-index: var(--ui-z-raised);
+}
+
+.msg-artifact-pdf__annotations section {
+  position: absolute;
+  text-align: initial;
+  pointer-events: auto;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  user-select: none;
+}
+
+.msg-artifact-pdf__annotations .linkAnnotation > a {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+.msg-artifact-pdf__annotations .linkAnnotation > a:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.msg-artifact-pdf__annotations[data-main-rotation="90"] .norotate {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.msg-artifact-pdf__annotations[data-main-rotation="180"] .norotate {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.msg-artifact-pdf__annotations[data-main-rotation="270"] .norotate {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+/* PDF.js TextLayer appends its font measurement canvases directly to body.
+ * Keep these out of the shell's flex layout, as in pdf_viewer.css. */
+body > canvas.hiddenCanvasElement {
+  display: none;
+}
+
+.msg-artifact-pdf__text-host,
+.msg-artifact-pdf__text-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.msg-artifact-pdf__text-layer {
+  overflow: clip;
+  line-height: var(--ui-line-height-flat);
+  text-align: initial;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: var(--ui-z-base);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.msg-artifact-file__pdf-preview[data-finding] .msg-artifact-pdf__text-layer {
+  mix-blend-mode: multiply;
+}
+
+.msg-artifact-pdf__text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.msg-artifact-pdf__text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.msg-artifact-pdf__text-layer > :not(.markedContent),
+.msg-artifact-pdf__text-layer .markedContent span:not(.markedContent) {
+  z-index: var(--ui-z-decoration);
+}
+
+.msg-artifact-pdf__text-layer ::selection {
+  color: transparent;
+  background: var(--pdf-text-selection);
+}
+
+.msg-artifact-pdf__text-layer br::selection {
+  background: transparent;
+}
+
+.msg-artifact-pdf__text-layer[data-main-rotation="90"],
+.msg-artifact-pdf__annotations[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.msg-artifact-pdf__text-layer[data-main-rotation="180"],
+.msg-artifact-pdf__annotations[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.msg-artifact-pdf__text-layer[data-main-rotation="270"],
+.msg-artifact-pdf__annotations[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+

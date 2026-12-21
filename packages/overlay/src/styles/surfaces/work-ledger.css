@@ -634,11 +634,14 @@
 .work-ledger-tooltip__fact {
   min-width: 0;
   display: flex;
-  align-items: center;
   gap: var(--ui-gap-md);
   color: var(--text-soft);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-tight);
+}
+
+.work-ledger-tooltip__fact {
+  align-items: center;
 }
 
 .project-group-summary-tooltip__headline > svg,

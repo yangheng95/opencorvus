@@ -1,0 +1,432 @@
+/* Settings surface — owns the settings dialog tabs (Permissions,
+   Providers, AgentModels, Channels, Skills, Knowledge, etc.). Each
+   tab module's classes are added here as they get a token sweep
+   and clean extraction. The richer `.config-*` / `.extension-*` /
+   `.knowledge-*` / `.market-*` / `.channel-doc-*`
+   blocks still live in styles.css until each gets a token sweep. */
+
+/* ──────────────────────────────────────────────────────────
+   PRIMITIVE LAYER — `.s-*` single-source contract for every
+   settings panel. Titles sit above inset groups; dense rows keep the
+   shared type and control scales without a second card header.
+
+   Migration map: settings-specific legacy row wrappers converge on
+   .s-row, group wrappers converge on .s-group, and settings-owned
+   status/count badges converge on canonical .oc-badge. Market, channel-doc, and
+   knowledge item classes keep domain layout but must not recreate
+   settings row/status primitives.
+   ────────────────────────────────────────────────────────── */
+
+.permission-records,
+.permission-operation {
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.permission-records > .permission-records-trigger,
+.permission-operation > .permission-operation-trigger {
+  margin-top: var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-sm);
+  margin-inline: calc(-1 * var(--ui-gap-sm));
+  gap: var(--ui-gap-lg);
+  border-radius: var(--oc-radius-soft);
+}
+
+.permission-record-copy,
+.permission-record-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.permission-record-copy {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.permission-record-copy strong,
+.permission-history-heading strong {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.permission-record-copy > span,
+.permission-record-hint,
+.permission-history-heading > span {
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.permission-record-result {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.permission-record-result time,
+.permission-timeline time,
+.permission-timeline small {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-records-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  padding-top: var(--ui-gap-md);
+  padding-bottom: var(--ui-gap-lg);
+}
+
+.permission-records-body .s-empty {
+  padding: var(--ui-gap-xl) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.permission-records-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.permission-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  margin-top: var(--ui-gap-xs);
+}
+
+.permission-history-heading > span {
+  font-variant-numeric: tabular-nums;
+}
+
+.permission-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.permission-grants {
+  padding: var(--ui-gap-md) 0;
+  border-bottom: var(--oc-border-width) solid var(--border);
+}
+
+.permission-record-hint {
+  margin: 0 0 var(--ui-gap-sm);
+}
+
+.permission-operation-details {
+  padding: var(--ui-gap-sm) var(--ui-gap-lg) var(--ui-gap-lg);
+  background: var(--hover-wash);
+}
+
+.permission-timeline {
+  list-style: none;
+  margin: var(--ui-gap-lg) 0;
+  padding: 0 0 0 var(--ui-gap-lg);
+  border-left: var(--oc-border-width) solid var(--border);
+}
+
+.permission-timeline li + li {
+  margin-top: var(--ui-gap-md);
+}
+
+.permission-timeline li > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+}
+
+.permission-timeline p {
+  margin: var(--ui-gap-xs) 0 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.permission-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--ui-gap-sm) var(--ui-gap-lg);
+  font-size: var(--ui-font-caption);
+}
+
+.permission-facts dt {
+  color: var(--text-muted);
+}
+.permission-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.permission-scope {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.s-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xl);
+  min-width: 0;
+}
+
+.s-group,
+.s-detail-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.s-detail-section {
+  gap: var(--ui-gap-md);
+}
+
+.s-group {
+  gap: var(--ui-gap-sm);
+}
+
+.s-group > .s-section-head {
+  padding: 0;
+  border: 0;
+}
+
+.s-group:has(> .s-section-head) > .s-group-body {
+  padding-inline: var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.s-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-lg);
+  flex-wrap: wrap;
+  padding-bottom: var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--border);
+}
+
+.s-section-copy {
+  flex: 1 1 min(100%, 24ch);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-xs);
+}
+
+.s-section-title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-emphasis);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-normal);
+  letter-spacing: var(--ui-letter-spacing-normal);
+  overflow-wrap: anywhere;
+}
+
+.s-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  max-inline-size: 100%;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.s-section-description {
+  color: var(--text-muted);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+
+.s-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.s-group-body[data-content-inset="true"] {
+  padding-block: var(--ui-gap-md);
+}
+
+.s-surface {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.s-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+  min-height: calc(40px * var(--ui-scale));
+  padding: var(--ui-gap-md) 0;
+  border: 0 solid transparent;
+  border-radius: 0;
+  background: transparent;
+  transition:
+    background var(--ui-duration-base) var(--ui-timing-standard),
+    color var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+button.s-row {
+  appearance: none;
+  inline-size: 100%;
+  color: var(--text);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+button.s-row:disabled {
+  cursor: default;
+  opacity: var(--ui-opacity-disabled);
+}
+
+button.s-row:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(1px * var(--ui-scale));
+}
+
+.s-row[data-align="center"] {
+  align-items: center;
+}
+
+/* Hover wash is opt-in via `data-interactive="true"` so static info rows
+ * (e.g. About panel runtime grid lines) do not pick up a hover glow on
+ * an inert region. */
+.s-row[data-interactive="true"]:not(:disabled):hover,
+.s-row[data-interactive="true"]:not(:disabled):focus-within {
+  background: var(--ui-list-hover-bg);
+}
+
+.s-row + .s-row {
+  /* Hairline separator via box-shadow so it does not contribute layout
+   * height and so it cleanly disappears under :hover wash. The
+   * vertical offset routes through --ui-scale (per surface guard
+   * convention) so the divider still reads as 1px on every density. */
+  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--border);
+}
+
+.s-row-leading {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-soft);
+}
+
+.s-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+}
+
+.s-row-title {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--text-strong);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.s-row-desc {
+  font-size: var(--ui-font-secondary);
+  color: var(--text-muted);
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.mcp-connection-name {
+  white-space: break-spaces;
+}
+
+.s-row-meta {
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  line-height: var(--ui-line-height-tight);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+}
+
+.s-row[data-value-row="true"] {
+  display: grid;
+  grid-template-columns: minmax(calc(120px * var(--ui-scale)), 0.3fr) minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.s-row-value {
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.s-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Permission copy can contain long canonical paths and commands. Keep the
+   mode selector visible and let the explanatory column wrap before it can
+   push actions outside the settings viewport. */
+.permissions-settings-group .s-row {
+  flex-wrap: wrap;
+}
+
+.permissions-settings-group .s-row-actions {
+  margin-inline-start: auto;
+}
+
+/* Toolbar — search + filter strip above a list. */
+.s-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex-wrap: wrap;
+  padding: 0;
+}
+
+.s-empty {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  text-align: center;
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+}
+

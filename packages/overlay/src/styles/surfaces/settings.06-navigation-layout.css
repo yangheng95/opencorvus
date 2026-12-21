@@ -1,0 +1,503 @@
+/* ── Settings page + sidebar nav ─────────────────────────── */
+
+.config-page {
+  --settings-content-width: calc(760px * var(--ui-scale));
+  --settings-surface-base: var(--surface);
+  --settings-surface-hover: color-mix(in srgb, var(--surface-hover) 82%, var(--surface));
+  --settings-surface-muted: color-mix(in srgb, var(--surface-hover) 58%, var(--surface));
+  --settings-surface-emphasis: color-mix(in srgb, var(--surface-strong) 84%, var(--surface));
+  grid-area: 1 / 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  contain: layout paint style;
+  isolation: isolate;
+}
+
+/* `.config-dialog-layout` only adds flex layout; the shared CSS-
+   var defaults (`--section-stack-gap`, `--section-control-
+   height`, etc.) on `.sections, .config-dialog-layout` stay in
+   styles.css because they cross the inspector / settings
+   surface boundary. */
+.config-dialog-layout {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--chrome);
+}
+
+.config-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: calc(232px * var(--ui-scale));
+  min-width: calc(212px * var(--ui-scale));
+  padding: var(--ui-gap-md) var(--ui-gap-md) var(--ui-gap-xl);
+  border-right: 0;
+  background: var(--chrome);
+  overflow: clip;
+  flex-shrink: 0;
+}
+
+.config-back-button.oc-button {
+  justify-content: flex-start;
+  width: 100%;
+  margin-bottom: var(--ui-gap-lg);
+}
+
+.config-search.search-field {
+  margin-bottom: var(--ui-gap-lg);
+  border-color: transparent;
+  background: var(--subtle-2);
+}
+
+.config-search.search-field:has(+ .config-search-keyboard-hint) {
+  margin-bottom: var(--ui-gap-xs);
+}
+
+.config-search-keyboard-hint {
+  margin: 0 0 var(--ui-gap-md);
+  padding-inline: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
+.config-nav-group-title {
+  flex-shrink: 0;
+  margin: var(--ui-gap-lg) 0 var(--ui-gap-xs);
+  padding-inline: var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
+  line-height: var(--ui-line-height-tight);
+}
+
+.config-nav-group-title:first-child {
+  margin-top: var(--ui-gap-xs);
+}
+
+.config-sidebar .oc-tabs {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+/* The shared rail owns layout; Settings keeps its compact row density. */
+.config-sidebar .oc-tabs[data-layout="rail"] .oc-tab {
+  min-height: var(--oc-density-navigation-row);
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
+  border: none;
+  border-radius: var(--oc-radius-soft);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
+}
+
+.config-sidebar .oc-tabs[data-layout="rail"] .oc-tab[data-selected] {
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.config-sidebar .oc-tab {
+  --oc-tab-bg: transparent;
+  --oc-tab-color: var(--text-soft);
+
+  gap: var(--ui-gap-md);
+  scroll-margin-block: var(--ui-gap-xs);
+  background: var(--oc-tab-bg);
+  color: var(--oc-tab-color);
+  transition:
+    background var(--ui-duration-base),
+    color var(--ui-duration-base);
+  position: relative;
+}
+
+.config-sidebar .oc-tab:hover,
+.config-sidebar .oc-tab:focus-visible {
+  --oc-tab-bg: var(--hover-wash);
+  --oc-tab-color: var(--text-strong);
+
+  background: var(--oc-tab-bg);
+  color: var(--text-strong);
+}
+
+.config-sidebar .oc-tab:focus-visible {
+  outline-offset: calc(-1 * var(--oc-border-width));
+}
+
+.config-sidebar .oc-tab[data-selected] {
+  --oc-tab-bg: var(--surface-pill-active);
+  --oc-tab-color: var(--text-strong);
+
+  background: var(--oc-tab-bg);
+  color: var(--oc-tab-color);
+  box-shadow: var(--shadow-pill);
+}
+
+.config-sidebar .oc-tab[data-selected]:is(:hover, :focus-visible, [data-highlighted]) {
+  --oc-tab-bg: var(--surface-pill-active);
+  --oc-tab-color: var(--text-strong);
+}
+
+.config-sidebar .oc-tab[data-selected]::before {
+  content: none;
+}
+
+.config-nav-icon {
+  width: var(--oc-icon-size-medium);
+  height: var(--oc-icon-size-medium);
+  flex-shrink: 0;
+  opacity: var(--ui-opacity-dim);
+}
+
+.config-nav-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-nav-search-status {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.config-sidebar .oc-tab[data-selected] .config-nav-icon {
+  color: var(--accent-fg);
+  opacity: var(--ui-opacity-full);
+}
+
+/* Numeric badge that hangs off the right edge of nav rows. */
+.config-nav-badge {
+  margin-left: auto;
+  min-width: calc(20px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  padding: 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--settings-surface-muted);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.config-nav-badge:empty {
+  display: none;
+}
+
+.config-sidebar .oc-tab[data-selected] .config-nav-badge {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-hover);
+}
+
+/* ── Settings content panel + resizer ────────────────────── */
+
+/* Content and heading use one inset and bounded column. */
+.config-content {
+  --settings-content-inset: var(--ui-gap-3xl);
+  --settings-detail-toolbar-padding-block: var(--ui-gap-sm);
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
+  padding: var(--settings-content-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--chat-canvas);
+  box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
+  container-name: settings-content;
+  container-type: inline-size;
+}
+
+.settings-detail-toolbar {
+  position: sticky;
+  /* Cover the scrolling text in the Settings top inset once the toolbar sticks. */
+  inset-block-start: calc(-1 * var(--settings-content-inset));
+  z-index: var(--ui-z-sticky);
+  padding-block: var(--settings-detail-toolbar-padding-block);
+  border-block-end: 0;
+  background: var(--chat-canvas);
+}
+
+.config-page-title {
+  width: 100%;
+  max-width: var(--settings-content-width);
+  margin: 0 auto var(--ui-gap-xl);
+  color: var(--text-strong);
+  font-size: var(--ui-font-page);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  letter-spacing: var(--ui-letter-spacing-tight);
+}
+
+.config-tab-panel {
+  display: block;
+  width: 100%;
+  max-width: var(--settings-content-width);
+  margin: 0 auto;
+}
+
+.config-page[hidden],
+.config-tab-panel[data-config-panel="scheduled"][hidden] {
+  display: none;
+}
+
+.config-tab-panel[data-config-panel="memory"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+#memoryBody {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.config-tab-panel > .config-section-body {
+  display: flex;
+  flex-direction: column;
+  /* Keep sibling rhythm on the shared spacing ladder. */
+  gap: var(--ui-gap-lg);
+}
+
+.config-content .extension-head,
+.config-content .knowledge-toolbar {
+  gap: var(--ui-gap-lg);
+}
+
+/* Sidebar resizer: thin column-resize gutter between the nav
+   sidebar and the content panel. The 1px center hairline
+   converted to `var(--oc-border-width)`; the 999px pill rounding
+   on the hairline → `var(--oc-radius-pill)`. */
+.config-resizer {
+  flex: 0 0 calc(8px * var(--ui-scale));
+  min-width: calc(8px * var(--ui-scale));
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.config-resizer::before {
+  content: "";
+  position: absolute;
+  top: calc(14px * var(--ui-scale));
+  bottom: calc(14px * var(--ui-scale));
+  left: 50%;
+  width: var(--oc-border-width);
+  transform: translateX(-50%);
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--border) 76%, transparent);
+  transition:
+    background var(--ui-duration-fast),
+    opacity var(--ui-duration-fast);
+  opacity: var(--ui-opacity-hidden);
+}
+
+.config-resizer:hover::before,
+.config-resizer:focus-visible::before,
+.config-resizer[data-active="true"]::before {
+  background: color-mix(in srgb, var(--accent) 42%, var(--border));
+  opacity: var(--ui-opacity-full);
+}
+
+/* ── Config tab panel body ────────────────────────────────── */
+
+.config-section-body {
+  padding: 0 0 var(--ui-gap-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-2xl);
+  border: 0 solid transparent;
+  border-top: none;
+  border-radius: 0;
+}
+
+.extension-settings-group + .extension-settings-group {
+  margin-top: var(--ui-gap-lg);
+  padding-top: var(--ui-gap-lg);
+  border-top: 0 solid transparent;
+}
+
+.extension-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-2xl);
+}
+
+.channel-boolean-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-lg);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.channel-public-url-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.channel-public-url-group .extension-head {
+  align-items: flex-end;
+}
+
+.channel-public-url-group .extension-head:has([data-invalid]) {
+  align-items: center;
+}
+
+.channel-public-url-field .oc-text-field__input,
+.channel-credential-field .oc-text-field__input {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+}
+
+.channel-public-url-group > .s-group-body {
+  display: grid;
+  gap: var(--ui-gap-sm);
+}
+
+.channel-public-url-save {
+  min-inline-size: calc(72px * var(--ui-scale));
+}
+
+.config-tab-panel[data-config-panel="mcp"] .extension-settings-group > .s-group-body,
+.config-tab-panel[data-config-panel="skill"] .extension-settings-group > .s-group-body {
+  overflow: visible;
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.config-tab-panel[data-config-panel="skill"] .skill-market-group > .s-group-body {
+  padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] .extension-settings-body {
+  gap: var(--ui-gap-lg);
+}
+
+.config-tab-panel[data-config-panel="skill"] #skillList.extension-list {
+  gap: var(--ui-gap-md);
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-section-description {
+  max-width: calc(780px * var(--ui-scale));
+}
+
+.mcp-assignment-navigation {
+  margin-block: var(--ui-gap-md) var(--ui-gap-sm);
+}
+
+.mcp-project-scope {
+  margin-block-start: var(--ui-gap-sm);
+}
+
+.settings-project-scope,
+.settings-project-scope-label {
+  overflow-wrap: anywhere;
+}
+
+.settings-project-scope-label strong {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.settings-project-scope-parent {
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.settings-project-scope-path {
+  display: block;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
+.channel-editor-project-scope {
+  display: block;
+  margin-block-start: var(--ui-gap-sm);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.channel-editor-project-scope .settings-project-scope-parent {
+  display: block;
+}
+
+.channel-editor-project-scope .settings-project-scope-separator {
+  display: none;
+}
+
+.conversation-capability-mcp {
+  scroll-margin-block: var(--ui-gap-md);
+}
+
+.conversation-capability-mcp:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--ui-gap-xs);
+}
+
+.conversation-capability-mcp .s-row {
+  scroll-margin-block: var(--ui-gap-xs);
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-section-head {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface {
+  padding-inline: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface:has(> #mcpList > .empty-hint:only-child) {
+  border-style: solid;
+  background: var(--surface-inset);
+  box-shadow: none;
+}
+
+.extension-list > .s-surface > #mcpList > .empty-hint {
+  padding: var(--ui-gap-2xl) var(--ui-gap-xl);
+  text-align: center;
+}
+
+#mcpList .extension-settings-row {
+  scroll-margin-block: var(--ui-gap-xs);
+}
+
+#mcpList .extension-settings-row .s-row-actions {
+  padding-inline-end: var(--ui-gap-xs);
+}
+

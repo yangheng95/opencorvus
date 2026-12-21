@@ -17,7 +17,6 @@
 
 .oc-text-field__label {
   color: var(--text-soft);
-  font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
 }
 
@@ -57,7 +56,6 @@
 }
 
 .oc-text-field__textarea[data-autogrow] {
-  border-radius: var(--oc-radius-soft);
   resize: none;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -108,13 +106,13 @@
 .oc-text-field__textarea {
   min-height: calc(var(--oc-density-control-height) * 2);
   padding: var(--ui-gap-sm) var(--oc-text-field-padding-x);
-  border-radius: var(--oc-radius-soft);
   resize: vertical;
 }
 
 .oc-text-field__input::placeholder,
 .oc-text-field__textarea::placeholder {
   color: var(--text-muted);
+  opacity: var(--ui-opacity-full);
 }
 
 .oc-text-field__input:focus-visible,
@@ -139,8 +137,11 @@
 
 .oc-text-field__description,
 .oc-text-field__error {
-  color: var(--text-muted);
   font-size: var(--ui-font-body);
+}
+
+.oc-text-field__description {
+  color: var(--text-muted);
 }
 
 .oc-text-field__error {

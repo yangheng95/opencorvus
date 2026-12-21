@@ -189,12 +189,20 @@
 .automation-list-item__top > span,
 .automation-list-item__rule,
 .automation-list-item__next {
-  flex: 0 1 auto;
   overflow: hidden;
-  color: var(--text-muted);
   font-size: var(--ui-font-body);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.automation-list-item__top > span,
+.automation-list-item__next {
+  color: var(--text-muted);
+}
+
+.automation-list-item__top > span,
+.automation-list-item__rule {
+  flex: 0 1 auto;
 }
 
 .automation-list-item__rule {

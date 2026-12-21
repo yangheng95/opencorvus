@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import ts from "typescript"
 import { OVERLAY_THEME_IDS } from "@opencorvus-ai/transport-protocol"
+import { checkThemeContrast, numericRoleViolations, tokenValues } from "./css-token-policy"
 
 const OVERLAY_ROOT = path.resolve(import.meta.dir, "..")
 const SOURCE_ROOT = path.join(OVERLAY_ROOT, "src")
@@ -11,7 +12,7 @@ const GLOBAL_TOKEN_ROOTS = [path.join(SOURCE_ROOT, "styles", "tokens"), path.joi
 // must never revive one of them as an alias because that would make only one
 // selector subtree look correct while the same token remains invalid elsewhere.
 const CANONICAL_TOKEN_NAMESPACE =
-  /^--(?:oc-(?:radius|density|border-width|duration|ease|focus-ring|icon-size|header-gap|font|shadow)|ui-(?:font|gap|line-height|btn|list|control|header|row|state|duration|ease)|text-|surface-|divider|border(?:-|$)|accent(?:-|$)|bad(?:-|$)|good(?:-|$)|warn(?:-|$)|font$|mono$|shadow)/
+  /^--(?:oc-(?:radius|density|border-width|duration|ease|focus-ring|icon-size|header-gap|font|shadow)|ui-(?:font|gap|line-height|btn|list|control|header|row|state|duration|ease|z-)|text-|surface-|divider|border(?:-|$)|accent(?:-|$)|danger-fill|bad(?:-|$)|good(?:-|$)|warn(?:-|$)|font$|mono$|shadow)/
 const RETIRED_DESIGN_TOKENS = new Set([
   "--ok",
   "--warning",
@@ -255,17 +256,6 @@ function entryUses(entry: string): TokenUse[] {
   return [
     ...files.flatMap(usesIn),
     ...inlineStyles.flatMap(({ source, startLine }) => usesInSource(source, documentPath, startLine)),
-  ]
-}
-
-function entryDeclarations(entry: string): Array<{ token: string; file: string }> {
-  const { files, inlineStyles } = stylesForEntry(entry)
-  const documentPath = path.join(SOURCE_ROOT, entry)
-  return [
-    ...files.flatMap((file) => [...declarationsIn(file)].map((token) => ({ token, file }))),
-    ...inlineStyles.flatMap(({ source }) =>
-      [...declarationsInSource(source)].map((token) => ({ token, file: documentPath })),
-    ),
   ]
 }
 
@@ -632,7 +622,7 @@ const scriptTypographyViolations = applicationScriptFiles.flatMap((file) => {
         report(node, `runtime assignment to canonical typography authority ${name} is forbidden`)
       }
     }
-    if (ts.isJsxAttribute(node) && node.name.text === "style" && node.initializer) {
+    if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === "style" && node.initializer) {
       if (ts.isStringLiteral(node.initializer)) {
         for (const declaration of node.initializer.text.split(";")) {
           const [name, value] = declaration.split(":")
@@ -704,16 +694,18 @@ function ruleBody(source: string, selector: string): string {
   return source.slice(openingBrace + 1, cursor - 1)
 }
 
-function declaredTokens(source: string): Set<string> {
-  return new Set([...source.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm)].map((match) => match[1]!))
-}
-
+const rootValues = tokenValues(designLanguageRoot)
 const themeSelectors = new Map(
   OVERLAY_THEME_IDS.filter((theme) => theme !== "system").map((theme) => [theme, `:root[data-theme="${theme}"]`]),
 )
 const themeTokenSets = [...themeSelectors].map(([name, selector]) => {
   const file = path.join(SOURCE_ROOT, "styles", "cascade", `${name}.css`)
-  return [name, declaredTokens(ruleBody(cssSource(file), selector))] as const
+  const palette = tokenValues(ruleBody(cssSource(file), selector))
+  const pairs = checkThemeContrast(name, new Map([...rootValues, ...palette]))
+  for (const { foreground, background, ratio } of pairs) {
+    console.log(`${name}: ${foreground} on ${background} = ${ratio}:1`)
+  }
+  return [name, new Set(palette.keys())] as const
 })
 const themeTokenUnion = new Set(themeTokenSets.flatMap(([, tokens]) => [...tokens]))
 const paletteGaps = [...themeTokenUnion].sort().flatMap((token) => {
@@ -722,6 +714,24 @@ const paletteGaps = [...themeTokenUnion].sort().flatMap((token) => {
 })
 if (paletteGaps.length > 0) {
   throw new Error(`Overlay theme palettes must declare the same token set:\n${paletteGaps.join("\n")}`)
+}
+
+const weights = new Set(["body", "medium", "strong"].map((role) => Number(rootValues.get(`--ui-font-weight-${role}`))))
+function checkNumericRoles(file: string, source: string, startLine = 0) {
+  return numericRoleViolations(source, weights).map(
+    ({ line, property, value }) => `${sourceLabel(file)}:${startLine + line}: ${property} must use a canonical role, received ${value}`,
+  )
+}
+const numericViolations = [
+  ...designLanguageCssFiles.flatMap((file) => checkNumericRoles(file, cssSource(file))),
+  ...ENTRY_DOCUMENTS.flatMap((entry) =>
+    stylesForEntry(entry).inlineStyles.flatMap(({ source, startLine }) =>
+      checkNumericRoles(path.join(SOURCE_ROOT, entry), source, startLine),
+    ),
+  ),
+]
+if (numericViolations.length > 0) {
+  throw new Error(`Overlay stacking or weight escapes the role scale:\n${numericViolations.join("\n")}`)
 }
 
 const durationScale = new Set(

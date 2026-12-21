@@ -35,7 +35,7 @@
   align-items: center;
   justify-content: center;
   border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
-  border-radius: calc(5px * var(--ui-scale));
+  border-radius: calc(var(--oc-radius-sm) / 2);
   background: var(--surface-inset);
   color: var(--text-on-accent);
   transition:

@@ -1,0 +1,277 @@
+.archive-row {
+  padding: var(--ui-gap-lg) 0;
+  scroll-margin-block: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.archive-row .s-row-main,
+.archive-row .s-row-title {
+  min-width: 0;
+}
+
+.archive-row-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+}
+
+.archive-row-title__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border-radius: var(--oc-radius-soft);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent-fg);
+}
+
+.archive-row-title__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-row-request {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.archive-row-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.archive-row-project {
+  color: var(--text);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.archive-row .s-row-meta {
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-row-directory {
+  flex-basis: 100%;
+  min-width: 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.archive-row .s-row-actions {
+  flex-wrap: nowrap;
+  gap: var(--ui-gap-xs);
+}
+
+.dialog-actions.compact.archive-page-footer {
+  flex-direction: column;
+  align-items: stretch;
+  scroll-margin-block-end: var(--ui-gap-3xl);
+}
+
+.archive-page-footer > [data-ui="archive-load-more"] {
+  align-self: flex-end;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Extracted from styles.css 2026-05-04 (continuation slice).
+   Settings / channel-config / acceptance / llm
+   surface chrome.
+   ───────────────────────────────────────────────────────────── */
+
+#channelConfigBody {
+  min-height: 0;
+}
+
+#channelList {
+  overflow-y: visible;
+  padding-right: var(--ui-gap-3xs);
+}
+
+#configDialog .extension-head .oc-text-field__label {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  color: var(--text-strong);
+  text-transform: none;
+  letter-spacing: var(--ui-letter-spacing-normal);
+}
+
+.config-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-row-gap);
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.config-inline-form :is(.oc-select-trigger, .oc-combobox-control) {
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: none;
+}
+
+.config-inline-form :is(.oc-select-trigger, .oc-combobox-control):hover:not([data-disabled]):not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+.config-inline-form :is(.oc-select-trigger[data-expanded], .oc-select-trigger:focus-visible, .oc-combobox-control:focus-within) {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+}
+
+.config-inline-form .dialog-actions {
+  margin-top: var(--ui-gap-xs);
+  padding-top: var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.mcp-mono-input {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+}
+
+.loading-hint {
+  font-size: var(--ui-font-body);
+  color: var(--text-muted);
+  text-align: center;
+  padding: var(--ui-gap-3xl);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Log source pill (.log-source / [data-source=...])
+   Color-codes the engine log stream by emitter (server / overlay /
+   pipeline). Lives in the developer settings / debug panel. The
+   pipeline tone preserves a deliberate violet hue distinct from
+   server-good and overlay-accent so eye-tracking sees three lanes.
+   ───────────────────────────────────────────────────────────── */
+
+.log-source {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.log-source[data-source="server"] {
+  border-color: color-mix(in srgb, var(--good) 28%, var(--border));
+  background: var(--surface);
+  color: var(--good);
+}
+
+.log-source[data-source="overlay"] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-strong);
+}
+
+.log-source[data-source="pipeline"] {
+  border-color: color-mix(in srgb, var(--info) 30%, var(--border));
+  background: var(--surface);
+  color: var(--info);
+}
+.expert-squad-hosted-handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-xl);
+  align-items: start;
+  margin-bottom: var(--ui-gap-2xl);
+  padding: var(--ui-gap-2xl);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius: var(--oc-radius-large);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-strong));
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.expert-squad-hosted-handoff-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--ui-gap-sm);
+}
+
+.expert-squad-hosted-handoff-copy h2,
+.expert-squad-hosted-handoff-copy p {
+  margin: 0;
+}
+
+.expert-squad-hosted-handoff-copy h2 {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.expert-squad-hosted-handoff-copy p {
+  color: var(--text-soft);
+  font-size: var(--ui-font-body);
+}
+
+.expert-squad-hosted-handoff-copy code {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.expert-squad-hosted-handoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--ui-gap-md);
+}
+
+.s-detail-back.oc-button {
+  align-self: flex-start;
+}
+.s-reference-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  margin: var(--ui-gap-xs) 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text);
+  font: var(--ui-font-weight-body) var(--ui-font-code) / var(--ui-line-height-tight) var(--mono);
+  user-select: text;
+}
+.s-reference-list li {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.s-reference-list code {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  font: inherit;
+  color: inherit;
+}
+

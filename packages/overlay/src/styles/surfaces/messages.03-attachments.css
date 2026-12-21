@@ -1,0 +1,299 @@
+.msg-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  margin: var(--ui-gap-xs) 0;
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  font-size: var(--ui-font-caption);
+  max-width: 100%;
+}
+
+.msg-document-chip {
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs);
+}
+
+.msg-document-chip > .oc-button {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 0;
+}
+
+.msg-document-chip .msg-file-chip__name {
+  margin-inline-start: var(--ui-gap-sm);
+  font-family: inherit;
+}
+
+.msg-document-chip__ext,
+.msg-document-chip > .original-file-download {
+  flex-shrink: 0;
+}
+
+.msg-folder-reference {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-xs);
+  max-width: calc(100% - var(--ui-gap-xs));
+  margin-inline-end: var(--ui-gap-xs);
+}
+
+.msg-folder-reference .msg-file-chip__name {
+  max-width: 100%;
+}
+
+.msg-folder-reference__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-folder-reference__actions .msg-file-download {
+  align-self: center;
+}
+
+.msg-pdf-attachment.oc-disclosure,
+.msg-text-attachment.oc-disclosure,
+.msg-local-file-context.oc-disclosure {
+  margin-block: var(--ui-gap-xs);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+
+.msg-pdf-attachment > .oc-disclosure__trigger,
+.msg-text-attachment > .oc-disclosure__trigger,
+.msg-local-file-context > .oc-disclosure__trigger {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+}
+
+.msg-local-file-context__content {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-md);
+}
+
+.msg-local-file-context__text {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-pdf-attachment__type,
+.msg-text-attachment__type {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-pdf-attachment__name,
+.msg-text-attachment__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-pdf-attachment .msg-artifact-pdf {
+  max-height: min(50vh, calc(620px * var(--ui-scale)));
+  overscroll-behavior: contain;
+}
+
+:is(.msg-text-attachment, .attachment-preview-dialog) .resource-text-preview,
+.msg-artifact-notebook__code > .msg-artifact-code,
+.msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview,
+.msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] {
+  flex: initial;
+  min-height: 0;
+  max-height: none;
+}
+
+:is(.msg-text-attachment, .attachment-preview-dialog) .resource-text-preview .file-editor-view,
+.msg-artifact-notebook__code > .msg-artifact-code > .file-editor-view,
+.msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .file-editor-view,
+.msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] > .file-editor-view {
+  flex: initial;
+}
+
+:is(.msg-text-attachment, .attachment-preview-dialog) .resource-text-preview .cm-editor,
+.msg-artifact-notebook__code > .msg-artifact-code .cm-editor,
+.msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .cm-editor,
+.msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] .cm-editor {
+  height: auto;
+}
+
+:is(.msg-text-attachment, .attachment-preview-dialog) .resource-text-preview .cm-scroller,
+.msg-artifact-notebook__code > .msg-artifact-code .cm-scroller,
+.msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .cm-scroller,
+.msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] .cm-scroller {
+  max-height: min(50vh, calc(560px * var(--ui-scale)));
+  overscroll-behavior: contain;
+}
+
+.msg-text-attachment__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+}
+
+.msg-file-chip__name {
+  font-family: var(--mono);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.msg-file-chip__mime {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.msg-file-download {
+  align-self: flex-start;
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  color: var(--accent-fg);
+  text-decoration: none;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, transparent);
+  background: var(--accent-dim);
+  transition: background var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+.msg-file-download:hover {
+  color: var(--accent-hover);
+  background: transparent;
+}
+
+.msg-file-download:focus-visible {
+  color: var(--accent-hover);
+  background: transparent;
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(2px * var(--ui-scale));
+}
+
+.original-file-download {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.original-file-download--inline {
+  display: inline;
+}
+
+.md-original-download-status {
+  margin-inline-start: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.md-original-download-status:empty {
+  display: none;
+}
+
+.msg-file-chip:has(> .original-file-download[data-failed]) {
+  flex-wrap: wrap;
+}
+
+.msg-file-chip > .original-file-download[data-failed] {
+  flex-basis: 100%;
+}
+
+.msg-file-error {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.msg-file-chip.msg-preview-error {
+  width: fit-content;
+  align-self: flex-start;
+  min-width: 0;
+  background: color-mix(in srgb, var(--bad) 5%, var(--surface-inset));
+}
+
+.msg-preview-error .msg-preview-error-trigger {
+  min-width: 0;
+  gap: var(--ui-gap-sm);
+  font-size: var(--ui-font-secondary);
+  cursor: pointer;
+}
+
+.msg-preview-error-trigger .oc-icon {
+  color: var(--bad);
+  flex-shrink: 0;
+}
+
+.msg-preview-error-trigger:is(:hover, :focus-visible) .msg-file-chip__name {
+  text-decoration: underline;
+}
+
+.attachment-error-popover {
+  inline-size: min(calc(360px * var(--ui-scale)), calc(100vw - 24px));
+  max-block-size: min(50dvh, var(--kb-popper-content-available-height, 50dvh));
+  overflow: auto;
+}
+
+.attachment-error-popover .msg-file-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: 0;
+  background: transparent;
+}
+
+.attachment-error-popover .oc-feedback__copy {
+  display: contents;
+}
+
+.attachment-error-popover .oc-feedback__body {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+
+.attachment-error-popover .oc-feedback__actions {
+  grid-area: 1 / 2;
+}
+
+.attachment-error-popover .oc-feedback__details {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+.attachment-error-popover .oc-feedback__diagnostic {
+  max-block-size: calc(160px * var(--ui-scale));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.msg-text strong {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-text em {
+  font-style: italic;
+  color: var(--text);
+}
+
+

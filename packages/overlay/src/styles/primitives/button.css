@@ -157,7 +157,7 @@
 }
 
 .oc-button[data-tone="danger"] {
-  --oc-button-color: var(--bad);
+  --oc-button-color: var(--danger-fill);
 }
 
 /* A solid button's tone decides its fill. `accent` used to share this rule
@@ -181,17 +181,16 @@
 }
 
 .oc-button[data-variant="solid"][data-tone="danger"] {
-  --oc-button-bg: var(--bad);
+  --oc-button-bg: var(--danger-fill);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-danger);
   --oc-button-shadow: none;
 }
 
-.oc-button[data-tone="danger"]:hover,
-.oc-button[data-tone="danger"]:focus-visible {
+.oc-button[data-tone="danger"]:not([data-variant="solid"]):is(:hover, :focus-visible) {
   --oc-button-bg: var(--bad-dim);
   --oc-button-border: var(--oc-border-width) solid transparent;
-  --oc-button-color: var(--bad);
+  --oc-button-color: var(--danger-fill-hover);
 }
 
 .oc-button > svg {
@@ -292,7 +291,7 @@
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="window-control"][data-tone="danger"]:hover,
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="window-control"][data-tone="danger"]:focus-visible {
   --oc-button-color: var(--text-on-danger);
-  --oc-button-bg: color-mix(in srgb, var(--bad) 88%, var(--surface));
+  --oc-button-bg: var(--danger-fill-hover);
   --oc-button-shadow: none;
 }
 
@@ -313,9 +312,7 @@
 
 .oc-button[data-variant="solid"][data-tone="danger"]:hover,
 .oc-button[data-variant="solid"][data-tone="danger"]:focus-visible {
-  --oc-button-bg: color-mix(in srgb, var(--bad) 86%, var(--surface));
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 86%, var(--surface));
-  --oc-button-color: var(--text-on-danger);
+  --oc-button-bg: var(--danger-fill-hover);
 }
 
 /* Full-row actions are content-owned disclosures inside a surface that owns

@@ -1,0 +1,213 @@
+/* ─────────────────────────────────────────────────────────────
+   Unified Card Primitive
+   Shared styles for all conversation cards: agent stage,
+   goal groups, goal steps, promoted tool calls, message bubbles.
+   Applied via [data-kind], [data-stage], [data-role], [data-depth].
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  /* iter51: message-card redesign per the flat message-card direction.
+     Card corner-rounding is now driven by the global radius scale
+     (`--oc-radius-soft`); the local `--card-radius` alias was retired
+     2026-05-04 (flat-redesign Step 1).
+
+     The rest of this note used to say the --card-stage-* palette had
+     been collapsed to four semantic tones and that per-agent hues were
+     gone for good. That decision was later reversed — the body block
+     below declares a rail hue for every projected stage again, because
+     a multi-actor transcript reads better when each actor holds a hue.
+     The four semantic tones survive as the status-layer overrides and
+     the unknown-stage fallback. Corrected 2026-08-24: the stale claim
+     had been contradicting the declarations thirty lines beneath it. */
+  --card-gap: calc(8px * var(--ui-scale, 1));
+  --card-pad-x: calc(13px * var(--ui-scale, 1));
+  --card-pad-y: calc(10px * var(--ui-scale, 1));
+  --card-indent: calc(12px * var(--ui-scale, 1));
+}
+
+/* Card surface + tone aliases — declared on `body` so the var()
+ * substitution for the underlying surface / accent / good / warn /
+ * bad tokens happens at body scope, where the active theme palette
+ * overrides are in effect. Putting
+ * these on `:root` resolves them once against :root's dark surface +
+ * accent tokens and the resolved value then inherits unchanged into
+ * the light theme — that is exactly the bug that made every
+ * conversation card render with a dark surface on the white theme,
+ * and the same freezing pattern that broke the cwd dropdown
+ * (discovered 2026-05-04, see styles/tokens/design-language.css). */
+body {
+  --card-bg-0: var(--surface-inset);
+  --card-bg-1: var(--surface);
+  --card-bg-hover: var(--surface-hover);
+  --card-border: var(--border);
+  --card-border-strong: var(--border-strong);
+  --card-line: color-mix(in srgb, var(--accent) 44%, transparent);
+  --card-line-dim: var(--border);
+
+  /* Semantic stage tones — info / success / warn / danger.
+     Used by status-layer overrides (rejected / failed) and as the
+     unknown-stage fallback for the rail rule (`var(--card-stage,
+     var(--card-stage-info))`). */
+  --card-stage-info: var(--accent);
+  --card-stage-success: var(--good);
+  --card-stage-warn: var(--warn);
+  --card-stage-danger: var(--bad);
+
+  /* Achromatic studio rails: role identity is conveyed by typography and
+   * monospace role tags, never by per-role rainbow washes or colored card frames. */
+  --card-stage-user: var(--border-strong);
+  --card-stage-assistant: var(--border-strong);
+  --card-stage-system: var(--border-strong);
+  --card-stage-orchestrator: var(--border-strong);
+  --card-stage-mission: var(--border-strong);
+  --card-stage-intent-analysis: var(--border-strong);
+  --card-stage-spec: var(--border-strong);
+  --card-stage-requirements: var(--border-strong);
+  --card-stage-frontend-design: var(--border-strong);
+  --card-stage-frontend-research: var(--border-strong);
+  --card-stage-visual-qa: var(--border-strong);
+  --card-stage-architect: var(--border-strong);
+  --card-stage-goal-workload-analyst: var(--border-strong);
+  --card-stage-planner: var(--border-strong);
+  --card-stage-executor: var(--border-strong);
+  --card-stage-build: var(--border-strong);
+  --card-stage-explore: var(--border-strong);
+  --card-stage-deep-research: var(--border-strong);
+  --card-stage-acceptance: var(--border-strong);
+  --card-stage-integrity: var(--border-strong);
+  --card-stage-fact-check: var(--border-strong);
+  --card-stage-tool: var(--border-strong);
+
+  --card-system-rail: var(--border-strong);
+  --card-system-bg: var(--surface-inset);
+  --card-system-border: var(--border);
+}
+
+/* ── Container ────────────────────────────────────────────── */
+
+/* iter51: flat card primitive. Pre-iter51 carried multi-layer
+   shadow (`0 1px 0 inset highlight + 0 10px 22px drop shadow`)
+   on every depth-0 card, plus hover transform + heavier shadow.
+   That was the loudest skeumorphic signal in the overlay — and
+   directly clashed with the calm/flat shells iter15-iter40
+   shipped (titlebar / sidebar / chat / sections / chat-input
+   / sections all flat). Drops:
+     - The depth-0 inset highlight + drop shadow.
+     - Per-theme shadow overrides.
+     - Hover transform translateY(-1px) + lift shadow.
+   Kept: border (1px), radius (now 12px), bg, transition for
+   bg/border (no chrome to transition any more). */
+.card {
+  --conversation-card-background: var(--card-bg-0);
+
+  position: relative;
+  display: block;
+  min-width: max(var(--card-min-inline-size), min(100%, var(--card-sticky-inline-size, calc(0px * var(--ui-scale)))));
+  max-width: 100%;
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--conversation-card-background);
+  margin: var(--card-gap) 0;
+  box-shadow: var(--surface-highlight-bevel);
+  overflow: hidden;
+  transform: none;
+  transition:
+    background-color var(--ui-duration-base) var(--ui-timing-standard),
+    border-color var(--ui-duration-base) var(--ui-timing-standard);
+  box-sizing: border-box;
+  /* Chat / coding containers are flex-column; keep cards at their natural
+     content height instead of being shrunk to fit. */
+  flex: none;
+}
+
+/* iter51: flat depth-0 head — drop the gradient shimmer that
+   previously highlighted the head as a separate strip from the
+   body. The 1px bottom border keeps the head/body relationship
+   visible without painting two backgrounds. */
+.card[data-depth="0"] > .card__head {
+  gap: var(--ui-gap-lg);
+  padding: calc(var(--card-pad-y) + var(--ui-gap-3xs)) calc(var(--card-pad-x) + var(--ui-gap-3xs));
+  min-height: calc(42px * var(--ui-scale, 1));
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--card-line-dim) 84%, transparent);
+  background: transparent;
+}
+
+.card[data-depth="0"] > .card__body {
+  padding: calc(var(--card-pad-y) + var(--ui-gap-xs)) calc(var(--card-pad-x) + var(--ui-gap-3xs))
+    calc(var(--card-pad-y) + var(--ui-gap-sm));
+  line-height: var(--ui-line-height-reading);
+}
+
+.card[data-depth="0"] > .card__body > .card__children {
+  gap: var(--ui-gap-md);
+  margin-top: calc(var(--card-pad-y) + var(--ui-gap-3xs));
+}
+
+.card[data-depth="0"] {
+  border-color: var(--border);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.card[data-depth="0"][data-kind="tool"] {
+  width: var(--conversation-card-inline-size);
+}
+
+/* Corvus Satin flat hover — crisp border focus without heavy shadow transitions. */
+.card[data-depth="0"]:hover {
+  border-color: var(--border-hover);
+  transform: none;
+}
+
+/* Error takes precedence over the requirements rail. Collapsed tools
+   use the more specific transparent border in the tool rules. */
+.card[data-depth="0"][data-stage="requirements"] {
+  border-left-color: var(--card-stage-warn);
+}
+.card[data-depth="0"][data-status="error"] {
+  border-left-color: var(--card-stage-danger);
+}
+
+.card[data-depth="0"][data-kind="tool"] > .card__head {
+  background: transparent;
+}
+
+/* Nested cards: remove outer border, use a rounded left pill rail instead.
+   Depth fades the rail colour so deep nesting stays readable. */
+.card:not([data-depth="0"]) {
+  --card-nested-rail: var(--card-line-dim);
+
+  position: relative;
+  border: 0;
+  border-radius: var(--oc-radius-soft);
+  padding-inline-start: var(--ui-gap-xs);
+  margin: var(--ui-gap-sm) 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: var(--ui-opacity-full);
+}
+.card:not([data-depth="0"])::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--ui-gap-xs);
+  inset-inline-start: 0;
+  width: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--card-nested-rail);
+  pointer-events: none;
+}
+.card:not([data-depth="0"]):hover {
+  background: transparent;
+}
+.card[data-depth="2"] {
+  --card-nested-rail: var(--card-line);
+}
+.card[data-depth="3"] {
+  --card-nested-rail: var(--card-line-dim);
+}
+.card[data-depth="4"],
+.card[data-depth="5"] {
+  --card-nested-rail: var(--card-line-dim);
+  opacity: var(--ui-opacity-subtle);
+}
+

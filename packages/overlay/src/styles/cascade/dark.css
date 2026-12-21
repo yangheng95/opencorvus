@@ -13,7 +13,7 @@
   color-scheme: dark;
   --text-on-accent: var(--palette-dark-chrome);
   --text-on-strong: var(--palette-dark-chrome);
-  --text-on-danger: #ffffff;
+  --text-on-danger: var(--palette-dark-chrome);
   --bg: var(--palette-dark-chrome);
   --surface: var(--palette-dark-surface);
   --surface-hover: var(--palette-dark-hover);
@@ -34,7 +34,7 @@
   --text: #dedee2;
   --text-strong: var(--palette-dark-accent);
   --text-soft: #a1a1aa;
-  --text-muted: #7b7b85;
+  --text-muted: #878791;
   --accent: var(--palette-dark-accent);
   --accent-dim: rgb(244 244 245 / 0.1);
   --accent-hover: #ffffff;
@@ -52,6 +52,8 @@
   --pdf-text-selection: rgb(70 148 255 / 30%);
   --warn-dim: rgb(251 191 36 / 0.12);
   --bad: #f87171;
+  --danger-fill: var(--bad);
+  --danger-fill-hover: #fca5a5;
   --bad-dim: rgb(248 113 113 / 0.12);
   /* Architectural micro-elevation: cards and pills stay flat, while the
    * floating workspace wing and primary Composer carry machined top edge & depth. */

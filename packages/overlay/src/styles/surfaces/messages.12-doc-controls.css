@@ -1,0 +1,199 @@
+/* ─────────────────────────────────────────────────────────────
+   Message overflow guards (extracted 2026-05-04): the cross-class
+   min-width: 0 / max-width: 100% reset that prevents long message
+   content from ballooning its parent card's intrinsic size. Height
+   limits stay scoped to tool output and inline patch blobs only.
+   ───────────────────────────────────────────────────────────── */
+
+.change-row,
+.extension-settings-row,
+.channel-doc-card,
+.msg-text,
+.msg-tool,
+.msg-tool-payload,
+.msg-patch {
+  min-width: 0;
+  max-width: 100%;
+}
+
+
+.zip-preview__member {
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  justify-content: flex-start;
+  text-align: start;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-artifact-file__outline {
+  max-height: 25vh;
+  overflow: auto;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.msg-artifact-file__outline-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.msg-artifact-file__outline-items .msg-artifact-file__outline-items {
+  padding-inline-start: var(--ui-gap-lg);
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+.msg-artifact-file__outline-link {
+  display: inline-flex;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.msg-artifact-file__outline-bold > .msg-artifact-file__outline-link {
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-artifact-file__outline-italic > .msg-artifact-file__outline-link {
+  font-style: italic;
+}
+
+.msg-artifact-docked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface);
+}
+
+.msg-artifact-docked__info {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  color: var(--accent-fg);
+}
+
+.msg-artifact-docked__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+}
+
+.msg-artifact-docked__copy strong {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-artifact-docked__copy span {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-docked__actions,
+.msg-attachment-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-attachment-open-right.oc-button {
+  min-height: 0;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-normal);
+}
+
+.msg-attachment-inline-actions .msg-file-download,
+.msg-text-attachment__actions .msg-file-download {
+  align-self: center;
+  line-height: var(--ui-line-height-normal);
+}
+
+.msg-artifact__actions:has(.document-output-feedback) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.pdf-reading-layout {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.pdf-reading-layout > .msg-artifact-pdf {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow-anchor: none;
+}
+.pdf-page-slot {
+  padding-bottom: var(--ui-gap-lg);
+}
+.pdf-thumbnails {
+  position: relative;
+  flex: 0 0 min(24%, calc(108px * var(--ui-scale)));
+  min-height: 0;
+  border-inline-end: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+.pdf-thumbnails > div {
+  position: absolute;
+  inset: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.pdf-thumbnail {
+  height: calc(132px * var(--ui-scale));
+  padding: var(--ui-gap-xs);
+}
+.pdf-thumbnail .oc-button {
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  width: 100%;
+  height: 100%;
+  padding: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-soft);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.pdf-thumbnail .oc-button[aria-current] {
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border-strong);
+}
+.pdf-thumbnail span:first-child {
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pdf-thumbnail canvas {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--oc-radius-xs);
+  border: var(--oc-border-width) solid var(--border);
+  object-fit: contain;
+}

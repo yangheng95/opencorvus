@@ -1,0 +1,492 @@
+/* ─────────────────────────────────────────────────────────────
+   Interaction Card
+   Self-contained system-prompt card for pending permission /
+   question interactions. Rendered inline in the conversation
+   timeline (CardParts) and in the task-scope panel (Board);
+   identical visual treatment in both surfaces, sharing the same
+   --card-* design vars as the agent / goal cards above so the
+   whole conversation reads as one design system.
+   ───────────────────────────────────────────────────────────── */
+
+.interaction-card {
+  display: block;
+  min-width: var(--card-min-inline-size);
+  max-width: 100%;
+  border-radius: var(--oc-radius-large);
+  background: var(--surface);
+  border: var(--oc-border-width) solid var(--border-strong);
+  padding: var(--ui-gap-xl) var(--ui-gap-xl);
+  margin: var(--card-gap) 0;
+  font-size: var(--ui-font-body);
+  color: var(--text);
+  box-sizing: border-box;
+  box-shadow: none;
+}
+.interaction-card__content {
+  display: contents;
+}
+.interaction-card[data-kind="interaction-permission"] {
+  --card-stage: var(--accent);
+}
+.interaction-card[data-kind="interaction-question"] {
+  --card-stage: var(--warn);
+}
+
+.interaction-card__title {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--ui-gap-sm);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
+  margin-bottom: var(--ui-gap-sm);
+  letter-spacing: var(--ui-letter-spacing-normal);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+}
+.interaction-card__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
+  background: color-mix(in srgb, var(--card-stage) 12%, transparent);
+}
+
+.permission-request {
+  min-inline-size: 0;
+  margin-block-end: var(--ui-gap-md);
+}
+.permission-request__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  min-inline-size: 0;
+}
+.permission-request__title {
+  font-weight: var(--ui-font-weight-strong);
+  overflow-wrap: anywhere;
+}
+.permission-request__effect {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+.permission-request[data-effect="destructive"] .permission-request__effect,
+.permission-request[data-effect="credential_release"] .permission-request__effect {
+  color: var(--bad);
+}
+.permission-request__hint {
+  color: var(--text-muted);
+  margin-block: var(--ui-gap-sm) var(--ui-gap-md);
+}
+.permission-request__label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  margin-block-end: var(--ui-gap-xs);
+}
+.permission-request pre {
+  margin: 0;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: var(--ui-font-code) / var(--ui-line-height-normal) var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-block-size: calc(200px * var(--ui-scale, 1));
+  user-select: text;
+}
+.permission-request__details {
+  margin-block-start: var(--ui-gap-sm);
+}
+.permission-request[data-compact="true"] {
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  margin-block: var(--ui-gap-xs);
+}
+.permission-response {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  padding-inline-start: var(--ui-gap-md);
+  margin-block-end: var(--ui-gap-sm);
+}
+
+.interaction-card__error {
+  min-inline-size: 0;
+  font-size: var(--ui-font-body);
+  color: var(--bad);
+  overflow-wrap: anywhere;
+  margin-bottom: var(--ui-gap-sm);
+}
+.interaction-card__status {
+  min-inline-size: 0;
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  margin-bottom: var(--ui-gap-sm);
+}
+
+.question-request-history {
+  margin-block: var(--ui-gap-xs);
+}
+.question-response .msg-text :is(p, li:not(:has(> p))),
+.chat-bubble-row[data-role="user"]:not([data-participant-author])
+  > .chat-bubble-shell > .chat-bubble > .chat-bubble__body > .chat-bubble__body-inner
+  > .card-message-run > [data-quotation-message] > .msg-text
+  :is(p, li:not(:has(> :is(p, ol, ul, pre, blockquote)))) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.question-request-history__count {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+.question-request-history .oc-disclosure__content {
+  margin-top: var(--ui-gap-sm);
+}
+.question-request-history__questions {
+  display: grid;
+  gap: var(--ui-gap-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.question-request-history__question {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.question-request-history__heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  margin-bottom: var(--ui-gap-xs);
+}
+.question-request-history__heading .interaction-card__question-position {
+  margin: 0;
+}
+.question-request-history__label {
+  margin-block: var(--ui-gap-sm) var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+.question-request-history__options {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+}
+.question-request-history__options > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: baseline;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+}
+.question-request-history__options .msg-text p:first-child {
+  margin-block-start: 0;
+}
+.question-request-history__options .msg-text p:last-child {
+  margin-block-end: 0;
+}
+.question-request-history__unavailable {
+  margin-inline-start: var(--ui-gap-sm);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+.interaction-card__question-position {
+  display: block;
+  margin-bottom: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+.interaction-card__progress {
+  margin-inline-end: auto;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.interaction-card__questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-lg);
+  margin-bottom: var(--ui-gap-md);
+}
+.interaction-card__question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.interaction-card__question-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-gap-md);
+  width: 100%;
+  padding: 0;
+}
+.interaction-card__question-text {
+  display: block;
+  min-inline-size: 0;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.interaction-card__question-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+.interaction-card__clear {
+  flex: none;
+  margin-inline-start: auto;
+}
+.interaction-card__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) 0;
+}
+.interaction-card__option {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(16px * var(--ui-scale)) minmax(0, 1fr);
+  align-items: start;
+  min-inline-size: 0;
+  column-gap: var(--ui-gap-sm);
+  row-gap: var(--ui-gap-xs);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  color: var(--text);
+  cursor: pointer;
+}
+.interaction-card__option > :is(.oc-checkbox-label, .oc-radio-label) {
+  display: contents;
+}
+.interaction-card__option > :is(.oc-checkbox-control, .oc-radio-control) {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  margin: var(--ui-gap-3xs) 0 0;
+}
+.interaction-card__option-label {
+  grid-column: 2;
+  grid-row: 1;
+  min-inline-size: 0;
+  font-weight: var(--ui-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.interaction-card__option-desc,
+.interaction-card__option > .oc-checkbox-description {
+  grid-column: 2;
+  grid-row: 2;
+  min-inline-size: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  overflow-wrap: anywhere;
+}
+.interaction-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  margin-top: var(--ui-gap-xs);
+}
+.interaction-card__actions .oc-button {
+  padding: var(--ui-gap-xs) var(--ui-gap-lg);
+  font-size: var(--ui-font-body);
+}
+.interaction-card__option:focus-within {
+  outline: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 56%, transparent);
+  outline-offset: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-soft);
+}
+.interaction-card__actions .oc-button:focus-visible {
+  outline: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: calc(2px * var(--ui-scale));
+}
+.interaction-card:focus-visible,
+.interaction-card__error:focus-visible {
+  outline: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: calc(2px * var(--ui-scale));
+}
+
+/* InteractionDialogHost keeps the shared renderer and opts it into the same
+   focused-popup language as Command Palette. Only the content pane scrolls;
+   the semantic dialog header and reply actions remain visible. */
+.interaction-dialog-backdrop {
+  background: var(--ui-scrim);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: cmdk-fade var(--ui-duration-base) ease;
+}
+
+.interaction-dialog-form {
+  --dialog-form-padding-block: 0px;
+  --dialog-form-padding-inline: 0px;
+
+  width: min(calc(840px * var(--ui-scale)), calc(var(--ui-overlay-shell-width) - calc(32px * var(--ui-scale))));
+  max-width: min(calc(840px * var(--ui-scale)), calc(var(--ui-overlay-shell-width) - calc(32px * var(--ui-scale))));
+  /* Short questions own only their natural height. The scaled ceiling remains
+     the single overflow boundary for long prompts and option rosters. */
+  height: fit-content;
+  max-height: min(calc(640px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(32px * var(--ui-scale))));
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--dialog-bg);
+  border: var(--ui-focused-popup-border);
+  border-radius: var(--oc-radius-xl);
+  box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
+}
+
+.interaction-dialog-form > .dialog-header {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--ui-gap-2xl) var(--ui-gap-3xl) var(--ui-gap-xl);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+
+.interaction-dialog-form > .dialog-header .dialog-title {
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+  letter-spacing: var(--ui-letter-spacing-normal);
+}
+
+.interaction-dialog-form .interaction-card {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  border-left-width: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.interaction-dialog-form .interaction-card__content {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--ui-gap-2xl) var(--ui-gap-3xl);
+}
+
+.interaction-dialog-form .interaction-card__title {
+  align-items: flex-start;
+  gap: var(--ui-gap-lg);
+  margin: 0 0 var(--ui-gap-2xl);
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-normal);
+}
+
+.interaction-dialog-form .interaction-card__icon {
+  width: calc(28px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
+  margin-top: calc(-2px * var(--ui-scale));
+  color: color-mix(in srgb, var(--card-stage) 68%, var(--text-strong));
+  background: color-mix(in srgb, var(--card-stage) 10%, transparent);
+}
+
+.interaction-dialog-form .interaction-card__questions {
+  gap: var(--ui-gap-3xl);
+  margin: 0;
+}
+
+.interaction-dialog-form .interaction-card__question {
+  gap: var(--ui-gap-lg);
+}
+
+.interaction-dialog-form .interaction-card__question-text {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-reading);
+  color: var(--text-strong);
+}
+
+.interaction-dialog-form .interaction-card__options {
+  gap: var(--ui-gap-xs);
+  padding: 0;
+}
+
+.interaction-dialog-form .interaction-card__option {
+  grid-template-columns: calc(18px * var(--ui-scale)) minmax(0, 1fr);
+  column-gap: var(--ui-gap-lg);
+  min-width: 0;
+  min-height: calc(48px * var(--ui-scale));
+  box-sizing: border-box;
+  padding: var(--ui-gap-lg) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-medium);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.interaction-dialog-form .interaction-card__option:not([data-disabled]):hover,
+.interaction-dialog-form .interaction-card__option[data-selected="true"] {
+  background: var(--hover-wash);
+}
+
+.interaction-dialog-form .interaction-card__option[data-disabled] {
+  cursor: default;
+}
+
+.interaction-dialog-form .interaction-card__option[data-selected="true"] {
+  box-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.interaction-dialog-form .interaction-card__option:focus-within {
+  outline: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: calc(-2px * var(--ui-scale));
+}
+
+.interaction-dialog-form .interaction-card__actions {
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-md);
+  margin: 0;
+  padding: var(--ui-gap-xl) var(--ui-gap-3xl);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 74%, transparent);
+  background: var(--dialog-bg);
+}
+
+.interaction-dialog-form .interaction-card__actions .oc-button {
+  min-width: calc(88px * var(--ui-scale));
+  padding-inline: var(--ui-gap-xl);
+  font-size: var(--ui-font-body);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interaction-dialog-backdrop,
+  .interaction-dialog-form .interaction-card__option {
+    animation: none;
+    transition: none;
+  }
+}
+

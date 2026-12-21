@@ -27,7 +27,6 @@
 
 .problems-actions,
 .problem-row,
-.problem-link,
 .editor-problem-count,
 .git-drawer-tabs,
 .git-form,
@@ -35,7 +34,6 @@
 .git-section-header,
 .git-section-header button,
 .git-hunk-header,
-.git-row-actions,
 .git-row-actions button {
   display: flex;
   align-items: center;
@@ -196,6 +194,8 @@
 }
 
 .problem-link {
+  display: flex;
+  min-width: 0;
   flex: 1;
   align-items: flex-start;
   gap: var(--ui-gap-sm);
@@ -219,10 +219,14 @@
 .problem-link small,
 .git-record > div,
 .problems-list summary span {
-  display: block;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.problem-link small,
+.git-record > div {
+  display: block;
 }
 
 .problems-list summary span {
@@ -314,6 +318,9 @@
 }
 
 .git-row-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
   gap: 0;
 }
 .git-row-actions button:disabled,

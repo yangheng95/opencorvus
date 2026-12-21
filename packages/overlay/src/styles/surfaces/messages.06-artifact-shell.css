@@ -1,0 +1,461 @@
+.msg-artifact {
+  width: 100%;
+  min-width: 0;
+  margin: var(--ui-gap-lg) 0;
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-satin);
+  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+}
+
+.msg-tool-complete circle {
+  fill: currentColor;
+}
+
+.msg-tool-complete path {
+  stroke: var(--surface);
+}
+
+.msg-artifact__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  min-height: calc(48px * var(--ui-scale));
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: transparent;
+}
+
+.msg-artifact__identity {
+  display: flex;
+  flex: 1 1 13em;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ui-gap-sm);
+}
+
+.msg-artifact__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-artifact__title .msg-artifact__open-document {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  padding-inline: var(--ui-gap-xs);
+}
+
+.msg-artifact__open-document span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msg-artifact__open-document:is(:hover, :focus-visible) span {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.msg-artifact__kind {
+  flex-shrink: 0;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.msg-artifact__header-trailing,
+.msg-artifact__actions,
+.msg-artifact-app__modes,
+.msg-artifact-app__confirmation-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-artifact__header-trailing {
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.msg-artifact__actions {
+  position: relative;
+}
+
+.msg-artifact__actions .oc-button,
+.msg-artifact-app__modes .oc-button {
+  color: var(--text-muted);
+}
+
+.msg-artifact__download-menu {
+  max-width: min(calc(440px * var(--ui-scale)), 90vw);
+}
+
+.msg-artifact__download-menu .oc-menu-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-artifact__action-status {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: var(--ui-z-raised);
+  color: var(--text-muted);
+  background: var(--surface);
+  font-size: var(--ui-font-caption);
+  white-space: nowrap;
+}
+
+.msg-artifact__body {
+  min-width: 0;
+  background: var(--surface);
+}
+
+.msg-artifact__action-feedback.oc-feedback {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-height: min(28vh, calc(240px * var(--ui-scale)));
+  overflow: auto;
+  white-space: normal;
+}
+
+.msg-artifact__immersive-action.oc-button {
+  --oc-button-height: calc(32px * var(--ui-scale));
+
+  color: var(--text-soft);
+}
+
+:is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open {
+  position: fixed;
+  inset: 0;
+  width: min(calc(1120px * var(--ui-scale)), calc(100vw - calc(64px * var(--ui-scale))));
+  height: min(calc(780px * var(--ui-scale)), calc(100dvh - calc(96px * var(--ui-scale))));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: var(--ui-focused-popup-border);
+  border-radius: var(--oc-radius-xl);
+  background: var(--dialog-bg);
+  box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
+  color: var(--text);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+:is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open::backdrop {
+  background: var(--ui-scrim);
+}
+
+.msg-artifact-slot {
+  --artifact-inline-height: 0px;
+}
+
+.msg-artifact-slot:has(> [data-artifact-workspace]:popover-open) {
+  height: var(--artifact-inline-height);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__header {
+  min-height: calc(48px * var(--ui-scale));
+  padding-inline: var(--ui-gap-xl);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-satin);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Chart"] .msg-artifact-vega {
+  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__body {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Code"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Terminal"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Timeline"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Candlestick"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Network"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Tree"] .msg-artifact__body {
+  display: grid;
+  overflow: hidden;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Code"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Candlestick"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Tree"] .msg-artifact__body {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Network"] .msg-artifact__body,
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact__body {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Terminal"] .msg-artifact__body {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Timeline"] .msg-artifact__body {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.msg-artifact-state {
+  width: 100%;
+  margin: var(--ui-gap-md) 0;
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  color: var(--text-soft);
+  background: var(--surface-inset);
+}
+
+.msg-artifact-document-layout {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(520px * var(--ui-scale));
+  min-height: 0;
+}
+
+.msg-artifact-document-layout > .markdown-outline {
+  flex-shrink: 0;
+}
+
+.msg-artifact-document {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ui-gap-sm) var(--ui-gap-xl) var(--ui-gap-xl);
+}
+
+.msg-artifact-document > .msg-text {
+  margin: 0;
+}
+
+.msg-artifact-table__scroll {
+  max-height: calc(520px * var(--ui-scale));
+  overflow: auto;
+}
+
+:is(
+  .msg-artifact-table__toolbar,
+  .msg-artifact-table__pagination,
+  .msg-artifact-code__toolbar,
+  .msg-artifact-file__toolbar,
+  .msg-artifact-diff__labels
+) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  min-height: calc(38px * var(--ui-scale));
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-table__toolbar {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.msg-artifact-table__count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.msg-artifact-table__toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  margin-inline-start: auto;
+}
+
+.msg-artifact-table__footer-notes {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-table__download-note {
+  margin: 0;
+}
+
+.msg-artifact-table__toolbar .search-field {
+  flex: 1 1 calc(200px * var(--ui-scale));
+  max-width: calc(320px * var(--ui-scale));
+}
+
+.msg-artifact-table__pagination {
+  flex-shrink: 0;
+  justify-content: center;
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.msg-artifact-file__toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.pdf-toolbar-toggle.oc-button {
+  --oc-button-color: var(--text-soft);
+  border-radius: var(--oc-radius-pill);
+}
+
+.pdf-toolbar-toggle.oc-button[data-active="true"] {
+  --oc-button-bg: var(--surface-pill-active);
+  --oc-button-color: var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+}
+
+.msg-artifact-file__preview-filename {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.msg-artifact-file__page-controls,
+.msg-artifact-file__zoom-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-artifact-file__page-number {
+  flex: 0 0 calc(50px * var(--ui-scale));
+}
+
+.msg-artifact-file__page-number .oc-text-field__input {
+  text-align: center;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-artifact-file__page-total {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-artifact-file__zoom-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(40px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-artifact-file__pdf-preview {
+  /* The document's ink stays on the canvas underneath the transparent text layer. */
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.msg-artifact-file__pdf-unlock {
+  grid-row: 1 / -1;
+  min-width: 0;
+  padding: var(--ui-gap-md);
+}
+
+.msg-artifact-file__pdf-unlock form {
+  display: grid;
+  gap: var(--ui-gap-md);
+  max-width: 32rem;
+}
+
+.msg-artifact-file__pdf-unlock h3 {
+  margin: 0;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-artifact-file__pdf-unlock .oc-text-field {
+  min-width: 0;
+}
+
+.msg-artifact-file__pdf-unlock button {
+  justify-self: start;
+}
+
+.msg-artifact-file__find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+  font-size: var(--ui-font-caption);
+}
+
+.msg-artifact-file__find-input {
+  flex: 1 1 14ch;
+}
+
+.msg-artifact-file__find-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-inline-start: auto;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-artifact-file__find [role="status"] {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+

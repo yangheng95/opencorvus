@@ -5,10 +5,8 @@
    collapsing them into multi-class rules is a single-source
    pattern (no per-surface duplication).
 
-   Lives under styles/cascade/ — typography rules don't fit any
-   one surface (dialog.css, settings.css, inspector.css would each
-   need a copy), and the surfaces guard would force a literal-free
-   rewrite of `999px` etc. that already routes through tokens.
+   Shared type rules live here so individual surfaces and primitives
+   can limit their own rules to layout and emphasis.
    ───────────────────────────────────────────────────────────── */
 
 :where(small) {

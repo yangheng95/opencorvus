@@ -1,0 +1,657 @@
+/* ─────────────────────────────────────────────────────────────
+   Chat column shell + chat-scroll baseline (extracted 2026-05-04).
+   ───────────────────────────────────────────────────────────── */
+
+.chat {
+  --conversation-message-content-width: var(--ui-chat-message-content-width);
+
+  flex: 999 1 var(--ui-chat-priority-width);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: min(100%, var(--ui-chat-min-width));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xl) var(--oc-radius-xl) 0 0;
+  background: var(--chat-canvas);
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+
+.oc-section__body > *,
+.config-section-body > *,
+.sidebar-body > *,
+.chat-scroll > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Chat responsive collapse (extracted 2026-05-04). At max-width
+   760px, the chat header collapses to two columns + status hides;
+   user / system message bubbles stretch full width.
+   ───────────────────────────────────────────────────────────── */
+
+@container chat-workbench (width < 760px) {
+  /* breakpoint: --ui-breakpoint-md */
+  .conversation-agent-rail {
+    padding: var(--ui-gap-md) var(--ui-gap-xs);
+  }
+
+  .chat-header {
+    --oc-header-gap: calc(6px * var(--ui-scale));
+
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .chat-header-meta .workspace-editor-launchers .oc-button[data-chrome="workspace-split-primary"] {
+    width: calc(28px * var(--ui-scale));
+    min-width: calc(28px * var(--ui-scale));
+    max-width: calc(28px * var(--ui-scale));
+    padding-inline: 0;
+  }
+
+  .chat-header-meta .workspace-editor-primary-label {
+    display: none;
+  }
+
+  .chat-title-icon {
+    display: none;
+  }
+
+  .conversation-virtual-item > .card,
+  .conversation-virtual-item > .interaction-card,
+  .conversation-virtual-item > .card[data-kind="message"][data-role="user"],
+  .conversation-virtual-item > .card[data-kind="message"][data-role="system"] {
+    max-width: 100%;
+  }
+}
+
+/* Codex-parity environment control: the chat header is the only runtime
+   chrome owner, while the existing DropdownMenu keeps focus and dismissal. */
+#solidChatHeaderRuntimeActions,
+#solidChatHeaderRuntimeActions .project-runtime-toolbar-actions {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.project-runtime-trigger-anchor {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--oc-header-gap);
+}
+
+.project-runtime-status-panel {
+  width: min(var(--ui-runtime-environment-panel-width), calc(var(--ui-overlay-shell-width) - 16px * var(--ui-scale)));
+  max-width: calc(var(--ui-overlay-shell-width) - 16px * var(--ui-scale));
+  max-height: calc(var(--ui-overlay-shell-height) - 16px * var(--ui-scale));
+  box-sizing: border-box;
+  overflow: auto;
+  z-index: var(--ui-z-overlay);
+  border-radius: var(--oc-radius-xl);
+}
+
+.project-runtime-actions-menu.oc-menu {
+  min-width: calc(240px * var(--ui-scale));
+  padding: var(--ui-gap-md);
+  border-radius: var(--oc-radius-xl);
+}
+
+.project-runtime-actions-menu .oc-menu-item {
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-md);
+  font-size: var(--ui-font-body);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-scroll,
+  #solidChatComposer,
+  .chat-home-composition {
+    transition-duration: var(--ui-duration-instant);
+  }
+}
+
+.project-runtime-panel-head {
+  min-width: 0;
+  min-height: var(--project-runtime-panel-head-row-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.oc-button.project-runtime-panel-trailing-control {
+  --oc-button-height: var(--project-runtime-panel-head-row-height);
+  --oc-button-bg: var(--hover-wash);
+
+  width: var(--oc-button-height);
+  min-width: var(--oc-button-height);
+  height: var(--oc-button-height);
+  border-radius: var(--oc-radius-pill);
+  display: inline-flex;
+  grid-column: 3;
+  align-items: center;
+  justify-content: center;
+  justify-self: end;
+}
+
+.project-runtime-panel-trailing-control.oc-button:is(:hover, :focus-visible) {
+  --oc-button-bg: var(--hover-wash);
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+}
+
+.task-progress.project-runtime-goals-category .oc-button[data-ui="task-progress-fold"] {
+  --oc-button-height: var(--project-runtime-category-row-height);
+
+  width: var(--project-runtime-trailing-control-size);
+  min-width: var(--project-runtime-trailing-control-size);
+  justify-content: flex-end;
+}
+
+.project-runtime-menu-region-head {
+  min-width: 0;
+  min-height: var(--project-runtime-category-row-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  padding-inline-start: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
+}
+
+.project-runtime-source-head {
+  padding-inline-start: 0;
+}
+
+.project-runtime-panel-disclosure.oc-button {
+  --oc-button-height: var(--project-runtime-panel-head-row-height);
+  --oc-button-padding-x: 0;
+  --oc-button-bg: transparent;
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+
+  min-width: 0;
+  width: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+
+.project-runtime-panel-title-group {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex: 0 1 auto;
+  margin-inline-start: 0;
+}
+
+.project-runtime-panel-title-group > .project-runtime-panel-title {
+  flex: 0 1 auto;
+}
+
+.project-runtime-panel-title-group > .oc-icon {
+  width: calc(16px * var(--ui-scale));
+  height: calc(16px * var(--ui-scale));
+  opacity: var(--ui-opacity-dim);
+}
+
+.task-progress.project-runtime-goals-category {
+  --task-progress-leading-inset: 0px;
+
+  width: auto;
+  gap: var(--ui-gap-3xs);
+  padding: 0 0 var(--ui-gap-xs);
+}
+
+.project-runtime-goals-category .task-progress__header {
+  min-height: var(--project-runtime-category-row-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--project-runtime-trailing-control-size);
+  gap: var(--project-runtime-leading-gap);
+}
+
+.project-runtime-goals-category .task-progress__pills {
+  --project-runtime-list-row-height: var(--oc-density-chip-height);
+  --project-runtime-list-row-gap: calc(1px * var(--ui-scale));
+
+  grid-template-columns: var(--project-runtime-leading-icon-column) max-content minmax(0, 1fr);
+  grid-auto-rows: minmax(var(--project-runtime-list-row-height), auto);
+  column-gap: var(--project-runtime-leading-gap);
+  row-gap: var(--project-runtime-list-row-gap);
+  margin-inline-start: var(--project-runtime-category-inline-inset);
+}
+
+.project-runtime-goals-category .oc-button[data-ui="task-progress-fold"] > .oc-icon {
+  width: var(--project-runtime-icon-size);
+  height: var(--project-runtime-icon-size);
+  opacity: var(--ui-opacity-dim);
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.project-runtime-goals-category .oc-button[data-ui="task-progress-fold"]:is(:hover, :focus-visible) > .oc-icon {
+  opacity: var(--ui-opacity-full);
+}
+
+.project-runtime-panel-disclosure.oc-button:hover,
+.project-runtime-category.oc-section > .oc-section__head:hover {
+  --oc-button-bg: transparent;
+  --oc-button-color: var(--text-strong);
+
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Focus suppresses the fill but keeps the ring. These selectors used to share
+ * the list above, so `box-shadow: none` erased the very shadow the focus ring
+ * is drawn with and keyboard focus landed here invisibly. */
+.project-runtime-panel-disclosure.oc-button:focus-visible,
+.project-runtime-category.oc-section > .oc-section__head:focus-visible {
+  --oc-button-bg: transparent;
+  --oc-button-color: var(--text-strong);
+
+  background: transparent;
+}
+
+.project-runtime-panel-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-body);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-runtime-expanded-body {
+  display: grid;
+  gap: 0;
+}
+
+.project-runtime-info-row {
+  min-width: 0;
+  min-height: calc(36px * var(--ui-scale));
+  display: grid;
+  grid-template-columns: var(--project-runtime-leading-icon-column) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--project-runtime-info-leading-gap);
+  padding: 0 var(--project-runtime-info-inline-inset);
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+}
+
+.project-runtime-info-action.oc-button {
+  --oc-button-height: calc(36px * var(--ui-scale));
+  --oc-button-padding-x: var(--project-runtime-info-inline-inset);
+  --oc-button-gap: var(--project-runtime-info-leading-gap);
+  --oc-button-bg: transparent;
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+
+  width: 100%;
+  justify-content: stretch;
+  border-radius: var(--oc-radius-soft);
+  font-weight: var(--ui-font-weight-body);
+  text-align: left;
+}
+
+/* Matches its siblings below. The base rule is already transparent, so
+ * re-declaring transparent here made hover a no-op: three rows in this list
+ * lit up and "Git changes" did not, which read as "not clickable". */
+.project-runtime-info-action.oc-button[data-ui="project-runtime-changes"]:is(:hover, :focus-visible) {
+  --oc-button-bg: var(--hover-wash);
+  --oc-button-border: 0 solid transparent;
+  --oc-button-shadow: none;
+}
+
+.project-runtime-control-trigger.oc-button:is(:hover, :focus-visible),
+.project-runtime-control-trigger.oc-button[data-expanded] {
+  --oc-button-bg: var(--hover-wash);
+}
+
+.project-runtime-info-caret {
+  transition: transform var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.project-runtime-control-trigger[data-expanded] .project-runtime-info-caret {
+  transform: rotate(180deg);
+}
+
+.project-runtime-info-row > svg {
+  color: var(--text-soft);
+}
+
+.project-runtime-info-value {
+  min-width: 0;
+  max-width: calc(250px * var(--ui-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+  text-align: right;
+}
+
+.project-runtime-branch-value {
+  max-width: 100%;
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-weight: var(--ui-font-weight-medium);
+  text-align: left;
+}
+
+.project-runtime-branch-progress {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.project-runtime-change-totals {
+  grid-column: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.project-runtime-collapsed-totals {
+  grid-column: auto;
+}
+
+.project-runtime-change-totals [data-tone="good"] {
+  color: var(--good);
+}
+.project-runtime-change-totals [data-tone="bad"] {
+  color: var(--bad);
+}
+
+.dialog-overlay.project-runtime-local-environment-dialog-overlay,
+.dialog-overlay.project-runtime-git-dialog-overlay {
+  background: color-mix(in srgb, var(--ui-scrim) 82%, transparent);
+}
+
+.dialog-form.project-runtime-local-environment-dialog-form {
+  --dialog-form-padding-block: 0px;
+  --dialog-form-padding-inline: 0px;
+
+  width: calc(100% - calc(32px * var(--ui-scale)));
+  max-width: calc(620px * var(--ui-scale));
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--oc-radius-xl);
+}
+
+.project-runtime-local-environment-dialog {
+  display: grid;
+  align-content: start;
+  gap: var(--ui-gap-xl);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  padding: var(--ui-gap-2xl);
+}
+
+.project-runtime-local-environment-description {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.project-runtime-local-environment-empty {
+  margin: 0;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+  text-align: center;
+}
+
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-key"],
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-value"],
+.project-runtime-local-environment-dialog [data-ui="project-runtime-local-environment-setup-script"] {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+}
+
+.project-runtime-local-environment-variable-section,
+.project-runtime-local-environment-variable-list {
+  display: grid;
+  gap: var(--ui-gap-lg);
+}
+
+.project-runtime-local-environment-variable-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-lg);
+}
+
+.project-runtime-local-environment-variable-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+  align-items: end;
+  gap: var(--ui-gap-md);
+}
+
+.project-runtime-local-environment-variable-row > .oc-button {
+  --oc-button-height: var(--oc-density-control-height);
+  width: var(--oc-density-control-height);
+  min-width: var(--oc-density-control-height);
+}
+
+.dialog-form.project-runtime-local-environment-dialog-form > .dialog-actions:not(.compact) {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--ui-gap-lg) var(--ui-gap-2xl);
+}
+
+.project-runtime-local-environment-dialog-form > .dialog-actions > .oc-feedback {
+  flex-basis: 100%;
+}
+
+.dialog-form.project-runtime-git-dialog-form {
+  width: calc(100% - calc(32px * var(--ui-scale)));
+  max-width: calc(540px * var(--ui-scale));
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--oc-radius-xl);
+}
+
+.dialog-form.project-runtime-git-dialog-form > .dialog-header {
+  margin: 0;
+  padding: var(--ui-gap-xl) var(--ui-gap-xl) var(--ui-gap-md);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dialog-form.project-runtime-git-dialog-form .dialog-title {
+  min-width: 0;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--text-strong);
+}
+
+.project-runtime-git-dialog-title {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  color: var(--accent-fg);
+  font-family: var(--mono);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.project-runtime-git-dialog-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-runtime-git-dialog-body {
+  display: grid;
+  gap: var(--ui-gap-lg);
+  padding: 0 var(--ui-gap-xl) var(--ui-gap-xl);
+}
+
+.project-runtime-commit-message {
+  width: 100%;
+  min-height: calc(118px * var(--ui-scale));
+  box-sizing: border-box;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  box-shadow: none;
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+  line-height: var(--ui-line-height-normal);
+  resize: none;
+}
+
+.project-runtime-commit-message:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-inset);
+  box-shadow: none;
+}
+
+.project-runtime-commit-message:focus {
+  border-color: var(--accent);
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring);
+}
+
+.project-runtime-git-dialog-actions {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-form.project-runtime-git-dialog-form
+    .oc-button[data-ui="project-runtime-regenerate-commit-message"][data-busy="true"]
+    svg {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
+}
+
+.project-runtime-git-dialog-action.oc-button {
+  --oc-button-height: calc(44px * var(--ui-scale));
+  --oc-button-padding-x: calc(14px * var(--ui-scale));
+  --oc-button-bg: var(--surface-satin);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-shadow: var(--surface-highlight-bevel);
+
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: var(--oc-radius-medium);
+}
+
+.project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled) {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  --oc-button-color: var(--accent-fg);
+}
+
+.project-runtime-git-dialog-action.oc-button[data-ui="project-runtime-commit"]:not(:disabled):hover {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 13%, var(--surface));
+}
+
+.project-runtime-git-dialog-action.oc-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-runtime-git-dialog-action kbd {
+  margin-left: auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  white-space: nowrap;
+}
+
+.project-runtime-git-empty {
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+}
+
+.project-runtime-source-section {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+}
+
+.project-runtime-source-list {
+  --project-runtime-list-row-height: calc(32px * var(--ui-scale));
+  --project-runtime-list-row-gap: calc(1px * var(--ui-scale));
+
+  display: grid;
+  gap: var(--project-runtime-list-row-gap);
+}
+
+.project-runtime-source-row {
+  min-width: 0;
+  min-height: var(--project-runtime-list-row-height);
+  display: grid;
+  grid-template-columns: var(--project-runtime-leading-icon-column) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--project-runtime-leading-gap);
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+}
+
+.project-runtime-source-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-runtime-source-thumb {
+  width: calc(22px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
+  overflow: hidden;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+}
+
+.project-runtime-source-thumb :is(.msg-img-wrap, .md-img, img) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+}
+
+/* Sub-agents render as whisper-quiet borderless inline chips showing only the
+   unified agent glyph and sub-agent identity, without an enclosing sub-session
+   card box, group header, objective preview, or inline progress footer. */

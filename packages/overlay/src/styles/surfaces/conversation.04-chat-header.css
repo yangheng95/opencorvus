@@ -1,0 +1,437 @@
+.chat-header-main {
+  grid-column: 1;
+  justify-self: start;
+  width: 100%;
+  overflow: hidden;
+}
+
+.chat-title {
+  flex: 1 1 0;
+  min-width: 0;
+  max-inline-size: max-content;
+}
+
+.chat-title-usage-trigger {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-title-usage-tooltip {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: var(--ui-gap-md);
+}
+
+.chat-title-usage-tooltip__title {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-normal);
+  white-space: pre-wrap;
+}
+
+.chat-title-usage-tooltip__label {
+  color: var(--text-muted);
+}
+
+.chat-title-usage-tooltip__value {
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--ui-font-weight-strong);
+  white-space: nowrap;
+}
+
+.chat-title-usage-tooltip__debug-hint {
+  grid-column: 1 / -1;
+  max-width: calc(320px * var(--ui-scale));
+  color: var(--text-muted);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.chat-title-feedback-a11y {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.chat-header-status {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.chat-header-meta {
+  grid-column: 2;
+  justify-self: end;
+  justify-content: flex-end;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.chat-header-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--oc-header-gap);
+  min-width: 0;
+  flex: none;
+}
+
+#solidChatHeaderEditorLaunchers,
+#solidChatHeaderRightDockToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  flex: none;
+}
+
+#solidChatHeaderEditorLaunchers:empty,
+#solidChatHeaderRightDockToggle:empty {
+  display: none;
+}
+
+.chat-header-meta .workspace-editor-launchers {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  height: var(--ui-header-control-height);
+  border: var(--oc-border-width) solid transparent;
+  border-radius: var(--oc-radius-soft);
+  background: transparent;
+  box-shadow: none;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.chat-header-meta .workspace-editor-launchers:is(:hover, :focus-within) {
+  border-color: var(--border);
+  background: var(--surface-hover);
+}
+
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome^="workspace-split"] {
+  --oc-button-height: calc(28px * var(--ui-scale));
+  --oc-button-bg: transparent;
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text);
+  --oc-button-shadow: none;
+  --oc-button-gap: calc(6px * var(--ui-scale));
+
+  height: calc(28px * var(--ui-scale));
+  box-shadow: none;
+}
+
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome="workspace-split-primary"] {
+  width: auto;
+  min-width: calc(78px * var(--ui-scale));
+  max-width: calc(132px * var(--ui-scale));
+  padding-inline: var(--ui-gap-md);
+  justify-content: center;
+}
+
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome="workspace-split-menu"] {
+  width: calc(26px * var(--ui-scale));
+  min-width: calc(26px * var(--ui-scale));
+  padding-inline: 0;
+}
+
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome^="workspace-split"]:hover,
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome^="workspace-split"]:focus-visible,
+.chat-header-meta .workspace-editor-launchers .oc-button[data-chrome="workspace-split-menu"][data-expanded] {
+  --oc-button-bg: var(--oc-control-bg-hover);
+  --oc-button-color: var(--text-strong);
+
+  outline: none;
+}
+
+.chat-header-meta .workspace-editor-primary-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"] {
+  --oc-button-height: var(--ui-header-control-height);
+  --oc-button-padding-x: 0;
+  --oc-button-bg: transparent;
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text-soft);
+  --oc-button-shadow: none;
+
+  width: var(--ui-header-control-height);
+  min-width: var(--ui-header-control-height);
+  height: var(--ui-header-control-height);
+  border-radius: var(--oc-radius-soft);
+}
+
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"]:hover,
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"]:focus-visible {
+  --oc-button-bg: var(--surface-hover);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-color: var(--text-strong);
+
+  outline: none;
+}
+
+.chat-header-meta .oc-button[data-chrome="chat-header-toolbar-toggle"][aria-pressed="true"] {
+  --oc-button-bg: color-mix(in srgb, var(--accent) 10%, var(--surface-hover));
+  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
+  --oc-button-color: var(--accent-fg);
+
+  outline: none;
+}
+
+/* The selected execution keeps one visible label/time beside its title.
+   Terminal outcomes retain their separate business badge. */
+.chat-header-status .chat-task-status {
+  display: inline-flex;
+  padding: 0;
+}
+
+.chat-task-status .task-status-spinner {
+  color: var(--text-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-task-status .task-status-spinner {
+    animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+  }
+}
+
+.chat-task-status .status-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+.chat-task-status .status-label {
+  font-size: var(--ui-font-caption);
+  text-transform: none;
+  letter-spacing: var(--ui-letter-spacing-loose);
+  line-height: var(--ui-line-height-flat);
+}
+
+.chat-task-status .elapsed {
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-flat);
+}
+
+.chat-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--text-soft);
+}
+
+.chat-empty {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xl);
+  align-items: center;
+  justify-content: center;
+  width: min(100%, calc(420px * var(--ui-scale)));
+  min-height: calc(200px * var(--ui-scale));
+  margin: auto;
+  padding: var(--ui-gap-3xl) var(--ui-gap-xl);
+  color: var(--text-soft);
+  text-align: center;
+  opacity: var(--ui-opacity-subtle);
+}
+
+.chat-empty-icon {
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  flex-shrink: 0;
+  color: var(--accent-fg);
+  opacity: var(--ui-opacity-subtle);
+}
+
+.mission-empty-context {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  width: min(100%, calc(680px * var(--ui-scale)));
+  opacity: var(--ui-opacity-full);
+  text-align: left;
+}
+
+.mission-empty-context__body {
+  display: grid;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+}
+
+.mission-empty-context .chat-empty-title {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mission-empty-context__request {
+  max-block-size: calc(240px * var(--ui-scale));
+  overflow: auto;
+  padding: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  color: var(--text);
+  line-height: var(--ui-line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mission-empty-context__hint {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: var(--ui-line-height-normal);
+}
+
+/* Task-aware empty-state children. The shell `.chat-empty--task` itself
+   is owned by composer.css; these descendants belong to the conversation
+   content copy and icon. */
+
+.chat-empty-marker {
+  display: grid;
+  place-items: center;
+  width: calc(38px * var(--ui-scale));
+  height: calc(38px * var(--ui-scale));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  color: var(--accent-fg);
+  background: var(--surface);
+}
+
+.chat-empty-copy {
+  display: grid;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.chat-empty-kicker {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+}
+
+.chat-empty-title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-emphasis);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-empty-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.chat-empty-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  white-space: nowrap;
+}
+
+.chat-empty-status .oc-status-indicator {
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+}
+
+.chat-empty-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-empty--task-error .chat-empty-marker {
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  border-radius: var(--oc-radius-medium);
+  color: var(--bad);
+  background: var(--surface-inset);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.chat-empty--task-error {
+  margin: var(--ui-gap-lg) auto;
+}
+
+.chat-empty--task-error .chat-empty-copy {
+  justify-items: center;
+  gap: var(--ui-gap-md);
+}
+
+.chat-empty-error-details {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.chat-empty-error-diagnostics {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  max-width: calc(460px * var(--ui-scale));
+}
+
+.chat-empty-error-diagnostic {
+  width: 100%;
+  text-align: left;
+  max-block-size: calc(180px * var(--ui-scale));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.chat-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: var(--ui-gap-xs);
+}
+
+/* Inside the task-aware variant the icon sits in `.chat-empty-marker`,
+   a 38px box, so the SVG shrinks one notch and uses a slightly muted
+   accent. */
+.chat-empty--task .chat-empty-marker .chat-empty-icon {
+  width: calc(30px * var(--ui-scale));
+  height: calc(30px * var(--ui-scale));
+  color: color-mix(in srgb, var(--accent) 72%, var(--text-soft));
+}
+
+.chat-empty--task-error .chat-empty-marker .chat-empty-icon {
+  color: var(--bad);
+}
+

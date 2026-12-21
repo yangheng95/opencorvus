@@ -24,7 +24,6 @@
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
-  width: 100%;
   box-sizing: border-box;
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
@@ -32,6 +31,10 @@
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   color: var(--text-soft);
+}
+
+.empty-hint--card {
+  width: 100%;
 }
 
 .diff-preview-empty .empty-hint::before,

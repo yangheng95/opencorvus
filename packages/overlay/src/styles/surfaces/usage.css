@@ -167,9 +167,12 @@
 .usage-official-card > header,
 .usage-official-card > footer {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
+}
+
+.usage-official-card > header {
+  align-items: flex-start;
 }
 
 .usage-official-card > header > div {
@@ -298,6 +301,9 @@
 
 .usage-official-card__message {
   margin-top: var(--ui-gap-lg);
+}
+
+.usage-official-card[data-status="error"] .usage-official-card__message {
   color: var(--bad);
 }
 
@@ -467,14 +473,12 @@
   display: block;
   min-width: calc(8px * var(--ui-scale));
   min-height: calc(18px * var(--ui-scale));
-  border-radius: calc(4px * var(--ui-scale));
+  border-radius: calc(var(--oc-radius-xs) / 2);
   background: var(--usage-cell-fill);
 }
 
 .usage-activity__cell.oc-listbox-item {
-  min-height: calc(18px * var(--ui-scale));
   padding: 0;
-  border-radius: calc(4px * var(--ui-scale));
 }
 
 .usage-activity__cell.oc-listbox-item:is(:hover, [data-selected], [data-highlighted], :focus-visible) {
@@ -662,7 +666,7 @@
 .usage-dot {
   width: calc(8px * var(--ui-scale));
   height: calc(8px * var(--ui-scale));
-  border-radius: var(--oc-radius-pill);
+  border-radius: 50%;
 }
 
 .usage-provider-list {
@@ -748,9 +752,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.usage-dot {
-  border-radius: 50%;
-}
 .usage-dot--priced {
   background: var(--good);
 }

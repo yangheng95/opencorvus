@@ -30,11 +30,14 @@
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
   text-align: left;
-  cursor: pointer;
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background-color var(--ui-duration-base) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.oc-select-trigger {
+  cursor: pointer;
 }
 
 .oc-select-value {
