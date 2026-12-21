@@ -14,7 +14,7 @@ import { closeMissionExecutionOperation, currentMissionExecutionClosure } from "
 import { ensureMissionSession } from "@/mission/session"
 import { Instance, reenterActiveInstance, runOutsideInstanceContext } from "@/project/instance"
 import { provideInitializedProjectExecution, runWithIndependentProjectIdentity } from "@/project/independent-project-owner"
-import { ProtocolStore } from "@/protocol/store"
+import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -22,6 +22,7 @@ import { SessionStatus } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
 import { Database } from "@/storage/db"
 import { EngineService } from "@/task-api"
+import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -354,17 +355,27 @@ test("parallel Stop requests retain exact Task receipts across two Projects", as
     fixtures.push(...tasks.map(task => ({ directory: project.path, task })))
   }
   await Instance.disposeAll()
-  const accepted = await Promise.all(fixtures.map(async fixture => {
-    const response = await stop(fixture.directory, `/task/${fixture.task.id}/cancel`, { ...provenance, reason: fixture.task.id })
-    expect(response.status).toBe(202)
-    return response.json()
-  }))
-  for (const [index, fixture] of fixtures.entries()) {
-    const wave = await runWithIndependentProjectIdentity({ directory: fixture.directory, fn: () =>
-      Database.use((db) => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)),
+  await Promise.all(fixtures.map(async ({ directory, task }) => {
+    // A 202 acknowledges the request. Settlement can commit on either side of that response.
+    const settled = Promise.withResolvers<ProtocolEventView>()
+    const unsubscribe = ProtocolStore.subscribeEvents(event => settled.resolve(event), {
+      aggregate: "task", taskID: task.id, types: ["task.stop.settled"],
     })
-    expect(wave).toMatchObject({ requestEventID: accepted[index].requestEventID, settledEventID: expect.any(String) })
-  }
+    try {
+      const response = await stop(directory, `/task/${task.id}/cancel`, { ...provenance, reason: task.id })
+      expect(response.status).toBe(202)
+      const accepted = await response.json()
+      expect(accepted).toMatchObject({ reason: task.id, requestEventID: expect.any(String) })
+      const event = await withTimeout(settled.promise, 5_000, `Stop settlement for ${task.id}`)
+      expect(event).toMatchObject({ taskID: task.id, causationID: accepted.requestEventID })
+      const wave = await runWithIndependentProjectIdentity({ directory, fn: () =>
+        Database.use((db) => latestSettledTaskStopWaveInTransaction(db, task.id)),
+      })
+      expect(wave).toMatchObject({ requestEventID: accepted.requestEventID, settledEventID: event.id })
+    } finally {
+      unsubscribe()
+    }
+  }))
 }, 60_000)
 
 test("unavailable-model Stop keeps the canonical Mission Session authority error", async () => {

@@ -804,11 +804,13 @@ test("global ledger stream fans out durable Task events to every affected projec
       expect(await next("work-ledger.changed", type, event.taskID)).toEqual({
         type: "work-ledger.changed",
         sourceType: type,
+        source: event.source,
         taskID: event.taskID,
         sequence: event.sequence,
       })
       expect(ProtocolStore.requireEvent(event.id)).toMatchObject({
         type,
+        source: "test.work-ledger-fanout",
         taskID: event.taskID,
         sequence: event.sequence,
       })
