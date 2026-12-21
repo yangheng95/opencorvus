@@ -2,7 +2,8 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
-import { ExpertSquadRegistry } from "../../../opencorvus/src/expert-squad/registry"
+import { loadEmbeddedPackageDeclaration } from "../../../opencorvus/src/expert-squad/registry/embedded"
+import type { EmbeddedPackageSource } from "../../../opencorvus/src/expert-squad/registry/contract"
 import { projectExpertSquadFacts } from "./expert-squad-facts"
 import { projectPublicSquadRecord, type PublicSquadFactInput } from "../content/public-market"
 import {
@@ -33,7 +34,7 @@ async function factsFromArchive(entry: WebsiteRegistrySeedPackage, bytes: Uint8A
   const reader = new ZipReader(new Uint8ArrayReader(bytes))
   try {
     const entries = await reader.getEntries()
-    const files: ExpertSquadRegistry.EmbeddedPackageSource["files"] = {}
+    const files: EmbeddedPackageSource["files"] = {}
     const prefix = `${entry.identity.namespace}/${entry.identity.id}/`
     for (const archiveEntry of entries) {
       if (archiveEntry.directory || !archiveEntry.filename.startsWith(prefix)) {
@@ -55,7 +56,7 @@ async function factsFromArchive(entry: WebsiteRegistrySeedPackage, bytes: Uint8A
         `Archive file count mismatch for ${entry.identity.namespace}/${entry.identity.id}: expected ${entry.archive.files}, received ${Object.keys(files).length}`,
       )
     }
-    const declaration = ExpertSquadRegistry.loadEmbeddedPackageDeclaration({
+    const declaration = loadEmbeddedPackageDeclaration({
       namespace: entry.identity.namespace,
       id: entry.identity.id,
       files,

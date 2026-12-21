@@ -25,7 +25,13 @@ export {
   type ModelImagePixelSummary,
 } from "./model-image-pixel-summary"
 
-const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+type SharpFactory = typeof import("sharp", { with: { "resolution-mode": "require" } })
+let sharpInstance: SharpFactory | undefined
+
+function getSharp(): SharpFactory {
+  sharpInstance ??= requireRuntimePackage<SharpFactory>("sharp")
+  return sharpInstance
+}
 
 interface ImageDimensions {
   width: number
@@ -337,7 +343,7 @@ function opaqueBytes(data: Buffer, channels: 1 | 4) {
 const MAX_OPACITY_STRIPS = 5
 
 async function originalIsOpaque(
-  pipeline: ReturnType<typeof sharp>,
+  pipeline: ReturnType<SharpFactory>,
   metadata: { width: number; height: number; depth: string },
   owner?: AbortSignal,
 ) {
@@ -376,7 +382,7 @@ function losslessWebpFrame(bytes: Buffer): boolean {
   return false
 }
 
-type ModelViewEncoder = (view: ReturnType<typeof sharp>) => ReturnType<typeof sharp>
+type ModelViewEncoder = (view: ReturnType<SharpFactory>) => ReturnType<SharpFactory>
 
 // Select once from the original. A crop, rotation or intermediate resize
 // must not discard color detail before the final panel is encoded.
@@ -394,7 +400,7 @@ function modelViewEncoder(
 }
 
 async function decodeModelImage(input: ModelImageInput, preserveFrame: boolean, limits: ImageLimits, owner?: AbortSignal) {
-  const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
+  const pipeline = getSharp()(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
   owner?.throwIfAborted()
   const original = metadata.format
@@ -476,7 +482,7 @@ async function resizeForModelInputLimits(input: ImageLimits & {
     maxPixels: input.maxPixels,
   })
   if (!input.region && target.width === input.dimensions.width && target.height === input.dimensions.height) return undefined
-  const pipeline = sharp(input.bytes, { failOn: "error" })
+  const pipeline = getSharp()(input.bytes, { failOn: "error" })
   if (input.region) pipeline.extract(input.region)
   pipeline.resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
   const { data, info } = await input.encode(pipeline).toBuffer({ resolveWithObject: true }).catch(input.decodeFailure)
