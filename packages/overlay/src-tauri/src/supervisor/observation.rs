@@ -89,7 +89,15 @@ pub(super) fn observe_server_process_with(
     server: &Server,
     try_wait: impl FnOnce(&mut Child) -> std::io::Result<Option<std::process::ExitStatus>>,
 ) -> ManagedBackendProcessObservation {
-    let mut lock = server.state.lock().unwrap();
+    let mut lock = match server.owner() {
+        Ok(owner) => owner,
+        Err(message) => {
+            return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
+                message,
+                sidecar_log_path: None,
+            })
+        }
+    };
     let sidecar_log_path = lock.sidecar_log_path.clone();
     let port = lock.port;
     let Some(sidecar) = lock.sidecar.as_mut() else {
@@ -103,11 +111,25 @@ pub(super) fn observe_server_process_with(
         });
     };
     match try_wait(child) {
-        Ok(None) => ManagedBackendProcessObservation::Running(server_info_with_pid_and_log(
-            port,
-            child.id(),
-            sidecar_log_path,
-        )),
+        Ok(None) => {
+            let pid = child.id();
+            let Some(launch) = lock
+                .process_occurrence
+                .as_ref()
+                .filter(|launch| launch.pid == Some(pid) && launch.port == port)
+            else {
+                return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
+                    message: format!("managed backend {pid} has no matching occurrence"),
+                    sidecar_log_path,
+                });
+            };
+            ManagedBackendProcessObservation::Running(server_info_with_pid_and_log(
+                port,
+                pid,
+                &launch.id,
+                sidecar_log_path,
+            ))
+        }
         Err(err) => ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
             message: format!(
                 "managed backend process {} observation failed: {err}",
@@ -116,21 +138,22 @@ pub(super) fn observe_server_process_with(
             sidecar_log_path,
         }),
         Ok(Some(status)) => {
-            if let Err(message) = sidecar.settle() {
-                return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
-                    message,
-                    sidecar_log_path,
-                });
-            }
-            let forced = sidecar.forced;
+            let settlement = match sidecar.settle() {
+                Ok(settlement) => settlement,
+                Err(message) => {
+                    return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
+                        message,
+                        sidecar_log_path,
+                    })
+                }
+            };
             let mut reason = format!("managed backend exited: {status}");
             if let Some(occurrence) = lock.process_occurrence.as_ref() {
                 if let Err(err) = terminalize_managed_process_occurrence(
                     occurrence,
                     "early_exit",
                     Some("health-observer"),
-                    forced,
-                    Some(&status),
+                    Some(settlement),
                 ) {
                     reason.push_str(&format!("; supervisor evidence persistence failed: {err}"));
                     return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
@@ -169,41 +192,34 @@ impl ManagedBackendProcessObservation {
 
 impl Server {
     pub(crate) fn current_outcome(&self) -> Result<ManagedServerOutcome, String> {
-        self.worker.execute(|receipt| {
-            let outcome = receipt.clone().ok_or("managed startup has not completed")?;
-            let ManagedServerOutcome::Ready(ref expected) = outcome else {
-                return Ok(outcome);
-            };
-            let _operation = self.operation.lock().unwrap();
-            let execution_id = self
-                .state
-                .lock()
-                .unwrap()
-                .process_occurrence
-                .as_ref()
-                .map(|launch| launch.id.clone())
-                .ok_or("Managed backend is inactive")?;
-            match observe_server_process(self) {
-                ManagedBackendProcessObservation::Running(info) if &info == expected => Ok(outcome),
-                ManagedBackendProcessObservation::Running(_) => {
-                    Err("Managed backend launch was replaced".into())
-                }
-                ManagedBackendProcessObservation::Inactive => {
-                    Err("Managed backend is inactive".into())
-                }
-                ManagedBackendProcessObservation::Unknown(error) => Err(error.diagnostic()),
-                ManagedBackendProcessObservation::Terminal(error) => {
-                    let terminal = ManagedServerOutcome::Failed(ManagedStartupFailure {
-                        execution_id,
-                        stage: StartupStage::Health,
-                        detail: error.message,
-                        log_path: expected.sidecar_log_path.clone(),
-                        recovery: StartupRecovery::Stopped,
-                    });
-                    *receipt = Some(terminal.clone());
-                    Ok(terminal)
-                }
+        let _worker = self.worker.acquire()?;
+        let _operation = self.operation()?;
+        let outcome = self
+            .owner()?
+            .current
+            .clone()
+            .ok_or("managed startup has not completed")?;
+        let ManagedServerOutcome::Ready(ref expected) = outcome else {
+            return Ok(outcome);
+        };
+        match observe_server_process(self) {
+            ManagedBackendProcessObservation::Running(info) if &info == expected => Ok(outcome),
+            ManagedBackendProcessObservation::Running(_) => {
+                Err("Managed backend launch was replaced".into())
             }
-        })
+            ManagedBackendProcessObservation::Inactive => Err("Managed backend is inactive".into()),
+            ManagedBackendProcessObservation::Unknown(error) => Err(error.diagnostic()),
+            ManagedBackendProcessObservation::Terminal(error) => {
+                let terminal = ManagedServerOutcome::Failed(ManagedStartupFailure {
+                    execution_id: expected.occurrence_id.clone(),
+                    stage: StartupStage::Health,
+                    detail: error.message,
+                    log_path: expected.sidecar_log_path.clone(),
+                    recovery: StartupRecovery::Stopped,
+                });
+                self.owner()?.current = Some(terminal.clone());
+                Ok(terminal)
+            }
+        }
     }
 }

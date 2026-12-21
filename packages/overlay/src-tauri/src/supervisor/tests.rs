@@ -10,7 +10,9 @@ use super::{
     stop::{stop_with_timeout, StopPolicy},
 };
 use crate::{
-    contracts::{ManagedServerOutcome, OverlayServerInfo, StopReceipt, LOCAL_SERVER_HOST},
+    contracts::{
+        ManagedServerOutcome, OverlayServerInfo, RootExit, StopReceipt, LOCAL_SERVER_HOST,
+    },
     occurrence::{
         prepare_managed_process_occurrence, publish_managed_process_occurrence_locator,
         write_managed_process_occurrence, ManagedProcessOccurrence,
@@ -43,21 +45,19 @@ fn startup_worker_executes_each_concurrent_request_in_order() {
     let first_worker = Arc::clone(&worker);
     let first_observations = Arc::clone(&observations);
     let first = thread::spawn(move || {
-        first_worker.execute(|_| {
-            first_observations.lock().unwrap().push("first-started");
-            first_entered_tx.send(()).unwrap();
-            release_first_rx.recv().unwrap();
-            first_observations.lock().unwrap().push("first-finished");
-        });
+        let _worker = first_worker.acquire().unwrap();
+        first_observations.lock().unwrap().push("first-started");
+        first_entered_tx.send(()).unwrap();
+        release_first_rx.recv().unwrap();
+        first_observations.lock().unwrap().push("first-finished");
     });
     first_entered_rx.recv().unwrap();
 
     let second_worker = Arc::clone(&worker);
     let second_observations = Arc::clone(&observations);
     let second = thread::spawn(move || {
-        second_worker.execute(|_| {
-            second_observations.lock().unwrap().push("second-finished");
-        });
+        let _worker = second_worker.acquire().unwrap();
+        second_observations.lock().unwrap().push("second-finished");
     });
 
     release_first_tx.send(()).unwrap();
@@ -93,7 +93,7 @@ fn cold_payload_preparation_releases_native_server_operation_scope() {
     preparation_entered_rx.recv().unwrap();
 
     let native_operation = {
-        let _operation = server.operation.lock().unwrap();
+        let _operation = server.operation().unwrap();
         "native-operation-completed"
     };
     release_preparation_tx.send(()).unwrap();
@@ -146,10 +146,11 @@ fn sidecar_stdio_targets_reject_file_log_directory() {
 #[test]
 fn server_info_preserves_sidecar_log_path() {
     let path = PathBuf::from("C:/opencorvus/log/sidecar-test.log");
-    let info = server_info_with_pid_and_log(7878, 123, Some(path.clone()));
+    let info = server_info_with_pid_and_log(7878, 123, "launch-A", Some(path.clone()));
 
     assert_eq!(info.port, 7878);
-    assert_eq!(info.pid, Some(123));
+    assert_eq!(info.pid, 123);
+    assert_eq!(info.occurrence_id, "launch-A");
     assert_eq!(
         info.sidecar_log_path,
         Some(path.to_string_lossy().to_string())
@@ -202,6 +203,19 @@ fn logs_and_predecessors_are_bound_to_each_managed_launch() {
     drop((first_log, second_log));
 }
 
+pub(crate) fn exit_live_child(server: &Server) {
+    let exit = server
+        .owner()
+        .unwrap()
+        .sidecar
+        .as_mut()
+        .unwrap()
+        .child
+        .wait()
+        .unwrap();
+    assert!(exit.success());
+}
+
 pub(crate) fn with_live_child(
     port: u16,
     check: impl FnOnce(&Server, OverlayServerInfo, &ManagedProcessOccurrence),
@@ -233,6 +247,7 @@ pub(crate) fn with_live_child(
     .unwrap();
 
     *server.state.lock().unwrap() = ServerState {
+        current: None,
         sidecar: Some(child),
         port: Some(port),
         sidecar_log_path: Some(log.clone()),
@@ -241,7 +256,7 @@ pub(crate) fn with_live_child(
     };
     check(
         &server,
-        server_info_with_pid_and_log(port, pid, Some(log)),
+        server_info_with_pid_and_log(port, pid, &occurrence.id, Some(log)),
         &occurrence,
     );
     let mut state = server.state.lock().unwrap();
@@ -259,7 +274,7 @@ fn unknown_observation_retains_the_live_owner_and_running_evidence() {
             observation.current_server_info().unwrap_err(),
             format!(
                 "managed backend process {} observation failed: probe failed\nsidecar log: {}",
-                info.pid.unwrap(),
+                info.pid,
                 occurrence.sidecar_log_path.display()
             )
         );
@@ -275,10 +290,7 @@ fn unknown_observation_retains_the_live_owner_and_running_evidence() {
         assert_eq!(state.process_occurrence.as_ref().unwrap().id, occurrence.id);
         assert!(state.payload_lease.is_some());
 
-        assert_eq!(
-            state.sidecar.as_ref().unwrap().child.id(),
-            info.pid.unwrap()
-        );
+        assert_eq!(state.sidecar.as_ref().unwrap().child.id(), info.pid);
         let evidence: serde_json::Value =
             serde_json::from_slice(&fs::read(&occurrence.path).unwrap()).unwrap();
         assert_eq!(evidence["state"], "running");
@@ -289,11 +301,20 @@ fn unknown_observation_retains_the_live_owner_and_running_evidence() {
 #[test]
 fn same_port_replacement_reports_the_superseded_launch() {
     with_live_child(7878, |server, mut expected, _| {
-        expected.sidecar_log_path = Some("sidecar-previous.log".into());
+        expected.occurrence_id = "previous".into();
         assert_eq!(
-                wait_for_server_health(server, expected, Duration::ZERO).unwrap_err(),
-                "managed backend was replaced during health readiness\nsidecar log: sidecar-previous.log"
-            );
+            wait_for_server_health(server, expected, Duration::ZERO).unwrap_err(),
+            format!(
+                "managed backend was replaced during health readiness\nsidecar log: {}",
+                server
+                    .owner()
+                    .unwrap()
+                    .sidecar_log_path
+                    .as_ref()
+                    .unwrap()
+                    .display()
+            )
+        );
     });
 }
 
@@ -371,7 +392,7 @@ fn receipt_binds_launch_pid_and_origin_before_probing() {
         assert_eq!(acknowledged(launch, &info), Ok(true));
         for (id, pid, url) in [
             (String::from("other"), info.pid, info.url.clone()),
-            (launch.id.clone(), Some(1), info.url.clone()),
+            (launch.id.clone(), 1, info.url.clone()),
             (launch.id.clone(), info.pid, "http://127.0.0.1:1".into()),
         ] {
             let receipt = serde_json::json!({
@@ -386,25 +407,117 @@ fn receipt_binds_launch_pid_and_origin_before_probing() {
 }
 
 #[test]
+fn poisoned_owner_reports_the_same_failure_to_observation_cleanup_and_retry() {
+    let server = Arc::new(Server::default());
+    let other = Arc::clone(&server);
+    let worker = thread::spawn(move || {
+        let _owner = other.owner().unwrap();
+        panic!("controlled owner failure");
+    });
+    assert!(worker.join().is_err());
+    let error = "[state_poisoned] managed backend owner".to_string();
+    assert_eq!(server.current_outcome(), Err(error.clone()));
+    assert_eq!(
+        stop_with_timeout(&server, StopPolicy::Replacement, Duration::ZERO),
+        Err(error.clone())
+    );
+    assert_eq!(
+        observe_server_process(&server).current_server_info(),
+        Err(error.clone())
+    );
+    assert_eq!(
+        server.record_attempt(&ManagedServerOutcome::External),
+        Err(error)
+    );
+}
+
+#[test]
+fn failed_replacement_reports_its_attempt_then_observes_the_original_until_exit() {
+    use crate::{contracts::StartupStage, lifecycle::start_configured_server};
+    let refusal = "shutdown refused: HTTP 409: live lifecycle occurrence owns the process (occurrenceID=busy)";
+    let timeout = "Managed backend shutdown deadline expired";
+    for (status, body, expected) in [
+        (
+            "409 Conflict",
+            r#"{"ok":false,"occurrenceID":"busy"}"#,
+            refusal,
+        ),
+        ("200 OK", r#"{"ok":true}"#, timeout),
+    ] {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(
+            listener.local_addr().unwrap().port(),
+            |server, info, launch| {
+                let health = respond_once(
+                    listener.try_clone().unwrap(),
+                    http_response("200 OK", r#"{"healthy":true}"#),
+                );
+                let ready = start_configured_server(
+                    server,
+                    Ok(None),
+                    |_| Ok(info.clone()),
+                    |_| unreachable!(),
+                )
+                .unwrap();
+                health.join().unwrap();
+                assert_eq!(ready, ManagedServerOutcome::Ready(info));
+                let shutdown = respond_once(listener, http_response(status, body));
+                let attempt = start_configured_server(
+                    server,
+                    Ok(None),
+                    |stage| {
+                        *stage = StartupStage::Stop;
+                        let _operation = server.operation()?;
+                        stop_with_timeout(server, StopPolicy::Replacement, Duration::ZERO)?
+                            .require_clean()?;
+                        unreachable!()
+                    },
+                    |_| Ok(launch.sidecar_log_path.clone()),
+                )
+                .unwrap();
+                shutdown.join().unwrap();
+                let ManagedServerOutcome::Failed(failure) = attempt else {
+                    panic!("restart failure expected")
+                };
+                assert_eq!(
+                    (failure.stage, failure.detail.as_str()),
+                    (StartupStage::Stop, expected)
+                );
+                assert_eq!(server.current_outcome(), Ok(ready));
+                exit_live_child(server);
+                let ManagedServerOutcome::Failed(terminal) = server.current_outcome().unwrap()
+                else {
+                    panic!("terminal receipt expected")
+                };
+                assert_eq!(
+                    (&terminal.execution_id, terminal.stage),
+                    (&launch.id, StartupStage::Health)
+                );
+                assert_eq!(
+                    server.current_outcome(),
+                    Ok(ManagedServerOutcome::Failed(terminal))
+                );
+                let envelope: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+                assert_eq!(envelope["process_occurrence_id"], launch.id);
+                assert_eq!(envelope["state"], "early_exit");
+                assert_eq!(envelope["exit_code"], 0);
+            },
+        );
+    }
+}
+
+#[test]
 fn current_outcome_reconciles_an_independent_exit() {
     with_live_child(7878, |server, info, launch| {
         server
-            .worker
-            .execute(|r| *r = Some(ManagedServerOutcome::Ready(info.clone())));
+            .record_attempt(&ManagedServerOutcome::Ready(info.clone()))
+            .unwrap();
         assert_eq!(
             server.current_outcome(),
             Ok(ManagedServerOutcome::Ready(info))
         );
-        server
-            .state
-            .lock()
-            .unwrap()
-            .sidecar
-            .as_mut()
-            .unwrap()
-            .child
-            .wait()
-            .unwrap();
+        exit_live_child(server);
         let ManagedServerOutcome::Failed(failure) = server.current_outcome().unwrap() else {
             panic!("terminal receipt required")
         };
@@ -451,7 +564,14 @@ fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() 
             );
             let forced =
                 stop_with_timeout(server, StopPolicy::FailedStartup, Duration::ZERO).unwrap();
-            assert_eq!(forced, StopReceipt::Forced);
+            assert!(matches!(
+                forced,
+                StopReceipt::Settled {
+                    root: RootExit::Forced,
+                    descendants_forced: false,
+                    ..
+                }
+            ));
             assert_eq!(
                 forced.require_clean(),
                 Err("Managed backend required forced termination".into())
@@ -492,10 +612,12 @@ fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
                 fs::write(&launch.shutdown_request_path, settlement.to_string()).unwrap();
                 drop(input);
             });
-            assert_eq!(
-                stop_with_timeout(server, StopPolicy::Replacement, Duration::from_secs(5)),
-                Ok(StopReceipt::Graceful)
+            let receipt =
+                stop_with_timeout(server, StopPolicy::Replacement, Duration::from_secs(5)).unwrap();
+            assert!(
+                matches!(receipt, StopReceipt::Settled { root: RootExit::Graceful, status, descendants_forced: false } if status.success())
             );
+            assert_eq!(receipt.require_clean(), Ok(()));
             exit.join().unwrap();
         },
     );

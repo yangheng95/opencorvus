@@ -47,9 +47,10 @@ function retainedServerUrl(requested: string, applied: string): string {
 /** One admitted durable transaction for an operator's Connection Save. */
 export async function saveConnectionSettings(input: ConnectionSettingsInput): Promise<ConnectionSettingsSaveReceipt> {
   const applied = settingsStore.serverUrl
-  const requested = { ...input, serverUrl: retainedServerUrl(input.serverUrl, applied), autoServer: false }
+  const serverUrl = retainedServerUrl(input.serverUrl, applied)
   const authority = captureApiAuthority()
-  const endpointChanged = requested.serverUrl !== applied
+  const endpointChanged = serverUrl !== applied
+  const requested = { ...input, serverUrl, autoServer: !endpointChanged && settingsStore.autoServer }
   const prepareDeparture = endpointChanged ? createWorkspaceDepartureIntent() : undefined
   const draftKey = workspaceComposerDraftKey(activeTaskID(), activeSessionID(), activeDirectory())
   let receipt: ConnectionSettingsSaveReceipt | undefined
@@ -57,7 +58,7 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
     overrides: requested,
     fields: endpointChanged
       ? ["serverUrl", "autoServer", "username", "password"]
-      : ["autoServer", "username", "password"],
+      : ["username", "password"],
     prepare: async () => {
       assertApiAuthorityCurrent(authority)
       const close = await prepareDeparture?.()
@@ -95,7 +96,7 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
                 retireComposerModel(false)
               }
               setSettingsStore({ serverUrl, autoServer, username, password })
-              setAppStore("serverPid", undefined)
+              if (!autoServer) setAppStore("serverPid", undefined)
               configure({ serverUrl, username, password, directory: activeDirectory() })
               receipt = { authority: captureApiAuthority(), retiredReferences, serverUrl }
               if (endpointChanged || !isApiAuthorityCurrent(authority)) setConnectionStatus("connecting")

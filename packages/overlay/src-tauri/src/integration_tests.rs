@@ -36,11 +36,11 @@ fn retired_themes_upgrade_the_complete_document_once_before_external_startup() {
         fs::write(&path, format!("// historical preferences\n{text}")).unwrap();
         let startup = start_configured_server(
             &Server::default(),
-            &mut None,
             load_overlay_settings(&path),
             |_| Err("managed payload unavailable".into()),
             |_| Err("unexpected diagnostic".into()),
-        );
+        )
+        .unwrap();
         assert_eq!(startup, ManagedServerOutcome::External);
         assert_eq!(
             terminal_progress(&startup, NativeLocale::EnUs, 0, 1234),
@@ -85,11 +85,11 @@ fn read_only_migration_reports_the_path_and_retains_the_external_preferences() {
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     let startup = start_configured_server(
         &Server::default(),
-        &mut None,
         load_overlay_settings(&path),
         |_| Err("managed payload unavailable".into()),
         |_| Err("unexpected diagnostic".into()),
-    );
+    )
+    .unwrap();
     assert_eq!(startup, ManagedServerOutcome::External);
     assert_eq!(
         terminal_progress(&startup, NativeLocale::EnUs, 0, 100),
@@ -112,22 +112,23 @@ fn clean_and_managed_starts_require_health_of_the_owned_process() {
         let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
         with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
             let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
-            let ready = server.worker.execute(|receipt| {
+            let ready = {
+                let _worker = server.worker.acquire().unwrap();
                 start_configured_server(
                     server,
-                    receipt,
                     load_overlay_settings(&path),
                     |_| Ok(info.clone()),
                     |_| Err("unexpected diagnostic".into()),
                 )
-            });
+                .unwrap()
+            };
             worker.join().unwrap();
             assert_eq!(
                 terminal_progress(&ready, NativeLocale::EnUs, 0, 100),
                 StartupProgress::ready(100, "Backend ready")
             );
             assert_eq!(ready, ManagedServerOutcome::Ready(info));
-            assert_eq!(server.worker.confirmed(), Ok(ready));
+            assert_eq!(server.current_outcome(), Ok(ready));
         });
     }
 }

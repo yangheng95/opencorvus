@@ -424,9 +424,16 @@ pub(crate) fn install_overlay_window_geometry_constraints<R: Runtime>(
 
 pub(crate) fn show_window<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     clear_native_notification_attention(|| window.request_user_attention(None));
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
+    if let Err(error) = window.unminimize() {
+        eprintln!("overlay: [window_unminimize_failed] {error}");
+    }
+    if let Err(error) = window.show() {
+        eprintln!("overlay: [window_show_failed] {error}");
+        return;
+    }
+    if let Err(error) = window.set_focus() {
+        eprintln!("overlay: [window_focus_failed] {error}");
+    }
 }
 
 pub(crate) fn clear_native_notification_attention<E: std::fmt::Display>(

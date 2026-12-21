@@ -263,7 +263,9 @@ pub(crate) fn build_tray<R: Runtime>(
                 }
                 "hide" => {
                     if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
+                        if let Err(error) = window.hide() {
+                            eprintln!("overlay: [tray_hide_failed] {error}");
+                        }
                     }
                 }
                 "restart" => restart(app.clone()),
@@ -314,8 +316,8 @@ mod tests {
 
     #[test]
     fn menu_and_tray_localize_actions_preserving_ids_and_shortcuts() {
-        let en = native_actions(NativeLocale::from_saved("en-US"));
-        let zh = native_actions(NativeLocale::from_saved("zh-CN"));
+        let en = native_actions(NativeLocale::EnUs);
+        let zh = native_actions(NativeLocale::ZhCn);
         assert_eq!(
             en[0],
             ("native-menu:settings", "Settings...", Some("CmdOrCtrl+,"))

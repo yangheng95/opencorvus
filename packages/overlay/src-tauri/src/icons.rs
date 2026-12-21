@@ -138,7 +138,9 @@ fn tray_icon_from_bundle() -> Option<tauri::image::Image<'static>> {
 
 pub(crate) fn set_window_icon<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     if let Some(icon) = embedded_icon(None) {
-        let _ = window.set_icon(icon);
+        if let Err(error) = window.set_icon(icon) {
+            eprintln!("overlay: [window_icon_failed] {error}");
+        }
     }
 }
 // The tray icon is decoded once (PNG decode + Lanczos3 resize + flood-fill)

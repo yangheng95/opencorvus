@@ -1,7 +1,7 @@
 use crate::{
-    contracts::{ManagedServerOutcome, NativeLocale},
+    contracts::ManagedServerOutcome,
     handoff::PendingExpertSquadInstallHandoff,
-    lifecycle::{execute_startup, StartupIntent},
+    lifecycle::{begin_document_startup, execute_startup, StartupIntent},
     menus::refresh_native_menus,
     os::ProjectEditor,
     preview::{
@@ -17,34 +17,102 @@ use crate::{
 };
 use tauri::{AppHandle, Manager, Runtime};
 
-#[tauri::command]
-pub(crate) fn overlay_settings_load<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<Option<OverlaySettings>, String> {
-    load_overlay_settings(&overlay_settings_path(&app)?)
+// Queue command dispatch before entering the blocking pool. The settings file
+// lock also covers synchronous startup reads and migration transactions.
+static SETTINGS_COMMANDS: tauri::async_runtime::Mutex<()> =
+    tauri::async_runtime::Mutex::const_new(());
+
+async fn settings_transaction<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let order = SETTINGS_COMMANDS.lock().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep ownership even if the requesting document goes away mid-write.
+        let _order = order;
+        operation()
+    })
+    .await
+    .map_err(|error| format!("[settings_worker_failed] {error}"))?
 }
 
 #[tauri::command]
-pub(crate) fn overlay_settings_save<R: Runtime>(
+pub(crate) async fn overlay_settings_load<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<OverlaySettings>, String> {
+    settings_transaction(move || load_overlay_settings(&overlay_settings_path(&app)?)).await
+}
+
+#[tauri::command]
+pub(crate) async fn overlay_settings_save<R: Runtime>(
     app: AppHandle<R>,
     mutation: OverlaySettingsMutation,
 ) -> Result<OverlaySettings, String> {
-    mutate_overlay_settings(&overlay_settings_path(&app)?, mutation)
+    settings_transaction(move || {
+        mutate_overlay_settings(
+            &overlay_settings_path(&app)?,
+            mutation,
+            &app.state::<Server>(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub(crate) fn overlay_menu_refresh<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
-    let settings = load_overlay_settings(&overlay_settings_path(&app)?)?
-        .ok_or_else(|| "saved overlay settings unavailable".to_string())?;
-    refresh_native_menus(&app, NativeLocale::from_saved(&settings.locale))
-        .map_err(|error| error.to_string())?;
-    Ok(true)
+pub(crate) async fn overlay_menu_refresh<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    settings_transaction(move || {
+        let settings = load_overlay_settings(&overlay_settings_path(&app)?)?
+            .ok_or_else(|| "saved overlay settings unavailable".to_string())?;
+        let (send, receive) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let result = refresh_native_menus(&handle, settings.locale)
+                .map_err(|error| format!("[menu_refresh_failed] {error}"));
+            if let Err(error) = send.send(result) {
+                eprintln!("overlay: [menu_refresh_reply_failed] {error}");
+            }
+        })
+        .map_err(|error| format!("[menu_dispatch_failed] {error}"))?;
+        receive
+            .recv()
+            .map_err(|error| format!("[menu_refresh_disconnected] {error}"))??;
+        Ok(true)
+    })
+    .await
+}
+
+#[cfg(test)]
+#[test]
+fn settings_worker_orders_disk_transactions_while_the_async_runtime_advances() {
+    use crate::settings::{save_overlay_settings, tests::overlay_test_settings};
+    use tauri::async_runtime::{block_on, channel, spawn};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("overlay.jsonc");
+    let target = path.clone();
+    let (entered, mut started) = channel(1);
+    let (resume, paused) = std::sync::mpsc::channel();
+    let expected = overlay_test_settings();
+    block_on(async move {
+        let save = spawn(settings_transaction(move || {
+            entered.blocking_send(()).unwrap();
+            paused
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            save_overlay_settings(&target, overlay_test_settings())
+        }));
+        started.recv().await.unwrap();
+        let read = spawn(settings_transaction(move || load_overlay_settings(&path)));
+        spawn(async move { resume.send(()).unwrap() })
+            .await
+            .unwrap();
+        assert_eq!(save.await.unwrap(), Ok(expected.clone()));
+        assert_eq!(read.await.unwrap(), Ok(Some(expected)));
+    });
 }
 
 #[tauri::command]
 pub(crate) fn overlay_expert_squad_install_handoff_current(
     pending: tauri::State<'_, PendingExpertSquadInstallHandoff>,
-) -> Option<String> {
+) -> Result<Option<String>, String> {
     pending.current()
 }
 
@@ -52,7 +120,7 @@ pub(crate) fn overlay_expert_squad_install_handoff_current(
 pub(crate) fn overlay_expert_squad_install_handoff_acknowledge(
     pending: tauri::State<'_, PendingExpertSquadInstallHandoff>,
     raw: String,
-) -> bool {
+) -> Result<bool, String> {
     pending.acknowledge(&raw)
 }
 
@@ -90,18 +158,22 @@ pub(crate) async fn overlay_server_info<R: Runtime>(
 pub(crate) async fn overlay_server_restart<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<ManagedServerOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || execute_startup(&app, StartupIntent::Manual))
+    tauri::async_runtime::spawn_blocking(move || execute_startup(&app, StartupIntent::Manual, None))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub(crate) async fn overlay_startup_retry<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<ManagedServerOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || execute_startup(&app, StartupIntent::Retry))
-        .await
-        .map_err(|error| error.to_string())
+pub(crate) fn overlay_startup_begin<R: Runtime>(webview: tauri::Webview<R>) -> Result<u64, String> {
+    begin_document_startup(webview, None)
+}
+
+#[tauri::command]
+pub(crate) fn overlay_startup_retry<R: Runtime>(
+    webview: tauri::Webview<R>,
+    attempt_id: u64,
+) -> Result<u64, String> {
+    begin_document_startup(webview, Some(attempt_id))
 }
 
 #[tauri::command]
@@ -147,14 +219,18 @@ pub(crate) fn overlay_open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Re
 }
 
 #[tauri::command]
-pub(crate) fn overlay_open_project_editor<R: Runtime>(
+pub(crate) async fn overlay_open_project_editor<R: Runtime>(
     app: AppHandle<R>,
     editor: ProjectEditor,
     path: String,
     line: Option<u32>,
     column: Option<u32>,
 ) -> Result<bool, String> {
-    crate::os::open_project_editor(app, editor, path, line, column)
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::os::open_project_editor(app, editor, path, line, column)
+    })
+    .await
+    .map_err(|error| format!("[editor_worker_failed] {error}"))?
 }
 
 #[tauri::command]

@@ -35,7 +35,13 @@ import { retireComposerModel } from "./composer-model"
 
 const MANAGED_SERVER_DIAGNOSTIC_ID = "system:managed-server"
 
-onAuthChange(() => setAppStore("coreVersion", ""))
+// A process ID can be reused. Bind the native launch identifier to the
+// published connection until that occurrence is retired.
+let managedOccurrenceId: string | undefined
+onAuthChange(() => {
+  if (!settingsStore.autoServer) managedOccurrenceId = undefined
+  setAppStore("coreVersion", "")
+})
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -117,10 +123,21 @@ function reportManagedServerFailure(input: {
 
 export type LocalServerInfo = OverlayServerInfo
 
-function managedResult(outcome: ManagedServerOutcome, title?: string): LocalServerInfo | null {
+function managedResult(
+  outcome: ManagedServerOutcome,
+  title?: string,
+  onFailure?: (cause: unknown) => void,
+): LocalServerInfo | null {
   switch (outcome.kind) {
-    case "ready":
+    case "ready": {
+      if (!Number.isInteger(outcome.value.pid) || outcome.value.pid <= 0) {
+        const error = new Error("Managed backend has no admitted process identity")
+        reportManagedServerFailure({ title, error })
+        onFailure?.(error)
+        return null
+      }
       return outcome.value
+    }
     case "external":
       return null
     case "failed": {
@@ -133,37 +150,46 @@ function managedResult(outcome: ManagedServerOutcome, title?: string): LocalServ
         recovery.kind,
         recovery.kind === "failed" && recovery.detail,
       ]
-      reportManagedServerFailure({ title, error: new Error(evidence.filter(Boolean).join("\n")) })
+      const error = new Error(evidence.filter(Boolean).join("\n"), { cause: outcome.value })
+      reportManagedServerFailure({ title, error })
+      onFailure?.(error)
       return null
     }
   }
 }
 
 /** Look up the local server only while this connection is managed. */
-export async function localServerInfo(authority = captureApiAuthority()): Promise<LocalServerInfo | null> {
+export async function localServerInfo(
+  authority = captureApiAuthority(),
+  onFailure?: (cause: unknown) => void,
+): Promise<LocalServerInfo | null> {
   if (!canRestartManagedLocalServer()) return null
   assertApiAuthorityCurrent(authority)
   try {
     const outcome = await getHostTransport().native({ kind: "server.info" })
     assertApiAuthorityCurrent(authority)
     if (!usesManagedLocalServer()) return null
-    return managedResult(outcome)
+    return managedResult(outcome, undefined, onFailure)
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
     if (!usesManagedLocalServer()) return null
     reportManagedServerFailure({ error })
+    onFailure?.(error)
     return null
   }
 }
 
 export interface SyncLocalServerUrlOptions {
   authority?: ApiAuthority
+  onFailure?: (cause: unknown) => void
+  onBound?: (authority: ApiAuthority) => void
 }
 
 async function confirmManagedConnection(
   info: LocalServerInfo,
   authority: ApiAuthority,
   rotated: boolean,
+  onBound?: (authority: ApiAuthority) => void,
 ): Promise<LocalServerInfo | null> {
   assertApiAuthorityCurrent(authority)
   if (!usesManagedLocalServer()) return null
@@ -179,7 +205,9 @@ async function confirmManagedConnection(
       configureApi({ serverUrl: next, managedRotation: true })
       if (rotated && !changed) renewApiAuthority()
       if (changed || rotated) setConnectionStatus("connecting")
-      setAppStore("serverPid", typeof info.pid === "number" ? info.pid : undefined)
+      managedOccurrenceId = info.occurrenceId
+      setAppStore("serverPid", info.pid)
+      onBound?.(isApiAuthorityCurrent(authority) ? authority : captureApiAuthority())
     })
   if (!changed) {
     publish()
@@ -191,7 +219,6 @@ async function confirmManagedConnection(
       prepare: async () => ({
         assertCurrent: () => {
           assertApiAuthorityCurrent(authority)
-          // A manual save of the same endpoint keeps the API revision.
           if (!usesManagedLocalServer()) throw new DOMException("Server ownership changed", "AbortError")
         },
         release: () => {},
@@ -214,17 +241,12 @@ async function confirmManagedConnection(
  */
 export async function syncLocalServerUrl(options: SyncLocalServerUrlOptions = {}): Promise<LocalServerInfo | null> {
   const authority = options.authority ?? captureApiAuthority()
-  const previousPid = appStore.serverPid
-  const info = await localServerInfo(authority)
+  const info = await localServerInfo(authority, options.onFailure)
   if (!info) return null
-  // Stash the sidecar PID even when the URL hasn't changed — overlay restart
-  // / hot reload can land in a fresh process whose PID is the only thing
-  // that's different from the in-memory app store.
-  return confirmManagedConnection(
-    info,
-    authority,
-    typeof previousPid === "number" && typeof info.pid === "number" && previousPid !== info.pid,
-  )
+  const rotated =
+    appStore.serverPid !== undefined &&
+    (appStore.serverPid !== info.pid || managedOccurrenceId !== info.occurrenceId)
+  return confirmManagedConnection(info, authority, rotated, options.onBound)
 }
 
 /**
@@ -265,7 +287,8 @@ export async function publishManagedServerOutcome(
     // The acknowledged native restart is a real occurrence even when preference persistence failed.
     retireConnectionProjections(false)
     renewApiAuthority()
-    setAppStore("serverPid", typeof info.pid === "number" ? info.pid : undefined)
+    managedOccurrenceId = info.occurrenceId
+    setAppStore("serverPid", info.pid)
     setConnectionStatus("offline")
     reportManagedServerFailure({ title: t("diagnostics.managed_server_restart_failed_title"), error, info })
     return null
@@ -274,11 +297,6 @@ export async function publishManagedServerOutcome(
 
 // ── Public: check connection ──
 
-/**
- * Probe the server health endpoint.
- * server, 1 time otherwise. Updates appStore.connectionStatus.
- * Returns true when the server is reachable, false otherwise.
- */
 export interface CheckConnectionOptions {
   /** Preserve an existing online presentation while a periodic probe is in flight. */
   background?: boolean
@@ -291,13 +309,29 @@ export interface CheckConnectionOptions {
 
 export async function checkConnection(options: CheckConnectionOptions = {}): Promise<boolean> {
   const managed = canRestartManagedLocalServer()
-  if (options.authority) assertApiAuthorityCurrent(options.authority)
-  let managedInfo: LocalServerInfo | null = null
-  if (managed) {
-    managedInfo = await syncLocalServerUrl({ authority: options.authority })
-  }
-  const authority = options.authority ?? captureApiAuthority()
+  let authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  let managedInfo: LocalServerInfo | null = null
+  let nativeFailure: unknown
+  const onFailure = (cause: unknown) => {
+    nativeFailure = cause
+  }
+  const lostOwner = (cause: unknown = nativeFailure ?? new Error("Managed backend is unavailable")) => {
+    if (!isApiAuthorityCurrent(authority)) return false
+    batch(() => {
+      if (appStore.serverPid !== undefined) {
+        retireConnectionProjections(false)
+        retireComposerModel(false)
+        renewApiAuthority()
+        authority = captureApiAuthority()
+      }
+      managedOccurrenceId = undefined
+      setAppStore({ coreVersion: "", serverPid: undefined, enginePaths: null })
+      setConnectionStatus("offline")
+    })
+    options.onUnavailable?.(authority, cause)
+    return false
+  }
   if (!options.background || !appStore.connected) setConnectionStatus("connecting")
 
   const attempts = managed ? 8 : 1
@@ -307,12 +341,42 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
   let lastError: unknown
 
   for (let i = 0; i < attempts; i++) {
+    if (managed) {
+      try {
+        managedInfo = await syncLocalServerUrl({
+          authority,
+          onFailure,
+          onBound: (bound) => {
+            authority = bound
+          },
+        })
+      } catch (error) {
+        return lostOwner(error)
+      }
+      if (!managedInfo) return lostOwner()
+      if (!isApiAuthorityCurrent(authority) || !canRestartManagedLocalServer()) return false
+    }
     try {
       const health = await apiJson<GlobalHealthResponse>("global/health", {
         timeoutMilliseconds: onlineWebProbe ? undefined : 5000,
         authority,
       })
       if (!isApiAuthorityCurrent(authority)) return false
+      if (managedInfo) {
+        const current = await localServerInfo(authority, onFailure)
+        if (!isApiAuthorityCurrent(authority)) return false
+        if (!current) return lostOwner()
+        if (
+          current.pid !== managedInfo.pid ||
+          current.occurrenceId !== managedInfo.occurrenceId ||
+          current.url !== managedInfo.url ||
+          current.port !== managedInfo.port
+        ) {
+          // The response belongs to a retired launch. Bind and probe the new owner.
+          if (i + 1 === attempts) return lostOwner(new Error("Managed backend changed during health probe"))
+          continue
+        }
+      }
       if (typeof health?.healthy !== "boolean") {
         throw new TypeError("OpenCorvus health response must include a boolean healthy field.")
       }
@@ -391,7 +455,7 @@ export function startConnectionMonitor(
     isHidden: () => typeof document !== "undefined" && document.hidden,
     isConnected: () => appStore.connected,
     isRecoveryComplete,
-    connectionIdentity: () => appStore.serverPid,
+    connectionIdentity: () => managedOccurrenceId ?? appStore.serverPid,
     check: async () => {
       const ok = await checkConnection({ background: true })
       return isCurrent() ? ok : false

@@ -150,7 +150,7 @@ fn launch_managed<R: Runtime>(
     let server = app.state::<Server>();
     *stage = StartupStage::Prepare;
     if intent == StartupIntent::Initial {
-        let _operation = server.operation.lock().unwrap();
+        let _operation = server.operation()?;
         if let Some(info) = observe_server_process(&server).current_server_info()? {
             return Ok(info);
         }
@@ -173,24 +173,23 @@ fn startup_locale(settings: &Result<Option<OverlaySettings>, String>) -> NativeL
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
-        .map(|saved| NativeLocale::from_saved(&saved.locale))
+        .map(|saved| saved.locale)
         .unwrap_or_default()
 }
 
 pub(crate) fn start_configured_server(
     server: &Server,
-    receipt: &mut Option<ManagedServerOutcome>,
     settings: Result<Option<OverlaySettings>, String>,
     start: impl FnOnce(&mut StartupStage) -> Result<OverlayServerInfo, String>,
     diagnose: impl FnOnce(&str) -> Result<PathBuf, String>,
-) -> ManagedServerOutcome {
+) -> Result<ManagedServerOutcome, String> {
     static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(1);
     let execution_id = format!(
         "{}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
+            .map_err(|error| format!("[startup_clock_failed] {error}"))?
             .as_millis(),
         NEXT_EXECUTION.fetch_add(1, Ordering::Relaxed)
     );
@@ -198,6 +197,8 @@ pub(crate) fn start_configured_server(
     let locale = startup_locale(&settings);
     let result = settings.and_then(|settings| {
         if settings.is_some_and(|saved| !saved.auto_server) {
+            stage = StartupStage::Stop;
+            server.retire_for_external()?;
             return Ok(ManagedServerOutcome::External);
         }
         let info = start(&mut stage)?;
@@ -207,8 +208,10 @@ pub(crate) fn start_configured_server(
     });
     let outcome = result.unwrap_or_else(|mut detail| {
         let recovery = if stage == StartupStage::Health {
-            let _operation = server.operation.lock().unwrap();
-            match stop_server_state(server, StopPolicy::FailedStartup) {
+            match server
+                .operation()
+                .and_then(|_guard| stop_server_state(server, StopPolicy::FailedStartup))
+            {
                 Ok(_) => StartupRecovery::Stopped,
                 Err(detail) => StartupRecovery::Failed { detail },
             }
@@ -238,8 +241,8 @@ pub(crate) fn start_configured_server(
             recovery,
         })
     });
-    *receipt = Some(outcome.clone());
-    outcome
+    server.record_attempt(&outcome)?;
+    Ok(outcome)
 }
 
 pub(crate) fn terminal_progress(
@@ -266,7 +269,9 @@ pub(crate) fn terminal_progress(
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct StartupEvent {
+    attempt_id: u64,
     generation: u64,
     #[serde(flatten)]
     progress: StartupProgress,
@@ -275,55 +280,95 @@ pub(crate) struct StartupEvent {
 }
 
 #[derive(Default)]
-pub(crate) struct StartupSnapshot(std::sync::Mutex<Option<StartupEvent>>);
+struct StartupAttempt {
+    id: u64,
+    latest: Option<StartupEvent>,
+}
+
+#[derive(Default)]
+pub(crate) struct StartupSnapshot(std::sync::Mutex<StartupAttempt>);
 
 impl StartupSnapshot {
+    fn begin(&self, retry_of: Option<u64>) -> Result<u64, String> {
+        let mut current = crate::lock_state(&self.0, "startup snapshot")?;
+        if retry_of.is_some_and(|id| id != current.id) {
+            return Err("Startup retry belongs to a retired document".into());
+        }
+        current.id += 1;
+        current.latest = None;
+        Ok(current.id)
+    }
+
+    fn read(&self, id: u64) -> Result<Option<StartupEvent>, String> {
+        let current = crate::lock_state(&self.0, "startup snapshot")?;
+        if current.id != id {
+            return Err("Startup attempt superseded".into());
+        }
+        Ok(current.latest.clone())
+    }
+
     fn publish(
         &self,
+        attempt_id: u64,
         progress: StartupProgress,
         outcome: Option<&ManagedServerOutcome>,
-    ) -> StartupEvent {
-        let mut latest = self.0.lock().unwrap();
-        let generation = latest.as_ref().map_or(1, |event| event.generation + 1);
+    ) -> Result<Option<StartupEvent>, String> {
+        let mut current = crate::lock_state(&self.0, "startup snapshot")?;
+        if current.id != attempt_id {
+            return Ok(None);
+        }
         let event = StartupEvent {
-            generation,
+            attempt_id,
+            generation: current
+                .latest
+                .as_ref()
+                .map_or(1, |event| event.generation + 1),
             progress,
             outcome: outcome.cloned(),
         };
-        *latest = Some(event.clone());
-        event
+        current.latest = Some(event.clone());
+        Ok(Some(event))
     }
 }
 
 #[tauri::command]
 pub(crate) fn overlay_startup_snapshot(
     state: tauri::State<'_, StartupSnapshot>,
-) -> Option<StartupEvent> {
-    state.0.lock().unwrap().clone()
+    attempt_id: u64,
+) -> Result<Option<StartupEvent>, String> {
+    state.read(attempt_id)
 }
 
 fn emit_startup_progress<R: Runtime>(
     app: &AppHandle<R>,
+    id: u64,
     progress: StartupProgress,
     outcome: Option<&ManagedServerOutcome>,
 ) {
-    let event = app.state::<StartupSnapshot>().publish(progress, outcome);
-    if let Err(err) = app.emit(STARTUP_PROGRESS_EVENT, event) {
-        eprintln!("overlay: failed to emit startup progress: {err}");
+    match app
+        .state::<StartupSnapshot>()
+        .publish(id, progress, outcome)
+    {
+        Ok(Some(event)) => {
+            if let Err(err) = app.emit(STARTUP_PROGRESS_EVENT, event) {
+                eprintln!("overlay: [startup_emit_failed] attempt={id} {err}");
+            }
+        }
+        Ok(None) => (),
+        Err(err) => eprintln!("overlay: [startup_snapshot_failed] attempt={id} {err}"),
     }
 }
 
-// Called only with the worker's exclusive receipt. This covers preparation, process
-// replacement, health confirmation, diagnostics, and publication in one order.
+// The worker serializes preparation, replacement and health admission. The
+// document observes the result of its own attempt, even if a prior owner lives.
 fn run_startup_locked<R: Runtime>(
     app: &AppHandle<R>,
-    receipt: &mut Option<ManagedServerOutcome>,
     intent: StartupIntent,
-) -> ManagedServerOutcome {
+    attempt: Option<u64>,
+) -> Result<ManagedServerOutcome, String> {
     let server = app.state::<Server>();
     let settings = overlay_settings_path(app).and_then(|path| load_overlay_settings(&path));
     let locale = startup_locale(&settings);
-    let startup = matches!(intent, StartupIntent::Initial | StartupIntent::Retry);
     let mut completed_bytes = 0;
     let reveal = Once::new();
     let show = || {
@@ -335,20 +380,20 @@ fn run_startup_locked<R: Runtime>(
     };
     let outcome = start_configured_server(
         &server,
-        receipt,
         settings,
         |stage| {
             launch_managed(app, intent, stage, locale, &mut |progress| {
-                if startup {
+                if let Some(id) = attempt {
                     show();
                     completed_bytes = progress.completed_bytes;
-                    emit_startup_progress(app, progress, None);
+                    emit_startup_progress(app, id, progress, None);
                 }
             })
         },
         |detail| append_overlay_startup_diagnostic(app, detail),
-    );
-    if startup {
+    )?;
+    if let Some(id) = attempt {
+        app.state::<StartupSnapshot>().read(id)?;
         show();
         let progress = terminal_progress(
             &outcome,
@@ -356,33 +401,75 @@ fn run_startup_locked<R: Runtime>(
             completed_bytes,
             embedded_payload_total_bytes(),
         );
-        emit_startup_progress(app, progress, receipt.as_ref());
+        emit_startup_progress(app, id, progress, Some(&outcome));
     }
-    if startup || intent == StartupIntent::Tray {
+    if attempt.is_some() || intent == StartupIntent::Tray {
         if let ManagedServerOutcome::Failed(failure) = &outcome {
             surface_startup_failure(app, locale, failure);
         }
     }
-    outcome
+    Ok(outcome)
 }
 
 pub(crate) fn execute_startup<R: Runtime>(
     app: &AppHandle<R>,
     intent: StartupIntent,
-) -> ManagedServerOutcome {
-    app.state::<Server>()
-        .worker
-        .execute(|receipt| run_startup_locked(app, receipt, intent))
+    attempt: Option<u64>,
+) -> Result<ManagedServerOutcome, String> {
+    let server = app.state::<Server>();
+    let _worker = server.worker.acquire()?;
+    if let Some(id) = attempt {
+        app.state::<StartupSnapshot>().read(id)?;
+    }
+    run_startup_locked(app, intent, attempt)
 }
 
-pub(crate) fn spawn_startup_worker<R: Runtime>(app: AppHandle<R>, intent: StartupIntent) {
-    thread::spawn(move || {
-        let outcome = execute_startup(&app, intent);
-        if intent == StartupIntent::Tray && matches!(outcome, ManagedServerOutcome::Ready(_)) {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.reload();
-                show_window(&window);
+pub(crate) fn begin_document_startup<R: Runtime>(
+    webview: tauri::Webview<R>,
+    retry_of: Option<u64>,
+) -> Result<u64, String> {
+    if webview.label() != "main" {
+        return Err("Only the main document can initialize the managed backend".into());
+    }
+    let app = webview.app_handle().clone();
+    let id = app.state::<StartupSnapshot>().begin(retry_of)?;
+    let intent = if retry_of.is_some() {
+        StartupIntent::Retry
+    } else {
+        StartupIntent::Initial
+    };
+    thread::Builder::new()
+        .name("overlay-startup".into())
+        .spawn(move || {
+            if let Err(error) = execute_startup(&app, intent, Some(id)) {
+                eprintln!("overlay: [startup_worker_failed] attempt={id} {error}");
+                if app.state::<StartupSnapshot>().read(id).is_ok() {
+                    if let Some(window) = app.get_webview_window("main") {
+                        show_window(&window);
+                    }
+                }
+                emit_startup_progress(&app, id, StartupProgress::failed(0, 0, error, None), None);
             }
+        })
+        .map_err(|error| format!("[startup_spawn_failed] {error}"))?;
+    Ok(id)
+}
+
+pub(crate) fn restart_from_tray<R: Runtime>(app: AppHandle<R>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        match execute_startup(&app, StartupIntent::Tray, None) {
+            Ok(ManagedServerOutcome::Ready(_)) => {
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Err(error) = window.reload() {
+                        eprintln!("overlay: [tray_reload_failed] {error}");
+                    }
+                    show_window(&window);
+                } else {
+                    eprintln!("overlay: [tray_reload_failed] main window unavailable");
+                }
+            }
+            Ok(_) => (),
+            Err(error) => eprintln!("overlay: [tray_restart_failed] {error}"),
         }
     });
 }
@@ -391,7 +478,7 @@ pub(crate) enum InstallFailure {
     Shutdown(String),
     Install {
         detail: String,
-        recovery: ManagedServerOutcome,
+        recovery: Result<ManagedServerOutcome, String>,
     },
 }
 
@@ -400,18 +487,16 @@ pub(crate) fn install_with_recovery<R: Runtime>(
     install: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), InstallFailure> {
     let server = app.state::<Server>();
-    server.worker.execute(|receipt| {
-        {
-            let _operation = server.operation.lock().unwrap();
-            stop_server_state(&server, StopPolicy::Replacement)
-                .and_then(|receipt| receipt.require_clean())
-                .map_err(InstallFailure::Shutdown)?;
-        }
-        *receipt = None;
-        install().map_err(|detail| InstallFailure::Install {
-            detail,
-            recovery: run_startup_locked(app, receipt, StartupIntent::UpdateRecovery),
-        })
+    let _worker = server.worker.acquire().map_err(InstallFailure::Shutdown)?;
+    {
+        let _operation = server.operation().map_err(InstallFailure::Shutdown)?;
+        stop_server_state(&server, StopPolicy::Replacement)
+            .and_then(|receipt| receipt.require_clean())
+            .map_err(InstallFailure::Shutdown)?;
+    }
+    install().map_err(|detail| InstallFailure::Install {
+        detail,
+        recovery: run_startup_locked(app, StartupIntent::UpdateRecovery, None),
     })
 }
 
@@ -423,11 +508,11 @@ mod tests {
     fn startup_failure_diagnostic_exposes_log_write_failure() {
         let outcome = start_configured_server(
             &Server::default(),
-            &mut None,
             Err("path resolution failed".into()),
             |_| unreachable!(),
             |_| Err("app_log_dir unavailable".into()),
-        );
+        )
+        .unwrap();
         let ManagedServerOutcome::Failed(failure) = outcome else {
             panic!("expected failure")
         };
@@ -444,14 +529,14 @@ mod tests {
         let server = Server::default();
         let result = start_configured_server(
             &server,
-            &mut None,
             Ok(None),
             |stage| {
                 *stage = StartupStage::Spawn;
                 Err("OS error 2".into())
             },
             |_| Ok("startup.log".into()),
-        );
+        )
+        .unwrap();
         let payload = serde_json::to_value(&result).unwrap();
         assert_eq!(payload["kind"], "failed");
         assert_eq!(payload["value"]["stage"], "spawn");
@@ -470,54 +555,116 @@ mod tests {
     }
 
     #[test]
-    fn latest_startup_generation_survives_late_subscription() {
+    fn startup_attempt_retires_predecessor_and_its_late_publications() {
         let snapshot = StartupSnapshot::default();
-        let first = snapshot.publish(StartupProgress::starting(10, NativeLocale::EnUs), None);
-        let ready = snapshot.publish(
-            StartupProgress::ready(10, "ready"),
-            Some(&ManagedServerOutcome::External),
-        );
-        let stored = snapshot.0.lock().unwrap().clone().unwrap();
+        let previous = snapshot.begin(None).unwrap();
+        snapshot
+            .publish(
+                previous,
+                StartupProgress::ready(10, "ready"),
+                Some(&ManagedServerOutcome::External),
+            )
+            .unwrap();
+        let current = snapshot.begin(None).unwrap();
         assert_eq!(
-            (first.generation, ready.generation, stored.generation),
-            (1, 2, 2)
+            snapshot.read(previous).err().as_deref(),
+            Some("Startup attempt superseded")
         );
         assert_eq!(
-            serde_json::to_value(&stored).unwrap(),
-            serde_json::to_value(&ready).unwrap()
+            snapshot
+                .read(current)
+                .unwrap()
+                .map(|e| e.generation)
+                .unwrap_or(0),
+            0
+        );
+        snapshot
+            .publish(
+                current,
+                StartupProgress::starting(10, NativeLocale::EnUs),
+                None,
+            )
+            .unwrap();
+        snapshot
+            .publish(previous, StartupProgress::ready(10, "late"), None)
+            .unwrap();
+        let event = snapshot.read(current).unwrap().unwrap();
+        assert_eq!(
+            (
+                event.attempt_id,
+                event.generation,
+                event.progress.phase.as_str()
+            ),
+            (current, 1, "starting")
+        );
+        let ready = snapshot
+            .publish(
+                current,
+                StartupProgress::ready(10, "current"),
+                Some(&ManagedServerOutcome::External),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(snapshot.read(current).unwrap()).unwrap(),
+            serde_json::to_value(ready).unwrap()
+        );
+        assert_eq!(
+            snapshot.begin(Some(previous)),
+            Err("Startup retry belongs to a retired document".into())
+        );
+        let retry = snapshot.begin(Some(current)).unwrap();
+        let event = snapshot
+            .publish(retry, StartupProgress::failed(0, 10, "failed", None), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                event.attempt_id,
+                event.generation,
+                event.progress.phase.as_str()
+            ),
+            (retry, 1, "failed")
         );
     }
 
     #[test]
     fn health_failure_publishes_one_receipt_to_startup_and_readers() {
         let server = Server::default();
-        let event = server.worker.execute(|receipt| {
-            // No live child owns this address. The real health observer must fail before publication.
-            let outcome = start_configured_server(
-                &server,
-                receipt,
-                Ok(None),
-                |_| {
-                    Ok(OverlayServerInfo {
-                        url: "http://127.0.0.1:7878".into(),
-                        port: 7878,
-                        pid: Some(42),
-                        sidecar_log_path: None,
-                    })
-                },
-                |_| Ok("startup.log".into()),
-            );
-            serde_json::to_value(StartupSnapshot::default().publish(
-                terminal_progress(&outcome, NativeLocale::EnUs, 100, 100),
-                receipt.as_ref(),
-            ))
-            .unwrap()
-        });
-        let queried = server.worker.confirmed().unwrap();
+        let outcome = start_configured_server(
+            &server,
+            Ok(None),
+            |_| {
+                Ok(OverlayServerInfo {
+                    url: "http://127.0.0.1:7878".into(),
+                    port: 7878,
+                    pid: 42,
+                    occurrence_id: "launch-42".into(),
+                    sidecar_log_path: None,
+                })
+            },
+            |_| Ok("startup.log".into()),
+        )
+        .unwrap();
+        let snapshot = StartupSnapshot::default();
+        let id = snapshot.begin(None).unwrap();
+        let event = serde_json::to_value(
+            snapshot
+                .publish(
+                    id,
+                    terminal_progress(&outcome, NativeLocale::EnUs, 100, 100),
+                    Some(&outcome),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(event["attemptId"], id);
         assert_eq!(event["phase"], "failed");
-        assert_eq!(event["outcome"], serde_json::to_value(&queried).unwrap());
+        assert_eq!(
+            event["outcome"],
+            serde_json::to_value(server.current_outcome().unwrap()).unwrap()
+        );
         assert_eq!(event["outcome"]["value"]["stage"], "health");
         assert_eq!(event["outcome"]["value"]["recovery"]["kind"], "stopped");
-        assert_eq!(server.worker.confirmed(), Ok(queried));
     }
 }

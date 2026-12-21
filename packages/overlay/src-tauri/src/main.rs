@@ -27,10 +27,10 @@ use crate::menus::{build_macos_application_menu, NATIVE_MENU_EVENT};
 #[cfg(windows)]
 use crate::window::install_overlay_window_geometry_constraints;
 use crate::{
-    contracts::{NativeLocale, DEVTOOLS_ENABLED},
+    contracts::DEVTOOLS_ENABLED,
     handoff::{accept_expert_squad_install_handoff, PendingExpertSquadInstallHandoff},
     icons::set_window_icon,
-    lifecycle::{spawn_startup_worker, StartupIntent},
+    lifecycle::restart_from_tray,
     menus::build_tray,
     os::{resolve_unique_download_path, sanitize_download_filename},
     paths::overlay_runtime_paths,
@@ -48,6 +48,15 @@ use tauri::Emitter;
 use tauri::Manager;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use tauri_plugin_deep_link::DeepLinkExt;
+
+fn lock_state<'a, T>(
+    state: &'a std::sync::Mutex<T>,
+    owner: &str,
+) -> Result<std::sync::MutexGuard<'a, T>, String> {
+    state
+        .lock()
+        .map_err(|_| format!("[state_poisoned] {owner}"))
+}
 
 fn main() {
     let builder = tauri::Builder::default();
@@ -77,7 +86,9 @@ fn main() {
     let builder = builder.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         if id.starts_with("native-menu:") {
-            let _ = app.emit_to("main", NATIVE_MENU_EVENT, id);
+            if let Err(error) = app.emit_to("main", NATIVE_MENU_EVENT, id) {
+                eprintln!("overlay: [native_menu_emit_failed] action={id} {error}");
+            }
         }
     });
 
@@ -91,6 +102,7 @@ fn main() {
         commands::overlay_expert_squad_install_handoff_acknowledge,
         commands::overlay_server_info,
         commands::overlay_server_restart,
+        commands::overlay_startup_begin,
         commands::overlay_startup_retry,
         lifecycle::overlay_startup_snapshot,
         commands::overlay_startup_open_log,
@@ -117,14 +129,7 @@ fn main() {
         commands::overlay_quit
     ]);
 
-    builder
-        .on_page_load(|webview, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Finished
-                && webview.label() == "main"
-            {
-                spawn_startup_worker(webview.app_handle().clone(), StartupIntent::Initial);
-            }
-        })
+    let application = builder
         .setup(|app| {
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             {
@@ -168,11 +173,18 @@ fn main() {
             let constraints = overlay_main_size_constraints(app.config());
             let placement =
                 overlay_main_window_placement(app, constraints).map_err(std::io::Error::other)?;
-            let saved = overlay_settings_path(app.handle()).and_then(|path| load_overlay_settings(&path)).ok().flatten();
-            let locale = saved.as_ref().map(|s| NativeLocale::from_saved(&s.locale)).unwrap_or_default();
+            // Keep the diagnostic surface available if startup cannot load settings.
+            let saved = match overlay_settings_path(app.handle()).and_then(|path| load_overlay_settings(&path)) {
+                Ok(saved) => saved,
+                Err(error) => {
+                    eprintln!("overlay: [initial_settings_failed] {error}");
+                    None
+                }
+            };
+            let locale = saved.as_ref().map(|s| s.locale).unwrap_or_default();
             #[cfg(target_os = "macos")]
             app.set_menu(build_macos_application_menu(app.handle(), locale)?)?;
-            app.manage(build_tray(app.handle(), locale, |app| spawn_startup_worker(app, StartupIntent::Tray))?);
+            app.manage(build_tray(app.handle(), locale, restart_from_tray)?);
             let startup_theme = saved.map(|settings| settings.theme).unwrap_or_else(|| "system".into());
             let startup_theme_json = serde_json::to_string(&startup_theme)?;
             tauri::WebviewWindowBuilder::from_config(app.handle(), main_window_config)?
@@ -189,10 +201,18 @@ fn main() {
                             .and_then(|name| name.to_str())
                             .unwrap_or("download");
                         let safe_name = sanitize_download_filename(suggested);
-                        if let Ok(downloads) = webview.app_handle().path().download_dir() {
-                            let _ = fs::create_dir_all(&downloads);
-                            *destination = resolve_unique_download_path(&downloads, &safe_name);
+                        let downloads = match webview.app_handle().path().download_dir() {
+                            Ok(path) => path,
+                            Err(error) => {
+                                eprintln!("overlay: [download_directory_unavailable] {error}");
+                                return false;
+                            }
+                        };
+                        if let Err(error) = fs::create_dir_all(&downloads) {
+                            eprintln!("overlay: [download_directory_failed] {error}");
+                            return false;
                         }
+                        *destination = resolve_unique_download_path(&downloads, &safe_name);
                     }
                     true
                 })
@@ -202,18 +222,19 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "macos")]
                 window.with_webview(|webview| {
-                    platform::macos_webview_keyboard::install_arrow_key_repair(webview.inner())
-                        .expect("failed to install the macOS WebView arrow-key repair");
+                    if let Err(error) = platform::macos_webview_keyboard::install_arrow_key_repair(webview.inner()) {
+                        eprintln!("overlay: [keyboard_repair_failed] {error}");
+                    }
                 })?;
 
-                let _ = set_window_icon(&window);
+                set_window_icon(&window);
                 // macOS receives its full-size Overlay titlebar during window
                 // construction. Windows and Linux remove the hidden
                 // construction decoration before this window is ever shown.
                 #[cfg(not(target_os = "macos"))]
                 window.set_decorations(false)?;
                 #[cfg(not(target_os = "macos"))]
-                let _ = window.remove_menu();
+                window.remove_menu()?;
                 let startup_surface = match startup_theme.as_str() {
                     "dark" => OVERLAY_STARTUP_SURFACE_DARK,
                     "light" => OVERLAY_STARTUP_SURFACE_LIGHT,
@@ -231,10 +252,10 @@ fn main() {
                 // size. Resizing the native parent before its first document
                 // paint leaves a temporarily uncovered backing surface.
                 let min_size = constraints.min_size;
-                let _ = window.set_min_size(Some(tauri::LogicalSize::new(
+                window.set_min_size(Some(tauri::LogicalSize::new(
                     min_size.width,
                     min_size.height,
-                )));
+                )))?;
                 #[cfg(windows)]
                 install_overlay_window_geometry_constraints(&window, constraints)
                     .map_err(std::io::Error::other)?;
@@ -247,10 +268,16 @@ fn main() {
                 clear_native_notification_attention(|| window.request_user_attention(None));
             }
         })
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app, event| match event {
-            tauri::RunEvent::Exit => stop_server(app),
-            _ => {}
-        })
+        .build(tauri::generate_context!());
+    let application = match application {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("overlay: [application_build_failed] {error}");
+            std::process::exit(1);
+        }
+    };
+    application.run(|app, event| match event {
+        tauri::RunEvent::Exit => stop_server(app),
+        _ => {}
+    })
 }

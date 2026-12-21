@@ -4,7 +4,8 @@ const OverlayServerInfoSchema = z
   .object({
     url: z.string().url(),
     port: z.number().int().min(1).max(65535),
-    pid: z.number().int().positive().max(0xffff_ffff).optional(),
+    pid: z.number().int().positive().max(0xffff_ffff),
+    occurrenceId: z.string().min(1).optional(),
     sidecarLogPath: z.string().min(1).optional(),
   })
   .strict()

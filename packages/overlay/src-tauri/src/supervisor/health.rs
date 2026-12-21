@@ -47,7 +47,10 @@ pub(super) fn acknowledged(
     };
     let receipt: StartupReceipt = serde_json::from_slice(&bytes)
         .map_err(|error| format!("Invalid startup receipt: {error}"))?;
-    if receipt.schema_version != 1 || receipt.occurrence_id != launch.id {
+    if receipt.schema_version != 1
+        || receipt.occurrence_id != launch.id
+        || expected.occurrence_id != launch.id
+    {
         return Err(format!(
             "Startup receipt occurrence mismatch for {}",
             launch.id
@@ -56,7 +59,7 @@ pub(super) fn acknowledged(
     match receipt.fact {
         StartupFact::Listening { pid, url }
             if Some(pid) == launch.pid
-                && Some(pid) == expected.pid
+                && pid == expected.pid
                 && url == expected.url
                 && expected.port == launch.port =>
         {
@@ -97,9 +100,7 @@ pub(crate) fn wait_for_server_health(
     };
     verify_owner()?;
     let launch = server
-        .state
-        .lock()
-        .unwrap()
+        .owner()?
         .process_occurrence
         .clone()
         .ok_or_else(|| failure("managed backend launch occurrence missing".into()))?;

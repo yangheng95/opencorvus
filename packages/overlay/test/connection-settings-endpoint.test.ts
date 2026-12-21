@@ -84,7 +84,7 @@ test("manual loopback save owns the prefixed health endpoint across sync and col
   expect(settingsStore).toMatchObject(expected)
 })
 
-test("a queued managed port change respects a manual save of the same endpoint", async () => {
+test("a queued managed port change remains authorized after a same-endpoint save", async () => {
   let release!: () => void
   let writing!: () => void
   const pending = new Promise<void>((resolve) => { release = resolve })
@@ -94,7 +94,7 @@ test("a queued managed port change respects a manual save of the same endpoint",
     writing()
     await pending
   })
-  const expected = { ...persisted(), autoServer: false }
+  const expected = { ...persisted(), serverUrl: "http://127.0.0.1:7879", autoServer: true }
   const manual = save(applied + "/")
   await entered
   const sync = syncLocalServerUrl()
@@ -103,7 +103,7 @@ test("a queued managed port change respects a manual save of the same endpoint",
   await Promise.all([manual, sync])
   expect(persisted()).toEqual(expected)
   expect(confirmedPersistedSettingsSnapshot()).toEqual(expected)
-  expect({ url: getServerUrl(), managed: settingsStore.autoServer }).toEqual({ url: applied, managed: false })
+  expect({ url: getServerUrl(), managed: settingsStore.autoServer }).toEqual({ url: expected.serverUrl, managed: true })
 })
 
 test("explicit managed ownership publishes a new sidecar port and preserves workspace", async () => {
@@ -128,8 +128,8 @@ for (const [applied, alias, health] of equivalentAddresses) {
     expect(await save(alias)).toMatchObject({ serverUrl: applied, authority })
     expect({ directory: activeProjectDirectory(), server: getServerUrl(), health: apiUrl("/global/health") })
       .toEqual({ directory: project, server: applied, health })
-    expect(persisted()).toEqual({ ...original, autoServer: false })
-    expect(confirmedPersistedSettingsSnapshot()).toEqual({ ...original, autoServer: false })
+    expect(persisted()).toEqual(original)
+    expect(confirmedPersistedSettingsSnapshot()).toEqual(original)
   })
 }
 

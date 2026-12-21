@@ -4,7 +4,7 @@ use super::{
     state::{server_info_with_pid_and_log, Server, ServerState},
 };
 use crate::{
-    contracts::{ShutdownAdmission, StopReceipt},
+    contracts::{RootExit, ShutdownAdmission, StopReceipt},
     occurrence::terminalize_managed_process_occurrence,
     process_http::request_server_shutdown,
 };
@@ -22,6 +22,14 @@ pub(crate) enum StopPolicy {
     AppExit,
 }
 
+impl Server {
+    // Caller owns the startup worker across both the stop and mode publication.
+    pub(crate) fn retire_for_external(&self) -> Result<(), String> {
+        let _operation = self.operation()?;
+        stop_server_state(self, StopPolicy::Replacement)?.require_clean()
+    }
+}
+
 pub(crate) fn stop_server_state(
     server: &Server,
     policy: StopPolicy,
@@ -34,7 +42,7 @@ pub(super) fn stop_with_timeout(
     policy: StopPolicy,
     timeout: Duration,
 ) -> Result<StopReceipt, String> {
-    let mut state = server.state.lock().unwrap();
+    let mut state = server.owner()?;
     let Some(sidecar) = state.sidecar.as_mut() else {
         return Ok(StopReceipt::Inactive);
     };
@@ -52,8 +60,12 @@ pub(super) fn stop_with_timeout(
             .process_occurrence
             .as_ref()
             .ok_or("managed launch missing")?;
-        let expected =
-            server_info_with_pid_and_log(launch.port, pid, state.sidecar_log_path.clone());
+        let expected = server_info_with_pid_and_log(
+            launch.port,
+            pid,
+            &launch.id,
+            state.sidecar_log_path.clone(),
+        );
         let request = acknowledged(launch, &expected).and_then(|listening| {
             if !listening {
                 return Err(format!(
@@ -66,8 +78,10 @@ pub(super) fn stop_with_timeout(
         match request {
             Ok(ShutdownAdmission::Admitted) => {
                 admitted = true;
-                let exit =
-                    wait_for_child_exit(&mut state.sidecar.as_mut().unwrap().child, timeout)?;
+                let exit = wait_for_child_exit(
+                    &mut state.sidecar.as_mut().ok_or("managed child missing")?.child,
+                    timeout,
+                )?;
                 if exit.is_none() && policy == StopPolicy::Replacement {
                     return Ok(StopReceipt::DeadlineExpired);
                 }
@@ -81,9 +95,8 @@ pub(super) fn stop_with_timeout(
             other => eprintln!("overlay: emergency exit after shutdown request: {other:?}"),
         }
     }
-    let sidecar = state.sidecar.as_mut().unwrap();
-    let status = sidecar.settle()?;
-    let forced = sidecar.forced;
+    let sidecar = state.sidecar.as_mut().ok_or("managed child missing")?;
+    let settlement = sidecar.settle()?;
     let classification = if let Some(occurrence) = state.process_occurrence.as_ref() {
         terminalize_managed_process_occurrence(
             occurrence,
@@ -92,25 +105,31 @@ pub(super) fn stop_with_timeout(
             } else {
                 "early_exit"
             },
-            (admitted || forced).then_some("tauri-supervisor"),
-            forced,
-            Some(&status),
+            (admitted || settlement.root_forced || settlement.descendants_forced)
+                .then_some("tauri-supervisor"),
+            Some(settlement),
         )?
     } else {
         "early_exit"
     };
     *state = ServerState::default();
-    Ok(match classification {
-        "forced_exit" => StopReceipt::Forced,
-        "graceful_exit" => StopReceipt::Graceful,
-        "early_exit" if !running => StopReceipt::AlreadyExited,
-        _ => StopReceipt::ShutdownFailed(format!("Managed backend shutdown failed: {status}")),
+    Ok(StopReceipt::Settled {
+        root: match classification {
+            "forced_exit" => RootExit::Forced,
+            "graceful_exit" => RootExit::Graceful,
+            "early_exit" if !running => RootExit::AlreadyExited,
+            _ => RootExit::ShutdownFailed,
+        },
+        status: settlement.root_status,
+        descendants_forced: settlement.descendants_forced,
     })
 }
 pub(crate) fn stop_server<R: Runtime>(app: &AppHandle<R>) {
     let server = app.state::<Server>();
-    let _operation = server.operation.lock().unwrap();
-    if let Err(err) = stop_server_state(&server, StopPolicy::AppExit) {
+    if let Err(err) = server
+        .operation()
+        .and_then(|_guard| stop_server_state(&server, StopPolicy::AppExit))
+    {
         eprintln!("overlay: failed to preserve managed process terminal evidence: {err}");
     }
 }

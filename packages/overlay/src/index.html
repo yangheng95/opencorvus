@@ -411,6 +411,7 @@
         let locale = document.documentElement.lang
         let copy = copyByLocale[locale]
         let currentProgress = {}
+        let attemptId
         let generation = 0
         let unlisten
         let applicationReady = false
@@ -502,7 +503,7 @@
           }
           const logPath = currentProgress.logPath
           update({ payload: {} })
-          Promise.resolve(invoke("overlay_startup_retry")).catch((error) => {
+          beginAttempt(attemptId).catch((error) => {
             update({ payload: { phase: "failed", message: String(error), logPath } })
           })
         })
@@ -512,14 +513,23 @@
           return
         }
         const reconcile = (payload) => {
-          if (frontendFailed || applicationReady || !payload || payload.generation <= generation) return
+          if (frontendFailed || applicationReady || !attemptId || payload?.attemptId !== attemptId) return
+          if (payload.generation <= generation) return
           generation = payload.generation
           update({ payload })
         }
+        const beginAttempt = async (previous) => {
+          attemptId = undefined
+          generation = 0
+          attemptId = previous
+            ? await invoke("overlay_startup_retry", { attemptId: previous })
+            : await invoke("overlay_startup_begin")
+          // Events sent while the native command was returning are in this attempt's snapshot.
+          reconcile(await invoke("overlay_startup_snapshot", { attemptId }))
+        }
         try {
           unlisten = await tauri.event.listen(eventName, ({ payload }) => reconcile(payload))
-          if (applicationReady) unlisten()
-          else reconcile(await invoke("overlay_startup_snapshot"))
+          await beginAttempt()
         } catch (error) {
           if (!applicationReady) failFrontend(error)
         }

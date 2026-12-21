@@ -91,8 +91,8 @@ pub(crate) struct OverlayServerInfo {
     pub(crate) port: u16,
     pub(crate) url: String,
     /// Process ID of the backend whose health was confirmed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) pid: Option<u32>,
+    pub(crate) pid: u32,
+    pub(crate) occurrence_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) sidecar_log_path: Option<String>,
 }
@@ -136,21 +136,16 @@ pub(crate) struct ManagedStartupFailure {
     pub(crate) recovery: StartupRecovery,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum NativeLocale {
     #[default]
+    #[serde(rename = "en-US")]
     EnUs,
+    #[serde(rename = "zh-CN")]
     ZhCn,
 }
 
 impl NativeLocale {
-    pub(crate) fn from_saved(value: &str) -> Self {
-        match value {
-            "zh-CN" => Self::ZhCn,
-            _ => Self::EnUs,
-        }
-    }
-
     pub(crate) fn text(self, en: &'static str, zh: &'static str) -> &'static str {
         match self {
             Self::EnUs => en,
@@ -221,23 +216,41 @@ pub(crate) enum ShutdownAdmission {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum StopReceipt {
-    Inactive,
+pub(crate) enum RootExit {
     AlreadyExited,
     Graceful,
-    Refused { status: u16, detail: String },
-    DeadlineExpired,
     Forced,
-    ShutdownFailed(String),
+    ShutdownFailed,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StopReceipt {
+    Inactive,
+    Refused {
+        status: u16,
+        detail: String,
+    },
+    DeadlineExpired,
+    Settled {
+        root: RootExit,
+        status: std::process::ExitStatus,
+        descendants_forced: bool,
+    },
 }
 
 impl StopReceipt {
     pub(crate) fn require_clean(self) -> Result<(), String> {
         match self {
-            Self::Inactive | Self::AlreadyExited | Self::Graceful => Ok(()),
-            Self::Refused { detail, .. } | Self::ShutdownFailed(detail) => Err(detail),
+            Self::Inactive => Ok(()),
+            Self::Refused { detail, .. } => Err(detail),
             Self::DeadlineExpired => Err("Managed backend shutdown deadline expired".into()),
-            Self::Forced => Err("Managed backend required forced termination".into()),
+            Self::Settled { root, status, .. } => match root {
+                RootExit::AlreadyExited | RootExit::Graceful => Ok(()),
+                RootExit::Forced => Err("Managed backend required forced termination".into()),
+                RootExit::ShutdownFailed => {
+                    Err(format!("Managed backend shutdown failed: {status}"))
+                }
+            },
         }
     }
 }

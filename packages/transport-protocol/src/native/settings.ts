@@ -38,7 +38,7 @@ export interface OverlayPersistedSettings {
   workLedgerSort: WorkLedgerSort
   zoom: number
   theme: OverlayThemeID
-  locale: string
+  locale: "en-US" | "zh-CN"
   directory?: string
   workspaceTaskID?: string
   workspaceDirectory?: string
@@ -165,7 +165,7 @@ export function isOverlayPersistedSettings(value: unknown): value is OverlayPers
     settings.zoom >= 0.8 &&
     settings.zoom <= 1.6 &&
     (OVERLAY_THEME_IDS as readonly unknown[]).includes(settings.theme) &&
-    isNonBlankString(settings.locale) &&
+    (settings.locale === "en-US" || settings.locale === "zh-CN") &&
     isOptionalNonBlankString(settings.directory) &&
     isOptionalNonBlankString(settings.workspaceTaskID) &&
     isOptionalNonBlankString(settings.workspaceDirectory) &&

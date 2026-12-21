@@ -193,12 +193,14 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         "OPENCORVUS_MANAGED_SHUTDOWN_TIMEOUT_MS",
         MANAGED_SHUTDOWN_TIMEOUT.as_millis().to_string(),
     );
+    // Establish writable ownership before creating a child, even on lock failure.
+    let state = app.state::<Server>();
+    let mut lock = state.owner()?;
     let sidecar = Sidecar::spawn(&mut cmd).map_err(|err| {
         let evidence_error = terminalize_managed_process_occurrence(
             &process_occurrence,
             "spawn_failed",
             Some("spawn"),
-            false,
             None,
         )
         .err()
@@ -214,15 +216,18 @@ pub(crate) fn start_prepared_server<R: Runtime>(
 
     let pid = sidecar.child.id();
     process_occurrence.pid = Some(pid);
-    let info = server_info_with_pid_and_log(port, pid, Some(sidecar_log_path.clone()));
-    let state = app.state::<Server>();
-    let mut lock = state.state.lock().unwrap();
-    lock.sidecar = Some(sidecar);
+    let info = server_info_with_pid_and_log(
+        port,
+        pid,
+        &process_occurrence.id,
+        Some(sidecar_log_path.clone()),
+    );
+    lock.current = None;
     lock.port = Some(port);
     lock.sidecar_log_path = Some(sidecar_log_path);
     lock.process_occurrence = Some(process_occurrence.clone());
     lock.payload_lease = Some(resolved_server.lease);
-    let owner = lock.sidecar.as_mut().unwrap();
+    let owner = lock.sidecar.insert(sidecar);
     let launch = owner
         .start()
         .map_err(|error| ("ownership_failed", error))
@@ -240,15 +245,14 @@ pub(crate) fn start_prepared_server<R: Runtime>(
             .map_err(|error| ("occurrence_publish_failed", error))
         });
     if let Err((stage, error)) = launch {
-        let status = owner
+        let settlement = owner
             .settle()
             .map_err(|cleanup| format!("{error}; {cleanup}"))?;
         terminalize_managed_process_occurrence(
             &process_occurrence,
             stage,
             Some("supervisor-publish"),
-            owner.forced,
-            Some(&status),
+            Some(settlement),
         )
         .map_err(|e| format!("{error}; {e}"))?;
         *lock = ServerState::default();

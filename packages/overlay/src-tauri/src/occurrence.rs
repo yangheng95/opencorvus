@@ -235,7 +235,7 @@ pub(crate) fn publish_managed_process_occurrence_locator(
     let target = occurrence
         .path
         .parent()
-        .unwrap()
+        .ok_or("managed occurrence path has no parent")?
         .join("supervisor-current.json");
     let temporary = target.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(&ManagedProcessOccurrenceLocator {
@@ -253,10 +253,10 @@ pub(crate) fn terminalize_managed_process_occurrence(
     occurrence: &ManagedProcessOccurrence,
     observed_state: &'static str,
     shutdown_source: Option<&str>,
-    forced_termination: bool,
-    exit_status: Option<&std::process::ExitStatus>,
+    settlement: Option<crate::platform::TreeSettlement>,
 ) -> Result<&'static str, String> {
-    let terminal_at_ms = unix_time_millis().ok();
+    let terminal_at_ms = unix_time_millis()?;
+    let exit_status = settlement.map(|result| result.root_status);
     #[cfg(unix)]
     let exit_signal = exit_status.and_then(|status| {
         use std::os::unix::process::ExitStatusExt;
@@ -273,14 +273,22 @@ pub(crate) fn terminalize_managed_process_occurrence(
         observed_state,
         shutdown_request.as_ref().map(|request| request.phase),
         exit_status.is_some_and(|status| status.success()),
-        forced_termination,
+        settlement.is_some_and(|result| result.root_forced),
     );
+    // The v2 backend decoder rejects additional keys. Keep the original root
+    // classification and append the cleanup fact to its diagnostic reason.
+    let cleanup_reason = settlement
+        .filter(|result| result.descendants_forced)
+        .map(|_| match observed_reason {
+            Some(reason) => format!("{reason}; descendants_forced=true"),
+            None => "descendants_forced=true".to_owned(),
+        });
     write_managed_process_occurrence(
         occurrence,
         state,
-        terminal_at_ms,
+        Some(terminal_at_ms),
         observed_source,
-        observed_reason,
+        cleanup_reason.as_deref().or(observed_reason),
         exit_status.and_then(|status| status.code()),
         exit_signal,
     )?;

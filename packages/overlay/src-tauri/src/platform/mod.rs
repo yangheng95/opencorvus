@@ -8,6 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TreeSettlement {
+    pub(crate) root_status: ExitStatus,
+    pub(crate) root_forced: bool,
+    pub(crate) descendants_forced: bool,
+}
+
 /// The parent retains this owner through both root reaping and membership proof.
 pub(crate) struct Sidecar {
     pub(crate) child: Child,
@@ -15,7 +22,8 @@ pub(crate) struct Sidecar {
     job: windows::Job,
     #[cfg(windows)]
     assigned: bool,
-    pub(crate) forced: bool,
+    root_forced: bool,
+    descendants_forced: bool,
 }
 
 impl Sidecar {
@@ -40,7 +48,8 @@ impl Sidecar {
             job,
             #[cfg(windows)]
             assigned: false,
-            forced: false,
+            root_forced: false,
+            descendants_forced: false,
         })
     }
 
@@ -54,24 +63,39 @@ impl Sidecar {
         Ok(())
     }
 
-    pub(crate) fn settle(&mut self) -> Result<ExitStatus, String> {
+    pub(crate) fn settle(&mut self) -> Result<TreeSettlement, String> {
         let deadline = Instant::now() + Duration::from_secs(5);
-        let status = self.child.try_wait().map_err(|e| e.to_string())?;
-        self.forced |= status.is_none();
-        #[cfg(windows)]
-        if self.assigned {
-            self.job.terminate()?;
-        } else if status.is_none() {
-            // Assignment failed while the only thread was still suspended.
-            self.child.kill().map_err(|e| e.to_string())?;
+        // Reap the root separately. Any remaining job/group members are then
+        // descendants, including when the root exited before our first poll.
+        if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
+            self.child
+                .kill()
+                .map_err(|e| format!("Sidecar root termination failed: {e}"))?;
+            self.root_forced = true;
         }
+        let root_status = loop {
+            if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "Sidecar {} root settlement remains unresolved",
+                    self.child.id()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // A Windows console host can briefly outlive the reaped command.
+        // Allow normal job teardown within the existing settlement deadline.
+        #[cfg(windows)]
+        let drain_until = Instant::now() + Duration::from_millis(250);
         #[cfg(unix)]
         let pgid = -(self.child.id() as i32);
         loop {
             #[cfg(unix)]
             let empty = {
-                // Group identity remains valid after independent root exit.
                 if unsafe { kill(pgid, 9) } == 0 {
+                    self.descendants_forced = true;
                     false
                 } else {
                     let error = std::io::Error::last_os_error();
@@ -82,11 +106,21 @@ impl Sidecar {
                 }
             };
             #[cfg(windows)]
-            let empty = !self.assigned || self.job.empty()?;
-            if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
-                if empty {
-                    return Ok(status);
+            let empty = if !self.assigned || self.job.empty()? {
+                true
+            } else {
+                if Instant::now() >= drain_until && !self.descendants_forced {
+                    self.job.terminate()?;
+                    self.descendants_forced = true;
                 }
+                false
+            };
+            if empty {
+                return Ok(TreeSettlement {
+                    root_status,
+                    root_forced: self.root_forced,
+                    descendants_forced: self.descendants_forced,
+                });
             }
             if Instant::now() >= deadline {
                 return Err(format!(
@@ -159,9 +193,6 @@ mod windows {
             })
         }
         pub(super) fn terminate(&self) -> Result<(), String> {
-            if self.empty()? {
-                return Ok(());
-            }
             check(unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) })
         }
         pub(super) fn empty(&self) -> Result<bool, String> {
@@ -229,6 +260,33 @@ mod tests {
     use std::process::Stdio;
 
     #[test]
+    fn isolated_root_exit_and_forced_root_reap_have_distinct_receipts() {
+        for force in [false, true] {
+            let mut command = Command::new("sort");
+            let mut owner = Sidecar::spawn(
+                command
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null()),
+            )
+            .unwrap();
+            owner.start().unwrap();
+            if !force {
+                assert!(owner.child.wait().unwrap().success());
+            }
+            let settlement = owner.settle().unwrap();
+            assert_eq!(
+                (
+                    settlement.root_status.success(),
+                    settlement.root_forced,
+                    settlement.descendants_forced
+                ),
+                (!force, force, false)
+            );
+        }
+    }
+
+    #[test]
     fn root_first_shutdown_preserves_status_and_reclaims_remaining_members() {
         #[cfg(windows)]
         let mut command = {
@@ -252,8 +310,36 @@ mod tests {
         owner.start().unwrap();
         let root = owner.child.wait().unwrap();
         assert_eq!(root.code(), Some(7));
-        let status = owner.settle().unwrap();
-        assert_eq!((status.code(), owner.forced), (Some(7), false));
+        let settlement = owner.settle().unwrap();
+        assert_eq!(
+            settlement,
+            TreeSettlement {
+                root_status: root,
+                root_forced: false,
+                descendants_forced: true
+            }
+        );
+        assert_eq!(owner.settle().unwrap(), settlement);
+        let directory = tempfile::tempdir().unwrap();
+        let launch = crate::occurrence::prepare_managed_process_occurrence(
+            directory.path(),
+            7878,
+            std::path::Path::new("server"),
+            directory.path(),
+        )
+        .unwrap();
+        let state = crate::occurrence::terminalize_managed_process_occurrence(
+            &launch,
+            "early_exit",
+            Some("health-observer"),
+            Some(settlement),
+        )
+        .unwrap();
+        let evidence: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(launch.path).unwrap()).unwrap();
+        assert_eq!(state, "early_exit");
+        assert_eq!(evidence["exit_code"], 7);
+        assert_eq!(evidence["shutdown_reason"], "descendants_forced=true");
         #[cfg(windows)]
         assert!(owner.job.empty().unwrap());
         #[cfg(unix)]

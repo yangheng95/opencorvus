@@ -147,15 +147,17 @@ pub(crate) async fn save_file<R: Runtime>(
         .unwrap_or("download");
     let decoded_name = percent_decode_utf8(raw_name)?;
     let filename = sanitize_download_filename(&decoded_name);
-    let mut dialog = app.dialog().file().set_file_name(&filename);
-    if let Ok(downloads) = app.path().download_dir() {
-        if downloads.is_dir() {
-            dialog = dialog.set_directory(downloads);
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().set_file_name(&filename);
+        if let Ok(downloads) = app.path().download_dir() {
+            if downloads.is_dir() {
+                dialog = dialog.set_directory(downloads);
+            }
         }
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
-        .await
-        .map_err(|err| format!("save file dialog task failed: {err}"))?;
+        dialog.blocking_save_file()
+    })
+    .await
+    .map_err(|err| format!("save file dialog task failed: {err}"))?;
     let Some(file_path) = picked else {
         return Ok(false);
     };
@@ -296,6 +298,41 @@ fn validate_editor_location(line: Option<u32>, column: Option<u32>) -> Result<()
     }
 }
 
+// A line launcher is an external application. Confirm creation to the caller,
+// then keep the child on a dedicated reaper for as long as the launcher runs.
+fn launch_editor(
+    mut command: Command,
+) -> Result<std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>, String> {
+    let (send, receive) = std::sync::mpsc::channel();
+    let reaper = std::thread::Builder::new()
+        .name("editor-launcher".into())
+        .spawn(move || {
+            let mut child = command.spawn().inspect_err(|error| {
+                if send.send(Err(error.to_string())).is_err() {
+                    eprintln!("overlay: [editor_spawn_failed] {error}");
+                }
+            })?;
+            let pid = child.id();
+            if send.send(Ok(())).is_err() {
+                eprintln!("overlay: [editor_launch_reply_failed] pid={pid}");
+            }
+            let result = child.wait();
+            match &result {
+                Ok(status) if !status.success() => {
+                    eprintln!("overlay: [editor_launcher_failed] pid={pid} {status}")
+                }
+                Err(error) => eprintln!("overlay: [editor_wait_failed] pid={pid} {error}"),
+                Ok(_) => (),
+            }
+            result
+        })
+        .map_err(|error| format!("[editor_reaper_failed] {error}"))?;
+    receive
+        .recv()
+        .map_err(|error| format!("[editor_launch_failed] {error}"))??;
+    Ok(reaper)
+}
+
 pub(crate) fn open_project_editor<R: Runtime>(
     app: AppHandle<R>,
     editor: ProjectEditor,
@@ -311,11 +348,9 @@ pub(crate) fn open_project_editor<R: Runtime>(
     let path = expand_home_path(&path, home.as_deref());
 
     if let Some(line) = line {
-        return editor
-            .line_command(&path, line, column)
-            .spawn()
-            .map(|_| true)
-            .map_err(|err| format!("{} ({}): {}", editor.label(), editor.line_program(), err));
+        let _reaper = launch_editor(editor.line_command(&path, line, column))
+            .map_err(|err| format!("{} ({}): {}", editor.label(), editor.line_program(), err))?;
+        return Ok(true);
     }
 
     app.opener()
@@ -337,7 +372,10 @@ pub(crate) async fn pick_dir<R: Runtime>(
         app.dialog().file()
     };
 
-    let result = match dialog.blocking_pick_folder() {
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|error| format!("[folder_dialog_failed] {error}"))?;
+    let result = match picked {
         Some(item) => Some(
             item.into_path()
                 .map_err(|_| "picked directory is not a filesystem path".to_string())?
@@ -353,6 +391,18 @@ pub(crate) async fn pick_dir<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_launcher_confirms_spawn_and_reaps_the_real_exit() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("--help").stdout(Stdio::null());
+        let reaper = launch_editor(command).unwrap();
+        assert_eq!(reaper.join().unwrap().unwrap().code(), Some(0));
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing-editor");
+        let expected = Command::new(&missing).spawn().unwrap_err().to_string();
+        assert_eq!(launch_editor(Command::new(missing)).unwrap_err(), expected);
+    }
 
     #[test]
     fn project_editors_use_native_opener_application_identifiers() {

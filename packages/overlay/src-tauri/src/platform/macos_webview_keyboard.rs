@@ -92,11 +92,11 @@ extern "C" fn repaired_parent_key_down(
         }
 
         type OriginalParentKeyDown = extern "C" fn(*mut AnyObject, Sel, *mut AnyObject);
-        let original: OriginalParentKeyDown = std::mem::transmute(
-            *ORIGINAL_PARENT_KEY_DOWN
-                .get()
-                .expect("Wry WebView parent keyDown: owner is unavailable"),
-        );
+        let Some(&implementation) = ORIGINAL_PARENT_KEY_DOWN.get() else {
+            eprintln!("overlay: [keyboard_dispatch_failed] missing parent keyDown owner");
+            return;
+        };
+        let original: OriginalParentKeyDown = std::mem::transmute(implementation);
         original(parent, selector, event);
     }
 }

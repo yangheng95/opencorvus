@@ -1,5 +1,6 @@
-use crate::contracts::deserialize_present_value;
+use crate::contracts::{deserialize_present_value, ManagedServerOutcome, NativeLocale};
 use crate::paths::overlay_runtime_paths;
+use crate::supervisor::Server;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -34,7 +35,7 @@ pub(crate) struct OverlaySettings {
     work_ledger_sort: String,
     zoom: f64,
     pub(crate) theme: String,
-    pub(crate) locale: String,
+    pub(crate) locale: NativeLocale,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -98,7 +99,6 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
     for (name, value) in [
         ("serverUrl", settings.server_url.as_str()),
         ("theme", settings.theme.as_str()),
-        ("locale", settings.locale.as_str()),
     ] {
         if value.trim().is_empty() {
             return Err(format!("overlay settings field `{name}` must not be blank"));
@@ -155,6 +155,14 @@ pub(crate) fn parse_overlay_settings_text(text: &str) -> Result<(OverlaySettings
         .as_object_mut()
         .and_then(|fields| fields.remove("preferredProjectEditor"))
         .is_some();
+    let legacy_locale = match document.get("locale").and_then(serde_json::Value::as_str) {
+        Some("en") => Some(NativeLocale::EnUs),
+        Some("zh") => Some(NativeLocale::ZhCn),
+        _ => None,
+    };
+    if let Some(locale) = legacy_locale {
+        document["locale"] = serde_json::json!(locale);
+    }
     let mut settings: OverlaySettings =
         serde_json::from_value(document).map_err(|err| err.to_string())?;
     let replacement = match settings.theme.as_str() {
@@ -167,7 +175,7 @@ pub(crate) fn parse_overlay_settings_text(text: &str) -> Result<(OverlaySettings
     }
     Ok((
         validate_overlay_settings(settings)?,
-        upgraded_editor || replacement.is_some(),
+        upgraded_editor || replacement.is_some() || legacy_locale.is_some(),
     ))
 }
 
@@ -203,7 +211,12 @@ fn parse_overlay_server_base_url(value: &str) -> Result<tauri::Url, String> {
     Ok(url)
 }
 
-fn write_overlay_settings_text_with<F>(path: &Path, text: &str, write: F) -> Result<(), String>
+fn write_overlay_settings_text_with<F>(
+    path: &Path,
+    text: &str,
+    write: F,
+    before_replace: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String>
 where
     F: FnOnce(&mut fs::File, &[u8]) -> std::io::Result<()>,
 {
@@ -217,6 +230,7 @@ where
         .as_file()
         .sync_all()
         .map_err(|err| err.to_string())?;
+    before_replace()?;
     temporary
         .persist(path)
         .map_err(|err| err.error.to_string())?;
@@ -224,14 +238,14 @@ where
 }
 
 fn write_overlay_settings_text(path: &Path, text: &str) -> Result<(), String> {
-    write_overlay_settings_text_with(path, text, |file, bytes| file.write_all(bytes))
+    write_overlay_settings_text_with(path, text, |file, bytes| file.write_all(bytes), || Ok(()))
 }
 
 // Keep a migration's read / validate / replace atomic with respect to native saves.
 static OVERLAY_SETTINGS_IO: Mutex<()> = Mutex::new(());
 
 pub(crate) fn load_overlay_settings(path: &Path) -> Result<Option<OverlaySettings>, String> {
-    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
+    let _guard = crate::lock_state(&OVERLAY_SETTINGS_IO, "overlay settings")?;
     read_settings_locked(path)
 }
 
@@ -324,6 +338,7 @@ fn project_key(intent: &ProjectComposerIntent) -> (&str, String) {
 pub(crate) fn mutate_overlay_settings(
     path: &Path,
     mutation: OverlaySettingsMutation,
+    server: &Server,
 ) -> Result<OverlaySettings, String> {
     let OverlaySettingsMutation {
         payload,
@@ -342,7 +357,11 @@ pub(crate) fn mutate_overlay_settings(
     if selected.remove("projectComposerIntents") != project_composer_intent.is_some() {
         return Err("A project composer setting requires its authored project intent".into());
     }
-    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
+    // Lock in startup order. Credentials-only saves never own the mode.
+    let external =
+        !payload.auto_server && (selected.contains("serverUrl") || selected.contains("autoServer"));
+    let _worker = external.then(|| server.worker.acquire()).transpose()?;
+    let _guard = crate::lock_state(&OVERLAY_SETTINGS_IO, "overlay settings")?;
     let mut next = read_settings_locked(path)?.unwrap_or_else(|| payload.clone());
     const CONNECTION: [&str; 4] = ["serverUrl", "autoServer", "username", "password"];
     if selected.contains("serverUrl") {
@@ -396,7 +415,7 @@ pub(crate) fn mutate_overlay_settings(
             "workLedgerSort" => next.work_ledger_sort = payload.work_ledger_sort.clone(),
             "zoom" => next.zoom = payload.zoom,
             "theme" => next.theme = payload.theme.clone(),
-            "locale" => next.locale = payload.locale.clone(),
+            "locale" => next.locale = payload.locale,
             "directory" => next.directory = payload.directory.clone(),
             "workspaceTaskID" => next.workspace_task_id = payload.workspace_task_id.clone(),
             "workspaceDirectory" => next.workspace_directory = payload.workspace_directory.clone(),
@@ -406,7 +425,23 @@ pub(crate) fn mutate_overlay_settings(
         }
     }
     let next = validate_overlay_settings(next)?;
-    write_overlay_settings_text(path, &format_overlay_settings_text(&next)?)?;
+    // Stage and sync the new document first. A refused stop leaves both
+    // the previous settings and the admitted child intact.
+    write_overlay_settings_text_with(
+        path,
+        &format_overlay_settings_text(&next)?,
+        |file, bytes| file.write_all(bytes),
+        || {
+            if external {
+                server.retire_for_external()
+            } else {
+                Ok(())
+            }
+        },
+    )?;
+    if external {
+        server.record_attempt(&ManagedServerOutcome::External)?;
+    }
     Ok(next)
 }
 
@@ -430,6 +465,7 @@ pub(crate) fn save_overlay_settings(
             fields,
             project_composer_intent: None,
         },
+        &Server::default(),
     )
 }
 
@@ -460,7 +496,7 @@ pub(crate) mod tests {
             work_ledger_sort: "updated".to_string(),
             zoom: 1.25,
             theme: "dark".to_string(),
-            locale: "zh-CN".to_string(),
+            locale: NativeLocale::ZhCn,
             directory: Some("C:/repo".to_string()),
             project_editor: "cursor".to_string(),
             workspace_task_id: Some("tsk_settings".to_string()),
@@ -472,12 +508,107 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn external_save_requires_retirement_and_preserves_the_managed_document_on_refusal() {
+        use crate::{
+            contracts::LOCAL_SERVER_HOST,
+            process_http::tests::{http_response, respond_once},
+            supervisor::tests::with_live_child,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(overlay_settings_filename());
+        let listener = std::net::TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(
+            listener.local_addr().unwrap().port(),
+            |server, info, launch| {
+                let mut managed = overlay_test_settings();
+                managed.auto_server = true;
+                managed.server_url = info.url.clone();
+                save_overlay_settings(&path, managed.clone()).unwrap();
+                let ready = ManagedServerOutcome::Ready(info);
+                server.record_attempt(&ready).unwrap();
+                let mut external = managed.clone();
+                external.server_url = "https://remote.invalid".into();
+                external.auto_server = false;
+                let save = || {
+                    mutate_overlay_settings(
+                        &path,
+                        OverlaySettingsMutation {
+                            payload: external.clone(),
+                            fields: vec!["serverUrl".to_owned()],
+                            project_composer_intent: None,
+                        },
+                        server,
+                    )
+                };
+                let shutdown =
+                    respond_once(listener, http_response("409 Conflict", r#"{"ok":false}"#));
+                assert_eq!(
+                    save().unwrap_err(),
+                    "shutdown refused: HTTP 409: supervisor occurrence identity mismatch"
+                );
+                shutdown.join().unwrap();
+                assert_eq!(load_overlay_settings(&path), Ok(Some(managed)));
+                assert_eq!(server.current_outcome(), Ok(ready));
+                let settlement = serde_json::json!({
+                    "schema_version": 1, "process_occurrence_id": launch.id,
+                    "source": "internal-restart", "reason": "completed",
+                    "requested_at_ms": launch.started_at_ms, "phase": "settled",
+                });
+                fs::write(&launch.shutdown_request_path, settlement.to_string()).unwrap();
+                crate::supervisor::tests::exit_live_child(server);
+                assert_eq!(save(), Ok(external.clone()));
+                assert_eq!(load_overlay_settings(&path), Ok(Some(external)));
+                assert_eq!(server.current_outcome(), Ok(ManagedServerOutcome::External));
+                let evidence: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+                assert_eq!(evidence["state"], "graceful_exit");
+            },
+        );
+    }
+
+    #[test]
+    fn disk_locale_upgrade_preserves_the_complete_document_and_other_migrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(overlay_settings_filename());
+        for (legacy, locale) in [("en", NativeLocale::EnUs), ("zh", NativeLocale::ZhCn)] {
+            let mut expected = overlay_test_settings();
+            expected.locale = locale;
+            expected.theme = "light".into();
+            let mut document = serde_json::to_value(&expected).unwrap();
+            document["locale"] = legacy.into();
+            assert!(serde_json::from_value::<OverlaySettings>(document.clone())
+                .unwrap_err()
+                .to_string()
+                .contains("unknown variant"));
+            document["theme"] = "ivory".into();
+            document["preferredProjectEditor"] = "cursor".into();
+            fs::write(&path, document.to_string()).unwrap();
+            assert_eq!(load_overlay_settings(&path), Ok(Some(expected.clone())));
+            let durable = fs::read_to_string(&path).unwrap();
+            assert_eq!(parse_overlay_settings_text(&durable), Ok((expected, false)));
+        }
+    }
+
+    #[test]
+    fn unsupported_locales_return_the_canonical_vocabulary_error() {
+        for locale in ["en-GB", "zh-TW", "en-US ", "EN", "fr", ""] {
+            let mut document = serde_json::to_value(overlay_test_settings()).unwrap();
+            document["locale"] = locale.into();
+            let error = parse_overlay_settings_text(&document.to_string()).unwrap_err();
+            assert_eq!(
+                error,
+                format!("unknown variant `{locale}`, expected `en-US` or `zh-CN`")
+            );
+        }
+    }
+
+    #[test]
     fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(overlay_settings_filename());
         let baseline = overlay_test_settings();
         let mut latest = baseline.clone();
-        latest.locale = "en-US".into();
+        latest.locale = NativeLocale::EnUs;
         latest.username = "updated".into();
         save_overlay_settings(&path, latest.clone()).unwrap();
         let commit = |payload, field: &str, intent| {
@@ -488,6 +619,7 @@ pub(crate) mod tests {
                     fields: vec![field.to_string()],
                     project_composer_intent: intent,
                 },
+                &Server::default(),
             )
         };
         let mut layout = baseline.clone();
@@ -519,7 +651,7 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             ["D:/other", "c:/one/../REPO/"]
         );
-        assert_eq!(latest.locale, "en-US");
+        assert_eq!(latest.locale, NativeLocale::EnUs);
         assert_eq!(load_overlay_settings(&path), Ok(Some(latest)));
     }
 
@@ -960,12 +1092,16 @@ pub(crate) mod tests {
         let path = directory.path().join("overlay.jsonc");
         fs::write(&path, "confirmed settings").expect("confirmed file");
 
-        let error =
-            write_overlay_settings_text_with(&path, "replacement settings", |file, bytes| {
+        let error = write_overlay_settings_text_with(
+            &path,
+            "replacement settings",
+            |file, bytes| {
                 file.write_all(&bytes[..4])?;
                 Err(std::io::Error::other("injected write failure"))
-            })
-            .expect_err("injected write failure must be visible");
+            },
+            || Ok(()),
+        )
+        .expect_err("injected write failure must be visible");
 
         assert!(error.contains("injected write failure"), "{error}");
         assert_eq!(

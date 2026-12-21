@@ -45,11 +45,23 @@ impl Default for DesktopUpdateCoordinator {
 }
 
 impl DesktopUpdateCoordinator {
+    fn prepared(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, Option<PreparedDesktopUpdate>>, DesktopUpdateCommandError>
+    {
+        crate::lock_state(&self.prepared, "desktop update").map_err(|error| {
+            DesktopUpdateCommandError::new("DESKTOP_UPDATE_STATE_UNAVAILABLE", error)
+        })
+    }
+
     /// Both check and download refresh the target. A retained download is
     /// meaningful only for the exact version, URL and signature just observed.
-    fn reconcile_download(&self, update: &Update) -> Option<u64> {
-        let mut prepared = self.prepared.lock().unwrap();
-        match prepared.as_ref() {
+    fn reconcile_download(
+        &self,
+        update: &Update,
+    ) -> Result<Option<u64>, DesktopUpdateCommandError> {
+        let mut prepared = self.prepared()?;
+        Ok(match prepared.as_ref() {
             Some(cached) if artifact_identity(&cached.update) == artifact_identity(update) => {
                 Some(cached.bytes.len() as u64)
             }
@@ -57,7 +69,7 @@ impl DesktopUpdateCoordinator {
                 *prepared = None;
                 None
             }
-        }
+        })
     }
 
     fn begin(&self) -> Result<DesktopUpdateOperation, DesktopUpdateCommandError> {
@@ -183,10 +195,10 @@ pub(crate) async fn check<R: Runtime>(
     })?;
 
     let Some(update) = update else {
-        *coordinator.prepared.lock().unwrap() = None;
+        *coordinator.prepared()? = None;
         return Ok(DesktopUpdateInfo::current());
     };
-    let downloaded_bytes = coordinator.reconcile_download(&update);
+    let downloaded_bytes = coordinator.reconcile_download(&update)?;
     Ok(DesktopUpdateInfo::available(&update, downloaded_bytes))
 }
 
@@ -210,24 +222,21 @@ pub(crate) async fn download<R: Runtime>(
             error,
         )
     })?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|error| {
-            desktop_update_error(
-                "DESKTOP_UPDATE_DOWNLOAD_FAILED",
-                "Cannot refresh desktop update",
-                error,
-            )
-        })?
-        .ok_or_else(|| {
-            *coordinator.prepared.lock().unwrap() = None;
-            DesktopUpdateCommandError::new(
-                "DESKTOP_UPDATE_NOT_AVAILABLE",
-                "The announced desktop update is no longer available.",
-            )
-        })?;
-    let retained = coordinator.reconcile_download(&update);
+    let Some(update) = updater.check().await.map_err(|error| {
+        desktop_update_error(
+            "DESKTOP_UPDATE_DOWNLOAD_FAILED",
+            "Cannot refresh desktop update",
+            error,
+        )
+    })?
+    else {
+        *coordinator.prepared()? = None;
+        return Err(DesktopUpdateCommandError::new(
+            "DESKTOP_UPDATE_NOT_AVAILABLE",
+            "The announced desktop update is no longer available.",
+        ));
+    };
+    let retained = coordinator.reconcile_download(&update)?;
     if update.version != expected_version {
         return Err(DesktopUpdateCommandError::new(
             "DESKTOP_UPDATE_VERSION_CHANGED",
@@ -285,7 +294,7 @@ pub(crate) async fn download<R: Runtime>(
             )
         })?;
     let info = DesktopUpdateInfo::available(&update, Some(bytes.len() as u64));
-    *coordinator.prepared.lock().unwrap() = Some(PreparedDesktopUpdate { update, bytes });
+    *coordinator.prepared()? = Some(PreparedDesktopUpdate { update, bytes });
     Ok(info)
 }
 
@@ -313,25 +322,25 @@ fn install_desktop_update<R: Runtime>(
     let coordinator = app.state::<DesktopUpdateCoordinator>();
     let _operation = coordinator.begin()?;
     let prepared = {
-        let mut prepared = coordinator.prepared.lock().unwrap();
-        let matches = prepared
-            .as_ref()
-            .map(|update| update.update.version.as_str())
-            == Some(expected_version);
-        if !matches {
-            return Err(DesktopUpdateCommandError::new(
+        let mut prepared = coordinator.prepared()?;
+        match prepared.as_ref() {
+            Some(download) if download.update.version == expected_version => prepared.take(),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            DesktopUpdateCommandError::new(
                 "DESKTOP_UPDATE_NOT_DOWNLOADED",
                 format!("Desktop update {expected_version} has not been downloaded and verified."),
-            ));
-        }
-        prepared.take().unwrap()
+            )
+        })?
     };
 
     // The verified package survives a failed install: put it back so the next
     // attempt installs what was already downloaded instead of reporting the
     // package missing forever.
     let restore = |prepared: PreparedDesktopUpdate| {
-        *coordinator.prepared.lock().unwrap() = Some(prepared);
+        *coordinator.prepared()? = Some(prepared);
+        Ok::<_, DesktopUpdateCommandError>(())
     };
 
     match install_with_recovery(&app, || {
@@ -342,7 +351,7 @@ fn install_desktop_update<R: Runtime>(
     }) {
         Ok(()) => app.restart(),
         Err(InstallFailure::Shutdown(error)) => {
-            restore(prepared);
+            restore(prepared)?;
             Err(desktop_update_error(
                 "DESKTOP_UPDATE_SHUTDOWN_FAILED",
                 "Cannot establish terminal managed-backend ownership before update",
@@ -350,11 +359,20 @@ fn install_desktop_update<R: Runtime>(
             ))
         }
         Err(InstallFailure::Install { detail, recovery }) => {
-            restore(prepared);
+            restore(prepared)?;
             let mut error = DesktopUpdateCommandError::new(
                 "DESKTOP_UPDATE_INSTALL_FAILED",
                 format!("Cannot install verified desktop update: {detail}"),
             );
+            let recovery = match recovery {
+                Ok(outcome) => outcome,
+                Err(detail) => {
+                    error
+                        .message
+                        .push_str(&format!(" Managed backend recovery unavailable: {detail}"));
+                    return Err(error);
+                }
+            };
             if let ManagedServerOutcome::Failed(failure) = &recovery {
                 error.message.push_str(&format!(
                     " Managed backend recovery failed: {}",

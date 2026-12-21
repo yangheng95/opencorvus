@@ -8,21 +8,22 @@ const EXPERT_SQUAD_INSTALL_HANDOFF_EVENT: &str = "opencorvus:expert-squad-instal
 pub(crate) struct PendingExpertSquadInstallHandoff(Mutex<Option<String>>);
 
 impl PendingExpertSquadInstallHandoff {
-    fn replace(&self, raw: String) {
-        *self.0.lock().unwrap() = Some(raw);
+    fn replace(&self, raw: String) -> Result<(), String> {
+        *crate::lock_state(&self.0, "install handoff")? = Some(raw);
+        Ok(())
     }
 
-    pub(crate) fn current(&self) -> Option<String> {
-        self.0.lock().unwrap().clone()
+    pub(crate) fn current(&self) -> Result<Option<String>, String> {
+        Ok(crate::lock_state(&self.0, "install handoff")?.clone())
     }
 
-    pub(crate) fn acknowledge(&self, expected: &str) -> bool {
-        let mut pending = self.0.lock().unwrap();
+    pub(crate) fn acknowledge(&self, expected: &str) -> Result<bool, String> {
+        let mut pending = crate::lock_state(&self.0, "install handoff")?;
         if pending.as_deref() != Some(expected) {
-            return false;
+            return Ok(false);
         }
         *pending = None;
-        true
+        Ok(true)
     }
 }
 
@@ -38,9 +39,17 @@ pub(crate) fn accept_expert_squad_install_handoff<R: Runtime>(app: &AppHandle<R>
         _ => return,
     };
     let raw = parsed.to_string();
-    app.state::<PendingExpertSquadInstallHandoff>()
-        .replace(raw.clone());
-    let _ = app.emit_to("main", EXPERT_SQUAD_INSTALL_HANDOFF_EVENT, raw);
+    if let Err(error) = app
+        .state::<PendingExpertSquadInstallHandoff>()
+        .replace(raw.clone())
+    {
+        eprintln!("overlay: [install_handoff_failed] {error}");
+        return;
+    }
+    // The pending receipt remains readable until the renderer acknowledges it.
+    if let Err(error) = app.emit_to("main", EXPERT_SQUAD_INSTALL_HANDOFF_EVENT, raw) {
+        eprintln!("overlay: [install_handoff_emit_failed] {error}");
+    }
     if let Some(window) = app.get_webview_window("main") {
         show_window(&window);
     }
@@ -53,20 +62,30 @@ mod tests {
     #[test]
     fn expert_squad_install_handoff_acknowledges_the_exact_current_receipt() {
         let pending = PendingExpertSquadInstallHandoff::default();
-        pending.replace("opencorvus://expert-squad/install?receipt=first".to_string());
+        pending
+            .replace("opencorvus://expert-squad/install?receipt=first".to_string())
+            .unwrap();
 
         assert_eq!(
-            pending.current().as_deref(),
+            pending.current().unwrap().as_deref(),
             Some("opencorvus://expert-squad/install?receipt=first")
         );
 
-        pending.replace("opencorvus://expert-squad/install?receipt=second".to_string());
-        assert!(!pending.acknowledge("opencorvus://expert-squad/install?receipt=first"));
+        pending
+            .replace("opencorvus://expert-squad/install?receipt=second".to_string())
+            .unwrap();
         assert_eq!(
-            pending.current().as_deref(),
+            pending.acknowledge("opencorvus://expert-squad/install?receipt=first"),
+            Ok(false)
+        );
+        assert_eq!(
+            pending.current().unwrap().as_deref(),
             Some("opencorvus://expert-squad/install?receipt=second")
         );
-        assert!(pending.acknowledge("opencorvus://expert-squad/install?receipt=second"));
-        assert_eq!(pending.current(), None);
+        assert_eq!(
+            pending.acknowledge("opencorvus://expert-squad/install?receipt=second"),
+            Ok(true)
+        );
+        assert_eq!(pending.current(), Ok(None));
     }
 }
