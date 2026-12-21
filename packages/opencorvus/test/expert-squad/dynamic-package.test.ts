@@ -25,6 +25,7 @@ import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
 import { acquireTaskRootIngressLease } from "../../src/engine/task-root-fact-store"
 import { requireTask } from "../../src/engine/store"
 import {
+  reconcileTaskControlPlane,
   TestHooks as IngressTestHooks,
   waitForIngressDeliveryHooksForTest,
 } from "../../src/engine/task-root-ingress-delivery"
@@ -35,13 +36,9 @@ import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Identifier } from "../../src/id/id"
 import { persistNaturalTaskReply } from "../fixture/task-root-reply"
 import { currentOrchestratorControlMessage } from "../../src/orchestrator/agent"
-import {
-  createDispatchAgentTool,
-  waitForDetachedDispatchPipelinesForTest,
-} from "../../src/orchestrator/dispatch-agent-tool"
-import { createDispatchAgentsTool } from "../../src/orchestrator/dispatch-agents-tool"
-import { taskRequestSHA256 } from "../../src/orchestrator/dispatch-turn-projection"
-import { createDelegatedWorkerTool } from "../../src/orchestrator/delegated-worker-tool"
+import { waitForDetachedDispatchPipelinesForTest } from "../../src/orchestrator/dispatch-agent-tool"
+import { createExactOrchestratorTool } from "../../src/orchestrator/tools"
+import { sendSchedulerMessage } from "../../src/protocol/scheduler-message"
 import { createReadAgentMessageTool } from "../../src/tool/read-agent-message"
 import { Instance } from "../../src/project/instance"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
@@ -382,6 +379,7 @@ describe("Dynamic Expert Squad package", () => {
             assertControlOwnerInTransaction: () => undefined,
           })
           if (!activation.acquired) throw new Error("Dynamic fixture could not acquire its creator ingress")
+          await reconcileTaskControlPlane(taskID)
           const orchestrator = await Session.create({
             kind: "orchestrator",
             parentID: root.id,
@@ -549,124 +547,13 @@ describe("Dynamic Expert Squad package", () => {
             } as any
           })
 
-          const workerTool = createDelegatedWorkerTool({
+          const frontierTool = createExactOrchestratorTool({
+            toolID: "dispatch_agents",
             taskID,
             agentSessionID: orchestrator.id,
-            requireCurrentTaskAndAgentSessionLineage: async () => requireTask(taskID),
-          }).delegated_worker
-          const dispatchTool = createDispatchAgentTool({
-            taskID,
-            projectedAgents: skillProjection.projectedAgents,
-            adapterTool: id => id === "delegated_worker" ? workerTool : {
-              execute: async () => { throw new Error(`unexpected ${id} adapter execution`) },
-            },
-            runDetached: async (run) => run(),
-            runDetachedRecovery: async (run) => run(),
-            runInWorktree: async ({ run }) => run(),
-            openLineage({
-              targetAgentID,
-              projectedAgent,
-              workScope,
-              deliverySliceRevisionIDs,
-              workflowBinding,
-              workflowNodeID,
-              adapterInput,
-              toolOptions,
-            }) {
-              if (!adapterInput) throw new Error("Dynamic dispatch requires its current adapter input")
-              if (!workflowBinding || workflowBinding.kind !== "direct" || workflowNodeID !== null) {
-                throw new Error("Dynamic dispatch must retain direct workflow authority")
-              }
-              const execution = (
-                toolOptions as
-                  | {
-                      opencorvus?: {
-                        toolPartID?: unknown
-                        toolCallID?: unknown
-                        visibleToolName?: unknown
-                        collectionMember?: { index?: unknown; count?: unknown }
-                      }
-                    }
-                  | undefined
-              )?.opencorvus
-              const toolPartID = typeof execution?.toolPartID === "string" ? execution.toolPartID : ""
-              const toolCallID = typeof execution?.toolCallID === "string" ? execution.toolCallID : ""
-              if (!toolPartID || !toolCallID) {
-                throw new Error(`Dynamic dispatch ${targetAgentID} lost its visible Tool Part authority`)
-              }
-              if (
-                execution?.visibleToolName !== "dispatch_agents" ||
-                !Number.isInteger(execution.collectionMember?.index) ||
-                !Number.isInteger(execution.collectionMember?.count)
-              ) {
-                throw new Error(`Dynamic dispatch ${targetAgentID} lost its collection member authority`)
-              }
-              const dispatchID = Identifier.ascending("artifact")
-              const origin = createDispatchLineageOrigin({
-                dispatchID,
-                taskID,
-                orchestratorSessionID: orchestrator.id,
-                orchestratorMessageID,
-                toolPartID,
-                toolCallID,
-                toolName: "dispatch_agents",
-                collectionMemberIndex: execution.collectionMember!.index as number,
-                collectionMemberCount: execution.collectionMember!.count as number,
-                targetAgentID,
-                projectedWorkerIdentity: projectedAgent.identity,
-                workScope,
-                deliverySliceRevisionIDs,
-                workflowBinding,
-                workflowNodeID,
-                adapterInput,
-              })
-              const childSessionID = Identifier.deterministic("session", `dynamic-frontier\0${origin.dispatchID}`)
-              const lineage = recordTestDispatchLineage({ origin, childSessionID })
-              return {
-                dispatchID,
-                deliverySliceRevisionIDs,
-                adapterInput,
-                newSessionID: childSessionID,
-                signal: new AbortController().signal,
-                ...(execution.collectionMember?.member && execution.collectionMember?.roster
-                  ? {
-                      teamCharter: {
-                        member: execution.collectionMember.member as any,
-                        roster: execution.collectionMember.roster as any,
-                        joinMode: (execution.collectionMember.joinMode ?? "all") as "all" | "any",
-                        ownershipOverlaps: (execution.collectionMember.ownershipOverlaps ?? []) as any,
-                      },
-                    }
-                  : {}),
-                turn: {
-                  kind: "initial",
-                  current_dispatch_id: dispatchID,
-                  workflow_binding: workflowBinding,
-                  workflow_node_id: workflowNodeID,
-                  workflow_occurrence_id: origin.workflowOccurrenceID!,
-                  delivery_slice_revision_ids: deliverySliceRevisionIDs,
-                  evidence_locators: [],
-                  task_authority: {
-                    task_id: taskID,
-                    root_session_id: root.id,
-                    request_sha256: taskRequestSHA256(taskRequest),
-                    initial_control_text_parts: [],
-                  },
-                },
-                observeSession() {},
-                commitSession(sessionID: string, descriptor: WorkerTurnDescriptor.Info) {
-                  if (sessionID !== childSessionID) throw new Error("Dynamic dispatch Session identity drift")
-                  return { artifactID: lineage.artifactID }
-                },
-                releaseAdmission() {},
-                settlePreparationFailure(outcome) {
-                  return recordDispatchSettlement({ taskID, dispatchID, outcome }).payload.outcome
-                },
-              }
-            },
+            sendSchedulerMessage,
+            dispatchAgents: [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents],
           })
-          if (!dispatchTool.execute) throw new Error("dispatch_agent has no production executor")
-          const frontierTool = createDispatchAgentsTool(dispatchTool)
           if (!frontierTool.execute) throw new Error("dispatch_agents has no production executor")
           const frontierResult = (await frontierTool.execute(
             frontierInput as never,
