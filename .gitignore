@@ -18,6 +18,9 @@ tmp
 .tmp-*
 packages/opencorvus/.*.tmp/
 packages/opencorvus/.scratch-work-artifact-build-check/
+# Package-local runtime cache and generated Office attributes already covered at the root.
+/packages/opencorvus/.bun-cache/
+/packages/opencorvus/.gitattributes
 dist
 ts-dist
 .turbo
