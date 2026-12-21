@@ -50,7 +50,11 @@ test("a prepared PTY child receives precisely the caller's environment", async (
         const info = await PtyHost.startPrepared({
           command: {
             command: process.execPath,
-            args: ["-e", `console.log(process.env.OC_CHILD + ":" + (process.env.${hostName} ?? "clean"))`],
+            args: [
+              "-e",
+              `const owner = process.platform === "win32" ? process.ppid : process.pid
+               console.log(owner + ":" + process.env.OC_CHILD + ":" + (process.env.${hostName} ?? "clean"))`,
+            ],
             cwd: project.path,
             directory: project.path,
             env,
@@ -60,12 +64,40 @@ test("a prepared PTY child receives precisely the caller's environment", async (
         })
         try {
           expect(await exited.promise).toBe(0)
-          expect(output.join("")).toContain("prepared:clean")
+          expect(output.join("")).toContain(`${info.pid}:prepared:clean`)
         } finally {
           if (info.id) await PtyHost.remove({ id: info.id })
         }
       } finally {
         delete process.env[hostName]
+      }
+    },
+  })
+})
+
+test.skipIf(process.platform === "win32")("a POSIX terminal drains the complete final frame before reporting exit", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const output: string[] = []
+      const exited = Promise.withResolvers<number | null>()
+      const info = await PtyHost.startPrepared({
+        command: {
+          command: process.execPath,
+          args: ["-e", 'process.stdout.write("x".repeat(131072) + "end"); process.exitCode = 7'],
+          cwd: project.path,
+          directory: project.path,
+          env: process.env,
+        },
+        onData: (_, chunk) => output.push(chunk),
+        onExit: (_, event) => exited.resolve(event.exitCode),
+      })
+      try {
+        expect(await exited.promise).toBe(7)
+        expect(output.join("")).toBe("x".repeat(131072) + "end")
+      } finally {
+        if (info.id) await PtyHost.remove({ id: info.id })
       }
     },
   })

@@ -4,6 +4,7 @@ import path from "node:path"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
+import { Config } from "../src/config/config"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -93,6 +94,9 @@ test("a task shell inspects a materialized resource and enforces protected redir
     const result = await run(inspect)
     expect(result.metadata.exit).toBe(0)
     expect(result.output).toContain(contents.trim())
+    // Hosts without a kernel sandbox default to full access. These checks
+    // specifically exercise the workspace-write directory policy.
+    await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
     await expect(run(`${inspect} > copy.txt`)).rejects.toMatchObject({
       code: "SANDBOX_WRITE_DENIED", targetPath: directory,
     })

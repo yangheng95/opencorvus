@@ -684,7 +684,6 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
             sandbox: { mode: "read-only", allow_network: false },
           })
           const bash = await BashTool.init()
-          const bashCtx = await makeToolCtx(session.id, ["bash"])
 
           const command = "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt"
           const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
@@ -708,7 +707,10 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
               const ready = new Promise<string>((resolve) => peer.stdout!.once("data", (data) => resolve(String(data))))
               expect(await Promise.race([ready, peer.exited])).toBe("ready")
             }
-            const readRes = await bash.execute({ command, description: "Read UTF-8 alongside ordinary Bash" }, bashCtx)
+            const readRes = await bash.execute(
+              { command, description: "Read UTF-8 alongside ordinary Bash" },
+              await makeToolCtx(session.id, ["bash"]),
+            )
             expect(readRes.metadata.exit).toBe(0)
             expect(readRes.output).toContain("只读文件 🪶")
           } finally {
@@ -717,13 +719,13 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
 
           const writeRes = await bash.execute(
             { command: `Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked`, description: "Attempt kernel-blocked write under Low-Integrity" },
-            bashCtx,
+            await makeToolCtx(session.id, ["bash"]),
           )
           expect(writeRes.metadata.exit).toBe(1)
           expect(writeRes.output).toContain("PermissionDenied")
           await expect(bash.execute(
             { command: "Get-Content readonly-probe.txt", description: "Require console isolation", tty: true },
-            bashCtx,
+            await makeToolCtx(session.id, ["bash"]),
           )).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE", mode: "read-only" })
         }
       },

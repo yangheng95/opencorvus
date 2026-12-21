@@ -37,6 +37,7 @@ import { SessionProcessor } from "@/session/processor"
 import { assembleRequestSystemPrompt } from "@/session/prompt-assembler"
 import { SystemPrompt } from "@/session/system"
 import { BashTool } from "@/tool/bash"
+import { WriteTool } from "@/tool/write"
 import { ReadTool } from "@/tool/read"
 import { RunScriptTool } from "@/tool/run-script"
 import { InstructionPrompt } from "@/session/instruction"
@@ -924,8 +925,9 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
     expect(psAnalysis.fileWriteRedirectTargets).toEqual([".env", ".git/config", "../outside.txt"])
 
     const backend = Sandbox.detectBackend()
+    const sandbox = { mode: "workspace-write" } as const
     const degradedOnHost = Sandbox.describeEnforcement(
-      Sandbox.resolvePolicy(process.cwd(), { config: { mode: "workspace-write" } }),
+      Sandbox.resolvePolicy(process.cwd(), { config: sandbox }),
       backend,
     ).degradedShellOnHost
 
@@ -934,20 +936,21 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          await Config.updateProjectPatch({ permission_mode: "full_access" })
+          await Config.updateProjectPatch({ permission_mode: "full_access", sandbox })
           const session = await Session.create({ kind: "assistant", title: "Degraded sandbox redirect guard" })
           const bash = await BashTool.init()
-          const ctx = {
+          const executionAuthority = await conversationAuthority(session.id)
+          const context = (tool: "bash" | "write") => ({
             sessionID: session.id,
             messageID: Identifier.ascending("message"),
-            callID: "call_bash_guard",
+            callID: Identifier.ascending("call"),
             agent: "coding",
             abort: AbortSignal.timeout(30_000),
             messages: [],
-            executionAuthority: await conversationAuthority(session.id),
-            executionSurface: Tool.executionSurface(["bash"], []),
+            executionAuthority,
+            executionSurface: Tool.executionSurface([tool], []),
             metadata() {},
-          }
+          })
 
           // Protected file `.env` write redirection is rejected with SandboxWriteDeniedError.
           await expect(
@@ -956,9 +959,9 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
                 command: "echo SECRET=1 > .env",
                 description: "Attempt write redirect to protected .env",
               },
-              ctx,
+              context("bash"),
             ),
-          ).rejects.toMatchObject({ name: "SandboxWriteDeniedError" })
+          ).rejects.toMatchObject({ name: "SandboxWriteDeniedError", mode: "workspace-write", code: "SANDBOX_WRITE_DENIED" })
 
           // Outside-workspace write redirection is rejected with SandboxWriteDeniedError.
           await expect(
@@ -967,22 +970,32 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
                 command: "echo outside > ../outside-escape.txt",
                 description: "Attempt write redirect outside workspace",
               },
-              ctx,
+              context("bash"),
             ),
-          ).rejects.toMatchObject({ name: "SandboxWriteDeniedError" })
+          ).rejects.toMatchObject({ name: "SandboxWriteDeniedError", mode: "workspace-write", code: "SANDBOX_WRITE_DENIED" })
 
-          // In-workspace ordinary file write redirection is allowed in workspace-write mode.
-          const allowed = await bash.execute(
+          // Workspace file tools can write ordinary files even when the host
+          // cannot launch a restricted shell.
+          const note = path.join(project.path, "allowed-note.txt")
+          const writer = await WriteTool.init()
+          await writer.execute({ filePath: note, content: "file-content" }, context("write"))
+          expect(await fs.readFile(note, "utf8")).toBe("file-content")
+          const allowed = bash.execute(
             {
               command: "echo allowed-content > allowed-note.txt",
               description: "Write ordinary note inside workspace",
             },
-            ctx,
+            context("bash"),
           )
-          expect(allowed.metadata.exit).toBe(0)
-          expect((await fs.readFile(path.join(project.path, "allowed-note.txt"), "utf8")).trim()).toBe(
-            "allowed-content",
-          )
+          if (backend.backend === "none") {
+            await expect(allowed).rejects.toMatchObject({
+              code: "SANDBOX_UNAVAILABLE", mode: "workspace-write", backend: { backend: "none" },
+            })
+            expect(await fs.readFile(note, "utf8")).toBe("file-content")
+          } else {
+            expect((await allowed).metadata.exit).toBe(0)
+            expect((await fs.readFile(note, "utf8")).trim()).toBe("allowed-content")
+          }
         },
       })
     }

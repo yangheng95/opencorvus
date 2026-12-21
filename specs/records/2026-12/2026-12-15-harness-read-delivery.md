@@ -2306,3 +2306,42 @@
 - Maa7BQ 红测。受控命令自行退出 7，process 作者的实际回执指向 report；同一消息持久化的 lostShells 却为 idle、report，idle 才是从登记独立消失的终端。全仓查 callerReturned 和 PersistentShellBackgroundSettledEvent.command。前者只描述已交接，可由命令编号直接表达，后者在结算通知中未消费，删除二者，保持工具原始输入与真实输出。已关闭的终端通知明确说明关闭事实。对于只证明失活的其他句柄，移除“主机重启或空闲租期到期”的无证据原因断言。
 
 - 用户暂停检查点。修复后监督器下 test/background-command-receipt.test.ts 筛 a delivered worker exit、a user quoting a process receipt、a background exit resumes、unclaimed shell commands、an expired .* lease wakes，13 项 106 断言通过。真实启动回执下只将 idle 发送为失活，ReportReady 仍在后续请求。之后扩展 list、output 及同名重启后迟到的历史回放，暂停时尚未执行扩展测试与本轮类型、文档检查。范围差异检查通过。仅保存已做修改，未把本轮算作完整验收。
+
+## 2026-12-21 进程输入、取消与终端回执的跨平台复核
+
+### Recall
+
+- 原始要求「把远端的4个发布提交安全合并回本地main，确认索引和工作区没有再次出现不同步的问题，不要影响正在进行的并行任务。再跟进三个平台的CI结果，有问题彻底修复。」用户授权最多三个子代理，限已存在的隔离副本。本组仅负责持续集成（Continuous Integration，CI）的钩子、进程与终端路径，不再委托。主代理负责统一检查和提交。仅使用独立服务端检查和隔离目录，不触及用户进程、配置、凭据或并行工作。
+- 核对本仓库规则、当前扩展架构、任务控制面、服务运行时、进程执行契约、近三轮监督器和取消历史。按定义、调用点与历史决定检索 nodeProcessByteSink、ChildProcess、spawnHost、异步和阻塞钩子、run_script、伪终端（Pseudo Terminal，PTY）主机、后台交接、WindowsSupervisorFailure、cancelManagedRun、registerManagedRun、waitManagedRuns、SessionHarnessDriver、命令回收和权限决策。查验 156651728385、156651729745、156590426602、156590426857 旧作业分别失败的日志和当前主线，不能把历史失败当作本轮终态。当前生产来源为 a5d38e59c。
+- Windows 本地原检查已复现两项所有者拒绝断言错误。原生预创建拒绝保留真实诊断和结构化终态，测试仍期望通用 Error。另有受管子代理用例在调用取消时等物理结算，测试却把触发结算放在等待取消返回之后。实际 80 秒超时。核对成功、取消、异常终态、其他持有者、重开、按项目和父会话恢复路径。仅修正测试中与现行契约冲突的输入和结果，使用物理结算信号和持久记录复验。
+- Linux Bun 1.4.3 真子进程提前关闭输入并以代码 2 完成时，输入适配器写入返回成功，end 回调随后得到 EPIPE，再发出无人接收的流错误。导致阻塞钩子、异步钩子、工具包装及会话清理出现级联失败。主机与命令库共用该适配器，原代码只在等待 drain 和 end 的局部时间段监听错误。绑定到单条输入流的整个生命周期，及时把失败传回调用者并保留退出码、标准输出、标准错误及反压。主机命令、异步取消、正常读取与快退钩子、进程组回收和跨项目并行均须复验。
+- Linux 上 PTY 快退输出丢失、工作产物写入拒绝、脚本恢复等仍需分别对比生产实现、原测试、子进程终态与实际文件。只有证据成立再修，保留故障时限和真实业务约束。不涉及界面、模型选择、生产数据库版本、部署或新增工具协议。
+
+- Windows 本地的拒绝和取消检查在修正物理回执后通过。Linux Bun 真实子进程对 5 字节与 2 MiB 提前关闭两种情况均将 EPIPE 交回写入调用方并保留退出码 2。对比同一 Linux 终端原生扩展 @lydell/node-pty 1.2.0-beta.12 的六次读取，Bun 直连第一次短命令成功，其余五次读就绪返回 EAGAIN 并触发信号 1、输出为空，同版本扩展在 Node.js 下六次输出均完整。现有 directPtyProcess 在 Bun 中直接接管原生终端套接字，跨平台读取行为不一致；Windows 已由 Node 适配。发布脚本把扩展和原生依赖放在包根，浏览器运行目录只有浏览器自动化库，原硬编码路径不能定位安装后的终端库。
+- 只保留现有 Node 终端桥，复用运行时包解析器，在进程退出前排空最后一帧并按终端进程身份报告。复核交互终端、手动和异步命令、快速退出、输入和结果读取、大输出、取消和运行时隔离。保持调用接口与真实退出码、命令可见环境、所属会话及关闭协议。删除未再使用的直连实现和平台分支。
+
+- 另外两组真实子进程恢复的旧日志指向可定位的测试输入错误。stage-permission-process-worker 直接写入现已只读的 Provider 导出。复核模型目录和配置读取、权限投影重建、受控供应商定义及完整工作流，不改生产 Provider。按调用身份将第一进程设置为原模型尚未装载，核对请求归属的 ModelNotFoundError，恢复进程经真配置读取受控本地模型。另一组 mission-cut 只写持久 Prompt 所有者，未绑定实际处理者，随后用独立信号写入消息引发 BusyError。对照 message-mutations、SessionPromptState、未完成轮次和 permission-message-owner-worker 的恢复路径，在已有工具回执之后、进程中断前为原助手绑定真实的活跃持有者。继续断言任务、普通会话、使命恢复的原结果及一次性执行事实。
+
+- 对照 Linux 上 materialization 读目录断言和沙箱默认值。真实 shellCommandAnalysis 对带引号的目录读取返回 hasFileWriteRedirect=false，添加输出重定向后为 true。未提供限制策略且无本机沙箱后端时，resolvePolicy 按现行契约选择 full-access，该模式不会承诺目录保护。保留真实环境的一次性读取，检查写保护前明确在项目启用 workspace-write，三种写保护均维持原明确错误和路径核对，不修改生产沙箱策略。
+- Node 桥实测 Linux 对相同六次命令均返回完整结果，另两次大输出各 300003 字节完整。另设 POSIX 真实 PTY 用例，核对超出单管道容量的完整文本及退出码，覆盖快退时的末帧。
+
+### 追加失败记录核实
+
+- 复核早期三个系统日志中的服务工作目录、工具读取版本、委托隔离和命令行网络协议。0.3.5 的真实 Windows 运行中，三种本地服务目录和隔离工作树恢复均已通过，暂未定位需要修改的生产代码。范围内未运行界面自动化。
+- tool/observed-file-revision 的两个失败已复现。原用例将目录当作读取失败的文件，现行 resolveReference 按定义仅返回普通文件，目录不会进入 readInstructionSource。已查 instruction、读写器、内容版本发布、读取事务、其他引用测试及历史。使用原始普通文件，在文件系统已解析、实际打开前精确撤回它，复用原生读取错误和已存在的错误消息，保持拒绝写入、批量版本、恢复后读取和最终用户文件内容全部检查。故障时刻由局部读取观察器安排，不改变生产文件系统契约。
+
+- 共享进程路径继续按调用方复核。检查 Process.run、spawnHost、spawnTask、主机及任务启动许可、持久 Shell、后台命令、扩展工具与消息传输。Linux Bun 1.4.3 中由真实 /bin/sh 先关闭标准输入、写就绪标志、退出 2。按现有启动许可调用 end("start") 报成功后出现未处理的 EPIPE，后台和持久命令通过 2 MiB 写入则在错误回调后仍发生未处理的 EPIPE，短写后 end 也重现。原写入方进程均以 1 意外结束。共用写入器返回 EPIPE，子进程保留 2，写入方正常退出。消息传输和扩展协议未见此次作业的同类失败，保持既有协议与独立资源管理。
+- 利用既有 @opencorvus-ai/util/process-node 包导出的 nodeProcessByteSink 绑定上述 Shell 的同一条物理输入管道，删除各自短时监听器。每次启动只创建一个写入器。写入、结束、取消、关闭与后台交接仍由对应所有者收敛，不改变退出码、Shell 权限、消息、控制帧或存储。验证主机与任务起动、跨会话操作、输入终止、排队、取消、同名重开和重试。构建前包按 prepack 和 prepublishOnly 重新生成 dist，Bun 和类型条件直接引用源码。
+- 终端桥子进程已经通过启动环境接收调用者批准的环境。原序列化参数中另有整份环境，扩大了进程参数长度并重复暴露该数据。在移除平台选择后保留唯一的进程环境传递，真实终端仍检查运行身份、调用环境和终态。异步钩子验收直接验证关闭期间明确拒绝再次准入，等待空闲只在受管执行确实结算完毕后返回。
+
+- Windows 原始主机公布 Node 桥进程，POSIX 原始主机公布终端子进程。新增实际身份核对发现 Windows ConPTY 的原生扩展在数据管道建立前返回零，不能直接拿来注册。按原平台所有权公布进程标识。在终端内部核对 Windows 父进程和 POSIX 终端自身进程，保留命令环境检查。未采用依赖原生扩展私有事件的等待路径。
+
+- 追加查阅 harness-convergence-intuitiveness-overhaul、harness-p0-p1-p2-deep-convergence、os-sandbox、05-config、security-permission 与对应控制流。Windows 原用例分别通过 8、25 个断言。Linux 真实 Sandbox.detectBackend 在当前无内核后端环境返回 none，同源策略实测默认 full-access，.env、外部相对路径和普通文件均进入未受限命令。显式 workspace-write 时前两者返回 SANDBOX_WRITE_DENIED，普通文件可由文件工具写入，但要求隔离的 Shell 必须返回 SANDBOX_UNAVAILABLE。Pillar 6C 用同一份显式配置进行探测和执行，核对实际保护、无后端的拒绝及普通文件写入。保持可运行后端上原有成功写入及内容检查。
+- 另一组 Windows 历史结果在复用同一工具调用身份与 30 秒信号执行环境准备、启动对照进程、读取、写入和终端命令后，写入回执为 User aborted the command。该输出仅在 BashTool 收到取消时生成，测试自身唯一的取消来源为共享计时信号。每个独立工具调用按真实调用方式领取自己的身份和原有 30 秒信号，保留整个测试 45 秒时限和实际受限读取、PermissionDenied、终端不可用三项断言。另一份失败只记录读取退出 1，证据不足以从该条独立推断原因。
+
+### 本组验证结论
+
+- Windows 使用项目隔离入口 bun run --cwd packages/opencorvus test 按文件和测试名执行。完整通过 declarative-hooks 32 项、run-script-result-integrity 54 项、process-owner-admission 2 项、harness-round3-compaction-retry-shell-hooks-subagent 8 项和 package-tool-rpc-lifetime 12 项。原失败的作用域描述符重建、操作批准和新进程恢复两项均重跑通过。三种实际进程中断、另有工具等待审批的使命恢复和四项流式进程输入检查通过。
+- 共用写入器接入后再次验证主机和任务启动许可、原生命令解释器、许可帧、终端进程归属、调用者环境、超时、租约到期、取消、交接、后台输入和持久命令。最后一轮交接检查 19 项均通过。Pillar 6C 经文件工具落盘、受限命令写入与重定向验证通过 9 个断言。Windows 受限读、内核拒绝写入和终端不可用同一例共 25 个断言通过。历史服务目录、委托隔离和命令行网络请求均按原用例通过。
+- Linux 子系统运行 Bun 1.4.3 的 util 真实子进程、写入、关闭与命令参数检查 4 项均通过。独立调用生产终端桥脚本并联接真实本地 Node 和 PTY 扩展，八次短命令、环境、退出码 7 和 300003 字节尾帧结果完整。另用实际 Sandbox 策略入口验证无后端分支的明确错误。util 的类型检查及隔离输出目录的构建成功。Linux 未在此副本交叉覆盖 Windows 原生构建目录，完整 Linux 和 macOS 运行结果另以持续集成日志核实。
+- 文件读取版本的独立撤回用例通过后，主代理查明并行提交 f5c48ada3 已改同处，由主代理核对并合入并行版本。该项不列在本组待交付文件中。

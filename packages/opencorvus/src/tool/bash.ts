@@ -1,5 +1,6 @@
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
+import { nodeProcessByteSink } from "@opencorvus-ai/util/process-node"
 import { Tool } from "./tool"
 import path from "path"
 import DESCRIPTION from "./bash.txt"
@@ -802,48 +803,14 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         return backgroundDisposePromise
       }
 
+      const inputSink = nodeProcessByteSink(supervisor.stdin)
       const createBackgroundStdinWriter = (targetID: string) => async (data: string, options?: { eof?: boolean }) => {
         const stdin = supervisor.stdin
-        if (!stdin || !stdin.writable || (stdin as { destroyed?: boolean }).destroyed) {
+        if (!inputSink || !stdin?.writable || (stdin as { destroyed?: boolean }).destroyed) {
           throw new Error(`Background process '${targetID}' stdin is closed or unavailable.`)
         }
-        if (data.length > 0) {
-          await new Promise<void>((resolve, reject) => {
-            let settled = false
-            const onError = (err: Error) => {
-              if (settled) return
-              settled = true
-              stdin.off("error", onError)
-              reject(err)
-            }
-            stdin.once("error", onError)
-            stdin.write(data, "utf8", (err) => {
-              if (settled) return
-              settled = true
-              stdin.off("error", onError)
-              if (err) reject(err)
-              else resolve()
-            })
-          })
-        }
-        if (options?.eof) {
-          await new Promise<void>((resolve, reject) => {
-            let settled = false
-            const onError = (err: Error) => {
-              if (settled) return
-              settled = true
-              stdin.off("error", onError)
-              reject(err)
-            }
-            stdin.once("error", onError)
-            stdin.end(() => {
-              if (settled) return
-              settled = true
-              stdin.off("error", onError)
-              resolve()
-            })
-          })
-        }
+        if (data.length > 0) await inputSink.write(Buffer.from(data))
+        if (options?.eof) await inputSink.close()
       }
 
       const attachManagedBackgroundLifecycle = (targetID: string) => {

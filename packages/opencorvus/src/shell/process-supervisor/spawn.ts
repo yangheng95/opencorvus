@@ -1,3 +1,4 @@
+import { nodeProcessByteSink } from "@opencorvus-ai/util/process-node"
 import {
   type SpawnOptions,
   type CommandSpawnOptions,
@@ -104,16 +105,11 @@ function gatedRuntimeShellCommand(opts: Omit<SpawnOptions, "stdin"> & { cwd?: st
 
 export async function openShellStartGate(handle: Handle, admit: ShellStartAdmission): Promise<Handle> {
   try {
-    if (!handle.stdin) throw new Error(`Gated shell process ${handle.pid} has no start-gate input`)
+    const stdin = nodeProcessByteSink(handle.stdin)
+    if (!stdin) throw new Error(`Gated shell process ${handle.pid} has no start-gate input`)
     await admit(handle)
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: Error) => reject(error)
-      handle.stdin!.once("error", onError)
-      handle.stdin!.end("start\n", () => {
-        handle.stdin!.removeListener("error", onError)
-        resolve()
-      })
-    })
+    await stdin.write(Buffer.from("start\n"))
+    await stdin.close()
     return handle
   } catch (error) {
     try {

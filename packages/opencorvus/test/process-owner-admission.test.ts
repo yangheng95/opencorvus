@@ -27,7 +27,11 @@ for (const kind of ["pid", "birth"] as const) {
     } finally {
       restore()
     }
-    expect(failure).toMatchObject({ name: "Error", message: expect.stringContaining(expected) })
+    expect(failure).toMatchObject({
+      name: "WindowsSupervisorFailure",
+      receipt: { stage: "target_not_created", active_processes: 0 },
+      message: expect.stringContaining(expected),
+    })
     const accepted = await Process.runHost([process.execPath, "-e", 'process.stdout.write("owner admitted")'], {
       inactivityTimeoutMs: 10_000,
     })

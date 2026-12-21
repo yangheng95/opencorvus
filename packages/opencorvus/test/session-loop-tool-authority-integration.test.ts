@@ -1851,7 +1851,10 @@ describe("SessionLoop Tool execution authority integration", () => {
     await Instance.disposeAll()
     expect(await created.pending).toBeInstanceOf(PermissionAuthority.PermissionPausedError)
     const processState = path.join(project.path, "stage-process-state.json")
-    await fs.writeFile(processState, JSON.stringify({ requestID: created.request.id }))
+    await fs.writeFile(processState, JSON.stringify({
+      requestID: created.request.id, providerID: model.providerID, modelID: model.id,
+    }))
+    const { controlledProviderDefinition } = await import("./fixture/controlled-streaming-provider")
     const childEnv = {
       ...process.env,
       OPENCORVUS_STAGE_PROCESS_PROJECT: project.path,
@@ -1860,7 +1863,12 @@ describe("SessionLoop Tool execution authority integration", () => {
     for (const phase of ["approve", "recover"] as const) {
       const child = Bun.spawn([process.execPath, "test/fixture/stage-permission-process-worker.ts", phase], {
         cwd: import.meta.dir + "/..",
-        env: childEnv,
+        env: phase === "approve" ? childEnv : {
+          ...childEnv,
+          OPENCORVUS_CONFIG_CONTENT: JSON.stringify({
+            provider: { [model.providerID]: controlledProviderDefinition(model.id, "http://127.0.0.1:1/v1") },
+          }),
+        },
         stdout: "pipe",
         stderr: "pipe",
       })

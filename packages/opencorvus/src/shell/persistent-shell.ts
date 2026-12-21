@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
+import { nodeProcessByteSink } from "@opencorvus-ai/util/process-node"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { armDeadlineTimer } from "@/util/deadline-timer"
@@ -106,6 +107,7 @@ interface ManagedPersistentShell {
   readonly sandboxFingerprint?: string
   readonly sandboxBackend?: string
   readonly supervisor: ProcessSupervisor.Handle
+  readonly inputSink: ReturnType<typeof nodeProcessByteSink>
   closeResources?: () => Promise<void>
   cwd: string
   readonly createdAt: number
@@ -312,16 +314,16 @@ async function destroyShellEntry(
   }
   entry.disposing = (async () => {
     const errors: unknown[] = []
-    try {
-      if (entry.supervisor.stdin?.writable) entry.supervisor.stdin.end()
-    } catch (error) {
-      errors.push(error)
-    }
+    // Start termination before joining a pending write to a stalled worker.
+    const inputClosed = entry.supervisor.stdin?.writable
+      ? entry.inputSink?.close().catch((error) => { errors.push(error) })
+      : undefined
     try {
       await ProcessSupervisor.terminateAndWaitForExit(entry.supervisor, `persistent shell (${entry.shellID}): ${reason}`)
     } catch (error) {
       errors.push(error)
     }
+    await inputClosed
     if (entry.closeResources) {
       try {
         await entry.closeResources()
@@ -530,6 +532,7 @@ async function startPersistentShell(
     sandboxFingerprint: spawnInput.sandboxFingerprint,
     sandboxBackend: spawnInput.sandboxBackend,
     supervisor,
+    inputSink: nodeProcessByteSink(supervisor.stdin),
     closeResources: spawnInput.closeResources,
     cwd: spawnInput.cwd,
     createdAt: now,
@@ -596,7 +599,8 @@ function startFrameOnEntry(
   input: FrameInput & { eof?: boolean },
 ): { immediate: Promise<PersistentShellExecuteResult>; frameDone: Promise<void> } {
   input.abort.throwIfAborted()
-  if (entry.closed || !entry.supervisor.stdin || !entry.supervisor.stdin.writable) {
+  const inputSink = entry.inputSink
+  if (entry.closed || !inputSink || !entry.supervisor.stdin?.writable) {
     const fail = destroyShellEntry(s, entry, "stale control pipe").then(() => {
       throw new Error(`Persistent shell '${entry.shellID}' closed before command admission`)
     })
@@ -948,10 +952,8 @@ function startFrameOnEntry(
       cancelTimeout = expireAfter(input.timeoutMs)
     }
 
-    entry.supervisor.stdin!.write(wirePayload, "utf8", (err) => {
-      if (err && !settled) {
-        finalize({ kind: "error", error: err })
-      }
+    void inputSink.write(Buffer.from(wirePayload)).catch((error) => {
+      if (!settled) finalize({ kind: "error", error })
     })
   })
 

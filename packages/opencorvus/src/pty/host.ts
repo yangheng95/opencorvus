@@ -13,7 +13,7 @@ import { Identifier } from "@/id/id"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database } from "@/storage/db"
-import { requireRuntimePackage, runtimePackageRequire } from "@/runtime/package-require"
+import { runtimePackageRequire } from "@/runtime/package-require"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Log } from "@/util/log"
 
@@ -26,8 +26,8 @@ const readline = require("node:readline")
 
 const payload = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"))
 const Pty = require(payload.nodePtyRequirePath)
-function send(message) {
-  process.stdout.write(JSON.stringify(message) + "\n")
+function send(message, flushed) {
+  process.stdout.write(JSON.stringify(message) + "\n", flushed)
 }
 let proc
 try {
@@ -36,21 +36,24 @@ try {
     cols: payload.cols,
     rows: payload.rows,
     cwd: payload.cwd,
-    env: payload.env,
+    env: process.env,
     useConptyDll: false,
   })
   proc.on("error", (error) => {
+    // POSIX terminal masters report EIO when the last slave closes.
+    if (process.platform !== "win32" && error.code === "EIO") return
     send({ type: "error", error: error instanceof Error ? error.message : String(error) })
   })
-  send({ type: "ready" })
+  // Windows owns the bridge process tree. ConPTY attaches the terminal
+  // asynchronously, so no inner process identity exists at spawn time.
+  send({ type: "ready", pid: process.platform === "win32" ? process.pid : proc.pid })
 } catch (error) {
   send({ type: "startup_error", error: error instanceof Error ? error.message : String(error) })
   process.exit(1)
 }
 proc.onData((data) => send({ type: "data", data }))
 proc.onExit((event) => {
-  send({ type: "exit", exitCode: event.exitCode })
-  process.exit(0)
+  send({ type: "exit", exitCode: event.exitCode }, () => process.exit(0))
 })
 const reader = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
 reader.on("line", (line) => {
@@ -246,89 +249,6 @@ function assertSize(cols: number, rows: number) {
   if (!Number.isInteger(rows) || rows < 1 || rows > 200) throw new Error("rows must be an integer from 1 to 200")
 }
 
-function directPtyProcess(input: {
-  command: PtyPreparedCommand
-  cols: number
-  rows: number
-  env: Record<string, string>
-}): HostProcess {
-  const nodePty = requireRuntimePackage<typeof import("@lydell/node-pty")>("@lydell/node-pty")
-  const proc = nodePty.spawn(input.command.command, input.command.args, {
-    name: "xterm-256color",
-    cols: input.cols,
-    rows: input.rows,
-    cwd: input.command.cwd,
-    env: input.env,
-    useConptyDll: false,
-  })
-  let exited = false
-  let exitEvent: { exitCode: number | null } | undefined
-  const exitHandlers = new Set<ExitHandler>()
-  const errorHandlers = new Set<(error: Error) => void>()
-  const pendingErrors: Error[] = []
-  const emitError = (error: Error) => {
-    if (errorHandlers.size === 0) {
-      pendingErrors.push(error)
-      return
-    }
-    for (const handler of errorHandlers) handler(error)
-  }
-  // @lydell/node-pty exposes EventEmitter errors at runtime even though the
-  // public IPty declaration omits `on("error")`. Its Windows adapter closes
-  // the terminal and rethrows a socket error when no external owner is
-  // registered, so the host must subscribe immediately after spawn.
-  ;(
-    proc as typeof proc & {
-      on(event: "error", handler: (error: Error) => void): void
-    }
-  ).on("error", emitError)
-  const waitForExit = (timeoutMs: number) =>
-    new Promise<boolean>((resolve) => {
-      if (exited) {
-        resolve(true)
-        return
-      }
-      const timer = setTimeout(() => {
-        exitHandlers.delete(onExit)
-        resolve(false)
-      }, timeoutMs)
-      unrefTimer(timer)
-      const onExit = () => {
-        clearTimeout(timer)
-        resolve(true)
-      }
-      exitHandlers.add(onExit)
-    })
-  proc.onExit((event) => {
-    exited = true
-    exitEvent = { exitCode: event.exitCode }
-    for (const handler of exitHandlers) handler(exitEvent)
-    exitHandlers.clear()
-  })
-  return {
-    pid: proc.pid,
-    write: (data) => proc.write(data),
-    resize: (cols, rows) => proc.resize(cols, rows),
-    kill: async () => {
-      if (!exited) proc.kill()
-      if (await waitForExit(2_000)) return
-      throw new Error(`PTY process ${proc.pid} did not exit after kill`)
-    },
-    onData: (handler) => proc.onData(handler),
-    onError: (handler) => {
-      errorHandlers.add(handler)
-      for (const error of pendingErrors.splice(0)) handler(error)
-    },
-    onExit: (handler) => {
-      if (exitEvent) {
-        handler(exitEvent)
-        return
-      }
-      exitHandlers.add(handler)
-    },
-  }
-}
-
 async function exists(file: string) {
   return fs
     .access(file)
@@ -338,19 +258,20 @@ async function exists(file: string) {
 
 async function resolvePtyNodeRuntime() {
   const packaged = packagedBrowserNodeRuntimePaths()
+  const nodePtyRequirePath = runtimePackageRequire().resolve("@lydell/node-pty")
   if (await exists(packaged.nodeExecutable)) {
     const runtimeRoot = path.dirname(packaged.nodeExecutable)
     return {
       nodeExecutable: packaged.nodeExecutable,
       cwd: runtimeRoot,
-      nodePtyRequirePath: path.join(runtimeRoot, "node_modules", "@lydell", "node-pty", "index.js"),
+      nodePtyRequirePath,
     }
   }
   if (isBunExecutable(process.execPath)) {
     return {
       nodeExecutable: process.env.OPENCORVUS_PTY_NODE ?? browserNodeExecutableName(process.platform),
       cwd: process.cwd(),
-      nodePtyRequirePath: runtimePackageRequire().resolve("@lydell/node-pty"),
+      nodePtyRequirePath,
     }
   }
   throw new Error(`PTY Node runtime is missing. Expected ${packaged.nodeExecutable} beside the opencorvus executable.`)
@@ -455,7 +376,6 @@ async function nodeBridgePtyProcess(input: {
       cwd: input.command.cwd,
       cols: input.cols,
       rows: input.rows,
-      env: input.env,
       nodePtyRequirePath: runtime.nodePtyRequirePath,
     }),
     "utf8",
@@ -478,6 +398,7 @@ async function nodeBridgePtyProcess(input: {
   let pendingExit: { exitCode: number | null } | undefined
   let exited = false
   let bridgeReadySettled = false
+  let terminalPID = 0
   let resolveBridgeReady: (() => void) | undefined
   let rejectBridgeReady: ((error: Error) => void) | undefined
   const bridgeReady = new Promise<void>((resolve, reject) => {
@@ -525,7 +446,7 @@ async function nodeBridgePtyProcess(input: {
   const reader = createInterface({ input: child.stdout!, crlfDelay: Infinity })
   reader.on("line", (line) => {
     let message:
-      | { type: "ready" }
+      | { type: "ready"; pid: number }
       | { type: "startup_error"; error: string }
       | { type: "data"; data: string }
       | { type: "exit"; exitCode: number | null }
@@ -545,6 +466,7 @@ async function nodeBridgePtyProcess(input: {
       return
     }
     if (message.type === "ready") {
+      terminalPID = message.pid
       resolveBridgeReady?.()
       return
     }
@@ -563,7 +485,7 @@ async function nodeBridgePtyProcess(input: {
       emitExit({ exitCode: message.exitCode })
     }
   })
-  child.on("exit", (exitCode) => {
+  child.on("close", (exitCode) => {
     rejectBridgeReady?.(new Error(`PTY bridge ${runtime.nodeExecutable} exited before PTY startup with ${exitCode}`))
     if (exited) return
     exited = true
@@ -592,7 +514,7 @@ async function nodeBridgePtyProcess(input: {
 
   let termination: Promise<void> | undefined
   return {
-    pid: child.pid ?? 0,
+    pid: terminalPID,
     write: (data) => bridgeMessage(child, { type: "input", data }),
     resize: (cols, rows) => bridgeMessage(child, { type: "resize", cols, rows }),
     kill: () => {
@@ -619,26 +541,6 @@ async function nodeBridgePtyProcess(input: {
       if (pendingExit) handler(pendingExit)
     },
   }
-}
-
-function ptyHostRuntimeKind(
-  input: { platform?: NodeJS.Platform; bunRuntime?: boolean } = {},
-): "node-bridge" | "direct" {
-  const platform = input.platform ?? process.platform
-  const bunRuntime = input.bunRuntime ?? (typeof Bun !== "undefined" && typeof Bun.version === "string")
-  return platform === "win32" && bunRuntime ? "node-bridge" : "direct"
-}
-
-async function hostProcess(input: {
-  command: PtyPreparedCommand
-  cols: number
-  rows: number
-  env: Record<string, string>
-}) {
-  if (ptyHostRuntimeKind() === "node-bridge") {
-    return nodeBridgePtyProcess(input)
-  }
-  return directPtyProcess(input)
 }
 
 async function settlePendingBridgeCleanup(owner: ReturnType<typeof state>) {
@@ -696,7 +598,7 @@ async function spawnPrepared(input: {
   // them from request-scoped Instance/Database AsyncLocalStorage contexts on spawn.
   const proc = await Database.runOutsideContext(() =>
     runOutsideInstanceContext(() =>
-      hostProcess({
+      nodeBridgePtyProcess({
         command: input.command,
         cols: input.cols,
         rows: input.rows,
