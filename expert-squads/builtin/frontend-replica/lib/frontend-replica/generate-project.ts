@@ -15,7 +15,7 @@ import {
   writeJson,
 } from "./project-files"
 import { readCompiledWebpageEvidence, resolveCompiledPageIr, extractNodeBounds } from "./compiled-assets"
-import { sanitizeCssSidecar, normalizePackageName } from "./project-values"
+import { normalizePackageName } from "./project-values"
 import { buildSourceProjectData } from "./project-data"
 import { buildInertSourceProjection, extractDocumentContext } from "./document-context"
 import { renderSourceDomProject, renderSourceDomRuntimeTs } from "./jsx-renderer"
@@ -48,7 +48,7 @@ export async function generateWebCloneSourceProject(
   await fs.mkdir(outputDir)
   const provenance: SourceInputProvenance = { rootDir: webpageEvidenceDir, consumedPaths: new Set() }
 
-  const [sourceSkeleton, rawCriticalCss, rawFullSourceCss, contentModel, componentTree, compiledEvidence] =
+  const [sourceSkeleton, criticalCss, fullSourceCss, contentModel, componentTree, compiledEvidence] =
     await Promise.all([
       readText(path.join(webpageEvidenceDir, "source-skeleton", "index.html"), provenance),
       readText(path.join(webpageEvidenceDir, "source-skeleton", "critical.css"), provenance),
@@ -57,8 +57,6 @@ export async function generateWebCloneSourceProject(
       readJsonOptional(path.join(webpageEvidenceDir, "source-ir", "component-tree.json"), provenance),
       readCompiledWebpageEvidence(webpageEvidenceDir, provenance),
     ])
-  const criticalCss = sanitizeCssSidecar(rawCriticalCss)
-  const fullSourceCss = sanitizeCssSidecar(rawFullSourceCss)
   const projectData = buildSourceProjectData({
     sourceSkeleton,
     contentModel,
@@ -89,7 +87,7 @@ export async function generateWebCloneSourceProject(
   files.set("src/data/sourceDomRegions.ts", renderSourceDomRegionsTs(sourceDomProject.regionMetrics))
   files.set(
     "src/styles.css",
-    renderStylesCss({ hasCriticalCss: criticalCss.length > 0, hasFullCss: fullSourceCss.length > 0 }),
+    renderStylesCss({ hasCriticalCss: criticalCss.length > 0 }),
   )
   if (criticalCss.length > 0) files.set("src/styles/source-critical.css", criticalCss)
   if (fullSourceCss.length > 0) files.set("src/styles/source-full.css", fullSourceCss)

@@ -1,6 +1,7 @@
 // ABI means Application Binary Interface.
 
 import {
+  bindArtifactDeliveryResources,
   EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   inspectEngineArtifactEnvelope,
@@ -107,12 +108,20 @@ export default tool({
           : "Only viral-content/delivery may publish file resources",
       )
     }
+    const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
+    if ("canonical_markdown_path" in payload) {
+      const root = payload.canonical_markdown_path.slice(0, payload.canonical_markdown_path.lastIndexOf("/") + 1)
+      bindArtifactDeliveryResources(artifactType, resources, [
+        { role: "canonical_markdown_path", path: payload.canonical_markdown_path, mediaType: "text/markdown" },
+        { role: "canonical_json_path", path: payload.canonical_json_path, mediaType: "application/json" },
+        ...payload.included_assets.map(path => ({ role: "included_assets", path: root + path })),
+      ])
+    }
     await selectExactArtifactSources(
       context.host.engineArtifacts,
       batch.reads,
       `Typed predecessors for ${artifactType}`,
     )
-    const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
     context.metadata({ title: `Viral Content: ${artifactType.split("/")[1]}` })
     const publication = await context.host.engineArtifacts.publish({
       artifact_type: artifactType,

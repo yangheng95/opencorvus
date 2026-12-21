@@ -1,3 +1,4 @@
+import { canonicalExpertSquadPackageFileBytes } from "../../../script/expert-squad-package-file-bytes"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import { BUILTIN_EXPERT_SQUAD_NAMESPACE } from "@/expert-squad/id"
 import dynamic_manifest from "../../../../../expert-squads/builtin/dynamic/expert-squad.jsonc" with { type: "text" }
@@ -77,7 +78,7 @@ function exactTextImport(content: unknown, source: string): string {
   return content
 }
 
-export const builtInPackageSources = [
+const imports = [
   {
     namespace: BUILTIN_EXPERT_SQUAD_NAMESPACE,
     id: DYNAMIC_EXPERT_SQUAD_ID,
@@ -176,6 +177,13 @@ export const builtInPackageSources = [
     },
   },
 ] as const
+
+export const builtInPackageSources = imports.map(({ namespace, id, files }) => ({
+  namespace, id,
+  files: Object.fromEntries(Object.entries(files).map(([relative, value]) => [
+    relative, canonicalExpertSquadPackageFileBytes(Buffer.from(value)).bytes.toString("utf8"),
+  ])),
+}))
 
 let loadedBuiltInPackagesCache: ReturnType<typeof ExpertSquadRegistry.loadEmbeddedPackage>[] | undefined
 

@@ -1,17 +1,16 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { mkdir, rm, writeFile } from "node:fs/promises"
-import { builtInPackageSources } from "../../opencorvus/src/expert-squad/builtin"
+import { shippedDistributionSources } from "../../opencorvus/script/expert-squad-shipped-inventory"
 import { ExpertSquadArchive } from "../../opencorvus/src/expert-squad/archive"
-import { ExpertSquadRegistry } from "../../opencorvus/src/expert-squad/registry"
-import { payloadPackageSources } from "../../opencorvus/generated/expert-squad-payload"
+import type { ExpertSquadRegistry } from "../../opencorvus/src/expert-squad/registry"
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 export const distributionOutputRoot = path.join(webRoot, ".generated", "expert-squads")
 export const distributionMetadataPath = path.join(webRoot, "src", "content", "expert-squad-distribution.generated.ts")
 
 type TrustedKey = { keyId: string; publicKeySpkiBase64: string }
-type DistributionOptions = { sources?: ExpertSquadRegistry.EmbeddedPackageSource[]; embeddedIdentities?: Set<string> }
+type DistributionOptions = { sources: ExpertSquadRegistry.EmbeddedPackageSource[]; embeddedIdentities: Set<string> }
 
 function trustedKeysFromEnvironment(): TrustedKey[] {
   const raw = process.env.EXPERT_SQUAD_TRUSTED_KEYS_JSON
@@ -54,17 +53,20 @@ export async function generateExpertSquadDistribution(
   outputRoot = distributionOutputRoot,
   metadataPath = distributionMetadataPath,
   trustedKeys = trustedKeysFromEnvironment(),
-  options: DistributionOptions = {},
+  options: DistributionOptions = shippedDistributionSources(path.resolve(webRoot, "../..")),
+  mode: "full" | "metadata" | "check" = "full",
 ) {
-  const embeddedIdentities = options.embeddedIdentities ?? new Set(builtInPackageSources.map((source) => `${source.namespace}/${source.id}`))
-  const sources = [...(options.sources ?? [...builtInPackageSources, ...payloadPackageSources])].sort((left, right) =>
+  const { embeddedIdentities } = options
+  const sources = [...options.sources].sort((left, right) =>
     ExpertSquadArchive.compareUTF8(`${left.namespace}/${left.id}`, `${right.namespace}/${right.id}`),
   )
   const identities = sources.map((source) => `${source.namespace}/${source.id}`)
   if (new Set(identities).size !== identities.length) throw new Error("Shipped Expert Squad identities must be unique")
 
-  await rm(outputRoot, { recursive: true, force: true })
-  await mkdir(outputRoot, { recursive: true })
+  if (mode === "full") {
+    await rm(outputRoot, { recursive: true, force: true })
+    await mkdir(outputRoot, { recursive: true })
+  }
 
   const catalogEntries = []
   const checksums: Array<{ path: string; sha256: string; bytes: number }> = []
@@ -78,7 +80,7 @@ export async function generateExpertSquadDistribution(
       archive.packageDigest,
       `${archive.archiveSha256}.zip`,
     )
-    await writeBytes(outputRoot, archiveRelativePath.slice("expert-squads/".length), archive.bytes)
+    if (mode === "full") await writeBytes(outputRoot, archiveRelativePath.slice("expert-squads/".length), archive.bytes)
     checksums.push({ path: archiveRelativePath, sha256: archive.archiveSha256, bytes: archive.bytes.byteLength })
     catalogEntries.push({
       namespace: archive.namespace,
@@ -109,7 +111,7 @@ export async function generateExpertSquadDistribution(
   const catalogBytes = Buffer.from(canonicalJSON(catalog), "utf8")
   const catalogSha256 = ExpertSquadArchive.sha256(catalogBytes)
   const catalogRelativePath = publicPath("catalogs", `${catalogSha256}.json`)
-  await writeBytes(outputRoot, catalogRelativePath.slice("expert-squads/".length), catalogBytes)
+  if (mode === "full") await writeBytes(outputRoot, catalogRelativePath.slice("expert-squads/".length), catalogBytes)
   checksums.push({ path: catalogRelativePath, sha256: catalogSha256, bytes: catalogBytes.byteLength })
 
   const publicationInput = {
@@ -119,7 +121,7 @@ export async function generateExpertSquadDistribution(
   }
   const publicationInputBytes = Buffer.from(canonicalJSON(publicationInput), "utf8")
   const publicationInputPath = "publication-input.json"
-  await writeBytes(outputRoot, publicationInputPath, publicationInputBytes)
+  if (mode === "full") await writeBytes(outputRoot, publicationInputPath, publicationInputBytes)
   checksums.push({
     path: publicPath(publicationInputPath),
     sha256: ExpertSquadArchive.sha256(publicationInputBytes),
@@ -128,7 +130,7 @@ export async function generateExpertSquadDistribution(
 
   checksums.sort((left, right) => ExpertSquadArchive.compareUTF8(left.path, right.path))
   const checksumText = `${checksums.map((item) => `${item.sha256}  ${item.path}`).join("\n")}\n`
-  await writeFile(path.join(outputRoot, "SHA256SUMS"), checksumText)
+  if (mode === "full") await writeFile(path.join(outputRoot, "SHA256SUMS"), checksumText)
 
   const metadata = [
     "// Auto-generated by script/generate-expert-squad-distribution.ts.",
@@ -146,14 +148,17 @@ export async function generateExpertSquadDistribution(
     )} as const`,
     "",
   ].join("\n")
-  await mkdir(path.dirname(metadataPath), { recursive: true })
-  await writeFile(metadataPath, metadata)
+  if (mode !== "check") {
+    await mkdir(path.dirname(metadataPath), { recursive: true })
+    await writeFile(metadataPath, metadata)
+  }
 
   return { catalog, catalogSha256, catalogPath: `/${catalogRelativePath}`, checksums, outputRoot }
 }
 
 if (import.meta.main) {
-  const result = await generateExpertSquadDistribution()
+  const result = await generateExpertSquadDistribution(undefined, undefined, undefined, undefined,
+    process.argv.includes("--metadata-only") ? "metadata" : "full")
   console.log(
     JSON.stringify({
       catalogSha256: result.catalogSha256,

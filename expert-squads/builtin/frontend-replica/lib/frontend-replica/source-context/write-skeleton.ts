@@ -11,12 +11,11 @@ import {
   renderChildren,
   componentName,
   inferSkeletonKind,
-  countComputedStyleRules,
   countRenderedElements,
   renderHtmlDocument,
   renderSkeletonReadme,
 } from "./skeleton-html"
-import { renderSkeletonCssBundle, renderStylesheetIndex } from "./skeleton-css"
+import { countComputedStyleRules, renderSkeletonCssBundle, renderStylesheetIndex } from "./skeleton-css"
 import { buildSourceIr } from "./source-ir"
 import { writeText } from "./skeleton-files"
 import { auditWebCloneSourceSkeleton } from "./skeleton-audit"
@@ -40,7 +39,7 @@ export async function writeWebCloneSourceSkeleton(
   }))
   const cssBundle = await renderSkeletonCssBundle(input.outputDir, input.assetGraph, input.pageIr.root)
   const sourceIr = buildSourceIr(input.pageIr, input.assetGraph, input.segments, cssBundle.usedSelectors)
-  const computedStyleRuleCount = countComputedStyleRules(input.pageIr.root)
+  const computedStyleRuleCount = countComputedStyleRules(cssBundle.criticalCss)
   const cssAssets = input.assetGraph.assets.filter((asset) => asset.kind === "css")
   const manifest = WebCloneSourceSkeletonManifestSchema.parse({
     version: 1,

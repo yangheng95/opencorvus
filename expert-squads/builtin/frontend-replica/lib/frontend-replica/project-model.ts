@@ -157,6 +157,8 @@ export interface SourceDomRenderProject {
   regionMetrics: SourceDomRegionMetric[]
 }
 
+export const REGION_COMPLEXITIES = ["low", "medium", "high"] as const
+
 export interface SourceDomRegionMetric {
   componentName: string
   filePath: string
@@ -169,7 +171,7 @@ export interface SourceDomRegionMetric {
   textPreview: string
   elementCount: number
   bytes: number
-  complexity: "low" | "medium" | "high"
+  complexity: (typeof REGION_COMPLEXITIES)[number]
 }
 
 export interface SourceBounds {
@@ -187,11 +189,9 @@ export interface SourceDomRenderContext {
   regionNameCounts: Map<string, number>
   currentImports: Map<string, string>
   currentImportPrefix: string
-  extractRegions: boolean
   regionDepth: number
   maxRegionDepth: number
   maxRegionCount: number
-  omitSourceProvenanceAttributes: boolean
 }
 
 export interface SourceRegionRenderRef {

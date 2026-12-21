@@ -1,11 +1,11 @@
 ---
 name: commercial-legal-workflow
-description: Execute the binding commercial legal evidence chain with one typed Artifact per owner, two parallel analyses, independent review, and canonical report delivery.
+description: Use the suggested commercial legal evidence chain with one typed Artifact per owner, two parallel analyses, independent review, and canonical report delivery.
 ---
 
 # Commercial Legal workflow
 
-Use only `commercial-legal-review`. Reference nodes are optional; independent occurrences may reuse a capability. The contract and regulatory analysts are an example of independent parallel work and both begin only after the authority dossier reaches terminal success. The strategy counsel joins both branches. The fact checker directly verifies only the strategy counsel's single synthesized output. The report writer begins only after that independent audit.
+`commercial-legal-review` is an optional collaboration example. Reference nodes are optional; independent occurrences may reuse a capability. The contract and regulatory analysts are an example of independent parallel work and both begin only after the authority dossier reaches terminal success. The strategy counsel joins both branches. The fact checker directly verifies only the strategy counsel's single synthesized output. The report writer begins only after that independent audit.
 
 Every worker uses `artifact_search` without a text query to enumerate the complete current Task catalog, reads each chosen immutable locator completely, and selects every semantic source. Domain outputs use the package's commercial legal artifact publication tool mounted for the publishing role; do not duplicate them through generic `artifact_publish`. Dispatch prose carries scope and intent, never Artifact bodies or locators.
 

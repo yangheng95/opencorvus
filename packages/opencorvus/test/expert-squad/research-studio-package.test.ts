@@ -1,3 +1,4 @@
+import { shippedPackage } from "./shipped-package-fixture"
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
@@ -7,7 +8,7 @@ import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-res
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
 import { ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS } from "../../src/agent/tool-pool-data"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory } from "../fixture/memory"
 
 const packageRoot = path.resolve(
   import.meta.dir,
@@ -50,7 +51,7 @@ describe("Research Studio report-quality package", () => {
   })
 
   test("projects the package Skill to every report evidence owner", { timeout: 30_000 }, async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -59,7 +60,7 @@ describe("Research Studio report-quality package", () => {
           projectDirectory: project.path,
           config,
         })
-        const sourcePackage = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
+        const sourcePackage = shippedPackage("research-studio")
         const agents = await Promise.all(
           ["research-studio-analyst", "research-studio-fact-checker", "research-studio-writer"].map((agentID) =>
             PromptProfileResolver.resolveWorkerCapability({

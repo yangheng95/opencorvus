@@ -1,3 +1,4 @@
+import { isChildPath } from "./project-path"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { type SourceInputProvenance } from "./project-model"
@@ -22,12 +23,7 @@ export async function assertWebpageEvidenceInputs(webpageEvidenceDir: string): P
 
 export function recordConsumedSourceInput(provenance: SourceInputProvenance, filePath: string): void {
   const relativePath = path.relative(provenance.rootDir, filePath)
-  if (
-    relativePath === "" ||
-    relativePath === ".." ||
-    relativePath.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relativePath)
-  ) {
+  if (!isChildPath(relativePath)) {
     throw new Error(`Source-project input is outside webpage evidence root: ${filePath}`)
   }
   provenance.consumedPaths.add(relativePath.split(path.sep).join(path.posix.sep))

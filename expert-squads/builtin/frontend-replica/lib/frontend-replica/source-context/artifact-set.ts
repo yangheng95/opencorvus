@@ -1,3 +1,4 @@
+import { readCompiledWebpageEvidence } from "../compiled-assets"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -101,7 +102,9 @@ function snapshotIdentity(
 }
 
 export async function sourceContextPublicationFiles(root: string): Promise<TaskArtifactPublicationFile[]> {
-  const files: TaskArtifactPublicationFile[] = []
+  const { assetGraph } = await readCompiledWebpageEvidence(root)
+  const files: TaskArtifactPublicationFile[] = ["assets/manifest.json", ...assetGraph.assets.map(asset => asset.path)]
+    .map(path => ({ tree: FRONTEND_REPLICA_SOURCE_CONTEXT_TREE, path, media_type: sourceContextMediaType(path) }))
   await visit(root, "", files)
   return files.sort((left, right) => compareTaskArtifactPathsByUTF8(left.path, right.path))
 }
@@ -114,6 +117,7 @@ async function visit(root: string, relativeDirectory: string, files: TaskArtifac
   for (const entry of entries) {
     const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
+      if (relativePath === "assets") continue
       await visit(root, relativePath, files)
       continue
     }
@@ -140,6 +144,7 @@ function sourceContextMediaType(relativePath: string): string {
     ".ico": "image/x-icon",
     ".jpeg": "image/jpeg",
     ".jpg": "image/jpeg",
+    ".js": "text/javascript",
     ".json": "application/json",
     ".md": "text/markdown",
     ".otf": "font/otf",

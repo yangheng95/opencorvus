@@ -1,3 +1,4 @@
+import type { CompiledWebpageAssetGraph } from "@opencorvus-ai/plugin"
 import {
   type SourceProjectData,
   type SourceTable,
@@ -25,7 +26,7 @@ export function buildSourceProjectData(input: {
   sourceSkeleton: string
   contentModel: unknown
   componentTree: unknown
-  assetManifest: unknown
+  assetManifest: CompiledWebpageAssetGraph
 }): SourceProjectData {
   const tables = readTables(input.contentModel)
   const lists = readLists(input.contentModel)
@@ -145,25 +146,8 @@ function readComponents(componentTree: unknown): SourceComponent[] {
   })
 }
 
-function readAssetRefs(assetManifest: unknown): SourceAssetRef[] {
-  const root = asRecord(assetManifest)
-  const assets = Array.isArray(root.assets) ? root.assets : Array.isArray(assetManifest) ? assetManifest : []
-  const refs: SourceAssetRef[] = []
-  for (const item of assets) {
-    const row = asRecord(item)
-    const id = readString(row.id)
-    const kind = readString(row.kind)
-    const assetPath = readString(row.path)
-    if (!id || !kind || !assetPath) continue
-    const ref: SourceAssetRef = { id, kind, path: assetPath }
-    const mime = readString(row.mime)
-    const semanticRole = readString(row.semanticRole)
-    const preview = sanitizeAssetPreview(readString(row.preview))
-    if (mime) ref.mime = mime
-    if (semanticRole) ref.semanticRole = semanticRole
-    if (preview) ref.preview = preview
-    if (typeof row.bytes === "number") ref.bytes = row.bytes
-    refs.push(ref)
-  }
-  return refs
+function readAssetRefs(assetManifest: CompiledWebpageAssetGraph): SourceAssetRef[] {
+  return assetManifest.assets.map(({ id, kind, path, mime, semanticRole, preview, bytes }) => ({
+    id, kind, path, mime, semanticRole, preview: sanitizeAssetPreview(preview), bytes,
+  }))
 }

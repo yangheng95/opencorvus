@@ -3,11 +3,11 @@ import {
   type SourceProjectLayoutWidthContract,
   type DocumentContext,
   type SourceDomRegionMetric,
+  REGION_COMPLEXITIES,
   type SourceProjectVisualIteration,
 } from "./project-model"
 import { GENERATED_FRONTEND_PACKAGE_PROFILE } from "./frontend-package-profile"
-import { renderHtmlAttributes } from "./dom-policy"
-import { escapeHtmlText } from "./document-context"
+import { renderHtmlAttributes, escapeHtmlText } from "./dom-policy"
 
 export function buildSourceProjectVisualIterationViewports(primary: {
   width: number
@@ -178,14 +178,29 @@ export function renderSourceClonePageTsx(): string {
 
 export function renderSourceDomRegionsTs(regions: SourceDomRegionMetric[]): string {
   return [
-    "export const sourceDomRegions = " + JSON.stringify(regions, null, 2) + " as const",
+    "export interface SourceDomRegionMetric {",
+    "  componentName: string",
+    "  filePath: string",
+    "  sourceNodeId?: string",
+    "  sourceSegmentId?: string",
+    "  sourceBounds?: { x: number, y: number, w: number, h: number }",
+    "  sourceComponentPattern?: { nodeId: string, kind?: string, signals?: Record<string, unknown> }",
+    "  tag: string",
+    "  heading?: string",
+    "  textPreview: string",
+    "  elementCount: number",
+    "  bytes: number",
+    "  complexity: " + REGION_COMPLEXITIES.map(value => JSON.stringify(value)).join(" | "),
+    "}",
+    "",
+    "export const sourceDomRegions: readonly SourceDomRegionMetric[] = " + JSON.stringify(regions, null, 2),
     "",
     'export const highComplexitySourceDomRegions = sourceDomRegions.filter((region) => region.complexity === "high")',
     "",
   ].join("\n")
 }
 
-export function renderStylesCss(input: { hasCriticalCss: boolean; hasFullCss: boolean }): string {
+export function renderStylesCss(input: { hasCriticalCss: boolean }): string {
   return [input.hasCriticalCss ? '@import "./styles/source-critical.css";' : "", "", ""].filter(Boolean).join("\n")
 }
 

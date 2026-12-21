@@ -6,7 +6,8 @@ import {
   type CompiledWebpageAttribute,
 } from "@opencorvus-ai/plugin"
 import { type WebCloneSourceSkeletonManifest, TRANSPARENT_TAGS } from "./skeleton-model"
-import { escapeAttr, escapeText, normalizeTag, isVoidTag, isSafeAttr, toPascalCase } from "./source-tree"
+import { escapeHtmlAttribute as escapeAttr, escapeHtmlText as escapeText } from "../dom-policy"
+import { normalizeTag, isVoidTag, isSafeAttr, toPascalCase } from "./source-tree"
 import { type WebCloneSegment } from "./schema"
 
 export function renderHtmlDocument(
@@ -193,11 +194,5 @@ export function countRenderedElements(node: CompiledWebpageNode): number {
   if (node.type === "element" && !webpageRenderFacts(node).render) return 0
   if (node.type === "element" && !TRANSPARENT_TAGS.has(tag)) count++
   for (const child of node.children ?? []) count += countRenderedElements(child)
-  return count
-}
-
-export function countComputedStyleRules(node: CompiledWebpageNode): number {
-  let count = node.type === "element" && node.layout?.styles && Object.keys(node.layout.styles).length > 0 ? 1 : 0
-  for (const child of node.children ?? []) count += countComputedStyleRules(child)
   return count
 }

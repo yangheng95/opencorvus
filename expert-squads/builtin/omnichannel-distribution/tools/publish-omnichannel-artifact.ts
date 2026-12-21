@@ -1,6 +1,7 @@
 // ABI means Application Binary Interface.
 
 import {
+  bindArtifactDeliveryResources,
   EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   inspectEngineArtifactEnvelope,
@@ -119,12 +120,20 @@ export default tool({
           : "Only omnichannel-distribution/delivery may publish file resources",
       )
     }
+    const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
+    if ("canonical_manifest_path" in payload) {
+      const root = payload.canonical_manifest_path.slice(0, payload.canonical_manifest_path.lastIndexOf("/") + 1)
+      bindArtifactDeliveryResources(artifactType, resources, [
+        { role: "canonical_manifest_path", path: payload.canonical_manifest_path, mediaType: "application/json" },
+        { role: "canonical_schedule_path", path: payload.canonical_schedule_path, mediaType: "text/csv" },
+        ...payload.channel_directories.map(path => ({ role: "channel_directories", path: root + path, directory: true })),
+      ])
+    }
     await selectExactArtifactSources(
       context.host.engineArtifacts,
       batch.reads,
       `Typed predecessors for ${artifactType}`,
     )
-    const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
     context.metadata({ title: `Omnichannel Distribution: ${artifactType.split("/")[1]}` })
     const publication = await context.host.engineArtifacts.publish({
       artifact_type: artifactType,

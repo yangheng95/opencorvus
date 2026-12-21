@@ -1,5 +1,4 @@
 import { type SourceNodeNamespace } from "./project-model"
-import { compiledWebpageReactProperty } from "@opencorvus-ai/plugin"
 
 export function renderHtmlAttributes(attrs: Record<string, string>): string {
   const parts = Object.entries(attrs)
@@ -17,7 +16,7 @@ export function inertSourceAttributes(
 ): Record<string, string> {
   const inert: Record<string, string> = {}
   for (const [name, value] of Object.entries(attrs)) {
-    if (isEventHandlerAttribute(namespace, name)) {
+    if (isEventHandlerAttribute(name)) {
       inert[inertAttributeName("data-source-event", name)] = value
       continue
     }
@@ -34,9 +33,8 @@ export function inertAttributeName(prefix: string, name: string): string {
   return `${prefix}-${name.toLowerCase().replace(/[^a-z0-9_.:-]+/g, "-")}`
 }
 
-export function isEventHandlerAttribute(namespace: SourceNodeNamespace, name: string): boolean {
-  const property = compiledWebpageReactProperty(namespace, name)
-  return property.defined && /^on[A-Z]/.test(property.property)
+export function isEventHandlerAttribute(name: string): boolean {
+  return /^on[a-z]/i.test(name)
 }
 
 export function isActiveSourceAttribute(
@@ -58,6 +56,10 @@ function sourceUrlScheme(value: string): string | undefined {
   const normalized = value.replace(/[\u0009\u000a\u000d]/g, "").replace(/^[\u0000-\u0020]+/, "")
   const separator = normalized.indexOf(":")
   return separator >= 0 ? normalized.slice(0, separator).toLowerCase() : undefined
+}
+
+export function escapeHtmlText(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 
 export function escapeHtmlAttribute(value: string): string {

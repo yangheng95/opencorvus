@@ -1,3 +1,4 @@
+import { shippedPackage } from "./shipped-package-fixture"
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
@@ -12,7 +13,7 @@ import { Instance } from "../../src/project/instance"
 import { Skill } from "../../src/skill/skill"
 import { SkillMount } from "../../src/skill/mounts"
 import { authorProjectExpertSquad, ExpertSquadAuthorParameters } from "../../src/tool/expert-squad-author"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory } from "../fixture/memory"
 import { agentCapabilityGrants, schedulerCapabilityGrants } from "./capability-grant-fixture"
 
 const packageRoot = path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", "squad-sdk")
@@ -89,7 +90,7 @@ describe("Generate Expert Squads expert squad", () => {
   test(
     "projects package-local methods and Host write tools only through the active Squad scheduler",
     async () => {
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -100,7 +101,7 @@ describe("Generate Expert Squads expert squad", () => {
             projectDirectory: project.path,
             config,
           })
-          const sourcePackage = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
+          const sourcePackage = shippedPackage("squad-sdk")
           const architectTurn = await PromptProfileResolver.resolveWorkerTurnProjection({
             projectDirectory: project.path,
             config,
@@ -260,7 +261,7 @@ describe("Generate Expert Squads expert squad", () => {
   )
 
   test("authors the visible positive contract with its package-owned typed publisher", async () => {
-    await using authoringProject = await memoryProject()
+    await using authoringProject = await memoryDirectory()
     const contract = JSON.parse(
       await readFile(path.join(packageRoot, "skills", "authoring", "references", "definition-contract.json"), "utf8"),
     )
@@ -306,7 +307,7 @@ describe("Generate Expert Squads expert squad", () => {
   })
 
   test("is available from a clean project catalog as an embedded system package", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const generatedSquads = await PromptProfileResolver.settingsDetail({
       projectDirectory: project.path,
       id: "squad-sdk",
@@ -326,7 +327,7 @@ describe("Generate Expert Squads expert squad", () => {
   test(
     "publishes a traceable generated Expert Squad into the current project catalog",
     async () => {
-      await using authoringProject = await memoryProject()
+      await using authoringProject = await memoryDirectory()
       const generatedID = "generated-project-contract"
       const trace = { taskID: "task_generated_project", sessionID: "session_generated_project" }
 

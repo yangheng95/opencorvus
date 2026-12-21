@@ -12,6 +12,9 @@ import type {
 import type { Hono } from "hono"
 
 export * from "./tool.js"
+export * from "./artifact-evidence.js"
+export * from "./png-evidence.js"
+export * from "./webpage-evidence.js"
 
 type OAuthCredential = Extract<Auth, { type: "oauth" }>
 

@@ -1,4 +1,4 @@
-import { tool } from "@opencorvus-ai/plugin"
+import { tool, validateArtifactEvidence } from "@opencorvus-ai/plugin"
 
 // ABI means Application Binary Interface. URL means Uniform Resource Locator.
 export const SeoGeoArtifactTypes = ["seo-geo/discovery-brief","seo-geo/source-dossier","seo-geo/search-analysis","seo-geo/generative-analysis","seo-geo/discoverability-strategy","seo-geo/audit","seo-geo/optimization-plan"] as const
@@ -14,12 +14,12 @@ const EvidenceSchema = tool.schema.object({
 
 const FindingSchema = tool.schema.object({
   finding: tool.schema.string().trim().min(1),
-  evidence_indexes: tool.schema.array(tool.schema.number().int().nonnegative()),
+  evidence_indexes: tool.schema.array(tool.schema.number().int().nonnegative()).min(1),
   confidence: tool.schema.enum(["high", "medium", "low"]),
 }).strict()
 
-export const SeoGeoArtifactPayloadSchema = tool.schema.object({
-  stage: tool.schema.string().trim().min(1),
+const payloadSchema = <T extends SeoGeoArtifactType>(type: T) => tool.schema.object({
+  stage: tool.schema.literal(type),
   scope: tool.schema.string().trim().min(1),
   as_of: tool.schema.string().trim().min(1),
   evidence: tool.schema.array(EvidenceSchema),
@@ -27,12 +27,12 @@ export const SeoGeoArtifactPayloadSchema = tool.schema.object({
   decisions: tool.schema.array(tool.schema.string().trim().min(1)),
   unknowns: tool.schema.array(tool.schema.string().trim().min(1)),
   resource_roles: tool.schema.array(tool.schema.object({ role: tool.schema.string().trim().min(1), path: tool.schema.string().trim().min(1) }).strict()),
-}).strict()
+}).strict().superRefine(validateArtifactEvidence)
 
 const seoGeoPublishInput = <T extends SeoGeoArtifactType>(artifactType: T) =>
   tool.schema.object({
     artifact_type: tool.schema.literal(artifactType),
-    payload: SeoGeoArtifactPayloadSchema,
+    payload: payloadSchema(artifactType),
   }).strict()
 
 export const SeoGeoPublishableArtifactInputSchema = tool.schema.discriminatedUnion("artifact_type", [
@@ -70,5 +70,5 @@ export const seoGeoArtifactDependencies = {
 
 export function parseSeoGeoArtifact(type: string, payload: unknown) {
   const artifactType = SeoGeoArtifactTypeSchema.parse(type)
-  return { artifactType, payload: SeoGeoArtifactPayloadSchema.parse(payload) }
+  return { artifactType, payload: payloadSchema(artifactType).parse(payload) }
 }

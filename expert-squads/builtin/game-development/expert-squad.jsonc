@@ -4,16 +4,16 @@
   "id": "game-development",
   "name": "Game Development Studio",
   "label": "Game Development Studio",
-  "description": "End-to-end game production studio uniting deterministic simulation kernels, permissive open-source asset curation and procedural audiovisual pipelines, multi-archetype AI Monte Carlo balance loops, and real visible desktop playtesting.",
-  "version": "2026.12.16.1",
+  "description": "Produces playable games and simulations with deterministic state transitions, verified assets, measured performance and real visible playtesting.",
+  "version": "2026.12.21.1",
   "product_pillars": [
     "code",
     "work"
   ],
   "readme": "README.md",
   "selector": {
-    "summary": "Use for full-stack playable game engineering combining deterministic physics/simulation, curated open-source visual and audio assets, AI numerical balance, and real visible desktop playtesting.",
-    "selection_guidance": "Select game-development when delivering a complete playable game or interactive simulation that requires deterministic game-loop mechanics, open-source sprite/tileset/font/audio curation plus procedural VFX and WebAudio mixing, content and AI balance iteration, 60 FPS frame-time optimization, and real visible desktop playtesting without UI automation shortcuts.",
+    "summary": "Produces playable games and simulations with deterministic state transitions, verified assets, measured performance and real visible playtesting.",
+    "selection_guidance": "Select for playable game development and verification against a user-defined game contract and target platform.",
     "instructions": "selector.md"
   },
   "capability_sets": {
@@ -56,7 +56,7 @@
           "capability:capability_set:platform:tool-registry:delegated-worker-base"
         ],
         "label": "Game Director & Systems Planner",
-        "description": "Freezes deterministic simulation interfaces, open-source asset license boundaries, non-overlapping module ownership, and milestone acceptance gates.",
+        "description": "Read the user’s game brief and existing project conventions.",
         "base_role": "delegated-worker",
         "prompt": "agents/game-systems-planner/system.md"
       },
@@ -66,7 +66,7 @@
           "capability:capability_set:platform:tool-registry:deep-research-base"
         ],
         "label": "Open-Source Asset & Audiovisual Scout",
-        "description": "Finds and audits redistributable open-source sprites, tilesets, icons, fonts, and audio packs with exact download URLs, licenses, and attribution strings.",
+        "description": "Identify the visual and audio resources needed for the chosen style, mechanics and target platform.",
         "base_role": "deep-research",
         "prompt": "agents/game-open-source-asset-researcher/system.md"
       },
@@ -76,7 +76,7 @@
           "capability:capability_set:platform:tool-registry:build-base"
         ],
         "label": "Simulation & Physics Kernel Engineer",
-        "description": "Implements the fixed-timestep deterministic simulation kernel, physics/optics/logistics solvers, save-reload replay hashing, 100k chaos fuzzing, and headless P99 optimization.",
+        "description": "Own the deterministic simulation in the project language.",
         "base_role": "build",
         "prompt": "agents/game-simulation-kernel-engineer/system.md"
       },
@@ -86,7 +86,7 @@
           "capability:capability_set:platform:tool-registry:build-base"
         ],
         "label": "Gameplay Content & Monte Carlo Balance Engineer",
-        "description": "Authors differentiated game entities, bosses, tech trees, relics, campaign levels, editor validators, autonomous AI bots, and multi-round Monte Carlo balance loops.",
+        "description": "Implement the requested content and progression with differentiated choices, readable feedback and achievable objectives.",
         "base_role": "build",
         "prompt": "agents/game-content-balance-engineer/system.md"
       },
@@ -100,7 +100,7 @@
           "capability:tool:platform:tool-registry:websearch"
         ],
         "label": "Audiovisual Client & Game-Feel Lead",
-        "description": "Vendors audited open-source assets locally, integrates isometric/WebGL2/Canvas2D rendering, WebAudio synthesis and mixing, responsive game-feel controls, localization, and offline distribution.",
+        "description": "Own integration of the simulation, presentation, controls and delivery build using the agreed target stack.",
         "base_role": "build",
         "prompt": "agents/game-audiovisual-client-engineer/system.md"
       },
@@ -110,7 +110,7 @@
           "capability:capability_set:platform:tool-registry:visual-qa-base"
         ],
         "label": "Live Desktop Playtester & Game-Feel Reviewer",
-        "description": "Plays the delivered build in a real visible desktop browser to audit visual hierarchy, depth sorting, WebAudio loudness and zero clipping, tactile controls, localization, and 60 FPS frame times.",
+        "description": "Independently play the actual delivered build in an isolated user-visible window on the requested platform, desktop by default.",
         "base_role": "visual-qa",
         "prompt": "agents/game-playtest-feel-reviewer/system.md"
       },
@@ -120,7 +120,7 @@
           "capability:capability_set:platform:tool-registry:delegated-worker-base"
         ],
         "label": "Deterministic & Release Integrity Reviewer",
-        "description": "Independently verifies replay hash determinism, save/reload identity, chaos fuzz survival, Monte Carlo balance gates, open-source license attribution, and zero-CDN offline completeness.",
+        "description": "Independently verify the delivered build, playable entry point and asset provenance.",
         "base_role": "delegated-worker",
         "prompt": "agents/game-release-integrity-reviewer/system.md"
       }
@@ -128,37 +128,37 @@
     "virtual_workflows": {
       "studio-delivery": {
         "label": "Full-Stack Studio Game Production",
-        "description": "Freeze shared simulation and asset contracts once, execute open-source asset scouting, deterministic kernel engineering, and content/AI balance in parallel, assemble the hybrid audiovisual client and offline bundle, and close with independent live desktop playtesting and deterministic integrity verification.",
+        "description": "Coordinate simulation, assets, content and client integration as needed, then independently verify the delivered build and actual play experience.",
         "nodes": {
           "game-systems-planner": {
             "agent_id": "game-systems-planner",
-            "description": "Freezes deterministic interfaces, open-source asset license boundaries, file ownership partitions, and milestone acceptance criteria.",
+            "description": "Read the user’s game brief and existing project conventions.",
             "depends_on": []
           },
           "game-open-source-asset-researcher": {
             "agent_id": "game-open-source-asset-researcher",
-            "description": "Audits permissive open-source visual, icon, font, and audio packs with exact URLs and license attribution.",
+            "description": "Identify the visual and audio resources needed for the chosen style, mechanics and target platform.",
             "depends_on": [
               "game-systems-planner"
             ]
           },
           "game-simulation-kernel-engineer": {
             "agent_id": "game-simulation-kernel-engineer",
-            "description": "Builds and verifies the deterministic fixed-timestep kernel, physics/optics solvers, chaos fuzzer, and headless P99 benchmarks.",
+            "description": "Own the deterministic simulation in the project language.",
             "depends_on": [
               "game-systems-planner"
             ]
           },
           "game-content-balance-engineer": {
             "agent_id": "game-content-balance-engineer",
-            "description": "Implements differentiated entities, bosses, campaign levels, editor validators, autonomous AI bots, and Monte Carlo balance rounds.",
+            "description": "Implement the requested content and progression with differentiated choices, readable feedback and achievable objectives.",
             "depends_on": [
               "game-systems-planner"
             ]
           },
           "game-audiovisual-client-engineer": {
             "agent_id": "game-audiovisual-client-engineer",
-            "description": "Vendors approved open-source assets locally, builds the hybrid renderer, WebAudio engine, tactile controls, localization, and integrated offline bundle.",
+            "description": "Own integration of the simulation, presentation, controls and delivery build using the agreed target stack.",
             "depends_on": [
               "game-open-source-asset-researcher",
               "game-systems-planner"
@@ -166,7 +166,7 @@
           },
           "game-playtest-feel-reviewer": {
             "agent_id": "game-playtest-feel-reviewer",
-            "description": "Conducts real visible 1440x900 desktop browser playtesting, inspecting screenshots, WebAudio AnalyserNode telemetry, game feel, and 60 FPS P99 performance.",
+            "description": "Independently play the actual delivered build in an isolated user-visible window on the requested platform, desktop by default.",
             "depends_on": [
               "game-audiovisual-client-engineer",
               "game-content-balance-engineer",
@@ -175,7 +175,7 @@
           },
           "game-release-integrity-reviewer": {
             "agent_id": "game-release-integrity-reviewer",
-            "description": "Independently audits replay hash determinism, 100k fuzzing, Monte Carlo balance ledgers, asset attributions, and zero-CDN offline release integrity.",
+            "description": "Independently verify the delivered build, playable entry point and asset provenance.",
             "depends_on": [
               "game-audiovisual-client-engineer",
               "game-content-balance-engineer",

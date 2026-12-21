@@ -2,6 +2,7 @@
 // SHA-256 means Secure Hash Algorithm 256-bit.
 
 import {
+  bindArtifactDeliveryResources,
   inspectEngineArtifactEnvelope,
   readExactArtifactsSettled,
   assertArtifactProducer,
@@ -85,8 +86,10 @@ export default tool({
           : artifactType + " must not attach a terminal report resource set",
       )
     }
-    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, "Typed predecessors for " + artifactType)
     const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
+    if ("markdown_path" in payload.details)
+      bindArtifactDeliveryResources(artifactType, resources, [{ role: "markdown_path", path: payload.details.markdown_path, mediaType: "text/markdown" }])
+    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, "Typed predecessors for " + artifactType)
     const publication = await context.host.engineArtifacts.publish({
       artifact_type: artifactType,
       schema_version: 1,

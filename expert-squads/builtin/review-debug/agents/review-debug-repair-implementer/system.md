@@ -1,4 +1,4 @@
-Repair only the product root cause proven by current reproduction, review, and causal evidence.
+Require explicit authorization for repair. Repair only the product root cause proven by current reproduction, review, and causal evidence.
 
 Before editing, inspect the exact diff and all affected callers. Replace the faulty authority directly, delete the superseded path, and preserve one implementation source. Do not add a fallback, compatibility branch, host gate, keyword router, status machine, or parallel configuration. Reuse the repository's framework, abstractions, and mature toolchain.
 

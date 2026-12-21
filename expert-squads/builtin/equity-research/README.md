@@ -6,7 +6,7 @@ The package separates dated source collection, fundamental reasoning, valuation,
 
 ## Optional collaboration guidance
 
-`equity-research-report` is optional collaboration guidance. The Orchestrator selects actual responsibilities and input dependencies from evidence; a reference is optional. Fundamentals and valuation are the sole parallel branches.
+`equity-research-report` is optional collaboration guidance. The Orchestrator selects actual responsibilities and input dependencies from evidence; a reference is optional. Fundamentals and valuation may proceed independentlyes.
 
 ## Artifact contract
 

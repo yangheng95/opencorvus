@@ -1,4 +1,4 @@
-import { tool } from "@opencorvus-ai/plugin"
+import { tool, validateArtifactEvidence } from "@opencorvus-ai/plugin"
 
 // ABI means Application Binary Interface. URL means Uniform Resource Locator.
 export const MarketingGrowthArtifactTypes = ["marketing-growth/growth-brief","marketing-growth/evidence-dossier","marketing-growth/audience-analysis","marketing-growth/channel-analysis","marketing-growth/growth-strategy","marketing-growth/audit","marketing-growth/campaign-plan"] as const
@@ -14,12 +14,12 @@ const EvidenceSchema = tool.schema.object({
 
 const FindingSchema = tool.schema.object({
   finding: tool.schema.string().trim().min(1),
-  evidence_indexes: tool.schema.array(tool.schema.number().int().nonnegative()),
+  evidence_indexes: tool.schema.array(tool.schema.number().int().nonnegative()).min(1),
   confidence: tool.schema.enum(["high", "medium", "low"]),
 }).strict()
 
-export const MarketingGrowthArtifactPayloadSchema = tool.schema.object({
-  stage: tool.schema.string().trim().min(1),
+const payloadSchema = <T extends MarketingGrowthArtifactType>(type: T) => tool.schema.object({
+  stage: tool.schema.literal(type),
   scope: tool.schema.string().trim().min(1),
   as_of: tool.schema.string().trim().min(1),
   evidence: tool.schema.array(EvidenceSchema),
@@ -27,12 +27,12 @@ export const MarketingGrowthArtifactPayloadSchema = tool.schema.object({
   decisions: tool.schema.array(tool.schema.string().trim().min(1)),
   unknowns: tool.schema.array(tool.schema.string().trim().min(1)),
   resource_roles: tool.schema.array(tool.schema.object({ role: tool.schema.string().trim().min(1), path: tool.schema.string().trim().min(1) }).strict()),
-}).strict()
+}).strict().superRefine(validateArtifactEvidence)
 
 const marketingGrowthPublishInput = <T extends MarketingGrowthArtifactType>(artifactType: T) =>
   tool.schema.object({
     artifact_type: tool.schema.literal(artifactType),
-    payload: MarketingGrowthArtifactPayloadSchema,
+    payload: payloadSchema(artifactType),
   }).strict()
 
 export const MarketingGrowthPublishableArtifactInputSchema = tool.schema.discriminatedUnion("artifact_type", [
@@ -70,5 +70,5 @@ export const marketingGrowthArtifactDependencies = {
 
 export function parseMarketingGrowthArtifact(type: string, payload: unknown) {
   const artifactType = MarketingGrowthArtifactTypeSchema.parse(type)
-  return { artifactType, payload: MarketingGrowthArtifactPayloadSchema.parse(payload) }
+  return { artifactType, payload: payloadSchema(artifactType).parse(payload) }
 }

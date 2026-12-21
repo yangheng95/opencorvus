@@ -14,7 +14,7 @@ import {
   SeoGeoArtifactTypes,
   parseSeoGeoArtifact,
 } from "@squads/seo-geo/lib/seo-geo/artifacts"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(async () => {
   await resetMemoryDatabase()
@@ -135,7 +135,7 @@ describe("Growth and discovery Expert Squad packages", () => {
     })
 
     test(`${definition.id} projects the exact workflow, Skills, and typed publisher`, async () => {
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       const packageRoot = path.resolve(
         import.meta.dir,
         "../../../..",

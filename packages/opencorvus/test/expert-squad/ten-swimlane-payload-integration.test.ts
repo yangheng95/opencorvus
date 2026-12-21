@@ -1,12 +1,12 @@
+import { shippedPackage } from "./shipped-package-fixture"
 import { afterAll, describe, expect, test } from "bun:test"
-import path from "node:path"
 import { Config } from "../../src/config/config"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
-import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
+import type { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
 import { payloadPackageSources } from "../../generated/expert-squad-payload"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { analyzeExpertSquadWorkflowTopology } from "@opencorvus-ai/sdk/expert-squad-authoring"
 import { agentCapabilityGrants, allCapabilityGrants, schedulerCapabilityGrants } from "./capability-grant-fixture"
 
@@ -27,8 +27,6 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
-const sourceRoot = (id: string) => path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", id)
-
 function projectedSkillCount(manifest: ExpertSquadRegistry.Manifest) {
   const refs = new Set<string>()
   for (const grants of allCapabilityGrants(manifest)) {
@@ -39,30 +37,25 @@ function projectedSkillCount(manifest: ExpertSquadRegistry.Manifest) {
 
 describe("Ten-swimlane generated payload integration", () => {
   test("publishes every new Skill-complete package in the generated Market payload", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const market = await ExpertSquadPackageManager.payloadMarket({ projectDirectory: project.path })
     const additions = market
       .filter((entry) => newSquadIDs.includes(entry.id as (typeof newSquadIDs)[number]))
       .map((entry) => ({ id: entry.id, skillCount: entry.skillCount }))
 
     expect(market).toHaveLength(payloadPackageSources.length)
-    const expected = await Promise.all(
-      [...newSquadIDs].sort().map(async (id) => {
-        const source = await ExpertSquadRegistry.loadSourcePackage(sourceRoot(id))
-        return { id, skillCount: projectedSkillCount(source.manifest) }
-      }),
-    )
+    const expected = [...newSquadIDs].sort().map((id) => ({ id, skillCount: projectedSkillCount(shippedPackage(id).manifest) }))
     expect(additions).toEqual(expected)
   })
 
   test("installs every generated package revision and projects its Skills to scheduler and workers", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         for (const id of newSquadIDs) {
-          const source = await ExpertSquadRegistry.loadSourcePackage(sourceRoot(id))
+          const source = shippedPackage(id)
           const receipt = await ExpertSquadPackageManager.installPayloadPackage({
             projectDirectory: project.path,
             id,
