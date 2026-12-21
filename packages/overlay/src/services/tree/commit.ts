@@ -1,3 +1,5 @@
+import type { VisibleMessageWithParts } from "@opencorvus-ai/sdk"
+import type { ConversationEvent, MessageFacts } from "./event-identity"
 import {
   projection,
   settlePendingCardTreeDisplayAggregates,
@@ -53,7 +55,7 @@ import { produce } from "solid-js/store"
 import { markCardStatsRemoved } from "../../store/card-tree-stats"
 import { timelineOrderKeyTime, requireTimelineOrderKeyDomain } from "../../utils/timeline-order"
 import { batch } from "solid-js"
-import { type PreparedConversationView, type MessageInfo } from "./contracts"
+import { type ConversationView, type PreparedConversationView, type MessageInfo } from "./contracts"
 import {
   validateIncomingFullMessage,
   retainMessageMetadata,
@@ -445,18 +447,18 @@ export function applyConversationTurnArtifacts(
   }
 }
 
-export function hydrateConversationView(view: any, transcript: any[]): void {
+export function hydrateConversationView(view: ConversationView, transcript: VisibleMessageWithParts[]): void {
   commitPreparedConversationView(prepareConversationView(view, transcript))
 }
 
-export function retireIncomingFullMessage(info: any): void {
+export function retireIncomingFullMessage(info: MessageFacts): void {
   if (!messages.has(info.id) && !pendingPartFirstMessages.has(info.id)) return
   handleMessageRemoved({ type: "message.removed", properties: { sessionID: info.sessionID, messageID: info.id } })
 }
 
 // ── Handlers ──
 
-export function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = {}): void {
+export function handleMessageUpdated(event: ConversationEvent, options: { metadataOnly?: boolean } = {}): void {
   const info = propsOf(event).info
   if (!info || typeof info !== "object") throw new Error("message.updated missing info")
 
@@ -617,7 +619,7 @@ export function handleMessageUpdated(event: any, options: { metadataOnly?: boole
   drainPendingSessionStatus(sessionID)
 }
 
-export function handleMessageRemoved(event: any): void {
+export function handleMessageRemoved(event: ConversationEvent): void {
   const p = propsOf(event)
   const sessionID = String(p.sessionID || "")
   const messageID = String(p.messageID || "")
@@ -660,7 +662,7 @@ export function handleMessageRemoved(event: any): void {
   syncSessionTopLevelVisibility(session)
 }
 
-export function handleMessageMoved(event: any): void {
+export function handleMessageMoved(event: ConversationEvent): void {
   const p = propsOf(event)
   const sourceSessionID = String(p.sourceSessionID || "")
   const info = p.info

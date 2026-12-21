@@ -1,3 +1,5 @@
+import type { SessionPromptData } from "@opencorvus-ai/sdk"
+import type { PromptAttachment } from "./attachment-reference"
 import {
   apiJson,
   assertApiAuthorityCurrent,
@@ -19,8 +21,10 @@ import {
   type SessionInboxView,
 } from "../store/session-inbox"
 
-export function sessionPromptParts(text: string, attachments: readonly any[], metadata?: Record<string, unknown>): any[] {
-  const parts: any[] = []
+type SessionPromptPart = NonNullable<SessionPromptData["body"]>["parts"][number]
+
+export function sessionPromptParts(text: string, attachments: readonly PromptAttachment[], metadata?: Record<string, unknown>): SessionPromptPart[] {
+  const parts: SessionPromptPart[] = []
   if (text.trim()) {
     parts.push({
       type: "text",
@@ -66,7 +70,7 @@ interface InboxPrompt {
   sessionID: string
   directory: string
   text: string
-  attachments?: readonly any[]
+  attachments?: readonly PromptAttachment[]
   metadata?: Record<string, unknown>
   model?: { providerID: string; modelID: string }
   composerDraftKey?: string

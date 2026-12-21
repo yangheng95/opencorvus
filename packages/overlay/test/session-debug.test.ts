@@ -251,7 +251,7 @@ describe("persisted chat debug bundle", () => {
       buildChatDebugBlob(
         { sessionID: "session-debug", title: "Debug", status: "idle", directory: "C:/project" },
         { kind: "session", id: "session-debug", directory: "C:/project" },
-        { cards: {}, order: [] } as any,
+        { cards: {}, order: [] },
         other,
       ),
     ).toThrow("Chat debug persistence belongs to other-session, expected session-debug")

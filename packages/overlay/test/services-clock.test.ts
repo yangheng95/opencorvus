@@ -25,13 +25,13 @@ test("multiple subscribers share one setInterval handle", () => {
   const originalClearInterval = globalThis.clearInterval
   let started = 0
   let cleared = 0
-  globalThis.setInterval = ((handler: any, ms?: number, ...rest: any[]) => {
+  globalThis.setInterval = ((...args: Parameters<typeof originalSetInterval>): ReturnType<typeof originalSetInterval> => {
     started += 1
-    return originalSetInterval(handler, ms, ...rest)
+    return originalSetInterval(...args)
   }) as typeof setInterval
-  globalThis.clearInterval = ((handle: any) => {
+  globalThis.clearInterval = ((...args: Parameters<typeof originalClearInterval>): ReturnType<typeof originalClearInterval> => {
     cleared += 1
-    return originalClearInterval(handle)
+    return originalClearInterval(...args)
   }) as typeof clearInterval
 
   try {

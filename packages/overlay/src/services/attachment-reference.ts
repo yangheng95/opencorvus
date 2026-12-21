@@ -1,3 +1,4 @@
+import type { ComposerAttachmentKind } from "./composer-attachment-capacity"
 import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 
 export interface StoredAttachmentReference {
@@ -6,6 +7,12 @@ export interface StoredAttachmentReference {
   mime: string
   size: number
   filename: string
+}
+
+export type PromptAttachment = Pick<StoredAttachmentReference, "url" | "mime"> & { filename?: string }
+
+export interface ChatAttachment extends StoredAttachmentReference {
+  kind: ComposerAttachmentKind
 }
 
 export interface StoredDirectoryReference extends StoredAttachmentReference {

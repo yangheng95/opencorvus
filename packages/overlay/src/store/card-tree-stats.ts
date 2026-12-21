@@ -1,3 +1,4 @@
+import type { CardPart } from "../utils/message-part"
 // ── Card Tree Stats Kernel ──
 //
 // Incrementally-maintained card-tree aggregates for collapsed bubble headers
@@ -74,7 +75,7 @@ function isSkillTool(key: string): boolean {
   return key === "skill" || /skill/.test(key)
 }
 
-function bumpForPart(part: any, counts: ActivityCounts): void {
+function bumpForPart(part: CardPart, counts: ActivityCounts): void {
   if (!part) return
   if (part.type === "text" || part.type === "reasoning") {
     if (String(part.text || "").trim()) counts.messages += 1
@@ -94,7 +95,7 @@ function bumpForPart(part: any, counts: ActivityCounts): void {
   counts.tools += 1
 }
 
-function partText(part: any): string {
+function partText(part: CardPart): string {
   if (!part) return ""
   if (part.type === "text") {
     return String(part.text || "").trim()

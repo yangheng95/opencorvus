@@ -566,7 +566,12 @@ function ExecutionEventRun(props: PartCollectionProps) {
         <div class="msg-work-details__body">
           <Index each={props.parts}>
             {(part) => {
-              const tool = createMemo(() => describeToolPart(part(), directory()))
+              const tool = createMemo(() => {
+                const value = part()
+                if (value.type !== "tool") return
+                const display = describeToolPart(value, directory())
+                return display && { ...display, part: value }
+              })
               return (
                 <div
                   class="msg-work-details__event"
@@ -621,7 +626,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                         </Show>
                         <div class="msg-work-details__event-content">
                           <InlineToolPart
-                            part={part()}
+                            part={display().part}
                             sources={props.contextSources}
                             mode="body"
                             headerDetail={props.parts.length > 1 ? toolIdentityDetail(display()) : undefined}

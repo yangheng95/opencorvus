@@ -71,13 +71,13 @@ function settingsTheme(input: Partial<OverlaySettings>): string {
   return DEFAULT_SETTINGS.theme
 }
 
-function sanitizeZoom(value: any): number {
+function sanitizeZoom(value: unknown): number {
   const n = parseFloat(String(value ?? ""))
   if (!Number.isFinite(n)) return 1
   return Math.min(1.6, Math.max(0.8, n))
 }
 
-function sanitizePaneWidth(value: any): number | null {
+function sanitizePaneWidth(value: unknown): number | null {
   const width = Math.round(Number(value))
   if (!Number.isFinite(width) || width <= 0) return null
   return width
@@ -97,7 +97,7 @@ function connectionOwnership(input: Partial<OverlaySettings>): boolean {
   return input.autoServer ?? (input.serverUrl === undefined && DEFAULT_SETTINGS.autoServer)
 }
 
-export function sanitizeProjectEditor(value: any): ProjectEditorID {
+export function sanitizeProjectEditor(value: unknown): ProjectEditorID {
   const text = String(value || "").trim()
   if (!text) return DEFAULT_SETTINGS.projectEditor
   const editor = PROJECT_EDITOR_IDS.find((id) => id === text)
@@ -333,7 +333,7 @@ export function bumpDirectoryEpoch(): void {
 
 // ── Directory helpers ──
 
-export function savedDirectoryValue(directory: any): string {
+export function savedDirectoryValue(directory: unknown): string {
   const next = typeof directory === "string" ? directory.trim() : ""
   return next
 }
@@ -372,7 +372,7 @@ export function bootstrapOverlaySettings(input: Partial<OverlaySettings> = setti
 
 // ── Workspace memory helpers ──
 
-export function workspaceRestoreDirectory(value: any): string {
+export function workspaceRestoreDirectory(value: unknown): string {
   const text = typeof value === "string" ? value.trim() : ""
   return text
 }

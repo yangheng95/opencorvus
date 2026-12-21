@@ -176,8 +176,8 @@ export function InteractionCard(props: InteractionCardProps) {
       ) {
         await loadBoard({ authority })
       }
-    } catch (err: any) {
-      setError(err?.message || String(err))
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : String(err))
       queueMicrotask(() => (errorElement ?? cardElement)?.focus())
     } finally {
       setBusy(false)

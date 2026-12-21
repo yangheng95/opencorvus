@@ -1,3 +1,4 @@
+import type { CardPart, ReviewReasoningPart } from "../../utils/message-part"
 import { sessionCardID, eventEmittedAt, propsOf, createSessionCardNode, roleTitleKey } from "./identity"
 import { terminalReviewOrderKeys, runningReviews } from "./indexes"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "../../utils/timeline-order"
@@ -248,10 +249,12 @@ export function handleReviewStreamChunk(event: ConversationEvent): void {
       "cards",
       cardID,
       "parts",
-      produce((parts: any[]) => {
-        const idx = parts.findIndex((p) => p?.partID === partID)
-        if (idx >= 0) {
-          parts[idx].text = String(parts[idx].text || "") + delta
+      produce((parts: CardPart[]) => {
+        const reasoning = parts.find((part): part is ReviewReasoningPart =>
+          part.type === "reasoning" && "partID" in part && part.partID === partID,
+        )
+        if (reasoning) {
+          reasoning.text += delta
         } else {
           parts.push({
             type: "reasoning",

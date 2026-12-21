@@ -1,3 +1,4 @@
+import type { Part } from "@opencorvus-ai/sdk"
 import { createSignal } from "solid-js"
 import {
   type MutableLiveSessionThroughput,
@@ -105,7 +106,7 @@ export function invalidateSettledThroughput(sessionID: string, messageID: string
 export function recordSessionSettledThroughput(
   sessionID: string,
   messageID: string,
-  part: any,
+  part: Part,
   source: "sse" | "hydrated",
   owner?: Pick<MessageInfo, "role" | "author">,
 ): void {

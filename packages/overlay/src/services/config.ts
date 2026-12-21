@@ -1,15 +1,15 @@
 // ── Config Service ──
 import type {
-  GlobalConfigGetResponse, HabitGuardConfig, SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
+  ConfigUpdateData, ConfigUpdateResponse, GlobalConfigGetResponse, HabitGuardConfig, SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
   ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult,
 } from "@opencorvus-ai/sdk"
 
 import { ApiError, apiJson, configure as configureApi, serverSettledRequest } from "./api"
 import { collectProjectLoadIssues } from "./project-load-issues"
-import { readConfigMutationReceipt } from "./config-mutation-receipt"
+import { type ConfigSnapshot, readConfigMutationReceipt } from "./config-mutation-receipt"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { appStore, currentConfigObservationRevision, recordConfigCommit, setAppStore, setConfigSnapshot, type ProjectLoadIssue } from "../store/app"
-import { beginConfigSnapshotRead, loadConfigInfo, loadProviderInfo } from "./config-load"
+import { requireObjectResponse, beginConfigSnapshotRead, loadConfigInfo, loadProviderInfo } from "./config-load"
 import { loadExtensions } from "./extensions"
 import { loadMeta } from "./meta"
 import { directoryScopedPath } from "./task-path"
@@ -19,6 +19,15 @@ import { createSignal } from "solid-js"
 import { AppLog } from "../utils/log"
 
 // ── Config Update ──
+
+export type EditableConfig = ConfigSnapshot
+export type ConfigMutator = (config: EditableConfig) => void
+
+// Objects are patched recursively, arrays are replaced whole, and null deletes a key.
+type MergePatch<T> = T extends readonly unknown[] ? T : T extends object
+  ? { [K in keyof T]?: MergePatch<T[K]> | null }
+  : T
+export type ConfigMergePatch = MergePatch<ConfigUpdateResponse> & NonNullable<ConfigUpdateData["body"]>
 
 export interface ConfigRequestOptions {
   authority?: ApiAuthority
@@ -66,7 +75,7 @@ function captureConfigWriter(options: ConfigRequestOptions, scope: "project" | "
 
 type ConfigWriter = ReturnType<typeof captureConfigWriter>
 
-function publishConfigReceipt(writer: ConfigWriter, observation: number, config: Record<string, unknown>): void {
+function publishConfigReceipt(writer: ConfigWriter, observation: number, config: ConfigSnapshot): void {
   if (!writer.ownsResponse()) return
   if (currentConfigObservationRevision() === observation) {
     recordConfigCommit(config)
@@ -80,13 +89,13 @@ function publishConfigReceipt(writer: ConfigWriter, observation: number, config:
   })
 }
 
-export function committedConfigFromError(error: unknown): Record<string, any> | undefined {
+export function committedConfigFromError(error: unknown): ConfigSnapshot | undefined {
   if (!(error instanceof ApiError)) return undefined
   return readConfigMutationReceipt(error.body)?.data.config
 }
 
 export type ProjectConfigWriteEvidence =
-  | { kind: "committed"; config: Record<string, unknown> }
+  | { kind: "committed"; config: ConfigSnapshot }
   | { kind: "conflict"; fields: string[] }
   | { kind: "rejected" | "unconfirmed" }
 
@@ -110,7 +119,7 @@ export function projectConfigWriteEvidence(error: unknown): ProjectConfigWriteEv
  * Send a partial config diff to the server (JSON Merge Patch).
  * Settles the write and updates the current configuration projection.
  */
-export async function patchConfig(diff: Record<string, any>, options: ConfigRequestOptions = {}): Promise<any> {
+export async function patchConfig(diff: NonNullable<ConfigUpdateData["body"]>, options: ConfigRequestOptions = {}): Promise<ConfigSnapshot> {
   if (!appStore.connected) throw new Error("Cannot patch config while disconnected")
   return await writeConfigPatch(captureConfigWriter(options, "project"), diff)
 }
@@ -129,7 +138,7 @@ export async function saveGlobalGuard(change: GuardEdit, authority: ApiAuthority
   } catch (error) {
     const receipt = error instanceof ApiError && error.status === 409 ? readConfigMutationReceipt(error.body) : undefined
     if (receipt?.name === "GlobalConfigCommittedReconcileError") {
-      return { kind: "committed" as const, config: receipt.data.config as GlobalConfigGetResponse, error }
+      return { kind: "committed" as const, config: receipt.data.config, error }
     }
     const rejected = error instanceof ApiError && (error.status === 400 ||
       (isRecord(error.body) && error.body.name === "NonCanonicalConfigFileError"))
@@ -138,9 +147,9 @@ export async function saveGlobalGuard(change: GuardEdit, authority: ApiAuthority
 }
 
 export async function patchGlobalConfig(
-  diff: Record<string, any>,
+  diff: ConfigMergePatch,
   options: Pick<ConfigRequestOptions, "ownsResponse" | "authority"> = {},
-): Promise<any> {
+): Promise<ConfigSnapshot> {
   if (!appStore.connected) throw new Error("Cannot patch global config while disconnected")
   return await writeConfigPatch(captureConfigWriter(options, "global"), diff)
 }
@@ -273,12 +282,12 @@ function mergePatchDiff(before: unknown, after: unknown): unknown {
 export function configDraftMergePatch(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
-): Record<string, unknown> | undefined {
+): ConfigMergePatch | undefined {
   const diff = mergePatchDiff(before, after)
   return isRecord(diff) ? diff : undefined
 }
 
-function configMergePatchIsReflected(current: unknown, patch: Record<string, unknown>): boolean {
+function configMergePatchIsReflected(current: unknown, patch: ConfigMergePatch): boolean {
   if (!isRecord(current)) return false
   return Object.entries(patch).every(([key, value]) => {
     if (value === null) return !Object.hasOwn(current, key)
@@ -288,7 +297,7 @@ function configMergePatchIsReflected(current: unknown, patch: Record<string, unk
 }
 
 /** Compare only fields owned by the submitted merge patch against a current read. */
-export function compareConfigMergePatch(current: unknown, patch: Record<string, unknown>): "matches" | "different" {
+export function compareConfigMergePatch(current: unknown, patch: ConfigMergePatch): "matches" | "different" {
   return configMergePatchIsReflected(current, patch) ? "matches" : "different"
 }
 
@@ -299,26 +308,26 @@ export function compareConfigMergePatch(current: unknown, patch: Record<string, 
  * that need the current state (e.g., conditional delete of nested keys).
  */
 export async function updateConfig(
-  mutator: (config: Record<string, any>) => void,
+  mutator: ConfigMutator,
   options: ConfigRequestOptions = {},
-): Promise<any> {
+): Promise<ConfigSnapshot> {
   return await updateConfigPath(captureConfigWriter(options, "project"), mutator)
 }
 
-export async function updateGlobalConfig(mutator: (config: Record<string, any>) => void, authority = captureApiAuthority()): Promise<any> {
+export async function updateGlobalConfig(mutator: ConfigMutator, authority = captureApiAuthority()): Promise<ConfigSnapshot> {
   return await updateConfigPath(captureConfigWriter({ authority }, "global"), mutator)
 }
 
 async function updateConfigPath(
   writer: ConfigWriter,
-  mutator: (config: Record<string, any>) => void,
-): Promise<any> {
+  mutator: ConfigMutator,
+): Promise<ConfigSnapshot> {
   const observation = currentConfigObservationRevision()
-  const current = await apiJson<Record<string, unknown>>(writer.path, { authority: writer.authority })
+  const current = requireObjectResponse(writer.path, await apiJson<ConfigSnapshot>(writer.path, { authority: writer.authority }))
   assertApiAuthorityCurrent(writer.authority)
-  const next = structuredClone(current || {})
+  const next = structuredClone(current)
   mutator(next)
-  const diff = configDraftMergePatch(current || {}, next)
+  const diff = configDraftMergePatch(current, next)
   if (diff === undefined) {
     if (writer.ownsResponse() && currentConfigObservationRevision() === observation)
       setConfigSnapshot(current)
@@ -332,17 +341,17 @@ async function updateConfigPath(
 
 async function writeConfigPatch(
   writer: ConfigWriter,
-  diff: Record<string, unknown>,
+  diff: NonNullable<ConfigUpdateData["body"]>,
   observation = currentConfigObservationRevision(),
-): Promise<Record<string, unknown>> {
-  let saved: Record<string, any>
+): Promise<ConfigSnapshot> {
+  let saved: ConfigSnapshot
   try {
-    saved = await apiJson(writer.path, serverSettledRequest({
+    saved = requireObjectResponse(writer.path, await apiJson<ConfigUpdateResponse>(writer.path, serverSettledRequest({
       authority: writer.authority,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(diff),
-    }))
+    })))
   } catch (error) {
     const committed = committedConfigFromError(error)
     if (committed) publishConfigReceipt(writer, observation, committed)

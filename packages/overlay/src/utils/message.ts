@@ -1,3 +1,4 @@
+import type { Part } from "@opencorvus-ai/sdk"
 // ── Message utilities ──
 // Canonical agent role classification and message display helpers.
 
@@ -103,11 +104,11 @@ export function normalizeAgentRole(name: string): AgentRole {
 
 // ── Part ordering ──
 
-export function orderedMessageParts(message: any): any[] {
+export function orderedMessageParts(message: { parts: readonly Part[] }): Part[] {
   const parts = Array.isArray(message?.parts) ? message.parts.filter(isCardBodyMessagePart) : []
   if (parts.length < 2) return parts
-  const reasoning: any[] = []
-  const rest: any[] = []
+  const reasoning: Part[] = []
+  const rest: Part[] = []
   for (const part of parts) {
     if (part?.type === "reasoning") reasoning.push(part)
     else rest.push(part)

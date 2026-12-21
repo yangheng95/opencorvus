@@ -1,3 +1,4 @@
+import type { CardPart } from "../utils/message-part"
 import { createMemo, createResource, createSignal, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
@@ -26,7 +27,7 @@ import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
 
 type Delivery = { id: string; title: string; description: string } & (
   | { kind: "resource"; taskID: string; locator: ArtifactReadLocator; snapshotLabel?: string }
-  | { kind: "interactive"; part: any }
+  | { kind: "interactive"; part: Extract<CardPart, { type: "interactive-artifact" }> }
 )
 
 function inventory() {

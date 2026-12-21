@@ -196,7 +196,7 @@ describe("assistant decision projection", () => {
       editPaths: ["review"],
       summary: skill.description,
     })
-    const critic = { verdict: "rejected", reason: "evidence", notes: "Verify the change" }
+    const critic = { verdict: "rejected" as const, reason: "evidence", notes: "Verify the change" }
     expect(parseRsiAssistantDisplay(message(1, { participant: "critic", content: JSON.stringify(critic) }))).toEqual(
       critic,
     )
@@ -204,7 +204,12 @@ describe("assistant decision projection", () => {
 
   test("classifies plain and incomplete text for direct display", () => {
     for (const content of ["Review complete", '{"title":', '{"extra":42}']) {
-      expect(parseRsiAssistantDisplay(message(1, { content }))).toBeNull()
+      const streamed = apply(snapshot(message(1)), {
+        type: "message.delta", correlationID: "c", id: "m1", field: "content", delta: content, timeUpdated: 4,
+      })!
+      const projected = streamed.messages[0]!
+      expect(parseRsiAssistantDisplay(projected)).toBeNull()
+      expect(projected).toMatchObject({ id: "m1", role: "assistant", content, timeUpdated: 4 })
     }
   })
 })

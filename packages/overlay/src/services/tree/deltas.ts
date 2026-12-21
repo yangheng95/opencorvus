@@ -1,4 +1,5 @@
-import type { ConversationEvent } from "./event-identity"
+import type { Part } from "@opencorvus-ai/sdk"
+import type { ConversationEvent, MessageFacts } from "./event-identity"
 import { cancelConversationDeltas, scheduleConversationDeltas } from "../conversation-deltas"
 import {
   propsOf,
@@ -162,7 +163,7 @@ function messageOrderKeyTime(eventType: string, messageID: string, orderKey: str
   return timelineOrderKeyTime(orderKey, `${eventType} ${messageID}`)
 }
 
-function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta } = {}): EnsuredPartProjection | null {
+function ensurePartProjection(part: Part, opts: { routeMeta?: PartEventRouteMeta } = {}): EnsuredPartProjection | null {
   if (!part || typeof part !== "object") throw new Error("message.part.updated missing part")
   const partID = String(part.id || "")
   const messageID = String(part.messageID || "")
@@ -326,7 +327,7 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
 
   upsertPart(session, messageID, cardID, partID, { ...part, orderKey: partOrderKey })
   if (part.type === "tool") {
-    const toolStatus = String(part.state?.status || "")
+    const toolStatus = part.state?.status
     if (toolStatus === "pending" && typeof part.state?.raw === "string") {
       recordSessionLiveOutput(sessionID, messageID, partID, part.state.raw, factOwner)
     } else if (toolStatus === "running" || toolStatus === "completed" || toolStatus === "error") {
@@ -335,8 +336,7 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
   } else if (
     (part.type === "text" || part.type === "reasoning") &&
     typeof part.text === "string" &&
-    part.kind !== "context" &&
-    part.source !== "system"
+    (part.type === "reasoning" || (part.kind !== "context" && part.source !== "system"))
   ) {
     recordSessionLiveOutput(sessionID, messageID, partID, part.text, factOwner)
   }
@@ -348,7 +348,7 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
   return { session, cardID, partID, messageID, sessionID, displayRole, createdMessageTurn }
 }
 
-export function handlePartUpdated(event: any): void {
+export function handlePartUpdated(event: ConversationEvent): void {
   const props = propsOf(event)
   const part = props.part
   const envelopeMessageID = String(part?.messageID || "")
@@ -383,7 +383,7 @@ export function handlePartUpdated(event: any): void {
   syncSessionTopLevelVisibility(session)
 }
 
-export function projectPersistedConversationPart(info: any, part: any): void {
+export function projectPersistedConversationPart(info: MessageFacts, part: Part): void {
   if (!part || typeof part !== "object") throw new Error("persisted message part missing part")
   const messageID = String(part.messageID || "")
   const sessionID = String(part.sessionID || "")
@@ -418,7 +418,7 @@ export function projectPersistedConversationPart(info: any, part: any): void {
   syncSessionTopLevelVisibility(session)
 }
 
-export function handlePartRemoved(event: any): void {
+export function handlePartRemoved(event: ConversationEvent): void {
   const p = propsOf(event)
   const sessionID = String(p.sessionID || "")
   const partID = String(p.partID || "")

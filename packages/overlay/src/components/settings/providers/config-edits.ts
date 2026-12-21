@@ -1,4 +1,6 @@
-export function removeProjectApiKeyOverride(cfg: Record<string, any>, providerId: string): void {
+import type { EditableConfig } from "../../../services/config"
+
+export function removeProjectApiKeyOverride(cfg: EditableConfig, providerId: string): void {
   const providers =
     cfg.provider && typeof cfg.provider === "object" && !Array.isArray(cfg.provider) ? cfg.provider : null
   if (!providers) return
@@ -19,7 +21,7 @@ export function removeProjectApiKeyOverride(cfg: Record<string, any>, providerId
   if (Object.keys(providers).length === 0) delete cfg.provider
 }
 
-export function removeDisabledProvider(cfg: Record<string, any>, providerId: string): void {
+export function removeDisabledProvider(cfg: EditableConfig, providerId: string): void {
   if (!Array.isArray(cfg.disabled_providers)) return
   cfg.disabled_providers = cfg.disabled_providers.filter((id: unknown) => id !== providerId)
   if (cfg.disabled_providers.length === 0) delete cfg.disabled_providers

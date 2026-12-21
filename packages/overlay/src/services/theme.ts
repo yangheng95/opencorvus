@@ -59,7 +59,7 @@ const systemThemeMedia: MediaQueryList | null =
 // ── sanitizeTheme ──
 // Validate against the canonical palette identifiers.
 
-export function sanitizeTheme(value: any): string {
+export function sanitizeTheme(value: unknown): string {
   return sanitizeThemeForHost(value)
 }
 
@@ -68,7 +68,7 @@ export function sanitizeTheme(value: any): string {
 // - NaN → 1
 // - clamp to [MIN_UI_ZOOM (0.8), MAX_UI_ZOOM (1.6)]
 
-export function sanitizeZoom(value: any): number {
+export function sanitizeZoom(value: unknown): number {
   const next = Number.parseFloat(String(value ?? ""))
   return Number.isFinite(next) ? Math.min(Math.max(next, MIN_UI_ZOOM), MAX_UI_ZOOM) : 1
 }

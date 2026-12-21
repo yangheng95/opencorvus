@@ -1,3 +1,4 @@
+import type { panelMessage } from "../services/chat"
 import type { ComposerExpertSquadPackage, ComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
 import type { JSX } from "solid-js"
 import { type AcceptedSessionInput } from "../store/messages"
@@ -11,18 +12,11 @@ import type {
 } from "../services/expert-squad"
 import { type SessionInboxLane } from "../store/session-inbox"
 import { type ComposerReferenceOrigin } from "./ComposerReferenceSelector"
-import { type ComposerAttachmentKind } from "../services/composer-attachment-capacity"
+import type { ChatAttachment } from "../services/attachment-reference"
 import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { WorkLedgerKind } from "../services/work-ledger"
 
-export interface ChatAttachment {
-  kind: ComposerAttachmentKind
-  sha: string
-  mime: string
-  url: string
-  filename: string
-  size: number
-}
+export type { ChatAttachment }
 
 export function sameAttachmentReferences(left: readonly ChatAttachment[], right: readonly ChatAttachment[]): boolean {
   return left.length === right.length && left.every((item, index) => {
@@ -91,7 +85,7 @@ export interface ChatComposerProps {
     directives: ComposerSubmitDirectives,
     submission: ComposerSubmissionCallbacks,
     authority: ApiAuthority,
-  ) => void | Promise<void>
+  ) => void | Promise<void> | ReturnType<typeof panelMessage>
   /** A real accepted input still owned by this displayed composer. */
   onAcceptedSubmit: () => void
   /** Resolve and activate the Project that owns a real attachment upload. */

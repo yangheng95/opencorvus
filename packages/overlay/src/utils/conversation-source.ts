@@ -22,8 +22,9 @@ export type ConversationSourcePart = {
   range?: SourceFilePart["range"]
 }
 
-export function isConversationSourcePart(part: any): part is ConversationSourcePart {
-  return part?.type === "source-url" || part?.type === "source-document" || part?.type === "source-file"
+export function isConversationSourcePart<T>(part: T): part is T & ConversationSourcePart {
+  if (!part || typeof part !== "object" || !("type" in part)) return false
+  return part.type === "source-url" || part?.type === "source-document" || part?.type === "source-file"
 }
 
 /** Resolve a shorthand line citation only from earlier evidence in its own answer. */

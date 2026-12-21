@@ -1,3 +1,4 @@
+import type { SessionInboxEntry } from "@opencorvus-ai/sdk"
 import { batch } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { onAuthChange } from "../services/api-state"
@@ -5,23 +6,7 @@ import { onAuthChange } from "../services/api-state"
 export type SessionInboxLane = "next_turn" | "next_step"
 export type BusyEnterBehavior = "queue" | "steer"
 
-export interface SessionInboxEntry {
-  id: string
-  sessionID: string
-  requestID?: string
-  lane: SessionInboxLane
-  sourceKind: "user" | "mission" | "goal_controller" | "subagent" | "tool_context"
-  author: string
-  agent: string
-  model?: { providerID: string; modelID: string }
-  parts: Array<Record<string, any>>
-  metadata?: Record<string, unknown>
-  textPreview: string
-  editable: boolean
-  attachmentCount: number
-  timeCreated: number
-  timeUpdated: number
-}
+export type { SessionInboxEntry }
 
 export interface SessionInboxCapabilities {
   enqueue: boolean
@@ -96,8 +81,7 @@ onAuthChange(() => clearSessionInboxState())
 
 export function entryEditableText(entry: SessionInboxEntry): string {
   return entry.parts
-    .filter((part) => part?.type === "text" && typeof part.text === "string")
-    .map((part) => part.text)
+    .flatMap((part) => part?.type === "text" && typeof part.text === "string" ? [part.text] : [])
     .join("\n\n") || entry.textPreview
 }
 

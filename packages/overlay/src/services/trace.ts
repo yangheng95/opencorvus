@@ -16,8 +16,8 @@ export interface TraceEvent {
   taskID?: string
   agentName?: string
   agentMode?: string
-  payload?: Record<string, any>
-  [key: string]: any
+  payload?: Record<string, unknown>
+  [key: string]: unknown
 }
 
 export type TraceFetchResult =

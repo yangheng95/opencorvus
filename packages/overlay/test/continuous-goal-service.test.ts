@@ -73,8 +73,11 @@ for (const kind of ["chat", "task", "mission"] as const)
 
 test("an existing owner with no goal returns the explicit empty projection", async () => {
   responder = async () => ready(null)
-  expect(await loadContinuousGoal({ kind: "chat", id: "session-1", directory }, captureApiAuthority())).toBeNull()
-  expect(requests[0]).toMatchObject({ path: "continuous-goal/chat/session-1", method: "GET", query: { directory } })
+  const result = await loadContinuousGoal({ kind: "chat", id: "session/one", directory }, captureApiAuthority())
+  expect(result).toBeNull()
+  expect(requests.map(({ path, method, query }) => ({ path, method, directory: query?.directory }))).toEqual([
+    { path: "continuous-goal/chat/session%2Fone", method: "GET", directory },
+  ])
 })
 
 test("creation transmits the explicit objective, budgets and idempotent request identity", async () => {

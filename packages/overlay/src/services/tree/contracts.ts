@@ -1,4 +1,5 @@
-import type { EventMessagePartDelta, HabitGuardReview } from "@opencorvus-ai/sdk"
+import type { MessageFacts } from "./event-identity"
+import type { EventMessagePartDelta, HabitGuardReview, SessionConversationResponse, TaskConversationResponse, VisibleMessageWithParts } from "@opencorvus-ai/sdk"
 import { type ResolvedStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { type ContextKind } from "../../utils/message-origin"
 import { type CardStatus, type CardTerminalReason } from "../../store/card-tree"
@@ -318,8 +319,10 @@ export interface HydrateMessageMeta {
   time: number
 }
 
+export type ConversationView = TaskConversationResponse["view"] | SessionConversationResponse["view"]
+
 export interface PreparedConversationView {
-  transcriptByMessageID: Map<string, any>
+  transcriptByMessageID: Map<string, VisibleMessageWithParts & { info: MessageFacts }>
   ordered: HydrateMessageMeta[]
   metadataOnlyMessages: MessageInfo[]
 }

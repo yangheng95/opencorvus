@@ -1,3 +1,4 @@
+import type { ProviderConfig, ProviderListResponse } from "@opencorvus-ai/sdk"
 import type { Accessor, Setter } from "solid-js"
 import { formatNumber, t, tc } from "../../../utils/i18n"
 import { appStore, type ProviderLoadIssue } from "../../../store/app"
@@ -49,22 +50,7 @@ export function providerStatusTone(tone: string | undefined): BadgeTone {
   return "neutral"
 }
 
-interface ProviderModel {
-  name: string
-  tool_call: boolean
-}
-
-interface CustomProvider extends Record<string, unknown> {
-  name: string
-  api: string
-  npm?: string
-  env: string[]
-  options?: {
-    apiKey?: string
-    [key: string]: unknown
-  }
-  models: Record<string, ProviderModel>
-}
+type CustomProvider = ProviderConfig & (Required<Pick<ProviderConfig, "api">> | Required<Pick<ProviderConfig, "models">>)
 
 export function protocolDisplayLabel(npm: string | undefined): string {
   const value = typeof npm === "string" ? npm.trim() : ""
@@ -191,14 +177,14 @@ export interface ProvidersController {
   configuredUnavailable: Accessor<boolean>
 }
 
-export function providerConfigs(): Record<string, any> {
+export function providerConfigs(): Record<string, ProviderConfig> {
   const cfg = appStore.config
   const p = cfg?.provider
   if (!p || typeof p !== "object" || Array.isArray(p)) return {}
-  return p as Record<string, any>
+  return p
 }
 
-function isCustomProviderConfig(value: any): value is CustomProvider {
+function isCustomProviderConfig(value: ProviderConfig): value is CustomProvider {
   return (
     !!value &&
     typeof value === "object" &&
@@ -224,8 +210,8 @@ export function configProviders(): Record<string, CustomProvider> {
   return out
 }
 
-export function catalogProviders(): any[] {
-  const cat = appStore.providerCatalog as any
+export function catalogProviders(): ProviderListResponse["all"] {
+  const cat = appStore.providerCatalog
   return Array.isArray(cat?.all) ? cat.all : []
 }
 
@@ -279,8 +265,8 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
 export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string>) {
   const custom = new Set(Object.keys(configProviders()))
   return catalogProviders()
-    .filter((p: any) => p && typeof p.id === "string" && !custom.has(p.id))
-    .map((p: any) => {
+    .filter((p) => p && typeof p.id === "string" && !custom.has(p.id))
+    .map((p) => {
       const modelsKnown = !modelListIssue(p.id)
       const modelCount = modelsKnown ? modelsForProvider(p.id).length : 0
       const providerStatus = providerState(p.id)

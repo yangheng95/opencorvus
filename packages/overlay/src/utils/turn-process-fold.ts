@@ -1,7 +1,7 @@
 import type { CardNode, CardStatus } from "../store/card-tree"
 import { messageIDsForCardRuns, partitionCardMessageRuns, type CardMessageRun } from "./card-message-run"
 import { conversationSourceIdentity, isConversationSourcePart } from "./conversation-source"
-import { isCollapsedExecutionMessagePart } from "./message-part"
+import { type CardPart, isCollapsedExecutionMessagePart } from "./message-part"
 
 export interface CardDisplayGroup {
   runs: CardMessageRun[]
@@ -9,7 +9,7 @@ export interface CardDisplayGroup {
 }
 
 export interface CardDisplayProjectionInput {
-  parts: any[]
+  parts: CardPart[]
   collapsedContextMessageIDs?: string[]
   turnArtifacts?: CardNode["turnArtifacts"]
   messageFailures?: CardNode["messageFailures"]
@@ -97,7 +97,7 @@ function groupHasVisibleAnswer(
     if (turnArtifacts?.some((summary) => summary.messageID === run.messageID)) return true
     if (structuredResponses?.some((response) => response.messageID === run.messageID)) return true
     for (const part of run.parts) {
-      const type = String(part?.type || "")
+      const type = part?.type
       if (type === "text" && String(part?.text || "").trim()) return true
       if (type === "interactive-artifact" || type === "file") return true
     }

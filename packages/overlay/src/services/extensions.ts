@@ -9,6 +9,8 @@ import { directoryOwnedPath } from "./task-path"
 import type {
   GlobalSkillMarketSearchResponse,
   McpProjectStatusResponse,
+  McpStatusResponse,
+  SkillInstalledResponse,
   SkillMountsResponse,
   SkillUpdateData,
   SkillUpdateResponse,
@@ -27,7 +29,7 @@ export interface SkillDescriptor {
   source?: string
   source_type?: string
   builtin?: boolean
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export type SkillMarketCandidate = GlobalSkillMarketSearchResponse[number]
@@ -192,7 +194,7 @@ function errorMessage(error: unknown): string {
  */
 export async function loadExtensions(
   options: DirectoryOwnedRequestOptions = {},
-): Promise<{ skills: SkillDescriptor[]; mcp: Record<string, any>; issues: ExtensionLoadIssue[] }> {
+): Promise<{ skills: SkillDescriptor[]; mcp: McpStatusResponse; issues: ExtensionLoadIssue[] }> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
   assertApiAuthorityCurrent(options.authority)
   const [matrixResult, mcpResult] = await Promise.allSettled([loadSkillMountMatrix(options), loadMcpStatus(options)])
@@ -218,7 +220,7 @@ export async function loadExtensions(
 export async function loadInstalledSkills(options: DirectoryOwnedRequestOptions = {}): Promise<SkillDescriptor[]> {
   const authority = options.authority ?? captureApiAuthority()
   const directory = String(options.directory || "").trim()
-  const skills = await apiJson(directoryOwnedPath("skill/installed", { directory }), { authority })
+  const skills = await apiJson<SkillInstalledResponse>(directoryOwnedPath("skill/installed", { directory }), { authority })
   if (!Array.isArray(skills)) {
     throw new Error("skill/installed returned a non-array payload")
   }
@@ -264,9 +266,9 @@ export async function batchMountSkillToSquad(
     }))
 }
 
-export async function loadMcpStatus(options: DirectoryOwnedRequestOptions = {}): Promise<Record<string, any>> {
+export async function loadMcpStatus(options: DirectoryOwnedRequestOptions = {}): Promise<McpStatusResponse> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
-  const mcp = await apiJson(directoryOwnedPath("mcp", options), { authority: options.authority })
+  const mcp = await apiJson<McpStatusResponse>(directoryOwnedPath("mcp", options), { authority: options.authority })
   if (!mcp || typeof mcp !== "object" || Array.isArray(mcp)) {
     throw new Error("mcp returned a non-object payload")
   }

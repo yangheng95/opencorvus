@@ -27,7 +27,7 @@ export interface InteractionCardSeed {
   parts: InteractionPart[]
 }
 
-type Interaction = TaskBoard["interactions"][number] | QuestionInteraction | PermissionInteraction
+export type Interaction = TaskBoard["interactions"][number] | QuestionInteraction | PermissionInteraction
 
 function interactionTime(id: string, phase: string, time: unknown): number {
   if (typeof time !== "number" || !Number.isSafeInteger(time) || time <= 0)

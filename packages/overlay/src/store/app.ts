@@ -1,3 +1,4 @@
+import type { ConfigSnapshot } from "../services/config-mutation-receipt"
 // ── App Store ──
 // Application-level state: connection status, theme, locale, zoom, and log
 // entries. Complements the settings store with runtime/volatile state.
@@ -5,9 +6,9 @@
 import { createStore, reconcile } from "solid-js/store"
 import { batch } from "solid-js"
 import type { ApiAuthority } from "../services/host-transport"
-import type { EventProjectMemoryNoticeChanged, ExperimentalProjectMemoryGetResponse } from "@opencorvus-ai/sdk"
-import type { SkillInstalledResponse, SkillMountsResponse } from "@opencorvus-ai/sdk"
-import type { OverlayThemeID } from "@opencorvus-ai/transport-protocol"
+import type { EventProjectMemoryNoticeChanged, ExperimentalProjectMemoryGetResponse, GlobalHealthResponse } from "@opencorvus-ai/sdk"
+import type { McpStatusResponse, ProviderListResponse, SkillInstalledResponse, SkillMountsResponse } from "@opencorvus-ai/sdk"
+import type { OverlayServerInfo, OverlayThemeID } from "@opencorvus-ai/transport-protocol"
 
 // ── Types ──
 
@@ -89,7 +90,7 @@ export interface AppState {
    *  connection badge alongside the port so the operator can `kill <pid>` /
    *  `lsof -p <pid>` without scanning netstat. Undefined when the overlay
    *  is talking to an external server it didn't spawn. */
-  serverPid?: number
+  serverPid?: OverlayServerInfo["pid"]
   /** Applied palette after resolving the system preference. */
   theme: Exclude<OverlayThemeID, "system">
   locale: string
@@ -105,7 +106,7 @@ export interface AppState {
   localeSeq: number
   // ── App info ──
   /** Version reported by the current server's healthy probe; cleared on disconnect or authority change. */
-  coreVersion: string
+  coreVersion: GlobalHealthResponse["version"]
   /** Runtime-resolved on-disk paths the engine is using. Populated by
    *  /global/health response so debug tooling (task debug blob, support
    *  bundles) reads the actual single-source DB location instead of
@@ -113,7 +114,7 @@ export interface AppState {
   enginePaths: { database: string; data: string; home: string } | null
   // ── Server-side config (mirrors state.config) ──
   /** Full server-side config object as returned by the /config API */
-  config: any
+  config: ConfigSnapshot | null
   /** Independently settled config and channel catalogue load failures. */
   configLoadIssues: ConfigLoadIssue[]
   /** Non-fatal project bootstrap/reload failures, owned by their resource. */
@@ -126,7 +127,7 @@ export interface AppState {
   composerModelIssue: { error: unknown; retrying: boolean } | null
   // ── Providers ──
   /** LLM provider catalog from models.dev / server */
-  providerCatalog: any
+  providerCatalog: ProviderListResponse | null
   /** Current provider authentication status */
   providerAuth: import("@opencorvus-ai/sdk").ProviderAuthResponse | null
   /** Independently settled Provider resource and Provider-projection failures. */
@@ -139,15 +140,12 @@ export interface AppState {
   /** Channel catalog and read diagnostic for one project and connection. */
   channelCatalog: ChannelCatalogRead | null
   /** Installed skills list */
-  skills: any[]
+  skills: SkillInstalledResponse
   skillInventoryScope: SkillInventoryScope | null
   /** Agent skill mount matrix returned by /skill/mounts */
   skillMounts: SkillMountsResponse | null
   /** MCP (Model Context Protocol) configuration and runtime are independently published. */
-  mcp: Record<McpReadScope["kind"], { scope: McpReadScope; servers: Record<string, any> } | null>
-  // ── Memory / Knowledge (mirrors state.memoryFiles / state.memorySearchMode) ──
-  /** Memory file entries loaded from the server */
-  memoryFiles: any[]
+  mcp: Record<McpReadScope["kind"], { scope: McpReadScope; servers: McpStatusResponse } | null>
   /** Whether the memory panel is in search mode */
   memorySearchMode: boolean
   projectMemory: ProjectMemoryProjection | null
@@ -184,7 +182,6 @@ const DEFAULT_APP_STATE: AppState = {
   skillInventoryScope: null,
   skillMounts: null,
   mcp: { project: null, effective: null },
-  memoryFiles: [],
   memorySearchMode: false,
   projectMemory: null,
 }
@@ -205,13 +202,13 @@ export function currentConfigObservationRevision(): number {
 }
 
 /** Publish a complete accepted server configuration, including removed keys. */
-export function setConfigSnapshot(value: Record<string, unknown> | null): void {
+export function setConfigSnapshot(value: ConfigSnapshot | null): void {
   configObservationRevision += 1
   setAppStore("config", reconcile(value, { merge: false }))
 }
 
 /** Record the write even when its snapshot needs a current read before publication. */
-export function recordConfigCommit(value?: Record<string, unknown>): void {
+export function recordConfigCommit(value?: ConfigSnapshot): void {
   configCommitRevision += 1
   if (value === undefined) {
     configObservationRevision += 1
@@ -287,6 +284,6 @@ export function setSkillMounts(value: SkillMountsResponse | null): void {
   setAppStore("skillMounts", reconcile(value, { merge: false }))
 }
 
-export function setMcp(servers: Record<string, any>, scope: McpReadScope): void {
+export function setMcp(servers: McpStatusResponse, scope: McpReadScope): void {
   setAppStore("mcp", scope.kind, reconcile({ scope, servers }, { merge: false }))
 }

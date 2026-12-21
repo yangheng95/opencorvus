@@ -38,6 +38,7 @@ export interface InteractionData {
   title?: string
   body?: string
   status: string
+  response?: Record<string, unknown>
   sessionID?: string
   payload?: {
     mode?: string

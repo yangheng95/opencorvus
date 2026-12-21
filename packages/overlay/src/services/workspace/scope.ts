@@ -57,7 +57,7 @@ export function clearWorkspaceRuntime(): void {
  * Clear project-scoped state that is tied to a directory/connection rather
  * than a single task.
  * Mirrors workspace.js clearProjectScopeData.
- * NOTE: tasks, globalTasks, path, vcs, memoryFiles, memorySearchMode
+ * NOTE: tasks, globalTasks, path, vcs, memorySearchMode
  * live. Only the boardStore tasks field is managed here; the remaining
  * fields are owned by for now.
  */
@@ -92,7 +92,6 @@ export function clearProjectScopeData(): void {
     skillInventoryScope: null,
     skillMounts: null,
     mcp: { project: null, effective: null },
-    memoryFiles: [],
     memorySearchMode: false,
     projectMemory: null,
   })

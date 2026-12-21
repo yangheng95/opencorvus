@@ -92,6 +92,8 @@ interface TutorialOpenOwner {
   readonly trigger: HTMLButtonElement
 }
 
+type ChannelFields = Record<string, string | boolean>
+
 export default function ChannelsPanel(props: { directory: string }) {
   const nativeCommands = getHostTransport().capabilities.nativeCommands
   const canOpenTutorialDocs = createMemo(() => nativeCommands["open-url"])
@@ -99,7 +101,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   const [editingOwner, setEditingOwner] = createSignal<ReturnType<typeof currentProjectConfigRequestOptions> | null>(
     null,
   )
-  const [fieldValues, setFieldValues] = createSignal<Record<string, any>>({})
+  const [fieldValues, setFieldValues] = createSignal<ChannelFields>({})
   const [notice, setNotice] = createSignal<ChannelNotice | null>(null)
   const [noticeTone, setNoticeTone] = createSignal<ChannelNoticeTone>("success")
   const [noticeFormIdentity, setNoticeFormIdentity] = createSignal("catalog")
@@ -226,8 +228,9 @@ export default function ChannelsPanel(props: { directory: string }) {
     if (noticeTimer) clearTimeout(noticeTimer)
   })
 
-  function configValueForChannel(channelID: string, key: string): any {
-    return (appStore.config as any)?.channel?.[channelID]?.[key]
+  function configValueForChannel(channelID: string, key: string): unknown {
+    const channels: Record<string, Record<string, unknown>> = appStore.config?.channel ?? {}
+    return channels[channelID]?.[key]
   }
 
   function openEdit(channelID: string, trigger: HTMLButtonElement) {
@@ -239,7 +242,7 @@ export default function ChannelsPanel(props: { directory: string }) {
     invalidateSaveOwner()
     invalidateTutorialOwner()
     clearNotice()
-    const initial: Record<string, any> = {}
+    const initial: ChannelFields = {}
     for (const field of entry.fields) {
       const existing = configValueForChannel(entry.id, field.key)
       if (field.type === "boolean") {
@@ -321,7 +324,7 @@ export default function ChannelsPanel(props: { directory: string }) {
       return
     }
     if (savePending("channel", entry.id)) return
-    const values: Record<string, any> = {}
+    const values: ChannelFields = {}
     const currentValues = fieldValues()
     for (const field of entry.fields) {
       if (field.type === "boolean") {
@@ -497,7 +500,7 @@ export default function ChannelsPanel(props: { directory: string }) {
     }
   }
 
-  function handleFieldChange(key: string, value: any) {
+  function handleFieldChange(key: string, value: string | boolean) {
     channelEdits.advance()
     setFieldValues((prev) => ({ ...prev, [key]: value }))
   }

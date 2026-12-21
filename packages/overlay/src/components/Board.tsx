@@ -2,7 +2,7 @@
 // Solid.js components for requirements, goals, and acceptance evidence.
 // Data is read from boardStore (store/board.ts).
 
-import { createMemo, Match, Show, Switch } from "solid-js"
+import { type JSX, createMemo, Match, Show, Switch } from "solid-js"
 import { activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection } from "../services/task"
 import { localeTag, t } from "../utils/i18n"
@@ -34,7 +34,7 @@ interface TaskScopePanelShellProps {
   badgeText?: string
   badgeTone?: string
   badgeVariant?: "status" | "metric"
-  children: any
+  children: JSX.Element
 }
 
 function selectedTaskScopeBoard() {
@@ -165,7 +165,7 @@ export function RequirementsBoardPanel() {
   const badgeText = createMemo(() => {
     const rs = scope.requirements() ?? []
     if (rs.length > 0) {
-      const passed = rs.filter((r: any) => r.acceptance?.accepted === true).length
+      const passed = rs.filter((r) => r.acceptance?.accepted === true).length
       return `${passed.toLocaleString(localeTag())}/${rs.length.toLocaleString(localeTag())}`
     }
     return ""
@@ -173,7 +173,7 @@ export function RequirementsBoardPanel() {
   const badgeTone = createMemo(() => {
     const rs = scope.requirements() ?? []
     if (rs.length === 0) return ""
-    const passed = rs.filter((r: any) => r.acceptance?.accepted === true).length
+    const passed = rs.filter((r) => r.acceptance?.accepted === true).length
     return verdictTone({ passed, failed: 0, total: rs.length })
   })
 

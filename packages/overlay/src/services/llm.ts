@@ -4,7 +4,7 @@ import { directoryOwnedPath } from "./task-path"
 
 import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
-import type { ProviderAccountUsageCapability, ProviderAuthMethod, ProviderAuthPrompt, ProviderAuthResponse, ProviderConnectionTestResult } from "@opencorvus-ai/sdk"
+import type { ProviderListResponse, ProviderAccountUsageCapability, ProviderAuthMethod, ProviderAuthPrompt, ProviderAuthResponse, ProviderConnectionTestResult } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 
 // ── Local helpers ──
@@ -33,14 +33,7 @@ function providerAuthPath(providerID: string, operation: string, options: Provid
 
 // ── Types ──
 
-export interface ProviderEntry {
-  id: string
-  name?: string
-  key?: string
-  apiKeyConfigured?: boolean
-  env?: string[]
-  models?: Record<string, any>
-}
+export type ProviderEntry = ProviderListResponse["all"][number]
 
 export type AuthMethodItem = ProviderAuthMethod & { index: number }
 
@@ -131,7 +124,7 @@ export interface AuthDialogCallbacks {
 
 /** Find a provider entry by ID from the current catalog. */
 export function providerEntry(providerID: string): ProviderEntry | undefined {
-  return (appStore.providerCatalog?.all ?? []).find((item: any) => item.id === providerID) as ProviderEntry | undefined
+  return (appStore.providerCatalog?.all ?? []).find((item) => item.id === providerID)
 }
 
 /** Return the display name for a provider, falling back to its ID. */
@@ -304,7 +297,7 @@ export function sortedProviders(): SortedProvider[] {
  */
 export function modelsForProvider(providerID: string): string[] {
   const catalog = appStore.providerCatalog
-  const provider = (catalog?.all ?? []).find((p: any) => p.id === providerID)
+  const provider = (catalog?.all ?? []).find((p) => p.id === providerID)
   return Object.keys(provider?.models ?? {}).sort((a, b) => a.localeCompare(b))
 }
 
@@ -315,7 +308,7 @@ export function connectedModelOptions(): ConnectedModelOption[] {
     .flatMap((provider) =>
       Object.entries(provider.models ?? {})
         .map(([key, rawModel]) => {
-          const model = record(rawModel) ? rawModel : {}
+          const model: Partial<ProviderEntry["models"][string]> = record(rawModel) ? rawModel : {}
           const modelID = typeof model.id === "string" && model.id ? model.id : key
           const modelLabel = typeof model.name === "string" && model.name ? model.name : modelID
           const variants = record(model.variants) ? Object.keys(model.variants).sort() : []

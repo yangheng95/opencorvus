@@ -1,10 +1,10 @@
-import { isBoundaryMessagePart } from "./message-part"
+import { type CardPart, isBoundaryMessagePart } from "./message-part"
 
 export interface CardMessageRun {
   key: string
   messageID: string
   collapsedContext: boolean
-  parts: any[]
+  parts: CardPart[]
 }
 
 /** Presentation groups retain every persisted message represented by their parts. */
@@ -24,7 +24,7 @@ export function messageIDsForCardRuns(runs: readonly CardMessageRun[]): string[]
  * Boundary identity stays attached to the exact message while presentation
  * renders the card-level Agent identity only once. */
 export function partitionCardMessageRuns(
-  parts: any[],
+  parts: readonly CardPart[],
   collapsedMessageIDs: string[],
   projectedMessageIDs: string[] = [],
 ): CardMessageRun[] {

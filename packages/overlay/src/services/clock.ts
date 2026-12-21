@@ -47,7 +47,7 @@ function ensureVisibilityListener(intervalMs: number) {
   // Some test harnesses install a partial `document` stub on globalThis
   // with no addEventListener; skip attachment in that case rather than
   // crashing the first subscriber.
-  if (typeof (document as any).addEventListener !== "function") return
+  if (typeof document.addEventListener !== "function") return
   visibilityListenerAttached = true
   document.addEventListener("visibilitychange", () => {
     windowVisible = document.visibilityState === "visible"

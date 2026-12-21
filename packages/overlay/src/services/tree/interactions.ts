@@ -1,3 +1,4 @@
+import type { ConversationEvent } from "./event-identity"
 import {
   type QuestionInteraction,
   reuseQuestionInteraction,
@@ -14,7 +15,7 @@ import { batch } from "solid-js"
 import { interactionToCardSeeds } from "../../utils/interaction"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "../../utils/timeline-order"
 
-export function handleTaskChanged(event: any): void {
+export function handleTaskChanged(event: ConversationEvent): void {
   // Source of truth for task.request and interactions is boardStore.board — the
   // live overlay writes to it via applyBoardDelta / loadBoard, tests write via
   // the replay harness. Tree-writer just projects the current boardStore view
@@ -63,7 +64,7 @@ export function replaceStandaloneInteractions(
   rebuildCardHierarchy()
 }
 
-export function handleStandalonePermission(event: any): void {
+export function handleStandalonePermission(event: ConversationEvent): void {
   const source = boardStore.selectedSource
   if (source?.kind !== "session") return
   const props = propsOf(event)
@@ -87,7 +88,7 @@ export function handleStandalonePermission(event: any): void {
   rebuildCardHierarchy()
 }
 
-export function handleStandaloneQuestion(event: any): void {
+export function handleStandaloneQuestion(event: ConversationEvent): void {
   const source = boardStore.selectedSource
   if (source?.kind !== "session") return
   const type = String(event?.type || "")

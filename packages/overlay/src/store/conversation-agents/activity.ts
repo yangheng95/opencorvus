@@ -161,7 +161,7 @@ export function removedAfter(source: string, record: AgentActivityRecord, cursor
   const sequence = removedInputs.get(liveActivityPartKey(source, record.sessionID, record.inputMessageID || record.id, ""))
   return sequence !== undefined && (cursor === undefined || sequence > cursor)
 }
-export function rememberChange(source: string, session: string, message: string, part: string, event: any) {
+export function rememberChange(source: string, session: string, message: string, part: string, event: { sequence?: number }) {
   const sequence = Number(event.sequence)
   if (!Number.isSafeInteger(sequence) || sequence <= 0 || conversationAgentStore.taskID !== source) return
   const key = liveActivityPartKey(source, session, message, part)

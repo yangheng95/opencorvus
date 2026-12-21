@@ -3,7 +3,7 @@ import type { ProviderRemovalReceipt } from "@opencorvus-ai/sdk"
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { appStore, dismissProviderAuth, type ProviderLoadIssue } from "../../../store/app"
-import { committedConfigFromError, updateConfig, updateGlobalConfig } from "../../../services/config"
+import { type ConfigMutator, committedConfigFromError, updateConfig, updateGlobalConfig } from "../../../services/config"
 import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { boardStore } from "../../../store/board"
 import { loadProviderInfo } from "../../../services/config-load"
@@ -128,9 +128,9 @@ export function createProvidersController(): ProvidersController {
   async function updateActiveProviderConfig(
     providerID: string,
     directory: string,
-    mutator: (config: Record<string, any>) => void,
+    mutator: ConfigMutator,
     options: ReturnType<typeof providerLoadOptions>,
-  ): Promise<any> {
+  ): ReturnType<typeof updateConfig> {
     const observeCommit = () => {
       publishProviderMutation({
         authority: options.authority,

@@ -1,3 +1,8 @@
+import type { Part } from "@opencorvus-ai/sdk"
+import type { Board } from "../../store/board"
+import type { Interaction } from "../../utils/interaction"
+import type { PermissionInteraction } from "../../utils/permission-interaction"
+import type { QuestionInteraction } from "../../utils/question-interaction"
 import {
   type MessageInfo,
   type SessionInfo,
@@ -27,7 +32,7 @@ import { produce } from "solid-js/store"
 import { isUserStage } from "./identity"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "../../utils/timeline-order"
 import { normalizeToolPartRecord } from "../../utils/tool"
-import { isBoundaryMessagePart } from "../../utils/message-part"
+import { type CardPart, isBoundaryMessagePart } from "../../utils/message-part"
 
 export const projection = {
   latestTimelineMessage: undefined as MessageInfo | undefined,
@@ -53,7 +58,7 @@ export const movedMessageSources = new Map<string, { sourceSessionID: string; ta
 
 export const pendingSessionStatus = new Map<string, ProjectedSessionStatus>()
 
-export const standaloneInteractions = new Map<string, any>()
+export const standaloneInteractions = new Map<string, QuestionInteraction | PermissionInteraction>()
 
 export const bufferedPartDeltas = new Map<string, BufferedPartDelta>()
 
@@ -247,11 +252,11 @@ export function removeCardReferences(cardID: string): void {
 export function removeIndexedParts(
   session: SessionInfo,
   cardID: string,
-  shouldRemove: (part: any, index: number) => boolean,
+  shouldRemove: (part: CardPart, index: number) => boolean,
 ): number {
   const card = cardTreeStore.cards[cardID]
   const parts = Array.isArray(card?.parts) ? card.parts : []
-  const nextParts: any[] = []
+  const nextParts: CardPart[] = []
   const indexMap = new Map<number, number>()
   let removed = 0
   for (let i = 0; i < parts.length; i++) {
@@ -368,14 +373,14 @@ export function isMessageTurnCardID(cardID: string): boolean {
   return cardID.includes(":session:") && cardID.includes(":message:")
 }
 
-export function upsertPart(session: SessionInfo, messageID: string, cardID: string, partID: string, part: any): void {
+export function upsertPart(session: SessionInfo, messageID: string, cardID: string, partID: string, part: Part): void {
   const existing = session.partIndex.get(partID)
   const sameCard = existing !== undefined && existing.cardID === cardID
   if (existing && !sameCard) {
     throw new Error(`part ${partID} is already owned by card ${existing.cardID}`)
   }
   const previousPart = sameCard ? cardTreeStore.cards[cardID]?.parts?.[existing!.index] : undefined
-  const normalizedPart = normalizeToolPartRecord(part, previousPart) as any
+  const normalizedPart = normalizeToolPartRecord(part, previousPart)
   if (sameCard) {
     if (previousPart?.orderKey !== normalizedPart.orderKey) {
       throw new Error(`part ${partID} orderKey drift from existing part owner`)
@@ -388,7 +393,7 @@ export function upsertPart(session: SessionInfo, messageID: string, cardID: stri
   session.partIndex.set(partID, { cardID, index: newIdx })
 }
 
-function insertSessionPartByOrderKey(session: SessionInfo, messageID: string, cardID: string, part: any): number {
+function insertSessionPartByOrderKey(session: SessionInfo, messageID: string, cardID: string, part: Part): number {
   const current = cardTreeStore.cards[cardID]?.parts
   if (!Array.isArray(current)) {
     throw new Error(`insertSessionPartByOrderKey: card ${cardID} missing parts array`)
@@ -444,7 +449,7 @@ function insertSessionPartByOrderKey(session: SessionInfo, messageID: string, ca
   return insertionIndex
 }
 
-export function conversationInteractions(board: any): any[] {
+export function conversationInteractions(board: Board | null): Interaction[] {
   const boardInteractions = Array.isArray(board?.interactions) ? board.interactions : []
   return [...boardInteractions, ...standaloneInteractions.values()]
 }

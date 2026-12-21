@@ -32,6 +32,7 @@ export type MessageFacts = VisibleMessage & {
 type EventProperties = Record<string, unknown> &
   Partial<EventMessagePartDelta["properties"]> & {
     taskID?: string
+    inputMessageID?: EventAgentExecutionLifecycle["properties"]["inputMessageID"]
     info?: MessageFacts
     part?: Part
     parts?: Part[]

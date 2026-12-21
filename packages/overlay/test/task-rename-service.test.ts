@@ -1,7 +1,8 @@
+import { testBoardTask } from "./fixtures/timeline-order"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 
 interface Captured {
   path: string
@@ -20,6 +21,7 @@ globalThis.requestAnimationFrame = (callback) => {
 function fakeTransport(responder: Responder): HostTransport {
   return {
     kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
     async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
       return responder(req) as TransportResponse<T>
     },
@@ -29,7 +31,7 @@ function fakeTransport(responder: Responder): HostTransport {
     async native() {
       throw new Error("native not used")
     },
-  } as unknown as HostTransport
+  }
 }
 
 const { renameTask } = await import("../src/services/task")
@@ -45,12 +47,10 @@ beforeEach(() => {
   configure({ directory: WORKSPACE_DIRECTORY })
   setTasksData([
     {
-      task: {
-        id: "tsk_current",
-        directory: WORKSPACE_DIRECTORY,
-        status: "active",
-        time: { created: 1, updated: 1 },
-      },
+      task: { ...testBoardTask("tsk_current", WORKSPACE_DIRECTORY, 1), status: "running" },
+      owned_prompt_sessions: [],
+      pending_interaction_items: [],
+      pending_interactions: 0,
       updated_at: 1,
     },
   ])
@@ -68,7 +68,7 @@ function recordingTransport(patchStatus = 200, readStatus = 200): HostTransport 
       path: req.path,
       query: req.query,
       method: req.method,
-      body: req.body && (req.body as any).kind === "json" ? (req.body as any).value : req.body,
+      body: req.body?.kind === "json" ? req.body.value : req.body,
     })
     // PATCH renames return 200/true; GET tasks (loadTasks refresh) returns
     // an empty list so the refresh call is a no-op.

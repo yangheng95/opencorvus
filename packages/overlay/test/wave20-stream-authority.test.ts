@@ -1,3 +1,5 @@
+import type { SessionPromptResponse, TaskMessageUserInfo, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
+import type { TaskBoard } from "../src/store/board"
 import { acquireOperatorSteer } from "../src/store/operator-steer"
 import { openInteractiveArtifactInRightDock, rightDockArtifacts } from "../src/services/right-dock-artifact"
 import {
@@ -24,6 +26,7 @@ import {
   type StreamHandlers,
   type StreamOpenRequest,
   type TransportRequest,
+  type TransportResponse,
 } from "../src/services/host-transport"
 import { retireConnectionProjections } from "../src/services/connection-projection"
 import { createComposerStopOwner } from "../src/services/composer-stop"
@@ -56,26 +59,22 @@ import {
 } from "../src/store/conversation-agents"
 import { setLocale } from "../src/utils/i18n"
 import { AppLog, waitForLogDrain } from "../src/utils/log"
-import { testTaskOrderKey, testSessionOrderKey, testMessageOrderKey, testPartOrderKey } from "./fixtures/timeline-order"
+import { testBoardTask, testSessionOrderKey, testMessageOrderKey, testPartOrderKey } from "./fixtures/timeline-order"
 
 const directory = "D:/wave20/owned"
 const sessionID = "ses_wave20"
 const taskID = "tsk_wave20"
 const source = { kind: "task" as const, id: taskID, directory }
 const key = "task:" + taskID
-const task = {
-  id: taskID,
-  directory,
-  sessionID,
-  title: "Owner",
-  status: "completed",
-  orderKey: testTaskOrderKey(taskID, 100),
-  time: { created: 100 },
-}
-const board = {
+const task = { ...testBoardTask(taskID, directory, 100), sessionID }
+const board: TaskBoard = {
   task,
   snapshotVersion: "one",
-  executionProjection: { stopBoundaries: [] },
+  executionProjection: { taskID, occurrences: [], total: 0, stopBoundaries: [] },
+  sessionInvocationTopology: { taskID, nodes: [], edges: [], topLevelSessionIDs: [] },
+  overview: { headline: "Owner", summary: "", controls: { canCancel: false }, nextStep: { kind: "message", title: "Follow up" } },
+  brief: { content: "", updated_at: 100 },
+  processIncidents: [], artifacts: [], buildObservations: [], channels: [],
   interactions: [],
   goals: [],
   rewindCursor: null,
@@ -99,11 +98,13 @@ const snapshot = () => ({
   eventReplay: { cursor: 4, latestSequence: 4, limit: 8, complete: true },
 })
 const ok = (body: unknown, headers: Record<string, string> = {}) => ({ ok: true, status: 200, body, headers })
-function transport(request: (request: TransportRequest) => unknown, openStream?: HostTransport["openStream"]) {
+function transport(request: (request: TransportRequest) => TransportResponse | Promise<TransportResponse>, openStream?: HostTransport["openStream"]) {
   __setHostTransportForTest({
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
-    request: async (requestInfo) => (await request(requestInfo)) as any,
+    async request<T>(requestInfo: TransportRequest) {
+      return await request(requestInfo) as TransportResponse<T>
+    },
     openStream:
       openStream ??
       (() => {
@@ -129,6 +130,7 @@ function message(id: string, time: number) {
       role: "user",
       author: "user",
       agent: "mission",
+      model: { providerID: "fixture", modelID: "mission" },
       channel: "mission",
       resolvedRole: "user",
       agentID: "mission",
@@ -136,14 +138,14 @@ function message(id: string, time: number) {
       originSource: "mission.operator",
       time: { created: time },
       orderKey: testMessageOrderKey(id, time),
-    },
+    } satisfies TaskMessageUserInfo,
     parts: [
       {
         id: "prt_" + id,
         sessionID,
         messageID: id,
         orderKey: testPartOrderKey("prt_" + id, time + 1),
-        type: "text",
+        type: "text" as const,
         text: id,
       },
     ],
@@ -179,7 +181,7 @@ afterEach(() => {
 
 test("connection retirement isolates queued and failed log batches and viewer records", async () => {
   const accepted = deferred<void>()
-  const old = deferred<unknown>()
+  const old = deferred<TransportResponse>()
   const sent: [number, string[]][] = []
   transport((request) => {
     const body = request.body?.kind === "json" ? (request.body.value as { entries: { message: string }[] }) : undefined
@@ -207,7 +209,7 @@ test("connection retirement isolates queued and failed log batches and viewer re
 })
 
 test("same-task recovery preserves the committed page cursor and tail merge consumes every replay page", async () => {
-  const pages: string[] = []
+  const pages: Array<string | number | boolean> = []
   transport((request) => {
     if (request.path.endsWith("/events")) {
       pages.push(request.query!.after!)
@@ -244,14 +246,14 @@ test("an expired handshake suppresses live replay once then reopens at the consu
   startSSE(source, 4, { directory })
   const first = streams[0]!.handlers
   first.onOpen!()
-  first.onEvent(JSON.stringify({ type: "task.live_replay_expired", task_id: taskID }))
+  first.onEvent(JSON.stringify({ type: "task.live_replay_expired", task_id: taskID, emittedAt: 1000 }))
   first.onClose!("expired")
   retrySelectedStream()
   await reopened.promise
   expect(streams[1]!.input.query).toEqual({ directory, after: "7" })
   const next = streams[1]!.handlers
   next.onOpen!()
-  next.onEvent(JSON.stringify({ type: "agent.updated", task_id: taskID, live_sequence: 12, live_epoch: 9 }))
+  next.onEvent(JSON.stringify({ type: "agent.updated", task_id: taskID, emittedAt: 1100, live_sequence: 12, live_epoch: 9 }))
   next.onClose!("offline")
   retrySelectedStream()
   await resumed.promise
@@ -269,7 +271,7 @@ test("rewind consumes protocol payload, retires indexes and admits fresh message
   }
   ingestPersistedConversationMessage(message("msg_first", 1000))
   ingestPersistedConversationMessage(message("msg_next", 2000))
-  routeSSEEvent({ type: "task.rewound", task_id: taskID, payload: { cursorTime: 1000 }, sequence: 5 }, recovery)
+  routeSSEEvent({ type: "task.rewound", task_id: taskID, payload: { cursorTime: 1000 }, emittedAt: 2100, sequence: 5 }, recovery)
   expect({
     cursor: cardTreeStore.rewindCursor,
     sequence: boardStore.taskSequence,
@@ -277,7 +279,7 @@ test("rewind consumes protocol payload, retires indexes and admits fresh message
     visible: cardTreeStore.order.map((id) => cardTreeStore.cards[id]!.messageID),
   }).toEqual({ cursor: 1000, sequence: 5, messages: ["msg_first"], visible: ["msg_first"] })
   expect(projectedConversationPartSnapshot(sessionID, "prt_msg_first")).toMatchObject({ text: "msg_first" })
-  routeSSEEvent({ type: "task.rewound", payload: { taskID, cursorTime: 0 }, sequence: 6 }, recovery)
+  routeSSEEvent({ type: "task.rewound", payload: { taskID, cursorTime: 0 }, emittedAt: 2200, sequence: 6 }, recovery)
   expect([cardTreeStore.rewindCursor, boardStore.taskSequence, cleared]).toEqual([null, 6, [taskID]])
   const replacement = message("msg_next", 3000)
   ingestPersistedConversationMessage(replacement)
@@ -319,8 +321,8 @@ test("late terminal events leave the newest occurrence running and its timestamp
 
 test("the last accepted delivery refresh owns the summary after an older empty response", async () => {
   ingestPersistedConversationMessage(message("msg_summary", 1000))
-  const slow = deferred<unknown>()
-  const receipt = {
+  const slow = deferred<TransportResponse>()
+  const receipt: TaskTurnArtifactsResponse[number] = {
     task: { id: taskID, status: "settled", title: "Summary" },
     scope: "task",
     settlementEventID: "evt_latest",
@@ -372,7 +374,7 @@ test("conditional Board reads retain the validated content and ETag until a fres
 })
 
 test("a replacement tail cancels the outstanding page and accepts its own fresh cursor", async () => {
-  const pending = deferred<unknown>()
+  const pending = deferred<TransportResponse>()
   const started = deferred<void>()
   let pageSignal: AbortSignal | undefined
   let tails = 0
@@ -398,8 +400,13 @@ test("a replacement tail cancels the outstanding page and accepts its own fresh 
 test("completed steps belong to their retained Message and Part", () => {
   const id = "msg_answer"
   const input = message(id, 1100)
-  const info = {
+  const tokens = { input: 0, output: 128, total: 128, reasoning: 0, cache: { read: 0, write: 0 } }
+  const info: SessionPromptResponse["info"] = {
     ...input.info,
+    ...input.info.model,
+    path: { cwd: directory, root: directory },
+    cost: 0,
+    tokens,
     role: "assistant",
     author: "mission",
     resolvedRole: "mission",
@@ -410,12 +417,14 @@ test("completed steps belong to their retained Message and Part", () => {
     finish: "stop",
   }
   const finish = {
-    type: "step-finish",
+    type: "step-finish" as const,
+    reason: "stop",
+    cost: 0,
     id: "prt_finish",
     messageID: id,
     sessionID,
     orderKey: testPartOrderKey("prt_finish", 1200),
-    tokens: { output: 128 },
+    tokens,
     timing: { durationMs: 1000 },
   }
   const answer = { info, parts: [...input.parts, finish] }
@@ -484,7 +493,7 @@ test("retiring a connection reconciles the active artifact tab with the survivin
 })
 
 test("independent Session mutations both reconcile when responses finish in reverse order", async () => {
-  const slow = deferred<unknown>()
+  const slow = deferred<TransportResponse>()
   const target = { sessionID, directory, experience: "chat" as const }
   const session = (id: string) => ({ id, title: "title " + id, kind: "conversation", directory })
   transport((request) => (request.path.endsWith(sessionID) ? slow.promise : ok({ session: session("ses_other") })))

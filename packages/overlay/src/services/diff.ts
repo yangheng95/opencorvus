@@ -7,7 +7,7 @@ import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityC
 import { projectScopedPath } from "./project-directory"
 import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
-import { record, toolFileChangesFromState } from "../utils/tool-file-changes"
+import { isChangeCount, record, toolFileChangesFromState } from "../utils/tool-file-changes"
 import { readToolPart } from "./tool-part"
 const BUILD_OBSERVATION_CONTENT_CHUNK_BYTES = 256 * 1024
 export interface DiffTarget {
@@ -102,7 +102,7 @@ function incomplete(
 export function savedSessionChangeGroups(raw: unknown, sessionID: string): ChangeGroup[] {
   if (!Array.isArray(raw)) return []
   const changes = raw.flatMap((item, fileIndex): FileChange[] => {
-    if (!record(item) || !text(item.file)) return []
+    if (!record(item) || typeof item.file !== "string" || !text(item.file)) return []
     const file = item.file
     const physicalStatus = status(item.status)
     const receipts = [{ sessionID, fileIndex }]
@@ -114,7 +114,7 @@ export function savedSessionChangeGroups(raw: unknown, sessionID: string): Chang
       item.comparisonKind === "text" && physicalStatus &&
       typeof item.before === "string" && typeof item.after === "string" &&
       (physicalStatus !== "added" || item.before === "") && (physicalStatus !== "deleted" || item.after === "") &&
-      [item.additions, item.deletions].every((count) => Number.isSafeInteger(count) && count >= 0)
+      isChangeCount(item.additions) && isChangeCount(item.deletions)
     ) {
       return [{
         ...identity,
@@ -146,6 +146,7 @@ function object(value: unknown): { oid: string; bytes: number } | null | undefin
     record(value) &&
     typeof value.oid === "string" &&
     /^[a-f0-9]{40,64}$/.test(value.oid) &&
+    typeof value.bytes === "number" &&
     Number.isSafeInteger(value.bytes) &&
     value.bytes >= 0
   )

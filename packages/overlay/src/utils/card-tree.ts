@@ -1,3 +1,4 @@
+import type { CardPart } from "./message-part"
 // ── Card Tree — render-side helpers ──
 //
 // The canonical source of truth for the card tree types (`CardNode`,
@@ -13,7 +14,7 @@ import type {
   ActivityCounts as StoreActivityCounts,
 } from "../store/card-tree"
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
-import { summarizeTodos, type TodoSummary } from "./todos"
+import { summarizeTodos, type TodoItem, type TodoSummary } from "./todos"
 import { isGoalControllerMessage, normalizeAgentRole } from "./message"
 import { activityHitTime, extractTodoList } from "./card-activity"
 import { partitionCardMessageRuns } from "./card-message-run"
@@ -77,7 +78,7 @@ export function defaultExpandedForNode(
 // parts: text / reasoning. Tool input/output and binary parts are skipped —
 // they rarely belong in a pasted transcript.
 
-function partText(part: any): string {
+function partText(part: CardPart): string {
   if (!part) return ""
   if (part.type === "text" || part.type === "reasoning") {
     return String(part.text || "").trim()
@@ -120,7 +121,7 @@ export function collapsedActivityPreviewText(text: string, title?: string): stri
   return preview
 }
 
-function cardMessageText(node: CardNode, textForPart: (part: any) => string): string[] {
+function cardMessageText(node: CardNode, textForPart: (part: CardPart) => string): string[] {
   const responses = node.structuredResponses ?? []
   return partitionCardMessageRuns(node.parts ?? [], [], responses.map((response) => response.messageID))
     .flatMap((run) => [
@@ -296,7 +297,7 @@ function isSkillTool(key: string): boolean {
   return key === "skill" || /skill/.test(key)
 }
 
-function bumpCountsForPart(part: any, counts: ActivityCounts): void {
+function bumpCountsForPart(part: CardPart, counts: ActivityCounts): void {
   if (!part) return
   if (part.type === "text" || part.type === "reasoning") {
     if (String(part.text || "").trim()) counts.messages++
@@ -358,7 +359,7 @@ export type { TodoSummary } from "./todos"
 interface TodoHit {
   time: number
   index: number
-  todos: any[]
+  todos: TodoItem[]
 }
 
 function gatherTodos(node: CardNode, hits: TodoHit[]): void {

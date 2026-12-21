@@ -1,5 +1,6 @@
+import { isRecord } from "./tree/event-identity"
 import { decodeProviderAuth } from "./llm"
-import type { ProviderAuthResponse } from "@opencorvus-ai/sdk"
+import type { GlobalProvidersListResponse, ProviderListResponse, ProviderAuthResponse } from "@opencorvus-ai/sdk"
 import { directoryOwnedPath } from "./task-path"
 import { batch } from "solid-js"
 import { appStore, currentConfigCommitRevision, setAppStore, setConfigSnapshot, type ConfigLoadIssue, type ProviderLoadIssue } from "../store/app"
@@ -48,16 +49,16 @@ function captureDirectoryLoad(options: DirectoryOwnedLoadOptions): DirectoryOwne
 
 function providerInfoRequests(timeoutMilliseconds: number, options: DirectoryOwnedLoadOptions = {}) {
   return [
-    apiJsonWithTimeout(directoryOwnedPath("provider", options), timeoutMilliseconds, { authority: options.authority }),
+    apiJsonWithTimeout<ProviderListResponse>(directoryOwnedPath("provider", options), timeoutMilliseconds, { authority: options.authority }),
     apiJsonWithTimeout(directoryOwnedPath("provider/auth", options), timeoutMilliseconds, { authority: options.authority }),
   ] as const
 }
 
-function requireObjectResponse(path: string, value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+export function requireObjectResponse<T>(path: string, value: T): T & Record<string, unknown> {
+  if (!isRecord(value)) {
     throw new Error(`${path} returned an invalid object response`)
   }
-  return value as Record<string, unknown>
+  return value
 }
 
 function requireArrayResponse(path: string, value: unknown): unknown[] {
@@ -223,7 +224,7 @@ export async function loadProviderInfo(
   const directory = String(options.directory || "").trim()
   if (!directory) {
     const [providerResult, authResult, configResult] = await Promise.allSettled([
-      apiJsonWithTimeout("global/providers", timeoutMilliseconds, { authority: options.authority }),
+      apiJsonWithTimeout<GlobalProvidersListResponse>("global/providers", timeoutMilliseconds, { authority: options.authority }),
       apiJsonWithTimeout("global/providers/auth", timeoutMilliseconds, { authority: options.authority }),
       loadConfigInfo(timeoutMilliseconds, options),
     ])
@@ -234,7 +235,7 @@ export async function loadProviderInfo(
     )
       return []
     const issues: ProviderLoadIssue[] = []
-    let providerCatalog: Record<string, unknown> | undefined
+    let providerCatalog: ProviderListResponse | undefined
     let providerAuth: ProviderAuthResponse | undefined
     if (providerResult.status === "fulfilled") {
       try {
@@ -279,7 +280,7 @@ export async function loadProviderInfo(
   if (!isApiAuthorityCurrent(options.authority) || loadSequence !== providerInfoLoadSequence || !ownsDirectoryLoad(options))
     return []
   const issues: ProviderLoadIssue[] = []
-  let providerCatalog: Record<string, unknown> | undefined
+  let providerCatalog: ProviderListResponse | undefined
   let providerAuth: ProviderAuthResponse | undefined
   if (catalogResult.status === "fulfilled") {
     try {

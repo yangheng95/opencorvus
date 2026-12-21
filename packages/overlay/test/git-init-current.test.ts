@@ -1,3 +1,4 @@
+import type { ProviderListResponse } from "@opencorvus-ai/sdk"
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
@@ -6,6 +7,13 @@ import type { ProjectLoadIssue } from "../src/store/app"
 import type { AppDialogOpenOptions, AppDialogResult } from "../src/services/app-dialog"
 import type { ApiAuthorityChangedError as ApiAuthorityRetirement } from "../src/services/api"
 ;(globalThis as typeof globalThis & { __OPENCORVUS_OVERLAY_VERSION__?: string }).__OPENCORVUS_OVERLAY_VERSION__ = "test"
+
+function providerCatalog(id: string): ProviderListResponse {
+  return {
+    all: [{ id, name: id, source: "config", env: [], models: {}, options: {} }],
+    accountUsage: {}, connected: [], default: {}, issues: [],
+  }
+}
 
 let reloadCalls = 0
 let reload: () => Promise<ProjectLoadIssue[]> = async () => []
@@ -77,8 +85,17 @@ test.each(["different-project", "same-directory-ABA"] as const)("accepted init r
   await started.promise
   const successor = selection === "different-project" ? "D:/owned/successor" : "C:/tmp/opencorvus-new-project"
   setBoardStore({ selectEpoch: 31, selectedSource: { kind: "session", id: "ses_b", directory: "D:/owned/b" } })
-  setBoardStore({ selectEpoch: 32, selectedSource: { kind: "session", id: "ses_current", directory: successor }, path: { directory: successor }, vcs: { branch: "current" }, vcsDirectory: successor, taskSequence: 19, boardEtag: "current-etag", snapshotVersion: "current-snapshot" })
-  setAppStore({ config: { marker: "current" }, providerCatalog: { marker: "current" } })
+  setBoardStore({
+    selectEpoch: 32,
+    selectedSource: { kind: "session", id: "ses_current", directory: successor },
+    path: { directory: successor },
+    vcs: {
+      branch: "current", initialized: true, hasRemote: false, ahead: 0, behind: 0, clean: true,
+      dirty: false, conflicts: 0, staged: 0, modified: 0, untracked: 0,
+    },
+    vcsDirectory: successor, taskSequence: 19, boardEtag: "current-etag", snapshotVersion: "current-snapshot",
+  })
+  setAppStore({ config: { marker: "current" }, providerCatalog: providerCatalog("current") })
   const current = projection()
   pending.resolve(ok({ created: true }))
   expect(await original).toBe(true)
@@ -110,10 +127,10 @@ test("accepted init returns true when a secondary refresh retires into the succe
   const operation = initGitCurrent({ notify: false, authority })
   await started.promise
   configure({ serverUrl: "http://init-successor.invalid" })
-  setAppStore({ config: { marker: "successor" }, providerCatalog: { marker: "successor" } })
+  setAppStore({ config: { marker: "successor" }, providerCatalog: providerCatalog("successor") })
   pending.reject(new ApiAuthorityChangedError(authority, { phase: "before_dispatch" }))
   expect(await operation).toBe(true)
-  expect({ config: appStore.config, catalog: appStore.providerCatalog }).toEqual({ config: { marker: "successor" }, catalog: { marker: "successor" } })
+  expect({ config: appStore.config, catalog: appStore.providerCatalog }).toEqual({ config: { marker: "successor" }, catalog: providerCatalog("successor") })
 })
 
 test.each(["refresh", "notification"] as const)("accepted init keeps true and original diagnostic cause on current %s failure", async (phase) => {
@@ -289,7 +306,7 @@ test.each(["vcs", "project/current/init-git"])("a failed %s prerequisite preserv
   const { applyDirectory } = await import("../src/services/workspace")
   const original = settingsStore.directory
   setSettingsStore("initGit", true)
-  setAppStore({ config: { model: "old" }, providerCatalog: { all: [{ id: "old" }] } as any })
+  setAppStore({ config: { model: "old" }, providerCatalog: providerCatalog("old") })
   const fail = new Error("git prerequisite failed")
   __setHostTransportForTest(fakeTransport(req => {
     if (req.path === path) throw fail
@@ -315,7 +332,7 @@ test("same-directory selection completes an unfinished provider read with the cu
   const { settingsStore } = await import("../src/store/settings")
   setAppStore({ config: { model: "current" }, providerCatalog: null })
   reload = async () => {
-    setAppStore("providerCatalog", { all: [{ id: "current" }] } as any)
+    setAppStore("providerCatalog", providerCatalog("current"))
     return []
   }
   expect(await applyDirectory(settingsStore.directory, {
