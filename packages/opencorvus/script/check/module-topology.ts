@@ -556,9 +556,13 @@ async function main() {
   if (args.length === 1 && args[0] === "--working-tree") {
     return checkSnapshot({ root: repositoryRoot, label: "working-tree", productionModules: await workingTreeModules() })
   }
+  await withSourceSnapshot(args, checkSnapshot)
+}
+
+export async function withSourceSnapshot(args: readonly string[], check: (snapshot: MaterializedSnapshot) => Promise<void>) {
   const snapshot = await materializeSnapshot(snapshotRequest(args))
   try {
-    await checkSnapshot(snapshot)
+    await check(snapshot)
   } finally {
     await removeTemporaryPath(snapshot.root)
   }

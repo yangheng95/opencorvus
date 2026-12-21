@@ -406,7 +406,22 @@ async function main() {
   process.exitCode = 1
 }
 
-if (import.meta.main) {
+async function runCheck(args: string[]) {
+  if (args.length) {
+    if (args.length !== 2 || args[0] !== "--treeish") throw new Error("Usage: routes.ts [--treeish <commit>]")
+    const { withSourceSnapshot } = await import("./module-topology")
+    return withSourceSnapshot(args, async ({ root, label }) => {
+      // The generator, runtime, SDK and checker must all come from this commit.
+      console.log(`api:routes-check (${label})`)
+      const child = Bun.spawn([process.execPath, "run", "packages/opencorvus/script/check/routes.ts"], {
+        cwd: root,
+        stdout: "inherit",
+        stderr: "inherit",
+      })
+      const code = await child.exited
+      if (code !== 0) throw new Error(`api:routes-check failed (${label}, exit ${code})`)
+    })
+  }
   const runtime = await bootstrapIsolatedTestRuntime("runner")
   try {
     Object.assign(process.env, isolatedTestChildEnvironment(runtime))
@@ -415,3 +430,5 @@ if (import.meta.main) {
     await removeIsolatedTestRuntime(runtime)
   }
 }
+
+if (import.meta.main) await runCheck(process.argv.slice(2))

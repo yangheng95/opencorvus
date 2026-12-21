@@ -29,13 +29,13 @@ if (process.versions.bun !== expectedBunVersion) {
 }
 '
 bun typecheck
-bun run api:routes-check
 bun run docs:check
 bun run check:control-lease-owners
 bun run check:architecture-index
 bun run check:package-topology
 printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$local_sha" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    bun run api:routes-check --treeish "$local_sha"
     run_tree_check script/check-release-mutation-topology.ts "$local_sha"
     run_tree_check packages/opencorvus/script/check/module-topology.ts "$local_sha"
   fi
