@@ -5,7 +5,7 @@ import { Database, eq } from "../src/storage/db"
 import { ApplicationSchema } from "../src/storage/schema"
 import { ProjectTable } from "../src/project/project.sql"
 import { QuickNoteTable } from "../src/quicknote/quicknote.sql"
-import { ChannelIngressAcceptedTable } from "../src/channel/channel.sql"
+import { ChannelDeliveryTable, ChannelIngressAcceptedTable } from "../src/channel/channel.sql"
 import { Project } from "../src/project/project"
 import { ProjectIdentityConvergence } from "../src/project/identity-convergence"
 import { namedErrorStatus } from "../src/server/error-handler"
@@ -235,6 +235,36 @@ describe("explicit Project identity convergence", () => {
       rows: before,
     })
   })
+
+  test.each(["pending", "ambiguous", "confirmed"] as const)(
+    "%s Channel delivery retains its exact Project generation and receipt",
+    async (status) => {
+      await using fixture = await memoryProject()
+      const canonicalProjectID = `project_${crypto.randomUUID()}`
+      const duplicateID = `project_${crypto.randomUUID()}`
+      insertProject({ id: canonicalProjectID, worktree: fixture.path })
+      insertProject({ id: duplicateID, worktree: fixture.path })
+      const readDuplicate = () => Database.use((db) => db.select().from(ProjectTable)
+        .where(eq(ProjectTable.id, duplicateID)).get())
+      const duplicate = readDuplicate()!
+      const delivery = Database.use((db) => db.insert(ChannelDeliveryTable).values({
+        project_id: duplicateID, project_generation: duplicate.generation,
+        occurrence: "task-turn", result_id: "reply", platform: "matrix",
+        channel: "room", thread: "thread", reply_to: "request", ordinal: 0,
+        part: { kind: "text", text: "A completed task" },
+        status, attempt: status === "pending" ? null : "first",
+        receipt: status === "confirmed" ? "provider-receipt" : null,
+        time_updated: Date.now(),
+      }).returning().get())
+      await expect(convergeProjectIdentity({ worktree: fixture.path, canonicalProjectID })).rejects.toMatchObject({
+        name: "ProjectIdentityConvergenceConflictError",
+        data: { canonicalProjectID, message: "Channel delivery history contains 1 immutable fact(s) for duplicate Project identity" },
+      })
+      expect(readDuplicate()).toEqual(duplicate)
+      expect(Database.use((db) => db.select().from(ChannelDeliveryTable)
+        .where(eq(ChannelDeliveryTable.id, delivery.id)).get())).toEqual(delivery)
+    },
+  )
 
   test("an admitted Workspace creation preserves its exact duplicate Project occurrence", async () => {
     await using fixture = await memoryProject()

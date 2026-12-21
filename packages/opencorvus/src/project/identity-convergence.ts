@@ -9,7 +9,7 @@ import { Database, eq } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { AutomationProjectTargetTable, AutomationRunTable, AutomationTable } from "@/scheduler/automation.sql"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
-import { ChannelIngressAcceptedTable } from "@/channel/channel.sql"
+import { ChannelDeliveryTable, ChannelIngressAcceptedTable } from "@/channel/channel.sql"
 import {
   EngineArtifactTable,
   EngineTaskRootIngressTable,
@@ -151,6 +151,7 @@ export namespace ProjectIdentityConvergence {
 
   const IMMUTABLE_DOMAIN_MAPPINGS = [
     { name: "bus_publication_outbox", label: "durable publication outbox", table: BusPublicationOutboxTable },
+    { name: "channel_delivery", label: "Channel delivery history", table: ChannelDeliveryTable },
     { name: "channel_ingress_accepted", label: "immutable Channel ingress facts", table: ChannelIngressAcceptedTable },
     { name: "permission_ledger", label: "append-only permission ledger", table: PermissionLedgerTable },
     { name: "automation", label: "immutable Automation definitions", table: AutomationTable },
