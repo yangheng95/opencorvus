@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [共享工作区剩余 191 项复核与 0.3.4 发布](records/2026-12/2026-12-21-remaining-changes-release-0.3.4.md)
+
 - [共享工作区的 Git 索引恢复与提交保护](records/2026-12/2026-12-21-shared-git-index-recovery.md)
 - [OpenCorvus 0.3.3 正式版与 Office 交付复验](records/2026-12/2026-12-21-release-0.3.3.md)
 - [OpenCorvus 0.3.2 正式版发布](records/2026-12/2026-12-21-release-0.3.2.md)
@@ -3523,7 +3525,7 @@ Latest Mission closure/recovery P0 convergence: [`2026-08-14-mission-closure-rec
 
 Latest Browser MCP visible-browser and same-session Live View delivery: [`2026-08-13-browser-mcp-live-view.md`](records/2026-08/2026-08-13-browser-mcp-live-view.md).
 
-Browser MCP same-session Live View visual evidence: [`2026-08-13-browser-mcp-live-view.png`](artifacts/2026-08-13-browser-mcp-live-view.png).
+Browser MCP same-session Live View visual evidence: [`2026-08-13-browser-mcp-live-view.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-13-browser-mcp-live-view.png).
 
 Latest compact identity and Host-reference architecture: [`2026-08-13-compact-identities-and-host-references.md`](records/2026-08/2026-08-13-compact-identities-and-host-references.md).
 
@@ -3535,7 +3537,7 @@ Latest Expert Squad real-GUI zero-intervention sampling program: [`2026-08-13-ex
 
 Latest Work capability incident diagnosis and route-authority hardening: [`2026-08-13-work-capability-unavailable-repair.md`](records/2026-08/2026-08-13-work-capability-unavailable-repair.md).
 
-Work capability connected-page first-screen evidence: [`2026-08-13-work-capability-connected.png`](artifacts/2026-08-13-work-capability-connected.png).
+Work capability connected-page first-screen evidence: [`2026-08-13-work-capability-connected.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-13-work-capability-connected.png).
 
 Latest Scheduled global inactivity configuration ownership repair: [`2026-08-13-scheduled-global-inactivity-config-ownership.md`](records/2026-08/2026-08-13-scheduled-global-inactivity-config-ownership.md).
 
@@ -3543,7 +3545,7 @@ Latest homepage OpenCorvus Harness memory point, first-viewport UI gallery, and 
 
 Latest startup-surface visual redesign: [`2026-08-12-startup-surface-visual-redesign.md`](records/2026-08/2026-08-12-startup-surface-visual-redesign.md).
 
-Startup-surface production-page visual evidence: [`dark loading`](artifacts/2026-08-12-startup-surface-dark-loading.png), [`dark failure`](artifacts/2026-08-12-startup-surface-dark-failure.png), and [`light loading`](artifacts/2026-08-12-startup-surface-light-loading.png).
+Startup-surface production-page visual evidence: [`dark loading`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-12-startup-surface-dark-loading.png), [`dark failure`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-12-startup-surface-dark-failure.png), and [`light loading`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-12-startup-surface-light-loading.png).
 
 Latest Overlay UI/UX continuous audit and repair: [`2026-08-12-overlay-ui-ux-continuous-audit.md`](records/2026-08/2026-08-12-overlay-ui-ux-continuous-audit.md).
 
@@ -3663,7 +3665,7 @@ Latest Provider usage, billing-coverage, natural-cycle API, and statistics dashb
 
 Latest clipboard API-key Provider prompt design: [`2026-08-11-clipboard-api-key-provider-prompt.md`](records/2026-08/2026-08-11-clipboard-api-key-provider-prompt.md).
 
-Clipboard API-key prompt visual evidence: [`confirmation`](artifacts/2026-08-11-clipboard-api-key-prompt.png) and [`Providers destination`](artifacts/2026-08-11-clipboard-api-key-providers.png).
+Clipboard API-key prompt visual evidence: [`confirmation`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-clipboard-api-key-prompt.png) and [`Providers destination`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-clipboard-api-key-providers.png).
 Latest README and homepage alignment: [`2026-08-11-readme-homepage-alignment.md`](records/2026-08/2026-08-11-readme-homepage-alignment.md).
 
 Latest Agent-host website tab: [`2026-08-11-agent-hosts-website-tab.md`](records/2026-08/2026-08-11-agent-hosts-website-tab.md).
@@ -3678,7 +3680,7 @@ Latest public website iterative design program: [`2026-08-11-public-website-iter
 
 Latest public download-page and Release synchronization design: [`2026-08-11-public-download-page-design.md`](records/2026-08/2026-08-11-public-download-page-design.md).
 
-Public website Iteration 1 visual evidence: [`English top`](artifacts/2026-08-11-public-website-iteration-1-en-top.png), [`English work modes`](artifacts/2026-08-11-public-website-iteration-1-en-modes-squads.png), [`English Expert Squads`](artifacts/2026-08-11-public-website-iteration-1-en-squads.png), [`English start and footer`](artifacts/2026-08-11-public-website-iteration-1-en-start-footer.png), [`Simplified Chinese top`](artifacts/2026-08-11-public-website-iteration-1-zh-top.png), [`Simplified Chinese work modes`](artifacts/2026-08-11-public-website-iteration-1-zh-modes-squads.png), [`Simplified Chinese Expert Squads`](artifacts/2026-08-11-public-website-iteration-1-zh-squads.png), [`Simplified Chinese start and footer`](artifacts/2026-08-11-public-website-iteration-1-zh-start-footer.png), [`quickstart top`](artifacts/2026-08-11-public-website-iteration-1-docs-top.png), and [`quickstart bottom`](artifacts/2026-08-11-public-website-iteration-1-docs-bottom.png).
+Public website Iteration 1 visual evidence: [`English top`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-top.png), [`English work modes`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-modes-squads.png), [`English Expert Squads`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-squads.png), [`English start and footer`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-start-footer.png), [`Simplified Chinese top`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-top.png), [`Simplified Chinese work modes`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-modes-squads.png), [`Simplified Chinese Expert Squads`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-squads.png), [`Simplified Chinese start and footer`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-start-footer.png), [`quickstart top`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-docs-top.png), and [`quickstart bottom`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-docs-bottom.png).
 
 Latest tenth fixed-ten Expert Squad batch: [2026-08-11-tenth-ten-domain-expert-squad-batch.md](records/2026-08/2026-08-11-tenth-ten-domain-expert-squad-batch.md).
 

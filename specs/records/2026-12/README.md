@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [共享工作区剩余 191 项复核与 0.3.4 发布](2026-12-21-remaining-changes-release-0.3.4.md)
+
 - [共享工作区的 Git 索引恢复与提交保护](2026-12-21-shared-git-index-recovery.md)
 - [OpenCorvus 0.3.3 正式版与 Office 交付复验](2026-12-21-release-0.3.3.md)
 - [OpenCorvus 0.3.2 正式版发布](2026-12-21-release-0.3.2.md)

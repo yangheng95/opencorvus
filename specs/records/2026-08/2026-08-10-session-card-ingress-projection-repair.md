@@ -75,7 +75,7 @@ Task ingress implementation and acceptance concentrated on selected Task boards.
   - started an isolated Vite page on `http://127.0.0.1:5174/` and connected it to the existing loopback backend;
   - selected the exact affected Work Session through the visible sidebar;
   - manually confirmed that the user message, Work response, completed Schedule tool row, and final answer render together with no `Card render failed` replacement;
-  - captured and manually inspected [`2026-08-10-session-card-ingress-projection-repair.png`](../../artifacts/2026-08-10-session-card-ingress-projection-repair.png).
+  - captured and manually inspected [`2026-08-10-session-card-ingress-projection-repair.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-10-session-card-ingress-projection-repair.png).
 - The repository's existing browser-host startup path attempted an unrelated Tauri-only Expert Squad handoff bridge before hydration. A temporary browser-validation-only capability guard allowed the real page to load; that exact temporary source change was removed immediately after capture and is absent from the delivery diff.
 - UI automation tests were neither added, modified, nor run.
 - Independent post-implementation review:

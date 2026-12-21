@@ -110,8 +110,8 @@
 
 ## 样片生产与验收证据
 
-- H3 生产 manifest：`script/video/minimax-h3-mission-promo/v10-tech-blog-opening-manifest.json`。
-- 合成器：`script/video/minimax-h3-mission-promo/compose-tech-blog-v10.py`。
+- H3 生产 manifest：[`script/video/minimax-h3-mission-promo/v10-tech-blog-opening-manifest.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/v10-tech-blog-opening-manifest.json)。
+- 合成器：[`script/video/minimax-h3-mission-promo/compose-tech-blog-v10.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/compose-tech-blog-v10.py)。
 - H3 角色/工作台 take：`T01 take-002-f4edaa18d189`；首个写实 `T01 take-001-2a0252a4fba1` 因近似真人被拒绝，仅保留证据。
 - H3 context take：`T02 take-001-0366640ab380`。
 - H3 compaction/plan take：`T03 take-001-0f32751a65dc`。

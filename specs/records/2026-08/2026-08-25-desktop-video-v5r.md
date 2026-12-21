@@ -36,7 +36,7 @@
 ### 已读资料
 
 - `expert-squads/builtin/product-video/skills/method/SKILL.md`。
-- `desktop-brief-v5.zh-CN.md`、`desktop-script-v5.zh-CN.md`、`desktop-storyboard-v5.zh-CN.json`、`produce-desktop-v5.py`。
+- [`desktop-brief-v5.zh-CN.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/desktop-brief-v5.zh-CN.md)、[`desktop-script-v5.zh-CN.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/desktop-script-v5.zh-CN.md)、[`desktop-storyboard-v5.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/desktop-storyboard-v5.zh-CN.json)、[`produce-desktop-v5.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/produce-desktop-v5.py)。
 - V5 成片、构建 manifest、inspection report 与 47 张抽帧。
 - `specs/current/architecture/task-control-plane.md` 的 physical attempt、lease、successor activation、Artifact 与 Mission occurrence 契约。
 

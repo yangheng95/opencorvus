@@ -63,7 +63,7 @@ real-MCP checker. The checker successfully created a real Playwright session, na
 returned its Live View URL, executed an MCP click, read back `MCP click observed live`, and exited without leaving the
 browser running. The before/after visual inspection confirmed the same page changed and the monitor appended the exact
 `click` and `get_text` tool calls; final evidence is
-[`2026-08-13-browser-mcp-live-view.png`](../../artifacts/2026-08-13-browser-mcp-live-view.png).
+[`2026-08-13-browser-mcp-live-view.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-13-browser-mcp-live-view.png).
 
 The first independent delivery review found four issues: explicit HTTP transport was not bound to loopback; the
 monitor's inline session click handler could treat an adversarial page URL as JavaScript; popup-adopted sessions omitted
@@ -134,7 +134,7 @@ The initial headed-launch checker resolved `C:\\Program Files\\Google\\Chrome\\A
 independent visible Chrome window, and executed the MCP click. Window-level visual inspection showed the Chrome frame,
 local acceptance URL, and the resulting
 `MCP click observed live` state; evidence is
-[`2026-08-13-browser-mcp-google-chrome.png`](../../artifacts/2026-08-13-browser-mcp-google-chrome.png).
+[`2026-08-13-browser-mcp-google-chrome.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-13-browser-mcp-google-chrome.png).
 
 For CDP acceptance, a separate Chrome process was started with a dedicated non-default test profile and loopback remote
 debugging endpoint. The real stdio MCP returned `browserMode: "cdp"`, created its primary Page and popup under the same

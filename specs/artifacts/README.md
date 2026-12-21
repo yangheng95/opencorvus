@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [2026 年 8 月的历史验收附件](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts)和[宣传视频工程](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)已按删除前版本归档。
+
 - [自进化实测的分组结果与结算记录](2026-12-19-rsi-system-results.json)
 
 - [自进化系统独立验收的脱敏运行明细](2026-12-19-rsi-independent-results.json)

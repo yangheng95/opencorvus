@@ -46,7 +46,7 @@
   - `packages/opencorvus/test/compaction-integrity.test.ts`
   - `specs/current/architecture/project-memory.md`
   - `specs/records/2026-12/2026-12-12-sol-loop-reliability.md`
-  - `script/video/minimax-h3-mission-promo/**` 与 `specs/artifacts/**`
+  - [`script/video/minimax-h3-mission-promo/**`](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo) 与 [`specs/artifacts/**`](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts)
 - **不新增数据库表或破坏 `OCV2` 基线迁移**；不破坏 `packages/sdk/openapi.json` 及 `api:routes-check` 契约；
 - **单一事实源原则**：禁止兼容垫片、禁止 fallback（后备路径）、禁止合成消息/隐藏消息、禁止负向断言测试、禁止 User Interface（UI，用户界面）自动化测试；
 - **不消耗用户真实付费 Provider 凭据，不干扰或杀死用户正在运行的进程**；端到端验证使用完全隔离的临时目录与本地流式模型端点；

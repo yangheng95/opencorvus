@@ -97,7 +97,7 @@
 ### 影响面与根因分析
 
 - 可观察现象：旧入口默认生成已拒绝的暗色方向；Ref2VA/FL2VA 名称与真实 workflow 不一致；重复 take 会覆盖；receipt 无法证明实际加载模型就是 inventory 文件；镜表不足以驱动 42 镜和配音。
-- 直接触发点：`generate-local-h3.py` 的 `smoke` 分支、`storyboard.zh-CN.json` 读取、单 `--reference-image` 参数、固定输出路径和 inventory-only identity。
+- 直接触发点：[`generate-local-h3.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/generate-local-h3.py) 的 `smoke` 分支、[`storyboard.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/storyboard.zh-CN.json) 读取、单 `--reference-image` 参数、固定输出路径和 inventory-only identity。
 - 控制流根因：创意法源、生产 manifest、runner 参数和 receipt 没有收敛为一条可拒绝错误输入的链；Markdown 仅作人读索引，运行器仍持有旧 prompt。
 - 旧路径未根治原因：此前只给现有 runner 增加摘要哈希和五帧抽取，没有替换旧 storyboard 数据流，也没有核验 ComfyUI `MiniMaxH3ImageToVideo.last_frame` 与 Ref2VA 物理权重。
 - 影响定义/调用点：本视频目录的 runner、tests、README、V9 spec、42 镜表、workflow 选择、reference asset 身份、输出目录与 receipt。未发现仓库生产代码调用该脚本；旧 V5/V7/V8 文档继续作为 rejected 历史证据，不参与执行。
@@ -112,7 +112,7 @@
 - H3 来源：46 个 edit-plan 资产都绑定各自生成 receipt 与输出物理 SHA；参考帧全部来自 H3 的 T2VA bootstrap 或已验收 H3 镜头。两张 ImageGen 概念草稿不在 manifest/edit plan/source receipts 中。
 - 清晰度修复：46 个 H3 源片全部通过 `realesr-animevideov3` 2× 修复；修复 cache 与逐段 receipt 位于 `D:\myhexin-local\demos\opencorvus-h3-restored-x2-v9-20260825`。这是 H3 后期修复，不宣称 H3 原生 1080p。
 - 文字与身份：真实 OpenCorvus `web-app-manifest-512x512.png` 图标与 `logo-light.svg` 字标分别物理绑定；旁白、字幕、官网、主仓、作者、案例仓、案例数字和边界短语都在后期添加，未让 H3 生成。
-- 聚焦测试：`python -m unittest script\\video\\minimax-h3-mission-promo\\test_generate_local_h3.py script\\video\\minimax-h3-mission-promo\\test_compose_live_type_v9.py`，9/9 通过；`npm run docs:check` 通过。
+- 聚焦测试：`python -m unittest script\\video\\minimax-h3-mission-promo\\test_generate_local_h3.py script\\video\\minimax-h3-mission-promo\\test_compose_live_type_v9.py`，9/9 通过；`npm run docs:check` 通过。 [`test_generate_local_h3.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/test_generate_local_h3.py)、[`test_compose_live_type_v9.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/test_compose_live_type_v9.py)
 
 ## 12 段故事结构
 
@@ -133,10 +133,10 @@
 
 ## 当前生产入口
 
-- 本地 42 镜表：`script/video/minimax-h3-mission-promo/v9-live-type-runtime-shot-table.md`
-- 本地 H3 运行器：`script/video/minimax-h3-mission-promo/generate-local-h3.py`
-- 机器生产 manifest：`script/video/minimax-h3-mission-promo/v9-live-type-runtime-manifest.json`
-- hash-locked edit plan：`script/video/minimax-h3-mission-promo/v9-live-type-runtime-edit-plan.json`
-- 合成与 210 帧检查：`script/video/minimax-h3-mission-promo/compose-live-type-v9.py`
+- 本地 42 镜表：[`script/video/minimax-h3-mission-promo/v9-live-type-runtime-shot-table.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/v9-live-type-runtime-shot-table.md)
+- 本地 H3 运行器：[`script/video/minimax-h3-mission-promo/generate-local-h3.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/generate-local-h3.py)
+- 机器生产 manifest：[`script/video/minimax-h3-mission-promo/v9-live-type-runtime-manifest.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/v9-live-type-runtime-manifest.json)
+- hash-locked edit plan：[`script/video/minimax-h3-mission-promo/v9-live-type-runtime-edit-plan.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/v9-live-type-runtime-edit-plan.json)
+- 合成与 210 帧检查：[`script/video/minimax-h3-mission-promo/compose-live-type-v9.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/compose-live-type-v9.py)
 - Claude Artifact：创意法源；不得从链接无法访问时自行重建。
 - V6、V7、V8 全部为拒绝或历史候选，不得混用素材。

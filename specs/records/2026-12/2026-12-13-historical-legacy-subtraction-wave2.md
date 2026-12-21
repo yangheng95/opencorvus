@@ -64,7 +64,7 @@
 
 ### 0.3 显式排除项（绝不误伤）
 
-- 并行会话在编文件（`README*.md`、`src/computer-use/{service,tools}.ts`、`test/computer-use/computer-use-contract.test.ts`、`test/file-attachment-editability.test.ts`、`test/server/file-read-identity.test.ts`、`packages/web/{README.md,src/components/OcFooter.astro,src/components/OcResearchPaper.astro,src/content/blog/*/research.md,public/papers/*}`、`specs/artifacts/*`、`specs/current/architecture/public-website.md`、`specs/records/2026-09/README.md`、`specs/records/2026-12/2026-12-12-sol-loop-reliability.md`、`script/video/minimax-h3-mission-promo/*`）保持不动且不纳入本次提交。
+- 并行会话在编文件（`README*.md`、`src/computer-use/{service,tools}.ts`、`test/computer-use/computer-use-contract.test.ts`、`test/file-attachment-editability.test.ts`、`test/server/file-read-identity.test.ts`、`packages/web/{README.md,src/components/OcFooter.astro,src/components/OcResearchPaper.astro,src/content/blog/*/research.md,public/papers/*}`、`specs/artifacts/*`、`specs/current/architecture/public-website.md`、`specs/records/2026-09/README.md`、`specs/records/2026-12/2026-12-12-sol-loop-reliability.md`、[`script/video/minimax-h3-mission-promo/*`](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)）保持不动且不纳入本次提交。
 - `src/plugin/xai.ts` / `src/plugin/openai/codex.ts` / `src/plugin/gitlab.ts` 的上游协议标识、`src/expert-squad/mutation-preservation.ts`（活跃 v8 数据保全契约）、`src/permission/policy-rules.ts` 工具别名映射、用户运行目录 `%LOCALAPPDATA%/opencorvus/{config,data,state}` 及活跃构建目录 `packages/overlay/src-tauri/target` 保持不变。
 
 ## 1. 验证记录

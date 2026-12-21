@@ -25,7 +25,7 @@
 
 ### 已读资料与搜索结果
 
-- `script/video/minimax-h3-mission-promo/produce-desktop-v5r.py`、中文 storyboard、当前 final/receipt/inspection。
+- [`script/video/minimax-h3-mission-promo/produce-desktop-v5r.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/produce-desktop-v5r.py)、中文 storyboard、当前 final/receipt/inspection。
 - `packages/web/src/components/OcDemoVideo.astro`：当前只提供单个无声 `opencorvus-demo.mp4`，强制 muted/loop 并以 IntersectionObserver 自动播放。
 - `packages/web/src/content/landing-copy.ts`：英文与简体中文 landing copy 已有独立 `demo` 投影。
 - `packages/web/src/pages/index.astro` 与 `zh-cn/index.astro`：站点 locale 已由路由确定；`OcHeader` 已提供 EN/中手动语言开关。
@@ -49,7 +49,7 @@
 ## 实施方案
 
 1. 将 V5R locale、storyboard、voice 与可见自然语言收敛到一个 renderer 入口；英文只新增 locale 数据，不复制渲染器。
-2. 建立 `desktop-storyboard-v5r.en-US.json`，逐段英语口述按物理 TTS 时长修订，保持所有场长与动画事件。
+2. 建立 [`desktop-storyboard-v5r.en-US.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/desktop-storyboard-v5r.en-US.json)，逐段英语口述按物理 TTS 时长修订，保持所有场长与动画事件。
 3. 对少量可见中文使用显式 locale 字典；已有英文技术字段、模型名、指标、URL 与产品名不翻译。
 4. 为英文候选执行 gates → 五帧人工复核 → accept → compose → inspect；重新验证中文当前 master 与同一事实版本。
 5. 将两个 master 编码为 locale-specific web MP4/poster，写入 `public/media` 并更新 provenance；删除旧 NVDA demo 媒体。
@@ -62,7 +62,7 @@
 - `zh-CN` master：`opencorvus-desktop-v5r-zh-CN-771513f83c88.mp4`；251 秒，1920×1080，H.264/AAC，48 kHz 双声道；gate、receipt 与 final inspection 均通过。
 - 英文质量门拦截并修复 AutomationBench 说明粘连和片尾结构线穿过口号；随后修复官网品牌源先缩小再放大的糊边。
 - 网站媒体：`en-US` 21,932,471 bytes；`zh-CN` 21,436,523 bytes；均为 H.264/AAC + faststart，poster 来自各自 250 秒附近的物理文件。
-- `python -m unittest script/video/minimax-h3-mission-promo/test_produce_desktop_v5r.py`：14/14 通过，包含英文小数边界、比例 token 与标点禁孤行保护。
+- `python -m unittest script/video/minimax-h3-mission-promo/test_produce_desktop_v5r.py`：14/14 通过，包含英文小数边界、比例 token 与标点禁孤行保护。 [`test_produce_desktop_v5r.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/test_produce_desktop_v5r.py)
 - `bun run --cwd packages/web check`：0 error；`bun run --cwd packages/web build`：通过。首次并行 build 与 check 竞争 `.generated` 目录失败，串行重跑原 build 后通过。
 - 真实构建页面：浏览器中文 locale 从 `/` 进入 `/zh-cn/` 并加载 `zh-CN`；手动点 EN 回到 `/` 并加载 `en-US`。两个 video 的 `duration=251`、`readyState=4`、`controls=true`、`muted=false`、`autoplay=false`、`loop=false`，暗色桌面截图无裁切或溢出，console 无 error。
 - 本地 dev 的 registry seed 被现有进程锁定，未终止占锁进程；视觉验收改用同一成功 build 的 `dist/client` 隔离静态服务。此限制不影响两条 prerendered landing route 和公开媒体的验收。

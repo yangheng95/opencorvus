@@ -129,7 +129,7 @@ Work Settings
 
 ## 最终证据
 
-- [真实 connected Work Settings 首屏截图](../../artifacts/2026-08-13-work-capability-connected.png)：证明页面 Online、项目作用域、Built-in Tools 已开始渲染且 unavailable 错误卡消失；不用于证明未入镜的 Skill/MCP sections。
+- [真实 connected Work Settings 首屏截图](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-13-work-capability-connected.png)：证明页面 Online、项目作用域、Built-in Tools 已开始渲染且 unavailable 错误卡消失；不用于证明未入镜的 Skill/MCP sections。
 - `bun test test/project-route-context.test.ts test/server/conversation-capability-route.test.ts`：4 pass / 0 fail。
 - `bun run api:routes-check`：本任务首次执行时通过；最终复查被同一并行 conversation-history route 尚未生成的 OpenAPI closure 阻断，本任务未写入该并行契约。
 - `bun run docs:check`：本任务首次执行时通过；最终复查被并行新增 `/session/{sessionID}/conversation/history` 尚未生成的 API markdown 阻断，本任务未改写或冒领该并行 route closure。

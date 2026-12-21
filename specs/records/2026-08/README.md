@@ -1,5 +1,7 @@
 # August 2026 Records
 
+- [2026 年 8 月的历史验收附件](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts)和[宣传视频工程](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)已按删除前版本归档。
+
 - [2026-08-16-code-smell-report](2026-08-16-code-smell-report.md)
 - [2026-08-16-code-smell-remediation-plan](2026-08-16-code-smell-remediation-plan.md)
 - [2026-08-17-framework-architecture-design](2026-08-17-framework-architecture-design.md)
@@ -357,7 +359,7 @@
 
 - [2026-08-11-clipboard-api-key-provider-prompt.md](2026-08-11-clipboard-api-key-provider-prompt.md) adds a secret-safe native clipboard read boundary, local key-candidate classification, one-process prompt deduplication, and explicit navigation to the canonical LLM Provider settings.
 
-  Visual evidence: [confirmation prompt](../../artifacts/2026-08-11-clipboard-api-key-prompt.png) and [Providers destination](../../artifacts/2026-08-11-clipboard-api-key-providers.png).
+  Visual evidence: [confirmation prompt](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-clipboard-api-key-prompt.png) and [Providers destination](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-clipboard-api-key-providers.png).
 
 - [2026-08-11-expert-squad-on-demand-installation.md](2026-08-11-expert-squad-on-demand-installation.md) restores the four embedded Expert Squads as the only automatic defaults, keeps the complete repository-hosted Market available on demand, preserves existing installations, and routes picker actions into the canonical installer.
 

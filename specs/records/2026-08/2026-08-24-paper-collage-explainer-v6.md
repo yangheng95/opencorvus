@@ -47,7 +47,7 @@
 
 - `D:\myhexin-local\demos\minimax-h3-local-5090\skills\paper-collage-explainer-generator\SKILL.md`（完整读取）。
 - `specs/records/2026-08/2026-08-24-minimax-h3-mission-promo-video.md` 的用户纠正、真实案例口径、V5 证据和拒绝方向。
-- `script/video/minimax-h3-mission-promo/README.md` 的当前 V5 生产事实、5090 H3 路径和证据边界。
+- [`script/video/minimax-h3-mission-promo/README.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/README.md) 的当前 V5 生产事实、5090 H3 路径和证据边界。
 
 ### 搜索与兼容性
 

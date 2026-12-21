@@ -284,17 +284,17 @@ decoration, stock imagery, or fake sample data is permitted.
   inspection covered dark month headline, official organization/admin-key cards,
   cloud-control-plane cards, activity/composition, Provider/model detail, a
   weekday-aligned natural-year heatmap, and Simplified Chinese. Final evidence:
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-dark-top.png`,
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-official.png`,
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-control-plane.png`,
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-activity.png`,
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-models.png`,
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-year.png`, and
-  `specs/artifacts/2026-08-11-provider-usage-dashboard-final-zh-cn.png`. After
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-dark-top.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-dark-top.png),
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-official.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-official.png),
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-control-plane.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-control-plane.png),
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-activity.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-activity.png),
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-models.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-models.png),
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-year.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-year.png), and
+  [`specs/artifacts/2026-08-11-provider-usage-dashboard-final-zh-cn.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-provider-usage-dashboard-final-zh-cn.png). After
   the user clarified that unconfigured administrative keys must not add page
   noise, a final live-page pass confirmed that the complete API inventory still
   reports those sources while the page omits their cards until configured;
-  `specs/artifacts/2026-08-12-provider-usage-dashboard-final-configured-only-1280x720.png`
+  [`specs/artifacts/2026-08-12-provider-usage-dashboard-final-configured-only-1280x720.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-12-provider-usage-dashboard-final-configured-only-1280x720.png)
   records the resulting desktop official-source region without a hover state.
 - The service maps a 404 for `/global/usage` to a version-mismatch message that
   asks the user to restart the updated backend; it does not fall back to a second

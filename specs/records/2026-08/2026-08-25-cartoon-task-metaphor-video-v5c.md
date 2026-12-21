@@ -33,14 +33,14 @@
 
 ### 参考输入
 
-- 卡通任务隐喻截图：`specs/artifacts/2026-08-25-cartoon-task-metaphor-reference.png`，SHA-256 `3dc22a11032844be06012745aa2c3439bf8926acab0f4a2929f5791de7295690`。
+- 卡通任务隐喻截图：[`specs/artifacts/2026-08-25-cartoon-task-metaphor-reference.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-25-cartoon-task-metaphor-reference.png)，SHA-256 `3dc22a11032844be06012745aa2c3439bf8926acab0f4a2929f5791de7295690`。
 - 用户提供网页物料：`specs/artifacts/2026-08-25-opencorvus-story-reference.html`，SHA-256 `06518939a12770576bda31ae2281f616595bad8f4557e1db102048bf67c442f6`。
 - 官网当前鸟形 Logo 与字标只用于品牌签名，不作为角色或世界观物件。
 - 现有 MiniMax H3 单 RTX 5090 本地运行器、Ref2VA/I2VA 输入契约、真实 DeBERTa Mission 证据、V5R 三轮淘汰门禁记录。
 
 ### 全仓搜索与浏览结果
 
-- `generate-local-h3.py` 已支持带哈希 reference 的 Ref2VA、I2VA 和 FL2VA，能把用户截图作为风格参考并为每次 take 生成 receipt。
+- [`generate-local-h3.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/generate-local-h3.py) 已支持带哈希 reference 的 Ref2VA、I2VA 和 FL2VA，能把用户截图作为风格参考并为每次 take 生成 receipt。
 - 现有 product-video brief 已规定 H3 不生成 UI、Logo、指标和小字；该边界继续沿用。
 - HTML 的“能力工厂→标准角色→编排图”和蓝/紫/绿色动效可迁移；其中 MOSA 命名、网页长读比较分数和缺失的 `opencorvus-collaboration-levels.png` 不进入视频事实口径。
 - 浏览器安全策略不允许打开本地 `file://` 页面；已通过源码与用户截图完成只读视觉分析，不采用绕行方式。
@@ -108,13 +108,13 @@
 
 关键淘汰证明了门禁有效：C01 笑着面对堆积任务、Apple-like 假 Logo；C02 额外人物/专家面板/乱码、全局 runtime prompt 污染；C03 Mission 被画成机器人、三团退化为带标题卡片墙，均未进入试镜合片。
 
-为 C02 使用了 Skill 允许的首尾帧约束：以内置图像编辑模型精确移除 H3 take-002 首尾帧中的背景人物/面板/伪文字，只保留机器人与环带状态；清理图分别存为 `specs/artifacts/2026-08-25-cartoon-context-start-clean-v1.png` 与 `...context-end-clean-v1.png`，随后由 H3 FL2VA 生成通过视频。图像编辑没有直接替代视频动作。
+为 C02 使用了 Skill 允许的首尾帧约束：以内置图像编辑模型精确移除 H3 take-002 首尾帧中的背景人物/面板/伪文字，只保留机器人与环带状态；清理图分别存为 [`specs/artifacts/2026-08-25-cartoon-context-start-clean-v1.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-25-cartoon-context-start-clean-v1.png) 与 [`...context-end-clean-v1.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-25-cartoon-context-end-clean-v1.png)，随后由 H3 FL2VA 生成通过视频。图像编辑没有直接替代视频动作。
 
 通过片段视觉证明：
 
 - 成片：`D:/myhexin-local/demos/opencorvus-cartoon-v5c-20260825/opencorvus-cartoon-v5c-visual-trials-5d9e341d32d2.mp4`
 - SHA-256：`f5e42feac3d9ae85207c6edd4ee37869994cfe2a6bc071ccbd42cecf7eec51cf`
 - 结构：`1920×1080`、H.264、AAC 双声道、约 26.3 秒；仅由四个 SHA 绑定的 accepted take 构成。
-- 门禁账本：`script/video/minimax-h3-mission-promo/v5c-cartoon-take-gates.json`。
-- 合片器：`script/video/minimax-h3-mission-promo/compose-v5c-cartoon-trials.py`；输入绑定当前 manifest、门禁账本、合片器和四个源片 SHA。
+- 门禁账本：[`script/video/minimax-h3-mission-promo/v5c-cartoon-take-gates.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/v5c-cartoon-take-gates.json)。
+- 合片器：[`script/video/minimax-h3-mission-promo/compose-v5c-cartoon-trials.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/compose-v5c-cartoon-trials.py)；输入绑定当前 manifest、门禁账本、合片器和四个源片 SHA。
 - Inspection：`D:/myhexin-local/demos/opencorvus-cartoon-v5c-20260825/trial-inspection/opencorvus-cartoon-v5c-visual-trials-5d9e341d32d2/inspection.json`，结构检查通过并生成四镜代表帧总览。

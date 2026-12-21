@@ -1,5 +1,7 @@
 # MiniMax H3 Long-Horizon Mission Promo Video
 
+> [删除前的制作工程](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)与[制作脚本](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/produce.py)可按当时版本查阅。
+
 ## Recall
 
 | Item | Record |
@@ -16,7 +18,7 @@
 | Existing dirty worktree | 开始时只有无关未跟踪 `packages/opencorvus/script/benchmark/` 与 ``；必须保留且不纳入本任务提交。 |
 | Independent agent feedback | 实施前无。首轮验证后按仓库规则委托未参与实现的 agent 只读复核。 |
 | User correction | 首版 animatic 被明确否决：不能做成 BPPT（带轻动效的幻灯片），必须用连续动画形式科普。保留真实截图、旁白、命令打字和 H3 本地生成要求，但痛点、机制、Mission、执行和产物段落必须通过对象运动、因果关系、状态变化和镜头连续性来解释。 |
-| User correction 2 | 第二版仍被否决。用户要求先学习文案、视频、推广与 H3，而不是继续盲目生成。已停止在途动画渲染；正式生成前新增强制创意确认门，并以 `script/video/minimax-h3-mission-promo/creative-brief-v2.zh-CN.md` 为当前创意事实源。 |
+| User correction 2 | 第二版仍被否决。用户要求先学习文案、视频、推广与 H3，而不是继续盲目生成。已停止在途动画渲染；正式生成前新增强制创意确认门，并以 [`script/video/minimax-h3-mission-promo/creative-brief-v2.zh-CN.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/creative-brief-v2.zh-CN.md) 为当前创意事实源。 |
 | User addition | 结尾必须给出工作上需要长工作流的具体场景。V2 收束新增模型训练与评测、深度研究与报告、软件开发测试发布、数据分析与审计四个连续场景，再进入唯一 CTA。 |
 | User correction 3 | 本地 RTX 5090 已真实生成 4.458 秒“琥珀任务核心 + 青色接力滑轨”H3 风格测试，但用户明确否决并要求咨询 Claude。该方向标记 rejected，不得继续生成。Claude Code 2.1.237 显示 Max 登录态，但推理返回 `403 Request not allowed`；浏览器 OAuth 涉及持久凭据授权，未获用户确认前不得继续。 |
 | User decision | 用户停止 Claude 路线并要求寻找专用 Skill。完整比较 MiniMax 官方极简产品广告、纸艺定格科普与手绘实拍混合 Skill 后，用户批准 `papercraft-stop-motion-explainer` 路线 D「一份交付的一生」与约 80 秒目标；当前授权范围仅到三张 16:9 视觉预览，不含 H3 正式镜头或 push。 |
@@ -30,7 +32,7 @@
 | Real-case deliverables | 已核对模型/数据基础、三组实验及最佳检查点、训练监控与推理网页、两张多格式架构图、五页 ACL 风格论文、独立审校证据、公开 GitHub 仓库及匿名回读回执。Stage 6 记录 114 文件发布审计、portable 11 passed、canonical 25 passed、targeted 11 passed 及 RTX 5090 CUDA 干净环境复验；测试组可能重叠，不相加为总测试数。 |
 | Promotional figure redraw | 将原始论文纵向模型架构图和横向实验生命周期图重绘为两张 16:9 科技宣传图。生成模型只负责无文字的高端计算视觉底板；所有模型名、流程、指标、箭头与证据限制通过确定性 SVG/HTML 后期准确排版。不得让生成模型伪造 UI、指标、代码或实验关系。原论文图保留不覆盖，宣传版使用新文件名。 |
 | Brand and credits | 片头和片尾均展示官方 OpenCorvus 渡鸦 Logo、品牌名、网站 `https://opencorvus.com`、项目仓库 `https://github.com/yangheng95/opencorvus` 和作者 `Heng Yang (@yangheng95)`；两处使用不同构图。案例结果段及片尾展示实例仓库 `https://github.com/yangheng95/deberta-v3-absa-public-evidence`。地址使用确定性排版，不由生成模型绘制。 |
-| Production authorization | 用户于 2026-08-24 明确要求“开始做视频”，解除候选方向 E 的生产门。`storyboard.zh-CN.json` 升级为 schema 2 / approved，使用审核通过的 V7 旁白，目标总时长不超过 5 分钟。被否决的 BPPT、接力轨道、纸艺路线仍禁止复用。 |
+| Production authorization | 用户于 2026-08-24 明确要求“开始做视频”，解除候选方向 E 的生产门。[`storyboard.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/storyboard.zh-CN.json) 升级为 schema 2 / approved，使用审核通过的 V7 旁白，目标总时长不超过 5 分钟。被否决的 BPPT、接力轨道、纸艺路线仍禁止复用。 |
 | Production edit | 生产版 13 段：差异化品牌片头；H3 硅芯片开场；长任务失效机制；软件工程连续链；运行层缺口；真实 Mission 设计与命令；真实执行、产物、指标和质量门；H3 长工作流场景；信息型品牌片尾。H3 只生成两段无文字 B-roll，其余使用真实证据或确定性运动设计。 |
 | User correction 5 | 用户审看 4:36 animatic 接触表后指出影片与 Agent 关联不明显，且站在系统/企业而非用户视角；OpenCorvus 面向 2C，不是 2B。该 animatic 标记 rejected，不得进入最终 H3 合成。新版本必须以个人用户的挫败和收益为主角，真实展示具名 Agent/专家团会话与协作；技术机制和 CUDA 指标降为证明。结尾场景转为毕业论文、个人开源项目、副业产品、求职作品集和独立研究等个人长工作流。 |
 | User addition: comparison | 用户要求加入 WorkBuddy、DeepSeek Harness、Codex、Claude Code 的对比。采用“同一个个人长项目，各产品重点解决哪一层”的动态定位带，不使用企业采购表、主观评分或绝对贬损。核对日期为 2026-08-24：本站官网比较的 WorkBuddy 是 `workbuddy.ai` 商业云端桌面产品，强调一句话交付办公成品与平台内 Expert Group，不得误用同名 `work-buddy.ai` 开源项目；DeepSeek Harness 是插件化且运行可追踪的开发者 Harness；Codex Cloud 在隔离环境并行运行编码任务；Claude Code 提供 subagent、agent view、实验性的 Agent Teams 与动态工作流。OpenCorvus 的本片差异只陈述为开源、自托管的跨研究、训练、网页、论文和发布的多专家团 Mission 接力与验收。 |
@@ -54,7 +56,7 @@
 
 ### Skill-driven storyboard review findings
 
-- `standard-shot-table-v3.zh-CN.md` 曾被主 agent 过早标记通过；独立复核证明它违反 Skill 顺序。当前状态已改为 `INVALID PREMATURE DRAFT`。
+- [`standard-shot-table-v3.zh-CN.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/standard-shot-table-v3.zh-CN.md) 曾被主 agent 过早标记通过；独立复核证明它违反 Skill 顺序。当前状态已改为 `INVALID PREMATURE DRAFT`。
 - 阻塞 1：只有无文字的角色 lineup 与故事关键帧，没有带稳定名称/标签的角色卡，也没有六个 environment-only 场景卡及用户锁定证据。
 - 阻塞 2：S10 只演出 Task-1 的三角色协作；S11–S16 没有继续展示 Task-2/Task-3 各自绑定和启动完整专家团，仍可能被理解为通用机器人流水线。
 - 阻塞 3：多数锚点缺少逐角色朝向与完整初始姿势；退场角色没有按 Skill 连续追踪两镜。
@@ -71,7 +73,7 @@
 
 ### Direct trigger and data flow
 
-V2 先以 `creative-brief-v2.zh-CN.md` 冻结受众、单一承诺、故事主线、视觉方向、证据与 CTA。用户确认后再重写唯一的 `storyboard.zh-CN.json`，由它驱动旁白、命令打字、H3 官方格式提示词、时间线和抽帧检查点。当前被否决的是 295 秒暗色卡片 storyboard；它只保留作证据且 `production_status=rejected`，生产入口在新分镜获批前必须失败。
+V2 先以 [`creative-brief-v2.zh-CN.md`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/creative-brief-v2.zh-CN.md) 冻结受众、单一承诺、故事主线、视觉方向、证据与 CTA。用户确认后再重写唯一的 [`storyboard.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/storyboard.zh-CN.json)，由它驱动旁白、命令打字、H3 官方格式提示词、时间线和抽帧检查点。当前被否决的是 295 秒暗色卡片 storyboard；它只保留作证据且 `production_status=rejected`，生产入口在新分镜获批前必须失败。
 
 ### Root constraints and why a naïve path fails
 
@@ -130,7 +132,7 @@ V2 先以 `creative-brief-v2.zh-CN.md` 冻结受众、单一承诺、故事主�
 
 ### Inputs
 
-- `storyboard.zh-CN.json`
+- [`storyboard.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/storyboard.zh-CN.json)
 - 7884 真实截图、已留存 DeBERTa Mission PNG、PDF 和 JSON
 - 隔离 ComfyUI、本地量化权重和扁平 API 工作流
 - FFmpeg、FFprobe、Python 3.11、PyTorch CUDA 13.0、Pillow
@@ -197,13 +199,13 @@ python produce.py prepare --output D:\myhexin-local\demos\opencorvus-minimax-h3-
 - 旁白中的案例只说明 DeBERTa ABSA、12 小时 45 分、46 个 Agent 会话、GPU 训练、网页、图表、五页论文和公开仓库；精确项目地址只在片尾显示。
 - 否决原因：第一镜包含近真人质感人物；后续至少出现三套不同主角身份；Agent 基础造型不一致；故事将渡鸦拟人化为编排器，直接违反同一角色、同模 Agent、无真人和无 Corvus 意象的新约束。
 - 叙事缺失：没有完整演出中断恢复、独立复核退回再修复、开源自托管、权限确认、透明工具记录和可回退修订。竞品差异仅由旁白交代。
-- 媒体缺陷：AAC 为 24 kHz 单声道，结尾约 10.64 秒没有有效旁白；生成场景含不可读伪文字。该视频没有与其逐镜一致的权威 storyboard/manifest；`storyboard.zh-CN.json` 当时和现在均为 rejected，不能宣称已批准。
+- 媒体缺陷：AAC 为 24 kHz 单声道，结尾约 10.64 秒没有有效旁白；生成场景含不可读伪文字。该视频没有与其逐镜一致的权威 storyboard/manifest；[`storyboard.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/storyboard.zh-CN.json) 当时和现在均为 rejected，不能宣称已批准。
 - 用户未批准前不得 push、不得进入网站、不得把 V1 称为最终视频。
 
 ## Frozen character direction V2
 
-- 唯一角色设定：`script/video/minimax-h3-mission-promo/assets/character-story/character-bible-v1.png`。
-- 第一张故事关键帧：`script/video/minimax-h3-mission-promo/assets/character-story/user-pain-keyframe-v1.png`。
+- 唯一角色设定：[`script/video/minimax-h3-mission-promo/assets/character-story/character-bible-v1.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/assets/character-story/character-bible-v1.png)。
+- 第一张故事关键帧：[`script/video/minimax-h3-mission-promo/assets/character-story/user-pain-keyframe-v1.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/assets/character-story/user-pain-keyframe-v1.png)。
 - 主角固定为短卷发、海军蓝圆框眼镜、薄荷绿外套、白 T 恤、深灰裤、珊瑚色鞋的卡通个人创作者。
 - 所有 Agent 固定为暖白圆角机器人本体、黑色面屏、青色椭圆眼；仅用青、蓝、橙、紫色配件与工具区别调研、实现、测试和独立复核。
 - 故事中禁止真人、写真人、鸟、渡鸦、羽毛和 Corvus 化身。官方 Logo 只允许以确定性品牌图层出现在片头片尾。
@@ -214,7 +216,7 @@ python produce.py prepare --output D:\myhexin-local\demos\opencorvus-minimax-h3-
 
 - 哈希绑定样片：`D:\myhexin-local\demos\opencorvus-minimax-h3-promo-20260824\h3-local\user-pain-character-v2-verified.mp4`。
 - 哈希绑定报告：`D:\myhexin-local\demos\opencorvus-minimax-h3-promo-20260824\reports\local-h3-user-pain-character-v2-verified.json`；原始非缓存运行与报告保留 `user-pain-character-v2` 名称作为性能证据。
-- 输入：冻结关键帧 `user-pain-keyframe-v1.png`；ComfyUI 实际使用 `video_minimax_h3_i2v.api.json`、`minimax_h3_fl2va_pruned_int8_convrot.safetensors` 与 `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`。
+- 输入：冻结关键帧 [`user-pain-keyframe-v1.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/assets/character-story/user-pain-keyframe-v1.png)；ComfyUI 实际使用 `video_minimax_h3_i2v.api.json`、`minimax_h3_fl2va_pruned_int8_convrot.safetensors` 与 `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`。
 - 实测：单张 RTX 5090，10 steps，107 帧，原始非缓存生成耗时 35.48 秒；峰值显存 31,902 MiB，最低空闲系统内存 7.07 GiB。加入哈希字段后的同 seed 复跑命中 ComfyUI 缓存，耗时 5.02 秒，不能冒充新的模型推理性能。
 - 可复现绑定：参考图 SHA-256 `70f059b473855be9a9974cdea05aea3dd05e3b07a0b19910f802f420ef632c7e`；I2V 工作流 SHA-256 `79591267bfc4371e51436170441993131645575c649bd60c2420a2e81ac3ba81`。
 - 媒体：4.458 秒、608×352、24 fps、H.264、AAC 32 kHz 双声道；首中尾非黑且相邻抽帧平均亮度差分别为 31.57 和 30.25。
@@ -223,7 +225,7 @@ python produce.py prepare --output D:\myhexin-local\demos\opencorvus-minimax-h3-
 
 ## Desktop V5 production evidence
 
-- 用户要求两个独立 Agent 分别写稿后由主 Agent 加工。A 稿负责 2C 痛点、故事节奏与 CTA；B 稿负责调度、恢复、Artifact、终态和证据语义。当前合成事实源为 `desktop-storyboard-v5.zh-CN.json`。
+- 用户要求两个独立 Agent 分别写稿后由主 Agent 加工。A 稿负责 2C 痛点、故事节奏与 CTA；B 稿负责调度、恢复、Artifact、终态和证据语义。当前合成事实源为 [`desktop-storyboard-v5.zh-CN.json`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/desktop-storyboard-v5.zh-CN.json)。
 - 新增要求“专家团自进化”被并入反馈闭环，而不是独立功能卡：`failure evidence → candidate revision → diff → focused verification → user confirmation`；新任务采用新 revision，运行中的 Task/occurrence 保持冻结，保留 rollback ref。
 - 全片固定浅色 Desktop、任务栏、鼠标和一致窗口框；无真人、无角色、无 Corvus 意象、无全屏标题卡。真实截图只出现在短案例证明段，并带 `CAPTURED EVIDENCE · 2026-08-24 · NOT LIVE`。
 - 当前成片：`D:\myhexin-local\demos\opencorvus-desktop-promo-v5-20260824\opencorvus-mission-desktop-v5.mp4`。

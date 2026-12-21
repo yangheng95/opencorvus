@@ -1,5 +1,7 @@
 # OpenCorvus 长程 Agent 科普片 V8：角色驱动的连续动画
 
+> [删除前的工程目录](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)保留了已提交文件。下文第七版或第八版的本地制作路径未在该提交中找到，按原始记录保留。
+
 状态：**REJECTED / “人物工作室 + 小工人 + 箱子”隐喻不得进入成片**
 
 ## 2026-08-25 用户否决与替代方向
@@ -7,7 +9,7 @@
 - 用户指出该方向仍然“跟 Agent 没关系”，并委托 Claude 产出完整 A–I 方案。
 - Claude 方案的结构性诊断成立：类人小工人、搬箱子和工作室空间不携带有限上下文、工具调用、短命实例和销毁重启这些 Agent-only 特征；基础隐喻错误无法靠调色和 prompt 修复。
 - 本轮 2.5D 角色、三张 anchor、H3 Gate 计划、四个 prompt、joined handoff 与 V8 品牌合成脚本已原样移出仓库，保存在 `D:\myhexin-local\demos\opencorvus-video-rejected-character-workshop-v8-20260825`，仅作拒绝证据。
-- 通用的本地 H3 receipt 与五帧检查修复保留在 `generate-local-h3.py`；它不绑定 V8 视觉方向。
+- 通用的本地 H3 receipt 与五帧检查修复保留在 [`generate-local-h3.py`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo/generate-local-h3.py)；它不绑定 V8 视觉方向。
 - 当前唯一生产方向改为 V9「活字运行层」，事实源见 `2026-08-25-live-type-runtime-video-v9.md`。
 
 方法组合：`grill-me` → `design-taste-frontend` → `product-video-method`；正式 H3 提示阶段再使用 `h3-prompt-writing`。

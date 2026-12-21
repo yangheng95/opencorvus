@@ -1,5 +1,7 @@
 # OpenCorvus 长程 Agent 科普片 V7：官网原生视觉 Gate 1
 
+> [删除前的工程目录](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)保留了已提交文件。下文第七版或第八版的本地制作路径未在该提交中找到，按原始记录保留。
+
 状态：**REJECTED / 静态官网信息图方向不得进入成片**
 
 ## 2026-08-24 用户否决

@@ -213,16 +213,16 @@ Iterations 1 and 2 are specified below. Every later iteration still requires fre
 
 ### Real-page screenshots and manual review
 
-- English top: [`2026-08-11-public-website-iteration-1-en-top.png`](../../artifacts/2026-08-11-public-website-iteration-1-en-top.png)
-- English work modes: [`2026-08-11-public-website-iteration-1-en-modes-squads.png`](../../artifacts/2026-08-11-public-website-iteration-1-en-modes-squads.png)
-- English Expert Squads and capabilities: [`2026-08-11-public-website-iteration-1-en-squads.png`](../../artifacts/2026-08-11-public-website-iteration-1-en-squads.png)
-- English start and footer: [`2026-08-11-public-website-iteration-1-en-start-footer.png`](../../artifacts/2026-08-11-public-website-iteration-1-en-start-footer.png)
-- Simplified Chinese top: [`2026-08-11-public-website-iteration-1-zh-top.png`](../../artifacts/2026-08-11-public-website-iteration-1-zh-top.png)
-- Simplified Chinese work modes: [`2026-08-11-public-website-iteration-1-zh-modes-squads.png`](../../artifacts/2026-08-11-public-website-iteration-1-zh-modes-squads.png)
-- Simplified Chinese Expert Squads and capabilities: [`2026-08-11-public-website-iteration-1-zh-squads.png`](../../artifacts/2026-08-11-public-website-iteration-1-zh-squads.png)
-- Simplified Chinese start and footer: [`2026-08-11-public-website-iteration-1-zh-start-footer.png`](../../artifacts/2026-08-11-public-website-iteration-1-zh-start-footer.png)
-- Quickstart top shell and content: [`2026-08-11-public-website-iteration-1-docs-top.png`](../../artifacts/2026-08-11-public-website-iteration-1-docs-top.png)
-- Quickstart bottom content and footer: [`2026-08-11-public-website-iteration-1-docs-bottom.png`](../../artifacts/2026-08-11-public-website-iteration-1-docs-bottom.png)
+- English top: [`2026-08-11-public-website-iteration-1-en-top.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-top.png)
+- English work modes: [`2026-08-11-public-website-iteration-1-en-modes-squads.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-modes-squads.png)
+- English Expert Squads and capabilities: [`2026-08-11-public-website-iteration-1-en-squads.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-squads.png)
+- English start and footer: [`2026-08-11-public-website-iteration-1-en-start-footer.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-en-start-footer.png)
+- Simplified Chinese top: [`2026-08-11-public-website-iteration-1-zh-top.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-top.png)
+- Simplified Chinese work modes: [`2026-08-11-public-website-iteration-1-zh-modes-squads.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-modes-squads.png)
+- Simplified Chinese Expert Squads and capabilities: [`2026-08-11-public-website-iteration-1-zh-squads.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-squads.png)
+- Simplified Chinese start and footer: [`2026-08-11-public-website-iteration-1-zh-start-footer.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-zh-start-footer.png)
+- Quickstart top shell and content: [`2026-08-11-public-website-iteration-1-docs-top.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-docs-top.png)
+- Quickstart bottom content and footer: [`2026-08-11-public-website-iteration-1-docs-bottom.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-11-public-website-iteration-1-docs-bottom.png)
 
 Manual review confirms that both landing locales regain a clear heading-to-body-to-action hierarchy; the three work-mode names, Expert Squad titles and capability names, paper start cards, and footer links are legible; primary actions retain white-on-cobalt emphasis; and the public brand/current-state treatment remains coherent. Work modes and Expert Squads are recorded as separate screenshots in each locale so the capability region remains readable at the real desktop viewport. The quickstart PageTitle, body heading, site title, sidebar, right-side table of contents, social links, bottom next-content link, and footer remain visually unchanged. The current quickstart route renders no separate pagination component (`paginationCount=0`); the bottom evidence records the available `Next: Architecture` content link and footer rather than inferring a missing component.
 

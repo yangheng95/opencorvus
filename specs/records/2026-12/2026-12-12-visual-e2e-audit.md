@@ -12,7 +12,7 @@
   - 禁止新增、修改或运行任何 UI 自动化测试（含文档对象模型〔Document Object Model，DOM〕渲染测试、快照、Playwright test、源码文案断言等）；UI 验收仅通过真实可见页面交互与截图人工视觉复核完成。
   - 每项能力保持单一事实来源，禁止后备兼容层、双源或仅遮蔽症状的补丁。
   - 凭据隔离验收同时复制 `auth.json` 与 `models.json`，不向日志、规格或提交泄露任何凭据内容；验收结束后清理临时目录中的凭据副本。
-  - 保留工作区中本任务之前已存在的无关变更（`script/video/minimax-h3-mission-promo/...` 与 `specs/artifacts/2026-08-*` 删除），绝不混入提交。
+  - 保留工作区中本任务之前已存在的无关变更（[`script/video/minimax-h3-mission-promo/...`](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo) 与 [`specs/artifacts/2026-08-*`](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts) 删除），绝不混入提交。
 - **已读核心资料与代码**：
   - `packages/opencorvus/src/session/status.ts`、`packages/opencorvus/src/session/loop.ts`、`packages/opencorvus/src/session/lifecycle.ts`、`packages/opencorvus/src/session/conversation-turn-adapter.ts`、`packages/opencorvus/src/session/inbox.ts`、`packages/opencorvus/src/session/inbox-admission.ts`、`packages/opencorvus/src/session/processor.ts`
   - `packages/opencorvus/src/work-ledger/projection.ts`、`packages/opencorvus/src/server/routes/work-ledger.ts`、`packages/opencorvus/src/mission/projection.ts`、`packages/opencorvus/src/workbench/board.ts`、`packages/opencorvus/src/server/routes/orchestrator.ts`

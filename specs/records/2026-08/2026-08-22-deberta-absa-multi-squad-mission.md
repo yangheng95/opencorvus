@@ -161,4 +161,4 @@ Accepted deliverables:
 
 The completion decision binds the exact four-node `research-design-decision-register` graph and repaired package revision/digest, declares the four domain outputs as deliverables, and names the final register as the terminal workflow Artifact. The real Mission read all 15 catalog entries, published its acceptance overview, and completed naturally.
 
-Visual evidence: `specs/artifacts/2026-08-23-scientific-mission-fix-completed.png`. Manual review confirmed the real page visibly reports Mission completion, exact package identity, delegated-worker acceptance, topology/order proof, durable Artifact IDs/hashes, and the remaining future-training approval gates.
+Visual evidence: [`specs/artifacts/2026-08-23-scientific-mission-fix-completed.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-23-scientific-mission-fix-completed.png). Manual review confirmed the real page visibly reports Mission completion, exact package identity, delegated-worker acceptance, topology/order proof, durable Artifact IDs/hashes, and the remaining future-training approval gates.

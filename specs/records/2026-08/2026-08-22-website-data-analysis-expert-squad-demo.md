@@ -82,11 +82,11 @@ This is a genuine end-to-end deliverable, but it is not a strict `operating-insi
 
 ### Screenshots
 
-- `specs/artifacts/2026-08-22-data-analysis-demo-submit.png`: the retained first SiliconFlow submission attempt before its schema-invalid Mission was aborted.
-- `specs/artifacts/2026-08-22-data-analysis-demo-submit-openai.png`: real UI submission bound to `data-analysis` and `openai/gpt-5.4-mini`.
-- `specs/artifacts/2026-08-22-data-analysis-demo-parallel.png`: both analyst branches working concurrently.
-- `specs/artifacts/2026-08-22-data-analysis-demo-completed.png`: terminal Task with one declared report output and `0 working / 7 done`.
-- `specs/artifacts/2026-08-22-data-analysis-demo-report.png`: final report expanded and rendered inside the real website.
+- [`specs/artifacts/2026-08-22-data-analysis-demo-submit.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-22-data-analysis-demo-submit.png): the retained first SiliconFlow submission attempt before its schema-invalid Mission was aborted.
+- [`specs/artifacts/2026-08-22-data-analysis-demo-submit-openai.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-22-data-analysis-demo-submit-openai.png): real UI submission bound to `data-analysis` and `openai/gpt-5.4-mini`.
+- [`specs/artifacts/2026-08-22-data-analysis-demo-parallel.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-22-data-analysis-demo-parallel.png): both analyst branches working concurrently.
+- [`specs/artifacts/2026-08-22-data-analysis-demo-completed.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-22-data-analysis-demo-completed.png): terminal Task with one declared report output and `0 working / 7 done`.
+- [`specs/artifacts/2026-08-22-data-analysis-demo-report.png`](https://github.com/yangheng95/opencorvus/blob/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts/2026-08-22-data-analysis-demo-report.png): final report expanded and rendered inside the real website.
 
 ## Acceptance assessment
 
