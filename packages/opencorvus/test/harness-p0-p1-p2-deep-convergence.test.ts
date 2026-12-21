@@ -685,16 +685,47 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           })
           const bash = await BashTool.init()
 
-          const command = "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt"
+          const read = { command: "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt", workdir: project.path }
           const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
           const config = await Config.get()
           expect(bash.description).toContain(native)
           expect((await SystemPrompt.environment(mockModel(), { sessionID: session.id, config }))[0]).toContain(native)
           const descriptor = await permissionDescriptor(
-            { providerKind: "builtin", providerID: "bash", toolName: "bash", args: { command } },
+            { providerKind: "builtin", providerID: "bash", toolName: "bash", args: read },
             config,
           )
           expect(descriptor?.scope.resource).toMatchObject({ shell: Filesystem.normalizePath(native), parse_mode: "ast" })
+
+          const checkRestricted = async (
+            input: { command: string; workdir: string; description: string },
+            exit: number,
+            output: string,
+          ) => {
+            const ctx = await makeToolCtx(session.id, ["bash"])
+            const start = performance.now()
+            const launches: Array<{ shell: unknown; cwd: unknown; profile: unknown }> = []
+            const restore = ProcessSupervisor.setWindowsRequestObserverForTest((request) => {
+              if (request.kind === "shell" && request.owner_pid === process.pid) {
+                launches.push({ shell: request.shell, cwd: request.cwd, profile: request.sandbox_profile })
+              }
+            })
+            try {
+              const result = await bash.execute(input, ctx)
+              const diagnostic = JSON.stringify({
+                launches,
+                elapsedMs: Math.round(performance.now() - start),
+                abort: ctx.abort.reason?.name,
+                termination: "termination" in result.metadata ? result.metadata.termination : undefined,
+                exit: result.metadata.exit,
+                output: result.output,
+              })
+              expect(launches, diagnostic).toEqual([{ shell: native, cwd: project.path, profile: "low_integrity_read_only" }])
+              expect(result.metadata.exit, diagnostic).toBe(exit)
+              expect(result.output, diagnostic).toContain(output)
+            } finally {
+              restore()
+            }
+          }
 
           const ordinary = Shell.acceptable()
           const peer = /^bash(?:\.exe)?$/i.test(path.basename(ordinary))
@@ -707,22 +738,20 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
               const ready = new Promise<string>((resolve) => peer.stdout!.once("data", (data) => resolve(String(data))))
               expect(await Promise.race([ready, peer.exited])).toBe("ready")
             }
-            const readRes = await bash.execute(
-              { command, description: "Read UTF-8 alongside ordinary Bash" },
-              await makeToolCtx(session.id, ["bash"]),
-            )
-            expect(readRes.metadata.exit).toBe(0)
-            expect(readRes.output).toContain("只读文件 🪶")
+            await checkRestricted({ ...read, description: "Read UTF-8 alongside ordinary Bash" }, 0, "只读文件 🪶")
           } finally {
             if (peer) await ProcessSupervisor.disposeAndWaitForExit(peer, "concurrent ordinary Bash check complete")
           }
 
-          const writeRes = await bash.execute(
-            { command: `Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked`, description: "Attempt kernel-blocked write under Low-Integrity" },
-            await makeToolCtx(session.id, ["bash"]),
+          await checkRestricted(
+            {
+              command: "Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked",
+              workdir: project.path,
+              description: "Attempt kernel-blocked write under Low-Integrity",
+            },
+            1,
+            "PermissionDenied",
           )
-          expect(writeRes.metadata.exit).toBe(1)
-          expect(writeRes.output).toContain("PermissionDenied")
           await expect(bash.execute(
             { command: "Get-Content readonly-probe.txt", description: "Require console isolation", tty: true },
             await makeToolCtx(session.id, ["bash"]),

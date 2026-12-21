@@ -108,14 +108,16 @@ export namespace Scheduler {
     ) {
       throw new Error(`Invalid scheduler per-run timeout ${task.runTimeoutMs} for task "${task.id}"`)
     }
+    const entry = shared
+    // An admitted project may finish mounting shared services while this generation drains.
+    // Timers are cleared before active owners finish, but the registered tasks still belong to this generation.
+    if (entry.tasks.has(task.id)) return
     if (globalSettlementGate) {
       throw new Error(`Cannot register scheduled task "${task.id}" while the scheduler is settling`)
     }
-    const entry = shared
     if (entry.lifecycle.signal.aborted) {
       throw new Error(`Cannot register scheduled task "${task.id}" while the scheduler is disposing`)
     }
-    if (entry.timers.has(task.id)) return
     install(entry, task, task.runAtStart)
   }
 

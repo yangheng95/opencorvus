@@ -149,7 +149,9 @@ export async function prepareWorkArtifactRuntimeEnvironment(cwd: string): Promis
     USERPROFILE: configuration,
     TMP: temporary,
     TEMP: temporary,
-    TMPDIR: temporary,
+    // CoreCLR appends per-process pipe names to TMPDIR in a fixed-size buffer.
+    // The native command runs in cwd, so this still names the private directory above.
+    TMPDIR: process.platform === "win32" ? temporary : path.basename(temporary),
     DOTNET_BUNDLE_EXTRACT_BASE_DIR: path.join(cache, "dotnet-bundle"),
   }
 }

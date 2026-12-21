@@ -205,6 +205,10 @@ async function run() {
             signal: caller.signal,
             ...(admissionDeadlineAt !== undefined ? { admissionDeadlineAt } : {}),
           })
+          if (recovered.status !== "woken") {
+            console.log(JSON.stringify({ mode, recovered }))
+            throw new Error(`Mission recovery settled before the expected stream: ${recovered.status}`)
+          }
         } finally {
           if (callerTimer) clearTimeout(callerTimer)
         }

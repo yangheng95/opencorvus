@@ -43,6 +43,12 @@ boundary still applies. Preview evidence belongs to the primary Task root.
 - `project/` contains project-wide attachments, caches, indexes, locks, and unscoped worktrees.
 - `acceptance/no-task/` contains explicitly taskless acceptance scratch.
 
+Task artifact publishers and recovery workers acquire the same process lock
+under `project/locks/artifact-<full-task-id>.lock`. The lock can precede Task
+creation and outlive reclamation. Every canonical identifier under `tasks/`
+remains eligible for ownership checks, including identifiers ending in
+`.artifact-publication.lock`.
+
 A project-wide resource must not be assigned to an arbitrary Task. In particular, the current attachment persistence contract is project-addressed and may be written before a Task exists, so attachments remain under `project/attachments/`. Moving them under Tasks requires a prior persisted ownership-contract change.
 
 ## Path authority

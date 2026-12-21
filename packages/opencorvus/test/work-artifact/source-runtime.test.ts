@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
+import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-runtime"
@@ -6,7 +7,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
-import { defaultOfficeRuntimeDependencies } from "../../src/work-artifact/office-runtime-base"
+import { defaultOfficeRuntimeDependencies, prepareWorkArtifactRuntimeEnvironment } from "../../src/work-artifact/office-runtime-base"
 import {
   currentWorkArtifactRuntimeTarget,
   readSourceWorkArtifactRuntimeLock,
@@ -53,5 +54,30 @@ test("source Office tools execute the prepared, manifest-verified pinned runtime
     })
     expect(result.code).toBe(0)
     expect(new TextDecoder().decode(result.stdout)).toContain(runtime.version)
+
+    // Unix runtime pipe names must still fit when the operation's project root is deep.
+    const cwd = process.platform === "win32" ? project.path : path.join(project.path, "nested-".repeat(28))
+    await fs.mkdir(cwd, { recursive: true })
+    const env = await prepareWorkArtifactRuntimeEnvironment(cwd)
+    expect(path.resolve(cwd, env.TMPDIR!)).toBe(path.join(cwd, ".officecli-temp"))
+    if (process.platform !== "win32") expect(env.TMPDIR).toBe(".officecli-temp")
+    const file = path.join(cwd, "candidate.xlsx")
+    const run = async (args: string[]) => {
+      const command = await defaultOfficeRuntimeDependencies.runOfficeCli({
+        executionAuthority,
+        args: [...args, "--json"],
+        cwd,
+        abort: AbortSignal.timeout(30_000),
+        timeoutMs: 30_000,
+        maxOutputBytes: 128 * 1024,
+      })
+      expect(command.code).toBe(0)
+      return JSON.parse(new TextDecoder().decode(command.stdout))
+    }
+    expect(await run(["create", file, "--type", "xlsx", "--locale", "en-US"])).toMatchObject({ success: true })
+    expect(await run(["view", file, "text"])).toMatchObject({
+      success: true,
+      data: { sheets: [{ name: "Sheet1", rows: [] }] },
+    })
   } })
 }, 60_000)

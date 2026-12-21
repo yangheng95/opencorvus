@@ -60,15 +60,18 @@ export async function withTaskArtifactPublication<T>(
   const keys = new Set<string>()
   for (const target of targets) {
     signal?.throwIfAborted()
-    const root = ProjectRuntimePaths.taskRoot(target.projectDirectory, target.taskID)
-    const collection = path.dirname(root)
-    await assertManagedDirectoryPath({
-      projectDirectory: target.projectDirectory,
-      target: collection,
-      create: true,
-      context: "TaskArtifact publication",
-    })
-    keys.add(Filesystem.normalizeForCompare(path.join(await fs.realpath(collection), path.basename(root))))
+    // A lock next to a Task can itself be a valid Task ID and disappear during an ownership scan.
+    const lock = ProjectRuntimePaths.taskArtifactPublicationLockTarget(target.projectDirectory, target.taskID)
+    const lockRoot = path.dirname(lock)
+    for (const directory of [ProjectRuntimePaths.taskCollectionRoot(target.projectDirectory), lockRoot]) {
+      await assertManagedDirectoryPath({
+        projectDirectory: target.projectDirectory,
+        target: directory,
+        create: true,
+        context: "TaskArtifact publication",
+      })
+    }
+    keys.add(Filesystem.normalizeForCompare(path.join(await fs.realpath(lockRoot), path.basename(lock))))
   }
   const sorted = [...keys].sort()
   async function acquire(index: number): Promise<T> {
@@ -78,7 +81,7 @@ export async function withTaskArtifactPublication<T>(
     const owners = publicationContext.getStore()
     if (owners?.get(key)?.held) return acquire(index + 1)
     return withProcessLock(
-      key + ".artifact-publication",
+      key,
       {
         realpath: false,
         retries: CROSS_PROCESS_LOCK_RETRY,
