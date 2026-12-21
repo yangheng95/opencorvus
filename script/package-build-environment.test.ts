@@ -65,6 +65,22 @@ test("qualification preserves the exact failure and its original evidence files"
   }
 })
 
+test.skipIf(process.platform !== "win32")("a fresh Windows build can run the matching generator supervisor", async () => {
+  const repoRoot = testRoot("windows-supervisor")
+  try {
+    const env = await preparePackageBuildEnvironment(repoRoot, {})
+    const helper = env.OPENCORVUS_PROCESS_SUPERVISOR!
+    const expected = await Bun.file(path.resolve(import.meta.dir, "../packages/opencorvus/package.json")).json()
+    const result = Bun.spawnSync([helper, "--version"], { env: { ...process.env, ...env } })
+    expect({ exit: result.exitCode, version: result.stdout.toString().trim() }).toEqual({
+      exit: 0,
+      version: expected.version,
+    })
+  } finally {
+    await fs.rm(repoRoot, { recursive: true, force: true })
+  }
+}, 180_000)
+
 test("package builds initialize one repository-local runtime and temporary root", async () => {
   const repoRoot = testRoot("default")
   try {
