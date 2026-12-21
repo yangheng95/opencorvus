@@ -27,6 +27,7 @@ export async function archiveRuntimeEvidence(root: string, prefixes: string[], o
   const output = await fs.mkdtemp(path.join(outputParent, "opencorvus-ci-evidence-"))
   const archive = "runtime-evidence.tar.gz"
   const errors: Array<{ path: string; code: string; message: string }> = []
+  const endpoints: Array<{ path: string; kind: "fifo" | "socket"; mode: number; mtimeMs: number }> = []
   function record(name: string, error: any) {
     errors.push({
       path: name,
@@ -86,6 +87,9 @@ export async function archiveRuntimeEvidence(root: string, prefixes: string[], o
         active = undefined
         await handle.close()
       }
+    } else if (stats.isFIFO() || stats.isSocket()) {
+      // IPC endpoints have metadata but no file bytes. Opening a FIFO could block forever.
+      endpoints.push({ path: name, kind: stats.isFIFO() ? "fifo" : "socket", mode: stats.mode, mtimeMs: stats.mtimeMs })
     } else {
       record(name, {
         code: "unsupported_file_type",
@@ -118,6 +122,7 @@ export async function archiveRuntimeEvidence(root: string, prefixes: string[], o
     archiveBytes: archived?.size ?? 0,
     writer: "archiver",
     timeoutMs: ARCHIVE_TIMEOUT_MS,
+    endpoints,
     errors,
   }
   await fs.writeFile(path.join(output, "archive-report.json"), JSON.stringify(report, null, 2) + "\n")

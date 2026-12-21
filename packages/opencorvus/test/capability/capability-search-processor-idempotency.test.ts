@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
@@ -154,18 +154,16 @@ describe("capability_search Processor completion ownership", () => {
         const firstParams = { queries: ["webfetch"], exact_refs: [extensionRef], limit: 5 }
         const callID = "call_processor_reveal_revision_one"
         const states: string[] = []
-        const publications: Bus.Publication[] = []
-        const publish = Bus.publishOwnedInTransaction
-        using publicationObserver = spyOn(Bus, "publishOwnedInTransaction").mockImplementation((definition, properties) => {
-          const publication = publish(definition, properties)
-          if (definition.type === Message.Event.PartUpdated.type && properties.part.type === "tool" && properties.part.callID === callID) {
-            publications.push(publication)
+        const secondCallID = "call_processor_reveal_revision_two"
+        const firstDone = Promise.withResolvers<void>()
+        const secondDone = Promise.withResolvers<void>()
+        const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
+          if (part.type !== "tool" || part.sessionID !== session.id || part.messageID !== firstAssistant.id) return
+          if (part.callID === callID) {
+            states.push(part.state.status)
+            if (part.state.status === "completed") firstDone.resolve()
           }
-          return publication
-        })
-        const stop = Bus.subscribe(Message.Event.PartUpdated, (event) => {
-          const part = event.properties.part
-          if (part.type === "tool" && part.callID === callID) states.push(part.state.status)
+          if (part.callID === secondCallID && part.state.status === "completed") secondDone.resolve()
         })
         await processSearch({
           processor: firstProcessor,
@@ -175,7 +173,7 @@ describe("capability_search Processor completion ownership", () => {
           tools: firstResolved.tools,
           calls: [{ callID, params: firstParams }],
         })
-        await Promise.all(publications.map((publication) => publication.retry()))
+        await firstDone.promise
         expect(states).toEqual(["running", "completed"])
         await processSearch({
           processor: firstProcessor,
@@ -185,7 +183,7 @@ describe("capability_search Processor completion ownership", () => {
           tools: firstResolved.tools,
           calls: [
             {
-              callID: "call_processor_reveal_revision_two",
+              callID: secondCallID,
               params: { queries: [""], exact_refs: [], limit: 5 },
             },
           ],
@@ -198,7 +196,7 @@ describe("capability_search Processor completion ownership", () => {
           tools: firstResolved.tools,
           calls: [{ callID, params: firstParams }],
         })
-        await Promise.all(publications.map((publication) => publication.retry()))
+        await secondDone.promise
         expect(states).toEqual(["running", "completed"])
         stop()
         const parts = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)

@@ -1,12 +1,13 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import http from "node:http"
 import { once } from "node:events"
 import { Instance } from "../../src/project/instance"
-
+import { Sandbox } from "../../src/sandbox"
 import { Session } from "../../src/session"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { Tool } from "../../src/tool/tool"
 import { executeWebFetch } from "../../src/tool/webfetch"
+import * as HttpBody from "../../src/util/http-response-body"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -38,7 +39,7 @@ async function measure(mode: Mode) {
         executionSurface: Tool.executionSurface(["webfetch"], []),
         metadata() {},
       }
-      const events: Array<{ type: string; at: number; bytes?: number; phase?: string }> = []
+      const events: Array<{ type: string; at: number; bytes?: number; phase?: string; requestID?: number }> = []
       const timers = new Set<ReturnType<typeof setTimeout>>()
       let phase = "setup"
       const socketClosePromises: Promise<void>[] = []
@@ -53,18 +54,15 @@ async function measure(mode: Mode) {
       }
       const requests: Array<{ method: string | undefined; userAgent: string | undefined }> = []
       let sentBytes = 0
-      let resolveClosed!: () => void
-      const closed = new Promise<void>((resolve) => {
-        resolveClosed = resolve
-      })
       const server = http.createServer((request, response) => {
-        events.push({ type: "request", at: Date.now() })
+        const requestID = requests.length + 1
+        events.push({ type: "request", at: Date.now(), requestID })
         requests.push({ method: request.method, userAgent: request.headers["user-agent"] })
         response.on("close", () => {
           events.push({ type: "response_close", at: Date.now(), bytes: sentBytes, phase })
         })
-        response.on("finish", () => events.push({ type: "response_finish", at: Date.now(), bytes: sentBytes }))
-        request.on("aborted", () => events.push({ type: "request_aborted", at: Date.now() }))
+        response.on("finish", () => events.push({ type: "response_finish", at: Date.now(), bytes: sentBytes, requestID }))
+        request.on("aborted", () => events.push({ type: "request_aborted", at: Date.now(), requestID }))
         if (mode === "retry" && requests.length === 1) {
           response.writeHead(403, {
             "content-type": "text/plain",
@@ -296,7 +294,18 @@ test("oversized declared Content-Length disposes the actual body with existing e
   })
 }, 15000)
 test("actual challenge response is disposed before the current honest-UA retry returns", async () => {
+  // Observe the client boundary directly. On separate connections the server
+  // can receive the retry before it sees the first connection's close event.
+  const retirements: Array<{ status: number; attemptsStarted: number }> = []
+  const dispose = HttpBody.disposeHttpResponseBody
+  using attempts = spyOn(Sandbox, "fetchWithRedirectGuard")
+  using retirement = spyOn(HttpBody, "disposeHttpResponseBody").mockImplementation(async (owner, reason) => {
+    await dispose(owner, reason)
+    retirements.push({ status: owner.response.status, attemptsStarted: attempts.mock.calls.length })
+  })
   const facts = await measure("retry")
+  expect(attempts.mock.calls.map(([input]) => input.url)).toEqual([facts.url, facts.url])
+  expect(retirements).toEqual([{ status: 403, attemptsStarted: 1 }])
   expect(facts.requests.map((request) => request.method)).toEqual(["GET", "GET"])
   expect(facts.requests.map((request) => request.userAgent)).toEqual([
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
@@ -304,12 +313,14 @@ test("actual challenge response is disposed before the current honest-UA retry r
   ])
   expect(
     facts.events
-      .filter((event) => ["request", "request_aborted", "socket_close"].includes(event.type))
-      .slice(0, 4)
+      .filter((event) => event.type === "request_aborted" || event.type === "response_finish")
+      .map(({ type, requestID }) => [type, requestID]),
+  ).toEqual([["request_aborted", 1], ["response_finish", 2]])
+  expect(
+    facts.events
+      .filter((event) => event.phase === "tool" && ["socket_close", "tool_settled"].includes(event.type))
       .map((event) => event.type),
-  ).toEqual(["request", "request_aborted", "socket_close", "request"])
-  expect(facts.events.filter((event) => event.type === "response_finish").length).toBe(1)
-  expect(facts.events.filter((event) => event.type === "socket_close" && event.phase === "tool").length).toBe(1)
+  ).toEqual(["socket_close", "tool_settled"])
   expect(facts.result).toMatchObject({ kind: "value", outputBytes: 10 })
   expect({ joined: facts.joinedSocketCount, live: facts.liveSocketCount }).toEqual({
     joined: facts.socketCount,

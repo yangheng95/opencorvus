@@ -3,7 +3,7 @@ import { resolveAgentModel, resolveAgentModelRef, resolveProjectedWorkerModel, r
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
-import { Provider } from "@/provider/provider"
+import * as SessionOwnership from "@/session/ownership-reader"
 import { Database } from "@/storage/db"
 import { Session } from "@/session"
 import { materializeUserMessage, persistMaterializedUserMessage, prepareUserMessage } from "@/session/prompt/parts"
@@ -26,18 +26,16 @@ test.each(["a projected worker", "a fixed role", "a prepared input"] as const)("
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await Session.create({ kind: "assistant", title: "Model selection" })
     const opts = { sessionID: session.id }
-    const get = Config.get
-    let updated = false
-    using changes = spyOn(Config, "get").mockImplementation(async () => {
-      const previous = await get()
-      if (!updated) {
-        updated = true
-        await Config.updateProjectPatch({
-          model: "catalog-next/updated", small_model: "catalog-next/updated",
-          enabled_providers: [revised.providerID],
-          provider: { [revised.providerID]: controlledProviderDefinition(revised.modelID, localAPI) },
-        })
-      }
+    const provide = Instance.provideProjectIdentity
+    using changes = spyOn(Instance, "provideProjectIdentity").mockImplementationOnce(async input => {
+      const previous = await provide(input)
+      expect(input.directory).toBe(Instance.project.worktree)
+      expect(previous).toMatchObject({ model: "catalog-first/original" })
+      await Config.updateProjectPatch({
+        model: "catalog-next/updated", small_model: "catalog-next/updated",
+        enabled_providers: [revised.providerID],
+        provider: { [revised.providerID]: controlledProviderDefinition(revised.modelID, localAPI) },
+      })
       return previous
     })
     if (role === "a prepared input") {
@@ -195,20 +193,17 @@ test("fixed model selection reads the descendant chain once and preserves layer 
     const child = await Session.create({ kind: "assistant", parentID: parent.id })
     const opts = { sessionID: child.id }
     {
-      using leaf = spyOn(Session, "get")
-      using ancestors = spyOn(Session, "getInProject")
-      using base = spyOn(Config, "get")
-      const lookup = Provider.getModel
-      let reads = 0
-      using catalog = spyOn(Provider, "getModel").mockImplementation((...args) => {
-        reads = base.mock.calls.length
-        return lookup(...args)
-      })
+      using roots = spyOn(SessionOwnership, "getRoot")
+      using projects = spyOn(Instance, "provideProjectIdentity")
       const model = await resolveAgentModel("coding", opts)
       expect({
-        selected: model.id, leaf: leaf.mock.calls.map(([id]) => id),
-        parents: ancestors.mock.calls.map(([input]) => input.sessionID), reads,
-      }).toEqual({ selected: "project-role", leaf: [child.id], parents: [parent.id], reads: 1 })
+        selected: model.id,
+        leaves: roots.mock.calls.map(([id]) => id),
+        owners: await Promise.all(roots.mock.results.map(async result => (await result.value).id)),
+        projects: projects.mock.calls.map(([input]) => input.directory),
+      }).toEqual({
+        selected: "project-role", leaves: [child.id], owners: [parent.id], projects: [Instance.project.worktree],
+      })
     }
     expect(await resolveAgentModelRef("chat", opts)).toEqual(initial)
     await Session.mergeMetadata({ sessionID: parent.id, patch: {

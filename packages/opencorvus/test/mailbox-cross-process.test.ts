@@ -2,12 +2,13 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
+import { mailboxWriterModes, waitForTaskWriters, type WriterReadiness } from "./fixture/task-writer-readiness"
 
 test("mailbox replays and acknowledgements converge across independent processes", async () => {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("Mailbox process test requires repository runtime")
   const directory = await createManagedTemporaryDirectory(root, "mailbox-writers-")
-  const children: ReturnType<typeof spawn>[] = []
+  const children = new Set<WriterReadiness>()
   function spawn(mode: string, label = "") {
     const child = Bun.spawn(
       [
@@ -25,46 +26,22 @@ test("mailbox replays and acknowledgements converge across independent processes
         stderr: "pipe",
       },
     )
-    const entry = { child, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
-    children.push(entry)
+    const entry = { label, child, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
+    children.add(entry)
     return entry
   }
-  async function read(entry: ReturnType<typeof spawn>) {
+  async function read(entry: WriterReadiness) {
     const [exit, stdout, stderr] = await Promise.all([entry.child.exited, entry.stdout, entry.stderr])
+    children.delete(entry)
     expect(exit, stderr).toBe(0)
     return stdout.trim() ? JSON.parse(stdout) : undefined
   }
   let expectedMessages: Array<{ id: string; body: string }> = []
   try {
     await read(spawn("init"))
-    for (const mode of [
-      "mailbox-record",
-      "mailbox-read",
-      "mailbox-readall",
-      "mailbox-archive",
-      "mailbox-restore",
-      "mailbox-delete",
-    ]) {
+    for (const mode of mailboxWriterModes) {
       const workers = Array.from({ length: 4 }, (_, index) => spawn(mode, String(index)))
-      const deadline = Date.now() + 30_000
-      while (
-        !(
-          await Promise.all(
-            workers.map((_, index) =>
-              fs.stat(path.join(directory, `${mode}-${index}.ready`)).then(
-                () => true,
-                (error: NodeJS.ErrnoException) => {
-                  if (error.code === "ENOENT") return false
-                  throw error
-                },
-              ),
-            ),
-          )
-        ).every(Boolean)
-      ) {
-        if (Date.now() > deadline) throw new Error("Mailbox workers did not initialize")
-        await Bun.sleep(10)
-      }
+      await waitForTaskWriters(directory, mode, workers)
       await fs.writeFile(path.join(directory, `${mode}.start`), "start")
       const results = await Promise.all(workers.map(read))
       if (mode === "mailbox-record") {
@@ -108,8 +85,8 @@ test("mailbox replays and acknowledgements converge across independent processes
   } finally {
     for (const { child } of children) {
       if (child.exitCode === null) child.kill()
-      await child.exited
     }
+    await Promise.allSettled([...children].flatMap(({ child, stdout, stderr }) => [child.exited, stdout, stderr]))
     await removeManagedDirectoryTree(directory)
   }
 }, 120_000)

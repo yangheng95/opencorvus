@@ -13,6 +13,7 @@ import {
   deleteMailboxItems,
 } from "@/engine/mailbox"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { Session } from "@/session"
 import { Identifier } from "@/id/id"
 import {
@@ -23,14 +24,13 @@ import {
   EngineInteractionOutcomeTable,
 } from "@/engine/engine.sql"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
-import { findInteractionByExternal } from "@/engine/store"
+import { findInteractionByExternal, requireTask, requireTaskOwnerBinding } from "@/engine/store"
 import { dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs, persistTaskRootIngressInTransaction, shutdownFrontierInTransaction } from "@/engine/task-root-ingress-delivery"
 import { persistBrowserPreviewTarget, promoteBrowserPreviewTarget } from "@/browser-preview/persist"
 import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { rewindTask, clearRewindCursor, taskRewindCursor } from "@/engine/rewind"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { updateTask } from "@/engine/state"
-import { requireTask } from "@/engine/store"
 import { AttachmentStore } from "@/storage/attachment-store"
 import {
   appendTaskAttachment,
@@ -38,16 +38,81 @@ import {
   replaceTaskSystemArtifactByIntent,
   type TaskFileRef,
 } from "@/engine/task-file-reference"
+import { mailboxWriterModes, writerReadyMs } from "./task-writer-readiness"
 
 const [mode, directory, label] = process.argv.slice(2)
 if (!mode || !directory) throw new Error("Task writer worker requires mode and directory")
 const project = path.join(directory, "project")
+const inputPath = path.join(directory, "input.json")
+const mailboxMode = mailboxWriterModes.find((candidate) => candidate === mode)
 fs.mkdirSync(project, { recursive: true })
+
+async function waitForStart(mode: string, label: string) {
+  fs.writeFileSync(path.join(directory, `${mode}-${label}.ready`), "ready")
+  const deadline = Date.now() + writerReadyMs
+  while (!fs.existsSync(path.join(directory, `${mode}.start`))) {
+    if (Date.now() > deadline) throw new Error(`Task ${mode} writer ${label} start barrier timed out`)
+    await Bun.sleep(10)
+  }
+}
+
+async function runMailboxWriter(mode: (typeof mailboxWriterModes)[number], label: string) {
+  // The init process registered the project. Peers open their own connections
+  // and check the committed owner before racing the mailbox transactions.
+  const { taskID, sessionID } = JSON.parse(fs.readFileSync(inputPath, "utf8"))
+  const task = requireTaskOwnerBinding(taskID)
+  const owner = Project.get(task.project_id)
+  if (!owner || !Project.samePath(owner.worktree, project) || task.session_id !== sessionID) {
+    throw new Error("Mailbox writer requires the seeded project and root session")
+  }
+  await waitForStart(mode, label)
+  if (mode === "mailbox-record") {
+    const messages = Array.from({ length: 25 }, (_, index) =>
+      recordMailboxMessage({
+        taskID,
+        sessionID,
+        agentID: "solution-architect",
+        expertSquadID: "advanced",
+        category: "notification",
+        subject: `Status ${index}`,
+        body: `Body ${index}`,
+        attention: true,
+        evidenceLocators: [],
+        summary: `Status ${index}`,
+        correlationID: `concurrent-mailbox-${index}`,
+      }),
+    )
+    console.log(JSON.stringify({ messages }))
+  } else {
+    const sources = Database.use((db) =>
+      db
+        .select({ id: ProtocolEventTable.id })
+        .from(ProtocolEventTable)
+        .where(and(eq(ProtocolEventTable.aggregate_id, taskID), eq(ProtocolEventTable.type, "mailbox.message")))
+        .orderBy(asc(ProtocolEventTable.seq))
+        .all(),
+    )
+    let changedCount = 0
+    if (mode === "mailbox-readall") changedCount = acknowledgeAllMailboxItemsRead().changedCount
+    else if (mode === "mailbox-delete")
+      changedCount = deleteMailboxItems({ messageIDs: sources.map((row) => row.id) }).changedCount
+    else {
+      const action = mode === "mailbox-read" ? "read" : mode === "mailbox-archive" ? "archive" : "restore"
+      for (const row of mode === "mailbox-read" ? sources.slice(0, 1) : sources) {
+        if (acknowledgeMailboxItem({ messageID: row.id, action }).changed) changedCount++
+      }
+    }
+    console.log(JSON.stringify({ changedCount }))
+  }
+}
+
 try {
-  await Instance.provide({
+  if (mailboxMode) {
+    if (!label) throw new Error("Mailbox writer requires a label")
+    await runMailboxWriter(mailboxMode, label)
+  } else await Instance.provide({
     directory: project,
     fn: async () => {
-      const inputPath = path.join(directory, "input.json")
       if (mode === "init") {
         const session = await Session.create({ kind: "root", title: "Concurrent outer writers" })
         const taskID = Identifier.ascending("task")
@@ -222,14 +287,6 @@ try {
         )
         return
       }
-      const mailboxModes = [
-        "mailbox-record",
-        "mailbox-read",
-        "mailbox-readall",
-        "mailbox-archive",
-        "mailbox-restore",
-        "mailbox-delete",
-      ]
       const fileModes = ["file-append", "file-replay", "file-artifact", "file-replace"]
       if (
         !label ||
@@ -246,7 +303,6 @@ try {
           "interaction-replay",
           "bus-publish",
           "bus-replay",
-          ...mailboxModes,
           ...fileModes,
         ].includes(mode)
       )
@@ -262,12 +318,7 @@ try {
                   .get()!.artifact_id,
             )
           : undefined
-      fs.writeFileSync(path.join(directory, `${mode}-${label}.ready`), "ready")
-      const deadline = Date.now() + 30_000
-      while (!fs.existsSync(path.join(directory, `${mode}.start`))) {
-        if (Date.now() > deadline) throw new Error("Task writer start barrier timed out")
-        await Bun.sleep(10)
-      }
+      await waitForStart(mode, label)
       const receipts: Array<{ reason: string; count: number }> = []
       if (mode === "bus-publish" || mode === "bus-replay") {
         const event = BusEvent.define("test.bus-writer", z.object({ value: z.string() }))
@@ -441,47 +492,6 @@ try {
           }
         }
         console.log(JSON.stringify({ references, previews: [] }))
-        return
-      }
-      if (mailboxModes.includes(mode)) {
-        if (mode === "mailbox-record") {
-          const messages = Array.from({ length: 25 }, (_, index) =>
-            recordMailboxMessage({
-              taskID,
-              sessionID,
-              agentID: "solution-architect",
-              expertSquadID: "advanced",
-              category: "notification",
-              subject: `Status ${index}`,
-              body: `Body ${index}`,
-              attention: true,
-              evidenceLocators: [],
-              summary: `Status ${index}`,
-              correlationID: `concurrent-mailbox-${index}`,
-            }),
-          )
-          console.log(JSON.stringify({ messages }))
-        } else {
-          const sources = Database.use((db) =>
-            db
-              .select({ id: ProtocolEventTable.id })
-              .from(ProtocolEventTable)
-              .where(and(eq(ProtocolEventTable.aggregate_id, taskID), eq(ProtocolEventTable.type, "mailbox.message")))
-              .orderBy(asc(ProtocolEventTable.seq))
-              .all(),
-          )
-          let changedCount = 0
-          if (mode === "mailbox-readall") changedCount = acknowledgeAllMailboxItemsRead().changedCount
-          else if (mode === "mailbox-delete")
-            changedCount = deleteMailboxItems({ messageIDs: sources.map((row) => row.id) }).changedCount
-          else {
-            const action = mode === "mailbox-read" ? "read" : mode === "mailbox-archive" ? "archive" : "restore"
-            for (const row of mode === "mailbox-read" ? sources.slice(0, 1) : sources) {
-              if (acknowledgeMailboxItem({ messageID: row.id, action }).changed) changedCount++
-            }
-          }
-          console.log(JSON.stringify({ changedCount }))
-        }
         return
       }
       const previews: Array<{ id: string; updated: number }> = []

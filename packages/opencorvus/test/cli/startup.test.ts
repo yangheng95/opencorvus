@@ -135,9 +135,10 @@ test("CLI compilation preserves ESM and embeds the launcher and workers as bytec
 })
 
 test("activation logs only the selected command and flag names", () => {
-  const { run, root } = isolatedCli()
+  const { run, root, dbPath } = isolatedCli()
   const result = run(["--print-logs", "run", "private prompt", "--format=json", "--dir", path.join(root, "missing")])
   expect(result.exit, result.stderr).toBe(1)
+  expect(statSync(path.dirname(dbPath)).isDirectory()).toBe(true)
   const records = result.stderr
     .trim()
     .split(/\r?\n/)

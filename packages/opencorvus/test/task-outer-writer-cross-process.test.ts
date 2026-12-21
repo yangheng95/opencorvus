@@ -2,45 +2,7 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
-
-const writerReadyMs = 30_000
-
-type WriterReadiness = {
-  label: string
-  child: { exitCode: number | null }
-  stdout: Promise<string>
-  stderr: Promise<string>
-}
-
-async function waitForTaskWriters(directory: string, mode: string, workers: WriterReadiness[]) {
-  const deadline = Date.now() + writerReadyMs
-  for (;;) {
-    for (const worker of workers) {
-      if (worker.child.exitCode === null) continue
-      const [stdout, stderr] = await Promise.all([worker.stdout, worker.stderr])
-      throw new Error(
-        `Task ${mode} writer ${worker.label} exited before start (exit=${worker.child.exitCode}); STDERR=${stderr.slice(-1200)}; STDOUT=${stdout.slice(-1200)}`,
-      )
-    }
-    const ready = await Promise.all(
-      workers.map((worker) =>
-        fs.stat(path.join(directory, `${mode}-${worker.label}.ready`)).then(
-          () => true,
-          (error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") return false
-            throw error
-          },
-        ),
-      ),
-    )
-    if (ready.every(Boolean)) return
-    if (Date.now() > deadline) {
-      const pending = workers.filter((_, index) => !ready[index]).map((worker) => worker.label)
-      throw new Error(`Task ${mode} writers did not initialize within ${writerReadyMs}ms; pending=${pending.join(",")}`)
-    }
-    await Bun.sleep(10)
-  }
-}
+import { waitForTaskWriters, writerReadyMs } from "./fixture/task-writer-readiness"
 
 test.each([0, 7])("reports exact Task writer identity and output after early exit %d", async (exitCode) => {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT

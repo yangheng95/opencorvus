@@ -172,8 +172,10 @@ test("static session classification and template contracts agree in a fresh proc
       "--eval",
       `
     const { Database } = await import("./src/storage/db")
+    const { Global } = await import("./src/global")
     const { Database: SQLite } = await import("bun:sqlite")
     const { unlinkSync } = await import("node:fs")
+    await Global.bootstrap()
     const db = new SQLite(Database.Path(), { create: true })
     db.exec("CREATE TABLE metadata_probe (id INTEGER PRIMARY KEY)")
     db.close()

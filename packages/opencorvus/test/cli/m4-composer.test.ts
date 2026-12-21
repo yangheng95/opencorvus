@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import path from "node:path"
-import { readFile, readdir, writeFile, utimes } from "node:fs/promises"
+import { mkdir, readFile, readdir, writeFile, utimes } from "node:fs/promises"
 import { Global } from "../../src/global"
 import { Input, type Key } from "../../src/cli/terminal/input"
 import { capabilities } from "../../src/cli/terminal/capabilities"
@@ -284,7 +284,7 @@ test("invalid history syntax and shapes are quarantined and a stale lock is recl
     const name = Buffer.from(project).toString("base64url") + ".json"
     const file = path.join(dir, name)
     await writeFile(file, raw)
-    await writeFile(file + ".lock", "")
+    await mkdir(file + ".lock")
     const old = new Date(Date.now() - 90000)
     await utimes(file + ".lock", old, old)
     const recovered = await History.open(project)

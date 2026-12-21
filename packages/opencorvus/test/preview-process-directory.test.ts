@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { mkdir, realpath, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { Config } from "@/config/config"
 import { requireTask } from "@/engine/store"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
@@ -12,6 +13,7 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS } from "@/shell/timeout"
 import { Session } from "@/session"
 import { BrowserPreviewTool } from "@/tool/browser-preview"
+import { writeScope } from "@/tool/external-directory"
 import { Tool } from "@/tool/tool"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -33,6 +35,8 @@ test.each([
   const taskID = await Instance.provide({
     directory: primary.path,
     fn: async () => {
+      // The Task's project owns the network policy for its loopback service.
+      await Config.updateProjectPatch({ sandbox: { allow_network: true } })
       await Project.addSandbox(Instance.project.id, worker)
       return createEngineGitCheckpointTask({ projectPath: primary.path, title: "Service directory" })
     },
@@ -73,6 +77,11 @@ test.each([
           sessionID: session.id, projectID: Instance.project.id, expected: { kind: "task", taskID },
         }),
       }
+      expect((await writeScope(context)).policy).toMatchObject({
+        allowNetwork: true,
+        networkSource: "explicit",
+        workspaceRoot: worker,
+      })
       const blockedUrl = "http://127.0.0.1:4190/preview/"
       const reason = "Fetch blocks preview port 4190. Configure the server and preview URL to use the same permitted port."
       if (!workdir) {
@@ -83,7 +92,7 @@ test.each([
         })
       }
       const result = await preview.execute(params, context)
-      expect(result.metadata.targetStatus).toBe("ready")
+      expect(result.metadata.targetStatus, result.metadata.output).toBe("ready")
       expect(result.metadata.startupCandidates).toContainEqual({
         source: "process-output", url: blockedUrl, reachable: false, skipReason: reason,
       })

@@ -199,7 +199,7 @@ test("strict history requests distinguish project citations from exact session f
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
   const scope = expect.objectContaining({
     anyOf: expect.arrayContaining([
-      expect.objectContaining({ type: "string", minLength: 1, description: expect.stringContaining("use null") }),
+      expect.objectContaining({ type: "string", minLength: 1, description: "Exact session. Omit or pass null for the project." }),
       expect.objectContaining({ type: "null" }),
     ]),
   })
@@ -207,10 +207,17 @@ test("strict history requests distinguish project citations from exact session f
   expect(structuredClone(prepared.jsonSchema)).toMatchObject({
     properties: { operation: { anyOf: expect.arrayContaining([
       expect.objectContaining({ properties: expect.objectContaining({
-        messageID: expect.objectContaining({ description: expect.stringContaining("alone locates its owning session") }),
+        action: expect.objectContaining({ const: "history_context" }),
+        messageID: expect.objectContaining({
+          type: "string", minLength: 1, description: "Project message ID identifies the session and attachmentRefs.",
+        }),
         sessionID: scope,
       }) }),
-      expect.objectContaining({ properties: expect.objectContaining({ excludeCurrentSession: expect.anything(), sessionID: scope }) }),
+      expect.objectContaining({ properties: expect.objectContaining({
+        action: expect.objectContaining({ const: "history_search" }),
+        excludeCurrentSession: expect.anything(),
+        sessionID: scope,
+      }) }),
     ]) } },
   })
   for (const [request, optional] of [
