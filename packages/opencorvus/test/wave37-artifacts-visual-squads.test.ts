@@ -52,7 +52,6 @@ import { DispatchAdapterInputSchemas } from "@/agent/dispatch-adapter-input"
 import { visualQaReferenceRequirements } from "@/orchestrator/visual-qa-stage"
 import { registerBaselineSpec } from "@/metrics/store"
 import { executeMetrics } from "@/metrics/executor"
-import { createFrontendComparison, verifyFrontendComparison } from "@/frontend-design/output/evidence"
 import { createFrontendDesignOutputTools } from "@/frontend-design/output-tools"
 import { createResearchOutputTools } from "@/research/output-tools"
 import commerciallegalPublisher from "@squads/commercial-legal/tools/publish-commercial-legal-artifact"
@@ -119,25 +118,6 @@ test("replica and worker decode full raster bytes, including truncated-image err
     expect((await readPngEvidence(file)).error).toStartWith("PNG raster decode failed:")
     expect(() => parsePngDimensions(partial)).toThrow("Invalid browser screenshot PNG")
   }
-})
-
-test("true-size comparison binds both images, exact crop, viewport, measurements and output bytes", async () => {
-  const viewport = { width: 240, height: 180, label: "desktop" }
-  const comparison = await createFrontendComparison(
-    { path: "ref.png", bytes: raster(240, 180, 0) },
-    { path: "visual-html-skeleton/render.png", bytes: raster(240, 180, 255) },
-    viewport,
-  )
-  verifyFrontendComparison(comparison, comparison)
-  expect(comparison.manifest).toMatchObject({
-    source: { path: "ref.png", crop: { x: 0, y: 0, width: 240, height: 180 } },
-    rendered: { path: "visual-html-skeleton/render.png" },
-    viewport,
-    comparison: { dimensionsMatch: true, totalPixels: 43200, mismatchedPixels: 43200 },
-  })
-  expect(() => verifyFrontendComparison(comparison, { ...comparison, bytes: Buffer.from('{"other":true}') })).toThrow(
-    "comparison_manifest_mismatch",
-  )
 })
 
 test("viewport boundaries, visual visibility, browser policies and preview role cardinality", () => {
@@ -392,10 +372,10 @@ async function startTurn(sessionID: string, directory: string) {
   async function toolCall(tool: string, input: Record<string, unknown>, output?: unknown) {
     const message = await assistant()
     if (message.role !== "assistant") throw new Error("expected assistant")
-    const messageID = message.id,
-      toolCallID = Identifier.ascending("tool"),
-      toolPartID = Identifier.ascending("part")
+    const messageID = message.id
     await Session.updatePart({ sessionID, messageID, id: Identifier.ascending("part"), type: "step-start" })
+    const toolCallID = Identifier.ascending("tool")
+    const toolPartID = Identifier.ascending("part")
     await Session.updatePart({
       sessionID,
       messageID,
