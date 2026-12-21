@@ -18418,6 +18418,9 @@
                   },
                   "output": {
                     "type": "number"
+                  },
+                  "reasoning": {
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -18432,13 +18435,16 @@
               },
               "output": {
                 "type": "number"
+              },
+              "reasoning": {
+                "type": "number"
               }
             },
             "required": [
-              "available",
               "input",
               "output",
-              "cache"
+              "cache",
+              "available"
             ],
             "type": "object"
           },
@@ -36876,6 +36882,55 @@
                       },
                       {
                         "properties": {
+                          "after": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "ambiguous",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "after"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "channel": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "const": "mirror",
+                            "type": "string"
+                          },
+                          "messageID": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sessionID": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "thread": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "sessionID",
+                          "messageID",
+                          "channel",
+                          "thread"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
                           "id": {
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
@@ -36898,6 +36953,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "evidence": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "id": {
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
@@ -36911,7 +36970,8 @@
                         "required": [
                           "kind",
                           "id",
-                          "attempt"
+                          "attempt",
+                          "evidence"
                         ],
                         "type": "object"
                       },
@@ -37001,16 +37061,28 @@
                     "attempt": {
                       "type": "string"
                     },
+                    "mirrored": {
+                      "type": "string"
+                    },
                     "parts": {
                       "items": {
                         "properties": {
+                          "attempt": {
+                            "type": "string"
+                          },
                           "channel": {
                             "type": "string"
+                          },
+                          "claimedAt": {
+                            "type": "number"
                           },
                           "id": {
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
                             "type": "integer"
+                          },
+                          "occurrence": {
+                            "type": "string"
                           },
                           "ordinal": {
                             "type": "number"
@@ -37061,6 +37133,9 @@
                           "reply_to": {
                             "type": "string"
                           },
+                          "resultID": {
+                            "type": "string"
+                          },
                           "thread": {
                             "type": "string"
                           }
@@ -37083,7 +37158,10 @@
                         "claimed",
                         "conflict",
                         "pending",
-                        "confirmed"
+                        "confirmed",
+                        "queued",
+                        "duplicate",
+                        "incomplete"
                       ],
                       "type": "string"
                     }
@@ -44710,24 +44788,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -44891,24 +44976,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -45113,24 +45205,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -45643,24 +45742,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -46176,24 +46282,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -46705,24 +46818,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -47377,24 +47497,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -47882,24 +48009,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -48512,24 +48646,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -48702,24 +48843,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -49811,24 +49959,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -50349,24 +50504,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -50740,24 +50902,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -51278,24 +51447,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -51741,24 +51917,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -96641,6 +96824,7 @@
                               "key": {
                                 "enum": [
                                   "system",
+                                  "unattributed_prefix",
                                   "user",
                                   "assistant",
                                   "compaction",
@@ -113463,12 +113647,33 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
+                  "description": "Raw byte range, regardless of the original resource media type.",
                   "format": "binary",
                   "type": "string"
                 }
               }
             },
-            "description": "Exact immutable Artifact bytes. Content-Range, Content-Type, Content-Disposition, and ETag carry the verified chunk metadata."
+            "description": "Exact immutable Artifact bytes. Content-Range, Content-Type, Content-Disposition, and ETag carry the verified chunk metadata.",
+            "headers": {
+              "Content-Disposition": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {

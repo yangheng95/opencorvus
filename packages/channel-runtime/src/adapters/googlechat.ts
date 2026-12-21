@@ -5,7 +5,8 @@ import { createSign } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { createSingleFlightTokenCache, isRecord, path, type Serve } from "./http"
+import { createSingleFlightTokenCache, path, type Serve } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 const GOOGLE_CHAT_SENDER = "chat@system.gserviceaccount.com"
 const GOOGLE_OIDC_KEYS = new URL("https://www.googleapis.com/oauth2/v3/certs")

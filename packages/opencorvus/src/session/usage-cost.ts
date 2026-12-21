@@ -82,9 +82,8 @@ export const getUsage = fn(
           .add(new Decimal(tokens.output).mul(costInfo.output).div(1_000_000))
           .add(new Decimal(tokens.cache.read).mul(costInfo.cache.read).div(1_000_000))
           .add(new Decimal(tokens.cache.write).mul(costInfo.cache.write).div(1_000_000))
-          // Reasoning is an output-token subset. It is separated from text for
-          // presentation, then charged once at the output rate.
-          .add(new Decimal(tokens.reasoning).mul(costInfo.output).div(1_000_000))
+          // Reasoning tokens have already been separated from ordinary output.
+          .add(new Decimal(tokens.reasoning).mul(costInfo.reasoning ?? costInfo.output).div(1_000_000))
           .toNumber(),
       ),
       tokens,

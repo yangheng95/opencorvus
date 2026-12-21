@@ -4,7 +4,8 @@ import { ListenerOwner } from "./listener-owner"
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { isRecord, path, type Serve } from "./http"
+import { path, type Serve } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 type Body = {
   entry?: Array<{

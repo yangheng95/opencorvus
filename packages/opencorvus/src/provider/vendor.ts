@@ -11,7 +11,7 @@ import type { ProviderInfo } from "./model-schema"
 // Provider loader semantics synchronized from anomalyco/opencode
 // packages/opencode/src/provider/provider.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 
-export type CustomModelLoader = (sdk: any, modelID: string, options?: Record<string, any>) => Promise<any>
+export type CustomModelLoader = (sdk: any, modelID: string, options?: Record<string, unknown>) => Promise<any>
 export type CredentialSource =
   | { kind: "process_env"; envVar: string }
   | { kind: "saved_auth" | "provider_config" | "provider_loader" | "embedded" }
@@ -30,17 +30,17 @@ export type CustomLoader = (
   autoload: boolean
   credentialSource?: CredentialSource
   getModel?: CustomModelLoader
-  options?: Record<string, any>
+  options?: Record<string, unknown>
 }>
 
 export function resolveGoogleVertex(
-  options: Record<string, any>,
+  options: Record<string, unknown>,
   defaultLocation: "global" | "us-central1",
   metadata?: Record<string, string>,
 ) {
-  const project = options.project ?? metadata?.project ??
+  const project = (typeof options.project === "string" ? options.project : undefined) ?? metadata?.project ??
     Env.get("GOOGLE_VERTEX_PROJECT") ?? Env.get("GOOGLE_CLOUD_PROJECT") ?? Env.get("GCP_PROJECT") ?? Env.get("GCLOUD_PROJECT")
-  const location = options.location ?? metadata?.location ??
+  const location = (typeof options.location === "string" ? options.location : undefined) ?? metadata?.location ??
     Env.get("GOOGLE_VERTEX_LOCATION") ?? Env.get("GOOGLE_CLOUD_LOCATION") ?? Env.get("VERTEX_LOCATION") ?? defaultLocation
   return { project, location }
 }
@@ -65,7 +65,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
   openai: async () => {
     return {
       autoload: false,
-      async getModel(sdk: any, modelID: string, _options?: Record<string, any>) {
+      async getModel(sdk, modelID: string, _options?: Record<string, unknown>) {
         return sdk.responses(modelID)
       },
       options: {},
@@ -93,7 +93,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     return {
       autoload: Boolean(fallbackEnvKey),
       credentialSource: fallbackEnvKey ? { kind: "process_env", envVar: "AZURE_COGNITIVE_SERVICES_API_KEY" } : undefined,
-      async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
+      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
         if (options?.["useCompletionUrls"]) {
           return sdk.chat(modelID)
         } else {
@@ -110,7 +110,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const resourceName = Env.get("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME")
     return {
       autoload: false,
-      async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
+      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
         if (options?.["useCompletionUrls"]) {
           return sdk.chat(modelID)
         } else {
@@ -176,14 +176,14 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
         ? { kind: "process_env", envVar: "AWS_BEARER_TOKEN_BEDROCK" }
         : awsBearerToken || (!configProfile && authProfile) ? { kind: "saved_auth" }
         : configProfile ? { kind: "provider_config" } : { kind: "provider_loader" },
-      options: providerOptions,
-      async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
+      options: { ...providerOptions },
+      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
         const crossRegionPrefixes = ["global.", "us.", "eu.", "jp.", "apac.", "au."]
         if (crossRegionPrefixes.some((prefix) => modelID.startsWith(prefix))) {
           return sdk.languageModel(modelID)
         }
 
-        const region = options?.region ?? defaultRegion
+        const region = typeof options?.region === "string" ? options.region : defaultRegion
 
         let regionPrefix = region.split("-")[0]
 
@@ -320,7 +320,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           ...(project ? { project } : {}),
           location,
         },
-        async getModel(sdk: any, modelID: string) {
+        async getModel(sdk, modelID: string) {
           const id = String(modelID).trim()
           return sdk.languageModel(id)
         },
@@ -345,7 +345,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           return fetch(input, { ...init, headers })
         },
       },
-      async getModel(sdk: any, modelID: string) {
+      async getModel(sdk, modelID: string) {
         const id = String(modelID).trim()
         return sdk.languageModel(id)
       },
@@ -364,7 +364,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
         location,
         baseURL: googleVertexAnthropicBaseURL(project, location),
       },
-      async getModel(sdk: any, modelID) {
+      async getModel(sdk, modelID) {
         const id = String(modelID).trim()
         return sdk.languageModel(id)
       },
@@ -381,7 +381,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       autoload: !!envServiceKey,
       credentialSource: envKey ? { kind: "process_env", envVar: "AICORE_SERVICE_KEY" } : envServiceKey ? { kind: "saved_auth" } : undefined,
       options: envServiceKey ? { apiKey: envServiceKey, deploymentId, resourceGroup } : {},
-      async getModel(sdk: any, modelID: string) {
+      async getModel(sdk, modelID: string) {
         return sdk(modelID)
       },
     }
@@ -466,7 +466,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           "User-Agent": `opencorvus/${Installation.VERSION} cloudflare-workers-ai (${os.platform()} ${os.release()}; ${os.arch()})`,
         },
       },
-      async getModel(sdk: any, modelID: string) {
+      async getModel(sdk, modelID: string) {
         return sdk.languageModel(modelID)
       },
     }
@@ -524,7 +524,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     return {
       autoload: true,
       credentialSource: environment?.source ?? { kind: "saved_auth" },
-      async getModel(_sdk: any, modelID: string, _options?: Record<string, any>) {
+      async getModel(_sdk: unknown, modelID: string, _options?: Record<string, unknown>) {
         return aigateway(unified(modelID))
       },
       options: {},
@@ -556,7 +556,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       }
     }
 
-    const options: Record<string, any> = {
+    const options: Record<string, unknown> = {
       baseURL: `https://${account}.snowflakecomputing.com/api/v2/cortex/v1`,
       apiKey: token,
     }

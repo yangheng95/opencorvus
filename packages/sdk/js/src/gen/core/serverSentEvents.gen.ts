@@ -90,7 +90,31 @@ export function createSseClient<TData = unknown>({
 }: ServerSentEventsOptions): ServerSentEventsResult<TData> {
   let lastEventId: string | undefined
 
-  const sleep = sseSleepFn ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)))
+  function sleep(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return resolve()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      function cleanup() {
+        signal.removeEventListener("abort", done)
+        if (timer !== undefined) clearTimeout(timer)
+      }
+      function done() {
+        cleanup()
+        resolve()
+      }
+      signal.addEventListener("abort", done, { once: true })
+      if (sseSleepFn) {
+        Promise.resolve()
+          .then(() => (signal.aborted ? undefined : sseSleepFn(ms)))
+          .then(done, (error) => {
+            cleanup()
+            reject(error)
+          })
+      } else {
+        timer = setTimeout(done, ms)
+      }
+    })
+  }
 
   const createStream = async function* () {
     let retryDelay: number = sseDefaultRetryDelay ?? 3000
@@ -132,28 +156,31 @@ export function createSseClient<TData = unknown>({
 
         if (!response.body) throw new Error("No body in SSE response")
 
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
         let buffer = ""
-
+        let previousCR = false
         let cancellation: Promise<void> | undefined
         const abortHandler = () => {
           cancellation ??= reader.cancel().catch(() => {})
         }
-
         signal.addEventListener("abort", abortHandler)
 
         try {
           while (true) {
+            if (signal.aborted) return
             const { done, value } = await reader.read()
-            if (done) break
-            buffer += value
-            buffer = buffer.replace(/\r\n?/g, "\n") // normalize line endings
-
+            if (signal.aborted || done) break
+            let text = decoder.decode(value, { stream: true })
+            if (!text) continue
+            if (previousCR && text.startsWith("\n")) text = text.slice(1)
+            previousCR = text.endsWith("\r")
+            buffer += text.replace(/\r\n?/g, "\n")
             const chunks = buffer.split("\n\n")
             buffer = chunks.pop() ?? ""
 
             for (const chunk of chunks) {
+              if (signal.aborted) return
               const lines = chunk.split("\n")
               const dataLines: Array<string> = []
               let eventName: string | undefined
@@ -210,6 +237,7 @@ export function createSseClient<TData = unknown>({
           }
         } finally {
           signal.removeEventListener("abort", abortHandler)
+          abortHandler()
           await cancellation
           reader.releaseLock()
         }
@@ -217,6 +245,7 @@ export function createSseClient<TData = unknown>({
         break // exit loop on normal completion
       } catch (error) {
         // connection failed or aborted; retry after delay
+        if (signal.aborted) return
         onSseError?.(error)
 
         if (sseMaxRetryAttempts !== undefined && attempt >= sseMaxRetryAttempts) {
@@ -225,7 +254,7 @@ export function createSseClient<TData = unknown>({
 
         // exponential backoff: double retry each attempt, cap at 30s
         const backoff = Math.min(retryDelay * 2 ** (attempt - 1), sseMaxRetryDelay ?? 30000)
-        await sleep(backoff)
+        await sleep(backoff, signal)
       }
     }
   }

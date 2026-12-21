@@ -358,11 +358,11 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   // HTTP status — APICallError carries it directly; ctx.httpStatus is the
   // explicit override path for callers that already extracted it.
   let httpStatus = ctx.httpStatus
-  let bodyHead = ctx.bodyHead
+  let responseBody = ctx.bodyHead
   const message = err instanceof Error ? err.message : String(err)
   if (APICallError.isInstance(err)) {
     httpStatus = httpStatus ?? err.statusCode
-    bodyHead = bodyHead ?? (typeof err.responseBody === "string" ? err.responseBody.slice(0, 1024) : undefined)
+    responseBody = err.responseBody ?? responseBody
   }
   if (typeof httpStatus === "number") {
     if (httpStatus === 408) return "request_timeout"
@@ -371,7 +371,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
       if (
         ProviderError.quotaExhaustedSignal({
           statusCode: httpStatus,
-          responseBody: bodyHead,
+          responseBody,
           message,
         })
       ) {
@@ -381,6 +381,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
     }
     if (httpStatus >= 500 && httpStatus < 600) return "server_5xx"
     if (httpStatus >= 400 && httpStatus < 500) {
+      const bodyHead = responseBody?.slice(0, 1024)
       // 422 with context-overflow body wording is provider-specific;
       // prefer context_overflow when the body shouts about token limits.
       if (
@@ -779,7 +780,6 @@ export async function withLLMActivity<T>(
         const apiErr = APICallError.isInstance(error) ? error : undefined
         const cls = policy.classify(error, {
           httpStatus: apiErr?.statusCode,
-          bodyHead: typeof apiErr?.responseBody === "string" ? apiErr.responseBody.slice(0, 1024) : undefined,
           abortReason: composed.reason,
           replayUnsafe,
         })

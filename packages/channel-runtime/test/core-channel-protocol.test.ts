@@ -32,6 +32,7 @@ function adapter(
           kind: "binary",
           async send(channel, thread, _bytes, filename, title) {
             uploads.push({ channel, thread, filename, title })
+            return { receipt: "accepted" }
           },
         },
     onMessage: () => {},

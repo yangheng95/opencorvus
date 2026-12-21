@@ -15,8 +15,8 @@ class Fake implements ChannelAdapter {
   ) {}
   async start() {}
   async stop() {}
-  async sendMessage(_channel: string, _thread: string, _text: string) {}
-  async uploadImage(_channel: string, _thread: string, _imageBuffer: Buffer, _filename: string, _title?: string) {}
+  async sendMessage(_channel: string, _thread: string, _text: string) { return { receipt: "accepted" } }
+  async uploadImage(_channel: string, _thread: string, _imageBuffer: Buffer, _filename: string, _title?: string) { return { receipt: "accepted" } }
   onMessage(_handler: MessageHandler) {}
 }
 

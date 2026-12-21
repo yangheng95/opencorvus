@@ -2,7 +2,7 @@ import { createOpenCorvus, createOpenCorvusClient, type Event, type OpenCorvusCl
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
 import { AdapterLifecycle } from "./adapter-lifecycle"
 import { Generation, type ChannelRuntimeOptions, type ChannelRuntimeStartReceipt, type SessionEntry } from "./contracts"
-import { Delivery } from "./delivery"
+import { Delivery, type DeliveryDisposition } from "./delivery"
 import { EventConsumer } from "./event-consumer"
 import { subscribeEvents } from "./event-subscription"
 import { handleInbound } from "./inbound"
@@ -125,6 +125,21 @@ export class ChannelRuntime {
     return { deps, consumer: new EventConsumer(deps) }
   }
 
+  /** Page by the last returned id. Unknown outcomes stay fenced until an explicit disposition. */
+  inspectAmbiguous(platform: string, after = 0) {
+    return this.generation.run(() => this.components.deps.delivery.operate(platform, { kind: "ambiguous", after }))
+  }
+
+  resolveAmbiguous(platform: string, disposition: DeliveryDisposition) {
+    return this.generation.run(async () => {
+      const { delivery, reconcile } = this.components.deps
+      const result = await delivery.operate(platform, disposition)
+      const adapter = this.adapters.find((a) => a.platform === platform)
+      if (adapter && (result.status === "confirmed" || result.status === "pending")) await reconcile(adapter)
+      return result
+    })
+  }
+
   private get components() {
     return (this.services ??= this.compose())
   }
@@ -190,6 +205,22 @@ export class ChannelRuntime {
     )
     void generation
       .run(async () => {
+        for (const adapter of this.adapters) {
+          try {
+            let after = 0
+            while (!generation.signal.aborted) {
+              const page = await this.inspectAmbiguous(adapter.platform, after)
+              if (!page.parts.length) break
+              for (const part of page.parts) {
+                const report = this.options.onDiagnostic ?? console.warn
+                report(`Channel ${adapter.platform} delivery ${part.id} requires provider outcome inspection`)
+              }
+              after = page.parts.at(-1)!.id
+            }
+          } catch (error) {
+            if (!generation.signal.aborted) (this.options.onDiagnostic ?? console.warn)(String(error))
+          }
+        }
         while (!generation.signal.aborted) {
           await this.components.deps.wake()
           await abortableSleep(15000, generation.signal)

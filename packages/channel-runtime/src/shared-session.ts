@@ -2,10 +2,10 @@ import { channelRuntimePaths } from "./runtime-paths"
 import path from "node:path"
 import { realpathSync } from "node:fs"
 import { randomUUID } from "node:crypto"
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises"
+import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises"
 import lockfile from "proper-lockfile"
 import type { ChannelRuntimeOptions } from "./contracts"
-import { isRecord } from "./adapters/http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 export function canonicalDirectory(directory: string) {
   const resolved = path.resolve(directory)
@@ -123,6 +123,8 @@ export class SharedSession {
         const code = error && typeof error === "object" && "code" in error ? error.code : undefined
         const retryable = process.platform === "win32" && ["EACCES", "EBUSY", "EPERM"].includes(String(code))
         if (!retryable || attempt >= 100) throw error
+        // Windows also reports EPERM for permanent directory/file type conflicts.
+        if ((await lstat(file).catch(() => undefined))?.isDirectory()) throw error
         await new Promise<void>((resolve) => setTimeout(resolve, Math.min(25, attempt)))
       }
     }

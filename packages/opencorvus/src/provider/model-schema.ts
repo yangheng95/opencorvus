@@ -1,12 +1,22 @@
 import z from "zod"
 
+const ComponentRates = z.object({
+  input: z.number(),
+  output: z.number(),
+  reasoning: z.number().optional(),
+  cache: z.object({ read: z.number(), write: z.number() }),
+})
+
 export const ProviderModelSchema = z
   .object({
     id: z.string(),
     providerID: z.string(),
     api: z.object({
       id: z.string(),
-      url: z.string().optional().describe("Explicit API base URL, when declared; otherwise the SDK resolves its endpoint."),
+      url: z
+        .string()
+        .optional()
+        .describe("Explicit API base URL, when declared; otherwise the SDK resolves its endpoint."),
       npm: z.string(),
     }),
     name: z.string(),
@@ -49,25 +59,10 @@ export const ProviderModelSchema = z
         options: z.record(z.string(), z.any()).optional(),
       })
       .optional(),
-    cost: z.object({
+    cost: ComponentRates.extend({
       /** Whether a catalog, Provider, or explicit config supplied authoritative pricing. */
       available: z.boolean(),
-      input: z.number(),
-      output: z.number(),
-      cache: z.object({
-        read: z.number(),
-        write: z.number(),
-      }),
-      experimentalOver200K: z
-        .object({
-          input: z.number(),
-          output: z.number(),
-          cache: z.object({
-            read: z.number(),
-            write: z.number(),
-          }),
-        })
-        .optional(),
+      experimentalOver200K: ComponentRates.optional(),
     }),
     limit: z.object({
       context: z.number(),

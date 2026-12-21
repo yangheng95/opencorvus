@@ -38,20 +38,7 @@ export function toolInputDebug(env: Env = {}) {
   return bool(env[CHANNEL_DEBUG_TOOL_INPUT_ENV])
 }
 
-export function polishText(text: string): string {
-  const normalized = text
-    .replace(/\r\n/g, "\n")
-    .replace(/\u00a0/g, " ")
-    .trim()
-  if (!normalized) return ""
-  return normalized
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-}
-
-export { splitText } from "@opencorvus-ai/channel-config"
+export { polishText, splitText } from "@opencorvus-ai/channel-config"
 
 /** Format a brief status message for important tool completions */
 export function formatToolStatus(tool: string, input: unknown, env: Env = {}): string | null {

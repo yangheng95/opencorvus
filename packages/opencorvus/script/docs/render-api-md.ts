@@ -75,22 +75,34 @@ function firstSegment(p: string): string {
   return seg.toLowerCase()
 }
 
-function requestBodyFields(op: any): string[] {
+function requestBodyFields(op: any, schemas: Record<string, unknown>): string[] {
   const schema = op?.requestBody?.content?.["application/json"]?.schema
   if (!schema || typeof schema !== "object") return []
-  return Array.from(requestSchemaPropertyNames(schema)).sort()
+  return Array.from(requestSchemaPropertyNames(schema, schemas)).sort()
 }
 
-function requestSchemaPropertyNames(schema: unknown, out = new Set<string>()): Set<string> {
+export function requestSchemaPropertyNames(
+  schema: unknown,
+  schemas: Record<string, unknown>,
+  out = new Set<string>(),
+  visited = new Set<string>(),
+): Set<string> {
   if (!schema || typeof schema !== "object") return out
   const node = schema as Record<string, unknown>
+  const ref = node.$ref
+  const prefix = "#/components/schemas/"
+  if (typeof ref === "string" && ref.startsWith(prefix) && !visited.has(ref)) {
+    visited.add(ref)
+    const name = ref.slice(prefix.length).replaceAll("~1", "/").replaceAll("~0", "~")
+    if (Object.hasOwn(schemas, name)) requestSchemaPropertyNames(schemas[name], schemas, out, visited)
+  }
   if (node.properties && typeof node.properties === "object" && !Array.isArray(node.properties)) {
     for (const name of Object.keys(node.properties)) out.add(name)
   }
   for (const key of ["anyOf", "oneOf", "allOf"] as const) {
     const branches = node[key]
     if (!Array.isArray(branches)) continue
-    for (const branch of branches) requestSchemaPropertyNames(branch, out)
+    for (const branch of branches) requestSchemaPropertyNames(branch, schemas, out, visited)
   }
   return out
 }
@@ -135,7 +147,7 @@ function collectOps(spec: any): Op[] {
         path: pth,
         operationId: op.operationId,
         summary: typeof op.summary === "string" ? op.summary : undefined,
-        requestBodyFields: requestBodyFields(op),
+        requestBodyFields: requestBodyFields(op, spec.components?.schemas ?? {}),
         requiredQueryFields: op.operationId === "file.delete" ? (op.parameters ?? [])
           .filter((param: { in: string; required?: boolean }) => param.in === "query" && param.required)
           .map((param: { name: string }) => param.name) : [],

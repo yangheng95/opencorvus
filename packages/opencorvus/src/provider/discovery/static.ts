@@ -1,3 +1,4 @@
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -515,9 +516,6 @@ export function safeProjectDirectory(): string | undefined {
   }
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 export function isOpenCodeOAuthImportable(
   providerID: string,

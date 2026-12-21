@@ -1,5 +1,6 @@
 import { modelStream } from "../../model-stream"
-import { base, deadline, isRecord } from "../../adapters/http"
+import { base, deadline } from "../../adapters/http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class IncompleteTranscriptionError extends Error {

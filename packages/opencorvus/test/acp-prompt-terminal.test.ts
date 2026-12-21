@@ -439,6 +439,7 @@ for (const entry of ["prompt", "command"] as const) {
   test(`ACP ${entry} cancellation closes the actual stream and returns cancelled`, async () => {
     await using env = await environment()
     const sessionId = await env.create("cancel")
+    const abort = spyOn(env.sdk.session, "abort")
     const response = env.client
       .prompt({
         sessionId,
@@ -451,6 +452,11 @@ for (const entry of ["prompt", "command"] as const) {
     expect(result).toMatchObject({ stopReason: "cancelled" })
     await env.cancelClosed
     const failed = (await env.messages(sessionId)).filter((m) => m.info.role === "assistant").at(-1)!
+    if (failed.info.role !== "assistant") throw new Error("Expected cancelled assistant")
+    expect(abort.mock.calls.map(([input]) => input)).toEqual([
+      { sessionID: sessionId, directory: env.project.path, expectedInputMessageID: failed.info.parentID },
+    ])
+    abort.mockRestore()
     expect(failed.info).toMatchObject({
       role: "assistant", finish: "error", error: { name: "MessageAbortedError" }, time: { completed: expect.any(Number) },
     })

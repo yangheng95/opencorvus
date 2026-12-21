@@ -1,7 +1,8 @@
 import { PollFailure, PollRetry } from "./poll-retry"
 import { providerReceipt, providerFailure } from "../adapter"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { base, deadline, isRecord } from "./http"
+import { base, deadline } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 type Envelope = {
   envelope?: {

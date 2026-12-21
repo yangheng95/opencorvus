@@ -11,6 +11,12 @@ import z from "zod"
 export type ProviderOperationScope = {
   config: () => Promise<Config.Info>
   global: boolean
+  signal?: AbortSignal
+}
+
+function operationSignal(signal: AbortSignal | undefined, timeout: number) {
+  const deadline = AbortSignal.timeout(timeout)
+  return signal ? AbortSignal.any([signal, deadline]) : deadline
 }
 
 export type DiscoverProviderModelsInput = {
@@ -29,7 +35,16 @@ export const ProviderConnectionTestResult = z
   .object({
     ok: z.boolean(),
     status: z.enum(["connected", "error"]),
-    code: z.enum(["connected", "provider_unavailable", "catalog_unreadable", "provider_disabled", "model_not_projected", "credentials_missing", "no_models", "request_failed"]),
+    code: z.enum([
+      "connected",
+      "provider_unavailable",
+      "catalog_unreadable",
+      "provider_disabled",
+      "model_not_projected",
+      "credentials_missing",
+      "no_models",
+      "request_failed",
+    ]),
     providerID: z.string(),
     modelID: z.string(),
     message: z.string(),
@@ -77,13 +92,16 @@ async function scopedModel(providerID: string, modelID: string, scope: ProviderO
 
 async function scopedLanguage(model: Provider.Model, scope: ProviderOperationScope, config: Config.Info) {
   const requestContext = { origin: "agent" } as const
-  return scope.global ? Provider.getLanguageGlobal(model, config, requestContext) : Provider.getLanguage(model, { config, requestContext })
+  return scope.global
+    ? Provider.getLanguageGlobal(model, config, requestContext)
+    : Provider.getLanguage(model, { config, requestContext })
 }
 
 export async function discoverProviderModels(
   input: DiscoverProviderModelsInput,
   scope: ProviderOperationScope,
 ): Promise<ProviderOperationResult<{ ok: boolean; models: string[]; count: number; error?: string }>> {
+  scope.signal?.throwIfAborted()
   const explicitKey = input.apiKey?.trim()
   const savedAuth = input.providerID ? await Auth.get(input.providerID) : undefined
   const savedKey = savedAuth?.type === "api" ? savedAuth.key.trim() : ""
@@ -136,9 +154,10 @@ export async function discoverProviderModels(
   try {
     const response = await fetch(modelsURL, {
       headers: Object.keys(requestHeaders).length > 0 ? requestHeaders : undefined,
-      signal: AbortSignal.timeout(15_000),
+      signal: operationSignal(scope.signal, 15_000),
     })
     const text = await response.text()
+    scope.signal?.throwIfAborted()
     if (!response.ok) {
       return {
         status: 200,
@@ -202,6 +221,7 @@ export async function discoverProviderModels(
     }
     return { status: 200, body: { ok: true, models, count: models.length } }
   } catch (error) {
+    scope.signal?.throwIfAborted()
     const message = error instanceof Error ? error.message : String(error)
     return {
       status: 200,
@@ -215,8 +235,11 @@ export async function testProviderConnection(
   modelID: string | undefined,
   scope: ProviderOperationScope,
 ): Promise<ProviderOperationResult<ProviderConnectionTestResult>> {
+  scope.signal?.throwIfAborted()
   const config = await scope.config()
+  scope.signal?.throwIfAborted()
   const result = await Provider.operationProjection(providerID, { config, global: scope.global }, modelID)
+  scope.signal?.throwIfAborted()
   if (result.code !== undefined) {
     return {
       status: 400,
@@ -254,11 +277,12 @@ export async function testProviderConnection(
     const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model)
     const auth = await Auth.get(providerID)
     const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
+    scope.signal?.throwIfAborted()
     const stream = streamText({
       model: language,
       usagePurpose: "provider-connectivity",
       ...(isCodexOauth ? {} : { maxOutputTokens: 64 }),
-      abortSignal: AbortSignal.timeout(30_000),
+      abortSignal: operationSignal(scope.signal, 30_000),
       messages: [{ role: "user", content: "Reply with OK." }],
       ...(isCodexOauth && {
         providerOptions: { openai: { store: false, instructions: "You are a coding assistant. Reply concisely." } },
@@ -274,6 +298,7 @@ export async function testProviderConnection(
         )
       }
     }
+    scope.signal?.throwIfAborted()
     if (streamErrors.length > 0) {
       return {
         status: 200,
@@ -301,6 +326,7 @@ export async function testProviderConnection(
       },
     }
   } catch (error) {
+    scope.signal?.throwIfAborted()
     const authError = Auth.findReadError(error)
     if (authError) throw authError
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined

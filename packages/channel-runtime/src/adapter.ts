@@ -4,7 +4,8 @@ export type AudioAttachment = AudioSource
 
 export type ProviderReceipt = { receipt: string; providerID?: string }
 export function providerReceipt(id: string | number | undefined): ProviderReceipt {
-  if (id === undefined || id === "") throw new Error("Provider acknowledgement omitted message identity")
+  if (typeof id === "number" ? !Number.isFinite(id) : !id?.trim())
+    throw new Error("Provider acknowledgement omitted message identity")
   return { receipt: String(id), providerID: String(id) }
 }
 export class DeliveryRejectedError extends Error {
@@ -22,23 +23,11 @@ export async function providerFailure(response: Response, action: string) {
 export type MediaDelivery =
   | {
       kind: "binary"
-      send(
-        channel: string,
-        thread: string,
-        bytes: Buffer,
-        filename: string,
-        title?: string,
-      ): Promise<ProviderReceipt | void>
+      send(channel: string, thread: string, bytes: Buffer, filename: string, title?: string): Promise<ProviderReceipt>
     }
   | {
       kind: "url"
-      send(
-        channel: string,
-        thread: string,
-        url: string,
-        filename: string,
-        title?: string,
-      ): Promise<ProviderReceipt | void>
+      send(channel: string, thread: string, url: string, filename: string, title?: string): Promise<ProviderReceipt>
     }
 
 export interface ChannelAdapter {
@@ -50,7 +39,7 @@ export interface ChannelAdapter {
   replyDestination?(channel: string): ReplyDestination
   start(signal?: AbortSignal): Promise<void>
   stop(): Promise<void>
-  sendMessage(channel: string, thread: string, text: string): Promise<ProviderReceipt | void>
+  sendMessage(channel: string, thread: string, text: string): Promise<ProviderReceipt>
   readonly media: MediaDelivery
   startThread?(channel: string, text: string): Promise<string>
   onMessage(handler: MessageHandler): void

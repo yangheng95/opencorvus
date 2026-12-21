@@ -3,7 +3,8 @@ import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { randomBytes } from "node:crypto"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
-import { isRecord, path, setBoundedMapEntry, type Serve } from "./http"
+import { path, setBoundedMapEntry, type Serve } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import {
   callbackSignature,
   decryptCallbackEnvelope,

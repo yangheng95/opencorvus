@@ -1,3 +1,4 @@
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { MessageStore } from "@/session/message-store"
 import { enqueueParts } from "./outbound"
 import { Database, eq } from "@/storage/db"
@@ -57,7 +58,11 @@ export function recordOutcome(
     text,
     (result.attachments ?? [])
       .filter((item) => item.mime.startsWith("image/"))
-      .map((item) => ({ kind: "image", ...item })),
+      .map((item) => {
+        const resource = attachmentNameFromUrl(item.url)
+        if (resource?.projectID !== accepted.project_id) throw new Error("Invalid channel attachment identity")
+        return { kind: "image" as const, ...item }
+      }),
   )
 }
 

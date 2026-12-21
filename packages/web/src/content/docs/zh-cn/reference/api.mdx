@@ -44,8 +44,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/event` | 获取全局事件 错误: `UnknownError`. | `global.event` |
 | GET | `/global/health` | 检查服务健康状态 | `global.health` |
 | GET | `/global/mcp/discovery` | 扫描全局外部 MCP 服务配置 错误: `BadRequestError`. | `global.mcp.discovery.scan` |
-| POST | `/global/mcp/discovery/dismiss` | 按指纹忽略全局 MCP 发现提示 错误: `BadRequestError`. | `global.mcp.discovery.dismiss` |
-| POST | `/global/mcp/discovery/import` | 将发现的外部 MCP 服务导入全局配置 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
+| POST | `/global/mcp/discovery/dismiss` | 按指纹忽略全局 MCP 发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `global.mcp.discovery.dismiss` |
+| POST | `/global/mcp/discovery/import` | 将发现的外部 MCP 服务导入全局配置 请求体: `items`, `targetScope`; 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
 | POST | `/global/projects/anonymous` | 创建匿名项目 | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | 检查现有工作区目录 错误: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
@@ -119,7 +119,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | DELETE | `/auth/{providerID}` | 移除认证凭据 错误: `AuthReadError`, `BadRequestError`. | `auth.remove` |
-| PUT | `/auth/{providerID}` | 设置认证凭据 错误: `AuthReadError`, `BadRequestError`. | `auth.set` |
+| PUT | `/auth/{providerID}` | 设置认证凭据 请求体: `access`, `accountId`, `enterpriseUrl`, `expires`, `key`, `metadata`, `methodID`, `refresh`, `token`, `type`; 错误: `AuthReadError`, `BadRequestError`. | `auth.set` |
 
 ### 配置
 
@@ -130,7 +130,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`. | `config.providers` |
-| POST | `/config/proxy/test` | 测试网络代理 错误: `NetworkProxyTestResponse`. | `config.proxy.test` |
+| POST | `/config/proxy/test` | 测试网络代理 请求体: `proxy`; 错误: `NetworkProxyTestResponse`. | `config.proxy.test` |
 | GET | `/formatter` | 获取格式化工具状态 | `formatter.status` |
 | GET | `/path` | 读取路径 | `path.get` |
 
@@ -146,7 +146,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/project/current/init-git` | 在当前目录初始化 Git 仓库 错误: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | 将当前匿名项目转为命名项目 请求体: `destinationParent`, `name`; 错误: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
 | GET | `/project/current/worktrees` | 列出当前项目的工作树 错误: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
-| POST | `/project/worktree/remove` | 按目录和 occurrenceID 移除登记的工作树并报告保留的清理项 错误: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
+| POST | `/project/worktree/remove` | 按目录和 occurrenceID 移除登记的工作树并报告保留的清理项 请求体: `directory`, `occurrenceID`; 错误: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | PATCH | `/project/{projectID}` | 更新项目 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | 读取版本控制信息 错误: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | 切换本地分支 请求体: `branch`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
@@ -285,14 +285,14 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/instructions` | 列出会话指令来源 错误: `BadRequestError`, `NotFoundError`. | `session.instructions` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | 读取会话交互式产物 错误: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | 订阅 MCP 应用能力变更 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
-| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | 转发 MCP 应用请求 错误: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
+| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | 转发 MCP 应用请求 请求体: `method`, `params`; 错误: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | 获取会话消息 错误: `BadRequestError`, `NotFoundError`. | `session.messages` |
 | POST | `/session/{sessionID}/message` | 发送消息 请求体: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
 | DELETE | `/session/{sessionID}/message/{messageID}` | 删除消息 错误: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
 | GET | `/session/{sessionID}/message/{messageID}` | 读取消息 错误: `BadRequestError`, `NotFoundError`. | `session.message` |
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | 删除消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | 读取消息片段 错误: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
-| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | 更新消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
+| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | 更新消息片段 请求体: `anchor_id`, `artifactID`, `attempt`, `author`, `auto`, `billing`, `callID`, `contextPruning`, `cost`, `covered_parts`, `error`, `filename`, `files`, `focus`, `hash`, `id`, `issues`, `kind`, `mediaType`, `message`, `messageID`, `metadata`, `mime`, `orderKey`, `origin`, `originalTool`, `originalType`, `overflow`, `path`, `presentation`, `provider`, `providerMetadata`, `publishedAt`, `range`, `reason`, `sessionID`, `snapshot`, `snippet`, `source`, `sourceId`, `state`, `symbol`, `tail_start_id`, `text`, `time`, `timing`, `title`, `tokens`, `tool`, `toolPartID`, `type`, `url`; 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
 | GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | 预览或应用会话文件回退和对话分支 请求体: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | 运行终端命令 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
@@ -403,28 +403,28 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/expert-squad/catalog` | 解析当前专家团的能力投影 错误: `AuthReadError`, `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.catalog` |
-| GET | `/expert-squad/configuration` | 获取专家团配置 错误: `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
-| PUT | `/expert-squad/configuration` | 更新专家团配置 请求体: `id`, `installationScope`, `updates`; 错误: `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
+| GET | `/expert-squad/configuration` | 获取专家团配置 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
+| PUT | `/expert-squad/configuration` | 更新专家团配置 请求体: `id`, `installationScope`, `updates`; 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
 | GET | `/expert-squad/diagnostics` | 分页读取专家团发现诊断 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.diagnostics` |
-| POST | `/expert-squad/export` | 导出专家团 ZIP 压缩包 请求体: `id`, `installationScope`; 错误: `ExpertSquadPackageError`. | `expertSquad.export` |
-| POST | `/expert-squad/import-exact-file` | 导入指定修订版本的托管专家团压缩包 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
-| POST | `/expert-squad/import-file` | 导入专家团 ZIP 压缩包 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
-| POST | `/expert-squad/import-folder` | 导入专家团文件夹 请求体: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
+| POST | `/expert-squad/export` | 导出专家团 ZIP 压缩包 请求体: `id`, `installationScope`; 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.export` |
+| POST | `/expert-squad/import-exact-file` | 导入指定修订版本的托管专家团压缩包 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
+| POST | `/expert-squad/import-file` | 导入专家团 ZIP 压缩包 请求体: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
+| POST | `/expert-squad/import-folder` | 导入专家团文件夹 请求体: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
 | GET | `/expert-squad/inspect` | 检查指定专家团声明 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `NotFoundError`, `UnknownError`. | `expertSquad.inspect` |
-| POST | `/expert-squad/install-payload` | 安装指定内置专家团 请求体: `id`, `installationScope`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
+| POST | `/expert-squad/install-payload` | 安装指定内置专家团 请求体: `id`, `installationScope`; 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
 | GET | `/expert-squad/inventory-status` | 获取专家团清单状态 错误: `BadRequestError`, `UnknownError`. | `expertSquad.inventoryStatus` |
 | GET | `/expert-squad/market` | 浏览内置专家团 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `ExpertSquadPackageError`. | `expertSquad.market` |
-| GET | `/expert-squad/market/detail` | 检查指定内置专家团 错误: `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
-| POST | `/expert-squad/multica/preview` | 预览 Multica 团队导入结果 请求体: `mapping`, `squadID`; 错误: `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
-| GET | `/expert-squad/multica/squads` | 列出 Multica 团队及专家团安装状态 错误: `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
+| GET | `/expert-squad/market/detail` | 检查指定内置专家团 错误: `BadRequestError`, `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
+| POST | `/expert-squad/multica/preview` | 预览 Multica 团队导入结果 请求体: `mapping`, `squadID`; 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
+| GET | `/expert-squad/multica/squads` | 列出 Multica 团队及专家团安装状态 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
 | GET | `/expert-squad/mutation-recovery` | 读取留存的包变更证据 错误: `BadRequestError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
-| POST | `/expert-squad/release-payload` | 释放内置专家团包 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
-| POST | `/expert-squad/repair-bundled` | 替换已过期的内置专家团安装 错误: `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
+| POST | `/expert-squad/release-payload` | 释放内置专家团包 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
+| POST | `/expert-squad/repair-bundled` | 替换已过期的内置专家团安装 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
 | GET | `/expert-squad/search` | 搜索专家团声明 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.search` |
 | GET | `/expert-squad/settings/detail` | 加载指定专家团的完整设置声明 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.settingsDetail` |
-| POST | `/expert-squad/uninstall` | 卸载专家团包 请求体: `id`, `installationScope`, `replacementID`; 错误: `AuthReadError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
-| POST | `/expert-squad/update` | 更新已安装的专家团 请求体: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
-| POST | `/expert-squad/validate-folder` | 验证专家团源文件夹 请求体: `sourceDirectory`; 错误: `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
+| POST | `/expert-squad/uninstall` | 卸载专家团包 请求体: `id`, `installationScope`, `replacementID`; 错误: `AuthReadError`, `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
+| POST | `/expert-squad/update` | 更新已安装的专家团 请求体: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; 错误: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
+| POST | `/expert-squad/validate-folder` | 验证专家团源文件夹 请求体: `sourceDirectory`; 错误: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
 
 ### 使命技能
 
@@ -439,9 +439,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/chat/capability` | 查看原生聊天能力 错误: `UnknownError`. | `chat.capability.get` |
-| PATCH | `/chat/capability` | 更新原生聊天能力分配 错误: `BadRequestError`, `UnknownError`. | `chat.capability.update` |
+| PATCH | `/chat/capability` | 更新原生聊天能力分配 请求体: `domain`, `kind`, `policy`, `ref`, `state`; 错误: `BadRequestError`, `UnknownError`. | `chat.capability.update` |
 | GET | `/work/capability` | 查看原生工作能力 错误: `UnknownError`. | `work.capability.get` |
-| PATCH | `/work/capability` | 更新原生工作能力分配 错误: `BadRequestError`, `UnknownError`. | `work.capability.update` |
+| PATCH | `/work/capability` | 更新原生工作能力分配 请求体: `domain`, `kind`, `policy`, `ref`, `state`; 错误: `BadRequestError`, `UnknownError`. | `work.capability.update` |
 
 ### 技能
 
@@ -459,7 +459,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/skill/market/install` | 安装已检查的技能市场候选项 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
 | GET | `/skill/market/search` | 搜索技能市场 错误: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
 | PATCH | `/skill/mount` | 设置符合条件的技能挂载覆盖项 请求体: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; 错误: `BadRequestError`. | `skill.setMountOverride` |
-| POST | `/skill/mount/batch` | 为兼容的专家团成员批量挂载或卸载默认技能 错误: `BadRequestError`. | `skill.batchMountOverride` |
+| POST | `/skill/mount/batch` | 为兼容的专家团成员批量挂载或卸载默认技能 请求体: `defaultSkillRef`, `expertSquadID`, `override`; 错误: `BadRequestError`. | `skill.batchMountOverride` |
 | GET | `/skill/mounts` | 列出助手挂载的技能 | `skill.mounts` |
 | POST | `/skill/policy` | 设置技能权限策略 请求体: `action`, `name`; 错误: `BadRequestError`. | `skill.policy` |
 | POST | `/skill/remove` | 移除技能来源 请求体: `kind`, `source`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
@@ -475,7 +475,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| POST | `/api/v1/notes` | 创建速记 错误: `BadRequestError`. | `quicknote.create` |
+| POST | `/api/v1/notes` | 创建速记 请求体: `content`; 错误: `BadRequestError`. | `quicknote.create` |
 
 ### 浏览器
 
@@ -513,7 +513,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| DELETE | `/mcp` | 移除项目 MCP 服务 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
+| DELETE | `/mcp` | 移除项目 MCP 服务 请求体: `names`; 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
 | GET | `/mcp` | 获取 MCP 状态 | `mcp.status` |
 | POST | `/mcp` | 添加 MCP 服务 请求体: `config`, `credentialSecret`, `name`; 错误: `BadRequestError`. | `mcp.add` |
 | DELETE | `/mcp/auth` | 移除 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
@@ -523,8 +523,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/mcp/connect` | 连接 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
 | POST | `/mcp/disconnect` | 断开 MCP 服务 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`. | `mcp.disconnect` |
 | GET | `/mcp/discovery` | 扫描外部 MCP 服务配置 错误: `BadRequestError`. | `mcp.discovery.scan` |
-| POST | `/mcp/discovery/dismiss` | 按指纹忽略外部 MCP 发现提示 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
-| POST | `/mcp/discovery/import` | 导入已发现的外部 MCP 服务 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
+| POST | `/mcp/discovery/dismiss` | 按指纹忽略外部 MCP 发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
+| POST | `/mcp/discovery/import` | 导入已发现的外部 MCP 服务 请求体: `items`, `targetScope`; 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | 获取项目自有 MCP 服务状态 | `mcp.project.status` |
 
 ### 权限
@@ -592,7 +592,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PATCH | `/file/item` | 移动文件项 请求体: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | 创建文件项 请求体: `content`, `path`, `type`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | 复制文件项 请求体: `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
-| POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
+| POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 请求体: `caseSensitive`, `glob`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | 按绝对路径读取源文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | 读取文件条目身份和类型 请求体: `paths`; 错误: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | 获取文件状态 错误: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
@@ -621,7 +621,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/experimental/workspace` | 列出工作区 | `experimental.workspace.list` |
 | DELETE | `/experimental/workspace/{id}` | 移除工作区 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
 | POST | `/experimental/workspace/{id}` | 创建工作区 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | 按目录和 occurrenceID 移除工作树并报告保留的清理项 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/worktree` | 按目录和 occurrenceID 移除工作树并报告保留的清理项 请求体: `directory`, `occurrenceID`; 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | 列出工作树 | `worktree.list` |
-| POST | `/experimental/worktree` | 创建工作树 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
-| POST | `/experimental/worktree/reset` | 重置工作树 错误: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |
+| POST | `/experimental/worktree` | 创建工作树 请求体: `name`, `reuseIfValid`, `sessionID`, `startCommand`, `taskID`; 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
+| POST | `/experimental/worktree/reset` | 重置工作树 请求体: `baseRef`, `directory`, `operationID`; 错误: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

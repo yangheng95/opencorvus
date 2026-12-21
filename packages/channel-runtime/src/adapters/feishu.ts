@@ -3,7 +3,8 @@ import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { createSingleFlightTokenCache, isRecord, path, type Serve } from "./http"
+import { createSingleFlightTokenCache, path, type Serve } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 type Payload = {
   msg_type: "text" | "image"

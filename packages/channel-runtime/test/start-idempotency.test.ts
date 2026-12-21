@@ -225,8 +225,8 @@ describe("ChannelRuntime adapter startup settlement", () => {
         const error = behavior?.stopErrors?.shift()
         if (error) throw error
       },
-      async sendMessage() {},
-      media: { kind: "binary" as const, async send() {} },
+      async sendMessage() { return { receipt: "accepted" } },
+      media: { kind: "binary" as const, async send() { return { receipt: "accepted" } } },
       onMessage(next: (message: any) => Promise<void>) {
         handler = next
       },
@@ -380,8 +380,8 @@ describe("ChannelRuntime adapter startup settlement", () => {
         })
       },
       async stop() {},
-      async sendMessage() {},
-      media: { kind: "binary" as const, async send() {} },
+      async sendMessage() { return { receipt: "accepted" } },
+      media: { kind: "binary" as const, async send() { return { receipt: "accepted" } } },
       onMessage(handler: (message: any) => Promise<void>) {
         readyHandler = handler
       },

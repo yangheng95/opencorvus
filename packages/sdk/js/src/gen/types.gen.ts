@@ -5065,9 +5065,11 @@ export type Model = {
       }
       input: number
       output: number
+      reasoning?: number
     }
     input: number
     output: number
+    reasoning?: number
   }
   family?: string
   headers: {
@@ -10525,11 +10527,23 @@ export type ChannelDeliveryData = {
           kind: "pending"
         }
       | {
+          after: number
+          kind: "ambiguous"
+        }
+      | {
+          channel: string
+          kind: "mirror"
+          messageID: string
+          sessionID: string
+          thread: string
+        }
+      | {
           id: number
           kind: "begin"
         }
       | {
           attempt: string
+          evidence: string
           id: number
           kind: "rejected"
         }
@@ -10594,9 +10608,13 @@ export type ChannelDeliveryResponses = {
    */
   200: {
     attempt?: string
+    mirrored?: string
     parts: Array<{
+      attempt?: string
       channel: string
+      claimedAt?: number
       id: number
+      occurrence?: string
       ordinal: number
       part:
         | {
@@ -10610,9 +10628,10 @@ export type ChannelDeliveryResponses = {
             url: string
           }
       reply_to: string
+      resultID?: string
       thread: string
     }>
-    status: "page" | "claimed" | "conflict" | "pending" | "confirmed"
+    status: "page" | "claimed" | "conflict" | "pending" | "confirmed" | "queued" | "duplicate" | "incomplete"
   }
 }
 
@@ -13582,12 +13601,14 @@ export type ExpertSquadConfigurationGetErrors = {
   /**
    * Expert squad configuration rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadConfigurationGetError =
@@ -13639,12 +13660,14 @@ export type ExpertSquadConfigurationUpdateErrors = {
   /**
    * Expert squad configuration update rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadConfigurationUpdateError =
@@ -13733,12 +13756,14 @@ export type ExpertSquadExportErrors = {
   /**
    * Expert squad package export rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadExportError = ExpertSquadExportErrors[keyof ExpertSquadExportErrors]
@@ -13786,12 +13811,14 @@ export type ExpertSquadImportExactFileErrors = {
   /**
    * Expert squad package import rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -13954,12 +13981,14 @@ export type ExpertSquadImportFileErrors = {
   /**
    * Expert squad package import rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -14120,12 +14149,14 @@ export type ExpertSquadImportFolderErrors = {
   /**
    * Expert squad package import rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -14334,12 +14365,14 @@ export type ExpertSquadInstallPayloadErrors = {
   /**
    * Expert squad market install rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -14586,12 +14619,14 @@ export type ExpertSquadMarketDetailErrors = {
   /**
    * Expert squad market rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert Squad not found
    */
@@ -14704,12 +14739,14 @@ export type ExpertSquadMulticaPreviewErrors = {
   /**
    * Multica squad preview rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadMulticaPreviewError = ExpertSquadMulticaPreviewErrors[keyof ExpertSquadMulticaPreviewErrors]
@@ -14797,12 +14834,14 @@ export type ExpertSquadMulticaSquadsErrors = {
   /**
    * Multica squad catalog rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadMulticaSquadsError = ExpertSquadMulticaSquadsErrors[keyof ExpertSquadMulticaSquadsErrors]
@@ -14920,12 +14959,14 @@ export type ExpertSquadReleasePayloadErrors = {
   /**
    * Expert squad package release rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -15206,12 +15247,14 @@ export type ExpertSquadRepairBundledErrors = {
   /**
    * Expert squad bundled repair rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadRepairBundledError = ExpertSquadRepairBundledErrors[keyof ExpertSquadRepairBundledErrors]
@@ -15459,12 +15502,14 @@ export type ExpertSquadUninstallErrors = {
   /**
    * Expert squad uninstall rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -15514,12 +15559,14 @@ export type ExpertSquadUpdateErrors = {
   /**
    * Expert squad update rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
   /**
    * Expert squad package changed
    */
@@ -15681,12 +15728,14 @@ export type ExpertSquadValidateFolderErrors = {
   /**
    * Expert squad package validation rejected
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
 }
 
 export type ExpertSquadValidateFolderError = ExpertSquadValidateFolderErrors[keyof ExpertSquadValidateFolderErrors]
@@ -31067,7 +31116,7 @@ export type SessionContextResponses = {
       categories: Array<{
         chars: number
         itemCount: number
-        key: "system" | "user" | "assistant" | "compaction" | "skill" | "tool" | "subagent"
+        key: "system" | "unattributed_prefix" | "user" | "assistant" | "compaction" | "skill" | "tool" | "subagent"
         sharePct: number
         tokens: number
       }>
@@ -36221,7 +36270,7 @@ export type TaskReadConversationArtifactError =
 
 export type TaskReadConversationArtifactResponses = {
   /**
-   * Exact immutable Artifact bytes. Content-Range, Content-Type, Content-Disposition, and ETag carry the verified chunk metadata.
+   * Raw byte range, regardless of the original resource media type.
    */
   200: globalThis.Blob | globalThis.File
 }

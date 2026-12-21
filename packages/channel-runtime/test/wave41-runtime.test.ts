@@ -38,8 +38,8 @@ test("valid adapters retain their options beside malformed optional channels", a
         platform: "discord",
         async start() {},
         async stop() {},
-        async sendMessage() {},
-        media: { kind: "binary", async send() {} },
+        async sendMessage() { return { receipt: "accepted" } },
+        media: { kind: "binary", async send() { return { receipt: "accepted" } } },
         onMessage() {},
       }),
     ).toThrow(AdapterRegistrationConflict)

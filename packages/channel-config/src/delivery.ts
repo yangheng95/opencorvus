@@ -22,9 +22,22 @@ export function splitText(text: string, limit = standardTextLimit): string[] {
     const newline = text.lastIndexOf("\n", end - 1)
     let cut = newline >= offset && text.slice(offset, newline).trim() ? newline + 1 : end
     if (/[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--
-    if (text.slice(offset, cut).trim()) parts.push(text.slice(offset, cut))
+    parts.push(text.slice(offset, cut))
     offset = cut
   }
-  if (text.slice(offset).trim()) parts.push(text.slice(offset))
+  if (offset < text.length) parts.push(text.slice(offset))
   return parts
+}
+
+export function polishText(text: string): string {
+  const normalized = text
+    .replace(/\r\n/g, "\n")
+    .replace(/\u00a0/g, " ")
+    .trim()
+  if (!normalized) return ""
+  return normalized
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
 }

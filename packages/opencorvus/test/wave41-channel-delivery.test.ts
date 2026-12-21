@@ -278,12 +278,13 @@ test("a shared mirror reads the committed user bundle on the writer's first mess
         async start() {},
         async stop() {},
         onMessage() {},
-        media: { kind: "binary", async send() {} },
+        media: { kind: "binary", async send() { return { receipt: "image" } } },
         async startThread() {
           return "thread"
         },
         async sendMessage(_channel, _thread, text) {
           sent.push(text)
+          return { receipt: "accepted" }
         },
       })
       try {
@@ -311,6 +312,28 @@ test("a shared mirror reads the committed user bundle on the writer's first mess
         await consumer.handleEvent(event)
         await consumer.handleEvent(event)
         expect(sent).toEqual(["> first\nsecond"])
+        const assistantID = Identifier.ascending("message")
+        const now = Date.now()
+        const info = {
+          id: assistantID, sessionID: session.id, role: "assistant" as const, author: "coding", agent: "coding",
+          parentID: id, providerID: "local", modelID: "demo", path: { cwd: dir.path, root: dir.path },
+          time: { created: now, completed: now + 1 }, cost: 0, finish: "stop",
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        }
+        const parts = ["full", "answer"].map(text => ({
+          type: "text" as const, id: Identifier.ascending("part"), messageID: assistantID, sessionID: session.id, text,
+        }))
+        await Session.persistMessage({ info, parts })
+        const completed = { type: "message.updated", properties: { info } }
+        await consumer.handleEvent(completed)
+        await consumer.handleEvent({ type: "message.part.updated", properties: { part: { ...parts[0], text: "stale" } } })
+        await consumer.handleEvent(completed)
+        expect(sent).toEqual(["> first\nsecond", "full\nanswer"])
+        const mirror = { kind: "mirror" as const, channel: "channel", sessionID: session.id, messageID: assistantID }
+        expect(operateDelivery({ platform: "slack", command: { ...mirror, thread: "other" } }).status).toBe("queued")
+        expect(rows().map(row => [row.thread, row.result_id, row.status])).toEqual([
+          ["thread", assistantID, "confirmed"], ["other", assistantID, "pending"],
+        ])
       } finally {
         unsubscribe()
         await runtime.stop()
@@ -318,4 +341,63 @@ test("a shared mirror reads the committed user bundle on the writer's first mess
       }
     },
   })
+}, 90000)
+
+test("restart inspects the exact ambiguous attempts and settles them with evidence before admitting successors", async () => {
+  await using dir = await project()
+  const claims = await Instance.provide({
+    directory: dir.path,
+    fn: async () => {
+      for (const thread of ["confirmed", "rejected", "unknown"]) {
+        Database.immediateTransaction(db => enqueueParts(db, {
+          ...destination, thread, reply_to: thread, project_id: Instance.project.id,
+          project_generation: Instance.projectGeneration, occurrence: "restart", result_id: "result",
+        }, "x".repeat(2001)))
+      }
+      const page = operateDelivery({ platform: "discord", command: { kind: "pending", after: 0 } })
+      return page.parts.map(({ id }) => ({
+        id, attempt: operateDelivery({ platform: "discord", command: { kind: "begin", id } }).attempt!,
+      }))
+    },
+  })
+  await Instance.disposeAll()
+  await Database.awaitEffectIdle(10000)
+  Database.close()
+  const app = Server.App()
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req) {
+      if (new URL(req.url).pathname === "/global/event")
+        return new Response(new ReadableStream(), { headers: { "Content-Type": "text/event-stream" } })
+      return app.fetch(req)
+    },
+  })
+  const sent: string[] = []
+  const runtime = new ChannelRuntime({ directory: dir.path, baseUrl: server.url.origin }).register({
+    platform: "discord", async start() {}, async stop() {}, onMessage() {},
+    media: { kind: "binary", async send() { return { receipt: "image" } } },
+    async sendMessage(_channel, thread, text) {
+      sent.push(thread + "/" + text.length)
+      return { receipt: "delivered-" + sent.length }
+    },
+  })
+  try {
+    await runtime.start()
+    const inspected = await runtime.inspectAmbiguous("discord")
+    expect(inspected.parts.map(({id,attempt}) => ({id,attempt}))).toEqual(claims)
+    expect((await runtime.resolveAmbiguous("discord", {
+      kind: "confirmed", ...claims[0]!, attempt: "stale", receipt: "earlier",
+    })).status).toBe("conflict")
+    expect((await runtime.resolveAmbiguous("discord", {
+      kind: "confirmed", ...claims[0]!, receipt: "provider-confirmed",
+    })).status).toBe("confirmed")
+    expect((await runtime.resolveAmbiguous("discord", {
+      kind: "rejected", ...claims[1]!, evidence: "provider-rejected",
+    })).status).toBe("pending")
+    expect(sent).toEqual(["confirmed/1", "rejected/2000", "rejected/1"])
+    expect((await runtime.inspectAmbiguous("discord")).parts).toMatchObject([{ ...claims[2], thread: "unknown" }])
+  } finally {
+    await runtime.stop()
+    await server.stop(true)
+  }
 }, 90000)

@@ -44,8 +44,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/event` | Get global events Errors: `UnknownError`. | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
 | GET | `/global/mcp/discovery` | Scan global external MCP server configurations Errors: `BadRequestError`. | `global.mcp.discovery.scan` |
-| POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints Errors: `BadRequestError`. | `global.mcp.discovery.dismiss` |
-| POST | `/global/mcp/discovery/import` | Import discovered external MCP servers into global configuration Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
+| POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `global.mcp.discovery.dismiss` |
+| POST | `/global/mcp/discovery/import` | Import discovered external MCP servers into global configuration Body: `items`, `targetScope`; Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `global.mcp.discovery.import` |
 | POST | `/global/projects/anonymous` | Create an anonymous project | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | Check an existing workspace directory Errors: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects Errors: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
@@ -119,7 +119,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | DELETE | `/auth/{providerID}` | Remove auth credentials Errors: `AuthReadError`, `BadRequestError`. | `auth.remove` |
-| PUT | `/auth/{providerID}` | Set auth credentials Errors: `AuthReadError`, `BadRequestError`. | `auth.set` |
+| PUT | `/auth/{providerID}` | Set auth credentials Body: `access`, `accountId`, `enterpriseUrl`, `expires`, `key`, `metadata`, `methodID`, `refresh`, `token`, `type`; Errors: `AuthReadError`, `BadRequestError`. | `auth.set` |
 
 ### Configuration
 
@@ -130,7 +130,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
 | GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`. | `config.prompt` |
 | GET | `/config/providers` | List config providers Errors: `AuthReadError`. | `config.providers` |
-| POST | `/config/proxy/test` | Test network proxy Errors: `NetworkProxyTestResponse`. | `config.proxy.test` |
+| POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `NetworkProxyTestResponse`. | `config.proxy.test` |
 | GET | `/formatter` | Get formatter status | `formatter.status` |
 | GET | `/path` | Get paths | `path.get` |
 
@@ -146,7 +146,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/project/current/init-git` | Initialize git in current directory Errors: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
 | POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project Body: `destinationParent`, `name`; Errors: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
 | GET | `/project/current/worktrees` | List current project worktrees Errors: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
-| POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Errors: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
+| POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `occurrenceID`; Errors: `BadRequestError`, `NotFoundError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
 | PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info Errors: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | Switch local VCS branch Body: `branch`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
@@ -285,14 +285,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/instructions` | List session instruction sources Errors: `BadRequestError`, `NotFoundError`. | `session.instructions` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact Errors: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
-| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Errors: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
+| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Body: `method`, `params`; Errors: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | Get session messages Errors: `BadRequestError`, `NotFoundError`. | `session.messages` |
 | POST | `/session/{sessionID}/message` | Send message Body: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
 | DELETE | `/session/{sessionID}/message/{messageID}` | Delete message Errors: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
 | GET | `/session/{sessionID}/message/{messageID}` | Get message Errors: `BadRequestError`, `NotFoundError`. | `session.message` |
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part Errors: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
-| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.update` |
+| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Body: `anchor_id`, `artifactID`, `attempt`, `author`, `auto`, `billing`, `callID`, `contextPruning`, `cost`, `covered_parts`, `error`, `filename`, `files`, `focus`, `hash`, `id`, `issues`, `kind`, `mediaType`, `message`, `messageID`, `metadata`, `mime`, `orderKey`, `origin`, `originalTool`, `originalType`, `overflow`, `path`, `presentation`, `provider`, `providerMetadata`, `publishedAt`, `range`, `reason`, `sessionID`, `snapshot`, `snippet`, `source`, `sourceId`, `state`, `symbol`, `tail_start_id`, `text`, `time`, `timing`, `title`, `tokens`, `tool`, `toolPartID`, `type`, `url`; Errors: `BadRequestError`, `NotFoundError`. | `part.update` |
 | GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork Body: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | Run shell command Body: `agent`, `command`, `messageID`, `model`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
@@ -403,28 +403,28 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/expert-squad/catalog` | Resolve the active expert-squad capability projection Errors: `AuthReadError`, `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.catalog` |
-| GET | `/expert-squad/configuration` | Get expert squad configuration Errors: `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
-| PUT | `/expert-squad/configuration` | Update expert squad configuration Body: `id`, `installationScope`, `updates`; Errors: `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
+| GET | `/expert-squad/configuration` | Get expert squad configuration Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
+| PUT | `/expert-squad/configuration` | Update expert squad configuration Body: `id`, `installationScope`, `updates`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
 | GET | `/expert-squad/diagnostics` | Page Expert Squad discovery diagnostics Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.diagnostics` |
-| POST | `/expert-squad/export` | Export an expert squad ZIP archive Body: `id`, `installationScope`; Errors: `ExpertSquadPackageError`. | `expertSquad.export` |
-| POST | `/expert-squad/import-exact-file` | Import an exact hosted expert squad ZIP revision Body: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
-| POST | `/expert-squad/import-file` | Import an expert squad ZIP archive Body: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
-| POST | `/expert-squad/import-folder` | Import an expert squad folder Body: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
+| POST | `/expert-squad/export` | Export an expert squad ZIP archive Body: `id`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.export` |
+| POST | `/expert-squad/import-exact-file` | Import an exact hosted expert squad ZIP revision Body: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
+| POST | `/expert-squad/import-file` | Import an expert squad ZIP archive Body: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
+| POST | `/expert-squad/import-folder` | Import an expert squad folder Body: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
 | GET | `/expert-squad/inspect` | Inspect one expert-squad declaration Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `NotFoundError`, `UnknownError`. | `expertSquad.inspect` |
-| POST | `/expert-squad/install-payload` | Install one bundled expert squad Body: `id`, `installationScope`; Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
+| POST | `/expert-squad/install-payload` | Install one bundled expert squad Body: `id`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
 | GET | `/expert-squad/inventory-status` | Get expert-squad inventory status Errors: `BadRequestError`, `UnknownError`. | `expertSquad.inventoryStatus` |
 | GET | `/expert-squad/market` | Browse bundled expert squads Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `ExpertSquadPackageError`. | `expertSquad.market` |
-| GET | `/expert-squad/market/detail` | Inspect one bundled expert squad Errors: `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
-| POST | `/expert-squad/multica/preview` | Preview a Multica squad import Body: `mapping`, `squadID`; Errors: `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
-| GET | `/expert-squad/multica/squads` | List Multica squads with expert-squad installation status Errors: `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
+| GET | `/expert-squad/market/detail` | Inspect one bundled expert squad Errors: `BadRequestError`, `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
+| POST | `/expert-squad/multica/preview` | Preview a Multica squad import Body: `mapping`, `squadID`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
+| GET | `/expert-squad/multica/squads` | List Multica squads with expert-squad installation status Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
 | GET | `/expert-squad/mutation-recovery` | Read preserved package mutation evidence Errors: `BadRequestError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
-| POST | `/expert-squad/release-payload` | Release bundled expert-squad packages Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
-| POST | `/expert-squad/repair-bundled` | Replace obsolete bundled Expert Squad installations Errors: `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
+| POST | `/expert-squad/release-payload` | Release bundled expert-squad packages Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
+| POST | `/expert-squad/repair-bundled` | Replace obsolete bundled Expert Squad installations Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
 | GET | `/expert-squad/search` | Search expert-squad declarations Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.search` |
 | GET | `/expert-squad/settings/detail` | Load one full expert-squad settings declaration Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.settingsDetail` |
-| POST | `/expert-squad/uninstall` | Uninstall an expert squad package Body: `id`, `installationScope`, `replacementID`; Errors: `AuthReadError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
-| POST | `/expert-squad/update` | Update an installed expert squad Body: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; Errors: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
-| POST | `/expert-squad/validate-folder` | Validate an expert squad source folder Body: `sourceDirectory`; Errors: `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
+| POST | `/expert-squad/uninstall` | Uninstall an expert squad package Body: `id`, `installationScope`, `replacementID`; Errors: `AuthReadError`, `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
+| POST | `/expert-squad/update` | Update an installed expert squad Body: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
+| POST | `/expert-squad/validate-folder` | Validate an expert squad source folder Body: `sourceDirectory`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
 
 ### Mission Skill
 
@@ -439,9 +439,9 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/chat/capability` | Inspect native Chat capabilities Errors: `UnknownError`. | `chat.capability.get` |
-| PATCH | `/chat/capability` | Update native Chat capability assignments Errors: `BadRequestError`, `UnknownError`. | `chat.capability.update` |
+| PATCH | `/chat/capability` | Update native Chat capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `UnknownError`. | `chat.capability.update` |
 | GET | `/work/capability` | Inspect native Work capabilities Errors: `UnknownError`. | `work.capability.get` |
-| PATCH | `/work/capability` | Update native Work capability assignments Errors: `BadRequestError`, `UnknownError`. | `work.capability.update` |
+| PATCH | `/work/capability` | Update native Work capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `UnknownError`. | `work.capability.update` |
 
 ### Skill
 
@@ -459,7 +459,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/skill/market/install` | Install an inspected Skill Market candidate Body: `expected_hash`, `id`, `policy`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
 | GET | `/skill/market/search` | Search the Skill Market Errors: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
 | PATCH | `/skill/mount` | Set a qualified skill mount override Body: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; Errors: `BadRequestError`. | `skill.setMountOverride` |
-| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents Errors: `BadRequestError`. | `skill.batchMountOverride` |
+| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents Body: `defaultSkillRef`, `expertSquadID`, `override`; Errors: `BadRequestError`. | `skill.batchMountOverride` |
 | GET | `/skill/mounts` | List agent skill mounts | `skill.mounts` |
 | POST | `/skill/policy` | Set skill permission policy Body: `action`, `name`; Errors: `BadRequestError`. | `skill.policy` |
 | POST | `/skill/remove` | Remove a skill source Body: `kind`, `source`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
@@ -475,7 +475,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/api/v1/notes` | Create QuickNote Errors: `BadRequestError`. | `quicknote.create` |
+| POST | `/api/v1/notes` | Create QuickNote Body: `content`; Errors: `BadRequestError`. | `quicknote.create` |
 
 ### Browser
 
@@ -513,7 +513,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| DELETE | `/mcp` | Remove project MCP servers Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
+| DELETE | `/mcp` | Remove project MCP servers Body: `names`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
 | GET | `/mcp` | Get MCP status | `mcp.status` |
 | POST | `/mcp` | Add MCP server Body: `config`, `credentialSecret`, `name`; Errors: `BadRequestError`. | `mcp.add` |
 | DELETE | `/mcp/auth` | Remove MCP OAuth Body: `name`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
@@ -523,8 +523,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/mcp/connect` | (no summary) Body: `name`; Errors: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
 | POST | `/mcp/disconnect` | (no summary) Body: `name`; Errors: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`. | `mcp.disconnect` |
 | GET | `/mcp/discovery` | Scan external MCP server configurations Errors: `BadRequestError`. | `mcp.discovery.scan` |
-| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Errors: `BadRequestError`. | `mcp.discovery.dismiss` |
-| POST | `/mcp/discovery/import` | Import discovered external MCP servers Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
+| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `mcp.discovery.dismiss` |
+| POST | `/mcp/discovery/import` | Import discovered external MCP servers Body: `items`, `targetScope`; Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
 | GET | `/mcp/project` | Get project-owned MCP status | `mcp.project.status` |
 
 ### Permission
@@ -592,7 +592,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
-| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
+| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Body: `caseSensitive`, `glob`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | Read an absolute source file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | Get file status Errors: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
@@ -621,7 +621,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |
 | DELETE | `/experimental/workspace/{id}` | Remove workspace Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
 | POST | `/experimental/workspace/{id}` | Create workspace Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | Remove a worktree by directory and occurrenceID and report preserved cleanup Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/worktree` | Remove a worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `occurrenceID`; Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | List worktrees | `worktree.list` |
-| POST | `/experimental/worktree` | Create worktree Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
-| POST | `/experimental/worktree/reset` | Reset worktree Errors: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |
+| POST | `/experimental/worktree` | Create worktree Body: `name`, `reuseIfValid`, `sessionID`, `startCommand`, `taskID`; Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
+| POST | `/experimental/worktree/reset` | Reset worktree Body: `baseRef`, `directory`, `operationID`; Errors: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

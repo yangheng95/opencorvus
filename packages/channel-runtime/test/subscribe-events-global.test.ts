@@ -112,7 +112,7 @@ describe("Channel runtime canonical pending projection", () => {
         sent.resolve()
         return { receipt: "notification-1" }
       },
-      media: { kind: "binary", async send() {} },
+      media: { kind: "binary", async send() { return { receipt: "accepted" } } },
       onMessage(handler) {
         receive = handler
       },

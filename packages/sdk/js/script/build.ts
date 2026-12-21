@@ -296,34 +296,88 @@ async function preserveGeneratedBodyArguments(output: string) {
   )
 }
 
-// The upstream 0.97.3 fetch template drops the asynchronous cancel result.
-// Keep stream teardown owned by its iterator, including a rejected body cancel.
-async function joinGeneratedStreamCancellation(output: string) {
+// Apply transport fixes to the pinned fetch template before compiling and publishing it.
+async function patchGeneratedTransport(output: string) {
   const file = path.join(output, "core", "serverSentEvents.gen.ts")
-  const source = await fs.readFile(file, "utf8")
-  const handler =
-    /const abortHandler = \(\) => \{\s*try \{\s*reader\.cancel\(\);?\s*\} catch \{\s*\/\/ noop\s*\}\s*\};?/
-  const release = /signal\.removeEventListener\(['"]abort['"], abortHandler\);?\s*reader\.releaseLock\(\);?/
-  if (!handler.test(source) || !release.test(source)) {
-    throw new Error("SSE generator cancellation contract changed; review stream ownership before generating")
+  let source = await fs.readFile(file, "utf8")
+  function replace(pattern: RegExp, replacement: string) {
+    if ([...source.matchAll(new RegExp(pattern, "g"))].length !== 1) {
+      throw new Error("SSE template changed, review transport ownership: " + pattern.source)
+    }
+    source = source.replace(pattern, replacement)
   }
-  await fs.writeFile(
-    file,
-    source
-      .replace(
-        handler,
-        `let cancellation: Promise<void> | undefined
-        const abortHandler = () => {
-          cancellation ??= reader.cancel().catch(() => {})
-        }`,
-      )
-      .replace(
-        release,
-        `signal.removeEventListener("abort", abortHandler)
-          await cancellation
-          reader.releaseLock()`,
-      ),
+
+  replace(
+    /const sleep = [\s\S]*?(?=const createStream =)/,
+    `function sleep(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return resolve()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      function cleanup() {
+        signal.removeEventListener("abort", done)
+        if (timer !== undefined) clearTimeout(timer)
+      }
+      function done() {
+        cleanup()
+        resolve()
+      }
+      signal.addEventListener("abort", done, { once: true })
+      if (sseSleepFn) {
+        Promise.resolve().then(() => signal.aborted ? undefined : sseSleepFn(ms))
+          .then(done, error => { cleanup(); reject(error) })
+      } else {
+        timer = setTimeout(done, ms)
+      }
+    })
+  }
+
+  `,
   )
+  // Read the physical source directly, so cancellation waits for its cleanup promise.
+  replace(
+    /const reader = response\.body[\s\S]*?(?=signal\.addEventListener\(['"]abort['"], abortHandler)/,
+    `const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    let previousCR = false
+    let cancellation: Promise<void> | undefined
+    const abortHandler = () => {
+      cancellation ??= reader.cancel().catch(() => {})
+    }
+    `,
+  )
+  replace(
+    /const \{ done, value \} = await reader\.read\(\)[\s\S]*?(?=const chunks = buffer\.split)/,
+    String.raw`if (signal.aborted) return
+    const { done, value } = await reader.read()
+    if (signal.aborted || done) break
+    let text = decoder.decode(value, { stream: true })
+    if (!text) continue
+    if (previousCR && text.startsWith("\n")) text = text.slice(1)
+    previousCR = text.endsWith("\r")
+    buffer += text.replace(/\r\n?/g, "\n")
+    `,
+  )
+  replace(
+    /signal\.removeEventListener\(['"]abort['"], abortHandler\);?\s*reader\.releaseLock\(\);?/,
+    `signal.removeEventListener("abort", abortHandler)
+    abortHandler()
+    await cancellation
+    reader.releaseLock()`,
+  )
+  replace(/onSseError\?\.\(error\)/, "if (signal.aborted) return\nonSseError?.(error)")
+  replace(/await sleep\(backoff\)/, "await sleep(backoff, signal)")
+  replace(/for \(const chunk of chunks\) \{/, "for (const chunk of chunks) {\nif (signal.aborted) return")
+  await fs.writeFile(file, source)
+
+  // Byte ranges can bisect text or JSON. The resource Content-Type is metadata only.
+  const sdk = path.join(output, "sdk.gen.ts")
+  const client = await fs.readFile(sdk, "utf8")
+  const artifact = /url:\s*['"]\/task\/\{taskID\}\/artifact-read['"],/
+  if ([...client.matchAll(new RegExp(artifact, "g"))].length !== 1) {
+    throw new Error("Review generated Task artifact byte-range operation")
+  }
+  await fs.writeFile(sdk, client.replace(artifact, '$&\nparseAs: "blob",'))
 }
 
 const transactionRelative = ".tmp-sdk-build"
@@ -374,7 +428,7 @@ if (import.meta.main) {
         await generate(transactionOpenapi, transactionGen)
         await waitForGeneratedClient(transactionGen)
         await preserveGeneratedBodyArguments(transactionGen)
-        await joinGeneratedStreamCancellation(transactionGen)
+        await patchGeneratedTransport(transactionGen)
 
         const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)
         for (let attempt = 1; attempt <= 5; attempt++) {

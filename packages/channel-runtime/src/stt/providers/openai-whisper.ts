@@ -1,4 +1,5 @@
-import { base, deadline, isRecord } from "../../adapters/http"
+import { base, deadline } from "../../adapters/http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class OpenAICompatibleSTTProvider implements STTProvider {
@@ -20,7 +21,10 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
     return !!this.apiKey && !!this.model && !!this.baseURL
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult> {
+  async transcribe(
+    audio: AudioBuffer,
+    options?: { language?: string; prompt?: string; signal?: AbortSignal },
+  ): Promise<STTResult> {
     const start = performance.now()
 
     const form = new FormData()

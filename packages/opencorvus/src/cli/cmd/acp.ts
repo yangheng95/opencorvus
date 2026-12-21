@@ -24,6 +24,21 @@ export async function listenForAcp(options: Server.ListenOptions) {
   return prepared.server
 }
 
+/** One reader owns standard input from construction through EOF or transport cancellation. */
+export function acpInput(source: AsyncIterable<Uint8Array>) {
+  const iterator = source[Symbol.asyncIterator]()
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const chunk = await iterator.next()
+      if (chunk.done) controller.close()
+      else controller.enqueue(chunk.value)
+    },
+    async cancel() {
+      await iterator.return?.()
+    },
+  })
+}
+
 export const AcpCommand = cmd({
   ...commands.acp,
   builder: (yargs) => {
@@ -66,29 +81,22 @@ export const AcpCommand = cmd({
               })
             },
           })
-          const output = new ReadableStream<Uint8Array>({
-            start(controller) {
-              process.stdin.on("data", (chunk: Buffer) => {
-                controller.enqueue(new Uint8Array(chunk))
-              })
-              process.stdin.on("end", () => controller.close())
-              process.stdin.on("error", (err) => controller.error(err))
-            },
-          })
-
-          const stream = ndJsonStream(input, output)
+          const output = acpInput(process.stdin)
           const agent = await ACP.init({ sdk })
-
-          new AgentSideConnection((conn) => {
-            return agent.create(conn, { sdk })
-          }, stream)
-
+          let active: InstanceType<typeof ACP.Agent> | undefined
+          const connection = new AgentSideConnection(
+            (conn) => {
+              active = agent.create(conn, { sdk })
+              return active
+            },
+            ndJsonStream(input, output),
+          )
           log.info("setup connection")
-          process.stdin.resume()
-          await new Promise((resolve, reject) => {
-            process.stdin.on("end", resolve)
-            process.stdin.on("error", reject)
-          })
+          try {
+            await connection.closed
+          } finally {
+            await active?.close()
+          }
         },
       })
     } finally {

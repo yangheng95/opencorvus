@@ -71,7 +71,7 @@ export namespace ACP {
             resume: {},
           },
         },
-        authMethods: [authMethod],
+        authMethods: authMethod._meta ? [authMethod] : [],
         agentInfo: {
           name: "OpenCorvus",
           version: Installation.VERSION,
@@ -80,7 +80,7 @@ export namespace ACP {
     }
 
     async authenticate(_params: AuthenticateRequest) {
-      throw new Error("Authentication not implemented")
+      throw RequestError.methodNotFound("authenticate")
     }
 
     async newSession(params: NewSessionRequest) {
@@ -576,10 +576,34 @@ export namespace ACP {
       this.sessionManager.setMode(params.sessionId, modeId)
     }
 
+    private readonly prompts = new Map<string, { inputMessageID: string; controller: AbortController; submitted: boolean }>()
+
     async prompt(params: PromptRequest) {
       const sessionID = params.sessionId
+      const previous = this.prompts.get(sessionID)
+      if (previous && !previous.controller.signal.aborted) {
+        throw RequestError.invalidParams({ sessionID }, "A prompt is already active in this session")
+      }
+      const occurrence = { inputMessageID: Identifier.ascending("message"), controller: new AbortController(), submitted: false }
+      this.prompts.set(sessionID, occurrence)
+      const signal = AbortSignal.any([this.eventAbort.signal, occurrence.controller.signal])
+      try {
+        return await this.runPrompt(params, occurrence, signal)
+      } catch (error) {
+        if (!occurrence.submitted && signal.aborted) return { stopReason: "cancelled" as const, _meta: {} }
+        throw error
+      } finally {
+        if (this.prompts.get(sessionID) === occurrence) this.prompts.delete(sessionID)
+      }
+    }
+
+    private async runPrompt(params: PromptRequest, occurrence: { inputMessageID: string; submitted: boolean }, signal: AbortSignal) {
+      const sessionID = params.sessionId
+      const { inputMessageID } = occurrence
+      signal.throwIfAborted()
       const { cwd: directory, model: current, variant, modeId } = this.sessionManager.get(sessionID)
       const model = current ?? (await defaultModel(this.config, directory, sessionID))
+      signal.throwIfAborted()
       if (!current) {
         this.sessionManager.setModel(sessionID, model)
       }
@@ -593,6 +617,7 @@ export namespace ACP {
         defaultModeID: primarySurface.defaultModeID,
       })
 
+      signal.throwIfAborted()
       const cmd = (() => {
         const text = params.prompt
           .filter((part) => part.type === "text")
@@ -611,13 +636,15 @@ export namespace ACP {
         if (cmd.name !== "compact") {
           throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
         }
+        signal.throwIfAborted()
         const response = await this.config.sdk.session.summarize({
           sessionID,
           focus: cmd.args || undefined,
           directory,
           providerID: model.providerID,
           modelID: model.modelID,
-        })
+        }, { signal })
+        signal.throwIfAborted()
         await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
         return acpCompactionResponse({ sessionID, response })
       }
@@ -626,6 +653,7 @@ export namespace ACP {
         { type: "text"; text: string } | { type: "file"; url: string; filename: string; mime: string }
       > = []
       for (const part of params.prompt) {
+        signal.throwIfAborted()
         switch (part.type) {
           case "text":
             if (!cmd) parts.push({ type: "text", text: part.text })
@@ -684,7 +712,7 @@ export namespace ACP {
               const bytes = decodeMcpResourceBlob(resource.blob, `ACP embedded resource ${resource.uri}`)
               const { data: reference } = await this.sdk.attachment.create(
                 { directory, filename, body: new Blob([bytes], { type: mime }) },
-                { headers: { "Content-Type": mime }, throwOnError: true },
+                { headers: { "Content-Type": mime }, throwOnError: true, signal },
               )
               parts.push({
                 type: "file",
@@ -701,9 +729,8 @@ export namespace ACP {
         }
       }
 
-      log.info("parts", { parts })
-
-      const inputMessageID = Identifier.ascending("message")
+      signal.throwIfAborted()
+      occurrence.submitted = true
       const selection = { sessionID, messageID: inputMessageID, agent, directory, variant }
       const response = cmd
         ? await this.sdk.session.command({
@@ -712,8 +739,8 @@ export namespace ACP {
             arguments: cmd.args,
             ...(parts.length ? { parts } : {}),
             model: model.providerID + "/" + model.modelID,
-          })
-        : await this.sdk.session.prompt({ ...selection, model, parts })
+          }, { signal: this.eventAbort.signal })
+        : await this.sdk.session.prompt({ ...selection, model, parts }, { signal: this.eventAbort.signal })
       if (cmd && response.error) {
         const invalidArguments = Command.ArgumentsError.Schema.safeParse(response.error)
         if (invalidArguments.success) {
@@ -728,11 +755,16 @@ export namespace ACP {
     }
 
     async cancel(params: CancelNotification) {
+      const occurrence = this.prompts.get(params.sessionId)
+      if (!occurrence) return
+      occurrence.controller.abort()
+      if (!occurrence.submitted) return
       const session = this.sessionManager.get(params.sessionId)
       await this.config.sdk.session.abort(
         {
           sessionID: params.sessionId,
           directory: session.cwd,
+          expectedInputMessageID: occurrence.inputMessageID,
         },
         { throwOnError: true },
       )

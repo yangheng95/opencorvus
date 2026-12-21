@@ -1,0 +1,256 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import z from "zod"
+import {
+  Budget,
+  GoalMutationResult,
+  Interaction,
+  UserRejectInteractionInput,
+  UserReplyInteractionInput,
+  Task,
+  UpdateGoalTitleInput,
+} from "@/engine/model"
+import { EngineService } from "@/task-api"
+import { errors, namedErrorResponse, TaskProjectConflict, TaskCancellationConflict } from "../error"
+import { requestID as resolveRequestID } from "../error-handler"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
+import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
+
+export function orchestratorMutations() {
+  return new Hono()
+    .post(
+      "/interaction/:interactionID/reply",
+      describeRoute({
+        summary: "Reply to interaction",
+        operationId: "interaction.reply",
+        responses: {
+          200: {
+            description: "Interaction resolved",
+            content: {
+              "application/json": {
+                schema: resolver(Interaction),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ interactionID: Interaction.shape.id })),
+      validator("json", UserReplyInteractionInput.omit({ userInput: true })),
+      async (c) => {
+        const interactionID = c.req.valid("param").interactionID
+        const input = c.req.valid("json")
+        return c.json(
+          await EngineService.replyUserInteraction(interactionID, {
+            ...input,
+            userInput: {
+              surface: "http.interaction",
+              text: input.message?.trim() || JSON.stringify(input.answers ?? input.decision ?? "allow_once"),
+              structured: {
+                ...(input.decision ? { decision: input.decision } : {}),
+                ...(input.answers ? { answers: input.answers } : {}),
+              },
+            },
+          }),
+        )
+      },
+    )
+    .post(
+      "/interaction/:interactionID/reject",
+      describeRoute({
+        summary: "Reject interaction",
+        operationId: "interaction.reject",
+        responses: {
+          200: {
+            description: "Interaction rejected",
+            content: {
+              "application/json": {
+                schema: resolver(Interaction),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ interactionID: Interaction.shape.id })),
+      validator("json", UserRejectInteractionInput.omit({ userInput: true })),
+      async (c) => {
+        const interactionID = c.req.valid("param").interactionID
+        const input = c.req.valid("json")
+        return c.json(
+          await EngineService.rejectUserInteraction(interactionID, {
+            ...input,
+            userInput: {
+              surface: "http.interaction",
+              text: input.message?.trim() || "Interaction rejected",
+            },
+          }),
+        )
+      },
+    )
+    .patch(
+      "/goal/:goalID",
+      describeRoute({
+        summary: "Update goal title",
+        operationId: "goal.updateTitle",
+        responses: {
+          200: {
+            description: "Goal updated",
+            content: { "application/json": { schema: resolver(GoalMutationResult) } },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ goalID: z.string() })),
+      validator("json", UpdateGoalTitleInput),
+      async (c) => {
+        return c.json(await EngineService.updateGoalTitle(c.req.valid("param").goalID, c.req.valid("json")))
+      },
+    )
+    .delete(
+      "/goal/:goalID",
+      describeRoute({
+        summary: "Delete goal",
+        operationId: "goal.delete",
+        responses: {
+          200: {
+            description: "Goal deleted",
+            content: { "application/json": { schema: resolver(GoalMutationResult) } },
+          },
+          ...errors(404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ goalID: z.string() })),
+      async (c) => {
+        return c.json(
+          await EngineService.deleteGoal(c.req.valid("param").goalID, {
+            projectID: PersistedProjectContext.currentProject().id,
+          }),
+        )
+      },
+    )
+    .delete(
+      "/task/:taskID",
+      describeRoute({
+        summary: "Delete task",
+        operationId: "task.delete",
+        responses: {
+          200: { description: "Task deleted", content: { "application/json": { schema: resolver(z.literal(true)) } } },
+          ...errors(400, 404),
+          409: TaskCancellationConflict,
+          500: namedErrorResponse(
+            "Task deletion failed or committed with cleanup diagnostics",
+            "TaskArtifactDeletionCommittedError",
+            "UnknownError",
+          ),
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("json", TaskCancellationRequestBody),
+      async (c) => {
+        const body = c.req.valid("json")
+        return c.json(
+          await EngineService.deleteTask(c.req.valid("param").taskID, {
+            projectID: PersistedProjectContext.currentProject().id,
+            origin: {
+              actor: "user",
+              source: "task.delete",
+              surface: body.surface,
+              requestID: resolveRequestID(c),
+              reason: body.reason,
+            },
+          }),
+        )
+      },
+    )
+    .patch(
+      "/task/:taskID/archive",
+      describeRoute({
+        summary: "Archive or restore task",
+        description: "Stop and archive a task, or restore an archived task without restarting it.",
+        operationId: "task.setArchived",
+        responses: {
+          200: {
+            description: "Task archive state updated",
+            content: { "application/json": { schema: resolver(z.literal(true)) } },
+          },
+          ...errors(400, 404),
+          409: TaskCancellationConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("json", TaskArchiveRequestBody),
+      async (c) => {
+        const body = c.req.valid("json")
+        return c.json(
+          await EngineService.setTaskArchived(
+            c.req.valid("param").taskID,
+            body.archived,
+            body.archived
+              ? {
+                  origin: {
+                    actor: "user",
+                    source: "task.archive",
+                    surface: body.surface,
+                    requestID: resolveRequestID(c),
+                    reason: body.reason,
+                  },
+                }
+              : undefined,
+          ),
+        )
+      },
+    )
+    .patch(
+      "/task/:taskID/budget",
+      describeRoute({
+        summary: "Update task budget",
+        operationId: "task.updateBudget",
+        responses: {
+          200: {
+            description: "Budget updated",
+            content: { "application/json": { schema: resolver(z.literal(true)) } },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("json", z.object({ budget: Budget.nullable() })),
+      async (c) => {
+        const { budget } = c.req.valid("json")
+        return c.json(await EngineService.updateTaskBudget(c.req.valid("param").taskID, budget))
+      },
+    )
+    .patch(
+      "/task/:taskID/title",
+      describeRoute({
+        summary: "Update task title",
+        operationId: "task.updateTitle",
+        responses: {
+          200: { description: "Title updated", content: { "application/json": { schema: resolver(z.literal(true)) } } },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator(
+        "json",
+        z.object({
+          title: z
+            .string()
+            .transform((value) => value.trim())
+            .pipe(z.string().min(1).max(200)),
+        }),
+      ),
+      async (c) => {
+        const { title } = c.req.valid("json")
+        return c.json(await EngineService.updateTaskTitle(c.req.valid("param").taskID, title))
+      },
+    )
+}

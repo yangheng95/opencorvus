@@ -2,7 +2,8 @@ import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
-import { base, createSingleFlightTokenCache, isRecord, path, setBoundedMapEntry, type Serve } from "./http"
+import { base, createSingleFlightTokenCache, path, setBoundedMapEntry, type Serve } from "./http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { MSTeamsActivityAuth } from "./msteams-auth"
 
 type Activity = {

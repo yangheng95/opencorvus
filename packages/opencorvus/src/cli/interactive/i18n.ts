@@ -350,6 +350,7 @@ const labels = {
   user: ["User", "用户"],
   assistant: ["Assistant", "助手"],
   compaction: ["Compaction", "压缩"],
+  unattributed_prefix: ["Unattributed prefix", "未归类前缀"],
   skill: ["Skills", "技能"],
   tool: ["Tools", "工具"],
   subagent: ["Subagents", "子代理"],

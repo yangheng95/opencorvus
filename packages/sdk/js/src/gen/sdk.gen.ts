@@ -2145,11 +2145,23 @@ export class Channel extends HeyApiClient {
             kind: "pending"
           }
         | {
+            after: number
+            kind: "ambiguous"
+          }
+        | {
+            channel: string
+            kind: "mirror"
+            messageID: string
+            sessionID: string
+            thread: string
+          }
+        | {
             id: number
             kind: "begin"
           }
         | {
             attempt: string
+            evidence: string
             id: number
             kind: "rejected"
           }
@@ -11821,6 +11833,7 @@ export class Task extends HeyApiClient {
       ThrowOnError
     >({
       url: "/task/{taskID}/artifact-read",
+      parseAs: "blob",
       ...options,
       ...params,
       headers: {

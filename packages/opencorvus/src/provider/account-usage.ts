@@ -97,7 +97,7 @@ export namespace ProviderAccountUsage {
 
   type Strategy = Readonly<{
     capability: Capability
-    read: (config: Config.Info) => Promise<Response>
+    read: (config: Config.Info, signal?: AbortSignal) => Promise<Response>
   }>
 
   function failure(code: ErrorCode, message: string): Response {
@@ -117,7 +117,7 @@ export namespace ProviderAccountUsage {
     }
   }
 
-  async function readOpenAI(): Promise<Response> {
+  async function readOpenAI(_config: Config.Info, signal?: AbortSignal): Promise<Response> {
     const saved = await Auth.get("openai")
     if (saved?.type !== "oauth") {
       return failure(
@@ -132,6 +132,7 @@ export namespace ProviderAccountUsage {
         refresh: ({ current, exchange }) =>
           ProviderCredentialExchange.refresh({ providerID: "openai", current, exchange }),
       })
+      signal?.throwIfAborted()
       const headers = new Headers({
         Accept: "application/json",
         Authorization: `Bearer ${credential.access}`,
@@ -140,9 +141,10 @@ export namespace ProviderAccountUsage {
       const response = await fetch(OPENAI_CODEX_USAGE_URL, {
         method: "GET",
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS),
+        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(REQUEST_TIMEOUT_MILLISECONDS)]),
       })
       if (!response.ok) {
+        await response.body?.cancel()
         return failure(
           "PROVIDER_USAGE_REQUEST_FAILED",
           `GET ${OPENAI_CODEX_USAGE_URL} returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}.`,
@@ -177,6 +179,7 @@ export namespace ProviderAccountUsage {
         },
       }
     } catch (error) {
+      signal?.throwIfAborted()
       const message = error instanceof Error ? error.message : String(error)
       return failure("PROVIDER_USAGE_REQUEST_FAILED", `GET ${OPENAI_CODEX_USAGE_URL} failed: ${message}`)
     }
@@ -192,11 +195,12 @@ export namespace ProviderAccountUsage {
     )
   }
 
-  export async function read(providerID: string, config: Config.Info): Promise<Response> {
+  export async function read(providerID: string, config: Config.Info, signal?: AbortSignal): Promise<Response> {
+    signal?.throwIfAborted()
     const strategy = STRATEGIES[providerID]
     if (!strategy) {
       return failure("PROVIDER_USAGE_UNSUPPORTED", `Provider ${providerID} does not publish account usage.`)
     }
-    return await strategy.read(config)
+    return await strategy.read(config, signal)
   }
 }

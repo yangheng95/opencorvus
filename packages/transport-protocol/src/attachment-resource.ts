@@ -1,3 +1,4 @@
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { z } from "zod"
 
 export const ATTACHMENT_ROUTE_PREFIX = "/attachment"
@@ -39,4 +40,18 @@ export function parseAttachmentResourceUrl(value: string): { url: string; downlo
   if (keys.length !== 1 || keys[0] !== "download") return undefined
   const filename = AttachmentDownloadFilenameSchema.safeParse(params.get("download"))
   return filename.success ? { url, downloadFilename: filename.data } : undefined
+}
+
+/** Validate a recorded snapshot identity. Reading the bytes still requires the project attachment store. */
+export function recordedAttachmentEndpoint(value: unknown) {
+  if (!isRecord(value)) return
+  const source = value
+  if (typeof source.url !== "string" || typeof source.sha !== "string" ||
+      !Number.isSafeInteger(source.size) || Number(source.size) < 0 ||
+      ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha) return
+  const location = attachmentNameFromUrl(source.url)
+  if (location) return {
+    projectID: location.projectID, bytes: Number(source.size), url: source.url,
+    filename: typeof source.filename === "string" ? source.filename : undefined,
+  }
 }

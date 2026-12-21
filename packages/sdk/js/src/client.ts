@@ -41,8 +41,7 @@ export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
 
   const fetcher =
     config.fetch ??
-    ((async (req: any) => {
-      // @ts-ignore
+    ((async (req: Request & { timeout?: false }) => {
       req.timeout = false
       return fetch(req)
     }) as typeof fetch)

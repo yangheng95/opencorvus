@@ -1,4 +1,4 @@
-import { isRecord } from "./adapters/http"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 
 /** Decode server-sent events without assuming that chunks end on line or character boundaries. */
 export async function* modelStream(response: Response, signal: AbortSignal, provider: string, requireDone = false) {

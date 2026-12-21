@@ -27,6 +27,13 @@ export class PollRetry {
       if (hint) minimum = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now() || 0
     }
     const ceiling = Math.min(60000, 1000 * 2 ** Math.min(6, this.failures++))
-    await this.sleep(Math.min(60000, Math.max(minimum, Math.round(ceiling * (0.5 + this.random() / 2)))), this.signal)
+    const jitter = Math.round(ceiling * (0.5 + this.random() / 2))
+    // Only local backoff is capped. Split long instructions at the host timer limit.
+    let remaining = Math.max(Number.isFinite(minimum) ? minimum : 0, jitter)
+    while (remaining > 0 && !this.signal.aborted) {
+      const delay = Math.min(remaining, 2_147_483_647)
+      await this.sleep(delay, this.signal)
+      remaining -= delay
+    }
   }
 }

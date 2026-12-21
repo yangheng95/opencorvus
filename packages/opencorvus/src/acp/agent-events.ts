@@ -22,7 +22,6 @@ export class AcpEvents {
   protected sdk: OpenCorvusClient
   protected sessionManager: ACPSessionManager
   protected eventAbort = new AbortController()
-  protected activeEventStream?: AsyncIterable<unknown>
   protected eventStarted = false
   protected toolProgress = new Map<string, string | undefined>()
   protected serverAttachments = new Map<string, () => Promise<void>>()
@@ -33,16 +32,7 @@ export class AcpEvents {
     this.config = config
     this.sdk = config.sdk
     this.sessionManager = new ACPSessionManager(this.sdk)
-    const abortEvents = (reason: unknown) => {
-      this.eventAbort.abort(reason)
-      for (const detach of this.serverAttachments.values()) {
-        void detach().catch(error => log.error("ACP session release failed", { error }))
-      }
-      this.serverAttachments.clear()
-      const stream = this.activeEventStream as { return?: (value?: unknown) => Promise<unknown> } | undefined
-      this.activeEventStream = undefined
-      void stream?.return?.(undefined)?.catch(() => undefined)
-    }
+    const abortEvents = (reason: unknown) => { void this.close(reason) }
     // AgentSideConnection invokes its Agent factory before its internal
     // transport field is assigned. Bind on the next microtask, once the
     // official SDK constructor has finished establishing the connection.
@@ -56,10 +46,27 @@ export class AcpEvents {
     this.startEventSubscription()
   }
 
+  private closing?: Promise<void>
+  private subscription?: Promise<void>
+
+  close(reason?: unknown): Promise<void> {
+    return this.closing ??= this.release(reason)
+  }
+
+  private async release(reason?: unknown) {
+    this.eventAbort.abort(reason)
+    const attachments = [...this.serverAttachments.values()]
+    this.serverAttachments.clear()
+    await Promise.all([
+      this.subscription,
+      ...attachments.map(detach => detach().catch(error => log.error("ACP session release failed", { error }))),
+    ])
+  }
+
   protected startEventSubscription() {
     if (this.eventStarted) return
     this.eventStarted = true
-    this.runEventSubscription().catch((error) => {
+    this.subscription = this.runEventSubscription().catch((error) => {
       if (this.eventAbort.signal.aborted) return
       log.error("event subscription failed", { error })
     })
@@ -87,20 +94,20 @@ export class AcpEvents {
     while (!this.eventAbort.signal.aborted) {
       try {
         const events = await this.sdk.global.event({
+          sseMaxRetryAttempts: 1,
           signal: this.eventAbort.signal,
         })
         if (this.eventAbort.signal.aborted) {
-          void (events.stream as { return?: (value?: unknown) => Promise<unknown> }).return?.(undefined)?.catch(() => undefined)
+          await events.stream.return(undefined).catch(() => undefined)
           return
         }
-        this.activeEventStream = events.stream
-        // The SDK also reconnects within a single async iterator.
-        await this.hydrateActiveSessions()
+        // This loop owns subscription hydration and reconnect backoff.
         try {
+          await this.hydrateActiveSessions()
           for await (const event of events.stream) {
             if (this.eventAbort.signal.aborted) return
             backoffMs = 100
-            const payload = (event as any)?.payload
+            const payload = event?.payload
             if (!payload) continue
             if (payload.type === "server.connected") {
               await this.hydrateActiveSessions()
@@ -111,7 +118,7 @@ export class AcpEvents {
             })
           }
         } finally {
-          if (this.activeEventStream === events.stream) this.activeEventStream = undefined
+          await events.stream.return(undefined).catch(() => undefined)
         }
       } catch (error) {
         if (this.eventAbort.signal.aborted) return

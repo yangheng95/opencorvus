@@ -16,11 +16,12 @@ class FakeAdapter implements ChannelAdapter {
 
   async stop() {}
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
+  async sendMessage(channel: string, thread: string, text: string) {
     this.sent.push({ channel, thread, text })
+    return { receipt: "accepted" }
   }
 
-  async uploadImage(): Promise<void> {}
+  async uploadImage() { return { receipt: "accepted" } }
 
   onMessage(handler: MessageHandler): void {
     this.handler = handler

@@ -17,8 +17,9 @@ function adapter(sent: string[] = []): ChannelAdapter {
     stop: async () => {},
     sendMessage: async (_channel, _thread, text) => {
       sent.push(text)
+      return { receipt: "accepted" }
     },
-    media: { kind: "binary", async send() {} },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
     onMessage: () => {},
   }
 }

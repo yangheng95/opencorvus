@@ -127,7 +127,7 @@ export const NATIVE_COMMAND_KINDS = [
 type AssertNever<T extends never> = T
 
 /** Compile error when a NativeCommand member is missing from NATIVE_COMMAND_KINDS. */
-type _NativeCommandKindsAreExhaustive = AssertNever<Exclude<NativeCommandKind, (typeof NATIVE_COMMAND_KINDS)[number]>>
+export type NativeCommandKindsAreExhaustive = AssertNever<Exclude<NativeCommandKind, (typeof NATIVE_COMMAND_KINDS)[number]>>
 
 export interface NativeNotificationCapabilities {
   /** A tag replaces an earlier notification only on hosts implementing that operation. */

@@ -9,12 +9,12 @@ import {
   isPlausibleSecretValue,
   loadCodexCachedModels,
   pathExists,
-  isRecord,
   normalizeClaudeCodeAnthropicBaseURL,
   readTextBounded,
   parseStaticEnvAssignments,
   isOpenCodeOAuthImportable,
 } from "./static"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { pickAuthMethod, canActivateWithSingleApiKey } from "./rank"
 
 import type { DiscoveryInputs } from "./probes"

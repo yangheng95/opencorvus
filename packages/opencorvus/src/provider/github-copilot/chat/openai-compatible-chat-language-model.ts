@@ -14,7 +14,6 @@ import {
   createEventSourceResponseHandler,
   createJsonErrorResponseHandler,
   type FetchFunction,
-  generateId,
   isParsableJson,
   parseProviderOptions,
   type ParseResult,
@@ -26,7 +25,14 @@ import { convertToOpenAICompatibleChatMessages } from "./convert-to-openai-compa
 import { getResponseMetadata } from "./get-response-metadata"
 import { mapOpenAICompatibleFinishReason } from "./map-openai-compatible-finish-reason"
 import { type OpenAICompatibleChatModelId, openaiCompatibleProviderOptions } from "./openai-compatible-chat-options"
-import { defaultOpenAICompatibleErrorStructure, type ProviderErrorStructure } from "../openai-compatible-error"
+import {
+  defaultOpenAICompatibleErrorStructure,
+  flatStreamError,
+  incompleteStream,
+  streamFailure,
+  type OpenAICompatibleErrorData,
+  type ProviderErrorStructure,
+} from "../openai-compatible-error"
 import type { MetadataExtractor } from "./openai-compatible-metadata-extractor"
 import { prepareTools } from "./openai-compatible-prepare-tools"
 
@@ -36,7 +42,7 @@ export type OpenAICompatibleChatConfig = {
   url: (options: { modelId: string; path: string }) => string
   fetch?: FetchFunction
   includeUsage?: boolean
-  errorStructure?: ProviderErrorStructure<any>
+  errorStructure?: ProviderErrorStructure<OpenAICompatibleErrorData>
   metadataExtractor?: MetadataExtractor
 
   /**
@@ -274,8 +280,8 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
             controller.enqueue({ type: "stream-start", warnings })
           },
 
-          // TODO we lost type safety on Chunk, most likely due to the error schema. MUST FIX
           transform(chunk, controller) {
+            if (finishReason.unified === "error") return
             // Emit raw chunk if requested (before anything else)
             if (options.includeRawChunks) {
               controller.enqueue({ type: "raw", rawValue: chunk.rawValue })
@@ -300,7 +306,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
                 unified: "error",
                 raw: undefined,
               }
-              controller.enqueue({ type: "error", error: value.error.message })
+              controller.enqueue(streamFailure(value.error))
               return
             }
 
@@ -454,83 +460,27 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
                     type: "function",
                     function: {
                       name: toolCallDelta.function.name,
-                      arguments: toolCallDelta.function.arguments ?? "",
+                      arguments: "",
                     },
                     hasFinished: false,
                   }
-
-                  const toolCall = toolCalls[index]
-
-                  if (toolCall.function?.name != null && toolCall.function?.arguments != null) {
-                    // send delta if the argument text has already started:
-                    if (toolCall.function.arguments.length > 0) {
-                      controller.enqueue({
-                        type: "tool-input-delta",
-                        id: toolCall.id,
-                        delta: toolCall.function.arguments,
-                      })
-                    }
-
-                    // check if tool call is complete
-                    // (some providers send the full tool call in one chunk):
-                    if (isParsableJson(toolCall.function.arguments)) {
-                      controller.enqueue({
-                        type: "tool-input-end",
-                        id: toolCall.id,
-                      })
-
-                      controller.enqueue({
-                        type: "tool-call",
-                        toolCallId: toolCall.id ?? generateId(),
-                        toolName: toolCall.function.name,
-                        input: toolCall.function.arguments,
-                        providerMetadata: reasoningOpaque ? { copilot: { reasoningOpaque } } : undefined,
-                      })
-                      toolCall.hasFinished = true
-                    }
-                  }
-
-                  continue
                 }
-
-                // existing tool call, merge if not finished
                 const toolCall = toolCalls[index]
-
-                if (toolCall.hasFinished) {
-                  continue
-                }
-
-                if (toolCallDelta.function?.arguments != null) {
-                  toolCall.function!.arguments += toolCallDelta.function?.arguments ?? ""
-                }
-
-                // send delta
+                if (toolCall.hasFinished) continue
+                const fragment = toolCallDelta.function.arguments ?? ""
+                if (!fragment) continue
+                toolCall.function.arguments += fragment
+                controller.enqueue({ type: "tool-input-delta", id: toolCall.id, delta: fragment })
+                if (!isParsableJson(toolCall.function.arguments)) continue
+                controller.enqueue({ type: "tool-input-end", id: toolCall.id })
                 controller.enqueue({
-                  type: "tool-input-delta",
-                  id: toolCall.id,
-                  delta: toolCallDelta.function.arguments ?? "",
+                  type: "tool-call",
+                  toolCallId: toolCall.id,
+                  toolName: toolCall.function.name,
+                  input: toolCall.function.arguments,
+                  providerMetadata: reasoningOpaque ? { copilot: { reasoningOpaque } } : undefined,
                 })
-
-                // check if tool call is complete
-                if (
-                  toolCall.function?.name != null &&
-                  toolCall.function?.arguments != null &&
-                  isParsableJson(toolCall.function.arguments)
-                ) {
-                  controller.enqueue({
-                    type: "tool-input-end",
-                    id: toolCall.id,
-                  })
-
-                  controller.enqueue({
-                    type: "tool-call",
-                    toolCallId: toolCall.id ?? generateId(),
-                    toolName: toolCall.function.name,
-                    input: toolCall.function.arguments,
-                    providerMetadata: reasoningOpaque ? { copilot: { reasoningOpaque } } : undefined,
-                  })
-                  toolCall.hasFinished = true
-                }
+                toolCall.hasFinished = true
               }
             }
           },
@@ -549,19 +499,10 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
               controller.enqueue({ type: "text-end", id: "txt-0" })
             }
 
-            // go through all tool calls and send the ones that are not finished
-            for (const toolCall of toolCalls.filter((toolCall) => !toolCall.hasFinished)) {
-              controller.enqueue({
-                type: "tool-input-end",
-                id: toolCall.id,
-              })
-
-              controller.enqueue({
-                type: "tool-call",
-                toolCallId: toolCall.id ?? generateId(),
-                toolName: toolCall.function.name,
-                input: toolCall.function.arguments,
-              })
+            const incomplete = toolCalls.find((call) => call && !call.hasFinished)
+            if (finishReason.unified !== "error" && (incomplete || finishReason.raw === undefined)) {
+              finishReason = { unified: "error", raw: "incomplete_stream" }
+              controller.enqueue(incompleteStream(incomplete?.id))
             }
 
             const providerMetadata: SharedV3ProviderMetadata = {
@@ -669,4 +610,5 @@ const createOpenAICompatibleChatChunkSchema = <ERROR_SCHEMA extends z.core.$ZodT
       usage: openaiCompatibleTokenUsageSchema,
     }),
     errorSchema,
+    flatStreamError,
   ])

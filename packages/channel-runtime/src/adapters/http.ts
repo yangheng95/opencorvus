@@ -27,10 +27,6 @@ export function base(raw: string) {
   return raw.replace(/\/+$/, "")
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
 export function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
   if (map.has(key)) map.delete(key)
   map.set(key, value)

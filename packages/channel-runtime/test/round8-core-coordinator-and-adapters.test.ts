@@ -44,8 +44,8 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
       platform: "slack",
       async start() {},
       async stop() {},
-      async sendMessage() {},
-      media: { kind: "binary", async send() {} },
+      async sendMessage() { return { receipt: "accepted" } },
+      media: { kind: "binary", async send() { return { receipt: "accepted" } } },
       onMessage(handler) {
         emit = handler
       },

@@ -6,6 +6,9 @@ import { conversationKey, type SessionEntry } from "./contracts"
 import { splitText } from "./message-formatter"
 import { deadline } from "./adapters/http"
 
+type DeliveryCommand = Parameters<OpenCorvusClient["channel"]["delivery"]>[0]["command"]
+export type DeliveryDisposition = Extract<DeliveryCommand, { kind: "confirmed" | "rejected" }>
+
 const MIRROR_PREFIX = "[opencorvus-mirror]"
 type AttachmentClient = Pick<OpenCorvusClient, "attachment">
 type ControlResult = Extract<ChannelMessageResponse, { control_session_id: string }>
@@ -57,14 +60,33 @@ export class Delivery {
     }
   }
 
+  async operate(platform: string, command: DeliveryCommand) {
+    const result = await this.client.channel.delivery(
+      { platform: ChannelId.parse(platform), command },
+      { signal: deadline(30000, this.signal) },
+    )
+    this.signal.throwIfAborted()
+    if (result.error || !result.data) throw new Error("Channel delivery operation failed: " + command.kind)
+    return result.data
+  }
+
+  async mirrorAssistant(entry: SessionEntry, messageID: string) {
+    const { adapter, channel, thread, sessionId } = entry
+    const result = await this.operate(adapter.platform, {
+      kind: "mirror",
+      sessionID: sessionId,
+      messageID,
+      channel,
+      thread,
+    })
+    if (result.status === "conflict") throw new Error("Shared assistant message outside current project")
+    if (result.mirrored) this.mirrorSessions("assistant", result.mirrored, sessionId, [entry])
+    return result.status
+  }
+
   async reconcile(adapter: ChannelAdapter) {
     const platform = ChannelId.parse(adapter.platform)
-    const operate = async (command: Parameters<OpenCorvusClient["channel"]["delivery"]>[0]["command"]) => {
-      const result = await this.client.channel.delivery({ platform, command }, { signal: deadline(30000, this.signal) })
-      this.signal.throwIfAborted()
-      if (result.error || !result.data) throw new Error("Channel delivery operation failed: " + command.kind)
-      return result.data
-    }
+    const operate = (command: DeliveryCommand) => this.operate(platform, command)
     // A page contains only the oldest outstanding part per destination. A confirmed
     // send exposes its successor. A failed head is revisited on the next wake.
     let after = 0
@@ -94,11 +116,17 @@ export class Delivery {
               receipt = await send()
             } catch (error) {
               if (error instanceof DeliveryRejectedError || error instanceof ReplyPendingError)
-                await operate({ kind: "rejected", id, attempt })
+                await operate({ kind: "rejected", id, attempt, evidence: error.name })
               throw error
             }
-            if (!receipt?.receipt) throw new Error("Missing provider receipt")
-            const settled = await operate({ kind: "confirmed", id, attempt, ...receipt })
+            if (!receipt?.receipt?.trim()) throw new Error("Missing provider receipt")
+            const settled = await operate({
+              kind: "confirmed",
+              id,
+              attempt,
+              receipt: receipt.receipt,
+              providerID: receipt.providerID,
+            })
             if (settled.status !== "confirmed") throw new Error("Provider receipt conflict")
           } catch (error) {
             if (this.signal.aborted) return

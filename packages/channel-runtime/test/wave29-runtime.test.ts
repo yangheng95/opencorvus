@@ -117,8 +117,8 @@ test("stop retires a delayed startup and rejects its callback after a new genera
     async stop() {
       sequence.push("released")
     },
-    async sendMessage() {},
-    media: { kind: "binary", async send() {} },
+    async sendMessage() { return { receipt: "accepted" } },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
   })
   try {
     const opening = runtime.start()
@@ -154,8 +154,8 @@ test("live polling failure retires the receipt and a fresh start acquires anothe
       starts++
     },
     async stop() {},
-    async sendMessage() {},
-    media: { kind: "binary", async send() {} },
+    async sendMessage() { return { receipt: "accepted" } },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
   }
   runtime.register(adapter)
   try {
@@ -277,8 +277,8 @@ test("stopping a generation aborts and joins protocol and event reads before rel
     onMessage(handler) {
       receive = handler
     },
-    async sendMessage() {},
-    media: { kind: "binary", async send() {} },
+    async sendMessage() { return { receipt: "accepted" } },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
   })
   try {
     await runtime.start()
@@ -360,7 +360,24 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
   const lines: string[] = []
   const starts: string[] = []
   const sharedFile = path.join(dir, "session.json")
-  const server = peer(() => new Response("data: {}\n\n"))
+  const pending: string[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== "/channel/delivery") return new Response(new ReadableStream())
+      const { platform, command } = await request.json()
+      if (command.kind === "mirror") {
+        pending.push("abcd", "🎤ef")
+        return Response.json({ status: "queued", parts: [] })
+      }
+      if (command.kind === "begin") return Response.json({ status: "claimed", attempt: "one", parts: [] })
+      if (command.kind === "confirmed") return Response.json({ status: "confirmed", parts: [] })
+      const text = platform === "slack" && command.kind === "pending" ? pending.shift() : undefined
+      return Response.json({ status: "page", parts: text ? [{
+        id: command.after + 1, channel: "mirror", reply_to: "thread-1", part: { kind: "text", text },
+      }] : [] })
+    },
+  })
   const runtime = new ChannelRuntime({
     directory: dir,
     baseUrl: server.url.origin,
@@ -375,13 +392,14 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
       onMessage() {},
       async start() {},
       async stop() {},
-      media: { kind: "binary", async send() {} },
+      media: { kind: "binary", async send() { return { receipt: "accepted" } } },
       async startThread(channel) {
         starts.push(platform + "/" + channel)
         return "thread-1"
       },
       async sendMessage(_channel, thread, text) {
         lines.push(thread + "/" + text)
+        return { receipt: "accepted" }
       },
     })
   try {
@@ -416,8 +434,8 @@ test("delivery saturation is bounded per conversation while another thread can f
     },
     async start() {},
     async stop() {},
-    async sendMessage() {},
-    media: { kind: "binary", async send() {} },
+    async sendMessage() { return { receipt: "accepted" } },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
   })
   const finished: string[] = []
   try {
@@ -461,8 +479,8 @@ test("a stop during terminal owner retirement also retires the requested restart
       entered.resolve()
       await gate.promise
     },
-    async sendMessage() {},
-    media: { kind: "binary", async send() {} },
+    async sendMessage() { return { receipt: "accepted" } },
+    media: { kind: "binary", async send() { return { receipt: "accepted" } } },
   })
   try {
     await runtime.start()
