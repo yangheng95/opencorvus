@@ -1,6 +1,7 @@
 import path from "node:path"
 import fs from "node:fs/promises"
 import os from "node:os"
+import { prepareTestProcessSupervisor } from "../packages/opencorvus/script/prepare-test-process-supervisor"
 import { initializeOpenCorvusRuntimeDirectories } from "../packages/util/src/runtime-directories"
 import { resolveOpenCorvusRuntimePaths } from "../packages/util/src/runtime-paths"
 
@@ -46,8 +47,11 @@ export async function preparePackageBuildEnvironment(
     root,
   })
   await initializeOpenCorvusRuntimeDirectories(paths)
+  // Source generators launch supervised commands before the packaged helper is built.
+  const supervisor = baseEnv.OPENCORVUS_PROCESS_SUPERVISOR || prepareTestProcessSupervisor()
   return {
     ...baseEnv,
+    ...(supervisor ? { OPENCORVUS_PROCESS_SUPERVISOR: supervisor } : {}),
     OPENCORVUS_HOME: paths.root,
     TEMP: paths.temporary,
     TMP: paths.temporary,

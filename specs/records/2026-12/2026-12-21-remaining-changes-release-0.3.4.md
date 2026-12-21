@@ -33,6 +33,14 @@
 - 该检查将外部依赖的已安装目录作为本地链接。运行器使用的 npm 10.9.9 在构建链接时即使启用 ignore-scripts 仍调用 prepare，brace-expansion 的准备命令需要仅开发时可用的 tshy。已查看该版本安装实现和 [npm 安装说明](https://docs.npmjs.com/cli/v10/commands/npm-install/)，在本机复现相同异常。将相同依赖打为临时归档后，离线安装和实际展开结果通过。
 - 最小归档实验通过，但完整图改为重新打包时，npm 脱离现有 overrides 解析到旧版 brace-expansion 2.1.4，离线环境无法取得该版本，故撤销实验方案。三个公开库均只声明模块入口。按 npm 10.9.9 安装器的实际行为，为离线验证同时指定免脚本及无需生成命令行入口链接，保留外部依赖目录的锁定解析，核对真实落点。保留三个公开包的原始归档、顺序、身份、运行导入、进程树及超时验收。用同版 npm 重跑完整发布检查和远程验证。无产品、界面或存储变更。
 
+## 接续发布 0.3.5
+
+### Recall
+
+- 沿用「再发布新版」和此前对不可变候选的处理要求。0.3.4 的正式运行 [50763361580](https://github.com/yangheng95/opencorvus/actions/runs/50763361580) 已按提交 6ea3fa151 建立标签和草稿，保留原件。使用下一个空闲正式版本 0.3.5。只修改已授权副本，保留并行工作，无委托。
+- Windows 桌面和命令行分别在 156648987343、156648987176 失败。两个生成进程均在首次监督子进程时找不到原生监管程序。对照 v0.3.3、现行解析器、构建入口、Windows 预构建器、打包环境及测试、发布与原生工作流、扩展架构和第十轮记录。全仓检索 preparePackageBuildEnvironment、generateOpencorvusGeneratedBuildArtifacts、prepareTestProcessSupervisor、resolveWindowsProcessSupervisor 和显式程序路径。根生成、原生、桌面、后端和命令行打包共用构建环境。原运行时隐式构建已撤销，安装目录仅可解析准备好的程序。正式安装包的程序在生成之后才构建，不能为生成阶段服务。先前本地验证提前设置了路径，漏掉全新主机启动条件。
+- 在共享打包环境中复用已有的锁定构建和完整文件发布，继承明确传入的程序路径，其他平台沿用现有环境。正式交付物仍独立编译并执行包内程序检查。用没有预设路径且没有对应本地产物的新版本先复现，再验证共享环境中的真实程序版本、全量生成、版本、日志、文档和发布身份、五平台原生工作流、安装与更新及双语回读。无任务调度、数据库或产品界面改动。同步保留未发布候选的历史记录与升级说明。
+
 ## 历史材料
 
 [宣传视频工程的 57 个文件](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/script/video/minimax-h3-mission-promo)及[附件目录](https://github.com/yangheng95/opencorvus/tree/351d45486a44b2e2a10736026a73efe45cfface0/specs/artifacts)都保留在本次删除前的提交。以下附件没有单独的完整路径引用，在此补列。
