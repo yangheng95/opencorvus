@@ -18,6 +18,92 @@
  * surfaces as `[unstringifiable: <ErrorName>]` rather than
  * re-throwing.
  */
+export const MAX_LOG_ERROR_TEXT_CHARS = 16 * 1024
+const MAX_SANITIZE_DEPTH = 8
+
+export function summarizeBinaryValue(value: unknown): { type: string; byteLength: number } | undefined {
+  if (value instanceof ArrayBuffer) {
+    return { type: "ArrayBuffer", byteLength: value.byteLength }
+  }
+  if (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer) {
+    return { type: "SharedArrayBuffer", byteLength: value.byteLength }
+  }
+  if (ArrayBuffer.isView(value)) {
+    const type = Buffer.isBuffer(value) ? "Buffer" : value.constructor?.name || "ArrayBufferView"
+    return { type, byteLength: value.byteLength }
+  }
+  return undefined
+}
+
+export function boundLogErrorText(text: string, maxChars = MAX_LOG_ERROR_TEXT_CHARS): string {
+  if (text.length <= maxChars) return text
+  const omitted = text.length - maxChars
+  return `${text.slice(0, maxChars)}... [truncated ${omitted} chars]`
+}
+
+function sanitizeValueInternal(
+  value: unknown,
+  boundStrings: boolean,
+  seen: WeakSet<object>,
+  depth: number,
+): unknown {
+  if (value === null || value === undefined) return value
+  if (typeof value === "string") return boundStrings ? boundLogErrorText(value) : value
+  if (typeof value !== "object") return value
+  const binary = summarizeBinaryValue(value)
+  if (binary) return binary
+  if (seen.has(value)) return "[Circular]"
+  if (depth >= MAX_SANITIZE_DEPTH) return "[MaxDepth]"
+  if (value instanceof Error) return serializeLogError(value, seen, depth + 1)
+  if (value instanceof Date) return value
+  if (Array.isArray(value)) {
+    seen.add(value)
+    return value.map((item) => sanitizeValueInternal(item, boundStrings, seen, depth + 1))
+  }
+  seen.add(value)
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined) continue
+    out[k] = sanitizeValueInternal(v, boundStrings, seen, depth + 1)
+  }
+  return out
+}
+
+export function sanitizeLogAttribute(value: unknown, boundStrings = false): unknown {
+  if (value === null || value === undefined) return value
+  if (typeof value === "string") return boundStrings ? boundLogErrorText(value) : value
+  if (typeof value !== "object") return value
+  const binary = summarizeBinaryValue(value)
+  if (binary) return binary
+  return sanitizeValueInternal(value, boundStrings, new WeakSet<object>(), 0)
+}
+
+export function serializeLogError(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0,
+): unknown {
+  if (typeof value === "string") return boundLogErrorText(value)
+  if (!(value instanceof Error)) return sanitizeValueInternal(value, true, seen, depth)
+  if (seen.has(value)) return "[Circular]"
+  seen.add(value)
+  const out: Record<string, unknown> = {
+    type: value.constructor?.name || value.name || "Error",
+    message: boundLogErrorText(value.message ?? ""),
+  }
+  if (typeof value.stack === "string") {
+    out.stack = boundLogErrorText(value.stack)
+  }
+  if ("cause" in value && value.cause !== undefined) {
+    out.cause = sanitizeValueInternal(value.cause, true, seen, depth + 1)
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined || k === "message" || k === "stack" || k === "cause") continue
+    out[k] = sanitizeValueInternal(v, true, seen, depth + 1)
+  }
+  return out
+}
+
 export function safeStringify(value: unknown): string {
   const ancestors: object[] = []
   try {
@@ -26,6 +112,8 @@ export function safeStringify(value: unknown): string {
         if (typeof v === "bigint") return `${v.toString()}n`
         if (typeof v === "function") return `[Function: ${v.name || "anonymous"}]`
         if (typeof v !== "object" || v === null) return v
+        const binary = summarizeBinaryValue(v)
+        if (binary) return binary
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
           ancestors.pop()
         }

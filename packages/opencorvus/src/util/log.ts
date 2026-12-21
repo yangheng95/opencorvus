@@ -4,7 +4,13 @@ import pino from "pino"
 import { Global } from "../global"
 import z from "zod"
 import { Glob } from "./glob"
-import { safeStringify, sanitizeMessage } from "./log-safety"
+import {
+  boundLogErrorText,
+  safeStringify,
+  sanitizeLogAttribute,
+  sanitizeMessage,
+  serializeLogError,
+} from "./log-safety"
 import { SessionObservability } from "./session-observability"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Lock } from "./lock"
@@ -464,8 +470,8 @@ export namespace Log {
           },
         },
         serializers: {
-          error: pino.stdSerializers.err,
-          err: pino.stdSerializers.err,
+          error: serializeLogError,
+          err: serializeLogError,
         },
       },
       destination,
@@ -478,7 +484,15 @@ export namespace Log {
     for (const [key, value] of Object.entries(input)) {
       if (value === undefined || value === null) continue
       const safeValue = ProviderError.safeProviderErrorDiagnostic(value)
-      output[key] = typeof safeValue === "string" ? sanitizeMessage(safeValue) : safeValue
+      const isErrorField = key === "error" || key === "err"
+      if (typeof safeValue === "string") {
+        const sanitized = sanitizeMessage(safeValue)
+        output[key] = isErrorField ? boundLogErrorText(sanitized) : sanitized
+      } else if (isErrorField && safeValue instanceof Error) {
+        output[key] = safeValue
+      } else {
+        output[key] = sanitizeLogAttribute(safeValue, isErrorField)
+      }
     }
     return output
   }
