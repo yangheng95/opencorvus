@@ -138,7 +138,7 @@ export function Card(props: { node: CardNode; depth: number }) {
   const bodyParts = createMemo(() => {
     return visibleBodyParts(props.node)
   })
-  function visibleBodyParts(node: CardNode): any[] {
+  function visibleBodyParts(node: CardNode): CardNode["parts"] {
     return node.parts ?? []
   }
 

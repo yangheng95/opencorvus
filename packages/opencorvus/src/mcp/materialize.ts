@@ -14,6 +14,7 @@ export interface MaterializedMcpToolResult {
 
 export async function materializeMcpToolResult(input: {
   projectID: string
+  signal?: AbortSignal
   result: CallToolResult & { metadata?: unknown }
 }): Promise<MaterializedMcpToolResult> {
   type PendingBlobWrite = {
@@ -25,7 +26,8 @@ export async function materializeMcpToolResult(input: {
   const pendingWrites: PendingBlobWrite[] = []
 
   // Validate all content items synchronously first so malformed items reject
-  // cleanly without leaving partial writes, then persist blobs concurrently.
+  // cleanly without leaving partial writes, then commit each admitted write before admitting the next.
+  input.signal?.throwIfAborted()
   for (const contentItem of input.result.content ?? []) {
     if (contentItem.type === "text") {
       rawTextParts.push(contentItem.text)
@@ -69,12 +71,12 @@ export async function materializeMcpToolResult(input: {
     rawTextParts.push(safeStringify(input.result.structuredContent))
   }
 
-  const attachments: AttachmentStore.Reference[] =
-    pendingWrites.length > 0
-      ? await Promise.all(
-          pendingWrites.map((item) => AttachmentStore.write(input.projectID, item.bytes, item.mime, item.filename)),
-        )
-      : []
+  const attachments: AttachmentStore.Reference[] = []
+  for (const item of pendingWrites) {
+    input.signal?.throwIfAborted()
+    attachments.push(await AttachmentStore.write(input.projectID, item.bytes, item.mime, item.filename, input.signal))
+  }
+  input.signal?.throwIfAborted()
 
   const metadata =
     input.result.metadata && typeof input.result.metadata === "object" && !Array.isArray(input.result.metadata)
@@ -83,6 +85,7 @@ export async function materializeMcpToolResult(input: {
 
   const { result, indexes } = await materializeToolResultData({
     projectID: input.projectID,
+    signal: input.signal,
     value: {
       text: rawTextParts.join("\n\n"),
       attachments,
@@ -92,5 +95,6 @@ export async function materializeMcpToolResult(input: {
       },
     },
   })
+  input.signal?.throwIfAborted()
   return { ...result, attachments: [...result.attachments, ...indexes] }
 }

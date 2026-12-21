@@ -20,7 +20,7 @@ import { parseDataUrl } from "./project-values"
 
 export async function readCompiledWebpageEvidence(
   webpageEvidenceDir: string,
-  provenance: SourceInputProvenance,
+  provenance: SourceInputProvenance = { rootDir: webpageEvidenceDir, consumedPaths: new Set() },
 ): Promise<CompiledWebpageEvidence> {
   const pageIrPath = path.join(webpageEvidenceDir, "page.ir.json")
   const assetGraphPath = path.join(webpageEvidenceDir, "assets", "manifest.json")

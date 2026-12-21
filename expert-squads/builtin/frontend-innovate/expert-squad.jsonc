@@ -5,7 +5,7 @@
   "name": "Frontend Innovate",
   "label": "Frontend Innovate",
   "description": "Evidence-backed product redesign, visual direction, implementation, and rendered proof through durable catalog facts and visible narrative Turn summaries.",
-  "version": "2026.12.13.1",
+  "version": "2026.12.21.1",
   "product_pillars": [
     "code"
   ],
@@ -143,7 +143,7 @@
           "capability:capability_set:platform:tool-registry:delegated-worker-base"
         ],
         "label": "Frontend Innovation Planner",
-        "description": "Publishes one implementation-ready direction, evidence boundary, work partition, and acceptance allocation for parallel specialist execution.",
+        "description": "Defines direction criteria, evidence boundaries, work partitions and acceptance.",
         "base_role": "delegated-worker",
         "prompt": "agents/frontend-innovate-planner/system.md"
       }
@@ -151,11 +151,11 @@
     "virtual_workflows": {
       "delivery": {
         "label": "Planned Parallel Frontend Innovation",
-        "description": "One Planner fixes the selected direction and work partition before independent research, design, implementation, workload, and fact workers execute in parallel.",
+        "description": "Planning establishes criteria. Design uses source research and implementation consumes the selected rendered draft.",
         "nodes": {
           "frontend-innovate-planner": {
             "agent_id": "frontend-innovate-planner",
-            "description": "Publishes the selected direction, evidence boundary, work partition, and acceptance allocation.",
+            "description": "Defines direction criteria, evidence boundaries, work partitions and acceptance.",
             "depends_on": []
           },
           "frontend-innovate-explorer": {
@@ -174,9 +174,9 @@
           },
           "frontend-innovate-experience-designer": {
             "agent_id": "frontend-innovate-experience-designer",
-            "description": "Produces the plan-owned design and rendered design evidence.",
+            "description": "Selects the design and publishes its rendered draft.",
             "depends_on": [
-              "frontend-innovate-planner"
+              "frontend-innovate-source-researcher"
             ]
           },
           "frontend-innovate-source-researcher": {
@@ -204,14 +204,14 @@
             "agent_id": "frontend-innovate-implementer",
             "description": "Implements the selected direction and captures its own real rendered proof.",
             "depends_on": [
-              "frontend-innovate-planner"
+              "frontend-innovate-experience-designer"
             ]
           },
           "frontend-innovate-fact-checker": {
             "agent_id": "frontend-innovate-fact-checker",
             "description": "Independently verifies material claims and declared evidence against the plan.",
             "depends_on": [
-              "frontend-innovate-planner"
+              "frontend-innovate-experience-designer"
             ]
           }
         }

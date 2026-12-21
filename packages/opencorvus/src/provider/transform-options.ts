@@ -57,9 +57,9 @@ export const OPENAI_OAUTH_BASE_INSTRUCTIONS =
 export function options(input: {
   model: ProviderModel
   sessionID: string
-  providerOptions?: Record<string, any>
-}): Record<string, any> {
-  const result: Record<string, any> = { ...(input.model.transform?.options ?? {}) }
+  providerOptions?: Record<string, unknown>
+}): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...(input.model.transform?.options ?? {}) }
 
   // openai and providers using openai package should set store to false by default.
   if (input.model.providerID === "openai" || input.model.api.npm === "@ai-sdk/openai") {
@@ -102,9 +102,7 @@ export function options(input: {
   if (input.model.api.npm === "@ai-sdk/google" || input.model.api.npm === "@ai-sdk/google-vertex") {
     result["thinkingConfig"] = {
       includeThoughts: true,
-    }
-    if (input.model.api.id.includes("gemini-3")) {
-      result["thinkingConfig"]["thinkingLevel"] = "high"
+      ...(input.model.api.id.includes("gemini-3") ? { thinkingLevel: "high" } : {}),
     }
   }
 
@@ -224,10 +222,10 @@ export function smallOptions(model: ProviderModel) {
  *    the Codex Responses KV cache actually indexes it. */
 export function instructionOptions(
   model: ProviderModel,
-  input: { text: string; parts?: readonly string[]; oauth: boolean; options: Record<string, any> },
+  input: { text: string; parts?: readonly string[]; oauth: boolean; options: Record<string, unknown> },
 ): {
   instructions: string | Array<{ role: "system"; content: string }> | undefined
-  options: Record<string, any>
+  options: Record<string, unknown>
 } {
   const { preferred_edit_tool: _editor, ...options } = input.options
   const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
@@ -255,7 +253,14 @@ const SLUG_OVERRIDES: Record<string, string> = {
   amazon: "bedrock",
 }
 
-export function providerOptions(model: ProviderModel, options: { [x: string]: any }) {
+type ProviderOptions = NonNullable<import("ai").ModelMessage["providerOptions"]>
+
+function isOptionNamespace(value: unknown): value is ProviderOptions[string] {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+export function providerOptions(model: ProviderModel, input: Record<string, unknown>): ProviderOptions {
+  const options = input as ProviderOptions[string]
   if (model.api.npm === "@ai-sdk/gateway") {
     // Gateway providerOptions are split across two namespaces:
     // - `gateway`: gateway-native routing/caching controls (order, only, byok, etc.)
@@ -269,14 +274,14 @@ export function providerOptions(model: ProviderModel, options: { [x: string]: an
     const rest = Object.fromEntries(Object.entries(options).filter(([k]) => k !== "gateway"))
     const has = Object.keys(rest).length > 0
 
-    const result: Record<string, any> = {}
-    if (gateway !== undefined) result.gateway = gateway
+    const result: ProviderOptions = {}
+    if (isOptionNamespace(gateway)) result.gateway = gateway
 
     if (has) {
       if (slug) {
         // Route model-specific options under the provider slug
         result[slug] = rest
-      } else if (gateway && typeof gateway === "object" && !Array.isArray(gateway)) {
+      } else if (isOptionNamespace(gateway)) {
         result.gateway = { ...gateway, ...rest }
       } else {
         result.gateway = rest
@@ -295,7 +300,7 @@ export function providerOptions(model: ProviderModel, options: { [x: string]: an
 
 export function optionsForToolRequest(
   model: ProviderModel,
-  options: { [x: string]: any },
+  options: { [x: string]: unknown },
   input: {
     toolChoice: ToolChoice | undefined
   },
@@ -338,7 +343,7 @@ function hasDeepSeekThinkingToolChoiceConflict(model: ProviderModel) {
   return identity.includes("deepseek")
 }
 
-function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: any }) {
+function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
   return (
     ["zai", "zhipuai"].includes(model.providerID) &&
     model.api.npm === "@ai-sdk/openai-compatible" &&

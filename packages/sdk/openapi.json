@@ -30132,9 +30132,52 @@
               "reason": {
                 "enum": [
                   "stash_changed",
-                  "file_changed"
+                  "file_changed",
+                  "discard_partial"
                 ],
                 "type": "string"
+              },
+              "recovery": {
+                "properties": {
+                  "completed": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "conflicted": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "pending": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "restored": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "uncertain": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "completed",
+                  "restored",
+                  "conflicted",
+                  "uncertain",
+                  "pending"
+                ],
+                "type": "object"
               },
               "target": {
                 "type": "string"
@@ -54284,8 +54327,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "id"
+                      "id",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54547,8 +54590,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "queries"
+                      "queries",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54613,8 +54656,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "reads"
+                      "reads",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54674,9 +54717,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "messages"
+                      "messages",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54859,9 +54902,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "sources"
+                      "sources",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54911,9 +54954,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "summary",
-                      "task_acceptances"
+                      "task_acceptances",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -54975,10 +55018,10 @@
                       }
                     },
                     "required": [
-                      "action",
                       "summary",
                       "unresolved_criteria",
-                      "task_reviews"
+                      "task_reviews",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -55596,9 +55639,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "request",
-                      "promptProfile"
+                      "promptProfile",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -55629,9 +55672,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "request",
-                      "reason"
+                      "reason",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -55662,9 +55705,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "request",
-                      "reason"
+                      "reason",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -55698,10 +55741,10 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
                       "text",
-                      "source"
+                      "source",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -56381,9 +56424,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "acceptance_gap"
+                      "acceptance_gap",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57254,9 +57297,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "acceptance_gap"
+                      "acceptance_gap",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57338,9 +57381,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "interactionID",
-                      "response"
+                      "response",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57363,9 +57406,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "reason"
+                      "reason",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57879,9 +57922,9 @@
                       }
                     },
                     "required": [
-                      "action",
                       "taskID",
-                      "checks"
+                      "checks",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57933,8 +57976,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "target"
+                      "target",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -57984,8 +58027,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "sessionID"
+                      "sessionID",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -58002,8 +58045,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "sessionID"
+                      "sessionID",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -58361,10 +58404,10 @@
                       }
                     },
                     "required": [
-                      "action",
                       "goalID",
                       "title",
-                      "acceptance_specs"
+                      "acceptance_specs",
+                      "action"
                     ],
                     "type": "object"
                   },
@@ -58381,8 +58424,8 @@
                       }
                     },
                     "required": [
-                      "action",
-                      "goalID"
+                      "goalID",
+                      "action"
                     ],
                     "type": "object"
                   }

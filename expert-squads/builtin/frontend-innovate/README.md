@@ -1,7 +1,7 @@
 # Frontend Innovate
 
-Frontend Innovate turns an existing product or source URL into a new, source-informed desktop interface. One Planner first binds the resource boundary, user tasks, direction-selection contract, owned paths, and acceptance evidence. Explorer, intent, design, source research, deep research, workload analysis, implementation, and fact checking then form one dependency-ready worker frontier.
+Frontend Innovate delivers a source-informed desktop interface. The Planner sets the product and resource boundaries, direction criteria, writable paths and acceptance. Independent research may proceed concurrently. The Experience Designer compares alternatives and publishes a selected direction with its rendered draft. The Implementer reads that selection and draft before product changes. The Fact Checker verifies claims against the underlying sources and actual design evidence.
 
-Workers consume only the Planner Artifact; they do not wait for one another or manufacture a Requirements → Architect → Implementer chain. The Implementer owns real-page interaction, fresh screenshots, diagnostics, and repair of the delivered UI. The Fact Checker independently validates claims and cited resources. The Orchestrator accepts only Host-observed implementation, current rendered proof, and complete worker evidence.
+Implementation owns interaction checks, fresh screenshots, diagnostics and repair. Acceptance requires current rendered evidence and verified product changes.
 
 This package does not project platform Visual Reviewer or Integrity Reviewer identities. Removing those roles does not relax visual acceptance: UI automation remains prohibited, and real rendered desktop evidence remains mandatory for delivered UI work.

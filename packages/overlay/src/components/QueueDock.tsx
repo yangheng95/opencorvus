@@ -23,7 +23,7 @@ import {
 } from "../store/session-inbox"
 import { sizeChat } from "../utils/dom-utils"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { duplicateAttachmentLabel, FilePart, isImageFilePart, type MessageFilePart } from "./FilePart"
+import { duplicateAttachmentLabel, FilePart, isImageFilePart } from "./FilePart"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
@@ -313,7 +313,7 @@ export function QueueDock(props: QueueDockProps) {
       return { icon, label, state, id: result.id, ok: child ? result.status === "completed" : result.exitCode === 0 }
     })
     const files = createMemo(() => {
-      const parts = entry.parts.filter((part): part is MessageFilePart => part.type === "file")
+      const parts = entry.parts.filter((part) => part.type === "file")
       return parts.map((part, index) => ({ ...part, displayLabel: duplicateAttachmentLabel(parts, index) ?? part.filename }))
     })
     const fileNames = createMemo(() => files().map((file) => file.displayLabel).filter(Boolean).join(t("card.meta_separator")))

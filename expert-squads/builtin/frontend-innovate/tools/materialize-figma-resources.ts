@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto"
 import { writeFile } from "node:fs/promises"
 import path from "node:path"
-import { crc32, inflateSync } from "node:zlib"
-import { TaskArtifactSnapshotLocatorSchema, tool, type ToolFetch } from "@opencorvus-ai/plugin"
+import { decodePngEvidence, TaskArtifactSnapshotLocatorSchema, tool, type ToolFetch } from "@opencorvus-ai/plugin"
 
 // PNG means Portable Network Graphics; SHA-256 means Secure Hash Algorithm 256-bit.
 const TREE = "frontend-innovate-figma-resource"
@@ -55,92 +54,6 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function decodePng(bytes: ArrayBuffer): Buffer {
-  try {
-    const input = Buffer.from(bytes)
-    const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
-    if (input.length < signature.length || !input.subarray(0, signature.length).equals(signature)) {
-      throw new Error("missing PNG signature")
-    }
-
-    let offset = signature.length
-    let width = 0
-    let height = 0
-    let bitsPerPixel = 0
-    let sawHeader = false
-    let sawEnd = false
-    const imageData: Buffer[] = []
-    while (offset < input.length) {
-      if (offset + 12 > input.length) throw new Error("truncated PNG chunk header")
-      const length = input.readUInt32BE(offset)
-      const dataStart = offset + 8
-      const dataEnd = dataStart + length
-      const chunkEnd = dataEnd + 4
-      if (chunkEnd > input.length) throw new Error("truncated PNG chunk data")
-      const typeBytes = input.subarray(offset + 4, dataStart)
-      const type = typeBytes.toString("ascii")
-      const data = input.subarray(dataStart, dataEnd)
-      const expectedCrc = input.readUInt32BE(dataEnd)
-      // CRC means Cyclic Redundancy Check; every chunk must match before the bytes are trusted.
-      const actualCrc = crc32(Buffer.concat([typeBytes, data])) >>> 0
-      if (actualCrc !== expectedCrc) throw new Error(`invalid PNG ${type} chunk CRC`)
-
-      if (!sawHeader) {
-        if (type !== "IHDR" || length !== 13) throw new Error("PNG must begin with a 13-byte IHDR chunk")
-        width = data.readUInt32BE(0)
-        height = data.readUInt32BE(4)
-        const bitDepth = data[8]!
-        const colorType = data[9]!
-        const channels = new Map([
-          [0, 1],
-          [2, 3],
-          [3, 1],
-          [4, 2],
-          [6, 4],
-        ]).get(colorType)
-        const validDepths = new Map([
-          [0, [1, 2, 4, 8, 16]],
-          [2, [8, 16]],
-          [3, [1, 2, 4, 8]],
-          [4, [8, 16]],
-          [6, [8, 16]],
-        ]).get(colorType)
-        if (!width || !height || !channels || !validDepths?.includes(bitDepth)) {
-          throw new Error("invalid PNG image header")
-        }
-        if (data[10] !== 0 || data[11] !== 0 || data[12] !== 0) {
-          throw new Error("unsupported PNG compression, filter, or interlace method")
-        }
-        bitsPerPixel = channels * bitDepth
-        sawHeader = true
-      } else if (type === "IHDR") {
-        throw new Error("PNG contains multiple IHDR chunks")
-      }
-
-      if (type === "IDAT") imageData.push(data)
-      if (type === "IEND") {
-        if (length !== 0 || chunkEnd !== input.length) throw new Error("invalid PNG IEND chunk")
-        sawEnd = true
-      }
-      offset = chunkEnd
-      if (sawEnd) break
-    }
-    if (!sawHeader || !sawEnd || imageData.length === 0) throw new Error("PNG is missing required chunks")
-
-    const rowBytes = Math.ceil((width * bitsPerPixel) / 8)
-    const expectedInflatedSize = (rowBytes + 1) * height
-    if (!Number.isSafeInteger(expectedInflatedSize)) throw new Error("PNG dimensions exceed the safe decode range")
-    const inflated = inflateSync(Buffer.concat(imageData), { maxOutputLength: expectedInflatedSize + 1 })
-    if (inflated.length !== expectedInflatedSize) throw new Error("PNG decoded byte length does not match its header")
-    for (let row = 0; row < height; row++) {
-      if (inflated[row * (rowBytes + 1)]! > 4) throw new Error("PNG contains an invalid scanline filter")
-    }
-    return input
-  } catch (cause) {
-    throw new Error("Figma node image download did not contain a complete decodable PNG", { cause })
-  }
-}
-
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
@@ -190,7 +103,8 @@ export default tool({
     if (!imageUrl) throw new Error(`Figma image response does not contain node ${nodeID}`)
     const image = await context.host.fetch(imageUrl, { signal: context.abort })
     if (!image.ok) throw new Error(`Figma node image download failed with HTTP ${image.status}`)
-    const screenshot = decodePng(await image.arrayBuffer())
+    const screenshot = Buffer.from(await image.arrayBuffer())
+    decodePngEvidence(screenshot)
 
     const nodeContext = jsonBytes(nodeResponse)
     const resourceManifest = jsonBytes({

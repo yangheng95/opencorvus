@@ -1,3 +1,4 @@
+import { StringDecoder } from "node:string_decoder"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
@@ -82,11 +83,20 @@ function operationError(payload: Record<string, unknown>) {
   return error
 }
 
+async function* decodeStream(stream: NodeJS.ReadableStream) {
+  const decoder = new StringDecoder("utf8")
+  for await (const chunk of stream) {
+    if (chunk.length) PhysicalOperationScope.current()?.activity()
+    yield decoder.write(typeof chunk === "string" ? Buffer.from(chunk) : chunk)
+  }
+  yield decoder.end()
+}
+
 // The worker emits one bounded frame per chunk followed by its normal terminal receipt.
 export async function collectFileFrames(stream: NodeJS.ReadableStream, consume: (bytes: Uint8Array) => void) {
   let pending = ""
-  for await (const chunk of stream) {
-    pending += chunk.toString()
+  for await (const chunk of decodeStream(stream)) {
+    pending += chunk
     let end: number
     while ((end = pending.indexOf("\n")) >= 0) {
       if (end > 90_000) throw new Error("Oversized Capsule file frame")
@@ -99,13 +109,11 @@ export async function collectFileFrames(stream: NodeJS.ReadableStream, consume: 
   return pending
 }
 
-async function collect(stream: NodeJS.ReadableStream | null, limit = Infinity) {
+export async function collect(stream: NodeJS.ReadableStream | null, limit = Infinity) {
   if (!stream) return ""
   let output = ""
-  const physical = PhysicalOperationScope.current()
-  for await (const chunk of stream) {
-    if (output.length < limit) output += chunk.toString().slice(0, limit - output.length)
-    if (chunk.length) physical?.activity()
+  for await (const chunk of decodeStream(stream)) {
+    if (output.length < limit) output += chunk.slice(0, limit - output.length)
   }
   return output
 }

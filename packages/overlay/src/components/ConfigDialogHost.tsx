@@ -383,15 +383,12 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   }
 
   const aboutTechnicalRows = createMemo(() => {
-    const config = appStore.config
     const rows: Array<[string, string]> = [
       [t("about.rt_core"), appStore.coreVersion || t("about.rt_unavailable")],
       [t("about.rt_server"), settingsStore.serverUrl || "-"],
       [t("about.rt_pid"), typeof appStore.serverPid === "number" ? String(appStore.serverPid) : "-"],
       [t("about.rt_directory"), settingsStore.directory || "-"],
     ]
-    if ((config as any)?.platform) rows.push([t("about.platform"), String((config as any).platform)])
-    if ((config as any)?.goVersion) rows.push([t("about.go_version"), String((config as any).goVersion)])
     return rows
   })
   const activeConfigTab = createMemo(() => dialogStore.config.activeTab)

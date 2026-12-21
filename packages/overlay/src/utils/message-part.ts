@@ -11,7 +11,15 @@ export type InteractionPart = {
   sessionID?: string
 }
 
+export type ReviewReasoningPart = Pick<Extract<Part, { type: "reasoning" }>, "type" | "text" | "orderKey"> & {
+  partID: string
+  id?: never
+  sessionID?: never
+  messageID?: never
+}
+
 export type CardPart =
+  | ReviewReasoningPart
   | Exclude<Part, { type: "file" }>
   | (Extract<Part, { type: "file" }> & { fileMessageRole?: "user" | "assistant" })
   | InteractionPart

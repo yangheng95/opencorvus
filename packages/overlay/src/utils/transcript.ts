@@ -1,3 +1,4 @@
+import type { InteractionData, InteractionQuestion } from "../services/interaction-reply"
 // ── Transcript & context utilities ──
 // Exported surface:
 // permissionRequestTitle – original Tool identity → current-locale heading
@@ -9,7 +10,7 @@ import { localeTag, t } from "./i18n"
 
 // ── Internal helpers ──
 
-function record(value: any): boolean {
+function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -27,9 +28,9 @@ export function interactionReplyLabel(decision: unknown): string {
   throw new Error(`permission response has unknown decision ${String(decision)}`)
 }
 
-function questionAnswerText(question: any, answers: unknown): string {
+function questionAnswerText(question: InteractionQuestion, answers: unknown): string {
   if (!Array.isArray(answers)) return ""
-  const options: any[] = Array.isArray(question?.options) ? question.options : []
+  const options: InteractionQuestion["options"] = Array.isArray(question?.options) ? question.options : []
   return answers
     .filter((value): value is string => typeof value === "string" && !!value.trim())
     .map((value) => {
@@ -39,7 +40,7 @@ function questionAnswerText(question: any, answers: unknown): string {
     .join(t("interaction.answer_separator"))
 }
 
-function questionAnswerHistory(questions: any[], answers: unknown[]) {
+function questionAnswerHistory(questions: InteractionQuestion[], answers: unknown[]) {
   let answered = 0
   const lines = Array.from({ length: Math.max(questions.length, answers.length) }, (_, index) => {
     const question = record(questions[index]) ? questions[index] : null
@@ -58,15 +59,15 @@ function questionAnswerHistory(questions: any[], answers: unknown[]) {
 }
 
 /** Build retained answer lines from the original option labels and custom text. */
-export function interactionAnswerLines(interaction: any): string[] {
+export function interactionAnswerLines(interaction: InteractionData): string[] {
   const response = record(interaction?.response) ? interaction.response : null
   const payload = record(interaction?.payload) ? interaction.payload : null
-  const questions: any[] = Array.isArray(payload?.questions) ? payload.questions : []
+  const questions: InteractionQuestion[] = Array.isArray(payload?.questions) ? payload.questions : []
   if (Array.isArray(response?.answers)) {
     return questionAnswerHistory(questions, response.answers).lines
   }
   if (record(response?.answers)) {
-    return Object.entries(response.answers).flatMap(([key, item]: [string, any], index: number) => {
+    return Object.entries(response.answers).flatMap(([key, item]: [string, unknown], index: number) => {
       const answer = record(item) ? item : null
       const question = record(questions[index]) ? questions[index] : null
       const value = questionAnswerText(question, answer?.answers)
@@ -85,13 +86,13 @@ export function interactionAnswerLines(interaction: any): string[] {
 }
 
 /** Check whether the canonical response identifies an automatic reply. */
-export function isAutoReplied(interaction: any): boolean {
+export function isAutoReplied(interaction: InteractionData): boolean {
   const response = record(interaction?.response) ? interaction.response : null
   return response?.auto_reply === true
 }
 
 /** Build full interaction response text (mirrors app.js interactionResponseText). */
-export function interactionResponseText(interaction: any): string {
+export function interactionResponseText(interaction: InteractionData): string {
   if (interaction?.type === "question" && interaction.status === "expired") {
     const origin = interaction.response?.origin
     if (origin === "deadline") return t("interaction.expired")

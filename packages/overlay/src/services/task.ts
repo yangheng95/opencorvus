@@ -378,7 +378,8 @@ export async function setTaskArchived(
 }
 
 function removeTaskProjection(taskID: string): void {
-  const keep = (item: any) => item?.task?.id !== taskID && item?.id !== taskID && item?.requestID !== taskID
+  const keep = (item: typeof boardStore.tasks[number] | typeof boardStore.pendingTasks[number]) =>
+    item.task.id !== taskID && (!("requestID" in item) || item.requestID !== taskID)
   applyTasks(boardStore.tasks.filter(keep), boardStore.pendingTasks.filter(keep))
 }
 

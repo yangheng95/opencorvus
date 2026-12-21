@@ -38,7 +38,9 @@ export function Panel(rawProps: PanelProps) {
     <Dynamic
       component={local.as}
       class={["oc-panel", local.class].filter(Boolean).join(" ")}
-      ref={local.ref as any}
+      ref={(element: HTMLElement) => {
+        if (typeof local.ref === "function") local.ref(element)
+      }}
       {...rest}
     >
       <Show when={local.header}>

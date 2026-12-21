@@ -1,3 +1,4 @@
+import type { PromptAttachment } from "./attachment-reference"
 import type { TaskMessageResponse, SessionPromptResponse } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 // ── Chat Service ──
@@ -18,7 +19,7 @@ import {
   type ChatRequestState,
   acknowledgeChatRequestMessage,
 } from "../store/messages"
-import { boardStore, loadBoard, loadTasks, activeTaskID, activeSessionID } from "../store/board"
+import { type TaskRow, boardStore, loadBoard, loadTasks, activeTaskID, activeSessionID } from "../store/board"
 import { appStore, setConnectionStatus } from "../store/app"
 import { workspaceMode, beginWorkspaceSelection } from "./workspace"
 import { currentOpenCorvusModel, currentOpenCorvusPromptModel, selectTask } from "./task"
@@ -35,18 +36,29 @@ import { randomUUID } from "../utils/random-id"
 import { configuredSessionModel, enqueueSessionInbox, retainedInboxRequest, sessionPromptParts } from "./session-inbox"
 import type { SessionInboxLane } from "../store/session-inbox"
 
+type SessionSendResult =
+  | SessionPromptResponse
+  | Awaited<ReturnType<typeof enqueueSessionInbox>>
+  | Awaited<ReturnType<typeof wakeMission>>
+  | undefined
+
+type PanelMetadata = Record<string, unknown> & {
+  promptProfile?: string
+  target?: { taskID: string; directory: string }
+}
+
 // ── Helpers ──
 
 export function classifyPanelMessageTarget(input: {
   selectedTaskID?: string
   boardTaskID?: string
-  tasks?: any[]
+  tasks?: TaskRow[]
 }): "create" | "task" | "reload" | "orphan" {
   const selectedTaskID = String(input.selectedTaskID || "").trim()
   if (!selectedTaskID) return "create"
   if (selectedTaskID === String(input.boardTaskID || "").trim()) return "task"
   const tasks = Array.isArray(input.tasks) ? input.tasks : []
-  return tasks.some((item: any) => item?.task?.id === selectedTaskID) ? "reload" : "orphan"
+  return tasks.some((item) => item?.task?.id === selectedTaskID) ? "reload" : "orphan"
 }
 
 async function resolvePanelMessageTaskID(authority: ApiAuthority): Promise<string> {
@@ -177,7 +189,7 @@ export async function promptSessionMessage(input: {
   sessionID: string
   directory: string
   text: string
-  attachments?: any[]
+  attachments?: PromptAttachment[]
   metadata?: Record<string, unknown>
   promptProfile?: string
   model?: { providerID: string; modelID: string }
@@ -185,7 +197,7 @@ export async function promptSessionMessage(input: {
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
   queueLane?: SessionInboxLane
-}): Promise<any> {
+}): Promise<SessionSendResult> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const epoch = boardStore.selectEpoch
@@ -303,8 +315,8 @@ export async function promptSessionMessage(input: {
 
 export async function panelMessage(
   text: string,
-  attachmentsOrMeta: any[] | Record<string, any> = [],
-  metadata: any = {},
+  attachmentsOrMeta: PromptAttachment[] | PanelMetadata = [],
+  metadata: PanelMetadata = {},
   onDispatch?: () => void,
   options: {
     authority?: ApiAuthority
@@ -312,7 +324,7 @@ export async function panelMessage(
     composerDraftKey?: string
     queueLane?: SessionInboxLane
   } = {},
-): Promise<any> {
+): Promise<SessionSendResult | TaskMessageResponse> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const attachments = Array.isArray(attachmentsOrMeta) ? attachmentsOrMeta : []

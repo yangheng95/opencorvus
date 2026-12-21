@@ -4,11 +4,11 @@
 //   • inline in the conversation timeline (CardParts)
 // Shares question drafts for the lifetime of the same pending request.
 // Owns its own busy / error state and dispatches replies through
-// the shared `interaction-reply` service (which carries a per-id mutex), so
+// the shared `interaction-reply` service (which carries a scoped interaction mutex), so
 // callers don't need to wire callbacks. Permissions retain their structured
 // Request scope through the shared approval/history content component.
 //
-// Visual treatment lives in `styles/surfaces/card.css` under `.interaction-card`,
+// Visual treatment lives in `styles/surfaces/card.04-interactions.css` under `.interaction-card`,
 // reusing the same `--card-*` design vars as the agent / goal cards so all
 // system-prompt cards share one look.
 
@@ -176,8 +176,8 @@ export function InteractionCard(props: InteractionCardProps) {
       ) {
         await loadBoard({ authority })
       }
-    } catch (err: any) {
-      setError(err?.message || String(err))
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : String(err))
       queueMicrotask(() => (errorElement ?? cardElement)?.focus())
     } finally {
       setBusy(false)

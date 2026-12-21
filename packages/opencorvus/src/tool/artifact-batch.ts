@@ -64,10 +64,16 @@ function serializeBatch(value: unknown): string {
   return output
 }
 
+const searchPage = z.looseObject({
+  next_cursor: z.string().nullish(),
+  next_page_number: z.number().int().nullish(),
+})
+const readPage = z.looseObject({ complete: z.boolean(), next_offset: z.number().int().nullish() })
+
 export async function artifactSearchBatch<T>(
   queries: T[],
   search: (query: T, maxOutputBytes: number) => Promise<Result>,
-  next: (query: T, page: any) => Record<string, unknown> | undefined,
+  next: (query: T, page: z.infer<typeof searchPage>) => Record<string, unknown> | undefined,
 ) {
   const results: Array<{ request_index: number; value: unknown }> = []
   const nextQueries: Array<Record<string, unknown>> = []
@@ -92,7 +98,7 @@ export async function artifactSearchBatch<T>(
         pendingQueries = [index, ...pending]
         break outer
       }
-      const page = JSON.parse(result.output)
+      const page = searchPage.parse(JSON.parse(result.output))
       const continuation = next(query, page)
       // Cursor ownership lives in one place in the visible batch envelope.
       const { next_cursor: _cursor, next_page_number: _page, ...value } = page
@@ -136,7 +142,7 @@ export async function artifactReadBatch<T extends { max_bytes: number; byte_offs
   reads: T[],
   read: (input: T, index: number) => Promise<Result>,
 ) {
-  const results: Array<{ request_index: number; value: any }> = []
+  const results: Array<{ request_index: number; value: z.infer<typeof readPage> }> = []
   const nextReads: T[] = []
   const attachments: NonNullable<Result["attachments"]> = []
   let attachmentBytes = 0
@@ -149,7 +155,7 @@ export async function artifactReadBatch<T extends { max_bytes: number; byte_offs
     let maxBytes = Math.min(requested.max_bytes, Math.floor(ArtifactSchemaLimits.defaultReadBytes / reads.length))
     for (;;) {
       const result = await read({ ...requested, max_bytes: maxBytes }, index)
-      const value = JSON.parse(result.output)
+      const value = readPage.parse(JSON.parse(result.output))
       const bytes = (result.attachments ?? []).reduce((sum, attachment) => sum + Buffer.byteLength(attachment.url), 0)
       if (bytes > ArtifactSchemaLimits.batchAttachmentBytes)
         throw new Error(
@@ -168,7 +174,7 @@ export async function artifactReadBatch<T extends { max_bytes: number; byte_offs
       attachments.push(...(result.attachments ?? []))
       attachmentBytes += bytes
       if (!value.complete) {
-        if (!Number.isInteger(value.next_offset) || value.next_offset <= requested.byte_offset) {
+        if (typeof value.next_offset !== "number" || value.next_offset <= requested.byte_offset) {
           throw new Error("Artifact read did not return a progressing continuation")
         }
         nextReads.push({ ...requested, byte_offset: value.next_offset })

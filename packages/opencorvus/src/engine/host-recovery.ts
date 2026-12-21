@@ -16,7 +16,10 @@ import { currentMissionDeleteRetentionIntent } from "@/mission/retention-facts"
 import { listPendingSchedulerProjectIDs } from "@/protocol/delivery"
 import { drainSchedulerMessagesForProject } from "@/protocol/scheduler-message"
 import { TaskControlDriver, type TaskControlScanResult } from "./task-control-driver"
-import { settledWork } from "@/util/queue"
+import { Scheduler } from "@/scheduler"
+import { EventService } from "@/scheduler/event-service"
+import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
+import { joinAll, mapBounded, settledWork } from "@/util/queue"
 import { Database, desc, eq } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
 
@@ -238,8 +241,8 @@ export async function recoverStartedTaskProjects(input: {
   directories: string[]
   initializeProject: (directory: string) => Promise<void>
 }): Promise<StartedTaskProjectRecoveryResult> {
-  const outcomes = await Promise.all(
-    input.directories.map(async (directory) => {
+  const outcomes = await mapBounded(
+    input.directories, MISSION_RECOVERY_CONCURRENCY, async (directory) => {
       try {
         await input.initializeProject(directory)
         return { initialized: true as const, directory }
@@ -250,7 +253,7 @@ export async function recoverStartedTaskProjects(input: {
           error: error instanceof Error ? error.message : String(error),
         }
       }
-    }),
+    },
   )
   return {
     attempted: input.directories.length,
@@ -264,6 +267,44 @@ export async function recoverStartedTaskProjects(input: {
   }
 }
 
+function* unresolvedEventProjects(scopeProjectWorktree?: string) {
+  for (const id of unresolvedEventProjectIDs()) {
+    const project = Project.get(id)
+    if (project && (!scopeProjectWorktree || Project.samePath(project.worktree, scopeProjectWorktree))) yield project
+  }
+}
+
+// A Project-local timer dies with its Instance. Revisit durable heads even
+// when there is no Task, Mission or scheduler inbox keeping that Instance hot.
+export function initializeEventProjectRecovery(scopeProjectWorktree?: string, runAtStart = true) {
+  Scheduler.register({
+    id: "event-project-recovery:" + (scopeProjectWorktree ?? "*"),
+    interval: MISSION_LIVENESS_RECHECK_MS,
+    runAtStart,
+    async run(signal) {
+      const failures: unknown[] = []
+      await settledWork({
+        items: unresolvedEventProjects(scopeProjectWorktree),
+        concurrency: MISSION_RECOVERY_CONCURRENCY,
+        signal,
+        run: project => runWithInitializedIndependentProject({
+          directory: project.worktree,
+          signal,
+          fn: async () => {
+            signal.throwIfAborted()
+            if (Instance.project.id !== project.id) throw new Error("Event recovery Project changed: " + project.id)
+            EventService.recoverProjectFires()
+          },
+        }),
+        onSettled(result) {
+          if (result.status === "rejected") failures.push(result.reason)
+        },
+      })
+      if (failures.length) throw new AggregateError(failures, "Event Project rediscovery failed")
+    },
+  })
+}
+
 export async function recoverStartedTaskExecutions(input?: {
   scopeProjectWorktree?: string
 }): Promise<StartedTaskProjectRecoveryResult> {
@@ -272,6 +313,10 @@ export async function recoverStartedTaskExecutions(input?: {
   const stopRecovery = await settleInterruptedExecutionStops(input)
   const discovery = discoverStartedTaskExecutionDirectories(input)
   const directories = [...discovery.directories]
+  initializeEventProjectRecovery(input?.scopeProjectWorktree, false)
+  for (const project of unresolvedEventProjects(input?.scopeProjectWorktree)) {
+    if (!directories.some(directory => Project.samePath(directory, project.worktree))) directories.push(project.worktree)
+  }
   let schedulerProjectCursor: string | undefined
   while (true) {
     const projectIDs = listPendingSchedulerProjectIDs({
@@ -317,7 +362,8 @@ export async function recoverStartedTaskExecutions(input?: {
         directory,
         fn: async () => {
           const projectID = Instance.project.id
-          await Promise.all([
+          EventService.recoverProjectFires()
+          await joinAll([
             requestMissionProjectReconciliation({ projectID, directory, failures: missionFailures }).then((mission) => {
               missionAttempted += mission.attempted
               missionWoken += mission.woken

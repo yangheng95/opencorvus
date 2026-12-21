@@ -7,6 +7,7 @@ export {
 export { TestHooks } from "./artifacts"
 export {
   services,
+  withServices,
   trigger,
   extensionHost,
   activeRuntimeProfile,

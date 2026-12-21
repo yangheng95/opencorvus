@@ -8,7 +8,10 @@ import {
   type McpUiResourceCsp,
   type McpUiStyles,
 } from "@modelcontextprotocol/ext-apps/app-bridge"
-import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import {
+  ListToolsRequestSchema, ListToolsResultSchema, ListResourcesResultSchema, ListResourceTemplatesResultSchema,
+  ReadResourceResultSchema, ListPromptsResultSchema, ToolSchema, type CallToolResult,
+} from "@modelcontextprotocol/sdk/types.js"
 import { createEffect, createUniqueId, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createLifecycleRefresh } from "./lifecycle-refresh"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
@@ -411,7 +414,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
       },
       {
         hostContext: {
-          toolInfo: { tool: props.payload.tool.definition as any },
+          toolInfo: { tool: ToolSchema.parse(props.payload.tool.definition) },
           theme: hostTheme(),
           styles: hostStyleContext(),
           displayMode: "inline",
@@ -431,14 +434,17 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
 
     bridge.setRequestHandler(
       ListToolsRequestSchema,
-      (request, extra) => hostRequest("tools/list", request.params, extra.signal) as any,
+      (request, extra) => hostRequest("tools/list", request.params, extra.signal).then((value) => ListToolsResultSchema.parse(value)),
     )
     bridge.oncalltool = (params, extra) => hostRequest<CallToolResult>("tools/call", params, extra.signal)
-    bridge.onlistresources = (params, extra) => hostRequest("resources/list", params, extra.signal) as any
+    bridge.onlistresources = (params, extra) =>
+      hostRequest("resources/list", params, extra.signal).then((value) => ListResourcesResultSchema.parse(value))
     bridge.onlistresourcetemplates = (params, extra) =>
-      hostRequest("resources/templates/list", params, extra.signal) as any
-    bridge.onreadresource = (params, extra) => hostRequest("resources/read", params, extra.signal) as any
-    bridge.onlistprompts = (params, extra) => hostRequest("prompts/list", params, extra.signal) as any
+      hostRequest("resources/templates/list", params, extra.signal).then((value) => ListResourceTemplatesResultSchema.parse(value))
+    bridge.onreadresource = (params, extra) =>
+      hostRequest("resources/read", params, extra.signal).then((value) => ReadResourceResultSchema.parse(value))
+    bridge.onlistprompts = (params, extra) =>
+      hostRequest("prompts/list", params, extra.signal).then((value) => ListPromptsResultSchema.parse(value))
     bridge.onmessage = async ({ role, content }) => {
       assertCurrent()
       if (role !== "user" || content.some((item) => item.type !== "text")) {
@@ -643,6 +649,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
 
   createEffect(() => {
     setBridgeHostContext({
+      locale: getLocale(),
       theme: hostTheme(),
       styles: hostStyleContext(),
       displayMode: displayMode(),

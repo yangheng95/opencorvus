@@ -27,10 +27,8 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { EMBEDDED_EXPERT_SQUAD_IDS } from "../src/expert-squad/builtin/ids"
-import { ExpertSquadRegistry } from "../src/expert-squad/registry"
+import { shippedPackageInventory, type ShippedPackage } from "./expert-squad-shipped-inventory"
 import { nextExpertSquadVersion } from "../src/expert-squad/version"
-import { canonicalExpertSquadPackageFileBytes } from "./expert-squad-package-file-bytes"
 
 /** Placeholder substituted for the real version before hashing, so the hash ignores it. */
 const VERSION_PLACEHOLDER = "0000.00.00.0"
@@ -44,51 +42,17 @@ export type ExpertSquadRevisionRecord = {
   readonly contentDigest: string
 }
 
-/**
- * Both roots that ship. `squad-sdk` is authored under `expert-squads/` with the market packages
- * even though it is embedded, which is the same split `generate-public-market.ts` encodes.
- */
-export function shippedPackageRoots(repoRoot: string): { id: string; root: string }[] {
-  const authoringRoot = path.join(repoRoot, ExpertSquadRegistry.DIRECTORY, "builtin")
-  const roots = fs
-    .readdirSync(authoringRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => ({ id: entry.name, root: path.join(authoringRoot, entry.name) }))
-  for (const id of EMBEDDED_EXPERT_SQUAD_IDS) {
-    if (roots.some((entry) => entry.id === id)) continue
-    const root = path.join(repoRoot, "packages", "opencorvus", "src", "expert-squad", "builtin", id)
-    // Presence, not the identifier list, decides: whether an embedded package exists is the
-    // topology check's business, and a tree without one is a fixture rather than a fault here.
-    if (fs.existsSync(path.join(root, MANIFEST))) roots.push({ id, root })
-  }
-  return roots
-    .filter((entry) => fs.existsSync(path.join(entry.root, MANIFEST)))
-    .sort((left, right) => left.id.localeCompare(right.id))
-}
-
-function trackedFiles(repoRoot: string, root: string): string[] {
-  const relative = path.relative(repoRoot, root).replaceAll("\\", "/")
-  const listed = Bun.spawnSync({
-    cmd: ["git", "ls-files", "--cached", "-z", "--", relative],
-    cwd: repoRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  if (listed.exitCode !== 0) throw new Error(`Could not list ${relative}: ${new TextDecoder().decode(listed.stderr)}`)
-  return new TextDecoder()
-    .decode(listed.stdout)
-    .split("\0")
-    .filter(Boolean)
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
-}
-
-/** Hash of everything in the package except the version field itself. */
 export function packageContentDigest(repoRoot: string, root: string): string {
+  const pkg = shippedPackageInventory(repoRoot).find(entry => entry.root === path.resolve(root))
+  if (!pkg) throw new Error(`Unknown shipped package: ${root}`)
+  return contentDigestFor(pkg)
+}
+
+function contentDigestFor(pkg: ShippedPackage): string {
   const digest = createHash("sha256")
   digest.update("opencorvus/expert-squad-content@1", "utf8")
-  for (const tracked of trackedFiles(repoRoot, root)) {
-    const relativePath = path.relative(root, path.join(repoRoot, tracked)).replaceAll("\\", "/")
-    let bytes = canonicalExpertSquadPackageFileBytes(fs.readFileSync(path.join(repoRoot, tracked))).bytes
+  for (const [relativePath, file] of pkg.contents) {
+    let bytes = file.bytes
     if (relativePath === MANIFEST) {
       bytes = Buffer.from(
         bytes.toString("utf8").replace(VERSION_FIELD, (_match, prefix: string) => `${prefix}"${VERSION_PLACEHOLDER}"`),
@@ -132,8 +96,9 @@ export function planExpertSquadRevisions(input: {
 }): RevisionPlan {
   const records: ExpertSquadRevisionRecord[] = []
   const stamped: { id: string; from: string; to: string }[] = []
-  for (const { id, root } of shippedPackageRoots(input.repoRoot)) {
-    const contentDigest = packageContentDigest(input.repoRoot, root)
+  for (const pkg of shippedPackageInventory(input.repoRoot)) {
+    const { id, root } = pkg
+    const contentDigest = contentDigestFor(pkg)
     const declared = readManifestVersion(root)
     const recorded = input.baseline[id]
     // A package the baseline has never seen is recorded as authored; only a package whose content
@@ -187,9 +152,10 @@ export async function generateExpertSquadRevisions(repoRoot: string, now = new D
   }
   // Stamping edits the manifest, so the recorded content digest is taken again afterwards — the
   // placeholder keeps it identical, and re-reading proves that rather than assuming it.
+  const refreshed = new Map(shippedPackageInventory(repoRoot).map(pkg => [pkg.id, pkg]))
   const settled = plan.records.map((record) => ({
     ...record,
-    contentDigest: packageContentDigest(repoRoot, path.join(repoRoot, record.root)),
+    contentDigest: contentDigestFor(refreshed.get(record.id)!),
   }))
   for (const record of settled) {
     const before = plan.records.find((entry) => entry.id === record.id)!

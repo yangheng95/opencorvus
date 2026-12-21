@@ -538,7 +538,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
           return next
         })
       } else {
-        const defaultModelID = (appStore.providerCatalog as any)?.default?.[item.providerID]
+        const defaultModelID = appStore.providerCatalog?.default?.[item.providerID]
         const entry = providerEntry(item.providerID)
         const modelCount = entry?.models ? Object.keys(entry.models).length : 0
         if (typeof defaultModelID === "string" && defaultModelID.trim()) {

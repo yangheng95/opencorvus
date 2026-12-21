@@ -76,11 +76,11 @@ export async function commitWorktreeChanges(
           }
           for (const created of directories.reverse()) {
             const identity = mutationStamp(await fs.lstat(created, { bigint: true })).identity
-            batch.journal(created, async () => {
+            batch.intent(created, async () => {
               if (mutationStamp(await fs.lstat(created, { bigint: true })).identity !== identity)
                 throw mutationConflict(created)
               await fs.rmdir(created)
-            })
+            })()
           }
         }
       }
@@ -88,11 +88,12 @@ export async function commitWorktreeChanges(
         const parent = mutationStamp(await fs.stat(path.dirname(file), { bigint: true })).identity
         await verifyLink(file, before.link, before.stamp)
         owner.signal.throwIfAborted()
-        await fs.unlink(file)
-        batch.journal(file, async () => {
+        const removed = batch.intent(file, async () => {
           await verifyAbsent(fs, file, parent)
           await fs.symlink(before.link, file)
         })
+        await fs.unlink(file)
+        removed()
       }
       if (before?.bytes && after?.bytes) {
         await batch.update(file, before.bytes, after.bytes)
@@ -101,12 +102,17 @@ export async function commitWorktreeChanges(
         if (after?.bytes) await batch.create(file, after.bytes)
         if (after?.link) {
           owner.signal.throwIfAborted()
-          await fs.symlink(after.link, file)
-          const written = mutationStamp(await fs.lstat(file, { bigint: true }))
-          batch.journal(file, async () => {
-            await verifyLink(file, after.link, written)
+          const link = after.link
+          let written: ReturnType<typeof mutationStamp> | undefined
+          const linked = batch.intent(file, async () => {
+            if (!written) throw mutationConflict(file)
+            await verifyLink(file, link, written)
             await fs.unlink(file)
           })
+          await fs.symlink(link, file)
+          linked()
+          written = mutationStamp(await fs.lstat(file, { bigint: true }))
+          await verifyLink(file, link, written)
         }
       }
     }

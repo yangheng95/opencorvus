@@ -64,7 +64,7 @@ function payloadJson(event: TraceEvent): string {
 function eventHeadline(event: TraceEvent): string {
   const kind = event.kind
   const agent = event.agentName ? event.agentName : ""
-  const payload = (event.payload ?? {}) as Record<string, unknown>
+  const payload = event.payload ?? {}
   switch (kind) {
     case "session_open": {
       const first = typeof payload.firstEvent === "string" ? ` · ${payload.firstEvent}` : ""
@@ -77,7 +77,7 @@ function eventHeadline(event: TraceEvent): string {
       return `llm_request · ${agent || "?"} · ${t("trace.request", { id: requestMessageID, count: toolCount.toLocaleString(localeTag()) })}`
     }
     case "agent_turn": {
-      const errs = Array.isArray(payload.streamErrors) ? (payload.streamErrors as unknown[]).length : 0
+      const errs = Array.isArray(payload.streamErrors) ? payload.streamErrors.length : 0
       const finalMessageID = typeof payload.finalMessageID === "string" ? payload.finalMessageID : ""
       const tail = [
         finalMessageID ? t("trace.final", { id: finalMessageID }) : "",
@@ -89,15 +89,15 @@ function eventHeadline(event: TraceEvent): string {
     }
     case "agent_turn_failure":
     case "orchestrator_wake_failure": {
-      const err = (payload.error ?? (payload as any).reason ?? t("trace.event.no_message")) as unknown
+      const err = payload.error ?? payload.reason ?? t("trace.event.no_message")
       return `${kind} · ${agent || "?"} · ${String(err).slice(0, 120)}`
     }
     case "orchestrator_wake": {
-      const reason = typeof (payload as any).reason === "string" ? (payload as any).reason : ""
+      const reason = typeof payload.reason === "string" ? payload.reason : ""
       return `orchestrator_wake${reason ? ` · ${reason}` : ""}`
     }
     case "helper_llm_call": {
-      const purpose = (payload as any).purpose ?? (payload as any).label ?? ""
+      const purpose = typeof payload.purpose === "string" ? payload.purpose : typeof payload.label === "string" ? payload.label : ""
       return `helper_llm_call${purpose ? ` · ${purpose}` : ""}`
     }
     default:

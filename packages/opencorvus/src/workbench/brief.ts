@@ -51,21 +51,24 @@ export function compileBrief(task: TaskRow, goals: Array<typeof EngineGoalTable.
     .join("\n\n")
 
   // Other sessions can change or remove a recalled passage without touching this task.
-  const snapshot = Database.use((db) =>
+  const latest = (db: Database.TxOrDb) =>
     db
       .select()
       .from(WorkbenchBriefSnapshotTable)
       .where(eq(WorkbenchBriefSnapshotTable.task_id, task.id))
       .orderBy(desc(WorkbenchBriefSnapshotTable.time_created), desc(WorkbenchBriefSnapshotTable.id))
       .limit(1)
-      .get(),
-  )
+      .get()
+  const snapshot = Database.use(latest)
   if (snapshot?.inputs?.signature === signature && snapshot.content === content) {
     return { content, updatedAt: snapshot.time_created, goals }
   }
 
   const now = Date.now()
-  Database.use((db) =>
+  // Publish only after the read transaction ends. A peer that filled the
+  // cache since this snapshot owns the newer observation.
+  Database.effect(() => Database.immediateTransaction(db => {
+    if (latest(db)?.id !== snapshot?.id) return
     db
       .insert(WorkbenchBriefSnapshotTable)
       .values({
@@ -80,8 +83,8 @@ export function compileBrief(task: TaskRow, goals: Array<typeof EngineGoalTable.
         time_created: now,
         time_updated: now,
       })
-      .run(),
-  )
+      .run()
+  }))
 
   return {
     content,

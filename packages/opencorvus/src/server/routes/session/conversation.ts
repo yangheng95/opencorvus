@@ -123,8 +123,8 @@ export function SessionConversationRoutes() {
         const turnArtifacts =
           session.kind === "mission"
             ? projectMissionTurnArtifacts({
-                transcript,
-                view,
+                sessionIDs,
+                messageIDs: transcript.map(row => row.info.id),
               })
             : []
         const pendingPermissions = await pendingPermissionsForConversation(session.projectID, sessionIDSet)

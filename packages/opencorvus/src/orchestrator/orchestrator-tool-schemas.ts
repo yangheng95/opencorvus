@@ -27,7 +27,7 @@ const ManageTaskActionInputSchemas = {
   add_goal: AddGoalInputSchema,
   modify_goal: ModifyGoalInputSchema,
   delete_goal: DeleteGoalInputSchema,
-} satisfies Record<string, z.ZodObject<any>>
+} satisfies Record<string, z.ZodObject<z.ZodRawShape>>
 
 export const MANAGE_TASK_ACTION_NAMES = Object.keys(ManageTaskActionInputSchemas) as [
   keyof typeof ManageTaskActionInputSchemas,
@@ -41,9 +41,7 @@ export const MANAGE_TASK_ACTION_FIELDS = Object.fromEntries(
   ]),
 ) as Record<keyof typeof ManageTaskActionInputSchemas, string[]>
 
-export const ManageTaskInputSchema = z.discriminatedUnion(
-  "action",
-  MANAGE_TASK_ACTION_NAMES.map((action) =>
+const manageTaskVariants = MANAGE_TASK_ACTION_NAMES.map((action) =>
     ManageTaskActionInputSchemas[action].safeExtend({
       action: z
         .literal(action)
@@ -52,7 +50,10 @@ export const ManageTaskInputSchema = z.discriminatedUnion(
             `When action=${action}, provide exactly these non-action fields: ${MANAGE_TASK_ACTION_FIELDS[action].join(", ") || "(none)"}.`,
         ),
     }),
-  ) as any,
+  )
+if (manageTaskVariants.length === 0) throw new Error("Expected at least one management action")
+export const ManageTaskInputSchema = z.discriminatedUnion(
+  "action", [manageTaskVariants[0]!, ...manageTaskVariants.slice(1)],
 )
 
 export const INTERNAL_ONLY_TOOL_IDS = new Set<string>([...DispatchAdapterContractRegistry.ids, ...MANAGE_TASK_ACTION_NAMES])

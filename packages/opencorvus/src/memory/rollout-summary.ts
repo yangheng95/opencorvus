@@ -424,8 +424,19 @@ export namespace SessionRolloutMemory {
       abort?.throwIfAborted()
       const { EffectiveConfig, memoryOrganizer } = await import("./organizer-runtime")
       const scope = candidate.taskID ? { taskID: candidate.taskID } : { sessionID: candidate.sessionID }
-      const config = await EffectiveConfig.effective(scope)
-      if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.rollout_extraction === false) {
+      async function policy() {
+        const config = await EffectiveConfig.effective(scope)
+        const project = await Config.get()
+        abort?.throwIfAborted()
+        const policies = [config.experimental?.memory, project.experimental?.memory]
+        return {
+          config,
+          admitted: policies.every(memory => memory?.enabled !== false && memory?.rollout_extraction !== false),
+          globalEnabled: policies.every(memory => memory?.global_enabled !== false),
+        }
+      }
+      const { config, admitted, globalEnabled } = await Config.withConfigGenerationRead(policy)
+      if (!admitted) {
         // A session override may disable extraction inside an enabled project.
         // Defer that source so it cannot monopolize every bounded page.
         Database.immediateTransaction(db => db.update(table)
@@ -437,8 +448,6 @@ export namespace SessionRolloutMemory {
       abort?.throwIfAborted()
 
       const messages = await loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
-      const globalEnabled = config.experimental?.memory?.global_enabled !== false &&
-        (await Config.get()).experimental?.memory?.global_enabled !== false
       const priorSignalsRaw =
         typeof candidate.existingPreferenceSignals === "string"
           ? (() => {
@@ -476,44 +485,105 @@ export namespace SessionRolloutMemory {
       })
       abort?.throwIfAborted()
 
-      const decision = parseExtractionDecision(rawResponse)
-      if (decision.noop) return finishWithoutSummary()
+      return await Config.withConfigGenerationRead(async () => {
+        const current = await policy()
+        abort?.throwIfAborted()
+        if (!current.admitted) return { outcome: "skipped", hasGlobalSignals: false } as const
+        const decision = parseExtractionDecision(rawResponse)
+        if (decision.noop) return finishWithoutSummary()
 
-      const allowGlobal = globalEnabled &&
-        (await EffectiveConfig.effective(scope)).experimental?.memory?.global_enabled !== false &&
-        (await Config.get()).experimental?.memory?.global_enabled !== false
-      const safeGlobalSignals = allowGlobal
-        ? [...new Set(decision.globalPreferenceSignals.map((g) => sanitizeMemoryText(g).trim()).filter(Boolean))]
-        : []
+        const allowGlobal = globalEnabled && current.globalEnabled
+        const safeGlobalSignals = allowGlobal
+          ? [...new Set(decision.globalPreferenceSignals.map((g) => sanitizeMemoryText(g).trim()).filter(Boolean))]
+          : []
 
-      if ("preferencesOnly" in decision && decision.preferencesOnly === true) {
-        if (safeGlobalSignals.length === 0) return finishWithoutSummary()
-        const committedPrefsOnly = Database.immediateTransaction(db => {
+        if ("preferencesOnly" in decision && decision.preferencesOnly === true) {
+          if (safeGlobalSignals.length === 0) return finishWithoutSummary()
+          const committedPrefsOnly = Database.immediateTransaction(db => {
+            abort?.throwIfAborted()
+            const now = Date.now()
+            const current = db.select({ status: table.extraction_status }).from(table).where(active(now)).get()
+            if (!current) return false
+            const keepExistingReadyRollout = current.status === "ready"
+            const updated = db.update(table)
+              .set({
+                ...released,
+                directory: candidate.directory,
+                ...(keepExistingReadyRollout
+                  ? {}
+                  : {
+                      slug: "",
+                      title: "",
+                      outcome: "",
+                      handoff_summary: "",
+                      rollout_summary: "",
+                      keywords: [],
+                      pointers: [],
+                      token_count: 0,
+                      extraction_status: "noop" as const,
+                      usage_count: 0,
+                      last_used_at: null,
+                    }),
+                global_preference_signals: safeGlobalSignals,
+                source_updated_at: candidate.latestActivityAt,
+                last_error: null,
+                retry_after: null,
+                time_updated: now,
+              })
+              .where(active(now))
+              .returning({ id: table.session_id })
+              .get()
+            if (!updated) return false
+            if (!keepExistingReadyRollout) {
+              syncFtsInTransaction(db, {
+                sessionID: candidate.sessionID,
+                projectID: candidate.projectID,
+                slug: "",
+                title: "",
+                handoffSummary: "",
+                rolloutSummary: "",
+                keywords: [],
+                pointers: [],
+                status: "noop",
+              })
+            }
+            return true
+          })
+          if (!committedPrefsOnly) return { outcome: "skipped", hasGlobalSignals: false } as const
+          log.info("session personal preference signals extracted without project rollout", {
+            projectID: candidate.projectID,
+            sessionID: candidate.sessionID,
+            globalSignals: safeGlobalSignals.length,
+          })
+          return { outcome: "noop", hasGlobalSignals: true } as const
+        }
+
+        const slug = normalizeSlug(decision.slug, decision.title || candidate.title)
+        const safeTitle = sanitizeMemoryText(decision.title).replace(/[\r\n\t]+/g, " ").trim() || candidate.title
+        const safeHandoff = sanitizeMemoryText(decision.handoffSummary).replace(/[\r\n]+/g, " ").trim()
+        const safeSummary = sanitizeMemoryText(decision.rolloutSummary).trim()
+        const safeKeywords = [...new Set(decision.keywords.map((k) => sanitizeMemoryText(k).trim()).filter(Boolean))]
+        const safePointers = [...new Set(decision.pointers.map((p) => sanitizeMemoryText(p).trim()).filter(Boolean))]
+        const tokenCount = Token.estimate(`${safeTitle}\n${safeHandoff}\n${safeSummary}`)
+
+        const committed = Database.immediateTransaction(db => {
+          abort?.throwIfAborted()
           const now = Date.now()
-          const current = db.select({ status: table.extraction_status }).from(table).where(active(now)).get()
-          if (!current) return false
-          const keepExistingReadyRollout = current.status === "ready"
           const updated = db.update(table)
             .set({
               ...released,
               directory: candidate.directory,
-              ...(keepExistingReadyRollout
-                ? {}
-                : {
-                    slug: "",
-                    title: "",
-                    outcome: "",
-                    handoff_summary: "",
-                    rollout_summary: "",
-                    keywords: [],
-                    pointers: [],
-                    token_count: 0,
-                    extraction_status: "noop" as const,
-                    usage_count: 0,
-                    last_used_at: null,
-                  }),
+              slug,
+              title: safeTitle,
+              outcome: decision.outcome,
+              handoff_summary: safeHandoff,
+              rollout_summary: safeSummary,
+              keywords: safeKeywords,
+              pointers: safePointers,
               global_preference_signals: safeGlobalSignals,
+              token_count: tokenCount,
               source_updated_at: candidate.latestActivityAt,
+              extraction_status: "ready",
               last_error: null,
               retry_after: null,
               time_updated: now,
@@ -522,87 +592,31 @@ export namespace SessionRolloutMemory {
             .returning({ id: table.session_id })
             .get()
           if (!updated) return false
-          if (!keepExistingReadyRollout) {
-            syncFtsInTransaction(db, {
-              sessionID: candidate.sessionID,
-              projectID: candidate.projectID,
-              slug: "",
-              title: "",
-              handoffSummary: "",
-              rolloutSummary: "",
-              keywords: [],
-              pointers: [],
-              status: "noop",
-            })
-          }
-          return true
-        })
-        if (!committedPrefsOnly) return { outcome: "skipped", hasGlobalSignals: false }
-        log.info("session personal preference signals extracted without project rollout", {
-          projectID: candidate.projectID,
-          sessionID: candidate.sessionID,
-          globalSignals: safeGlobalSignals.length,
-        })
-        return { outcome: "noop", hasGlobalSignals: true }
-      }
-
-      const slug = normalizeSlug(decision.slug, decision.title || candidate.title)
-      const safeTitle = sanitizeMemoryText(decision.title).replace(/[\r\n\t]+/g, " ").trim() || candidate.title
-      const safeHandoff = sanitizeMemoryText(decision.handoffSummary).replace(/[\r\n]+/g, " ").trim()
-      const safeSummary = sanitizeMemoryText(decision.rolloutSummary).trim()
-      const safeKeywords = [...new Set(decision.keywords.map((k) => sanitizeMemoryText(k).trim()).filter(Boolean))]
-      const safePointers = [...new Set(decision.pointers.map((p) => sanitizeMemoryText(p).trim()).filter(Boolean))]
-      const tokenCount = Token.estimate(`${safeTitle}\n${safeHandoff}\n${safeSummary}`)
-
-      const committed = Database.immediateTransaction(db => {
-        const now = Date.now()
-        const updated = db.update(table)
-          .set({
-            ...released,
-            directory: candidate.directory,
+          syncFtsInTransaction(db, {
+            sessionID: candidate.sessionID,
+            projectID: candidate.projectID,
             slug,
             title: safeTitle,
-            outcome: decision.outcome,
-            handoff_summary: safeHandoff,
-            rollout_summary: safeSummary,
+            handoffSummary: safeHandoff,
+            rolloutSummary: safeSummary,
             keywords: safeKeywords,
             pointers: safePointers,
-            global_preference_signals: safeGlobalSignals,
-            token_count: tokenCount,
-            source_updated_at: candidate.latestActivityAt,
-            extraction_status: "ready",
-            last_error: null,
-            retry_after: null,
-            time_updated: now,
+            status: "ready",
           })
-          .where(active(now))
-          .returning({ id: table.session_id })
-          .get()
-        if (!updated) return false
-        syncFtsInTransaction(db, {
-          sessionID: candidate.sessionID,
-          projectID: candidate.projectID,
-          slug,
-          title: safeTitle,
-          handoffSummary: safeHandoff,
-          rolloutSummary: safeSummary,
-          keywords: safeKeywords,
-          pointers: safePointers,
-          status: "ready",
+          return true
         })
-        return true
-      })
 
-      if (!committed) return { outcome: "skipped", hasGlobalSignals: false }
-      log.info("session rollout summary extracted", {
-        projectID: candidate.projectID,
-        sessionID: candidate.sessionID,
-        slug,
-        outcome: decision.outcome,
-        tokenCount,
-        globalSignals: safeGlobalSignals.length,
+        if (!committed) return { outcome: "skipped", hasGlobalSignals: false } as const
+        log.info("session rollout summary extracted", {
+          projectID: candidate.projectID,
+          sessionID: candidate.sessionID,
+          slug,
+          outcome: decision.outcome,
+          tokenCount,
+          globalSignals: safeGlobalSignals.length,
+        })
+        return { outcome: "ready", hasGlobalSignals: safeGlobalSignals.length > 0 } as const
       })
-      return { outcome: "ready", hasGlobalSignals: safeGlobalSignals.length > 0 }
     } catch (error) {
       if (abort?.aborted) {
         throw error

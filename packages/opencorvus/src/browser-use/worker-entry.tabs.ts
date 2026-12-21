@@ -1,6 +1,6 @@
 import { awaitWithAbort } from "../util/abort"
-import type { Page, Request as PageRequest, CDPSession, Browser } from "playwright-core"
-import type { ManagedSession, PlaywrightCdpSession, ManagedTab, PlaywrightPage } from "./worker-entry.model"
+import type { Frame, Dialog, Page, Request as PageRequest, CDPSession, Browser } from "playwright-core"
+import type { ManagedSession, ExtensionSession, ManagedTab, PlaywrightPage } from "./worker-entry.model"
 import { sessionsById, pageOperations, ownerSessions } from "./worker-entry.registry"
 import {
   type BrowserSessionParams,
@@ -19,14 +19,17 @@ import { activeTabTarget, releaseOwnedBrowserResources } from "./execution"
 
 const identities = new WeakMap<Page, ReturnType<typeof readRealIdentity>>()
 
+async function extensionCommand(session: ManagedSession, method: "OpenCorvus.attachTab", tabId: number): Promise<{ targetId: string; tabId: number }>
+async function extensionCommand(session: ManagedSession, method: "OpenCorvus.detachTab", tabId: number): Promise<void>
 async function extensionCommand(
   session: ManagedSession,
   method: "OpenCorvus.attachTab" | "OpenCorvus.detachTab",
   tabId: number,
-) {
-  const channel: PlaywrightCdpSession = await session.browser.newBrowserCDPSession()
+): Promise<{ targetId: string; tabId: number } | void> {
+  const channel = await session.browser.newBrowserCDPSession() as ExtensionSession
   try {
-    return (await channel.send(method, { tabId })) as { targetId: string; tabId: number }
+    if (method === "OpenCorvus.attachTab") return await channel.send(method, { tabId })
+    await channel.send(method, { tabId })
   } finally {
     await channel.detach().catch(() => {})
   }
@@ -42,7 +45,7 @@ async function withMutation<T>(
 ) {
   signal.throwIfAborted()
   if (session.mode !== "extension" || tabId === undefined) return run()
-  const channel: PlaywrightCdpSession = await session.browser.newBrowserCDPSession()
+  const channel = await session.browser.newBrowserCDPSession() as ExtensionSession
   const id = randomUUID()
   try {
     await awaitWithAbort(channel.send("OpenCorvus.beginMutation", { tabId, id }), signal)
@@ -311,13 +314,13 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   }
   listen("requestfinished", (request) => finish(request, false))
   listen("requestfailed", (request) => finish(request, true))
-  listen("framenavigated", (frame: any) => {
+  listen("framenavigated", (frame: Frame) => {
     if (frame === page.mainFrame()) {
       tab.navigation++
       invalidateSnapshot(tab)
     }
   })
-  listen("dialog", async (dialog: any) => {
+  listen("dialog", async (dialog: Dialog) => {
     const decision = tab.dialogPolicy.decision
     const promptText = tab.dialogPolicy.promptText
     pushBounded(tab.dialogs, {

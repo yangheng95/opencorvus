@@ -34,16 +34,16 @@ export function withCausation<R>(causation: Causation, fn: () => R): R {
 type DurableSubscription = {
   durableID: string
   effect: "idempotent_by_occurrence"
-  requiresProjection?: (payload: Envelope<any>) => boolean
+  requiresProjection?: (payload: Envelope) => boolean
 }
 export type WildcardSubscription = DurableSubscription | { matches: (type: string) => boolean }
 
 export type Subscription = {
-  callback: (event: Envelope<any>) => unknown | Promise<unknown>
+  callback: (event: Envelope) => unknown | Promise<unknown>
   callbackIdentity: unknown
   matches?: (type: string) => boolean
   requiresProjection?: DurableSubscription["requiresProjection"]
-  transaction?: (event: Envelope<any>, db: Database.TxOrDb) => unknown
+  transaction?: (event: Envelope, db: Database.TxOrDb) => unknown
   id: string
   durable: boolean
   effectContract?: "idempotent_by_occurrence"
@@ -96,13 +96,13 @@ export const InstanceDisposed = BusEvent.define(
   }),
 )
 
-export function matchingSubscriptions(subscriptions: Map<any, Subscription[]>, key: string, type: string) {
+export function matchingSubscriptions(subscriptions: Map<string, Subscription[]>, key: string, type: string) {
   return (subscriptions.get(key) ?? []).filter(sub => !sub.matches || sub.matches(type))
 }
 
 async function dispatchPhase(
-  subscriptions: Map<any, Subscription[]>,
-  payload: Envelope<any>,
+  subscriptions: Map<string, Subscription[]>,
+  payload: Envelope,
   key: string,
   activity?: PublicationActivityState,
 ) {
@@ -154,8 +154,8 @@ async function dispatchPhase(
 }
 
 export async function dispatchTo(
-  subscriptions: Map<any, Subscription[]>,
-  payload: Envelope<any>,
+  subscriptions: Map<string, Subscription[]>,
+  payload: Envelope,
   activity?: PublicationActivityState,
 ) {
   if (payload.type === "*") {
@@ -183,7 +183,7 @@ export async function dispatchTo(
 
 export const state = createInstanceState(
   () => {
-    const subscriptions = new Map<any, Subscription[]>()
+    const subscriptions = new Map<string, Subscription[]>()
 
     return {
       subscriptions,

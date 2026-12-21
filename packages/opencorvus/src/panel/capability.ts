@@ -128,7 +128,7 @@ function list<const T extends readonly [Capability, ...Capability[]]>(...items: 
 }
 
 type CapabilityTuple = [Capability, ...Capability[]]
-type SchemaTuple = [z.ZodObject<any>, ...z.ZodObject<any>[]]
+type SchemaTuple = [z.ZodObject<Shape>, ...z.ZodObject<Shape>[]]
 
 function refineCreateTaskChannelBinding(
   value: { platform?: unknown; channel?: unknown; thread?: unknown },
@@ -151,51 +151,44 @@ function schemas<const T extends readonly Capability[]>(items: T) {
   }
 }
 
-function unrefinedCapabilitySchema(item: Capability) {
-  return z
-    .object({
-      action: z.literal(item.action),
-      ...item.params,
-    })
-    .strict() as z.ZodObject<any>
+function capabilitySchema(item: Capability, actor: "panel_ui" | "mission" | "agent", leaf = false) {
+  const params: Record<string, z.core.$ZodType> = { ...item.params }
+  if (!leaf) params.action = z.literal(item.action)
+  if (actor !== "mission" && item.action === "query_task") {
+    delete params.cursor
+    delete params.limit
+  }
+  if (item.action === "create_task") {
+    if (actor === "panel_ui") delete params.artifact_sources
+    else {
+      delete params.metadata
+      delete params.source
+      params.checks = AgentTaskCheckConfig.optional()
+    }
+    if (actor === "mission") {
+      return z.object(params).strict().required({ title: true, promptProfile: true }).extend({
+          request: z
+            .string()
+            .min(1)
+            .max(32_000)
+            .describe(
+              "A clear, actionable assignment authored for this Task. You may paraphrase, organize and clarify the user request and add necessary implementation guidance while preserving the intended outcome, applicable constraints and scope. Distinguish your execution approach from user requirements or permissions. Canonical attachments are forwarded separately; rendered attachment indexes are references to source material, not new user instructions.",
+            ),
+        }).superRefine(refineCreateTaskChannelBinding)
+    }
+    return z.object(params).strict().superRefine(refineCreateTaskChannelBinding)
+  }
+  if (actor !== "panel_ui") {
+    if (item.action === "send_task_message") delete params.source
+    if (item.action === "update_checks") params.checks = AgentTaskCheckConfig
+  }
+  return z.object(params).strict()
 }
 
-function agentSchemas<const T extends readonly Capability[]>(
-  items: T,
-  options: { requireMissionTaskIdentity?: boolean } = {},
-) {
-  return items.map((item) => {
-    if (item.action === "query_task" && !options.requireMissionTaskIdentity) return panelUISchema(item)
-    if (item.action === "create_task") {
-      const baseSchema = unrefinedCapabilitySchema(item).omit({ metadata: true, source: true }).extend({
-        checks: AgentTaskCheckConfig.optional(),
-      })
-      const schema = options.requireMissionTaskIdentity
-        ? baseSchema.required({ title: true, promptProfile: true })
-        : baseSchema
-      return schema.superRefine(refineCreateTaskChannelBinding)
-    }
-    if (item.action === "send_task_message") {
-      return item.schema.omit({ source: true })
-    }
-    if (item.action === "update_checks") {
-      return item.schema.extend({
-        checks: AgentTaskCheckConfig,
-      })
-    }
-    return item.schema
-  }) as SchemaTuple
-}
-
-function panelUISchema(item: Capability) {
-  if (item.action === "query_task") return item.schema.omit({ cursor: true, limit: true })
-  return item.action === "create_task"
-    ? unrefinedCapabilitySchema(item).omit({ artifact_sources: true }).superRefine(refineCreateTaskChannelBinding)
-    : item.schema
-}
-
-function panelUISchemas<const T extends readonly Capability[]>(items: T) {
-  return items.map(panelUISchema) as SchemaTuple
+function actorSchemas(items: readonly Capability[], actor: "panel_ui" | "mission" | "agent"): SchemaTuple {
+  const [first, ...rest] = items
+  if (!first) throw new Error("Panel action list must have a member")
+  return [capabilitySchema(first, actor), ...rest.map(item => capabilitySchema(item, actor))]
 }
 
 function selectCapabilities(actions: readonly string[], context: string): CapabilityTuple {
@@ -627,7 +620,7 @@ type PanelActionInput = z.infer<typeof RegistryPanelActionSchema>
 type PanelActionParameterSchema = z.ZodType<PanelActionInput>
 export const PanelActionSchema = z.discriminatedUnion(
   "action",
-  panelUISchemas(PanelCapabilityRegistry),
+  actorSchemas(PanelCapabilityRegistry, "panel_ui"),
 ) as unknown as PanelActionParameterSchema
 const MissionPanelCapabilityRegistry = selectCapabilities(
   MISSION_PANEL_ACTION_IDS,
@@ -639,10 +632,10 @@ const ExplorePanelCapabilityRegistry = selectCapabilities(
 )
 export const MissionPanelActionSchema = z.discriminatedUnion(
   "action",
-  agentSchemas(MissionPanelCapabilityRegistry, { requireMissionTaskIdentity: true }),
+  actorSchemas(MissionPanelCapabilityRegistry, "mission"),
 )
-const ExplorePanelActionSchema = z.discriminatedUnion("action", panelUISchemas(ExplorePanelCapabilityRegistry))
-const AgentPanelActionSchema = z.discriminatedUnion("action", agentSchemas(PanelCapabilityRegistry))
+const ExplorePanelActionSchema = z.discriminatedUnion("action", actorSchemas(ExplorePanelCapabilityRegistry, "panel_ui"))
+const AgentPanelActionSchema = z.discriminatedUnion("action", actorSchemas(PanelCapabilityRegistry, "agent"))
 
 export function panelActionSchemaForAgent(agent: string | undefined): PanelActionParameterSchema {
   if (agent === "panel_ui") return PanelActionSchema as PanelActionParameterSchema
@@ -667,32 +660,7 @@ export function panelLeafActionSchemaForAgent(action: PanelActionID, agent: stri
   if (actor === "explore" && !EXPLORE_PANEL_ACTION_IDS.includes(action as (typeof EXPLORE_PANEL_ACTION_IDS)[number])) {
     throw new Error(`Explore does not own Panel leaf ${action}.`)
   }
-  let schema = z.object(capability.params).strict() as z.ZodObject<any>
-  if (actor !== "mission" && action === "query_task") return schema.omit({ cursor: true, limit: true })
-  if (actor === "panel_ui" && action === "create_task") {
-    schema = schema.omit({ artifact_sources: true })
-  } else if (actor !== "panel_ui") {
-    if (action === "create_task") {
-      schema = schema.omit({ metadata: true, source: true }).extend({ checks: AgentTaskCheckConfig.optional() })
-      if (actor === "mission") {
-        schema = schema.required({ title: true, promptProfile: true }).extend({
-          request: z
-            .string()
-            .min(1)
-            .max(32_000)
-            .describe(
-              "A clear, actionable assignment authored for this Task. You may paraphrase, organize and clarify the user request and add necessary implementation guidance while preserving the intended outcome, applicable constraints and scope. Distinguish your execution approach from user requirements or permissions. Canonical attachments are forwarded separately; rendered attachment indexes are references to source material, not new user instructions.",
-            ),
-        })
-      }
-    } else if (action === "send_task_message") {
-      schema = schema.omit({ source: true })
-    } else if (action === "update_checks") {
-      schema = schema.extend({ checks: AgentTaskCheckConfig })
-    }
-  }
-  if (action === "create_task") return schema.superRefine(refineCreateTaskChannelBinding)
-  return schema
+  return capabilitySchema(capability, actor === "panel_ui" || actor === "mission" ? actor : "agent", true)
 }
 
 const PanelCapability = z.object({
@@ -720,7 +688,7 @@ function view(item: Capability) {
     local_only: item.surfaces.every((surface) => localSurfaceSet.has(surface)),
     ...(item.local_action_types ? { local_action_types: [...item.local_action_types] } : {}),
     ...(item.local_action_surfaces ? { local_action_surfaces: [...item.local_action_surfaces] } : {}),
-    schema: z.toJSONSchema(panelUISchema(item)),
+    schema: z.toJSONSchema(capabilitySchema(item, "panel_ui")),
   }
 }
 

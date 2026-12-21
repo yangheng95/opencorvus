@@ -40,7 +40,7 @@ export function durableOutboxExists(id: string) {
 
 export async function dispatchDurableTargets(
   acquireLease: (db: Database.TxOrDb, deliveryID: string, ownerID: string) => ControlLeaseAcquisition,
-  row: DurableRow, payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[], deferSettlement = false,
+  row: DurableRow, payload: Envelope, phase: DurablePhase, targets: DurableTarget[], deferSettlement = false,
 ) {
   const activeIDs = new Set(targets.map((target) => target.id))
   const deliveryOutcome = (subscriberID: string) =>

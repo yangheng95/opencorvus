@@ -11,7 +11,6 @@ import {
   ensureArtifactRoot,
   assertManagedDirectoryPath,
   assertTaskScope,
-  stageRecords,
 } from "./authority"
 import { exactStrings, removeExact } from "./filesystem"
 import { randomUUID } from "node:crypto"
@@ -49,10 +48,9 @@ export function stageOperations({ scope, stages, owner, track }: ExecutionContex
               treeDirectories[tree] = directory
             }
             const handle = Object.freeze({ id: randomUUID(), treeDirectories: Object.freeze(treeDirectories) })
-            const record = { execution: owner(), snapshotID, root, trees: Object.freeze([...trees]) }
+            const record = { handle, execution: owner(), snapshotID, root, trees: Object.freeze([...trees]) }
             assertTaskScope(scope)
-            stages.add(record)
-            stageRecords.set(handle, record)
+            stages.set(handle.id, record)
             return handle
           } catch (cause) {
             if (!rootCreated) throw cause

@@ -5,14 +5,14 @@
   "name": "Office Delivery",
   "label": "Office Delivery",
   "description": "Develops new source-backed PPTX presentations through parallel content and format planning plus the qualified Work Artifact lifecycle.",
-  "version": "2026.10.14.1",
+  "version": "2026.12.21.1",
   "product_pillars": [
     "work"
   ],
   "readme": "README.md",
   "selector": {
     "summary": "Use for a new editable PPTX presentation that requires traceable content, a real chart, fresh renders, and canonical validation.",
-    "selection_guidance": "Select Office Delivery only for a new PPTX presentation supported by the current office.presentation@1 profile. Do not select it for DOCX, XLSX, PDF, existing-presentation editing, or coordinated multi-format packs until those profiles are qualified.",
+    "selection_guidance": "Select Office Delivery only for a new PPTX presentation supported by the current office.presentation@1 profile. Do not select it for DOCX, XLSX, PDF, existing-presentation editing, or coordinated multi-format packs.",
     "instructions": "selector.md"
   },
   "capability_sets": {

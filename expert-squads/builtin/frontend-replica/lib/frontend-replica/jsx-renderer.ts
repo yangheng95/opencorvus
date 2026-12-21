@@ -1,4 +1,4 @@
-import { requireRenderableCapture } from "@opencorvus-ai/plugin"
+import { compiledWebpageReactAttribute, requireRenderableCapture } from "@opencorvus-ai/plugin"
 import {
   type SourceBounds,
   type SourceComponentPattern,
@@ -9,7 +9,7 @@ import {
   type SourceDomRegionMetric,
   type SourceNodeNamespace,
 } from "./project-model"
-import { findIrElement, domNodeFromIrNode, escapeHtmlText } from "./document-context"
+import { findIrElement, domNodeFromIrNode } from "./document-context"
 import {
   indent,
   toJsxTagName,
@@ -18,12 +18,9 @@ import {
   inertSourceAttributes,
   HTML_BOOLEAN_ATTRIBUTES,
   escapeHtmlAttribute,
-  isEventHandlerAttribute,
-  inertAttributeName,
-  isActiveSourceAttribute,
+  escapeHtmlText,
 } from "./dom-policy"
 import { decodeEntities } from "./project-values"
-import { compiledWebpageReactProperty } from "@opencorvus-ai/plugin"
 
 export function renderSourceDomProject(
   pageIr: unknown,
@@ -39,19 +36,15 @@ export function renderSourceDomProject(
     regionNameCounts: new Map(),
     currentImports,
     currentImportPrefix: "./source-dom/",
-    extractRegions: true,
     regionDepth: 0,
     maxRegionDepth: 6,
     maxRegionCount: 80,
-    omitSourceProvenanceAttributes: false,
   }
   const bodyLines = renderPageIrBodyJsx(pageIr, 3, context)
   const imports = Array.from(currentImports.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([componentName, importPath]) => `import { ${componentName} } from ${JSON.stringify(importPath)}`)
   const sourceDomPage = [
-    "// @ts-nocheck",
-    'import { sourceAttributesRef } from "./sourceDomRuntime"',
     ...imports,
     "",
     "export function SourceDomPage() {",
@@ -73,8 +66,19 @@ export function renderSourceDomProject(
 
 export function renderSourceDomRuntimeTs(): string {
   return [
+    'import { createElement, type ReactNode } from "react"',
+    "",
+    "export function SourceElement({ tag, attributes, ...children }: {",
+    "  tag: string",
+    "  attributes: Record<string, string>",
+    "  children?: ReactNode",
+    "  dangerouslySetInnerHTML?: { __html: string }",
+    "}) {",
+    "  return createElement(tag, { ref: sourceAttributesRef(attributes), ...children })",
+    "}",
+    "",
     "export function sourceAttributesRef(attributes: Record<string, string>) {",
-    "  return (element: HTMLElement | SVGElement | null) => {",
+    "  return (element: Element | null) => {",
     "    if (!element) return",
     "    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value)",
     "  }",
@@ -96,6 +100,22 @@ function renderPageIrBodyJsx(pageIr: unknown, indentLevel: number, context: Sour
   return rendered
 }
 
+// Other HTML, MathML and custom tags use createElement with their original names.
+const nativeTags = new Set(`a abbr address area article aside audio b bdi bdo blockquote br button canvas caption
+  cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form
+  h1 h2 h3 h4 h5 h6 header hgroup hr i iframe img input ins kbd label legend li main map mark menu meter nav object ol
+  optgroup option output p param picture pre progress q rp rt ruby s samp search section select slot small source span
+  strong sub summary sup table tbody td textarea tfoot th thead time tr track u ul video wbr svg animate animateMotion
+  animateTransform circle clipPath defs desc ellipse feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix
+  feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur
+  feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence filter
+  foreignObject g image line linearGradient marker mask metadata mpath path pattern polygon polyline radialGradient rect
+  set stop switch symbol text textPath tspan use view`.split(/\s+/))
+
+function importRuntime(context: SourceDomRenderContext, name: string) {
+  context.currentImports.set(name, context.regionDepth ? "../sourceDomRuntime" : "./sourceDomRuntime")
+}
+
 function renderDomNodeJsx(node: DomNode, indentLevel: number, context: SourceDomRenderContext): string[] {
   if (node.type === "text") {
     const text = node.data ?? ""
@@ -111,11 +131,16 @@ function renderDomNodeJsx(node: DomNode, indentLevel: number, context: SourceDom
     : undefined
   const children =
     namespaceFragment === undefined ? renderDomChildrenJsx(node.children ?? [], indentLevel + 1, context) : []
-  const attrText = renderJsxAttributes(tag, namespace, safeAttribs, context.omitSourceProvenanceAttributes)
+  const jsxTag = toJsxTagName(tag, namespace)
+  const native = namespace !== "mathml" && nativeTags.has(jsxTag)
+  const componentTag = native ? jsxTag : "SourceElement"
+  if (!native) importRuntime(context, "SourceElement")
+  const attrText = native
+    ? renderJsxAttributes(tag, namespace, safeAttribs, context)
+    : `tag={${JSON.stringify(tag)}} attributes={${JSON.stringify(inertSourceAttributes(namespace, tag, safeAttribs))}}`
   const innerHtmlAttribute =
     namespaceFragment === undefined ? "" : `dangerouslySetInnerHTML={{ __html: ${JSON.stringify(namespaceFragment)} }}`
   const allAttributes = [attrText, innerHtmlAttribute].filter(Boolean).join(" ")
-  const componentTag = toJsxTagName(tag, namespace)
   const open = `${indent(indentLevel)}<${componentTag}${allAttributes ? ` ${allAttributes}` : ""}`
   if (isHtmlVoidElement(namespace, tag) || children.length === 0) return [`${open} />`]
   return [`${open}>`, ...children, `${indent(indentLevel)}</${componentTag}>`]
@@ -141,17 +166,16 @@ function renderDomChildJsx(
 
 function renderExtractedSourceRegion(node: DomNode, context: SourceDomRenderContext): SourceRegionRenderRef {
   const componentName = allocateSourceRegionComponentName(node, context)
+  const filePath = `src/components/source-dom/${componentName}.tsx`
+  context.regionFiles.set(filePath, "") // Reserve this slot before extracting descendants.
   const parentImports = context.currentImports
   const parentPrefix = context.currentImportPrefix
   const parentDepth = context.regionDepth
-  const parentOmitSourceProvenanceAttributes = context.omitSourceProvenanceAttributes
   const imports = new Map<string, string>()
   context.currentImports = imports
   context.currentImportPrefix = "./"
   context.regionDepth = parentDepth + 1
-  context.omitSourceProvenanceAttributes = false
   const body = renderDomNodeJsx(node, 2, context)
-  context.omitSourceProvenanceAttributes = parentOmitSourceProvenanceAttributes
   context.regionDepth = parentDepth
   context.currentImportPrefix = parentPrefix
   context.currentImports = parentImports
@@ -160,8 +184,6 @@ function renderExtractedSourceRegion(node: DomNode, context: SourceDomRenderCont
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, importPath]) => `import { ${name} } from ${JSON.stringify(importPath)}`)
   const content = [
-    "// @ts-nocheck",
-    'import { sourceAttributesRef } from "../sourceDomRuntime"',
     ...nestedImports,
     "",
     `export function ${componentName}() {`,
@@ -171,7 +193,6 @@ function renderExtractedSourceRegion(node: DomNode, context: SourceDomRenderCont
     "}",
     "",
   ].join("\n")
-  const filePath = `src/components/source-dom/${componentName}.tsx`
   const bytes = Buffer.byteLength(content, "utf8")
   context.regionFiles.set(filePath, content)
   context.regionMetrics.push({
@@ -215,7 +236,7 @@ function sourceDomComplexity(bytes: number, elementCount: number): SourceDomRegi
 }
 
 function shouldExtractSourceRegion(node: DomNode, siblings: DomNode[], context: SourceDomRenderContext): boolean {
-  if (!context.extractRegions || context.regionDepth >= context.maxRegionDepth) return false
+  if (context.regionDepth >= context.maxRegionDepth) return false
   if (context.regionFiles.size >= context.maxRegionCount) return false
   if (node.type !== "tag") return false
   const tag = node.name?.toLowerCase() ?? ""
@@ -364,47 +385,24 @@ function renderJsxAttributes(
   tag: string,
   namespace: SourceNodeNamespace,
   attribs: Record<string, string>,
-  omitSourceProvenanceAttributes = false,
+  context: SourceDomRenderContext,
 ): string {
-  const parts: string[] = []
-  const refAttributes: Record<string, string> = {}
-  for (const [rawName, rawValue] of Object.entries(attribs)) {
-    if (omitSourceProvenanceAttributes && (rawName === "data-source-node-id" || rawName === "data-source-segment-id"))
-      continue
-    if (isEventHandlerAttribute(namespace, rawName)) {
-      const evidenceName = inertAttributeName("data-source-event", rawName)
-      parts.push(`${evidenceName}={${JSON.stringify(rawValue)}}`)
+  const props = new Map<string, string>()
+  const raw: Record<string, string> = Object.create(null)
+  for (const [name, value] of Object.entries(inertSourceAttributes(namespace, tag, attribs))) {
+    const attribute = compiledWebpageReactAttribute(namespace, tag, name, value)
+    if (attribute) {
+      props.set(attribute.name, JSON.stringify(attribute.value))
       continue
     }
-    const property = compiledWebpageReactProperty(namespace, rawName)
-    const name = property.property
-    if (!property.defined && !/^(?:aria|data)-/i.test(rawName)) {
-      if (!/^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(rawName)) {
-        throw new Error(`Compiled webpage attribute cannot be represented safely in JSX: ${rawName}`)
-      }
-      refAttributes[rawName] = rawValue
-      continue
+    if (!/^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(name)) {
+      throw new Error(`Compiled webpage attribute cannot be represented safely in JSX: ${name}`)
     }
-    if (name === "style") {
-      refAttributes[rawName] = rawValue
-      continue
-    }
-    if (property.boolean) {
-      parts.push(`${name}={true}`)
-      continue
-    }
-    if (property.overloadedBoolean && rawValue === "") {
-      parts.push(`${name}={true}`)
-      continue
-    }
-    if (isActiveSourceAttribute(namespace, tag, rawName, rawValue)) {
-      parts.push(`${inertAttributeName("data-source-inert", rawName)}={${JSON.stringify(rawValue)}}`)
-      continue
-    }
-    parts.push(`${name}={${JSON.stringify(rawValue)}}`)
+    raw[name] = value
   }
-  if (Object.keys(refAttributes).length > 0) {
-    parts.push(`ref={sourceAttributesRef(${JSON.stringify(refAttributes)})}`)
+  if (Object.keys(raw).length) {
+    importRuntime(context, "sourceAttributesRef")
+    props.set("ref", `sourceAttributesRef(${JSON.stringify(raw)})`)
   }
-  return parts.join(" ")
+  return [...props].map(([name, value]) => `${name}={${value}}`).join(" ")
 }

@@ -27,7 +27,7 @@ release/audit report. Those testing and audit outcomes belong to independent aud
 Review & Debug never edits independent audit-owned artifacts as a substitute for
 repairing product behavior.
 
-Before dispatch, select exactly one optional manifest workflow reference: `review-only`, `debug-repair`, or `visual-debug-repair`. Its nodes and edges are reference guidance; identity, capabilities and actual acceptance remain authoritative.
+Keep `review-only` read-only. Report findings, evidence and remaining uncertainty without assigning repairs. For explicitly authorized fixes, require a bounded reproduction, inspected review findings, proven cause and allocated paths before implementation. Independent code review and causal investigation may proceed concurrently.
 
 The Task creator must set `promptProfile: "review-debug"` before Task creation. A Task cannot change Expert Squad after creation. The creation reason is:
 

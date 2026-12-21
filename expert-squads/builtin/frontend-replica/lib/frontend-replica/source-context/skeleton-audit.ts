@@ -1,3 +1,4 @@
+import { countComputedStyleRules } from "./skeleton-css"
 import path from "node:path"
 import { type WebCloneSourceSkeletonAudit, WebCloneSourceSkeletonAuditSchema } from "./skeleton-model"
 import { readOptional, hasAllFiles } from "./skeleton-files"
@@ -44,7 +45,7 @@ export async function auditWebCloneSourceSkeleton(skeletonDir: string): Promise<
   const generatedProjectDetected = /package\.json|node_modules|bun run dev|web-clone-generated-runtime/.test(allText)
   const placeholderTextDetected = /__COMPILED_WEBPAGE_[A-Z0-9_]+__/.test(html)
   const hiddenSourceNodeDetected = /(?:class\s*=\s*["'][^"']*\bsf-hidden\b|data-oc-visually-hidden\s*=)/i.test(html)
-  const computedStyleRuleCount = (css.match(/\[data-source-node-id=/g) ?? []).length
+  const computedStyleRuleCount = countComputedStyleRules(criticalCss)
   const cssAssetBytes = Buffer.byteLength(fullSourceCss, "utf8")
 
   if (!hasHtml) findings.push("source-skeleton/index.html is missing or empty")

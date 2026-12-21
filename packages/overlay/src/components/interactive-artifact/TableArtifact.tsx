@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import {
   createSolidTable,
   flexRender,
@@ -281,7 +282,7 @@ export function TableArtifact(props: TableArtifactProps) {
                         tabIndex={editor() ? 0 : undefined}
                         onDblClick={event => { if (event.target === event.currentTarget) begin() }}
                         onKeyDown={event => {
-                          if (event.target === event.currentTarget && editor()?.ready && event.key === "Enter" && !event.isComposing) {
+                          if (event.target === event.currentTarget && editor()?.ready && event.key === "Enter" && !isImeKeyboardEvent(event)) {
                             event.preventDefault()
                             begin()
                           }

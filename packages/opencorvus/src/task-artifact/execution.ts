@@ -34,7 +34,7 @@ import { Filesystem } from "@/util/filesystem"
 import { readRegularFile } from "./verified-window"
 
 export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope): TaskArtifactStoreExecution {
-  const stages = new Set<StageRecord>()
+  const stages = new Map<string, StageRecord>()
   const materializations = new Map<string, MaterializationRecord>()
   const commitMaterializations = new Set<string>()
   const publications = new Map<string, TaskArtifactSnapshotIdentity>()
@@ -93,7 +93,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
           failures.push(cause)
         }
       }
-      const cleanup = [...[...stages].map((stage) => stage.root), ...materializations.keys(), ...commitMaterializations]
+      const cleanup = [...[...stages.values()].map((stage) => stage.root), ...materializations.keys(), ...commitMaterializations]
       stages.clear()
       materializations.clear()
       commitMaterializations.clear()

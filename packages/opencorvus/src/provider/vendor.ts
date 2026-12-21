@@ -11,7 +11,23 @@ import type { ProviderInfo } from "./model-schema"
 // Provider loader semantics synchronized from anomalyco/opencode
 // packages/opencode/src/provider/provider.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 
-export type CustomModelLoader = (sdk: any, modelID: string, options?: Record<string, unknown>) => Promise<any>
+import type { LanguageModel } from "ai"
+import type { LanguageModelProvider } from "./provider-declarations"
+export type CustomModelLoader = (sdk: LanguageModelProvider, modelID: string, options?: Record<string, unknown>) => Promise<LanguageModel>
+function callableProvider(value: LanguageModelProvider): value is LanguageModelProvider & ((modelID: string) => LanguageModel) {
+  return typeof value === "function"
+}
+
+function gitLabProvider(value: LanguageModelProvider): value is LanguageModelProvider & Pick<ReturnType<typeof createGitLab>, "agenticChat"> {
+  return "agenticChat" in value && typeof value.agenticChat === "function"
+}
+
+function endpoint(sdk: LanguageModelProvider, method: "chat" | "responses", modelID: string) {
+  const provider: LanguageModelProvider & Partial<Record<typeof method, (id: string) => LanguageModel>> = sdk
+  const load = provider[method]
+  if (!load) throw new TypeError(`Provider is missing ${method}`)
+  return load.call(sdk, modelID)
+}
 export type CredentialSource =
   | { kind: "process_env"; envVar: string }
   | { kind: "saved_auth" | "provider_config" | "provider_loader" | "embedded" }
@@ -66,7 +82,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     return {
       autoload: false,
       async getModel(sdk, modelID: string, _options?: Record<string, unknown>) {
-        return sdk.responses(modelID)
+        return endpoint(sdk, "responses", modelID)
       },
       options: {},
     }
@@ -95,9 +111,9 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       credentialSource: fallbackEnvKey ? { kind: "process_env", envVar: "AZURE_COGNITIVE_SERVICES_API_KEY" } : undefined,
       async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
         if (options?.["useCompletionUrls"]) {
-          return sdk.chat(modelID)
+          return endpoint(sdk, "chat", modelID)
         } else {
-          return sdk.responses(modelID)
+          return endpoint(sdk, "responses", modelID)
         }
       },
       options: {
@@ -112,9 +128,9 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       autoload: false,
       async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
         if (options?.["useCompletionUrls"]) {
-          return sdk.chat(modelID)
+          return endpoint(sdk, "chat", modelID)
         } else {
-          return sdk.responses(modelID)
+          return endpoint(sdk, "responses", modelID)
         }
       },
       options: {
@@ -382,6 +398,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       credentialSource: envKey ? { kind: "process_env", envVar: "AICORE_SERVICE_KEY" } : envServiceKey ? { kind: "saved_auth" } : undefined,
       options: envServiceKey ? { apiKey: envServiceKey, deploymentId, resourceGroup } : {},
       async getModel(sdk, modelID: string) {
+        if (!callableProvider(sdk)) throw new TypeError("SAP AI Core requires a callable provider")
         return sdk(modelID)
       },
     }
@@ -427,7 +444,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           ...(providerConfig?.options?.featureFlags || {}),
         },
       },
-      async getModel(sdk: ReturnType<typeof createGitLab>, modelID: string) {
+      async getModel(sdk, modelID: string) {
+        if (!gitLabProvider(sdk)) throw new TypeError("GitLab agenticChat is required")
         return sdk.agenticChat(modelID, {
           aiGatewayHeaders,
           featureFlags: {

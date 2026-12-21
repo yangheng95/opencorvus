@@ -12,38 +12,12 @@
 // bottom only on non-composer workspace surfaces (e.g. Mission Board) and hides
 // whenever Settings is open so it never overlaps scrolling configuration lists.
 
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
-import { appStore } from "../store/app"
-import { boardStore } from "../store/board"
-import { cardTreeStore } from "../store/card-tree"
-import { conversationAgentRecordsForSource } from "../store/conversation-agents"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { For, Show, createMemo, type JSX } from "solid-js"
 import { openConfigDialog } from "../services/config-dialog-control"
-import { loadProviderInfo } from "../services/config-load"
 import { hasOlderConversationHistory } from "../services/conversation"
-import { currentPermissionMode } from "../services/permission-mode"
-import {
-  loadSessionContextDiagnostics,
-  type ContextCategoryKey,
-  type SessionContextDiagnosticsReport,
-} from "../services/session-context"
-import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
-import { activeDirectory } from "../services/workspace"
-import {
-  conversationFactsVersion,
-  projectedConversationMessageFacts,
-  sessionThroughputState,
-} from "../services/tree-writer"
+import type { ContextCategoryKey } from "../services/session-context"
 import { formatDetailedCostUSD } from "../utils/format-usage"
-import {
-  deriveFloatingTelemetrySnapshot,
-  createContextRefreshQueue,
-  formatCacheHitPercent,
-  formatExactTokens,
-  latestPromptForSessionCards,
-  resolveConversationContextSessionTarget,
-  type TelemetryScope,
-} from "../utils/floating-status-telemetry"
+import { formatCacheHitPercent, formatExactTokens, type TelemetryScope } from "../utils/floating-status-telemetry"
 import {
   formatTokenRate,
   formatDurationCompact,
@@ -69,291 +43,22 @@ import {
   formatCategoryMeta,
 } from "./FloatingStatusHud.format"
 import { createCategoryRenderer } from "./FloatingStatusHud.categories"
+import { createHudReadings, type OpenPill } from "./hud-readings"
 
-const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
-const SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS = 4_000
-const SESSION_CONTEXT_LIVE_DEBOUNCE_MS = 900
-const LIVE_THROUGHPUT_TICK_MS = 250
 /** Ring geometry matching `dsh` ContextMeter.tsx: 14px viewBox, r=5.5, 2px stroke. */
 const RING_RADIUS = 5.5
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
-
-type OpenPill = "activity" | "usage" | "context" | null
 
 export interface FloatingStatusHudProps {
   variant: "composer" | "floating"
   goalHud?: () => JSX.Element
 }
 
-function activeConversationSessionTarget(): { sessionID: string; directory: string } | null {
-  return resolveConversationContextSessionTarget({
-    selectedSource: boardStore.selectedSource,
-    board: boardStore.board,
-    activeDirectory: activeDirectory(),
-  })
-}
-
 export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
-  const [openPill, setOpenPill] = createSignal<OpenPill>(null)
-  const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
-  const [usageReading, setUsageReading] = createSignal<{
-    authorityRevision: number
-    loadedAt: number
-    stats: UsageStatistics
-  }>()
-  const globalToday = () => {
-    const reading = usageReading()
-    return reading?.authorityRevision === captureApiAuthority().revision ? reading : undefined
-  }
-  const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
-  const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)
-  const [liveClockMs, setLiveClockMs] = createSignal(0)
-  const [expandedCategories, setExpandedCategories] = createSignal<Partial<Record<ContextCategoryKey, boolean>>>({})
-
-  let globalController: AbortController | undefined
-  let globalDebounceTimer: number | undefined
-  let lastContextLoadedKey = ""
-  let lastContextLoadedAt = 0
-
-  const selectedSource = createMemo(() => boardStore.selectedSource)
-  const sessionTarget = createMemo(() => activeConversationSessionTarget())
-
-  const agentInfo = createMemo(() => {
-    const source = selectedSource()
-    if (!source) return { active: 0, total: 0, signature: "" }
-    const records = conversationAgentRecordsForSource(source)
-    const sessions = new Map<string, string>()
-    const sigParts: string[] = []
-    for (const record of records) {
-      sessions.set(record.sessionID, record.status)
-      sigParts.push(`${record.sessionID}:${record.status}:${record.activity.length}`)
-    }
-    let active = 0
-    for (const status of sessions.values()) {
-      if (status === "running" || status === "pending") active += 1
-    }
-    return { active, total: sessions.size, signature: sigParts.join("|") }
-  })
-
-  const targetThroughputState = createMemo(() => {
-    const target = sessionTarget()
-    if (!target) return { live: null, latestSettled: null }
-    return sessionThroughputState(target.sessionID)
-  })
-
-  createEffect(() => {
-    const live = targetThroughputState().live
-    if (!live?.active || live.firstDeltaAt === null) return
-    setLiveClockMs(performance.now())
-    const timer = window.setInterval(() => {
-      setLiveClockMs(performance.now())
-    }, LIVE_THROUGHPUT_TICK_MS)
-    onCleanup(() => {
-      window.clearInterval(timer)
-    })
-  })
-
-  // Track message identities, settled usage revisions, and subagent execution
-  // state so tool completions within an existing message and child subagent
-  // progress both keep `sessionContext` current without polling.
-  const messageIdentity = createMemo(() => {
-    conversationFactsVersion()
-    const target = sessionTarget()
-    if (!target) return ""
-    return projectedConversationMessageFacts([target.sessionID]).map(message => message.id).sort().join(",")
-  })
-  const contextRefreshTarget = createMemo(
-    () => {
-      const target = sessionTarget()
-      const targetKey = appStore.connected && target ? JSON.stringify([captureApiAuthority().revision, target.sessionID, target.directory]) : ""
-      const settledPartID = target ? (targetThroughputState().latestSettled?.partID ?? "") : ""
-      const usageRev = targetKey
-        ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}:${settledPartID}`
-        : ""
-      const agentRev = targetKey ? agentInfo().signature : ""
-      return {
-        targetKey,
-        revision: targetKey
-          ? [
-              messageIdentity(),
-              usageRev,
-              agentRev,
-            ].join("::")
-          : "",
-      }
-    },
-    undefined,
-    { equals: (previous, next) => previous.targetKey === next.targetKey && previous.revision === next.revision },
-  )
-
-  const targetSessionPrompt = createMemo(() => {
-    conversationFactsVersion()
-    const target = sessionTarget()
-    if (!target) return undefined
-    return latestPromptForSessionCards(cardTreeStore.cards, target.sessionID)
-  })
-
-  const snapshot = createMemo(() => {
-    const rtThroughput = targetThroughputState()
-    return deriveFloatingTelemetrySnapshot({
-      preferredScope: preferredScope(),
-      hasSelectedConversation: !!selectedSource(),
-      sessionUsage: cardTreeStore.usageAggregate,
-      hasTargetSession: !!sessionTarget(),
-      targetSessionPrompt: targetSessionPrompt(),
-      sessionComposition: sessionContext()?.composition ?? null,
-      sessionThroughput: sessionContext()?.throughput ?? null,
-      sessionThroughputFetchedAt: sessionContextFetchedAt(),
-      liveThroughput: rtThroughput.live,
-      settledThroughput: rtThroughput.latestSettled,
-      liveNowMs: rtThroughput.live?.active && rtThroughput.live.firstDeltaAt !== null ? liveClockMs() : undefined,
-      globalToday: globalToday()?.stats.current.summary ?? null,
-      composerModel: appStore.composerModel,
-      providerCatalog: appStore.providerCatalog,
-      activeAgentCount: agentInfo().active,
-      totalAgentCount: agentInfo().total,
-      gitBranch: typeof boardStore.vcs?.branch === "string" ? boardStore.vcs.branch : "",
-      permissionMode: currentPermissionMode() ?? null,
-    })
-  })
-
-  function cancelGlobalRefresh(): void {
-    if (globalDebounceTimer !== undefined) {
-      window.clearTimeout(globalDebounceTimer)
-      globalDebounceTimer = undefined
-    }
-    globalController?.abort()
-    globalController = undefined
-  }
-
-  const contextRefresh = createContextRefreshQueue(readSessionContext, SESSION_CONTEXT_LIVE_DEBOUNCE_MS, (run, ms) => {
-    const timer = window.setTimeout(run, ms)
-    return () => window.clearTimeout(timer)
-  })
-
-  async function refreshGlobalToday(force = false): Promise<void> {
-    if (!appStore.connected) return
-    const cached = globalToday()
-    if (!force && cached && Date.now() - cached.loadedAt < GLOBAL_USAGE_SOFT_DEBOUNCE_MS) return
-    cancelGlobalRefresh()
-    const controller = new AbortController()
-    globalController = controller
-    const authority = captureApiAuthority()
-    try {
-      const stats = await loadUsageStatistics({
-        period: "day",
-        signal: controller.signal,
-        authority,
-      })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setUsageReading({ authorityRevision: authority.revision, loadedAt: Date.now(), stats })
-    } catch {
-      // Keep previous reading quietly if unavailable.
-    } finally {
-      if (globalController === controller) globalController = undefined
-    }
-  }
-
-  function refreshSessionContext(force = true) {
-    const currentTarget = contextRefreshTarget()
-    const cacheKey = `${currentTarget.targetKey}:${currentTarget.revision}`
-    if (
-      !force &&
-      sessionContext() &&
-      snapshot().activeAgentCount === 0 &&
-      lastContextLoadedKey === cacheKey &&
-      Date.now() - lastContextLoadedAt < SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS
-    ) {
-      return
-    }
-    contextRefresh.request(false)
-  }
-
-  async function readSessionContext(signal: AbortSignal) {
-    const currentTarget = contextRefreshTarget()
-    const cacheKey = `${currentTarget.targetKey}:${currentTarget.revision}`
-    const target = sessionTarget()
-    if (!appStore.connected || !target) {
-      setSessionContext(null)
-      lastContextLoadedKey = ""
-      lastContextLoadedAt = 0
-      return
-    }
-    const authority = captureApiAuthority()
-    const requestStartedAt = performance.now()
-    try {
-      const report = await loadSessionContextDiagnostics({
-        sessionID: target.sessionID,
-        directory: target.directory,
-        signal,
-        authority,
-      })
-      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setSessionContext(report)
-      setSessionContextFetchedAt(requestStartedAt)
-      lastContextLoadedKey = cacheKey
-      lastContextLoadedAt = Date.now()
-    } catch {
-      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setSessionContext(null)
-      setSessionContextFetchedAt(0)
-    }
-  }
-
-  createEffect(() => {
-    if (!appStore.connected) {
-      cancelGlobalRefresh()
-      contextRefresh.cancel()
-      return
-    }
-    void refreshGlobalToday(false)
-  })
-
-  createEffect(() => {
-    const tokens = cardTreeStore.usageAggregate.tokens
-    if (!appStore.connected || tokens <= 0) return
-    if (globalDebounceTimer !== undefined) window.clearTimeout(globalDebounceTimer)
-    globalDebounceTimer = window.setTimeout(() => {
-      globalDebounceTimer = undefined
-      void refreshGlobalToday(false)
-    }, GLOBAL_USAGE_SOFT_DEBOUNCE_MS)
-  })
-
-  createEffect(
-    on(contextRefreshTarget, (current, previous) => {
-      if (current.targetKey !== previous?.targetKey) {
-        contextRefresh.cancel()
-        setSessionContext(null)
-        setSessionContextFetchedAt(0)
-        setExpandedCategories({})
-        void refreshSessionContext(true)
-        return
-      }
-      contextRefresh.request(agentInfo().active > 0 && sessionContext() !== null)
-    }),
-  )
-
-  createEffect(
-    on([openPill, () => snapshot().effectiveScope], ([active, scope]) => {
-      if (active === null) return
-      if (active === "context" && appStore.connected && !appStore.providerCatalog) {
-        void loadProviderInfo().catch(() => {
-          // The measured input count remains available without a confirmed limit.
-        })
-      }
-      if (active === "activity" || active === "context" || scope === "session") {
-        void refreshSessionContext(false)
-      }
-      if (active === "usage" && scope === "global") {
-        void refreshGlobalToday(false)
-      }
-    }),
-  )
-
-  onCleanup(() => {
-    cancelGlobalRefresh()
-    contextRefresh.cancel()
-  })
+  const {
+    openPill, setOpenPill, setPreferredScope, sessionContext, expandedCategories, setExpandedCategories, snapshot,
+    refreshGlobalToday, refreshSessionContext,
+  } = createHudReadings()
 
   const locale = createMemo(() => localeTag())
   const liveRunning = createMemo(() => snapshot().activeAgentCount > 0)

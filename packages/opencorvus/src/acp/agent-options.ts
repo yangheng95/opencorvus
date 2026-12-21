@@ -142,7 +142,7 @@ export function modelVariants(options: Map<string, ModelOption>, model: ModelOpt
   return variants
 }
 
-export function buildAvailableModels(providers: Array<{ id: string; name: string; models: Record<string, any> }>) {
+export function buildAvailableModels(providers: Array<{ id: string; name: string; models: Record<string, Provider.Model> }>) {
   const options = new Map<string, ModelOption>()
   for (const provider of sortProvidersByName(providers)) {
     for (const model of Provider.sort(Object.values(provider.models))) {

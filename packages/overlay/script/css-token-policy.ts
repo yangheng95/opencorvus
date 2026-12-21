@@ -34,6 +34,10 @@ const contrastPairs = [
   ["--text-on-danger", "--danger-fill"],
   ["--text-on-danger", "--danger-fill-hover"],
   ["--text-muted", "--surface-inset"],
+  ["--text-on-accent", "--accent"],
+  ["--text-muted", "--surface-hover"],
+  ["--bad", "--surface-inset"],
+  ["--good", "--surface-inset"],
 ] as const
 
 export function checkThemeContrast(theme: string, tokens: ReadonlyMap<string, string>) {
@@ -47,8 +51,8 @@ export function checkThemeContrast(theme: string, tokens: ReadonlyMap<string, st
 
   return contrastPairs.map(([foreground, background]) => {
     const ratio = contrastRatio(resolve(foreground), resolve(background))
-    if (ratio < 4.5) {
-      throw new Error(`${theme}: ${foreground} on ${background} has contrast ${ratio}:1, requires at least 4.5:1`)
+    if (ratio < 4.69) {
+      throw new Error(`${theme}: ${foreground} on ${background} has contrast ${ratio}:1, requires at least 4.69:1`)
     }
     return { foreground, background, ratio }
   })

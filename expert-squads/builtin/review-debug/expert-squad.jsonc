@@ -5,7 +5,7 @@
   "name": "Review & Debug",
   "label": "Review & Debug",
   "description": "Evidence-backed product review, root-cause debugging, product-source repair, and independent repair verification through durable catalog facts and visible narrative Turn summaries.",
-  "version": "2026.12.13.1",
+  "version": "2026.12.21.1",
   "product_pillars": [
     "code"
   ],
@@ -110,7 +110,7 @@
       },
       "debug-repair": {
         "label": "Planned Parallel Debug and Repair",
-        "description": "One Planner fixes reproduction, ownership, and acceptance before code review, root-cause proof, and repair execute as independent workers.",
+        "description": "Independent review and causal investigation inform authorized repair and verification against the original reproduction.",
         "nodes": {
           "review-debug-planner": {
             "agent_id": "review-debug-planner",
@@ -133,16 +133,17 @@
           },
           "review-debug-repair-implementer": {
             "agent_id": "review-debug-repair-implementer",
-            "description": "Repairs the Planner-proven fault boundary and runs repair-owned checks.",
+            "description": "Repairs the proven fault in authorized paths and runs focused checks.",
             "depends_on": [
-              "review-debug-planner"
+              "review-debug-code-reviewer",
+              "review-debug-root-cause-investigator"
             ]
           }
         }
       },
       "visual-debug-repair": {
         "label": "Planned Parallel Graphical Debug and Repair",
-        "description": "One Planner binds real rendered evidence and repair ownership before code, cause, and implementation workers execute in parallel; no separate visual-review Agent exists.",
+        "description": "Independent review and causal investigation inform authorized repair and verification against the original reproduction.",
         "nodes": {
           "review-debug-planner": {
             "agent_id": "review-debug-planner",
@@ -167,7 +168,8 @@
             "agent_id": "review-debug-repair-implementer",
             "description": "Repairs the graphical fault and captures fresh real-page evidence in owned paths.",
             "depends_on": [
-              "review-debug-planner"
+              "review-debug-code-reviewer",
+              "review-debug-root-cause-investigator"
             ]
           }
         }

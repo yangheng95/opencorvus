@@ -1,3 +1,4 @@
+import type { ToolPart } from "@opencorvus-ai/sdk"
 import type { CardNode } from "./card-tree"
 import { selectedConversationDirectory } from "../store/board"
 import { describeToolPart, displayToolArguments, toolNameKey } from "./tool"
@@ -27,17 +28,18 @@ function requirePositiveFiniteTimestamp(value: unknown, label: string): number {
 }
 
 /** Build a transient CardNode for a tool part so every tool shares the same card chrome. */
-export function toolToCardNode(part: any): CardNode {
+export function toolToCardNode(part: ToolPart): CardNode {
   const id = requireNonEmptyString(part?.id, "tool part id")
   const toolName = requireNonEmptyString(part?.tool, `tool part ${id} tool`)
-  const state = typeof part?.state === "object" && part.state !== null ? part.state : {}
+  const state = part.state
   const status = describeToolPart(part)?.status
   const key = toolNameKey(toolName)
-  const args = displayToolArguments(toolName, state.input, state, selectedConversationDirectory())
+  const args = displayToolArguments(toolName, state?.input, state, selectedConversationDirectory())
   const title = TODO_CARD_TITLE_KEYS[key] || toolName
   const time = requirePositiveFiniteTimestamp(state?.time?.start, `tool part ${id} start time`)
-  const timeCompleted = positiveFiniteTimestamp(state?.time?.end)
-  if (state?.time?.end !== undefined && timeCompleted === undefined) {
+  const end = state?.time && "end" in state.time ? state.time.end : undefined
+  const timeCompleted = positiveFiniteTimestamp(end)
+  if (end !== undefined && timeCompleted === undefined) {
     throw new Error(`tool part ${id} end time missing positive timestamp`)
   }
   if (timeCompleted !== undefined && timeCompleted <= time) {

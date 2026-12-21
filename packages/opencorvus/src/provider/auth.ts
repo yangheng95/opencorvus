@@ -24,13 +24,17 @@ export namespace ProviderAuth {
   export const Scope = z.enum(["project", "global"])
   export type Scope = z.infer<typeof Scope>
 
-  async function createState(hooks: Awaited<ReturnType<typeof Plugin.list>>) {
-    const methods = pipe(
+  function methodsFor(hooks: Awaited<ReturnType<typeof Plugin.list>>) {
+    return pipe(
       hooks,
       filter((x) => x.auth?.provider !== undefined),
       map((x) => [x.auth!.provider, x.auth!] as const),
       fromEntries(),
     )
+  }
+
+  async function createState(hooks: Awaited<ReturnType<typeof Plugin.list>>) {
+    const methods = methodsFor(hooks)
     // Keyed by flow occurrence ID, never by provider: the executor is the
     // plugin's live closure (PKCE material a restart cannot resurrect), and
     // the durable occurrence in ProviderOAuthFlowStore is what identifies it.
@@ -66,7 +70,7 @@ export namespace ProviderAuth {
     current.executors.clear()
   }
 
-  const projectState = createInstanceState(() => Plugin.list().then(createState), disposeState, "provider-auth")
+  const projectState = createInstanceState(() => createState([]), disposeState, "provider-auth")
   const globalState = lazy(() => Plugin.listGlobalProviderHooks().then(createState))
   let globalStateOverrideForTest: ReturnType<typeof createState> | undefined
   let projectStateOverrideForTest: ReturnType<typeof createState> | undefined
@@ -74,7 +78,12 @@ export namespace ProviderAuth {
   function state(scope: Scope = "project") {
     if (scope === "global" && globalStateOverrideForTest) return globalStateOverrideForTest
     if (scope === "project" && projectStateOverrideForTest) return projectStateOverrideForTest
-    return scope === "global" ? globalState() : projectState()
+    if (scope === "global") return globalState()
+    // The callback executor belongs to the admitted flow, even across a
+    // selection change. New authorizations use the mounted methods.
+    return projectState().then(async ({ executors }) => ({
+      executors, methods: methodsFor(await Plugin.list()),
+    }))
   }
 
   /**
@@ -699,7 +708,7 @@ export namespace ProviderAuth {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        auth.revoke(current as any),
+        auth.revoke(current),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Credential revocation timed out")), 5_000)
           timer.unref?.()

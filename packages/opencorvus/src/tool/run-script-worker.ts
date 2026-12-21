@@ -1,3 +1,4 @@
+import { buildSandboxBootstrapJs } from "./run-script-bootstrap"
 import releaseVariant from "@jitl/quickjs-wasmfile-release-sync"
 import {
   newQuickJSWASMModuleFromVariant,
@@ -8,13 +9,18 @@ import {
 import { transform as transformTypeScript } from "sucrase"
 import { parentPort, workerData } from "node:worker_threads"
 import {
-  type PtcToolDescriptor,
+  MAX_RPC_CALLS,
   type RpcResponse,
   type ScriptInput,
   type SandboxOutcome,
   type WorkerMessage,
 } from "./run-script-protocol"
 
+// Each stream reserves room for one final omission record. Count the
+// separators that the host inserts, including between empty console calls.
+const LOG_FRAME_BYTES = 256 * 1024
+const LOG_NOTICE_BYTES = 128
+const RPC_REQUEST_BYTES = 512 * 1024
 const MAX_ACTIVE_TIMERS = 256
 const MAX_SANDBOX_MEMORY_BYTES = 64 * 1024 * 1024
 const SANDBOX_WASM_MEMORY_PAGES = MAX_SANDBOX_MEMORY_BYTES / (64 * 1024)
@@ -45,888 +51,6 @@ function compileSandboxUserFunction(userCode: string): string {
   }
 }
 
-const PURE_MEMORY_WEB_GLOBALS_JS = String.raw`
-  (function installWebGlobals(g) {
-    const B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const B64_LOOKUP = new Int16Array(128).fill(-1);
-    for (let i = 0; i < B64_CHARS.length; i++) {
-      B64_LOOKUP[B64_CHARS.charCodeAt(i)] = i;
-    }
-
-    if (typeof g.btoa !== "function") {
-      g.btoa = function btoa(input) {
-        const str = String(input);
-        let out = "";
-        for (let i = 0; i < str.length; i += 3) {
-          const c1 = str.charCodeAt(i);
-          const has2 = i + 1 < str.length;
-          const has3 = i + 2 < str.length;
-          const c2 = has2 ? str.charCodeAt(i + 1) : 0;
-          const c3 = has3 ? str.charCodeAt(i + 2) : 0;
-          if (c1 > 0xff || c2 > 0xff || c3 > 0xff) {
-            throw new Error("InvalidCharacterError: btoa input contains characters outside Latin1 range");
-          }
-          const triplet = (c1 << 16) | (c2 << 8) | c3;
-          out += B64_CHARS[(triplet >> 18) & 0x3f];
-          out += B64_CHARS[(triplet >> 12) & 0x3f];
-          out += has2 ? B64_CHARS[(triplet >> 6) & 0x3f] : "=";
-          out += has3 ? B64_CHARS[triplet & 0x3f] : "=";
-        }
-        return out;
-      };
-    }
-
-    if (typeof g.atob !== "function") {
-      g.atob = function atob(input) {
-        let str = String(input).replace(/[\t\n\f\r ]+/g, "");
-        if (str.length % 4 === 0) {
-          if (str.endsWith("==")) str = str.slice(0, -2);
-          else if (str.endsWith("=")) str = str.slice(0, -1);
-        }
-        if (str.length % 4 === 1) {
-          throw new Error("InvalidCharacterError: invalid base64 string length");
-        }
-        let out = "";
-        let buffer = 0;
-        let bits = 0;
-        for (let i = 0; i < str.length; i++) {
-          const code = str.charCodeAt(i);
-          const val = code < 128 ? B64_LOOKUP[code] : -1;
-          if (val < 0) {
-            throw new Error("InvalidCharacterError: invalid base64 character");
-          }
-          buffer = (buffer << 6) | val;
-          bits += 6;
-          if (bits >= 8) {
-            bits -= 8;
-            out += String.fromCharCode((buffer >> bits) & 0xff);
-          }
-        }
-        return out;
-      };
-    }
-
-    if (typeof g.TextEncoder !== "function") {
-      class TextEncoder {
-        get encoding() {
-          return "utf-8";
-        }
-        encode(input = "") {
-          const str = String(input);
-          const bytes = [];
-          for (let i = 0; i < str.length; i++) {
-            let cp = str.charCodeAt(i);
-            if (cp >= 0xd800 && cp <= 0xdbff) {
-              if (i + 1 < str.length) {
-                const low = str.charCodeAt(i + 1);
-                if (low >= 0xdc00 && low <= 0xdfff) {
-                  cp = ((cp - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
-                  i++;
-                } else {
-                  cp = 0xfffd;
-                }
-              } else {
-                cp = 0xfffd;
-              }
-            } else if (cp >= 0xdc00 && cp <= 0xdfff) {
-              cp = 0xfffd;
-            }
-            if (cp <= 0x7f) {
-              bytes.push(cp);
-            } else if (cp <= 0x7ff) {
-              bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
-            } else if (cp <= 0xffff) {
-              bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
-            } else {
-              bytes.push(
-                0xf0 | (cp >> 18),
-                0x80 | ((cp >> 12) & 0x3f),
-                0x80 | ((cp >> 6) & 0x3f),
-                0x80 | (cp & 0x3f),
-              );
-            }
-          }
-          return new Uint8Array(bytes);
-        }
-        encodeInto(source, destination) {
-          if (!(destination instanceof Uint8Array)) {
-            throw new TypeError("TextEncoder.encodeInto destination must be a Uint8Array");
-          }
-          const str = String(source);
-          let read = 0;
-          let written = 0;
-          while (read < str.length) {
-            let cp = str.charCodeAt(read);
-            let units = 1;
-            if (cp >= 0xd800 && cp <= 0xdbff && read + 1 < str.length) {
-              const low = str.charCodeAt(read + 1);
-              if (low >= 0xdc00 && low <= 0xdfff) {
-                cp = ((cp - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
-                units = 2;
-              } else {
-                cp = 0xfffd;
-              }
-            } else if (cp >= 0xd800 && cp <= 0xdfff) {
-              cp = 0xfffd;
-            }
-            const needed = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
-            if (written + needed > destination.length) break;
-            if (needed === 1) {
-              destination[written++] = cp;
-            } else if (needed === 2) {
-              destination[written++] = 0xc0 | (cp >> 6);
-              destination[written++] = 0x80 | (cp & 0x3f);
-            } else if (needed === 3) {
-              destination[written++] = 0xe0 | (cp >> 12);
-              destination[written++] = 0x80 | ((cp >> 6) & 0x3f);
-              destination[written++] = 0x80 | (cp & 0x3f);
-            } else {
-              destination[written++] = 0xf0 | (cp >> 18);
-              destination[written++] = 0x80 | ((cp >> 12) & 0x3f);
-              destination[written++] = 0x80 | ((cp >> 6) & 0x3f);
-              destination[written++] = 0x80 | (cp & 0x3f);
-            }
-            read += units;
-          }
-          return { read, written };
-        }
-      }
-      g.TextEncoder = TextEncoder;
-    }
-
-    if (typeof g.TextDecoder !== "function") {
-      class TextDecoder {
-        constructor(label = "utf-8", options = {}) {
-          const normalized = String(label).trim().toLowerCase();
-          if (normalized !== "utf-8" && normalized !== "utf8") {
-            throw new RangeError("TextDecoder only supports utf-8 in QuickJS sandbox");
-          }
-          this._fatal = Boolean(options && options.fatal);
-          this._ignoreBOM = Boolean(options && options.ignoreBOM);
-        }
-        get encoding() {
-          return "utf-8";
-        }
-        get fatal() {
-          return this._fatal;
-        }
-        get ignoreBOM() {
-          return this._ignoreBOM;
-        }
-        decode(input) {
-          if (input === undefined) return "";
-          let bytes;
-          if (input instanceof Uint8Array) {
-            bytes = input;
-          } else if (input instanceof ArrayBuffer) {
-            bytes = new Uint8Array(input);
-          } else if (ArrayBuffer.isView(input)) {
-            bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-          } else {
-            throw new TypeError("TextDecoder.decode input must be an ArrayBuffer or ArrayBufferView");
-          }
-          let i = 0;
-          if (!this._ignoreBOM && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-            i = 3;
-          }
-          let out = "";
-          const failOrReplace = () => {
-            if (this._fatal) throw new TypeError("Invalid UTF-8 byte sequence");
-            out += "\ufffd";
-          };
-          while (i < bytes.length) {
-            const b1 = bytes[i++];
-            if (b1 <= 0x7f) {
-              out += String.fromCharCode(b1);
-            } else if (b1 >= 0xc2 && b1 <= 0xdf) {
-              if (i >= bytes.length || (bytes[i] & 0xc0) !== 0x80) {
-                failOrReplace();
-                continue;
-              }
-              const b2 = bytes[i++];
-              out += String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f));
-            } else if (b1 >= 0xe0 && b1 <= 0xef) {
-              if (i + 1 >= bytes.length) {
-                failOrReplace();
-                continue;
-              }
-              const b2 = bytes[i];
-              const b3 = bytes[i + 1];
-              const invalid =
-                (b2 & 0xc0) !== 0x80 ||
-                (b3 & 0xc0) !== 0x80 ||
-                (b1 === 0xe0 && b2 < 0xa0) ||
-                (b1 === 0xed && b2 >= 0xa0);
-              if (invalid) {
-                failOrReplace();
-                continue;
-              }
-              i += 2;
-              out += String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
-            } else if (b1 >= 0xf0 && b1 <= 0xf4) {
-              if (i + 2 >= bytes.length) {
-                failOrReplace();
-                continue;
-              }
-              const b2 = bytes[i];
-              const b3 = bytes[i + 1];
-              const b4 = bytes[i + 2];
-              const invalid =
-                (b2 & 0xc0) !== 0x80 ||
-                (b3 & 0xc0) !== 0x80 ||
-                (b4 & 0xc0) !== 0x80 ||
-                (b1 === 0xf0 && b2 < 0x90) ||
-                (b1 === 0xf4 && b2 >= 0x90);
-              if (invalid) {
-                failOrReplace();
-                continue;
-              }
-              i += 3;
-              const cp = ((b1 & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
-              const adj = cp - 0x10000;
-              out += String.fromCharCode(0xd800 + (adj >> 10), 0xdc00 + (adj & 0x3ff));
-            } else {
-              failOrReplace();
-            }
-          }
-          return out;
-        }
-      }
-      g.TextDecoder = TextDecoder;
-    }
-
-    function decodeQueryComponent(raw) {
-      const plusDecoded = raw.replace(/\+/g, " ");
-      try {
-        return decodeURIComponent(plusDecoded);
-      } catch {
-        return plusDecoded;
-      }
-    }
-
-    function encodeQueryComponent(str) {
-      return encodeURIComponent(str)
-        .replace(/%20/g, "+")
-        .replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-    }
-
-    if (typeof g.URLSearchParams !== "function") {
-      class URLSearchParams {
-        constructor(init = "") {
-          this._list = [];
-          this._onUpdate = null;
-          if (typeof init === "string") {
-            this._parseFromString(init.startsWith("?") ? init.slice(1) : init);
-          } else if (init instanceof URLSearchParams) {
-            for (const [k, v] of init._list) this._list.push([k, v]);
-          } else if (Array.isArray(init) || (init && typeof init[Symbol.iterator] === "function")) {
-            for (const pair of init) {
-              if (!pair || typeof pair !== "object" || pair.length !== 2) {
-                throw new TypeError("URLSearchParams sequence items must be [name, value] pairs");
-              }
-              this._list.push([String(pair[0]), String(pair[1])]);
-            }
-          } else if (init && typeof init === "object") {
-            for (const key of Object.keys(init)) {
-              this._list.push([String(key), String(init[key])]);
-            }
-          }
-        }
-        _parseFromString(query) {
-          this._list.length = 0;
-          if (!query) return;
-          const parts = query.split("&");
-          for (let i = 0; i < parts.length; i++) {
-            const part = parts[i];
-            if (!part) continue;
-            const eq = part.indexOf("=");
-            if (eq === -1) {
-              this._list.push([decodeQueryComponent(part), ""]);
-            } else {
-              this._list.push([decodeQueryComponent(part.slice(0, eq)), decodeQueryComponent(part.slice(eq + 1))]);
-            }
-          }
-        }
-        _notify() {
-          if (typeof this._onUpdate === "function") this._onUpdate();
-        }
-        get size() {
-          return this._list.length;
-        }
-        append(name, value) {
-          this._list.push([String(name), String(value)]);
-          this._notify();
-        }
-        delete(name, value) {
-          const key = String(name);
-          const hasVal = arguments.length > 1 && value !== undefined;
-          const targetVal = hasVal ? String(value) : "";
-          this._list = this._list.filter(([k, v]) => k !== key || (hasVal && v !== targetVal));
-          this._notify();
-        }
-        get(name) {
-          const key = String(name);
-          for (let i = 0; i < this._list.length; i++) {
-            if (this._list[i][0] === key) return this._list[i][1];
-          }
-          return null;
-        }
-        getAll(name) {
-          const key = String(name);
-          const out = [];
-          for (let i = 0; i < this._list.length; i++) {
-            if (this._list[i][0] === key) out.push(this._list[i][1]);
-          }
-          return out;
-        }
-        has(name, value) {
-          const key = String(name);
-          const hasVal = arguments.length > 1 && value !== undefined;
-          const targetVal = hasVal ? String(value) : "";
-          for (let i = 0; i < this._list.length; i++) {
-            if (this._list[i][0] === key && (!hasVal || this._list[i][1] === targetVal)) return true;
-          }
-          return false;
-        }
-        set(name, value) {
-          const key = String(name);
-          const val = String(value);
-          let updated = false;
-          const next = [];
-          for (let i = 0; i < this._list.length; i++) {
-            if (this._list[i][0] === key) {
-              if (!updated) {
-                next.push([key, val]);
-                updated = true;
-              }
-            } else {
-              next.push(this._list[i]);
-            }
-          }
-          if (!updated) next.push([key, val]);
-          this._list = next;
-          this._notify();
-        }
-        sort() {
-          this._list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-          this._notify();
-        }
-        toString() {
-          return this._list.map(([k, v]) => encodeQueryComponent(k) + "=" + encodeQueryComponent(v)).join("&");
-        }
-        *entries() {
-          for (let i = 0; i < this._list.length; i++) {
-            yield [this._list[i][0], this._list[i][1]];
-          }
-        }
-        *keys() {
-          for (let i = 0; i < this._list.length; i++) yield this._list[i][0];
-        }
-        *values() {
-          for (let i = 0; i < this._list.length; i++) yield this._list[i][1];
-        }
-        forEach(callback, thisArg) {
-          for (let i = 0; i < this._list.length; i++) {
-            callback.call(thisArg, this._list[i][1], this._list[i][0], this);
-          }
-        }
-        [Symbol.iterator]() {
-          return this.entries();
-        }
-      }
-      g.URLSearchParams = URLSearchParams;
-    }
-
-    if (typeof g.URL !== "function") {
-      const DEFAULT_PORTS = { "http:": "80", "https:": "443", "ws:": "80", "wss:": "443", "ftp:": "21" };
-      const SPECIAL_SCHEMES = new Set(["http:", "https:", "ws:", "wss:", "ftp:", "file:"]);
-
-      function normalizeUrlPath(rawPath) {
-        if (!rawPath) return "/";
-        const leadingSlash = rawPath.startsWith("/");
-        const trailingSlash = rawPath.length > 1 && rawPath.endsWith("/");
-        const parts = rawPath.split("/");
-        const stack = [];
-        for (let i = 0; i < parts.length; i++) {
-          const seg = parts[i];
-          if (!seg || seg === ".") continue;
-          if (seg === "..") {
-            stack.pop();
-            if (i === parts.length - 1) {
-              return (leadingSlash ? "/" : "") + stack.join("/") + (stack.length > 0 ? "/" : "");
-            }
-          } else {
-            stack.push(seg);
-          }
-        }
-        let joined = (leadingSlash ? "/" : "") + stack.join("/");
-        if (trailingSlash && !joined.endsWith("/")) joined += "/";
-        return joined || "/";
-      }
-
-      function parseAbsoluteUrl(raw) {
-        const str = String(raw).trim();
-        const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:)(.*)$/.exec(str);
-        if (!schemeMatch) throw new TypeError("Invalid URL: " + raw);
-        const protocol = schemeMatch[1].toLowerCase();
-        let rest = schemeMatch[2];
-        let hash = "";
-        const hashIdx = rest.indexOf("#");
-        if (hashIdx !== -1) {
-          hash = rest.slice(hashIdx);
-          rest = rest.slice(0, hashIdx);
-        }
-        let search = "";
-        const qIdx = rest.indexOf("?");
-        if (qIdx !== -1) {
-          search = rest.slice(qIdx);
-          rest = rest.slice(0, qIdx);
-        }
-        const hasAuthority = rest.startsWith("//") || SPECIAL_SCHEMES.has(protocol);
-        let username = "";
-        let password = "";
-        let hostname = "";
-        let port = "";
-        let pathname = "";
-        if (hasAuthority) {
-          if (rest.startsWith("//")) rest = rest.slice(2);
-          else if (rest.startsWith("/")) rest = rest.replace(/^\/+/, "");
-          const slashIdx = rest.indexOf("/");
-          const authority = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
-          const rawPath = slashIdx === -1 ? "/" : rest.slice(slashIdx);
-          if (protocol !== "file:" && !authority) throw new TypeError("Invalid URL authority: " + raw);
-          let hostPort = authority;
-          const atIdx = authority.lastIndexOf("@");
-          if (atIdx !== -1) {
-            const userInfo = authority.slice(0, atIdx);
-            hostPort = authority.slice(atIdx + 1);
-            const colonIdx = userInfo.indexOf(":");
-            if (colonIdx === -1) {
-              username = userInfo;
-            } else {
-              username = userInfo.slice(0, colonIdx);
-              password = userInfo.slice(colonIdx + 1);
-            }
-          }
-          if (hostPort.startsWith("[")) {
-            const closeBracket = hostPort.indexOf("]");
-            if (closeBracket === -1) throw new TypeError("Invalid IPv6 URL host: " + raw);
-            hostname = hostPort.slice(0, closeBracket + 1).toLowerCase();
-            const after = hostPort.slice(closeBracket + 1);
-            if (after.startsWith(":")) port = after.slice(1);
-            else if (after) throw new TypeError("Invalid URL port: " + raw);
-          } else {
-            const colonIdx = hostPort.indexOf(":");
-            if (colonIdx === -1) {
-              hostname = hostPort.toLowerCase();
-            } else {
-              hostname = hostPort.slice(0, colonIdx).toLowerCase();
-              port = hostPort.slice(colonIdx + 1);
-            }
-          }
-          if (port) {
-            if (!/^\d+$/.test(port) || Number(port) > 65535) throw new TypeError("Invalid URL port: " + raw);
-            if (DEFAULT_PORTS[protocol] === port) port = "";
-          }
-          pathname = normalizeUrlPath(rawPath);
-        } else {
-          pathname = rest;
-        }
-        return { protocol, hasAuthority, username, password, hostname, port, pathname, search, hash };
-      }
-
-      class URL {
-        constructor(input, base) {
-          const raw = String(input).trim();
-          let parsed;
-          if (base !== undefined) {
-            const baseUrl = base instanceof URL ? base : new URL(String(base));
-            if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
-              parsed = parseAbsoluteUrl(raw);
-            } else if (raw.startsWith("//")) {
-              parsed = parseAbsoluteUrl(baseUrl.protocol + raw);
-            } else if (raw.startsWith("/")) {
-              parsed = parseAbsoluteUrl(baseUrl.protocol + "//" + baseUrl._authorityString() + raw);
-            } else if (raw.startsWith("?")) {
-              parsed = parseAbsoluteUrl(
-                baseUrl.protocol + "//" + baseUrl._authorityString() + baseUrl.pathname + raw,
-              );
-            } else if (raw.startsWith("#")) {
-              parsed = parseAbsoluteUrl(
-                baseUrl.protocol + "//" + baseUrl._authorityString() + baseUrl.pathname + baseUrl.search + raw,
-              );
-            } else {
-              const lastSlash = baseUrl.pathname.lastIndexOf("/");
-              const dir = lastSlash === -1 ? "/" : baseUrl.pathname.slice(0, lastSlash + 1);
-              parsed = parseAbsoluteUrl(baseUrl.protocol + "//" + baseUrl._authorityString() + dir + raw);
-            }
-          } else {
-            parsed = parseAbsoluteUrl(raw);
-          }
-          this._protocol = parsed.protocol;
-          this._hasAuthority = parsed.hasAuthority;
-          this._username = parsed.username;
-          this._password = parsed.password;
-          this._hostname = parsed.hostname;
-          this._port = parsed.port;
-          this._pathname = parsed.pathname;
-          this._hash = parsed.hash === "#" ? "" : parsed.hash;
-          this._updatingSearch = false;
-          this._searchParams = new g.URLSearchParams(parsed.search);
-          this._search = parsed.search === "?" ? "" : parsed.search;
-          this._searchParams._onUpdate = () => {
-            if (this._updatingSearch) return;
-            const serialized = this._searchParams.toString();
-            this._search = serialized ? "?" + serialized : "";
-          };
-        }
-        static canParse(input, base) {
-          try {
-            new URL(input, base);
-            return true;
-          } catch {
-            return false;
-          }
-        }
-        _authorityString() {
-          const auth = this._username
-            ? this._username + (this._password ? ":" + this._password : "") + "@"
-            : "";
-          return auth + this.host;
-        }
-        get protocol() {
-          return this._protocol;
-        }
-        set protocol(val) {
-          const next = String(val).trim().toLowerCase();
-          this._protocol = next.endsWith(":") ? next : next + ":";
-        }
-        get username() {
-          return this._username;
-        }
-        set username(val) {
-          this._username = String(val);
-        }
-        get password() {
-          return this._password;
-        }
-        set password(val) {
-          this._password = String(val);
-        }
-        get hostname() {
-          return this._hostname;
-        }
-        set hostname(val) {
-          this._hostname = String(val).toLowerCase();
-        }
-        get port() {
-          return this._port;
-        }
-        set port(val) {
-          const s = String(val);
-          this._port = DEFAULT_PORTS[this._protocol] === s ? "" : s;
-        }
-        get host() {
-          return this._port ? this._hostname + ":" + this._port : this._hostname;
-        }
-        set host(val) {
-          const s = String(val);
-          const idx = s.lastIndexOf(":");
-          if (idx !== -1 && !s.endsWith("]")) {
-            this.hostname = s.slice(0, idx);
-            this.port = s.slice(idx + 1);
-          } else {
-            this.hostname = s;
-            this._port = "";
-          }
-        }
-        get origin() {
-          if (this._protocol === "http:" || this._protocol === "https:" || this._protocol === "ws:" || this._protocol === "wss:" || this._protocol === "ftp:") {
-            return this._protocol + "//" + this.host;
-          }
-          return "null";
-        }
-        get pathname() {
-          return this._pathname;
-        }
-        set pathname(val) {
-          const s = String(val);
-          this._pathname = this._hasAuthority ? normalizeUrlPath(s.startsWith("/") ? s : "/" + s) : s;
-        }
-        get search() {
-          return this._search;
-        }
-        set search(val) {
-          const s = String(val);
-          if (!s || s === "?") {
-            this._search = "";
-            this._updatingSearch = true;
-            this._searchParams._parseFromString("");
-            this._updatingSearch = false;
-          } else {
-            const raw = s.startsWith("?") ? s.slice(1) : s;
-            this._updatingSearch = true;
-            this._searchParams._parseFromString(raw);
-            this._updatingSearch = false;
-            const normalized = this._searchParams.toString();
-            this._search = normalized ? "?" + normalized : "?" + raw;
-          }
-        }
-        get searchParams() {
-          return this._searchParams;
-        }
-        get hash() {
-          return this._hash;
-        }
-        set hash(val) {
-          const s = String(val);
-          if (!s || s === "#") this._hash = "";
-          else this._hash = s.startsWith("#") ? s : "#" + s;
-        }
-        get href() {
-          const prefix = this._hasAuthority ? this._protocol + "//" + this._authorityString() : this._protocol;
-          return prefix + this._pathname + this._search + this._hash;
-        }
-        set href(val) {
-          const next = new URL(val);
-          this._protocol = next._protocol;
-          this._hasAuthority = next._hasAuthority;
-          this._username = next._username;
-          this._password = next._password;
-          this._hostname = next._hostname;
-          this._port = next._port;
-          this._pathname = next._pathname;
-          this._search = next._search;
-          this._hash = next._hash;
-          this._updatingSearch = true;
-          this._searchParams._parseFromString(next._search.startsWith("?") ? next._search.slice(1) : next._search);
-          this._updatingSearch = false;
-        }
-        toString() {
-          return this.href;
-        }
-        toJSON() {
-          return this.href;
-        }
-      }
-      g.URL = URL;
-    }
-  })(globalThis);
-`
-
-function buildSandboxBootstrapJs(availableTools: readonly PtcToolDescriptor[]): string {
-  const descriptors = availableTools.map((entry) => ({
-    name: String(entry.name),
-    source: entry.source,
-    writable: Boolean(entry.writable),
-    description: typeof entry.description === "string" ? entry.description : "",
-    inputSchema: entry.inputSchema ?? null,
-  }))
-  return `
-(function(__host) {
-${PURE_MEMORY_WEB_GLOBALS_JS}
-  function __deepFreeze(obj) {
-    if (!obj || typeof obj !== "object" || Object.isFrozen(obj)) return obj;
-    Object.freeze(obj);
-    const keys = Object.keys(obj);
-    for (let i = 0; i < keys.length; i++) {
-      __deepFreeze(obj[keys[i]]);
-    }
-    return obj;
-  }
-
-  function __formatArg(value) {
-    if (typeof value === "string") return value;
-    if (value instanceof Error) {
-      const header = (value.name || "Error") + (value.message ? ": " + value.message : "");
-      const stack = typeof value.stack === "string" ? value.stack : "";
-      if (!stack) return header;
-      return stack.startsWith(header) ? stack : header + "\\n" + stack;
-    }
-    if (typeof value === "object" && value !== null) {
-      try {
-        return JSON.stringify(value);
-      } catch {
-        return String(value);
-      }
-    }
-    return String(value);
-  }
-
-  function __formatArgs(args) {
-    const out = [];
-    for (let i = 0; i < args.length; i++) out.push(__formatArg(args[i]));
-    return out.join(" ");
-  }
-
-  function rejectScript(err) {
-    // Preserve native error handles for stack and out-of-memory reporting.
-    __host.reject(err instanceof Error ? err : __formatArg(err));
-  }
-
-  globalThis.console = Object.freeze({
-    log: (...args) => __host.logStdout(__formatArgs(args)),
-    info: (...args) => __host.logStdout(__formatArgs(args)),
-    debug: (...args) => __host.logStdout(__formatArgs(args)),
-    warn: (...args) => __host.logStderr(__formatArgs(args)),
-    error: (...args) => __host.logStderr(__formatArgs(args)),
-  });
-
-  let __nextTimerId = 1;
-  const __timers = new Map();
-
-  globalThis.setTimeout = function setTimeout(callback, delayMs) {
-    if (typeof callback !== "function") {
-      throw new TypeError("setTimeout callback must be a function");
-    }
-    const id = __nextTimerId++;
-    __timers.set(id, callback);
-    try {
-      __host.scheduleTimer(id, Number(delayMs) || 0);
-    } catch (err) {
-      __timers.delete(id);
-      throw err;
-    }
-    return id;
-  };
-
-  globalThis.clearTimeout = function clearTimeout(id) {
-    const numeric = Number(id);
-    if (!Number.isFinite(numeric)) return;
-    __timers.delete(numeric);
-    __host.cancelTimer(numeric);
-  };
-
-  let __nextRpcId = 1;
-  const __pendingRpcs = new Map();
-
-  function __callTool(name, args) {
-    return new Promise((resolve, reject) => {
-      if (typeof name !== "string" || name.length === 0) {
-        reject(new TypeError("Tool name must be a non-empty string"));
-        return;
-      }
-      let argsJson;
-      try {
-        argsJson = JSON.stringify(args === undefined ? {} : args);
-      } catch (err) {
-        reject(new Error("Tool '" + name + "' arguments must be JSON-serializable: " + __formatArg(err)));
-        return;
-      }
-      if (argsJson === undefined) {
-        argsJson = "{}";
-      }
-      const id = __nextRpcId++;
-      __pendingRpcs.set(id, { resolve, reject });
-      __host.startRpc(id, name, argsJson);
-    });
-  }
-
-  const __fullDescriptors = __deepFreeze(${JSON.stringify(descriptors)});
-  const __availableDescriptors = Object.freeze(
-    __fullDescriptors.map(({ name, source }) => Object.freeze({ name, source }))
-  );
-  const __descriptorByName = new Map();
-  const available = () => __availableDescriptors;
-  // Promise resolution and JSON serialization inspect these properties implicitly.
-  // A tool with the same name remains available through tools.call(name, args).
-  const __toolsObj = Object.defineProperties({}, {
-    then: { value: undefined },
-    toJSON: { value: available },
-    available: { value: available },
-    call: { value: (name, args) => __callTool(String(name), args) },
-    describe: { value: (name) => name === undefined ? __fullDescriptors : __descriptorByName.get(String(name)) ?? null },
-    schema: { value: (name) => __descriptorByName.get(String(name))?.inputSchema ?? null },
-  });
-  for (const descriptor of __fullDescriptors) {
-    const name = descriptor.name;
-    __descriptorByName.set(name, descriptor);
-    if (Object.hasOwn(__toolsObj, name)) continue;
-    Object.defineProperty(__toolsObj, name, { enumerable: true, value: (args) => __callTool(name, args) });
-  }
-  Object.freeze(__toolsObj);
-  const tools = new Proxy(__toolsObj, {
-    get(target, prop, receiver) {
-      if (Reflect.has(target, prop)) {
-        return Reflect.get(target, prop, receiver);
-      }
-      if (typeof prop === "string") {
-        return (args) => __callTool(prop, args);
-      }
-      return undefined;
-    },
-  });
-
-  function settleRpc(id, ok, payload) {
-    const entry = __pendingRpcs.get(id);
-    if (!entry) return;
-    __pendingRpcs.delete(id);
-    if (ok) {
-      try {
-        const result = JSON.parse(payload);
-        if (Array.isArray(result.textRanges)) {
-          const { output, textRanges } = result;
-          delete result.textRanges;
-          // Keep the ordinary receipt small when a script returns it directly.
-          // Strip one producer prefix per LF, preserving user whitespace and digits.
-          let pages;
-          Object.defineProperty(result, "textPages", {
-            get() {
-              return pages ??= textRanges.map(range => range &&
-                output.slice(range[0], range[1]).replace(/(^|\\n)\\d+: /g, "$1"));
-            }
-          });
-        }
-        entry.resolve(result);
-      } catch (err) {
-        entry.reject(new Error("Failed to decode host tool response: " + __formatArg(err)));
-      }
-      return;
-    }
-    entry.reject(new Error(payload));
-  }
-
-  function fireTimer(id) {
-    const callback = __timers.get(id);
-    if (!callback) return;
-    __timers.delete(id);
-    try {
-      callback();
-    } catch (err) {
-      rejectScript(err);
-    }
-  }
-
-  function runUserFn(userFn) {
-    const promise = Promise.resolve().then(() => userFn(tools));
-    promise.then(
-      (value) => {
-        if (value === undefined) {
-          __host.resolveEmpty();
-          return;
-        }
-        let serialized;
-        try {
-          serialized = JSON.stringify(value);
-        } catch (err) {
-          __host.unserializable(__formatArg(err));
-          return;
-        }
-        if (serialized === undefined) {
-          __host.unserializable("Return value of type '" + typeof value + "' is not JSON-serializable");
-          return;
-        }
-        __host.resolveJson(serialized);
-      },
-      rejectScript,
-    );
-    return promise;
-  }
-
-  return { settleRpc, fireTimer, runUserFn };
-})
-`
-}
 
 function formatQuickJSErrorHandle(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
   // Temporarily lift memory limit before formatting an exception so OOM errors can be read cleanly.
@@ -952,6 +76,33 @@ function dumpQuickJSError(vm: QuickJSContext, errorHandle: QuickJSHandle): strin
   }
 }
 
+function boundedLog(kind: "stdout" | "stderr") {
+  let remaining = LOG_FRAME_BYTES - LOG_NOTICE_BYTES
+  let total = 0
+  let delivered = 0
+  let records = 0
+  return {
+    push(text: string) {
+      const separator = records++ ? 1 : 0
+      total += separator + text.length
+      if (remaining < separator) return
+      remaining -= separator
+      const bytes = Buffer.from(text)
+      let length = Math.min(bytes.length, remaining)
+      while (length && (bytes[length] & 0xc0) === 0x80) length--
+      const prefix = length === bytes.length ? text : bytes.toString("utf8", 0, length)
+      remaining = length < bytes.length ? 0 : remaining - length
+      delivered += separator + prefix.length
+      send({ kind, text: prefix })
+    },
+    flush() {
+      if (total > delivered) send({
+        kind, text: "[... " + (total - delivered) + " chars truncated from PTC " + kind + " output ...]",
+      })
+    },
+  }
+}
+
 async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   const compiledUserFn = compileSandboxUserFunction(input.code)
   const QuickJS = await instantiateQuickJS(input.wasmModule)
@@ -961,6 +112,8 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   let drain: (() => void) | undefined
   const deadlineAt = input.deadlineAt
 
+  const stdout = boundedLog("stdout")
+  const stderr = boundedLog("stderr")
   const pendingHostRpcs = new Set<number>()
   const activeTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
@@ -1098,10 +251,10 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
       }
 
       bindHostFn("logStdout", (textHandle) => {
-        send({ kind: "stdout", text: vm.getString(textHandle) })
+        stdout.push(vm.getString(textHandle))
       })
       bindHostFn("logStderr", (textHandle) => {
-        send({ kind: "stderr", text: vm.getString(textHandle) })
+        stderr.push(vm.getString(textHandle))
       })
       bindHostFn("resolveEmpty", () => {
         finish({ kind: "empty" })
@@ -1149,6 +302,9 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         const id = vm.getNumber(idHandle)
         const toolName = vm.getString(toolHandle)
         const argsJson = vm.getString(argsJsonHandle)
+        if (id > MAX_RPC_CALLS) throw new Error("PTC exceeded max tool RPC calls (" + MAX_RPC_CALLS + ")")
+        if (Buffer.byteLength(toolName) + Buffer.byteLength(argsJson) > RPC_REQUEST_BYTES)
+          throw new Error("PTC tool RPC request exceeds " + RPC_REQUEST_BYTES + " bytes")
         send({ kind: "rpc", id, tool: toolName, argsJson })
         pendingHostRpcs.add(id)
       })
@@ -1200,6 +356,8 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
 
     return await outcomePromise
   } finally {
+    stdout.flush()
+    stderr.flush()
     clearTimeout(masterTimer)
     for (const timer of activeTimers.values()) clearTimeout(timer)
     activeTimers.clear()

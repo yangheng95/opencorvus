@@ -72,6 +72,7 @@ export function createScheduledAutomationsController(
   const [runState, setRunState] = createSignal<AutomationRunState>()
   const [loading, setLoading] = createSignal(false)
   const [mutationOwner, setMutationOwner] = createSignal<AutomationMutationOwner | null>(null)
+  const activeSurface = createMemo(() => props.active ? { authority: captureApiAuthority() } : undefined)
   const saving = createMemo(() => mutationOwner()?.kind === "save")
   const busyAction = createMemo(() => mutationOwner()?.id ?? "")
   const runningAutomationID = createMemo(() => {
@@ -216,7 +217,7 @@ export function createScheduledAutomationsController(
   }
   function focusAfterRender(resolveTarget: () => HTMLElement | undefined): void {
     queueMicrotask(() => {
-      if (!props.active) return
+      if (disposed || !props.active) return
       const target = resolveTarget()
       if (target?.isConnected) target.focus()
     })
@@ -267,17 +268,19 @@ export function createScheduledAutomationsController(
 
   async function load(
     preferredID?: string,
-    { background, confirmation, authority, returnFocusID }: {
+    { background, confirmation, authority, returnFocusID, current }: {
+      current?: () => boolean
       background?: boolean
       confirmation?: AutomationError
       authority?: ApiAuthority
       returnFocusID?: string
     } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     listRequest?.abort()
     const request = new AbortController()
     listRequest = request
-    const owns = () => !request.signal.aborted && (!authority || isApiAuthorityCurrent(authority))
+    const owns = () => !disposed && !request.signal.aborted && (!authority || isApiAuthorityCurrent(authority)) &&
+      (!current || current())
     const focusInput = returnFocusID ? refs.listSearchInput : undefined
     const focus = focusInput ? new AbortController() : undefined
     if (focusInput && focus) {
@@ -293,7 +296,7 @@ export function createScheduledAutomationsController(
     }
     try {
       const items = await listAutomations(request.signal, authority)
-      if (!owns()) return
+      if (!owns()) return false
       if (background) {
         batch(() => {
           setAutomations(items)
@@ -314,6 +317,7 @@ export function createScheduledAutomationsController(
             ? (nextID ? refs.detailBackButton : refs.listSearchInput) : undefined)
         }
       }
+      return true
     } catch (cause) {
       if (owns()) {
         if (confirmation) {
@@ -326,6 +330,7 @@ export function createScheduledAutomationsController(
           })
         }
       }
+      return false
     } finally {
       if (!request.signal.aborted && !background) setLoading(false)
       if (returnFocusID && focus && !focus.signal.aborted) {
@@ -352,7 +357,7 @@ export function createScheduledAutomationsController(
     setRunState(undefined)
   }
 
-  async function loadRuns(automationID: string, options: { skipPending?: boolean; refreshSummary?: boolean } = {}): Promise<void> {
+  async function loadRuns(automationID: string, options: { skipPending?: boolean; refreshSummary?: boolean; current?: () => boolean } = {}): Promise<void> {
     if (disposed || !automationID || selectedID() !== automationID) return
     const current = selectedRunState()
     if (options.skipPending && current?.pending) return
@@ -361,7 +366,7 @@ export function createScheduledAutomationsController(
     runRequest = request
     const authority = captureApiAuthority()
     const owns = () => !disposed && runRequest === request && !request.signal.aborted &&
-      selectedID() === automationID && isApiAuthorityCurrent(authority)
+      selectedID() === automationID && isApiAuthorityCurrent(authority) && (!options.current || options.current())
     const items = current?.items
     setRunState({ automationID, authority, pending: true, items, error: current?.error })
     try {
@@ -376,7 +381,10 @@ export function createScheduledAutomationsController(
         setRunState({ automationID, authority, pending: false, items, error: automationFailure(cause, messageKey) })
       }
     } finally {
-      if (runRequest === request) runRequest = undefined
+      if (runRequest === request) {
+        if (!owns()) setRunState(undefined)
+        runRequest = undefined
+      }
     }
   }
 
@@ -500,8 +508,14 @@ export function createScheduledAutomationsController(
     }
 
     const owner: AutomationMutationOwner = { kind: "save", id: current?.id ?? "new" }
-    const authority = captureApiAuthority()
-    const owns = () => !disposed && mutationOwner() === owner && isApiAuthorityCurrent(authority)
+    const surface = activeSurface()
+    if (!surface) return
+    const { authority } = surface
+    const selectedBeforeSave = selectedID()
+    const currentSurface = () => !disposed && activeSurface() === surface && isApiAuthorityCurrent(authority)
+    const owns = () => currentSurface() && mutationOwner() === owner
+    const ownsForm = () => owns() && selectedID() === selectedBeforeSave &&
+      editOwner() === edit && creationRequestID() === requestID
     setMutationOwner(owner)
     try {
       const target: AutomationTarget =
@@ -513,7 +527,7 @@ export function createScheduledAutomationsController(
                 projectIds: await resolveAutomationProjectTargets(form.projectTargets),
               }
             : { scope: "global" }
-      if (!owns()) return
+      if (!ownsForm()) return
       const base = {
         name: form.name,
         target,
@@ -537,21 +551,35 @@ export function createScheduledAutomationsController(
         const created = await createAutomation({ ...base, recurrence: recurrence!, requestID }, authority)
         preferredID = created.id
       }
-      if (!owns()) return
+      if (!ownsForm()) return
       setCreationRequestID(undefined)
       setEditOwner(null)
-      await load(preferredID)
-      await loadRuns(preferredID)
-      if (form.scope === "project") await loadProjectChoices({ afterSave: true })
-      focusAfterRender(() => refs.detailBackButton)
+      const loaded = await load(preferredID, {
+        authority,
+        current: () => owns() && selectedID() === selectedBeforeSave,
+      })
+      if (!loaded || !owns() || selected()?.id !== preferredID) return
+      const saved = selected()
+      const selectedSave = () => currentSurface() && selected() === saved && selectedID() === preferredID && !showForm()
+      const stillSaving = () => owns() && selectedSave()
+      await loadRuns(preferredID, { current: stillSaving })
+      if (!stillSaving()) return
+      if (form.scope === "project") {
+        await loadProjectChoices({ afterSave: true, current: stillSaving })
+        if (!stillSaving()) return
+      }
+      focusAfterRender(() => selectedSave() && !mutationOwner() ? refs.detailBackButton : undefined)
     } catch (cause) {
-      if (!owns()) return
+      if (!ownsForm()) return
       const missingEditTarget = current && cause instanceof ApiError && cause.status === 404 &&
         cause.path === `/global/automations/${encodeURIComponent(current.id)}`
       const messageKey = cause instanceof AutomationWriteUnconfirmedError
         ? current ? "automations.error.edit_unconfirmed" : "automations.error.creation_unconfirmed"
         : missingEditTarget ? "automations.error.edit_target_missing" : "automations.error.save_failed"
-      showFormError(automationFailure(cause, messageKey))
+      const failure = automationFailure(cause, messageKey)
+      setError(failure)
+      focusAfterRender(() => currentSurface() && error() === failure && selectedID() === selectedBeforeSave &&
+        !mutationOwner() ? refs.errorFeedbackElement : undefined)
     } finally {
       if (mutationOwner() === owner) setMutationOwner(null)
     }
@@ -737,7 +765,7 @@ export function createScheduledAutomationsController(
     }
   }
 
-  async function loadProjectChoices(options: { afterSave?: boolean; trigger?: HTMLButtonElement } = {}): Promise<void> {
+  async function loadProjectChoices(options: { afterSave?: boolean; trigger?: HTMLButtonElement; current?: () => boolean } = {}): Promise<void> {
     const previous = projectRead()
     if (options.trigger && previous.status !== "failed") return
     setProjectRefreshRequested(false)
@@ -745,7 +773,8 @@ export function createScheduledAutomationsController(
     const afterSave = options.afterSave || issue?.afterSave || false
     const sequence = ++projectLoadSequence
     const authority = captureApiAuthority()
-    const owns = () => !disposed && sequence === projectLoadSequence && isApiAuthorityCurrent(authority)
+    const owns = () => !disposed && sequence === projectLoadSequence && isApiAuthorityCurrent(authority) &&
+      (!options.current || options.current())
     setProjectRead(issue
       ? { ...issue, status: "retrying", afterSave }
       : { status: "reading", projects: previous.projects })
@@ -761,6 +790,11 @@ export function createScheduledAutomationsController(
       })
     } catch (cause) {
       if (owns()) setProjectRead({ status: "failed", projects: previous.projects, cause, afterSave })
+    } finally {
+      if (options.current && !disposed && sequence === projectLoadSequence && !options.current()) {
+        setProjectRead(previous)
+        setProjectRefreshRequested(true)
+      }
     }
   }
 

@@ -615,8 +615,11 @@ test("script log limits preserve a complete character prefix and count the actua
     if (typeof metadata.outputPath !== "string") throw new Error("Expected saved script log")
     const original = await fs.readFile(metadata.outputPath, "utf8")
     const [stdout, stderr] = original.split("\n\nStderr:\n")
-    expect(stdout).toBe(`Stdout:\n${"核".repeat(width)}\n[... 6 chars truncated from PTC stdout output ...]`)
-    expect(stderr).toBe(`${"·".repeat(width)}\n\n[... 1 chars truncated from PTC stderr output ...]`)
+    const prefix = MAX_PTC_LOG_CHARS - 128
+    const outChars = Math.floor(prefix / 3)
+    const errChars = Math.floor(prefix / 2)
+    expect(stdout).toBe(`Stdout:\n${"核".repeat(outChars)}\n[... ${width + 6 - outChars} chars truncated from PTC stdout output ...]`)
+    expect(stderr).toBe(`${"·".repeat(errChars)}\n[... ${width + 2 - errChars} chars truncated from PTC stderr output ...]`)
   })
 })
 
@@ -916,4 +919,21 @@ test("run_script code parameter schema explicitly documents console.log", async 
   const initialized = await RunScriptTool.init({})
   const codeDescription = initialized.parameters.shape.code.description
   expect(codeDescription).toContain("console.log")
+})
+
+test("script argument admission distinguishes omitted input and rejects unsupported and oversized values", async () => {
+  await inProject(async (tool, ctx) => {
+    const result = await tool.execute({
+      code: `const errors = []
+        for (const arg of [undefined, () => 1, Symbol(), { text: "核".repeat(200000) }]) {
+          try { await tools.read(arg) } catch (error) { errors.push(error.message) }
+        }
+        try { await tools.call("not_bound") } catch (error) { return errors }`,
+    }, ctx)
+    expect(result.metadata).toMatchObject({ rpcCalls: 1, hasResult: true })
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      ...Array(3).fill("Tool 'read' arguments must be JSON-serializable"),
+      "PTC tool RPC request exceeds 524288 bytes",
+    ])
+  })
 })

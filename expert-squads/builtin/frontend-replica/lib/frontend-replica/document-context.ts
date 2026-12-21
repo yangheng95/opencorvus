@@ -12,6 +12,7 @@ import {
   isEventHandlerAttribute,
   isActiveSourceAttribute,
   indent,
+  escapeHtmlText,
   inertSourceAttributes,
   renderHtmlAttributes,
   VOID_TAGS,
@@ -48,7 +49,7 @@ export function buildInertSourceProjection(evidence: CompiledWebpageEvidence): {
       const rawValue = attr.assetId
         ? requireCompiledAsset(evidence.assetsById, attr.assetId, `${node.id}.${attr.name}`).text
         : (attr.value ?? "")
-      if (isEventHandlerAttribute(namespace, attr.name)) eventAttributes.push({ nodeId: node.id, name: attr.name })
+      if (isEventHandlerAttribute(attr.name)) eventAttributes.push({ nodeId: node.id, name: attr.name })
       if (isActiveSourceAttribute(namespace, tag ?? "", attr.name, rawValue)) {
         activeUrls.push({ nodeId: node.id, name: attr.name })
       }
@@ -107,10 +108,6 @@ function hasRefreshDirective(attrs: CompiledWebpageAttribute[] | undefined): boo
   return (attrs ?? []).some(
     (attr) => attr.name.toLowerCase() === "http-equiv" && attr.value?.toLowerCase() === "refresh",
   )
-}
-
-export function escapeHtmlText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 
 function extractElementAttrs(pageIr: unknown, tagName: string): Record<string, string> {

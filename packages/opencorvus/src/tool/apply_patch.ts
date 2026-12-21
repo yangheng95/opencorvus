@@ -234,10 +234,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             if (edited) {
-              await mutations.assertPublished(edited)
-              const formatted = await Format.file(edited, processAuthority, { trigger: "tool_write" })
+              const { formatted, afterBytes } = await mutations.format(edited, () =>
+                Format.file(edited, processAuthority, { trigger: "tool_write" }),
+              )
               if (typeof formatted === "object") formatting.push(formatted.warning)
-              const afterBytes = formatted || !submittedBytes ? await taskFileHost.readFile(edited) : submittedBytes
               const committed = afterBytes.toString("utf-8")
               formatting.push(formattingFeedback(edited, change.newContent, committed))
               change.newContent = committed

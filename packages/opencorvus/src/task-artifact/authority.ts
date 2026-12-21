@@ -1,11 +1,10 @@
 import path from "node:path"
 import fs from "node:fs/promises"
-import { type TaskArtifactSnapshotRecord, type StageRecord, type TaskArtifactReadAuthority } from "./contracts"
+import { type TaskArtifactSnapshotRecord, type TaskArtifactReadAuthority } from "./contracts"
 import {
   type TaskArtifactRef,
   TaskArtifactRefSchema,
   type TaskArtifactResourceSetLocator,
-  type TaskArtifactStage,
 } from "@opencorvus-ai/plugin/task-artifact"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -47,8 +46,6 @@ export function taskArtifactResourceSetRefs(
     ),
   )
 }
-
-export const stageRecords = new WeakMap<TaskArtifactStage, StageRecord>()
 
 type PublicationTarget = Pick<TaskArtifactReadAuthority, "projectDirectory" | "taskID">
 const publicationContext = new AsyncLocalStorage<ReadonlyMap<string, { held: boolean }>>()

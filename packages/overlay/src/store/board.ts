@@ -14,6 +14,7 @@ export type Board = (TaskBoard & Partial<Record<keyof SessionBoard, never>>) |
 
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { batch } from "solid-js"
+import { appStore } from "./app"
 import { ApiError, apiJson, apiRequest } from "../services/api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { directoryScopedPath } from "../services/task-path"
@@ -97,6 +98,15 @@ export const [boardStore, setBoardStore] = createStore({
   /** An actual task page has been accepted since the current list was established. */
   tasksLoaded: false as boolean,
 })
+
+export function currentProjectMetadata(directory: string): boolean {
+  return appStore.connected && !!directory && directory === boardStore.vcsDirectory &&
+    boardStore.metadataAuthorityRevision === captureApiAuthority().revision
+}
+
+export function currentProjectVcs(directory: string): VcsInfo | null {
+  return currentProjectMetadata(directory) ? boardStore.vcs : null
+}
 
 /** A selection is a complete union value; fields from the previous kind retire. */
 export function setSelectedSource(source: BoardSource | null): void {

@@ -1,3 +1,4 @@
+import { ArtifactIntegrityError } from "./contracts"
 import path from "node:path"
 import { type TaskArtifactReadAuthority, type TaskArtifactSnapshotRecord } from "./contracts"
 import {
@@ -51,7 +52,7 @@ export async function verifySnapshotAtRoot(
         return file.path !== declared.path || file.bytes !== declared.bytes || file.sha256 !== declared.sha256
       })
     ) {
-      throw new Error(`TaskArtifactStore: snapshot inventory mismatch for tree ${tree}`)
+      throw new ArtifactIntegrityError(`TaskArtifactStore: snapshot inventory mismatch for tree ${tree}`)
     }
   }
   validateScope()
@@ -155,7 +156,7 @@ export async function readVerifiedTaskArtifactRef(
   )
   await revalidateArtifactParentDirectories(parentDirectories)
   if (!window && (bytes.byteLength !== ref.bytes || sha256(bytes) !== ref.sha256)) {
-    throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
   }
   const after = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
   assertArtifactRef(after.manifest, ref)
@@ -225,36 +226,30 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
   firstFailure: { item: T; error: unknown } | null
 }> {
   const parsedRefs: TaskArtifactRef[] = []
-  for (const item of items) {
-    try {
-      parsedRefs.push(TaskArtifactRefSchema.parse(selectRef(item)))
-    } catch (error) {
-      return { records: Object.freeze([]), firstFailure: { item, error } }
-    }
-  }
-  const records = await listCommittedSnapshotRecordsUnlocked(scope, validateScope)
   signal?.throwIfAborted()
-  if (items.length === 0) {
-    return { records, firstFailure: null }
-  }
+  const records = await listCommittedSnapshotRecordsUnlocked(scope, validateScope, signal)
+  signal?.throwIfAborted()
   const recordByID = new Map(records.map((record) => [record.identity.snapshot_id, record]))
   const uniqueSnapshots = new Map<
     string,
     { identity: TaskArtifactSnapshotIdentity; root: string; firstIndex: number }
   >()
-  for (const [index, ref] of parsedRefs.entries()) {
-    const item = items[index]!
+  // Only the prefix before a structural failure can outrank it. Verify
+  // that prefix through both byte reads and the post-read identity check.
+  let firstFailure: { item: T; error: unknown } | null = null
+  for (const [index, item] of items.entries()) {
     try {
+      const ref = TaskArtifactRefSchema.parse(selectRef(item))
       if (ref.snapshot.project_id !== scope.projectID || ref.snapshot.task_id !== scope.taskID) {
-        throw new Error("TaskArtifactStore: snapshot identity is outside the current Task")
+        throw new ArtifactIntegrityError("TaskArtifactStore: snapshot identity is outside the current Task")
       }
       const record = recordByID.get(ref.snapshot.snapshot_id)
       if (!record) {
         await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
-        throw new Error(`TaskArtifactStore: missing committed snapshot ${ref.snapshot.snapshot_id}`)
+        throw new ArtifactIntegrityError(`TaskArtifactStore: missing committed snapshot ${ref.snapshot.snapshot_id}`)
       }
       if (record.identity.manifest_sha256 !== ref.snapshot.manifest_sha256) {
-        throw new Error("TaskArtifactStore: manifest digest mismatch")
+        throw new ArtifactIntegrityError("TaskArtifactStore: manifest digest mismatch")
       }
       assertArtifactRef(record.manifest, ref)
       if (!uniqueSnapshots.has(ref.snapshot.snapshot_id)) {
@@ -268,8 +263,10 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
           firstIndex: index,
         })
       }
+      parsedRefs.push(ref)
     } catch (error) {
-      return { records, firstFailure: { item, error } }
+      firstFailure = { item, error }
+      break
     }
   }
 
@@ -277,10 +274,11 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
     index, root: uniqueSnapshots.get(ref.snapshot.snapshot_id)!.root,
     tree: ref.tree, path: ref.path, bytes: ref.bytes, sha256: ref.sha256,
   })), signal)
-  if (failure) return { records, firstFailure: { item: items[failure.index]!, error: failure.error } }
+  if (failure) firstFailure = { item: items[failure.index]!, error: failure.error }
 
   const failures = new Array<unknown>(items.length)
-  let earliestFailureIndex = items.length
+  const verifiedLength = failure?.index ?? parsedRefs.length
+  let earliestFailureIndex = verifiedLength
   const afterBySnapshotID = new Map<string, TaskArtifactSnapshotManifest>()
   await mapBounded([...uniqueSnapshots.values()], BATCH_VERIFY_CONCURRENCY, async ({ identity, firstIndex }) => {
     if (signal?.aborted || firstIndex >= earliestFailureIndex) return
@@ -293,13 +291,9 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
     }
   })
   signal?.throwIfAborted()
-  if (earliestFailureIndex < items.length) {
-    return {
-      records,
-      firstFailure: { item: items[earliestFailureIndex]!, error: failures[earliestFailureIndex] },
-    }
-  }
-  for (const [index, ref] of parsedRefs.entries()) {
+  for (let index = 0; index < verifiedLength; index++) {
+    if (index === earliestFailureIndex) return { records, firstFailure: { item: items[index]!, error: failures[index] } }
+    const ref = parsedRefs[index]!
     try {
       assertArtifactRef(afterBySnapshotID.get(ref.snapshot.snapshot_id)!, ref)
     } catch (error) {
@@ -307,7 +301,7 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
     }
   }
   validateScope()
-  return { records, firstFailure: null }
+  return { records, firstFailure }
 }
 
 export async function verifyTaskArtifactRefs(

@@ -9,6 +9,7 @@
 - [完整产物校验、控制看板与隔离长测](records/2026-12/2026-12-21-full-verification-board-and-24h.md)
 - [长任务资源、工程恢复与诊断投影治理](records/2026-12/2026-12-21-runtime-resource-retention.md)
 
+- [OpenCorvus 第十一轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 60–66）](records/2026-12/2026-12-21-round11-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 52–59）](records/2026-12/2026-12-21-round10-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 46–51）](records/2026-12/2026-12-21-round9-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 40–45）](records/2026-12/2026-12-21-round8-systemic-coherence-audit-and-consolidation.md)

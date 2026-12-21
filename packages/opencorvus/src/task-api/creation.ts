@@ -138,7 +138,7 @@ async function prepareProject(project?: string) {
   // Note (W2-V32): a previous version auto-ran `Project.initGit` here when
   // `Instance.directory` was not a git repo. That made task creation a
   // hidden side effect that wrote `.git` to disk without user confirmation
-  // (rule 7: no fallback). It also cascaded the darwin failure mode: any
+  // (rule 7: no fallback). It also cascaded the darwin failure mode: unknown
   // failing project bootstrap on the wrong directory would attempt git init
   // before throwing.
   //
@@ -573,7 +573,7 @@ async function createTaskInner(
   // Per-message switches are capability projection only. Operator authority
   // is frozen separately by PermissionAuthority for the new Session.
   const overrides: CapabilityRules.Ruleset = []
-  if ((metadata as any)?.web_search === true) {
+  if (metadata?.web_search === true) {
     overrides.push({ permission: "websearch", pattern: "*", action: "allow" })
   }
   const executionCapsuleBinding = await prepareTaskProcessBinding({

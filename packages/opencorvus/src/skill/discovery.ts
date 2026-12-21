@@ -1,3 +1,4 @@
+import { mapBounded } from "../util/queue"
 import path from "node:path"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
@@ -9,6 +10,7 @@ import { Filesystem } from "../util/filesystem"
 export namespace Discovery {
   const log = Log.create({ service: "skill-discovery" })
   const SNAPSHOT_MANIFEST = ".opencorvus-remote-skill-snapshot.json"
+  const DOWNLOAD_CONCURRENCY = 4
   const DISCOVERY_TIMEOUT_MS = 30_000
   const MAX_INDEX_BYTES = 1 * 1024 * 1024
   const MAX_SKILL_FILE_BYTES = 10 * 1024 * 1024
@@ -108,8 +110,9 @@ export namespace Discovery {
     }
   }
 
-  async function fetchBoundedBytes(url: string, maxBytes: number): Promise<Uint8Array> {
-    const response = await fetch(url, { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) })
+  async function fetchBoundedBytes(url: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+    const timeout = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
     if (!response.ok) {
       await response.body?.cancel?.().catch(() => undefined)
       throw new Error(`HTTP ${response.status}`)
@@ -157,10 +160,6 @@ export namespace Discovery {
       offset += chunk.byteLength
     }
     return out
-  }
-
-  async function download(url: string): Promise<Uint8Array> {
-    return fetchBoundedBytes(url, MAX_SKILL_FILE_BYTES)
   }
 
   async function snapshotFiles(root: string) {
@@ -272,14 +271,20 @@ export namespace Discovery {
       if (normalizedPaths.includes(SNAPSHOT_MANIFEST.toLowerCase())) {
         throw new Error(`Remote Skill ${JSON.stringify(input.skill.name)} declares the reserved snapshot manifest`)
       }
-      const receipts = await Promise.all(
-        declared.map(async (file) => {
+      const batch = new AbortController()
+      const receipts = await mapBounded(declared, DOWNLOAD_CONCURRENCY, async file => {
+        try {
+          batch.signal.throwIfAborted()
           const link = new URL(`${skillSegment.remotePath}/${file.remotePath}`, input.base).href
-          const bytes = await download(link)
+          const bytes = await fetchBoundedBytes(link, MAX_SKILL_FILE_BYTES, batch.signal)
+          batch.signal.throwIfAborted()
           await Filesystem.write(file.localPath, bytes)
           return { path: file.relativePath, bytes: bytes.byteLength, sha256: sha256(bytes) }
-        }),
-      )
+        } catch (error) {
+          batch.abort(error)
+          throw batch.signal.reason
+        }
+      })
       receipts.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
       const content = {
         schema_version: 1 as const,

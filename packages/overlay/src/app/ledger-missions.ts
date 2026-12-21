@@ -1,0 +1,247 @@
+import { type WorkLedgerMissionRow, workLedgerProjectDirectories } from "../services/work-ledger"
+import {
+  type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
+} from "./navigation"
+import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
+import type { MissionDeletion } from "../services/mission-deletion"
+import { t } from "../utils/i18n"
+import { showAppDialog } from "../services/app-dialog"
+import {
+  requestWorkspaceSelection, ownsWorkspaceSelection, activeDirectory, supersedePendingWorkspaceSelection,
+  beginWorkspaceSelection,
+} from "../services/workspace"
+import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
+import { refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
+import {
+  wakeMission,
+  type MissionRecord,
+  createMissionDraft,
+  dispatchMission,
+  deleteMission,
+  abortMission,
+  downloadMissionProjectArchive,
+  renameMission,
+  setMissionArchived,
+} from "../services/mission"
+import { runPostCommitUiEffect, formatErrorDetails, reportWarning, reportSuccess } from "../services/diagnostics"
+import { boardStore } from "../store/board"
+import { batch } from "solid-js"
+import { setRightDockVisible } from "../store/right-dock"
+import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
+import { selectTask } from "../services/task"
+import { reportOverlayRuntimeError } from "./diagnostics"
+import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
+
+export async function openWorkLedgerMission(
+  row: WorkLedgerMissionRow,
+  dismissSettings?: WorkspaceSettingsDismissal,
+): Promise<void> {
+  await openMissionWithUILifecycle(
+    {
+      missionID: row.missionID,
+      sessionID: row.sessionID,
+      created: false,
+      productPillar: row.productPillar,
+      title: row.title,
+    },
+    row.directory,
+    dismissSettings,
+  )
+}
+
+export function openMissionBoard(): void {
+  supersedePendingWorkspaceSelection()
+  batch(() => {
+    setRightDockVisible(false)
+    setPrimaryWorkspaceSurface("mission-board")
+  })
+  queueMicrotask(() => document.getElementById("missionBoardTitle")?.focus())
+}
+
+export function missionBoardProjectDirectories(): string[] {
+  const currentDirectory = activeDirectory().trim()
+  return [...new Set([...(currentDirectory ? [currentDirectory] : []), ...workLedgerProjectDirectories()])]
+}
+
+export async function createMissionBoardDraft(input: MissionManualCreateRequest): Promise<MissionRecord> {
+  const authority = captureApiAuthority()
+  const created = await createMissionDraft({ ...input, authority })
+  assertApiAuthorityCurrent(authority)
+  refreshWorkLedgerViews({ sessionID: created.sessionID })
+  return created
+}
+
+export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection()
+  assertApiAuthorityCurrent(authority)
+  if (admission.kind === "unchanged") return
+  const selectionEpoch = admission.epoch
+  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, input.directory)
+  const result = await wakeMission({
+    authority,
+    directory: input.directory,
+    text: input.request,
+    productPillar: input.productPillar,
+    expertSquadIDs: input.expertSquadIDs,
+    requestID: input.requestID,
+  })
+  refreshWorkLedgerViews()
+  assertUserNavigationCurrent(selectionEpoch)
+  if (!isApiAuthorityCurrent(authority)) return
+  await openMissionSession(result, input.directory, selectionEpoch, authority)
+  assertUserNavigationCurrent(selectionEpoch)
+}
+
+export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection()
+  assertApiAuthorityCurrent(authority)
+  if (admission.kind === "unchanged") return
+  const selectionEpoch = admission.epoch
+  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
+  resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
+  const result = await dispatchMission({ missionID: mission.missionID, directory: mission.directory, authority })
+  if (!isApiAuthorityCurrent(authority)) return
+  refreshWorkLedgerViews()
+  assertUserNavigationCurrent(selectionEpoch)
+  await openMissionSession(result, mission.directory, selectionEpoch, authority)
+  assertUserNavigationCurrent(selectionEpoch)
+}
+
+export async function confirmDeleteMissionBoardMission(
+  mission: MissionDeletion,
+  opener: HTMLButtonElement | undefined,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const confirmation = await showAppDialog({
+    signal,
+    title: t("mission_board.delete.title"),
+    message: t("mission_board.delete.confirm", { title: mission.title || mission.missionID }),
+    cancel: true,
+    okLabel: t("common.delete"),
+    okTone: "danger",
+    returnFocusTarget: () => opener ?? null,
+  })
+  return confirmation.confirmed
+}
+
+export async function deleteMissionBoardMission(mission: MissionDeletion): Promise<boolean> {
+  const { authority } = mission
+  assertApiAuthorityCurrent(authority)
+  const deleted = await deleteMission(
+    { missionID: mission.missionID, directory: mission.directory, authority },
+    {
+      surface: "overlay.work_ledger",
+      reason: "Operator permanently deleted the Mission from Mission Board",
+    },
+  )
+  if (!isApiAuthorityCurrent(authority)) return deleted
+  if (!deleted) throw new Error(t("mission_board.delete.failed"))
+
+  if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === mission.sessionID) {
+    runPostCommitUiEffect(
+      { id: `mission:delete-selection:${mission.missionID}`, title: t("committed.mission") },
+      () => {
+        void selectTask("", { selectionEpoch: beginWorkspaceSelection() }).catch((error) =>
+          reportOverlayRuntimeError("mission-board.delete-selection", error),
+        )
+      },
+    )
+  }
+  refreshWorkLedgerViews()
+  reportSuccess({
+    id: `mission:delete:${mission.missionID}`,
+    title: t("mission_board.delete.succeeded"),
+    message: mission.title || mission.missionID,
+  })
+  return true
+}
+
+export async function abortWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
+  const authority = captureApiAuthority()
+  const ok = await abortMission(
+    { missionID: row.missionID, directory: row.directory, authority },
+    {
+      surface: "overlay.work_ledger",
+      reason: "Operator aborted the Mission from Work Ledger",
+    },
+  )
+  if (!isApiAuthorityCurrent(authority)) return
+  if (!ok) throw new Error(t("mission.error.action.abort"))
+  refreshWorkLedgerViews()
+}
+
+export async function downloadWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
+  const authority = captureApiAuthority()
+  const ok = await downloadMissionProjectArchive({ missionID: row.missionID, directory: row.directory })
+  if (!isApiAuthorityCurrent(authority)) return
+  if (!ok) throw new Error(t("work_ledger.action.mission_download_failed"))
+  reportSuccess({
+    id: `mission:download-project:${row.missionID}`,
+    title: t("work_ledger.action.mission_download_started"),
+    message: row.title || row.missionID,
+  })
+}
+
+export async function renameWorkLedgerMission(
+  row: WorkLedgerMissionRow,
+  presentation?: WorkLedgerRenamePresentation,
+): Promise<void> {
+  const authority = captureApiAuthority()
+  await showAppDialog({
+    ...presentation,
+    title: t("work_ledger.action.rename_mission"),
+    input: true,
+    inputLabel: t("work_ledger.action.rename_placeholder"),
+    inputPlaceholder: t("work_ledger.action.rename_placeholder"),
+    inputValue: row.title || row.missionID,
+    inputMaxLength: 200,
+    inputRequired: true,
+    inputRequiredMessage: t("dialog.input_required"),
+    cancel: true,
+    okLabel: t("common.ok"),
+    onConfirm: async (value) => {
+      const title = String(value || "").trim()
+      if (title === (row.title || "").trim()) return
+      assertApiAuthorityCurrent(authority)
+      await renameMission({ missionID: row.missionID, directory: row.directory, authority }, title)
+      if (!isApiAuthorityCurrent(authority)) return
+      runPostCommitUiEffect(
+        { id: `mission:rename:${row.missionID}`, title: t("work_ledger.action.rename_mission") },
+        () => refreshWorkLedgerViews({ sessionID: row.sessionID }),
+      )
+    },
+  })
+}
+
+export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
+  const authority = captureApiAuthority()
+  await setMissionArchived(
+    { missionID: row.missionID, sessionID: row.sessionID, directory: row.directory, authority },
+    true,
+    {
+      surface: "overlay.work_ledger",
+      reason: "Operator archived the Mission from Work Ledger",
+    },
+  )
+  if (!isApiAuthorityCurrent(authority)) return
+  if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === row.sessionID) {
+    void selectTask("", { selectionEpoch: beginWorkspaceSelection() }).catch((error) => {
+      runPostCommitUiEffect(
+        { id: `mission:archive-selection-cleanup:${row.missionID}`, title: t("committed.archive_mission") },
+        () =>
+          reportWarning({
+            id: `mission:archive-selection-cleanup:${row.missionID}`,
+            title: t("common.error"),
+            message: error instanceof Error ? error.message : String(error),
+            details: formatErrorDetails(error),
+          }),
+      )
+    })
+  }
+  runPostCommitUiEffect({ id: `mission:archive-refresh:${row.missionID}`, title: t("committed.archive_mission") }, () =>
+    refreshWorkLedgerViews(),
+  )
+}

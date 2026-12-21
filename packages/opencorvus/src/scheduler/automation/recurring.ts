@@ -307,7 +307,7 @@ export async function executeRecurring(
         if (existing) {
           return {
             kind: "succeeded" as const,
-            sessionID: await resumeAutomationWake(existing, targetFence, reserved.id),
+            sessionID: await resumeAutomationWake(existing, targetFence, reserved.id, job.id, fireID, owner),
           }
         }
         return {

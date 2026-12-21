@@ -1,21 +1,16 @@
-export function sanitizeCssSidecar(css: string): string {
-  return css
-}
-
 export function parseDataUrl(dataUrl: string): { mime: string; bytes: Uint8Array } | undefined {
-  const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/i.exec(dataUrl.trim())
+  const match = /^data:([^;,]+)((?:;[^,;]+)*),([\s\S]+)$/i.exec(dataUrl.trim())
   if (!match) return undefined
-  const mime = match[1] || "application/octet-stream"
-  const isBase64 = Boolean(match[2])
-  try {
-    const bytes = isBase64
-      ? Buffer.from(match[3] ?? "", "base64")
-      : Buffer.from(decodeURIComponent(match[3] ?? ""), "utf8")
-    return { mime, bytes }
-  } catch (error) {
-    if (error instanceof URIError) return undefined
-    throw error
-  }
+  const [, mime, parameters, body] = match
+  if (!mime || !body) return undefined
+  // Percent escapes encode bytes, including non-UTF-8 binary data.
+  if (/%(?![0-9a-f]{2})/i.test(body)) return undefined
+  const decoded = Buffer.from(Buffer.from(body).toString("latin1").replace(/%([0-9a-f]{2})/gi,
+    (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1")
+  if (!/;base64$/i.test(parameters ?? "")) return { mime, bytes: decoded }
+  const base64 = decoded.toString("latin1").replace(/\s/g, "")
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 === 1) return undefined
+  return { mime, bytes: Buffer.from(base64, "base64") }
 }
 
 export function sanitizeAssetPreview(preview: string | undefined): string | undefined {
@@ -75,6 +70,7 @@ function canonicalText(value: string): string | undefined {
   if (!normalized) return undefined
   if (/^__COMPILED_WEBPAGE_[A-Z_]+_\d+__$/.test(normalized)) return undefined
   if (/^[{}[\],:;./\\|_-]+$/.test(normalized)) return undefined
+  if (/data:/i.test(normalized)) return undefined
   return normalized
 }
 

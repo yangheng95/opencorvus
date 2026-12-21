@@ -330,6 +330,7 @@ export namespace ExtensionHost {
    * on partial registration failure, `unregister`, `reload`, or `dispose`.
    */
   export function create(options?: {
+    plugins?: () => { host: ExtensionHostInstance; run<T>(fn: () => Promise<T>): Promise<T> }
     profile?: RuntimeProfile | RuntimeProfileID
     featureOverrides?: Partial<RuntimeProfileFeatures>
   }): ExtensionHostInstance {
@@ -402,6 +403,9 @@ export namespace ExtensionHost {
       },
       registerService(serviceID, value) {
         assertLive()
+        if (options?.plugins?.().host.listServices().has(serviceID)) {
+          throw new ExtensionHostError("DUPLICATE_SERVICE_ID", "Service already provided by plugin: " + serviceID)
+        }
         if (services.has(serviceID)) {
           throw new ExtensionHostError(
             "DUPLICATE_SERVICE_ID",
@@ -544,6 +548,8 @@ export namespace ExtensionHost {
       output: Output,
     ): Promise<Output> => {
       if (!eventName) return output
+      const plugins = options?.plugins?.()
+      if (plugins) await plugins.run(() => plugins.host.triggerHook(eventName, input, output))
       const exact = hooksByEvent.get(eventName)
       const wildcard = eventName === "*" ? undefined : hooksByEvent.get("*")
       if ((!exact || exact.length === 0) && (!wildcard || wildcard.length === 0)) return output
@@ -568,8 +574,10 @@ export namespace ExtensionHost {
       return output
     }
 
+    const mountedPlugins = options?.plugins
     const hasHook = (eventName: string, options?: { excludeExtensionIDs?: readonly string[] }): boolean => {
       if (!eventName) return false
+      if (mountedPlugins?.().host.hasHook(eventName, options)) return true
       const exact = hooksByEvent.get(eventName)
       const wildcard = eventName === "*" ? undefined : hooksByEvent.get("*")
       if ((!exact || exact.length === 0) && (!wildcard || wildcard.length === 0)) return false
@@ -596,18 +604,22 @@ export namespace ExtensionHost {
       hasHook,
       listExtensions() {
         return [
+          ...(mountedPlugins?.().host.listExtensions() ?? []),
           ...extensions.map((entry) => ({ id: entry.id, kind: entry.kind, status: "registered" as const })),
           ...skipped.values(),
         ]
       },
       hasExtension(id) {
-        return extensions.some((entry) => entry.id === id)
+        return Boolean(mountedPlugins?.().host.hasExtension(id)) || extensions.some((entry) => entry.id === id)
       },
       getService<T = unknown>(serviceID: string): T | undefined {
-        return services.get(serviceID)?.value as T | undefined
+        if (services.has(serviceID)) return services.get(serviceID)!.value as T
+        return mountedPlugins?.().host.getService<T>(serviceID)
       },
       listServices() {
-        return new Map([...services.entries()].map(([id, entry]) => [id, entry.value]))
+        const entries = new Map(mountedPlugins?.().host.listServices())
+        for (const [key, entry] of services) entries.set(key, entry.value)
+        return entries
       },
       listToolProviders() {
         return new Map([...toolProviders.entries()].map(([id, entry]) => [id, entry.value]))

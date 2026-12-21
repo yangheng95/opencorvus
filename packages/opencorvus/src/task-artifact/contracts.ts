@@ -9,6 +9,9 @@ import {
 } from "@opencorvus-ai/plugin/task-artifact"
 import { type TaskToolExecutionScope } from "@/tool/task-tool-execution-scope"
 
+/** A verified storage invariant was violated. Transport and worker faults remain operational. */
+export class ArtifactIntegrityError extends Error {}
+
 export type SnapshotFile = Readonly<{
   path: string
   bytes: number
@@ -16,6 +19,7 @@ export type SnapshotFile = Readonly<{
 }>
 
 export type StageRecord = {
+  handle: TaskArtifactStage
   execution: TaskArtifactStoreExecution
   snapshotID: string
   root: string
@@ -81,7 +85,7 @@ export type TaskArtifactCommitSubtreePublication = Readonly<{
 
 export type ExecutionContext = Readonly<{
   scope: TaskToolExecutionScope
-  stages: Set<StageRecord>
+  stages: Map<string, StageRecord>
   materializations: Map<string, MaterializationRecord>
   commitMaterializations: Set<string>
   publications: Map<string, TaskArtifactSnapshotIdentity>

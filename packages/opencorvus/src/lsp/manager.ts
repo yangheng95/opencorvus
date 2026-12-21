@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { withKeyedLock } from "@/util/lock"
 import { isDeepStrictEqual } from "node:util"
 import { realpathSync } from "node:fs"
@@ -219,6 +220,7 @@ async function getOrStartClient(input: {
   config?: LspConfigInput | false
   whichFn?: (bin: string) => string | null
   resolvedSpec?: LspServerSpec
+  signal?: AbortSignal
 }): Promise<LspClient | undefined> {
   if (input.config === false || input.config?.enabled === false) return undefined
   const spec = input.resolvedSpec ?? findServerForFile(input.filePath, input.config, input.whichFn)
@@ -228,7 +230,8 @@ async function getOrStartClient(input: {
   const idleTimeoutMs = input.config?.idle_timeout_ms ?? DEFAULT_IDLE_TIMEOUT_MS
   registerWorkspaceForInstanceCleanup(root)
   const definition = structuredClone(spec)
-  return withKeyedLock(workspaceLocks, root, async () => {
+  input.signal?.throwIfAborted()
+  const startup = withKeyedLock(workspaceLocks, root, async () => {
     const existing = activeClients.get(key)
     if (existing) {
       if (!existing.closing && !existing.client.isClosed && isDeepStrictEqual(existing.definition, definition)) {
@@ -259,6 +262,7 @@ async function getOrStartClient(input: {
     await retireClient(key, entry)
     return undefined
   })
+  return awaitWithAbort(startup, input.signal)
 }
 
 async function workspaceClient(workspaceRoot: string, config?: LspConfigInput | false) {
@@ -332,7 +336,7 @@ async function documentDiagnostics(
 ) {
   async function fromServer() {
     if (!spec) return
-    const client = await getOrStartClient({ ...input, resolvedSpec: spec })
+    const client = await getOrStartClient({ ...input, resolvedSpec: spec, signal })
     signal?.throwIfAborted()
     if (!client) return
     const document = await client.syncDocument(input.filePath, input.content)
@@ -389,9 +393,9 @@ async function queryCodeIntelligence(input: {
   if (input.action === "workspace_symbols") {
     const client = input.filePath
       ? await getOrStartClient({
-          workspaceRoot: input.workspaceRoot, filePath: input.filePath, config: input.config,
+          workspaceRoot: input.workspaceRoot, filePath: input.filePath, config: input.config, signal: input.signal,
         })
-      : await workspaceClient(input.workspaceRoot, input.config)
+      : await awaitWithAbort(workspaceClient(input.workspaceRoot, input.config), input.signal)
     input.signal?.throwIfAborted()
     if (!client) {
       throw new Error(
@@ -440,6 +444,7 @@ async function queryCodeIntelligence(input: {
     workspaceRoot: input.workspaceRoot,
     filePath: absPath,
     config: input.config,
+    signal: input.signal,
   })
   input.signal?.throwIfAborted()
   if (!client) throw unavailableServer(absPath)

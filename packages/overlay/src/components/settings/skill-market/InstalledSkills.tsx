@@ -186,7 +186,9 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   options={skillSourceOptions()}
                   disabled={skillInstallPending()}
                   ariaLabel={t("skill.source_type")}
-                  onChange={(value) => setSkillForm("type", value as any)}
+                  onChange={(value) => {
+                    if (value === "path" || value === "url" || value === "git") setSkillForm("type", value)
+                  }}
                   optionData={(option) => ({ "data-value": option.value })}
                 />
               </TextField.Root>
@@ -224,7 +226,9 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   options={skillPolicyOptions()}
                   disabled={skillInstallPending()}
                   ariaLabel={t("skill.policy")}
-                  onChange={(value) => setSkillForm("policy", value as any)}
+                  onChange={(value) => {
+                    if (value === "allow" || value === "deny") setSkillForm("policy", value)
+                  }}
                   optionData={(option) => ({ "data-value": option.value })}
                 />
               </TextField.Root>

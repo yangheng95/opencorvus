@@ -1,37 +1,8 @@
-import {
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  createUniqueId,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createMemo, Show } from "solid-js"
 import { appStore } from "../store/app"
-import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import {
-  createContinuousGoal,
-  loadContinuousGoal,
-  listenContinuousGoalRefresh,
-  updateContinuousGoal,
-  type ContinuousGoal,
-  goalEditorConflict,
-  type ContinuousGoalTarget,
-  type ContinuousGoalCreateInput,
-  type ContinuousGoalUpdateInput,
-} from "../services/continuous-goal"
 import { formatErrorDetails } from "../services/diagnostics"
-import {
-  captureComposerDraftRevision,
-  clearComposerDraftRevision,
-  reportDraftFailure,
-  composerDraftText,
-  composerQuotation,
-} from "../services/composer-draft"
-import { randomUUID } from "../utils/random-id"
 import { localeTag, t } from "../utils/i18n"
-import { continuousGoalReasonLabel, summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
+import { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -41,420 +12,21 @@ import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
 import { TextField } from "./ui/TextField"
 import {
-  REFRESH_MS,
-  OBJECTIVE_MAX_LENGTH,
-  CREATE_ACTION_LABEL_KEY,
-  type GoalCreationDraft,
-  tones,
-  needsBudgetIncrease,
-  errorSummary,
-  GoalIntroduction,
-  goalNumber,
-  goalHudBudgetText,
+  OBJECTIVE_MAX_LENGTH, CREATE_ACTION_LABEL_KEY, tones, needsBudgetIncrease, errorSummary, GoalIntroduction,
+  goalNumber, goalHudBudgetText,
 } from "./ContinuousGoalControl.model"
 import { CurrentGoalLimits, renderGoalBudgets } from "./ContinuousGoalControl.budgets"
+import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor"
 
 /** One HTTP projection and one form lifetime for the exact selected owner. */
-export function ContinuousGoalControl(props: {
-  owner?: ContinuousGoalTarget
-  ownerLabel?: string
-  readOnly?: boolean
-  compact?: boolean
-  presentation?: "bar" | "hud"
-  openRequest: number
-  selectionEpoch?: number
-  composerDraftKey?: string
-  hasStagedAttachments?: boolean
-}) {
-  const isHud = () => props.presentation === "hud"
-  const formID = `continuous-goal-${createUniqueId()}`
-  const source = createMemo(
-    () => {
-      const target = props.owner
-      const authority = captureApiAuthority()
-      if (!target || !appStore.connected) return undefined
-      return {
-        target,
-        authority,
-        key: JSON.stringify([authority.revision, props.selectionEpoch, target.kind, target.id, target.directory]),
-      }
-    },
-    undefined,
-    { equals: (a, b) => a?.key === b?.key },
-  )
-  let activeRead: { key: string; controller: AbortController } | undefined
-  const [projection, { refetch }] = createResource(source, async ({ target, authority, key }) => {
-    activeRead?.controller.abort()
-    const controller = new AbortController()
-    activeRead = { key, controller }
-    const value = await loadContinuousGoal(target, authority, controller.signal)
-    controller.signal.throwIfAborted()
-    return { key, value }
-  })
-  onCleanup(() => activeRead?.controller.abort())
-  createEffect(() => {
-    const key = source()?.key
-    if (activeRead && activeRead.key !== key) activeRead.controller.abort()
-  })
-  const goal = () => {
-    if (projection.error) return undefined
-    const current = projection()
-    return current?.key === source()?.key ? current?.value : undefined
-  }
-  const [mode, setMode] = createSignal<"details" | "create" | "complete" | "about" | null>(null)
-  const [guideReturn, setGuideReturn] = createSignal<"details" | "create" | "complete">()
-  const [editing, setEditing] = createSignal<ContinuousGoal>()
-  const [createDraft, setCreateDraft] = createSignal<GoalCreationDraft>()
-  const [editedTokens, setEditedTokens] = createSignal("")
-  const [editedTurns, setEditedTurns] = createSignal("")
-  const [editedBudgetOptionsOpen, setEditedBudgetOptionsOpen] = createSignal(false)
-  const creating = () => mode() === "create" || (mode() === "about" && guideReturn() === "create")
-  const objective = () => creating() ? createDraft()?.objective ?? "" : editing()?.objective ?? ""
-  const tokens = () => creating() ? createDraft()?.tokens ?? "" : editedTokens()
-  const turns = () => creating() ? createDraft()?.turns ?? "" : editedTurns()
-  const budgetOptionsOpen = () => creating() ? createDraft()?.budgetOptionsOpen ?? false : editedBudgetOptionsOpen()
-  const updateCreateDraft = (fields: Partial<Pick<GoalCreationDraft, "objective" | "tokens" | "turns" | "budgetOptionsOpen">>) =>
-    setCreateDraft((current) => current && { ...current, ...fields })
-  const setObjective = (value: string) => updateCreateDraft({ objective: value })
-  const setTokens = (value: string) => creating() ? updateCreateDraft({ tokens: value }) : setEditedTokens(value)
-  const setTurns = (value: string) => creating() ? updateCreateDraft({ turns: value }) : setEditedTurns(value)
-  const setBudgetOptionsOpen = (value: boolean) => creating()
-    ? updateCreateDraft({ budgetOptionsOpen: value })
-    : setEditedBudgetOptionsOpen(value)
-  const [reason, setReason] = createSignal("")
-  const [resume, setResume] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
-  const [failure, setFailure] = createSignal<unknown>()
-  const [validation, setValidation] = createSignal("")
-  const objectiveError = () => {
-    const value = validation()
-    return value === "continuous_goal.validation.objective" || value === "continuous_goal.validation.objective_length"
-      ? value
-      : undefined
-  }
-  const completionInvalid = () => validation() === "continuous_goal.validation.reason"
-  const [notice, setNotice] = createSignal("")
-  let attempt: { key: string; requestID: string } | undefined
-  let disposed = false
-  let root: HTMLElement | undefined
-  let dialog: HTMLElement | undefined
-  let objectiveField: HTMLTextAreaElement | undefined
-  let completionField: HTMLTextAreaElement | undefined
-  let detailsObjective: HTMLParagraphElement | undefined
-  let validationFeedback: HTMLDivElement | undefined
-  let closeControl: HTMLButtonElement | undefined
-  let noticeState = ""
-  const currentReason = () => {
-    const current = mode() ? editing() : goal()
-    return continuousGoalReasonLabel(current?.status, current?.reason)
-  }
-  const owns = (key: string) => !disposed && source()?.key === key
-  const initialLoading = () => projection.state === "pending" || (
-    !!source() && !projection.error && projection()?.key !== source()?.key
-  )
-  const editorConflict = createMemo(() => {
-    const reviewed = editing()
-    if (reviewed && mode() && !creating() && !projection.error && !initialLoading()) {
-      return goalEditorConflict(reviewed, goal())
-    }
-  })
-  const disabled = () => !!editorConflict() || !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
-  const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
-  const hasForm = () => mode() !== "about" && !!props.owner
-
-  onCleanup(() => {
-    disposed = true
-  })
-
-  createEffect(
-    on(
-      () => source()?.key,
-      () => {
-        setMode(null)
-        setGuideReturn(undefined)
-        setEditing(undefined)
-        setFailure(undefined)
-        setValidation("")
-        setNotice("")
-        setBusy(false)
-        attempt = undefined
-        setCreateDraft(undefined)
-      },
-    ),
-  )
-  createEffect(() => {
-    const current = source()
-    if (!current) return
-    let refreshPending = false
-    const flushRefresh = () => {
-      if (
-        refreshPending &&
-        !projection.loading &&
-        document.visibilityState === "visible" &&
-        root?.parentElement?.getBoundingClientRect().height &&
-        owns(current.key) &&
-        isApiAuthorityCurrent(current.authority) &&
-        !busy()
-      ) {
-        refreshPending = false
-        void refetch()
-      }
-    }
-    const refresh = () => {
-      if (!owns(current.key) || !isApiAuthorityCurrent(current.authority)) return
-      refreshPending = true
-      flushRefresh()
-    }
-    // Let the current read settle before admitting one queued background read.
-    // Replacing a slow first read repeatedly leaves the form waiting forever.
-    createEffect(() => {
-      const loading = projection.loading
-      const mutating = busy()
-      if (!loading && !mutating) flushRefresh()
-    })
-    const timer = window.setInterval(refresh, REFRESH_MS)
-    let refreshQueued = false
-    const stopRefresh = listenContinuousGoalRefresh(current.target, current.authority, () => {
-      if (refreshQueued) return
-      refreshQueued = true
-      queueMicrotask(() => {
-        refreshQueued = false
-        refresh()
-      })
-    })
-    window.addEventListener("focus", refresh)
-    document.addEventListener("visibilitychange", refresh)
-    onCleanup(() => {
-      refreshPending = false
-      window.clearInterval(timer)
-      stopRefresh()
-      window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", refresh)
-    })
-  })
-
-  createEffect(() => {
-    const current = goal()
-    if (current && noticeState && `${current.id}:${current.status}` !== noticeState) setNotice("")
-  })
-
-  function open(next: "details" | "create" | "complete" | "about") {
-    if (props.readOnly && (next === "create" || next === "complete")) next = goal() ? "details" : "about"
-    const focusOwner = document.activeElement
-    const transfer = mode() !== null && mode() !== next && dialog?.contains(focusOwner)
-      ? { sourceKey: source()?.key, epoch: props.selectionEpoch, authority: captureApiAuthority() }
-      : undefined
-    const returning = mode() === "about" && guideReturn() === next
-    if (next === "about") {
-      const previous = mode()
-      setGuideReturn(hasForm() && previous && previous !== "about" ? previous : undefined)
-    } else if (!returning) {
-      const current = next === "complete" ? editing() : goal()
-      if (next === "create") {
-        const key = props.composerDraftKey
-        const text = key ? composerDraftText(key) : ""
-        const scope = JSON.stringify([captureApiAuthority().revision, props.selectionEpoch, source()?.key, current?.id, key, text])
-        setEditing(undefined)
-        if (createDraft()?.scope !== scope) {
-          setCreateDraft({
-            scope, objective: text, revision: captureComposerDraftRevision(key),
-            tokens: "", turns: "", budgetOptionsOpen: false,
-          })
-        }
-      } else {
-        setEditing(current)
-        setEditedTokens(current?.tokenBudget === undefined ? "" : String(current.tokenBudget))
-        setEditedTurns(current?.turnBudget === undefined ? "" : String(current.turnBudget))
-        setEditedBudgetOptionsOpen(current?.status !== "complete")
-      }
-      setReason("")
-      setResume(false)
-      setFailure(undefined)
-      setValidation("")
-      attempt = undefined
-    }
-    if (next !== "about") setGuideReturn(undefined)
-    setMode(next)
-    if (!transfer) return
-    queueMicrotask(() => {
-      if (
-        disposed || mode() !== next || source()?.key !== transfer.sourceKey ||
-        props.selectionEpoch !== transfer.epoch || !isApiAuthorityCurrent(transfer.authority) || !dialog?.isConnected
-      ) return
-      const active = document.activeElement
-      if (active !== document.body && active !== focusOwner) return
-      const target = next === "create" ? objectiveField
-        : next === "complete" ? completionField
-          : next === "details" ? detailsObjective : closeControl
-      if (
-        !target?.isConnected || !dialog.contains(target) || !target.getClientRects().length ||
-        target.closest('[hidden], [inert], [aria-hidden="true"]') || target.matches(':disabled, [aria-disabled="true"]')
-      ) return
-      target.focus()
-    })
-  }
-  let handledOpenRequest = props.openRequest
-  createEffect(() => {
-    const request = props.openRequest
-    if (request === handledOpenRequest || initialLoading()) return
-    handledOpenRequest = request
-    if (busy()) return
-    open((isHud() && projection.error) || (goal() && goal()!.status !== "complete") ? "details" : "create")
-  })
-  function requestID(input: unknown) {
-    const key = JSON.stringify([source()?.key, input])
-    if (attempt?.key !== key) attempt = { key, requestID: randomUUID() }
-    return attempt!.requestID
-  }
-  async function mutate(
-    input: Omit<ContinuousGoalCreateInput, "requestID"> | Omit<ContinuousGoalUpdateInput, "requestID">,
-    options?: { keepOpen?: boolean },
-  ) {
-    const current = source()
-    if (!current || busy() || props.readOnly) return
-    setBusy(true)
-    setFailure(undefined)
-    setValidation("")
-    setNotice("")
-    try {
-      const body = { ...input, requestID: requestID(input) }
-      const saved =
-        "goalID" in body
-          ? await updateContinuousGoal(current.target, body, current.authority)
-          : await createContinuousGoal(current.target, body, current.authority)
-      if (!owns(current.key)) return
-      const draft = "objective" in body ? createDraft() : undefined
-      if (draft?.revision && !pendingComposerContext()) {
-        void clearComposerDraftRevision(draft.revision).catch(reportDraftFailure)
-      }
-      if ("objective" in body) setCreateDraft(undefined)
-      attempt = undefined
-      if (options?.keepOpen) {
-        setEditing(saved)
-        setResume(false)
-      } else {
-        setMode(null)
-      }
-      noticeState = `${saved.id}:${saved.status}`
-      setNotice(`continuous_goal.saved.${saved.status}`)
-      await refetch()
-    } catch (error) {
-      if (!owns(current.key)) return
-      setFailure(error)
-      void refetch()
-    } finally {
-      if (owns(current.key)) setBusy(false)
-    }
-  }
-  function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {
-    const current = options?.keepOpen ? editing() : goal()
-    if (!current || disabled()) return
-    if (status === "active" && (current.status === "budget_limited" || needsBudgetIncrease(current))) {
-      if (mode() !== "details") open("details")
-      setResume(true)
-      setEditedBudgetOptionsOpen(true)
-      return
-    }
-    void mutate(
-      {
-        goalID: current.id,
-        expectedRevision: current.revision,
-        status,
-        reason: status === "active" ? "user_resumed" : "user_paused",
-      },
-      options,
-    )
-  }
-  function budget(value: string, previous?: number): number | undefined {
-    if (!value.trim()) {
-      if (previous !== undefined) {
-        setBudgetOptionsOpen(true)
-        throw new Error("continuous_goal.validation.keep_budget")
-      }
-      return undefined
-    }
-    const result = Number(value)
-    if (!Number.isSafeInteger(result) || result <= 0) {
-      setBudgetOptionsOpen(true)
-      throw new Error("continuous_goal.validation.budget")
-    }
-    return result
-  }
-  function save() {
-    if (disabled()) return
-    try {
-      const existing = editing()
-      if (mode() === "complete") {
-        if (!existing || !reason().trim()) throw new Error("continuous_goal.validation.reason")
-        void mutate({
-          goalID: existing.id,
-          expectedRevision: existing.revision,
-          status: "complete",
-          reason: reason().trim(),
-        })
-        return
-      }
-      const tokenBudget = budget(tokens(), existing?.tokenBudget)
-      const turnBudget = budget(turns(), existing?.turnBudget)
-      if (!existing) {
-        const value = objective().trim()
-        if (!value) throw new Error("continuous_goal.validation.objective")
-        if (value.length > OBJECTIVE_MAX_LENGTH) throw new Error("continuous_goal.validation.objective_length")
-        const input = {
-          objective: value,
-          ...(tokenBudget !== undefined ? { tokenBudget } : {}),
-          ...(turnBudget !== undefined ? { turnBudget } : {}),
-        }
-        void mutate(input)
-        return
-      }
-      const status =
-        resume()
-          ? "active"
-          : existing.status === "budget_limited"
-            ? "paused"
-            : existing.status
-      if (
-        status === "active" &&
-        ((tokenBudget !== undefined && tokenBudget <= (existing.tokensUsed)) ||
-          (turnBudget !== undefined && turnBudget <= (existing.turnsAccepted)))
-      ) {
-        setBudgetOptionsOpen(true)
-        throw new Error("continuous_goal.validation.remaining")
-      }
-      void mutate({
-        goalID: existing.id,
-        expectedRevision: existing.revision,
-        status,
-        reason:
-          status === existing.status && (status === "paused" || status === "blocked")
-            ? existing.reason
-            : status === "paused"
-              ? "user_paused"
-              : resume() ? "budget_updated_and_resumed" : "budget_updated",
-        ...(tokenBudget !== undefined ? { tokenBudget } : {}),
-        ...(turnBudget !== undefined ? { turnBudget } : {}),
-      })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      const failedMode = mode()
-      setValidation(message)
-      queueMicrotask(() => {
-        const target = objectiveError() ? objectiveField : completionInvalid() ? completionField : validationFeedback
-        if (disposed || mode() !== failedMode || validation() !== message ||
-          !target?.isConnected || !dialog?.contains(target)) return
-        target.focus()
-      })
-    }
-  }
-  const error = () => projection.error ?? failure()
-  const saveFailed = () => !projection.error && !!failure()
-  const canReviewCurrentRevision = () =>
-    error() instanceof ApiError &&
-    (error() as ApiError).body &&
-    ((error() as ApiError).body as { data?: { code?: string } }).data?.code === "revision_conflict" &&
-    editing()?.id === goal()?.id &&
-    goal()?.status !== "complete"
+export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
+  const {
+    refs, reviewCurrentRevision, isHud, formID, source, projection, refetch, goal, mode, setMode, guideReturn,
+    setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
+    setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, pendingComposerContext,
+    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
+  } = createGoalEditor(props)
 
   const hudSummary = createMemo(() => {
     const current = goal()
@@ -522,7 +94,7 @@ export function ContinuousGoalControl(props: {
                     {t(`continuous_goal.status.${editing()?.status ?? "paused"}`)}
                   </Badge>
                 </Show>
-                <p ref={(element) => { detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
+                <p ref={(element) => { refs.detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
                   {objective()}
                 </p>
                 <Show when={currentReason()}>
@@ -547,7 +119,7 @@ export function ContinuousGoalControl(props: {
             <TextField.Root as="label" variant="multiline" invalid={!!objectiveError()}>
               <TextField.Label>{t("continuous_goal.objective")}</TextField.Label>
               <AutoGrowTextarea
-                ref={(element) => { objectiveField = element }}
+                ref={(element) => { refs.objectiveField = element }}
                 value={objective()}
                 onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.objective"))}
                 onInput={(e) => {
@@ -584,7 +156,7 @@ export function ContinuousGoalControl(props: {
             <TextField.Root as="label" variant="multiline" invalid={completionInvalid()}>
               <TextField.Label>{t("continuous_goal.evidence")}</TextField.Label>
               <AutoGrowTextarea
-                ref={(element) => { completionField = element }}
+                ref={(element) => { refs.completionField = element }}
                 value={reason()}
                 onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.reason"))}
                 onInput={(e) => {
@@ -605,7 +177,7 @@ export function ContinuousGoalControl(props: {
             </TextField.Root>
           </Show>
           <Show when={validation() && !objectiveError() && !completionInvalid()}>
-            <Feedback ref={(element) => { validationFeedback = element }} tabIndex={-1}
+            <Feedback ref={(element) => { refs.validationFeedback = element }} tabIndex={-1}
               tone="error" title={t("continuous_goal.validation.title")}>
               {t(validation(), { max: goalNumber(Number.MAX_SAFE_INTEGER) })}
             </Feedback>
@@ -625,15 +197,7 @@ export function ContinuousGoalControl(props: {
                     size="sm"
                     tone="neutral"
                     disabled={busy() || projection.loading}
-                    onClick={() => {
-                      if (editorConflict()?.kind === "replaced" || goal()?.status === "complete") {
-                        open("details")
-                        return
-                      }
-                      setEditing(goal()!)
-                      setFailure(undefined)
-                      attempt = undefined
-                    }}
+                    onClick={reviewCurrentRevision}
                   >
                     {t("continuous_goal.review_current")}
                   </Button>
@@ -656,7 +220,7 @@ export function ContinuousGoalControl(props: {
       when={isHud()}
       fallback={
         <section
-          ref={root}
+          ref={(element) => { refs.root = element }}
           class="continuous-goal"
           classList={{
             "continuous-goal--compact": props.compact,
@@ -756,7 +320,7 @@ export function ContinuousGoalControl(props: {
             </Feedback>
           </Show>
           <Dialog
-            ref={(element) => { dialog = element }}
+            ref={(element) => { refs.dialog = element }}
             open={mode() !== null}
             title={modalTitle()}
             onClose={() => {
@@ -806,7 +370,7 @@ export function ContinuousGoalControl(props: {
                     setMode(null)
                     setGuideReturn(undefined)
                   }}
-                  ref={(element) => { closeControl = element }}
+                  ref={(element) => { refs.closeControl = element }}
                 >
                   {t("common.close")}
                 </Button>
@@ -843,7 +407,7 @@ export function ContinuousGoalControl(props: {
       }
     >
       <Show when={!!props.owner}>
-        <span ref={root} class="oc-goal-hud" data-ui="continuous-goal-control">
+        <span ref={(element) => { refs.root = element }} class="oc-goal-hud" data-ui="continuous-goal-control">
           <Popover.Root
             open={mode() !== null}
             onOpenChange={handleHudOpenChange}
@@ -907,7 +471,7 @@ export function ContinuousGoalControl(props: {
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content
-                ref={(element) => { dialog = element }}
+                ref={(element) => { refs.dialog = element }}
                 class="oc-goal-popover"
                 data-ui="floating-status-hud-goal-popover"
               >
@@ -945,7 +509,7 @@ export function ContinuousGoalControl(props: {
                         setMode(null)
                         setGuideReturn(undefined)
                       }}
-                      ref={(element) => { closeControl = element }}
+                      ref={(element) => { refs.closeControl = element }}
                     >
                       <Icon name="close" size="compact" />
                     </button>

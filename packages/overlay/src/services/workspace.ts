@@ -261,8 +261,8 @@ export async function loadDiscoveredProjects(authority = captureApiAuthority()):
   const defaultDirectory = typeof result?.defaultDirectory === "string" ? result.defaultDirectory.trim() : ""
   const projects = Array.isArray(result?.projects)
     ? result.projects
-        .filter((item: any) => item && typeof item.directory === "string" && typeof item.name === "string")
-        .map((item: any) => ({
+        .filter((item) => item && typeof item.directory === "string" && typeof item.name === "string")
+        .map((item) => ({
           id: typeof item.id === "string" ? item.id : undefined,
           directory: String(item.directory),
           name: String(item.name),

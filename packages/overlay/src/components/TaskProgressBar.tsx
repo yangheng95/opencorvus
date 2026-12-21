@@ -27,10 +27,10 @@ function pillStateLabel(state: GoalState, title: string): string {
 
 export function TaskProgressBar(props: TaskProgressBarProps) {
   const goals = createMemo<GoalPill[]>(() => {
-    const list = (boardStore.board as any)?.goals
+    const list = boardStore.board?.goals
     if (!Array.isArray(list) || list.length === 0) return []
     return list.map(
-      (goal: any, index: number): GoalPill => ({
+      (goal, index): GoalPill => ({
         deliverySliceID: String(goal?.deliverySliceID || goal?.goalID || `goal-${index}`),
         label: goalCompactLabelForBoardGoal(goal, index),
         title:

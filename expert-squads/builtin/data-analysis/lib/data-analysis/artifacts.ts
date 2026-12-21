@@ -1,7 +1,7 @@
 // ABI means Application Binary Interface. JSON means JavaScript Object Notation.
 // URL means Uniform Resource Locator.
 
-import { EngineArtifactLocatorSchema, TaskArtifactResourceSetLocatorSchema, tool } from "@opencorvus-ai/plugin"
+import { EngineArtifactLocatorSchema, TaskArtifactResourceSetLocatorSchema, tool, validateArtifactEvidence } from "@opencorvus-ai/plugin"
 
 const nonempty = tool.schema.string().trim().min(1)
 const distinctStrings = tool.schema.array(nonempty).refine(
@@ -19,7 +19,7 @@ const FindingSchema = tool.schema.object({
   claim: nonempty,
   method: nonempty,
   result: nonempty,
-  evidence_ids: distinctStrings,
+  evidence_ids: tool.schema.array(nonempty).min(1),
   confidence: tool.schema.enum(["high", "medium", "low"]),
 }).strict()
 const ActionSchema = tool.schema.object({
@@ -29,7 +29,7 @@ const ActionSchema = tool.schema.object({
   timing: nonempty,
   success_measure: nonempty,
 }).strict()
-const stageSchema = <T extends string, D extends ReturnType<typeof tool.schema.object>>(_type: T, details: D) =>
+const stageSchema = <D extends ReturnType<typeof tool.schema.object>>(details: D) =>
   tool.schema.object({
     as_of_date: nonempty,
     summary: nonempty,
@@ -38,16 +38,16 @@ const stageSchema = <T extends string, D extends ReturnType<typeof tool.schema.o
     actions: tool.schema.array(ActionSchema),
     unknowns: distinctStrings,
     details,
-  }).strict()
+  }).strict().superRefine(validateArtifactEvidence)
 
 export const DataAnalysisArtifactSchemas = {
-  "data-analysis/analysis-charter": stageSchema("data-analysis/analysis-charter", tool.schema.object({ objective: nonempty, audience: nonempty, scope: distinctStrings, decision_questions: distinctStrings, source_policy: distinctStrings, stopping_conditions: distinctStrings }).strict()),
-  "data-analysis/data-dossier": stageSchema("data-analysis/data-dossier", tool.schema.object({ sources: tool.schema.array(EvidenceSchema).min(1), coverage: distinctStrings, data_quality: distinctStrings, conflicts: distinctStrings, gaps: distinctStrings }).strict()),
-  "data-analysis/performance-analysis": stageSchema("data-analysis/performance-analysis", tool.schema.object({ analytical_frame: nonempty, comparisons: distinctStrings, calculations: distinctStrings, implications: distinctStrings }).strict()),
-  "data-analysis/segment-analysis": stageSchema("data-analysis/segment-analysis", tool.schema.object({ analytical_frame: nonempty, comparisons: distinctStrings, calculations: distinctStrings, implications: distinctStrings }).strict()),
-  "data-analysis/insight-brief": stageSchema("data-analysis/insight-brief", tool.schema.object({ priorities: distinctStrings, tradeoffs: distinctStrings, recommended_sequence: distinctStrings, measurement_plan: distinctStrings }).strict()),
-  "data-analysis/audit": stageSchema("data-analysis/audit", tool.schema.object({ audited_claims: distinctStrings, numerical_checks: distinctStrings, source_checks: distinctStrings, required_corrections: distinctStrings, publication_guidance: nonempty }).strict()),
-  "data-analysis/report": stageSchema("data-analysis/report", tool.schema.object({ title: nonempty, sections: distinctStrings, audit_resolution: distinctStrings, markdown_path: nonempty, interactive_renderer: tool.schema.literal("document@1") }).strict()),
+  "data-analysis/analysis-charter": stageSchema(tool.schema.object({ objective: nonempty, audience: nonempty, scope: distinctStrings, decision_questions: distinctStrings, source_policy: distinctStrings, stopping_conditions: distinctStrings }).strict()),
+  "data-analysis/data-dossier": stageSchema(tool.schema.object({ sources: tool.schema.array(EvidenceSchema).min(1), coverage: distinctStrings, data_quality: distinctStrings, conflicts: distinctStrings, gaps: distinctStrings }).strict()),
+  "data-analysis/performance-analysis": stageSchema(tool.schema.object({ analytical_frame: nonempty, comparisons: distinctStrings, calculations: distinctStrings, implications: distinctStrings }).strict()),
+  "data-analysis/segment-analysis": stageSchema(tool.schema.object({ analytical_frame: nonempty, comparisons: distinctStrings, calculations: distinctStrings, implications: distinctStrings }).strict()),
+  "data-analysis/insight-brief": stageSchema(tool.schema.object({ priorities: distinctStrings, tradeoffs: distinctStrings, recommended_sequence: distinctStrings, measurement_plan: distinctStrings }).strict()),
+  "data-analysis/audit": stageSchema(tool.schema.object({ audited_claims: distinctStrings, numerical_checks: distinctStrings, source_checks: distinctStrings, required_corrections: distinctStrings, publication_guidance: nonempty }).strict()),
+  "data-analysis/report": stageSchema(tool.schema.object({ title: nonempty, sections: distinctStrings, audit_resolution: distinctStrings, markdown_path: nonempty, interactive_renderer: tool.schema.literal("document@1") }).strict()),
 } as const
 
 export const DataAnalysisArtifactLabels = {

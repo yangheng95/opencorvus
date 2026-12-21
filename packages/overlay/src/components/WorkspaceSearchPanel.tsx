@@ -1,471 +1,29 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from "solid-js"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { boardStore } from "../store/board"
-import { showAppDialog } from "../services/app-dialog"
-import { formatErrorDetails } from "../services/diagnostics"
-import {
-  dirtyOpenFilePathsForDirectory,
-  openFileEditor,
-  openFilePathsForDirectory,
-  requestOpenFileDiskCheck,
-} from "../services/file-workbench"
-import {
-  filterWorkspaceSearchGroups,
-  formatWorkspaceSearchResultsForCopy,
-  searchMatchKey,
-  searchPathKey,
-} from "../utils/workspace-search-filter"
-import {
-  formatFileContextForChat,
-  formatWorkspaceSearchResultsForChat,
-  sendContextToChat,
-} from "../services/right-dock-chat-bridge"
-import {
-  buildWorkspaceSearchGlobParam,
-  consumeWorkspaceSearchRequest,
-  ownsWorkspaceSearchRequest,
-  workspaceHistoryKey,
-  highlightLineSegments,
-  executeWorkspaceReplacePlan,
-  workspaceMatchCount,
-  searchWorkspaceText,
-  workspaceSearchRequest,
-  type WorkspaceSearchFileGroup,
-  type WorkspaceSearchMatch,
-  type WorkspaceSearchResult,
-} from "../services/workspace-search"
+import { isImeKeyboardEvent } from "../utils/keyboard"
+import { createMemo, For, Show } from "solid-js"
+import { searchMatchKey } from "../utils/workspace-search-filter"
+import { highlightLineSegments, workspaceMatchCount } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
-import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { TextField } from "./ui/TextField"
-import { SEARCH_HISTORY_LIMIT, readSearchHistory, writeSearchHistory } from "./WorkspaceSearchPanel.history"
-import { SEARCH_DEBOUNCE_MS, type ReplaceSummaryFeedback } from "./WorkspaceSearchPanel.model"
-import { createReplacementPreview } from "./WorkspaceSearchPanel.preview"
+import { createWorkspaceSearchModel, type WorkspaceSearchPanelProps } from "./workspace-search-model"
 
-export interface WorkspaceSearchPanelProps {
-  active: Accessor<boolean>
-  directory: Accessor<string>
-}
-
-const SEARCH_RESULT_LIMIT = 200
+export { type WorkspaceSearchPanelProps } from "./workspace-search-model"
 
 export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
-  let resultsEl: HTMLDivElement | undefined
-  let activeController: AbortController | undefined
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined
-  let searchGeneration = 0
-  let disposed = false
-
-  const [query, setQuery] = createSignal("")
-  const [replaceText, setReplaceText] = createSignal("")
-  const [replaceOpen, setReplaceOpen] = createSignal(false)
-  const [caseSensitive, setCaseSensitive] = createSignal(false)
-  const [wholeWord, setWholeWord] = createSignal(false)
-  const [regex, setRegex] = createSignal(false)
-  const [preserveCase, setPreserveCase] = createSignal(false)
-  const [searchHistory, setSearchHistory] = createSignal<string[]>([])
-  const [historyCursor, setHistoryCursor] = createSignal(-1)
-  const [includeGlob, setIncludeGlob] = createSignal("")
-  const [excludeGlob, setExcludeGlob] = createSignal("")
-  const [filtersOpen, setFiltersOpen] = createSignal(false)
-  const [loading, setLoading] = createSignal(false)
-  const [replacing, setReplacing] = createSignal(false)
-  const [errorSummary, setErrorSummary] = createSignal("")
-  const [errorDetails, setErrorDetails] = createSignal("")
-  const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
-  let replacementOperation = 0
-  const snapshot = () => ({
-    selectionEpoch: boardStore.selectEpoch,
-    directory: props.directory().trim(), authority: captureApiAuthority(),
-    pattern: query(), caseSensitive: caseSensitive(), wholeWord: wholeWord(), regex: regex(),
-    glob: buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()),
-  })
-  const [accepted, setAccepted] = createSignal<{ query: ReturnType<typeof snapshot>; result: WorkspaceSearchResult }>()
-  const current = createMemo(() => {
-    const value = accepted()
-    if (value && JSON.stringify(value.query) === JSON.stringify(snapshot())) return value
-  })
-  const result = () => current()?.result ?? { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
-  const [collapsedFiles, setCollapsedFiles] = createSignal<Set<string>>(new Set())
-  const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
-  const [dismissedMatchKeys, setDismissedMatchKeys] = createSignal<Set<string>>(new Set())
-  const [openEditorsOnly, setOpenEditorsOnly] = createSignal(false)
-
-  const currentDirectory = createMemo(() => props.directory().trim())
-  const hasQuery = createMemo(() => query().trim().length > 0)
-  const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
-  const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
-
-  const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() =>
-    filterWorkspaceSearchGroups(result().groups, {
-      directory: currentDirectory(),
-      dismissedFiles: dismissedFiles(),
-      dismissedMatchKeys: dismissedMatchKeys(),
-      openEditorPaths: openEditorsOnly() ? openFilePathsForDirectory(currentDirectory()) : undefined,
-      openEditorsOnly: openEditorsOnly(),
-    }),
-  )
-
-  const visibleMatchCount = createMemo(() =>
-    visibleGroups().reduce((sum, group) => sum + workspaceMatchCount(group), 0),
-  )
-
-  const resultsCopy = createClipboardCopy({
-    text: () => formatWorkspaceSearchResultsForCopy(visibleGroups()),
-    label: () => t("workspace_search.copy_results"),
-    diagnosticID: "workspace-search-copy-results",
-  })
-
-  const allCollapsed = createMemo(() => {
-    const groups = visibleGroups()
-    if (groups.length === 0) return false
-    const collapsed = collapsedFiles()
-    return groups.every((group) => collapsed.has(group.path))
-  })
-
-  const historyKey = createMemo(() => workspaceHistoryKey(currentDirectory(), captureApiAuthority()))
-  createEffect(on(historyKey, (key, previous) => {
-    setSearchHistory(readSearchHistory(key))
-    setHistoryCursor(-1)
-    if (previous !== undefined) {
-      setQuery("")
-      setReplaceText("")
-      setIncludeGlob("")
-      setExcludeGlob("")
-      setReplaceFeedback(null)
-    }
-  }))
-
-  createEffect(() => {
-    const req = workspaceSearchRequest()
-    if (!req || !props.active()) return
-    consumeWorkspaceSearchRequest(req)
-    if (!ownsWorkspaceSearchRequest(req, currentDirectory())) return
-    if (req.includeGlob !== undefined) {
-      setIncludeGlob(req.includeGlob)
-      if (req.includeGlob.trim()) setFiltersOpen(true)
-    }
-    if (req.excludeGlob !== undefined) {
-      setExcludeGlob(req.excludeGlob)
-      if (req.excludeGlob.trim()) setFiltersOpen(true)
-    }
-    if (req.query !== undefined) {
-      setQuery(req.query)
-    }
-
-  })
-
-  function cancelPending() {
-    if (debounceTimer) {
-      clearTimeout(debounceTimer)
-      debounceTimer = undefined
-    }
-    activeController?.abort()
-    activeController = undefined
-  }
-
-  async function runSearch(immediate = false): Promise<void> {
-    cancelPending()
-    const generation = ++searchGeneration
-    const request = snapshot()
-    const { directory, pattern, authority } = request
-    setAccepted(undefined)
-    if (!directory || !pattern.trim()) {
-      setLoading(false)
-      setErrorSummary("")
-      setErrorDetails("")
-      setAccepted(undefined)
-      setDismissedFiles(new Set<string>())
-      setDismissedMatchKeys(new Set<string>())
-      return
-    }
-
-    setLoading(true)
-    const execute = async () => {
-      if (disposed || generation !== searchGeneration || !isApiAuthorityCurrent(authority)) return
-      const controller = new AbortController()
-      activeController = controller
-      setErrorSummary("")
-      setErrorDetails("")
-      try {
-        const next = await searchWorkspaceText(
-          {
-            pattern, caseSensitive: request.caseSensitive, wholeWord: request.wholeWord,
-            regex: request.regex, glob: request.glob,
-            limit: SEARCH_RESULT_LIMIT,
-          },
-          { directory, authority, signal: controller.signal },
-        )
-        if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted ||
-            request.selectionEpoch !== boardStore.selectEpoch || currentDirectory() !== directory) return
-        setAccepted({ query: request, result: next })
-        setCollapsedFiles(new Set<string>())
-        setDismissedFiles(new Set<string>())
-        setDismissedMatchKeys(new Set<string>())
-        const trimmedTerm = pattern.trim()
-        if (trimmedTerm && next.totalMatches > 0) {
-          setSearchHistory((current) => {
-            const updated = [trimmedTerm, ...current.filter((item) => item !== trimmedTerm)].slice(0, SEARCH_HISTORY_LIMIT)
-            writeSearchHistory(workspaceHistoryKey(directory, authority), updated)
-            return updated
-          })
-          setHistoryCursor(-1)
-        }
-      } catch (error) {
-        if (
-          generation !== searchGeneration ||
-          controller.signal.aborted ||
-          error instanceof ApiAuthorityChangedError ||
-          (error instanceof DOMException && error.name === "AbortError")
-        ) {
-          return
-        }
-        setErrorSummary(t("workspace_search.failed"))
-        setErrorDetails(formatErrorDetails(error))
-        setAccepted(undefined)
-      } finally {
-        if (generation === searchGeneration) {
-          setLoading(false)
-          if (activeController === controller) activeController = undefined
-        }
-      }
-    }
-
-    if (immediate) {
-      await execute()
-      return
-    }
-    debounceTimer = setTimeout(() => {
-      debounceTimer = undefined
-      void execute()
-    }, SEARCH_DEBOUNCE_MS)
-  }
-
-  createEffect(
-    on(
-      () =>
-        [
-          currentDirectory(),
-          query(),
-          caseSensitive(),
-          wholeWord(),
-          regex(),
-          combinedGlob(),
-          captureApiAuthority().revision,
-          boardStore.selectEpoch,
-        ] as const,
-      () => {
-        void runSearch(false)
-      },
-    ),
-  )
-
-  onCleanup(() => {
-    disposed = true
-    cancelPending()
-  })
-
-  function toggleFileGroup(path: string) {
-    setCollapsedFiles((current) => {
-      const next = new Set(current)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
-      return next
-    })
-  }
-
-  function dismissFileGroup(path: string) {
-    setDismissedFiles((current) => {
-      const next = new Set(current)
-      next.add(path)
-      return next
-    })
-  }
-
-  function dismissSingleMatch(match: WorkspaceSearchMatch) {
-    const key = searchMatchKey(match.path, match.lineNumber, currentDirectory())
-    setDismissedMatchKeys((current) => {
-      const next = new Set(current)
-      next.add(key)
-      return next
-    })
-  }
-
-  function toggleAllGroups() {
-    if (allCollapsed()) {
-      setCollapsedFiles(new Set<string>())
-      return
-    }
-    setCollapsedFiles(new Set(visibleGroups().map((group) => group.path)))
-  }
-
-  function openMatch(match: WorkspaceSearchMatch, openInSplit = false) {
-    const directory = current()?.query.directory
-    if (!directory || !visibleGroups().some(group => group.matches.includes(match))) return
-    void openFileEditor(
-      match.path,
-      { directory },
-      {
-        startLine: match.lineNumber,
-        endLine: match.lineNumber,
-        startColumn: match.firstColumn,
-      },
-      openInSplit ? { split: true } : undefined,
-    )
-  }
-
-  function quoteMatch(match: WorkspaceSearchMatch) {
-    if (!visibleGroups().some(group => group.matches.includes(match))) return
-    const formatted = formatFileContextForChat({
-      path: match.path,
-      startLine: match.lineNumber,
-      endLine: match.lineNumber,
-      selectedText: match.lineText,
-    })
-    if (formatted) sendContextToChat(formatted)
-  }
-
-  function sendVisibleResultsToChat() {
-    const groups = visibleGroups()
-    if (groups.length === 0) return
-    const matches = groups.flatMap((group) =>
-      group.matches.map((match) => ({
-        path: match.path,
-        lineNumber: match.lineNumber,
-        lineText: match.lineText,
-        matchCount: match.submatches.length,
-      })),
-    )
-    const formatted = formatWorkspaceSearchResultsForChat({
-      query: current()!.query.pattern,
-      fileCount: groups.length,
-      matches,
-    })
-    if (formatted) sendContextToChat(formatted)
-  }
-
-  function stepSearchHistory(direction: -1 | 1) {
-    const list = searchHistory()
-    if (list.length === 0) return
-    const current = historyCursor()
-    const next =
-      direction > 0
-        ? Math.min(list.length - 1, current + 1)
-        : Math.max(-1, current - 1)
-    setHistoryCursor(next)
-    setQuery(next >= 0 ? (list[next] ?? "") : "")
-  }
-
-  function focusMatchByOffset(currentButton: HTMLButtonElement | null, delta: -1 | 1 | "first" | "last") {
-    const buttons = Array.from(resultsEl?.querySelectorAll<HTMLButtonElement>('[data-ui="workspace-search-match"]') ?? [])
-    if (buttons.length === 0) return
-    if (delta === "first") {
-      buttons[0]?.focus()
-      return
-    }
-    if (delta === "last") {
-      buttons[buttons.length - 1]?.focus()
-      return
-    }
-    const index = currentButton ? buttons.indexOf(currentButton) : -1
-    if (index < 0) {
-      buttons[0]?.focus()
-      return
-    }
-    const next = Math.max(0, Math.min(buttons.length - 1, index + delta))
-    buttons[next]?.focus()
-  }
-
-  const { preview, previewLines, previewError } = createReplacementPreview({
-    current, visibleGroups, replaceOpen, dismissedMatchKeys, replaceText, preserveCase,
-    disposed: () => disposed,
-  })
-
-  async function executeReplaceForPaths(paths: readonly string[]) {
-    const prepared = preview()
-    if (!prepared || replacing() || loading()) return
-    const { directory, pattern, authority, replacement } = prepared
-    const operation = ++replacementOperation
-    const ownsFeedback = () => !disposed && replacementOperation === operation &&
-      isApiAuthorityCurrent(authority) && currentDirectory() === directory
-    const ownsPlan = () => ownsFeedback() && preview() === prepared
-    const files = prepared.files.filter(file => paths.includes(file.path))
-    const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
-    const num = new Intl.NumberFormat(localeTag())
-    setReplacing(true)
-    setReplaceFeedback(null)
-    try {
-      if (!ownsPlan()) return
-      if (plan.files.length) {
-        const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
-        const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
-        const message = t("workspace_search.replace_all_confirm", {
-          pattern, replacement,
-          matches: num.format(plan.totalReplacements),
-          files: num.format(plan.files.length),
-        })
-        const decision = await showAppDialog({
-          kind: "confirm",
-          title: t("workspace_search.replace_all_title"),
-          message: overlap ? `${message}\n\n${t("workspace_search.replace_dirty_warning", { count: num.format(overlap) })}` : message,
-          okLabel: t("workspace_search.replace_all"),
-          okTone: "danger",
-          cancel: true,
-        })
-        if (!decision.confirmed || !ownsPlan()) return
-      }
-      const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsPlan)
-      if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
-      const failed = outcomes.filter((item) => item.status !== "replaced")
-      const written = outcomes.length - failed.length
-      if (written) requestOpenFileDiskCheck()
-      if (!ownsFeedback()) return
-      if (failed.length || remaining) {
-        setReplaceFeedback({
-          tone: written ? "warning" : "error",
-          message: t("workspace_search.replace_partial", {
-            replaced: num.format(totalReplacements),
-            files: num.format(written),
-            failed: num.format(failed.length + remaining),
-          }),
-          details: [pattern, ...outcomes.map(item => item.status === "replaced"
-            ? `${item.path} · ${num.format(item.replacementCount)}` : `${item.path}: ${formatErrorDetails(item.error)}`)].join("\n"),
-        })
-      } else {
-        setReplaceFeedback({
-          tone: "success",
-          details: pattern,
-          message: t("workspace_search.replace_done", {
-            count: num.format(totalReplacements),
-            files: num.format(written),
-          }),
-        })
-      }
-      if (ownsPlan()) await runSearch(true)
-    } catch (error) {
-      if (ownsFeedback()) {
-        setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
-      }
-    } finally {
-      setReplacing(false)
-    }
-  }
-
-  function replaceAllVisible() {
-    return executeReplaceForPaths(visibleGroups().map((group) => group.path))
-  }
-
-  const summaryText = createMemo(() => {
-    const num = new Intl.NumberFormat(localeTag())
-    return t("workspace_search.summary", {
-      matches: num.format(visibleMatchCount()),
-      files: num.format(visibleGroups().length),
-    })
-  })
+  const {
+    refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
+    wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
+    includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen, loading, replacing,
+    errorSummary, errorDetails, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
+    currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
+    dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
+    stepSearchHistory, focusMatchByOffset, preview, previewLines, previewError, executeReplaceForPaths,
+    replaceAllVisible, summaryText,
+  } = createWorkspaceSearchModel(props)
 
   return (
     <section class="workspace-search-panel" data-ui="workspace-search-panel" aria-label={t("right_dock.tool.search")}>
@@ -594,6 +152,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   disabled={replacing() || loading()}
                   onInput={(event) => setReplaceText(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                       event.preventDefault()
                       void replaceAllVisible()
@@ -642,6 +201,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   aria-label={t("workspace_search.include_label")}
                   onInput={(event) => setIncludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter") {
                       event.preventDefault()
                       void runSearch(true)
@@ -657,6 +217,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   aria-label={t("workspace_search.exclude_label")}
                   onInput={(event) => setExcludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
+                    if (isImeKeyboardEvent(event)) return
                     if (event.key === "Enter") {
                       event.preventDefault()
                       void runSearch(true)
@@ -822,7 +383,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               fallback={
                 <div
                   ref={(el) => {
-                    resultsEl = el
+                    refs.resultsEl = el
                   }}
                   class="workspace-search-panel__results"
                   role="list"

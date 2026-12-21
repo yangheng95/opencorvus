@@ -48,7 +48,7 @@ function individualEdits(row: ArtifactFileRow) {
 }
 
 function persistedSourceGroups(): ChangeGroup[] {
-  const board = boardStore.board as any
+  const board = boardStore.board
   if (board?.kind === "session") {
     return savedSessionChangeGroups(board.changes, String(board.sessionID || ""))
   }
@@ -56,7 +56,7 @@ function persistedSourceGroups(): ChangeGroup[] {
 }
 
 function conversationSettled(): boolean {
-  const board = boardStore.board as any
+  const board = boardStore.board
   if (board?.kind === "session") return board.status !== "active"
   return !isTaskActive()
 }

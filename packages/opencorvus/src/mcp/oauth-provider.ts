@@ -1,3 +1,4 @@
+import { LeaseRevokedError } from "./auth-store"
 import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js"
 import type {
   OAuthClientMetadata,
@@ -448,7 +449,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
     this.requireAuthorizationAuthority()
     if (this.ownedOAuthState !== undefined) {
       if (this.authRevision !== undefined && (await McpAuth.revision(this.authKey)) !== this.authRevision) {
-        throw new Error(`MCP auth lease was revoked: ${this.authKey}`)
+        throw new LeaseRevokedError(this.authKey)
       }
       return this.ownedOAuthState
     }

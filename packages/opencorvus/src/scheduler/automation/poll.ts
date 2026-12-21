@@ -57,7 +57,7 @@ async function run(now: number, signal?: AbortSignal): Promise<void> {
   async function* dueFrontiers() {
     let cursor: { effectiveDueAt: number; definitionID: string; fireID: string } | undefined
     while (true) {
-      const page = Database.use((db) => currentDueAutomationFrontiersInTransaction(db, now, undefined, cursor))
+      const page = Database.readSnapshot((db) => currentDueAutomationFrontiersInTransaction(db, now, undefined, cursor))
       if (page.length === 0) {
         if (active === 0) return
         await waitForWake()

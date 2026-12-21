@@ -83,7 +83,7 @@ async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input
   tab.viewport = viewport
   session.viewport = session.mode === "extension" || "reset" in request ? undefined : viewport
   invalidateSnapshot(tab)
-  if (session.screencast?.tab === tab) await startScreencast(session, tab)
+  if (session.screencast?.tab === tab) await startScreencast(session, tab, session.screencast.occurrence)
   signal.throwIfAborted()
   return { viewport, url: tab.page.url(), title: await tab.page.title() }
 }

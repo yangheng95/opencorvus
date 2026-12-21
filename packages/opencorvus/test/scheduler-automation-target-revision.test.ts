@@ -1,3 +1,4 @@
+import { InstanceBootstrap } from "@/project/initialization"
 import { EngineConfig } from "@/engine/config"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
@@ -311,8 +312,11 @@ test("retargeted retry reopens its exact Fire after database restart with indepe
 test("a delegated reply and a stalled preparation settle independently in one fire", async () => {
   await using first = await memoryProject("delegated")
   await using second = await memoryProject("stalled")
-  const left = await register(first.path)
-  const right = await register(second.path)
+  // Start both Projects before timing the delegated wake. A cold Project
+  // bootstrap can exceed this test’s short admission window on its own.
+  const ready = (directory: string) => Instance.provide({ directory, init: InstanceBootstrap, fn: () => Instance.project.id })
+  const left = await ready(first.path)
+  const right = await ready(second.path)
   await Instance.provide({ directory: first.path, fn: async () => {
     using config = spyOn(EngineConfig, "getGlobal").mockResolvedValue({
       ...EngineConfig.defaults, activity: { ...EngineConfig.defaults.activity, execution_progress_idle_ms: 1500 },

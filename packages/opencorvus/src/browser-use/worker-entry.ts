@@ -9,6 +9,12 @@ import { requireSession, syncSelection, requireTab, closeSession, closeOwner } f
 import { startScreencast, stopScreencast } from "./worker-entry.cast"
 import readline from "node:readline"
 
+function castOccurrence(req: BrowserWorkerRequest) {
+  const occurrence = req.params?.occurrence
+  if (typeof occurrence !== "string" || !occurrence) throw new Error("Screencast request requires an occurrence ID")
+  return occurrence
+}
+
 let shuttingDown = false
 let shutdownPromise: Promise<void> | null = null
 
@@ -62,8 +68,12 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         result = await calls.run(req, async (signal) => {
           await session.tabs.settled(signal)
           const tab = requireTab(session)
-          await startScreencast(session, tab)
-          signal.throwIfAborted()
+          const occurrence = castOccurrence(req)
+          await startScreencast(session, tab, occurrence, signal)
+          if (signal.aborted) {
+            await stopScreencast(session, occurrence)
+            signal.throwIfAborted()
+          }
           return { streaming: true, session_id: session.sessionId, tab_id: tab.tabId }
         })
         break
@@ -72,7 +82,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         const sessionId = String(req.params?.session_id ?? "")
         const session = sessionsById.get(sessionId)
         if (session && session.ownerKey === req.ownerKey) {
-          await stopScreencast(session)
+          await stopScreencast(session, castOccurrence(req))
         }
         result = { streaming: false }
         break

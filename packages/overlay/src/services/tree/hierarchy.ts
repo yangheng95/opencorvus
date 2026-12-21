@@ -26,11 +26,11 @@ import {
   linkChildToParent,
 } from "../../store/card-tree-stats"
 import { retireResolvedQuestionDrafts } from "../../store/question-draft"
-import { partitionInteractions, interactionToCardSeeds } from "../../utils/interaction"
+import { type Interaction, type InteractionCardSeed, partitionInteractions, interactionToCardSeeds } from "../../utils/interaction"
 import { produce } from "solid-js/store"
 import { messagePartHasDisplayContent } from "../../utils/message-part"
 import { batch } from "solid-js"
-import { boardStore } from "../../store/board"
+import { type Board, boardStore } from "../../store/board"
 
 /** Register / backfill the runtime session index. NEVER creates a display
  *  card — display identity is per message turn, not per session (spec
@@ -68,10 +68,7 @@ function interactionCardOrderKey(cardID: string): string {
   return requireTimelineOrderKey(cardTreeStore.cards[cardID]?.orderKey, `interaction card ${cardID}`)
 }
 
-function upsertInteractionCard(seed: {
-  info: { id: string; orderKey: string; role: string; time: { created: number } }
-  parts: any[]
-}): string {
+function upsertInteractionCard(seed: InteractionCardSeed): string {
   const seedID = String(seed?.info?.id || "")
   if (!seedID) throw new Error("interaction card seed missing info.id")
   const cardID = interactionCardID(seedID)
@@ -117,7 +114,7 @@ function sessionTurnCardAtOrBefore(session: SessionInfo | undefined, orderKey: s
   return selectedCardID || undefined
 }
 
-function rebuildInteractionCards(board: any): {
+function rebuildInteractionCards(board: Board | null): {
   bySessionCardID: Map<string, string[]>
   topLevel: string[]
 } {
@@ -129,7 +126,7 @@ function rebuildInteractionCards(board: any): {
   const bySessionCardID = new Map<string, string[]>()
   const topLevel: string[] = []
 
-  const addMessages = (items: any[], sessionID?: string) => {
+  const addMessages = (items: Interaction[], sessionID?: string) => {
     const ordered = (Array.isArray(items) ? items : [])
       .flatMap((interaction) => interactionToCardSeeds(interaction))
       .sort((left, right) => compareTimelineOrderKeys(left?.info?.orderKey, right?.info?.orderKey, "interaction seed"))

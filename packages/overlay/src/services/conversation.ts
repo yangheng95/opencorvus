@@ -3,8 +3,7 @@ import type {
   TaskConversationHistoryResponse, VisibleMessageWithParts,
 } from "@opencorvus-ai/sdk"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { eventTaskID, isRecord, type ConversationEvent } from "./tree/event-identity"
-import type { TaskBoard } from "../store/board"
+import { eventTaskID, type ConversationEvent } from "./tree/event-identity"
 import { t } from "../utils/i18n"
 import { batch, createSignal } from "solid-js"
 import {
@@ -15,7 +14,6 @@ import {
   assertApiAuthorityCurrent,
   type ApiAuthority,
 } from "./api"
-import { directoryScopedPath } from "./task-path"
 import {
   applyEvent as replayTaskEventToTree,
   applyConversationTurnArtifacts,
@@ -29,6 +27,7 @@ import {
   validateConversationBoardInteractions,
 } from "./tree-writer"
 import {
+  type TaskBoard,
   boardStore,
   setBoardStore,
   setBoardData,
@@ -57,14 +56,24 @@ import { AppLog } from "../utils/log"
 import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { conversationEventOwner } from "./event-policy"
-import { conversationHistoryPath, parseHistoryState, type HistoryState, CONVERSATION_HISTORY_PAGE_LIMIT } from "./conversation-history-path"
+import {
+  conversationHistoryPath,
+  parseHistoryState,
+  requireNonnegativeInteger,
+  type HistoryState,
+  CONVERSATION_HISTORY_PAGE_LIMIT,
+} from "./conversation-history-path"
 import { captureMainReadingPosition } from "../store/conversation-ui"
 import { ConversationHistoryPageReader } from "./conversation-history-page-reader"
 import { preparePermissionInteractions } from "../utils/permission-interaction"
 import { prepareQuestionSnapshot } from "../utils/question-interaction"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
+import {
+  type EventReplay, parseEventReplay, requireArray, requireObject, parseConversationTurnArtifacts,
+  readConversationTurnArtifacts, parseRewindCursor, transcriptActivityTimestamp,
+} from "./conversation-decode"
 
-type EventReplay = Required<TaskConversationEventsResponse["eventReplay"]>
+export { parseEventReplay } from "./conversation-decode"
 
 const INITIAL_CONVERSATION_TAIL_LIMIT = 80
 const historyPageReader = new ConversationHistoryPageReader()
@@ -154,100 +163,6 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
-function parseEventReplay(raw: unknown): EventReplay {
-  if (!isRecord(raw)) {
-    throw new Error("conversation hydrate missing eventReplay")
-  }
-  const replay = {
-    cursor: Number(raw.cursor),
-    latestSequence: Number(raw.latestSequence),
-    complete: raw.complete === true,
-    limit: Number(raw.limit),
-    sinceTimestamp: raw.sinceTimestamp === null || raw.sinceTimestamp === undefined ? null : Number(raw.sinceTimestamp),
-  }
-  if (!Number.isInteger(replay.cursor) || replay.cursor < 0) {
-    throw new Error(`conversation eventReplay.cursor invalid: ${JSON.stringify(raw)}`)
-  }
-  if (!Number.isInteger(replay.latestSequence) || replay.latestSequence < 0) {
-    throw new Error(`conversation eventReplay.latestSequence invalid: ${JSON.stringify(raw)}`)
-  }
-  if (!Number.isInteger(replay.limit) || replay.limit <= 0) {
-    throw new Error(`conversation eventReplay.limit invalid: ${JSON.stringify(raw)}`)
-  }
-  if (replay.sinceTimestamp !== null && !Number.isFinite(replay.sinceTimestamp)) {
-    throw new Error(`conversation eventReplay.sinceTimestamp invalid: ${JSON.stringify(raw)}`)
-  }
-  if (typeof raw.complete !== "boolean" || replay.cursor > replay.latestSequence ||
-      (!replay.complete && replay.cursor === replay.latestSequence)) {
-    throw new Error("conversation eventReplay inconsistent bounds")
-  }
-  return replay
-}
-
-function requireArray<T = unknown>(raw: unknown, name: string): T[] {
-  if (!Array.isArray(raw)) throw new Error(`conversation payload ${name} must be an array`)
-  return raw
-}
-
-function requireObject(raw: unknown, name: string): Record<string, unknown> {
-  if (!isRecord(raw)) {
-    throw new Error(`conversation payload ${name} must be an object`)
-  }
-  return raw
-}
-
-function parseConversationTurnArtifacts(
-  raw: unknown,
-): Array<NonNullable<import("../store/card-tree").CardNode["turnArtifacts"]>[number]> {
-  return requireArray(raw, "turn artifacts").map((value, index) => {
-    const summary = requireObject(value, `turn artifacts[${index}]`)
-    const task = requireObject(summary.task, `turn artifacts[${index}].task`)
-    const messageID = String(summary.messageID || "").trim()
-    const userMessageID = String(summary.userMessageID || "").trim()
-    const taskID = String(task.id || "").trim()
-    const status = String(task.status || "")
-    if (!messageID || !userMessageID || !taskID) {
-      throw new Error(`turn artifacts[${index}] is missing message or Task identity`)
-    }
-    if (status !== "settled" && status !== "stopped") {
-      throw new Error(`turn artifacts[${index}].task.status invalid: ${JSON.stringify(task.status)}`)
-    }
-    const scope = summary.scope
-    const settlementEventID = String(summary.settlementEventID || "").trim()
-    if (!settlementEventID || (scope !== "task" && scope !== "mission")) {
-      throw new Error(`turn artifacts[${index}] has invalid settlement identity`)
-    }
-    return {
-      messageID,
-      userMessageID,
-      task: {
-        id: taskID,
-        title: String(task.title || ""),
-        status,
-        ...(typeof task.reason === "string" && task.reason ? { reason: task.reason } : {}),
-      },
-      scope,
-      settlementEventID,
-    }
-  })
-}
-
-async function readConversationTurnArtifacts(
-  source: BoardSource,
-  directory: string,
-  authority: ApiAuthority,
-  signal?: AbortSignal,
-) {
-  if (source.kind === "session" && source.sessionKind !== "mission") return []
-  const path =
-    source.kind === "task"
-      ? `task/${encodeURIComponent(source.id)}/turn-artifacts`
-      : `session/${encodeURIComponent(source.id)}/turn-artifacts`
-  return parseConversationTurnArtifacts(
-    await apiJson(directoryScopedPath(path, directory, "refresh conversation turn artifacts"), { authority, signal }),
-  )
-}
-
 export async function refreshConversationTurnArtifacts(): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
@@ -260,36 +175,6 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   if (generation !== artifactGeneration) return
   if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch || !activeSourceMatches(source)) return
   batch(() => applyConversationTurnArtifacts(summaries))
-}
-
-function requireNonnegativeInteger(raw: unknown, name: string): number {
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < 0) {
-    throw new Error(`conversation payload ${name} must be a nonnegative integer`)
-  }
-  return value
-}
-
-function parseRewindCursor(raw: unknown): number | null {
-  if (raw === null || raw === undefined) return null
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`conversation board rewindCursor invalid: ${JSON.stringify(raw)}`)
-  }
-  return value
-}
-
-function transcriptActivityTimestamp(transcript: VisibleMessageWithParts[]): number {
-  let activityAt = 0
-  for (const message of transcript) {
-    const messageTime = message?.info?.time
-    activityAt = Math.max(activityAt, Number((messageTime && "completed" in messageTime && messageTime.completed) || messageTime?.created || 0))
-    for (const part of Array.isArray(message?.parts) ? message.parts : []) {
-      const time: unknown = "time" in part ? part.time : undefined
-      if (isRecord(time)) activityAt = Math.max(activityAt, Number(time.end || time.start || 0))
-    }
-  }
-  return activityAt
 }
 
 function recordHydratedSelectedTaskActivity(input: {
@@ -557,7 +442,9 @@ async function continueConversationReplay(
     const nextReplay = parseEventReplay(page?.eventReplay)
     if (projectDirectoryKey(conversationSourceDirectory({ kind: "task", id: taskID })) !== projectDirectoryKey(directory))
       throw new DOMException("Conversation replay directory changed", "AbortError")
-    if (nextReplay.latestSequence !== initialReplay.latestSequence || nextReplay.cursor < replay.cursor ||
+    if (nextReplay.latestSequence !== initialReplay.latestSequence ||
+        nextReplay.sinceTimestamp !== initialReplay.sinceTimestamp || nextReplay.limit !== initialReplay.limit ||
+        nextReplay.cursor < replay.cursor ||
         (!nextReplay.complete && nextReplay.cursor === replay.cursor)) {
       throw new Error(`conversation replay cursor did not advance: cursor=${replay.cursor}, next=${nextReplay.cursor}`)
     }

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { decodeDesktopUpdateCommandError } from "@opencorvus-ai/transport-protocol"
+import { decodeDesktopUpdateCommandError, type OverlaySettingsMutation } from "@opencorvus-ai/transport-protocol"
 import { createTauriTransport } from "../src/services/tauri-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
@@ -22,7 +22,7 @@ import {
 
 const original = Object.getOwnPropertyDescriptor(globalThis, "window")
 const serverUrl = "http://127.0.0.1:27887"
-function nativeBridge(invoke: (command: string, args: any) => Promise<unknown>, listen?: () => Promise<() => void>) {
+function nativeBridge(invoke: (command: string, args: { mutation?: OverlaySettingsMutation }) => Promise<unknown>, listen?: () => Promise<() => void>) {
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: { __TAURI__: { core: { invoke }, event: { listen } } },
@@ -59,6 +59,7 @@ test("settings sends the authored fields and projects the native committed docum
   })
   const requests: unknown[] = []
   nativeBridge(async (command, args) => {
+    if (command !== "overlay_settings_save" || !args.mutation) throw new Error(command)
     requests.push([command, args.mutation.fields, args.mutation.projectComposerIntent, args.mutation.payload.theme])
     return committed
   })
@@ -72,14 +73,14 @@ test("install rejection projects the exact recovered server and retains the inst
   const failure = {
     code: "DESKTOP_UPDATE_INSTALL_FAILED",
     message: "install failed",
-    recovery: { kind: "ready", value: info },
+    recovery: { kind: "ready" as const, value: info },
   }
   expect(decodeDesktopUpdateCommandError(failure)).toEqual(failure)
   nativeBridge(async (command, args) => {
     if (command === "overlay_desktop_update_check")
       return { available: true, currentVersion: "1.0.0", version: "1.1.0", downloadedBytes: 25 }
     if (command === "overlay_desktop_update_install") throw failure
-    if (command === "overlay_settings_save") return args.mutation.payload
+    if (command === "overlay_settings_save" && args.mutation) return args.mutation.payload
     throw new Error(command)
   })
   await checkDesktopUpdate()

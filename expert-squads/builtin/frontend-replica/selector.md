@@ -2,7 +2,7 @@
 
 Select this Expert Squad when the requested result is source-bound desktop interface parity. Select Frontend Innovate when the goal is a new direction rather than parity.
 
-Bind the applicable replica workflow and dispatch `frontend-replica-planner` first. Its plan must identify exact source evidence, target repository, desktop surface and interaction inventory, target files, non-overlapping worker ownership, and rendered acceptance. Then dispatch the declared workers when capacity permits; each depends only on the plan and must not wait for another worker Artifact.
+Bind desktop fidelity, target paths, interactions and rendered acceptance to the exact source. The Planner records supplied evidence and identifies any acquisition still needed. Independent investigation can proceed in parallel. Reuse a verified source-context snapshot when supplied. For a fresh webpage, Source Research acquires and publishes it. Interface Modeling reads the actual immutable locator before generation. Implementation consumes the verified model and source evidence for its allocated surfaces and owns interaction, diagnostics, visual comparison and repair.
 
 The Source Researcher captures exact screenshot, structure, computed-style, and interaction evidence. The Interface Modeler owns its assigned source-project and visual-skeleton files. The Implementer owns all final product work, source-to-target comparisons, scroll-slice and changed-region screenshots, adaptive desktop checks when requested, Browser diagnostics, and repair. It must not satisfy source geometry with blank padding, phantom cards, or unrendered media.
 

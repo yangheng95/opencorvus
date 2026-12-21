@@ -166,7 +166,7 @@ function desired(config?: Record<string, unknown>) {
       channels: [] as string[],
     }
   }
-  const channel = (config?.channel ?? {}) as Record<string, any>
+  const channel = (config?.channel ?? {}) as Record<string, Parameters<typeof channelEnv>[1]>
   const env: Record<string, string> = {}
   const channels: string[] = []
 

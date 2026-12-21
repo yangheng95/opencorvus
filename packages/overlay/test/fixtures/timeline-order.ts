@@ -1,9 +1,25 @@
+import type { Part } from "@opencorvus-ai/sdk"
+import type { TaskBoard } from "../../src/store/board"
+import type { ConversationView } from "../../src/services/tree/contracts"
+import type { ConversationEvent, MessageFacts } from "../../src/services/tree/event-identity"
+
 export function testTimelineOrderKey(rank: number, time: number, id: string, sequence = 0, domain = "test"): string {
   return `v1:${String(time).padStart(16, "0")}:${String(rank).padStart(16, "0")}:${String(sequence).padStart(16, "0")}:${domain}:${id}`
 }
 
 export function testTaskOrderKey(id: string, time: number): string {
   return testTimelineOrderKey(10, time, id, 0, "task")
+}
+
+export function testBoardTask(id: string, directory: string, created: number): TaskBoard["task"] {
+  return {
+    id, directory, orderKey: testTaskOrderKey(id, created), title: "Owner", request: "Follow up",
+    status: "inactive", source: "panel", priority: "normal", productPillar: "work", projectID: "prj_owned",
+    time: { created, started: created, updated: created },
+    packageRevisionBinding: {
+      id: "owned", namespace: "test", scope: "project", project_id: "prj_owned", version: "1.0.0", package_digest: "owned",
+    },
+  }
 }
 
 export function testMessageOrderKey(id: string, time: number): string {
@@ -50,7 +66,26 @@ function requireExplicitString(value: unknown, label: string): string {
   return value
 }
 
-function requireMessageIdentity(info: any, label: string): void {
+type FixtureMessage = Partial<Pick<MessageFacts,
+  "id" | "role" | "author" | "agentID" | "channel" | "resolvedRole" | "originSource" | "sessionAgentID" | "orderKey"
+>> & Record<string, unknown>
+type FixturePart = Partial<Pick<Part, "id" | "messageID" | "orderKey">> & Record<string, unknown>
+type FixtureBoard = {
+  task?: Partial<TaskBoard["task"]>
+  goals?: Partial<TaskBoard["goals"][number]>[]
+  interactions?: Partial<TaskBoard["interactions"][number]>[]
+}
+type FixtureProperties = Record<string, unknown> & {
+  info?: FixtureMessage
+  part?: FixturePart
+  task?: FixtureBoard["task"]
+}
+type FixtureEvent = Pick<ConversationEvent, "type" | "orderKey"> & {
+  properties?: FixtureProperties
+  payload?: FixtureProperties
+}
+
+function requireMessageIdentity(info: FixtureMessage, label: string): void {
   requireExplicitString(info?.role, `${label} role`)
   requireExplicitString(info?.author, `${label} author`)
   requireExplicitString(info?.agentID, `${label} agentID`)
@@ -59,7 +94,7 @@ function requireMessageIdentity(info: any, label: string): void {
   if (typeof info?.originSource !== "string") throw new Error(`test fixture ${label} originSource missing`)
 }
 
-export function stampTestBoard(board: any): any {
+export function stampTestBoard<T extends FixtureBoard>(board: T) {
   if (!board || typeof board !== "object" || Array.isArray(board)) return board
   const task = board.task && typeof board.task === "object" ? board.task : undefined
   return {
@@ -73,7 +108,7 @@ export function stampTestBoard(board: any): any {
         }
       : {}),
     goals: Array.isArray(board.goals)
-      ? board.goals.map((goal: any) => ({
+      ? board.goals.map((goal) => ({
           ...goal,
           orderKey: requireExplicitOrderKey(
             goal?.orderKey,
@@ -83,7 +118,7 @@ export function stampTestBoard(board: any): any {
         }))
       : board.goals,
     interactions: Array.isArray(board.interactions)
-      ? board.interactions.map((interaction: any) => ({
+      ? board.interactions.map((interaction) => ({
           ...interaction,
           orderKey: requireExplicitOrderKey(
             interaction?.orderKey,
@@ -94,9 +129,9 @@ export function stampTestBoard(board: any): any {
       : board.interactions,
   }
 }
-export function stampTestTranscript(transcript: any[]): any[] {
+export function stampTestTranscript<T extends { info: FixtureMessage; parts: FixturePart[] }>(transcript: T[]) {
   return (Array.isArray(transcript) ? transcript : []).map((message) => {
-    const rawInfo = message?.info || {}
+    const rawInfo: FixtureMessage = message?.info || {}
     const info = { ...rawInfo, sessionAgentID: rawInfo.sessionAgentID || rawInfo.agentID }
     const messageID = String(info.id || "")
     requireMessageIdentity(info, `message ${messageID || "<unknown>"}`)
@@ -107,7 +142,7 @@ export function stampTestTranscript(transcript: any[]): any[] {
         orderKey: requireExplicitOrderKey(info.orderKey, `message ${messageID || "<unknown>"}`, "message"),
       },
       parts: Array.isArray(message?.parts)
-        ? message.parts.map((part: any) => {
+        ? message.parts.map((part) => {
             const partID = String(part?.id || "")
             return {
               ...part,
@@ -119,7 +154,7 @@ export function stampTestTranscript(transcript: any[]): any[] {
   })
 }
 
-export function stampTestViewMessages(messages: any[]): any[] {
+export function stampTestViewMessages<T extends Partial<ConversationView["messages"][number]>>(messages: T[]) {
   return (Array.isArray(messages) ? messages : []).map((message) => {
     const messageID = String(message.messageID || "<unknown>")
     requireExplicitString(message.agentID, `view message ${messageID} agentID`)
@@ -131,7 +166,7 @@ export function stampTestViewMessages(messages: any[]): any[] {
   })
 }
 
-export function stampTestViewSessions(sessions: any[]): any[] {
+export function stampTestViewSessions<T extends Partial<ConversationView["sessions"][number]>>(sessions: T[]) {
   return (Array.isArray(sessions) ? sessions : []).map((session) => {
     const sessionID = String(session.sessionID || "<unknown>")
     requireExplicitString(session.agentID, `view session ${sessionID} agentID`)
@@ -142,7 +177,7 @@ export function stampTestViewSessions(sessions: any[]): any[] {
   })
 }
 
-export function stampTestEvent(event: any): any {
+export function stampTestEvent<T extends FixtureEvent>(event: T) {
   const eventType = String(event?.type || "event")
   const base = {
     ...event,

@@ -21,6 +21,11 @@ import { packageDigest } from "./registry/tree"
 import { parseID } from "./registry/contract"
 import { invalidateAvailable } from "./registry/inventory-cache"
 
+async function retirePackageJournal(journalPath: string) {
+  await invalidateAvailable()
+  await rm(journalPath)
+}
+
 export const log = Log.create({ service: "expert-squad.package-manager" })
 
 export class EvolutionMutationCleanupPendingError extends Error {
@@ -275,8 +280,7 @@ export async function reconcilePackageReplacementJournal(input: {
       throw new Error("First-install target differs from its journal")
     if (published && !journal.firstInstallValidated) await rm(journal.target, { recursive: true, force: true })
     await rm(journal.staging, { recursive: true, force: true })
-    await invalidateAvailable()
-    await rm(journalPath)
+    await retirePackageJournal(journalPath)
     return journal.firstInstallValidated ? "committed" : "rolled-back"
   }
 
@@ -288,8 +292,7 @@ export async function reconcilePackageReplacementJournal(input: {
   ) {
     await rm(journal.staging, { recursive: true, force: true })
     await rm(journal.discard, { recursive: true, force: true })
-    await rm(journalPath)
-    await invalidateAvailable()
+    await retirePackageJournal(journalPath)
     return "rolled-back"
   }
   if (
@@ -305,8 +308,7 @@ export async function reconcilePackageReplacementJournal(input: {
     await rename(journal.backup, journal.target)
     await rm(journal.staging, { recursive: true, force: true })
     await rm(journal.discard, { recursive: true, force: true })
-    await rm(journalPath)
-    await invalidateAvailable()
+    await retirePackageJournal(journalPath)
     return "rolled-back"
   }
   if (
@@ -317,8 +319,7 @@ export async function reconcilePackageReplacementJournal(input: {
   ) {
     await rm(journal.staging, { recursive: true, force: true })
     await rm(journal.backup, { recursive: true, force: true })
-    await rm(journalPath)
-    await invalidateAvailable()
+    await retirePackageJournal(journalPath)
     return "committed"
   }
   throw new Error("Expert squad package replacement journal has an unknown interrupted filesystem state")
@@ -470,7 +471,7 @@ async function reconcileEvolutionMutationEvidence(input: {
         ),
       )
     try {
-      await rm(journalPath)
+      await retirePackageJournal(journalPath)
     } catch (error) {
       throw new EvolutionMutationCleanupPendingError(error)
     }
@@ -487,7 +488,7 @@ async function reconcileEvolutionMutationEvidence(input: {
   ) {
     await rm(journal.staging, { recursive: true, force: true })
     await rm(journal.discard, { recursive: true, force: true })
-    await rm(journalPath)
+    await retirePackageJournal(journalPath)
     return { disposition: "rolled_back" as const }
   }
   if (!packageStateHasDigest(backupState, journal.beforePackageDigest))
@@ -503,8 +504,7 @@ async function reconcileEvolutionMutationEvidence(input: {
   await rename(journal.backup, journal.target)
   await rm(journal.staging, { recursive: true, force: true })
   await rm(journal.discard, { recursive: true, force: true })
-  await rm(journalPath)
-  await invalidateAvailable()
+  await retirePackageJournal(journalPath)
   return { disposition: "rolled_back" as const }
 }
 

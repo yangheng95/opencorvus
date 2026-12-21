@@ -1,3 +1,4 @@
+import type { ToolPart } from "@opencorvus-ai/sdk"
 import { ViewportContent } from "./ViewportContent"
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import stripAnsi from "strip-ansi"
@@ -23,7 +24,7 @@ import { toolAttachments } from "../utils/message-part"
 import { boardStore, selectedConversationDirectory } from "../store/board"
 import { TodoListPart, extractTodos } from "./TodoListPart"
 import { FilePart, isImageFilePart } from "./FilePart"
-import { toolFileChangesFromState, type ToolFileChange } from "../utils/tool-file-changes"
+import { record as isRecord, toolMetadata, toolFileChangesFromState, type ToolFileChange } from "../utils/tool-file-changes"
 import { STREAMING_ACTIVE_TEXT_LIMIT, visibleStreamingText } from "./text-part-model"
 import {
   captureApiAuthority,
@@ -50,9 +51,6 @@ const FILE_WRITE_TOOLS = new Set(["write", "writefile"])
 const FILE_EDIT_TOOLS = new Set(["edit", "editfile", "applypatch"])
 const FILE_READ_TOOLS = new Set(["read", "readfile"])
 const SHELL_TOOLS = new Set(["bash", "shellcommand", "runcommand"])
-function isRecord(value: unknown): value is Record<string, any> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-}
 
 function hasToolPayloadValue(value: unknown): boolean {
   if (value === undefined) return false
@@ -81,7 +79,7 @@ function attachmentPositionLabel(index: number, name: string) {
   return t("chat.attachment.duplicate_label", { position: (index + 1).toLocaleString(localeTag()), name })
 }
 
-function visibleToolAttachments(part: any): ToolAttachment[] {
+function visibleToolAttachments(part: ToolPart): ToolAttachment[] {
   return toolAttachments(part).flatMap((attachment: unknown): ToolAttachment[] => {
     if (!isRecord(attachment)) return []
     const url = firstString(attachment.url)
@@ -101,17 +99,19 @@ function visibleToolAttachments(part: any): ToolAttachment[] {
   })
 }
 
-function extractFilePath(inp: any): string {
-  return inp?.file_path ?? inp?.filePath ?? inp?.path ?? inp?.filename ?? ""
+function extractFilePath(inp: Record<string, unknown>): string {
+  const path = inp.file_path ?? inp.filePath ?? inp.path ?? inp.filename
+  return typeof path === "string" ? path : ""
 }
 
-function extractCodeContent(key: string, inp: any): string {
-  if (FILE_WRITE_TOOLS.has(key)) return inp?.content ?? inp?.text ?? ""
+function extractCodeContent(key: string, inp: Record<string, unknown>): string {
+  const content = typeof inp.content === "string" ? inp.content : ""
+  if (FILE_WRITE_TOOLS.has(key)) return inp.content == null && typeof inp.text === "string" ? inp.text : content
   if (FILE_EDIT_TOOLS.has(key)) {
-    const oldStr = inp?.old_string ?? ""
-    const newStr = inp?.new_string ?? ""
+    const oldStr = typeof inp.old_string === "string" ? inp.old_string : ""
+    const newStr = typeof inp.new_string === "string" ? inp.new_string : ""
     if (oldStr && newStr) return `--- old\n${oldStr}\n--- new\n${newStr}`
-    return newStr || (inp?.content ?? "")
+    return newStr || content
   }
   return ""
 }
@@ -173,7 +173,7 @@ function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStat
  *                             rendered its own header, e.g. inside a tool Card).
  */
 interface InlineToolProps {
-  part: any
+  part: ToolPart
   sources?: readonly ConversationSourcePart[]
   mode?: "inline" | "block" | "body"
   headerDetail?: string
@@ -186,7 +186,7 @@ export function InlineToolPart(props: InlineToolProps) {
 function ToolContents(props: InlineToolProps) {
   const mode = () => props.mode ?? "inline"
   const deferredSource = () => {
-    const deferred = conversationDeferredToolState(props.part?.state?.metadata)
+    const deferred = conversationDeferredToolState(toolMetadata(props.part))
     if (!deferred) return null
     const sessionID = String(props.part?.sessionID || "").trim()
     const messageID = String(props.part?.messageID || "").trim()
@@ -206,11 +206,16 @@ function ToolContents(props: InlineToolProps) {
   }
   const [persistedPart, { refetch }] = createResource(deferredSource, readToolPart)
   const part = () => (!persistedPart.loading && !persistedPart.error && persistedPart()) || props.part
-  const state = () => part().state || {}
+  const state = () => part().state
+  const metadataForPart = () => toolMetadata(part())
   const toolName = () => part().tool || "unknown"
-  const input = () => state().input || {}
+  const input = () => state()?.input || {}
+  const inputFields = (): Record<string, unknown> => {
+    const value = input()
+    return isRecord(value) ? value : {}
+  }
   const display = createMemo(() => describeToolCall(toolName(), input(), state(), selectedConversationDirectory()))
-  const toolIdentity = createMemo(() => conversationToolIdentity(toolName(), input(), state().metadata))
+  const toolIdentity = createMemo(() => conversationToolIdentity(toolName(), input(), metadataForPart()))
   const collapseOutput = () =>
     shouldCollapseCompletedToolOutput({
       toolKey: toolNameKey(toolName()),
@@ -219,10 +224,14 @@ function ToolContents(props: InlineToolProps) {
     })
   // Result availability follows the original call lifecycle. MCP can return a
   // completed protocol result whose execution is displayed as an error.
-  const status = () => normalizeToolStatus(state().status) || "pending"
+  const stateTitle = () => {
+    const value = state()
+    return value && "title" in value && typeof value.title === "string" ? value.title : ""
+  }
+  const status = () => normalizeToolStatus(state()?.status) || "pending"
   const savedOutputPath = createMemo(() => {
     if (status() !== "completed" || !selectedConversationDirectory()) return undefined
-    const metadata = state().metadata
+    const metadata = metadataForPart()
     return isRecord(metadata) && metadata.truncated === true &&
       typeof metadata.outputPath === "string" && metadata.outputPath.trim()
       ? metadata.outputPath
@@ -233,38 +242,52 @@ function ToolContents(props: InlineToolProps) {
     const raw = display().detail
     return raw && raw.toLowerCase() !== toolName().toLowerCase() ? raw : ""
   }
-  const raw = () => typeof state().raw === "string" ? state().raw : ""
-  const originalOutput = () => state().output || ""
+  const raw = () => {
+    const value = state()
+    return value && "raw" in value && typeof value.raw === "string" ? value.raw : ""
+  }
+  const originalOutput = () => {
+    const value = state()
+    return value && "output" in value && typeof value.output === "string" ? value.output : ""
+  }
   const output = () => stripAnsi(originalOutput())
-  const failure = createMemo(() => toolFailurePresentation(state().failure))
+  const failure = createMemo(() => {
+    const value = state()
+    return toolFailurePresentation(value?.status === "error" ? value.failure : undefined)
+  })
   const failureClipboard = createClipboardCopy({
     text: () => stripAnsi(failure().diagnostic ?? ""),
     label: () => t("tool.copy_failure_diagnostic"),
     diagnosticID: "tool-failure",
   })
-  const error = () => stripAnsi(failure().message || state().error || "") || output()
+  const error = () => {
+    const value = state()
+    const detail = value && "error" in value && typeof value.error === "string" ? value.error : ""
+    return stripAnsi(failure().message || detail) || output()
+  }
   const key = () => toolNameKey(toolName())
   const progressOutput = createMemo(() => {
     if (!SHELL_TOOLS.has(key()) && key() !== "runscript") return ""
     if (status() !== "running" && status() !== "error") return ""
-    const metadata = state().metadata
+    const metadata = metadataForPart()
     return isRecord(metadata) && typeof metadata.output === "string" ? stripAnsi(metadata.output) : ""
   })
   const attachments = createMemo(() => status() === "completed" ? visibleToolAttachments(part()) : [])
   const imageRead = createMemo(() => {
     if (!FILE_READ_TOOLS.has(key()) || !attachments().length) return false
-    const metadata = state().metadata
+    const metadata = metadataForPart()
     const facts = ReadToolResultFacts.safeParse(metadata)
     return facts.success && facts.data.readType === "binary" &&
       attachments().length === (metadata.batchCount ?? 1) && attachments().every(isImageFilePart)
   })
   const readView = createMemo(() => {
     if (status() !== "completed" || !FILE_READ_TOOLS.has(key()) || imageRead()) return
-    const metadata = state().metadata
+    const metadata = metadataForPart()
     if (!ReadToolResultFacts.safeParse(metadata).success) return
     const receipt = decodeReadOutput(originalOutput(), metadata)
     if (!receipt) return
-    const snapshots = Array.isArray(metadata.snapshots) ? metadata.snapshots : []
+    const snapshots: unknown[] = Array.isArray(metadata.snapshots) ? metadata.snapshots : []
+    const requestedFiles = inputFields().files
     const remaining = [...attachments()]
     const toolPartID = part().id
     const titles = new Map<string, string>()
@@ -275,10 +298,11 @@ function ToolContents(props: InlineToolProps) {
       }
     }
     const sections = receipt.sections.map((section, index) => {
-      const snapshot = snapshots.find((item: unknown) => isRecord(item) && item.index === index)
+      const snapshot = snapshots.find((item): item is Record<string, unknown> => isRecord(item) && item.index === index)
       // A crop and its original may both be present in the same batch.
       // Match the actual returned file, not the shared source of the two.
-      const returned = snapshot?.imageRegion ? snapshot.imageRegion.detail : snapshot?.source
+      const source = isRecord(snapshot?.imageRegion) ? snapshot.imageRegion.detail : snapshot?.source
+      const returned = isRecord(source) ? source : undefined
       const url = returned?.url
       const at = section.kind === "binary" ? remaining.findIndex((file) => file.url === url) : -1
       const attachment = at >= 0 ? remaining.splice(at, 1)[0] : undefined
@@ -289,14 +313,14 @@ function ToolContents(props: InlineToolProps) {
         ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
       const displayLabel = metadata.batchCount ? attachmentPositionLabel(index, [
         section.kind === "directory" ? `${name}/` : name,
-        requestedReadWindow(input().files?.[index]),
+        requestedReadWindow(Array.isArray(requestedFiles) ? requestedFiles[index] : undefined),
       ].filter(Boolean).join(t("card.meta_separator"))) : name
       return { ...section, displayLabel, code, attachment: attachment && { ...attachment, displayLabel } }
     })
     const files = sections.flatMap(section => section.attachment ? [section.attachment] : [])
     return { sections, files, remaining, reminder: receipt.reminder }
   })
-  const readSummary = createMemo(() => readView() && !state().metadata.batchCount ? readToolResultSummary(state().metadata) : undefined)
+  const readSummary = createMemo(() => readView() && !metadataForPart().batchCount ? readToolResultSummary(metadataForPart()) : undefined)
 
   // Code rendering for completed file-content tools — always full (no
   // truncation) because block mode lives inside its own <Card> body
@@ -305,11 +329,11 @@ function ToolContents(props: InlineToolProps) {
     const k = key()
     if (!FILE_WRITE_TOOLS.has(k) && !FILE_EDIT_TOOLS.has(k)) return null
     if (status() !== "completed" && status() !== "running" && status() !== "pending") return null
-    const fullContent = extractCodeContent(k, input())
+    const fullContent = extractCodeContent(k, inputFields())
     const content =
       status() === "completed" ? fullContent : visibleStreamingText(fullContent, STREAMING_ACTIVE_TEXT_LIMIT)
     if (!content) return null
-    const lang = extToLang(extractFilePath(input()))
+    const lang = extToLang(extractFilePath(inputFields()))
     return renderCodeBlock(content, lang, Infinity)
   })
 
@@ -337,15 +361,16 @@ function ToolContents(props: InlineToolProps) {
   })
   const evidence = createMemo(() => {
     if (status() !== "completed") return
-    const metadata = isRecord(state().metadata) ? state().metadata : {}
+    const metadata = metadataForPart() ?? {}
     const browser = isRecord(metadata.browser) ? metadata.browser : undefined
     const computer = isRecord(metadata.computer) ? metadata.computer : undefined
+    const screenshot = isRecord(browser?.screenshot) ? browser.screenshot : undefined
     const image = browser
-      ? attachments().find((file) => file.url === browser.screenshot?.attachmentUrl && isImageFilePart(file))
+      ? attachments().find((file) => file.url === screenshot?.attachmentUrl && isImageFilePart(file))
       : computer ? attachments().find(isImageFilePart) : undefined
     if (!browser && !image) return
 
-    const target = computer?.activeTarget
+    const target = isRecord(computer?.activeTarget) ? computer.activeTarget : undefined
     const label = browser ? t("tool.capture.browser")
       : computer?.mode === "zoom" ? t("tool.capture.region")
       : computer?.mode === "desktop" ? t("tool.capture.desktop")
@@ -354,18 +379,18 @@ function ToolContents(props: InlineToolProps) {
       ? firstString(browser.url)
       : firstString(target?.title, target?.appName)
     const title = firstString(browser?.title)
-    const size = browser?.screenshot ?? browser?.viewport ?? computer
+    const size = screenshot ?? (isRecord(browser?.viewport) ? browser.viewport : computer)
     const format = new Intl.NumberFormat(localeTag())
     const dimensions = typeof size?.width === "number" && typeof size?.height === "number"
       ? `${format.format(size.width)} × ${format.format(size.height)} px`
       : ""
-    const diagnostics = browser?.diagnostics
+    const diagnostics = isRecord(browser?.diagnostics) ? browser.diagnostics : undefined
     const facts = [
       dimensions,
-      diagnostics?.consoleErrors > 0 && t("tool.capture.console", { count: format.format(diagnostics.consoleErrors) }),
-      diagnostics?.pageErrors > 0 && t("tool.capture.page", { count: format.format(diagnostics.pageErrors) }),
-      diagnostics?.failedRequests > 0 && t("tool.capture.network", { count: format.format(diagnostics.failedRequests) }),
-      diagnostics?.httpErrors > 0 && t("tool.capture.http", { count: format.format(diagnostics.httpErrors) }),
+      typeof diagnostics?.consoleErrors === "number" && diagnostics.consoleErrors > 0 && t("tool.capture.console", { count: format.format(diagnostics.consoleErrors) }),
+      typeof diagnostics?.pageErrors === "number" && diagnostics.pageErrors > 0 && t("tool.capture.page", { count: format.format(diagnostics.pageErrors) }),
+      typeof diagnostics?.failedRequests === "number" && diagnostics.failedRequests > 0 && t("tool.capture.network", { count: format.format(diagnostics.failedRequests) }),
+      typeof diagnostics?.httpErrors === "number" && diagnostics.httpErrors > 0 && t("tool.capture.http", { count: format.format(diagnostics.httpErrors) }),
     ].filter(Boolean).join(" · ")
     if (!image && !location && !title && !facts) return
     return { image, label, location, title: title === location ? "" : title, facts }
@@ -382,7 +407,7 @@ function ToolContents(props: InlineToolProps) {
   const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
   const browserLiveView = createMemo(() => {
     if (status() !== "completed" || key() !== "browsersession") return null
-    const metadata = isRecord(state().metadata) ? state().metadata : {}
+    const metadata = metadataForPart() ?? {}
     const browser = isRecord(metadata.browser) ? metadata.browser : {}
     const sessionID = firstString(part()?.sessionID)
     const browserSessionID = firstString(browser.sessionId)
@@ -396,7 +421,7 @@ function ToolContents(props: InlineToolProps) {
   })
   const computerControl = createMemo(() => {
     if (status() !== "completed" || key() !== "computersession") return null
-    const metadata = isRecord(state().metadata) ? state().metadata : {}
+    const metadata = metadataForPart() ?? {}
     const computer = isRecord(metadata.computer) ? metadata.computer : {}
     const sessionID = firstString(part()?.sessionID)
     const computerID = firstString(computer.sessionId, computer.computerId)
@@ -431,7 +456,7 @@ function ToolContents(props: InlineToolProps) {
     return toolInputCommand(input())
   })
   const specifiedShellWorkdir = createMemo(() => {
-    const workdir = input().workdir
+    const workdir = inputFields().workdir
     return key() === "bash" && typeof workdir === "string" && workdir.trim() ? workdir : ""
   })
   const hasResultBody = createMemo(() =>
@@ -450,7 +475,7 @@ function ToolContents(props: InlineToolProps) {
     ),
   )
   const bodyReady = () => !persistedPart.loading && !persistedPart.error && (!deferredSource() || !!persistedPart())
-  const inputPayload = () => (status() === "pending" && raw() ? raw() : toolPayloadText(state().input))
+  const inputPayload = () => (status() === "pending" && raw() ? raw() : toolPayloadText(state()?.input))
   const payloadStateKey = (section: "input" | "metadata" | "output" | "read-note" | "read-reminder") =>
     JSON.stringify([part().sessionID, part().messageID, part().id, section])
 
@@ -617,7 +642,7 @@ function ToolContents(props: InlineToolProps) {
             }}
           </Show>
           <Show
-            when={hasToolPayloadValue(state().input) || raw()}
+            when={hasToolPayloadValue(state()?.input) || raw()}
             fallback={<div class="msg-tool-state">{t("tool.no_arguments")}</div>}
           >
             <ToolPayload
@@ -631,7 +656,7 @@ function ToolContents(props: InlineToolProps) {
           </Show>
           <Show
             when={
-              key() === "webfetch" && status() === "completed" && typeof state().title === "string" && state().title
+              key() === "webfetch" && status() === "completed" && stateTitle()
             }
           >
             {(title) => <div class="msg-tool-state">{title()}</div>}
@@ -652,12 +677,12 @@ function ToolContents(props: InlineToolProps) {
           </Show>
           <Show when={status() === "completed" && !hasResultBody()}>
             <div class="msg-tool-state">{t("tool.empty_result")}</div>
-            <Show when={hasToolPayloadValue(state().metadata)}>
+            <Show when={hasToolPayloadValue(metadataForPart())}>
               <ToolPayload
                 stateKey={payloadStateKey("metadata")}
                 messageID={part().messageID}
                 label={t("tool.metadata")}
-                value={toolPayloadText(state().metadata)}
+                value={toolPayloadText(metadataForPart())}
                 collapsed
               />
             </Show>
@@ -695,7 +720,7 @@ function ToolContents(props: InlineToolProps) {
                     <For each={readView()?.sections}>
                       {(section) => (
                         <div class="msg-read-section">
-                          <Show when={state().metadata.batchCount}>
+                          <Show when={metadataForPart().batchCount}>
                             <div class="msg-read-section__name">
                               {section.displayLabel}
                               <Show when={section.kind === "missing"}>
@@ -716,7 +741,7 @@ function ToolContents(props: InlineToolProps) {
                           <Show when={section.kind === "binary" && !section.attachment}>
                             <div class="msg-read-meta">{section.body}</div>
                           </Show>
-                          <Show when={state().metadata.batchCount && (section.kind === "directory" || section.kind === "file") && !section.body}>
+                          <Show when={metadataForPart().batchCount && (section.kind === "directory" || section.kind === "file") && !section.body}>
                             <div class="msg-read-meta">{tc(section.kind === "directory" ? "tool.read_entries_count" : "tool.read_lines_count", 0)}</div>
                           </Show>
                         </div>
@@ -728,8 +753,8 @@ function ToolContents(props: InlineToolProps) {
                     <ToolPayload
                       stateKey={payloadStateKey("read-note")}
                       messageID={part().messageID}
-                      label={state().metadata.batchCount ? t("tool.read_original_batch") : t("tool.read_original_note")}
-                      value={state().metadata.batchCount ? originalOutput() : readView()?.sections[0]?.note ?? ""}
+                      label={metadataForPart().batchCount ? t("tool.read_original_batch") : t("tool.read_original_note")}
+                      value={metadataForPart().batchCount ? originalOutput() : readView()?.sections[0]?.note ?? ""}
                       collapsed
                     />
                     <Show when={readView()?.reminder}>

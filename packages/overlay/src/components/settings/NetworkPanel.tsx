@@ -33,7 +33,7 @@ function configuredProxy(): {
   username: string
   password: string
 } {
-  const proxy = (appStore.config as any)?.network?.proxy
+  const proxy = appStore.config?.network?.proxy
   const url = typeof proxy?.url === "string" ? proxy.url : ""
   return {
     llmProvider: proxy?.llmProvider === true,
@@ -93,7 +93,7 @@ export default function NetworkPanel() {
   const saving = () => write() === "save"
   const deleting = () => write() === "delete"
   const busy = () => !!write() || testing() || reloadingProxy()
-  const proxyConfigured = createMemo(() => !!(appStore.config as any)?.network?.proxy)
+  const proxyConfigured = createMemo(() => !!appStore.config?.network?.proxy)
   const directory = createMemo(() => activeProjectDirectory().trim())
   let operationGeneration = 0
   let draftGeneration = 0

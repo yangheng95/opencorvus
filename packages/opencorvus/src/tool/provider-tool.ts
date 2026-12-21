@@ -62,12 +62,7 @@ export function prepareProviderTool(input: {
   model: Provider.Model
   tool: AITool
 }): AITool {
-  type ToolWithExecution = AITool & {
-    inputSchema?: unknown
-    toModelOutput?: unknown
-    execute?: (...args: any[]) => any
-  }
-  const raw = input.tool as ToolWithExecution
+  const raw = input.tool
   const execute = raw.execute
   const inputSchema = providerBoundInputSchema({
     name: input.name,
@@ -76,7 +71,7 @@ export function prepareProviderTool(input: {
     inputSchema: raw.inputSchema,
   })
   const prepared = {
-    ...(input.tool as any),
+    ...input.tool,
     inputSchema,
     ...(typeof execute === "function"
       ? {

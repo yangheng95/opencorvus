@@ -30,9 +30,7 @@ import { waitForLogDrain } from "./utils/log"
 
 import { installHostBindings, installWorkspaceBindings, firstPaintedFrame } from "./app/bindings"
 
-if ((import.meta as any).hot) {
-  ;(import.meta as any).hot.dispose(runModuleTeardown)
-}
+import.meta.hot?.dispose(runModuleTeardown)
 
 installHostBindings()
 

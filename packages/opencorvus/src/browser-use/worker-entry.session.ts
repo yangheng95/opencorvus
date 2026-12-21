@@ -1,3 +1,4 @@
+import z from "zod"
 import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab } from "./worker-entry.model"
 import { type BrowserSessionParams, BrowserSessionParamsSchema, type BrowserMode, BrowserUseError } from "./protocol"
 import {
@@ -43,9 +44,10 @@ async function openTab(session: ManagedSession, params: BrowserSessionParams, si
     requireSession(session.ownerKey, session.sessionId)
     const tab = registerTab(session, page, viewport, true, undefined, browserTabId)
     signal.throwIfAborted()
-    if (params.url)
+    const url = params.url
+    if (url)
       await runPageOperation(session, tab, signal, true, () =>
-        page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal }),
+        page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000, signal }),
       )
     signal.throwIfAborted()
     requireTab(session, tab.tabId)
@@ -246,7 +248,8 @@ async function handleSession(
           { mode: session.mode },
         )
       }
-      const cookies = Array.isArray((params.storage_state as any)?.cookies) ? (params.storage_state as any).cookies : []
+      const cookies: Parameters<PlaywrightContext["addCookies"]>[0] =
+        importedCookies.parse(params.storage_state?.cookies ?? [])
       if (cookies.length > 0) await session.context.addCookies(cookies)
       return { session_id: session.sessionId, imported_cookies: cookies.length }
     }
@@ -272,3 +275,11 @@ async function handleSession(
 }
 
 export { handleSession }
+
+
+const importedCookies = z.array(z.object({
+  name: z.string(), value: z.string(), url: z.string().optional(),
+  domain: z.string().optional(), path: z.string().optional(),
+  expires: z.number().optional(), httpOnly: z.boolean().optional(), secure: z.boolean().optional(),
+  sameSite: z.enum(["Strict", "Lax", "None"]).optional(), partitionKey: z.string().optional(),
+}).refine(cookie => Boolean(cookie.url || (cookie.domain && cookie.path)), "Cookie needs a URL or domain and path"))

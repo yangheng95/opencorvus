@@ -17,6 +17,58 @@ export function compiledWebpageReactProperty(
   }
 }
 
+// The package bundler exposes the plugin tool entry, which exports this evidence surface.
+export { bindArtifactDeliveryResources, ArtifactResourceBindingError, validateArtifactEvidence } from "./artifact-evidence.js"
+export { decodePngEvidence } from "./png-evidence.js"
+
+type ReactValue = string | boolean | number
+const numbers: Record<string, readonly string[]> = {
+  rowSpan: ["td", "th"], colSpan: ["td", "th"], span: ["col", "colgroup"], start: ["ol"],
+  rows: ["textarea"], cols: ["textarea"], size: ["input", "select"],
+  maxLength: ["input", "textarea"], minLength: ["input", "textarea"],
+}
+const flags: Record<string, readonly string[]> = {
+  checked: ["input"], selected: ["option"], multiple: ["input", "select"],
+  disabled: ["button", "fieldset", "input", "optgroup", "option", "select", "textarea"],
+  readOnly: ["input", "textarea"], required: ["input", "select", "textarea"],
+  controls: ["audio", "video"], autoPlay: ["audio", "video"], muted: ["audio", "video"],
+  loop: ["audio", "video"], playsInline: ["video"], open: ["details", "dialog"],
+  reversed: ["ol"], noValidate: ["form"], allowFullScreen: ["iframe"],
+}
+const strings: Record<string, readonly string[]> = {
+  src: ["img", "video", "audio", "iframe", "source", "track", "input", "embed"],
+  href: ["a", "area"], alt: ["img", "input", "area"], htmlFor: ["label", "output"],
+  name: ["input", "form", "textarea", "button", "select", "iframe"],
+  value: ["input", "option", "button", "select", "textarea"], placeholder: ["input", "textarea"],
+  width: ["canvas", "img", "video", "iframe", "input"], height: ["canvas", "img", "video", "iframe", "input"],
+  srcSet: ["img", "source"], sizes: ["img", "source"], target: ["a", "area", "form"], rel: ["a", "area"],
+}
+
+/** Only emit properties with a known React contract for this element. Preserve other values on the element. */
+export function compiledWebpageReactAttribute(
+  namespace: "html" | "svg" | "mathml", tag: string, attributeName: string, value: string,
+): { name: string; value: ReactValue } | undefined {
+  const { property: name, overloadedBoolean } = compiledWebpageReactProperty(namespace, attributeName)
+  if (/^data-[a-z0-9_-]+$/i.test(attributeName)) return { name: attributeName, value }
+  if (["className", "id", "role", "lang", "aria-label"].includes(name)) return { name, value }
+  if (name === "tabIndex" || (namespace === "html" && Object.hasOwn(numbers, name) && numbers[name]?.includes(tag))) {
+    const number = Number(value)
+    return /^[+-]?\d+$/.test(value.trim()) && Number.isSafeInteger(number) ? { name, value: number } : undefined
+  }
+  if (namespace === "svg" && ["viewBox", "d", "fill", "stroke", "strokeWidth", "width", "height", "x", "y", "cx", "cy", "r", "transform", "points", "xmlns"].includes(name))
+    return { name, value }
+  if (namespace !== "html") return undefined
+  if (["hidden", "inert", "itemScope", "autoFocus"].includes(name) || (Object.hasOwn(flags, name) && flags[name]?.includes(tag)))
+    return { name, value: true }
+  if (["title", "dir", "accessKey"].includes(name) || (Object.hasOwn(strings, name) && strings[name]?.includes(tag)))
+    return { name, value }
+  if (overloadedBoolean && name === "download" && ["a", "area"].includes(tag)) return { name, value: value || true }
+  if (name === "loading" && ["img", "iframe"].includes(tag) && ["eager", "lazy"].includes(value)) return { name, value }
+  if (name === "decoding" && tag === "img" && ["async", "auto", "sync"].includes(value)) return { name, value }
+  if (name === "type" && (tag === "input" || (tag === "button" && ["button", "submit", "reset"].includes(value)))) return { name, value }
+  return undefined
+}
+
 export const CompiledWebpageAssetKindSchema = z.enum([
   "css",
   "script",

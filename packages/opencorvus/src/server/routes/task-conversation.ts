@@ -72,7 +72,7 @@ export function TaskConversationRoutes() {
       async (c) => {
         const { taskID } = c.req.valid("param")
         requireTaskInCurrentProject(taskID)
-        const { board } = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID))
+        const { board } = compileConversationBoard(taskID)
         c.header("ETag", board.snapshotVersion)
         return c.json(board)
       },
@@ -106,12 +106,11 @@ export function TaskConversationRoutes() {
         const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
-        const agentSessions = listTaskConversationAgentSessions(taskID)
+        const { board, executionProjection, agentSessions } = compileConversationBoard(taskID)
         const primary = new Set(agentSessions
           .filter(session => session.stage === "root" || session.stage === "orchestrator")
           .map(session => session.sessionID))
         const primaryIDs = sessionIDs.filter(id => primary.has(id))
-        const { board, executionProjection } = compileConversationBoard(taskID, agentSessions)
         // Progress cards are keyed by physical Session. Earlier occurrences have
         // their own transcript and must never inherit the latest tool state.
         const latestBySession = new Map(board.executionProjection.occurrences.map(row => [row.sessionID, row]))

@@ -1,3 +1,4 @@
+import { record } from "./tool.values"
 import { localeTag, t } from "./i18n"
 
 export interface TodoItem {
@@ -41,8 +42,8 @@ function priorityKey(raw: unknown): string {
 export function normalizeTodos(list: unknown): TodoItem[] | null {
   if (!Array.isArray(list)) return null
   return list
-    .filter((item) => item && typeof item === "object")
-    .map((item: any) => ({
+    .filter(record)
+    .map((item) => ({
       content: String(item.content ?? "").trim(),
       status: statusKey(item.status),
       priority: priorityKey(item.priority) || undefined,
@@ -149,10 +150,11 @@ function parseOutputTodos(output: unknown): TodoItem[] | null {
  * list. Completed tool results are authoritative over the original input,
  * because input.todos is only the call-time snapshot and can stay at 0/N.
  */
-export function extractTodos(state: any): TodoItem[] | null {
-  const metadataTodos = normalizeTodos(state?.metadata?.todos)
+export function extractTodos(state: unknown): TodoItem[] | null {
+  if (!record(state)) return null
+  const metadataTodos = record(state.metadata) ? normalizeTodos(state.metadata.todos) : null
   if (metadataTodos) return metadataTodos
   const outputTodos = parseOutputTodos(state?.output)
   if (outputTodos) return outputTodos
-  return normalizeTodos(state?.input?.todos)
+  return record(state.input) ? normalizeTodos(state.input.todos) : null
 }

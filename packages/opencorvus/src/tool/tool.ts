@@ -26,7 +26,7 @@ export namespace Tool {
   }
 
   interface Metadata {
-    [key: string]: any
+    [key: string]: unknown
   }
 
   export interface InitContext {
@@ -44,7 +44,15 @@ export namespace Tool {
     abort: AbortSignal
     callID?: string
     delivery?: Pick<ToolResultDelivery, "onDelivered">
-    extra?: { [key: string]: any }
+    extra?: {
+      [key: string]: unknown
+      projectID?: string
+      toolPartID?: string
+      source?: string
+      invocationAuthority?: unknown
+      model?: import("@/provider/provider").Provider.Model
+      requestID?: string
+    }
     messages: Message.WithParts[]
     executionAuthority?: SessionExecutionAuthority
     executionSurface: ToolExecutionSurface
@@ -63,7 +71,7 @@ export namespace Tool {
     }
     return ctx.executionAuthority
   }
-  export interface Info<Parameters extends z.ZodType = z.ZodType, M extends Metadata = Metadata> {
+  export interface Info<Parameters extends z.ZodType = z.ZodType, M extends Metadata = Metadata, C extends Context = Context> {
     id: string
     init: (ctx?: InitContext) => Promise<{
       description: string
@@ -76,7 +84,7 @@ export namespace Tool {
       previewSamplePath?: Truncate.Options["samplePath"]
       execute(
         args: z.infer<Parameters>,
-        ctx: Context,
+        ctx: C,
       ): Promise<{
         title: string
         metadata: M
@@ -98,6 +106,16 @@ export namespace Tool {
 
   export type InferParameters<T extends Info> = T extends Info<infer P> ? z.infer<P> : never
 
+  type PublicationContext = Context & { extra: NonNullable<Context["extra"]> & { toolPartID: string } }
+
+  export function define<Parameters extends z.ZodType, Result extends Metadata>(
+    id: "publish_interactive_artifact" | "work_artifact_deliver",
+    init: Awaited<ReturnType<Info<Parameters, Result, PublicationContext>["init"]>>,
+  ): Info<Parameters, Result, PublicationContext>
+  export function define<Parameters extends z.ZodType, Result extends Metadata>(
+    id: string,
+    init: Info<Parameters, Result>["init"] | Awaited<ReturnType<Info<Parameters, Result>["init"]>>,
+  ): Info<Parameters, Result>
   export function define<Parameters extends z.ZodType, Result extends Metadata>(
     id: string,
     init: Info<Parameters, Result>["init"] | Awaited<ReturnType<Info<Parameters, Result>["init"]>>,

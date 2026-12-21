@@ -1,3 +1,4 @@
+import { agentCapabilityGrants, schedulerCapabilityGrants } from "./capability-grant-fixture"
 import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import { RUNTIME_TEMPLATE_IDS } from "../../src/agent/runtime-template-id"
@@ -7,7 +8,7 @@ import { previewForSnapshot } from "../../src/expert-squad/multica/preview"
 import { targetAgentID } from "../../src/expert-squad/multica/identity"
 import { ExpertSquadCleanup } from "../../src/expert-squad/cleanup"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { describe, expect, test } from "bun:test"
 import { ExpertSquadGenerationMetadataSchema } from "../../src/expert-squad/installation-metadata"
 import { MulticaExpertSquadImport } from "../../src/expert-squad/multica-import"
@@ -37,7 +38,7 @@ describe("Multica project generation provenance", () => {
 })
 
 test("Multica bounds a shared snapshot and installs every mapped worker including platform integrity review", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   const squadID = crypto.randomUUID()
   const workspace_id = crypto.randomUUID()
   const agentIDs = RUNTIME_TEMPLATE_IDS.map(() => crypto.randomUUID())
@@ -149,7 +150,14 @@ test("Multica bounds a shared snapshot and installs every mapped worker includin
     }
     const input = { projectDirectory: project.path, squadID, mapping, configPath }
     const preview = await previewForSnapshot(snapshot, mapping, project.path)
-    const projected = packageFiles(snapshot, preview, mapping).manifest.capability_projection.agents
+    const { manifest } = packageFiles(snapshot, preview, mapping)
+    const projected = manifest.capability_projection.agents
+    expect(schedulerCapabilityGrants(manifest).builtInToolIDs).toEqual(expect.arrayContaining([
+      "artifact_search", "artifact_read", "artifact_select", "artifact_snapshot", "publish_interactive_artifact",
+    ]))
+    expect(agentCapabilityGrants(manifest, targetAgentID(agentIDs[0]!)).builtInToolIDs).toEqual(expect.arrayContaining([
+      "artifact_search", "artifact_read", "artifact_select", "artifact_snapshot", "artifact_publish", "read_agent_message",
+    ]))
     expect(agentIDs.map((id) => projected[targetAgentID(id)]!.base_role)).toEqual([...RUNTIME_TEMPLATE_IDS])
     expect(projected[targetAgentID(agentIDs[RUNTIME_TEMPLATE_IDS.indexOf("integrity")]!)]).toMatchObject({
       base_role: "integrity",

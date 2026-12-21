@@ -67,8 +67,8 @@ export function createRuntimeProjections(options: {
   }
   const requestSources = createMemo(() => {
     if (!runtimePanelOpen()) return []
-    const attachments = (boardStore.board as any)?.task?.attachments
-    return Array.isArray(attachments) ? attachments : []
+    const attachments = boardStore.board?.task?.attachments
+    return attachments?.map((attachment) => ({ ...attachment, type: "file" as const })) ?? []
   })
   const subagentRecords = createMemo(() =>
     runtimePanelOpen()
@@ -105,16 +105,16 @@ export function createRuntimeProjections(options: {
   })
   const hasGoalInformation = createMemo(() => {
     if (!runtimePanelOpen()) return false
-    const goals = (boardStore.board as any)?.goals
+    const goals = boardStore.board?.goals
     return Array.isArray(goals) && goals.length > 0
   })
   const taskScopeShortcuts = createMemo(() => {
     if (!runtimePanelOpen()) return []
-    const board = boardStore.board as any
+    const board = boardStore.board
     const requirements = Array.isArray(board?.requirements) ? board.requirements : []
     const goals = Array.isArray(board?.goals) ? board.goals : []
-    const passedRequirements = requirements.filter((item: any) => item?.acceptance?.accepted === true).length
-    const passedGoals = goals.filter((item: any) => item?.acceptance?.accepted === true).length
+    const passedRequirements = requirements.filter((item) => item?.acceptance?.accepted === true).length
+    const passedGoals = goals.filter((item) => item?.acceptance?.accepted === true).length
 
     const shortcuts: ProjectRuntimeToolShortcut[] = []
     if (requirements.length > 0) {

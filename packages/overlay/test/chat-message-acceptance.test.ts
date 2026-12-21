@@ -1,3 +1,6 @@
+import { testMessageOrderKey } from "./fixtures/timeline-order"
+import type { MissionWakeData, SessionInboxEnqueueData, SessionPromptData, TaskMessageData } from "@opencorvus-ai/sdk"
+import { isRecord } from "../src/services/tree/event-identity"
 import { useDraftRecord } from "./fixtures/draft-record"
 import { retireChatRequestProjection } from "../src/store/messages"
 import { afterEach, beforeEach, expect, test } from "bun:test"
@@ -25,10 +28,40 @@ function transport(respond: (request: TransportRequest) => TransportResponse | P
     async native() { throw new Error("Unexpected native call in transport unit") },
   } satisfies HostTransport)
 }
-function body(request: TransportRequest): Record<string, any> {
-  if (request.body?.kind === "json") return request.body.value as Record<string, any>
-  if (request.body?.kind === "text") return JSON.parse(request.body.value)
-  throw new Error("Expected serialized request body")
+function body(request: TransportRequest): Record<string, unknown> {
+  const value: unknown = request.body?.kind === "json" ? request.body.value
+    : request.body?.kind === "text" ? JSON.parse(request.body.value) : undefined
+  if (!isRecord(value)) throw new Error("Expected serialized request body")
+  return value
+}
+
+type Prompt = SessionPromptData["body"]
+type Inbox = SessionInboxEnqueueData["body"]
+type CapturedPrompt = Pick<Prompt, "parts" | "model"> & Partial<Pick<Prompt, "messageID">> & Pick<Inbox, "requestID" | "lane" | "wakeup">
+type CapturedText = Pick<MissionWakeData["body"] | TaskMessageData["body"], "text" | "requestID">
+
+function promptBody(request: TransportRequest): CapturedPrompt {
+  const value = body(request)
+  const { parts, model, messageID, requestID, lane, wakeup } = value
+  if (!Array.isArray(parts) || !parts.every(part => isRecord(part) && (
+    part.type === "text" ? typeof part.text === "string" :
+      part.type === "file" && typeof part.mime === "string" && typeof part.url === "string" &&
+      (part.filename === undefined || typeof part.filename === "string")
+  ))) throw new Error("Expected prompt parts")
+  if (model !== undefined && (!isRecord(model) || typeof model.providerID !== "string" || typeof model.modelID !== "string"))
+    throw new Error("Expected prompt model identity")
+  if (messageID !== undefined && typeof messageID !== "string") throw new Error("Expected Message identity")
+  if (requestID !== undefined && typeof requestID !== "string") throw new Error("Expected inbox request identity")
+  if (lane !== undefined && lane !== "next_turn" && lane !== "next_step") throw new Error("Expected inbox lane")
+  if (wakeup !== undefined && typeof wakeup !== "boolean") throw new Error("Expected inbox wakeup flag")
+  return { ...value, parts }
+}
+
+function textBody(request: TransportRequest): CapturedText {
+  const value = body(request)
+  if (typeof value.text !== "string" || typeof value.requestID !== "string")
+    throw new Error("Expected an authored request with a retry identity")
+  return { ...value, text: value.text, requestID: value.requestID }
 }
 beforeEach(() => {
   configure({ serverUrl: "http://acceptance.invalid", directory, password: "" })
@@ -46,9 +79,9 @@ afterEach(() => {
 
 test.each(["direct", "next_turn", "next_step"] as const)("file-only request keeps its ordered parts and exact retry identity (%s)", async (mode) => {
   const queueLane = mode === "direct" ? undefined : mode
-  const sent: Record<string, any>[] = []
+  const sent: CapturedPrompt[] = []
   transport(request => {
-    sent.push(body(request))
+    sent.push(promptBody(request))
     return response({ message: "receipt lost" }, 502)
   })
   const attachments = ["first", "second"].map(name => ({
@@ -62,7 +95,7 @@ test.each(["direct", "next_turn", "next_step"] as const)("file-only request keep
   const source = captureComposerDraftRevision("files")!
   const messageID = source.entry.submission!.messageID
   const identity = queueLane ? { requestID: messageID, lane: queueLane, wakeup: true } : { messageID }
-  const parts = attachments.map(file => ({ type: "file", ...file, presentation: "attachment-index" }))
+  const parts: Prompt["parts"] = attachments.map(file => ({ type: "file", ...file, presentation: "attachment-index" }))
   const expected = { ...identity, model, parts }
   expect(sent).toEqual([expected, expected])
   expect(source.entry.text).toBe("")
@@ -70,9 +103,9 @@ test.each(["direct", "next_turn", "next_step"] as const)("file-only request keep
 })
 
 test("rejected Session sends retain the exact request identity across a manual retry", async () => {
-  const sent: Record<string, any>[] = []
+  const sent: CapturedPrompt[] = []
   const events: string[] = []
-  transport((request) => { sent.push(body(request)); return response({ name: "StorageReadError", message: "owned original unavailable" }, 500) })
+  transport((request) => { sent.push(promptBody(request)); return response({ name: "StorageReadError", message: "owned original unavailable" }, 500) })
   const input = { sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current", onDispatch: () => events.push("dispatch"), onAccepted: () => events.push("accepted") }
   for (let i = 0; i < 2; i++) {
     const error = await promptSessionMessage(input).catch(error => error)
@@ -86,23 +119,23 @@ test("rejected Session sends retain the exact request identity across a manual r
 })
 
 test("an attachment change acquires the identity of the new actual request", async () => {
-  const sent: Record<string, any>[] = []
-  transport((request) => { sent.push(body(request)); return response({ message: "owned failure" }, 500) })
+  const sent: CapturedPrompt[] = []
+  transport((request) => { sent.push(promptBody(request)); return response({ message: "owned failure" }, 500) })
   for (const filename of ["first.txt", "second.txt"]) {
     await promptSessionMessage({ sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current", attachments: [{ url: `attachment://${filename}`, mime: "text/plain", filename }] }).catch(error => expect(error.status).toBe(500))
   }
-  expect(sent.map(value => value.parts[1].filename)).toEqual(["first.txt", "second.txt"])
+  expect(sent.map(value => value.parts[1].type === "file" ? value.parts[1].filename : undefined)).toEqual(["first.txt", "second.txt"])
   expect(new Set(sent.map(value => value.messageID)).size).toBe(2)
   expect(composerDraftStore.drafts.current.submission!.messageID).toBe(sent[1].messageID)
 })
 
 test("first-send canonical configuration and the ready-view retry share the same exact identity", async () => {
-  const sent: Record<string, any>[] = []
+  const sent: CapturedPrompt[] = []
   const paths: string[] = []
   transport(request => {
     paths.push(request.path)
     if (request.path.endsWith("/config")) return response({ config: { model: "openai/gpt-6.1-sol" } })
-    sent.push(body(request))
+    sent.push(promptBody(request))
     return response({ message: "owned storage failure" }, 500)
   })
   for (const selection of [undefined, model]) {
@@ -125,9 +158,9 @@ test("a real matching user receipt acknowledges the request before its HTTP erro
   const pending = Promise.withResolvers<TransportResponse>()
   const dispatched = Promise.withResolvers<void>()
   const events: string[] = []
-  let sent: Record<string, any> = {}
+  let sent: CapturedPrompt
   transport(request => {
-    sent = body(request)
+    sent = promptBody(request)
     dispatched.resolve()
     return pending.promise
   })
@@ -142,10 +175,10 @@ test("a real matching user receipt acknowledges the request before its HTTP erro
 })
 
 test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue identity even after the queue drains", async (queueLane) => {
-  const sent: Array<{ path: string; payload: Record<string, any> }> = []
+  const sent: Array<{ path: string; payload: CapturedPrompt }> = []
   const input = { sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current" }
   transport(request => {
-    sent.push({ path: request.path, payload: body(request) })
+    sent.push({ path: request.path, payload: promptBody(request) })
     if (sent.length <= 2) return response({ message: "receipt lost" }, 502)
     return response({ accepted: true, deduplicated: sent.length === 3, position: -1 })
   })
@@ -169,10 +202,10 @@ test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue
 })
 
 test("an idle retry of an inherited model matches the resolved queued request", async () => {
-  const sent: Record<string, any>[] = []
+  const sent: CapturedPrompt[] = []
   transport(request => {
     if (request.path.endsWith("/config")) return response({ config: { model: "openai/gpt-6.1-sol" } })
-    sent.push(body(request))
+    sent.push(promptBody(request))
     return response({ message: "receipt lost" }, 502)
   })
   const input = { sessionID: "ses_owned", directory, text: "author input", composerDraftKey: "current" }
@@ -185,9 +218,9 @@ test("an idle retry of an inherited model matches the resolved queued request", 
 })
 
 test("a changed lane, attachment or model owns a distinct queue submission", async () => {
-  const sent: Record<string, any>[] = []
+  const sent: CapturedPrompt[] = []
   transport(request => {
-    sent.push(body(request))
+    sent.push(promptBody(request))
     return response({ message: "receipt lost" }, 502)
   })
   const base = { sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current" }
@@ -224,10 +257,10 @@ test("confirmed Session Stop preserves prose and makes the next send a new inten
 })
 
 test("Mission wake retries use its existing request identity and acknowledge the returned receipt", async () => {
-  const sent: Record<string, any>[] = []
+  const sent: CapturedText[] = []
   const events: string[] = []
-  const receipt = { missionID: "msn_owned", sessionID: "ses_owned", created: false, productPillar: "code" }
-  transport(request => { sent.push(body(request)); return sent.length === 1 ? response({ message: "connection failed" }, 502) : response(receipt) })
+  const receipt = { missionID: "msn_owned", sessionID: "ses_owned", created: false, productPillar: "code" as const }
+  transport(request => { sent.push(textBody(request)); return sent.length === 1 ? response({ message: "connection failed" }, 502) : response(receipt) })
   const input = { missionID: "msn_owned", directory, text: "author input", productPillar: "code" as const, model: "openai/gpt-6.1-sol", composerDraftKey: "current", onDispatch: () => events.push("dispatch"), onAccepted: () => events.push("accepted") }
   const error = await wakeMission(input).catch(error => error)
   expect(error.status).toBe(502)
@@ -237,16 +270,25 @@ test("Mission wake retries use its existing request identity and acknowledge the
 })
 
 test("Task follow-up retries reuse the authored request and acknowledge the returned ingress", async () => {
-  const sent: Record<string, unknown>[] = []
+  const sent: CapturedText[] = []
   const events: string[] = []
   const receipt = {
-    wake_status: "accepted",
+    message: "Accepted",
+    wake_status: "accepted" as const,
     ingress_id: "art_owned_task_ingress",
-    user_message: { info: { id: "msg_owned_task_note" }, parts: [] },
+    user_message: {
+      info: {
+        id: "msg_owned_task_note", sessionID: "ses_owned", author: "user", role: "user" as const,
+        agent: "mission", agentID: "mission", sessionAgentID: "mission", channel: "mission",
+        resolvedRole: "user", originSource: "mission.operator", model, time: { created: 100 },
+        orderKey: testMessageOrderKey("msg_owned_task_note", 100),
+      },
+      parts: [],
+    },
   }
   transport((request) => {
     expect(request.path).toBe("task/tsk_owned/message")
-    sent.push(body(request))
+    sent.push(textBody(request))
     if (sent.length === 1) throw new TypeError("reply interrupted")
     setBoardStore("selectEpoch", (epoch) => epoch + 1)
     return response(receipt, 202)
@@ -300,7 +342,7 @@ test("retiring a dispatched Mission preserves its receipt and the next request o
     authority: captureApiAuthority(), requestID: "new-owner", controller: new AbortController(),
     target: { kind: "session", sessionID: "ses_other", directory: "D:/other" },
   })
-  const receipt = { missionID: "owned-mission", sessionID: "ses_owned", created: false, productPillar: "code" }
+  const receipt = { missionID: "owned-mission", sessionID: "ses_owned", created: false, productPillar: "code" as const }
   pending.resolve(response(receipt))
   expect(await sending).toEqual(receipt)
   expect(await consumed).toBe(true)
@@ -312,11 +354,11 @@ test("confirmed Mission Stop retires the exact dispatched wake identity and reta
   const pending = Promise.withResolvers<TransportResponse>()
   const dispatched = Promise.withResolvers<void>()
   const paths: string[] = []
-  let sent: Record<string, any> = {}
+  let sent: CapturedText
   transport(request => {
     paths.push(request.path)
     if (request.path === "mission/wake") {
-      sent = body(request)
+      sent = textBody(request)
       dispatched.resolve()
       return pending.promise
     }

@@ -105,10 +105,6 @@ const BrowserPreviewCaptureSuccess = z
     summary: z.string().optional(),
   })
   .strict()
-const BrowserPreviewCapture = z.discriminatedUnion("captured", [
-  BrowserPreviewCaptureFailure,
-  BrowserPreviewCaptureSuccess,
-])
 const BrowserPreviewPassedCapture = BrowserPreviewCaptureSuccess.extend({ passed: z.literal(true) })
 const BrowserPreviewFailedCaptured = BrowserPreviewCaptureSuccess.extend({ passed: z.literal(false) })
 const BrowserPreviewLayoutGeometryCapture = z

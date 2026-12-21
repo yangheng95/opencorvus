@@ -1,3 +1,4 @@
+import type { Part } from "@opencorvus-ai/sdk"
 import { localeTag, t } from "./i18n"
 import {
   record,
@@ -8,6 +9,8 @@ import {
   normalizeToolStatus,
 } from "./tool.values"
 
+export function normalizeToolPartRecord(part: Part, previous?: unknown): Part
+export function normalizeToolPartRecord(part: unknown, previous?: unknown): unknown
 export function normalizeToolPartRecord(part: unknown, previous?: unknown): unknown {
   if (!record(part)) return part
 

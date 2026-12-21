@@ -10,14 +10,14 @@ export namespace State {
   }
 
   interface Entry {
-    state: any
-    dispose?: (state: any) => Promise<void>
+    state: unknown
+    dispose?: (state: unknown) => Promise<void>
     label: string
     disposal?: Promise<void>
   }
 
   const log = Log.create({ service: "state" })
-  const recordsByKey = new Map<string, Map<any, Entry>>()
+  const recordsByKey = new Map<string, Map<unknown, Entry>>()
   const keyDisposals = new Map<string, Promise<void>>()
   const initDisposals = new Map<unknown, Promise<void>>()
 
@@ -149,7 +149,7 @@ export namespace State {
       }
       const entry: Entry = {
         state: initialized,
-        dispose,
+        dispose: dispose ? value => dispose(value as Awaited<S>) : undefined,
         label,
       }
       entries.set(init, entry)

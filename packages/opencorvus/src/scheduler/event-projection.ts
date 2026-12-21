@@ -319,6 +319,17 @@ export function currentEventFireHeadForOccurrenceInTransaction(
   return head?.fire.id === input.fireID ? head : undefined
 }
 
+export function* unresolvedEventProjectIDs() {
+  let afterProjectID: string | undefined
+  while (true) {
+    const page = Database.readSnapshot(db => unresolvedEventProjectPageInTransaction(db, { afterProjectID }))
+    yield* page.projectIDs
+    if (!page.hasMore) return
+    afterProjectID = page.projectIDs.at(-1)
+    if (!afterProjectID) throw new Error("Event unresolved Project page has no cursor")
+  }
+}
+
 export function unresolvedEventProjectPageInTransaction(
   db: Database.TxOrDb,
   input: { afterProjectID?: string },

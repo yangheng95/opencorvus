@@ -76,6 +76,9 @@ export async function resumeAutomationWake(
   existing: { sessionID: string; messageID: string },
   inactivityFence: SchedulerExecutionInactivityFence,
   runID: string,
+  automationID: string,
+  fireID: string,
+  owner: string,
 ): Promise<string> {
   Database.use((db) => {
     const row = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()
@@ -91,9 +94,7 @@ export async function resumeAutomationWake(
       signal: inactivityFence.signal,
       retryFailedReply: true,
       ownerPreflight: (db) => {
-        const row = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()
-        if (!row) throw new Error(`Automation Run ${runID} is missing`)
-        assertAutomationRunProjectOwner(db, projectAutomationRunInTransaction(db, row))
+        assertAutomationWakeOwnerInTransaction(db, { automationID, fireID, runID, owner, sessionID: existing.sessionID })
         missionAdmission?.ownerPreflight?.(db)
       },
       ownerLifecycle: missionAdmission?.ownerLifecycle,
@@ -252,7 +253,7 @@ async function wakeSession(
   fireID: string,
   sessionID: string,
   identityID: string,
-  runID: string | undefined,
+  runID: string,
   owner: string,
   signal: AbortSignal,
   inactivityFence: SchedulerExecutionInactivityFence,
@@ -281,15 +282,11 @@ async function wakeSession(
         if (message.id !== messageID || !parts.some((part) => part.id === textPartID)) {
           throw new Error(`Automation ${job.id} wake materialized identities outside fire ${fireID}`)
         }
-        fenceAutomationWakeCommit({ automationID: job.id, runID, owner, sessionID: message.sessionID })
+        Database.use(db => assertAutomationWakeOwnerInTransaction(db, { automationID: job.id, fireID, runID, owner, sessionID: message.sessionID }))
       },
       preflightBundle: missionAdmission?.preflightBundle,
       ownerPreflight: (db) => {
-        if (runID) {
-          const row = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()
-          if (!row) throw new Error(`Automation Run ${runID} is missing`)
-          assertAutomationRunProjectOwner(db, projectAutomationRunInTransaction(db, row))
-        }
+        assertAutomationWakeOwnerInTransaction(db, { automationID: job.id, fireID, runID, owner, sessionID })
         missionAdmission?.ownerPreflight?.(db)
       },
       ownerLifecycle: missionAdmission?.ownerLifecycle,
@@ -309,43 +306,42 @@ async function wakeSession(
   return receipt.sessionID
 }
 
-function fenceAutomationWakeCommit(input: {
+function assertAutomationWakeOwnerInTransaction(db: Database.TxOrDb, input: {
   automationID: string
-  runID?: string
+  fireID: string
+  runID: string
   owner: string
   sessionID: string
 }): void {
-  Database.use((db) => {
-    const lease = currentControlLeaseInTransaction(db, "automation", input.automationID)
-    if (!lease || lease.owner_occurrence_id !== input.owner || lease.expires_at <= Date.now()) {
-      throw new AutomationRunningConflictError({
-        message: `Automation ${input.automationID} lost its lease before wake Message commit`,
-        automationID: input.automationID,
-      })
-    }
-    if (!input.runID) return
-    const persisted = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, input.runID)).get()
-    const definition = persisted
-      ? db
-          .select({ definitionID: AutomationTable.definition_id })
-          .from(AutomationTable)
-          .where(eq(AutomationTable.id, persisted.automation_revision_id))
-          .get()
-      : undefined
-    if (definition?.definitionID !== input.automationID)
-      throw new AutomationRunningConflictError({
-        message: `Automation run ${input.runID} belongs to another definition`,
-        automationID: input.automationID,
-      })
-    const run = persisted ? projectAutomationRunInTransaction(db, persisted) : undefined
-    if (run) assertAutomationRunProjectOwner(db, run)
-    if (!run || run.outcome !== "running" || run.session_id !== input.sessionID) {
-      throw new AutomationRunningConflictError({
-        message: `Automation run ${input.runID} lost ownership before wake Message commit`,
-        automationID: input.automationID,
-      })
-    }
-  })
+  Database.requireActiveTransaction("assertAutomationWakeOwnerInTransaction")
+  const lease = currentControlLeaseInTransaction(db, "automation", input.automationID)
+  if (!lease || lease.owner_occurrence_id !== input.owner || lease.expires_at <= Date.now()) {
+    throw new AutomationRunningConflictError({
+      message: `Automation ${input.automationID} lost its lease before wake admission`,
+      automationID: input.automationID,
+    })
+  }
+  const persisted = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, input.runID)).get()
+  const definition = persisted
+    ? db
+        .select({ definitionID: AutomationTable.definition_id })
+        .from(AutomationTable)
+        .where(eq(AutomationTable.id, persisted.automation_revision_id))
+        .get()
+    : undefined
+  if (definition?.definitionID !== input.automationID)
+    throw new AutomationRunningConflictError({
+      message: `Automation run ${input.runID} belongs to another definition`,
+      automationID: input.automationID,
+    })
+  const run = persisted ? projectAutomationRunInTransaction(db, persisted) : undefined
+  if (run) assertAutomationRunProjectOwner(db, run)
+  if (!run || run.fire_id !== input.fireID || run.outcome !== "running" || run.session_id !== input.sessionID) {
+    throw new AutomationRunningConflictError({
+      message: `Automation run ${input.runID} lost ownership before wake admission`,
+      automationID: input.automationID,
+    })
+  }
 }
 
 export function assertAutomationRunProjectOwner(
@@ -395,7 +391,7 @@ export async function executeDelayedWake(
     sessionID: session.id,
     messageID: deterministicAutomationID("msg", identityID),
   })
-  if (existing) return { sessionID: await resumeAutomationWake(existing, inactivityFence, runID) }
+  if (existing) return { sessionID: await resumeAutomationWake(existing, inactivityFence, runID, job.id, fireID, owner) }
   const project = Database.use((db) =>
     db.select({ worktree: ProjectTable.worktree }).from(ProjectTable).where(eq(ProjectTable.id, job.project_id!)).get(),
   )

@@ -56,11 +56,15 @@ async function buildSourceProjectLayoutWidthContract(input: {
     readJsonOptional(path.join(input.webpageEvidenceDir, "source-ir", "layout-map.json"), input.provenance),
     readJsonOptional(path.join(input.webpageEvidenceDir, "page.ir.json"), input.provenance),
   ])
-  const layoutBounds = [
+  const bySourceNode = new Map<string, LayoutBoundEvidence>()
+  for (const item of [
     ...extractLayoutBoundEvidenceFromLayoutMap(layoutMap),
     ...extractLayoutBoundEvidenceFromPageIr(pageIr),
-  ]
-  const candidates = layoutBounds.filter((item) => isLayoutWidthCandidate(item))
+  ]) {
+    // The page tree carries the original depth, which its derived layout map omits.
+    if (item.nodeId) bySourceNode.set(item.nodeId, item)
+  }
+  const candidates = [...bySourceNode.values()].filter((item) => isLayoutWidthCandidate(item))
   const fullWidth = candidates.filter((item) => isFullWidthLayoutBound(item.bounds, input.viewportWidth))
   const centered = candidates.filter((item) => isCenteredLayoutBound(item.bounds, input.viewportWidth))
   const referenceEvidence =
@@ -132,7 +136,7 @@ function extractLayoutBoundEvidenceFromPageIr(value: unknown): LayoutBoundEviden
     }
     visit(row.root, depth)
     if (Array.isArray(row.children)) {
-      for (const child of row.children) visit(child, depth + 1)
+      for (const child of row.children) visit(child, row.type === "document" ? depth : depth + 1)
     }
   }
   visit(value, 0)

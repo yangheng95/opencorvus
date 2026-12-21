@@ -1,4 +1,6 @@
-import { type HydrateMessageMeta, type PreparedConversationView, type MessageInfo } from "./contracts"
+import type { VisibleMessageWithParts } from "@opencorvus-ai/sdk"
+import { isRecord } from "./event-identity"
+import { type ConversationView, type HydrateMessageMeta, type PreparedConversationView, type MessageInfo } from "./contracts"
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain } from "../../utils/timeline-order"
 import {
   transcriptMessageHasDisplay,
@@ -14,7 +16,8 @@ function hydrateMessageMetaOrder(left: HydrateMessageMeta, right: HydrateMessage
   return compareTimelineOrderKeys(left.orderKey, right.orderKey, "hydrate message")
 }
 
-function parseHydrateMessageMeta(raw: any): HydrateMessageMeta {
+function parseHydrateMessageMeta(value: unknown): HydrateMessageMeta {
+  const raw = isRecord(value) ? value : undefined
   const messageID = String(raw?.messageID || "")
   const inputMessageID = String(raw?.inputMessageID || "")
   const sessionID = String(raw?.sessionID || "")
@@ -45,9 +48,12 @@ function parseHydrateMessageMeta(raw: any): HydrateMessageMeta {
   }
 }
 
-export function prepareConversationView(view: any, transcript: any[]): PreparedConversationView {
-  const all = Array.isArray(transcript) ? transcript : []
-  const transcriptByMessageID = new Map<string, any>()
+export function prepareConversationView(
+  view: Partial<Pick<ConversationView, "messages" | "sessions">>,
+  transcript: readonly VisibleMessageWithParts[],
+): PreparedConversationView {
+  const all: readonly VisibleMessageWithParts[] = Array.isArray(transcript) ? transcript : []
+  const transcriptByMessageID: PreparedConversationView["transcriptByMessageID"] = new Map()
   const displayTranscriptMessageIDs = new Set<string>()
   for (const message of all) {
     const info = message?.info

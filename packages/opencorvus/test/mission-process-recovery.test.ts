@@ -36,7 +36,7 @@ afterEach(async () => {
 
 async function missionFixture(label: string) {
   const model = { providerID: "mission-recovery-test", modelID: "recovery-model" }
-  await Config.updateProjectPatch({
+  if ((await Config.get()).model !== `${model.providerID}/${model.modelID}`) await Config.updateProjectPatch({
     model: `${model.providerID}/${model.modelID}`,
     provider: {
       [model.providerID]: {
@@ -198,8 +198,16 @@ describe("canonical Mission close and process reconciliation", () => {
       init: InstanceBootstrap,
       fn: async () => {
         const sessionIDs: string[] = []
+        using owners = new DisposableStack()
         for (let index = 0; index < 9; index += 1) {
           const { mission } = await missionFixture(`paged-${index}`)
+          // The running application scans these rows while later pages are being seeded.
+          // A physical assistant always has a Prompt generation at admission.
+          const owner = SessionPromptOwner.acquire({
+            sessionID: mission.id, projectID: mission.projectID, directory: mission.directory,
+          })
+          if (!owner.acquired) throw new Error("Missing pagination Prompt owner")
+          owners.defer(() => { SessionPromptOwner.release(owner.authority) })
           await incompleteAssistant(mission.id, `paged_${index}`)
           sessionIDs.push(mission.id)
         }

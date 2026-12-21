@@ -1,8 +1,9 @@
+import type { LanguageFn } from "highlight.js"
 // ── Markdown Renderer (powered by marked + highlight.js) ──
 
 import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
 import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
-import { Tokenizer, type Token, type Tokens, type TokensList } from "marked"
+import { Tokenizer, type Renderer, type Token, type Tokens, type TokensList } from "marked"
 import { LinkifyIt } from "linkify-it"
 import hljs from "highlight.js/lib/core"
 import langTS from "highlight.js/lib/languages/typescript"
@@ -47,7 +48,7 @@ const plainUrlLinkifier = new LinkifyIt({ fuzzyEmail: false, fuzzyIP: false })
 const markdownRenderCache = new Map<string, string>()
 
 // Register languages (selective import keeps bundle small)
-const LANGUAGES: [string, any][] = [
+const LANGUAGES: [string, LanguageFn][] = [
   ["typescript", langTS],
   ["javascript", langJS],
   ["python", langPy],
@@ -265,7 +266,7 @@ marked.use({
     html({ text }: { text: string }) {
       return escapeHtml(text)
     },
-    link(this: any, token: { href: string; title?: string | null; tokens?: any[]; text?: string }) {
+    link(this: Renderer, token: Tokens.Link) {
       const label = token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text || token.href || "")
       if (parseHistoryCitation(token.href)) {
         return `<button type="button" class="md-history-citation" aria-haspopup="dialog" data-history-citation="${escapeAttr(token.href)}">${label}</button>`

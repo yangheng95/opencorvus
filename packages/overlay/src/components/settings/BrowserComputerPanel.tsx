@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, Show } from "solid-js"
-import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
+import type { BrowserExtensionStatus, ConfigGetResponse } from "@opencorvus-ai/sdk"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
 import { captureApiAuthority } from "../../services/api"
@@ -32,7 +32,7 @@ const DEFAULT_SENSITIVE_APPS = [
   "UserAccountControl",
 ]
 
-function parseBrowserConfig(config: Record<string, any> | null | undefined) {
+function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
   const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
   const mode: BrowserMode =
     browser.mode === "extension" || browser.mode === "attached_chrome" || browser.mode === "cdp_endpoint" ? browser.mode : "isolated"
@@ -45,12 +45,10 @@ function parseBrowserConfig(config: Record<string, any> | null | undefined) {
   }
 }
 
-function parseComputerConfig(config: Record<string, any> | null | undefined) {
+function parseComputerConfig(config: ConfigGetResponse | null | undefined) {
   const computer = config?.computer && typeof config.computer === "object" ? config.computer : {}
-  const scope: ComputerCaptureScope =
-    computer.default_capture_scope === "window" || computer.default_capture_scope === "desktop"
-      ? computer.default_capture_scope
-      : "auto"
+  const rawScope: unknown = computer.default_capture_scope
+  const scope: ComputerCaptureScope = rawScope === "window" || rawScope === "desktop" ? rawScope : "auto"
   const denylist = Array.isArray(computer.app_denylist)
     ? computer.app_denylist.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
     : DEFAULT_SENSITIVE_APPS
@@ -122,7 +120,7 @@ export default function BrowserComputerPanel() {
 
   createEffect(() => {
     scope()
-    const cfg = appStore.config as Record<string, any> | null | undefined
+    const cfg = appStore.config
     if (dirty()) return
     const browser = parseBrowserConfig(cfg)
     setBrowserEnabled(browser.enabled)
@@ -221,7 +219,7 @@ export default function BrowserComputerPanel() {
   function resetDraft() {
     draftOwner = undefined
     editRevision++
-    const cfg = appStore.config as Record<string, any> | null | undefined
+    const cfg = appStore.config
     const browser = parseBrowserConfig(cfg)
     setBrowserEnabled(browser.enabled)
     setModeDraft(undefined)

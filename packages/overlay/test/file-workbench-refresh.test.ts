@@ -136,19 +136,16 @@ test("retirement reasons and observed failure remain explicit original facts", a
   for (let index = 0; index < states.length; index += 1) expect(receipts[index]!.state).toBe(states[index])
 })
 
-test("independent refresh groups retain their own completed targets", async () => {
+test("empty, loaded and retired refresh groups retain their own receipts", async () => {
   const first = pendingRead()
   const second = pendingRead()
   const a = collectFileRefreshReceipts([{ target: { kind: "directory", path: "project-a" }, result: first.result }])
   const b = collectFileRefreshReceipts([{ target: { kind: "directory", path: "project-b" }, result: second.result }])
+  expect(await collectFileRefreshReceipts([])).toEqual([])
   second.resolve({ status: "loaded" })
   expect(await b).toEqual([{ target: { kind: "directory", path: "project-b" }, state: { status: "loaded" } }])
   first.resolve({ status: "retired", reason: "scope" })
   expect(await a).toEqual([
     { target: { kind: "directory", path: "project-a" }, state: { status: "retired", reason: "scope" } },
   ])
-})
-
-test("a group with no requested reads has an empty receipt list", async () => {
-  expect(await collectFileRefreshReceipts([])).toEqual([])
 })

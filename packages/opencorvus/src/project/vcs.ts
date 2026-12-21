@@ -5,10 +5,8 @@ import path from "path"
 import fs from "node:fs/promises"
 import { physicalEntryIdentity } from "@/util/file-entry"
 import { createContentRevisionHasher } from "@/file/content-revision"
-import { isUtf8 } from "node:buffer"
-import { formatPatch, structuredPatch } from "diff"
 import { Log } from "@/util/log"
-import { hostGit as git, type GitResult } from "@/util/git"
+import { hostGit as git } from "@/util/git"
 import { gitSourceSnapshot } from "@/util/git-source-paths"
 import { stageGitSourceEntries, gitSourceEntryGit } from "@/util/git-source-stage"
 import { gitSourceLinkDiffs, type GitSourceLinkDiff } from "@/util/git-source-links"
@@ -22,39 +20,12 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { ProjectGitLock } from "@/worktree/git-lock"
 import { VcsBranchRefreshOwner } from "./vcs-branch-refresh"
 import { ProjectRuntimePaths } from "./runtime-paths"
+import { FileDiff as DiffSchema, MAX_PATCH_BYTES, PATCH_LOAD_CONCURRENCY, VcsPrerequisiteError, type DiffOptions, type PhysicalFileDiff, normalizeGitPath, zeroSeparatedRecords, parseNumstat, gitText, hasHead, defaultBranchRef, mergeBase, diffAgainstRef, diffWithoutHead } from "./vcs-diff"
 
 const logger = Log.create({ service: "vcs" })
-// Cap below INT_MAX/2 so git's xdiff (ctxlen * 2 on 32-bit LLP64 long) never
-// overflows signed int and fails to merge multi-hunk diffs into one full-file hunk.
-const PATCH_CONTEXT_LINES = 100_000_000
-const MAX_PATCH_BYTES = 10_000_000
-const MAX_TOTAL_PATCH_BYTES = 10_000_000
-const PATCH_LOAD_CONCURRENCY = 8
-
 function currentProject() {
   return ProjectInstanceContext.use()
 }
-
-const VcsPrerequisiteError = NamedError.create(
-  "VcsPrerequisiteError",
-  z.object({
-    reason: z.enum([
-      "not_git",
-      "unborn_head",
-      "origin_head_missing",
-      "merge_base_missing",
-      "branch_missing",
-      "branch_switch_failed",
-      "branch_changed",
-      "nothing_to_commit",
-      "invalid_path",
-      "invalid_branch",
-      "invalid_stash",
-      "git_operation_failed",
-    ]),
-    message: z.string(),
-  }),
-)
 
 function withGitWrite<T>(action: "branches" | "commit" | "push" | "stage" | "unstage" | "discard" | "stash", write: (directory: string) => Promise<T>): Promise<T> {
   const { directory, project } = currentProject()
@@ -75,335 +46,6 @@ function requireConfirmedBranch(expectedBranch: string | null, currentBranch: st
   })
 }
 
-type DiffOptions = {
-  readonly context?: number
-  readonly patch?: boolean
-}
-
-type DiffItem = {
-  readonly file: string
-  readonly status: "added" | "deleted" | "modified"
-  readonly code: string
-}
-
-type PhysicalFileDiff = Vcs.FileDiff & Pick<DiffItem, "status">
-
-type DiffStat = {
-  readonly additions: number
-  readonly deletions: number
-  readonly binary: boolean
-}
-
-function patchContext(options?: DiffOptions) {
-  return String(Math.min(options?.context ?? PATCH_CONTEXT_LINES, PATCH_CONTEXT_LINES))
-}
-
-function normalizeGitPath(file: string) {
-  return process.platform === "win32" ? file.replaceAll("\\", "/") : file
-}
-
-function parseStatusCode(code: string): DiffItem["status"] {
-  if (!/^[ADMUTXB]$/.test(code)) throw new Error(`vcs diff name-status returned unknown status ${code}`)
-  if (code.startsWith("A")) return "added"
-  if (code.startsWith("D")) return "deleted"
-  return "modified"
-}
-
-function zeroSeparatedRecords(text: string, label: string): string[] {
-  if (text.length === 0) return []
-  if (!text.endsWith("\0")) throw new Error(`${label} did not end with a NUL record terminator`)
-  return text.slice(0, -1).split("\0")
-}
-
-function parseNameStatus(text: string): DiffItem[] {
-  const records = zeroSeparatedRecords(text, "vcs diff name-status")
-  if (records.length % 2 !== 0) throw new Error("vcs diff name-status returned an incomplete status/path pair")
-  const result: DiffItem[] = []
-  for (let index = 0; index < records.length; index += 2) {
-    const code = records[index]
-    const file = records[index + 1]
-    if (!code || !file) throw new Error("vcs diff name-status returned an empty status or path")
-    if (code.startsWith("R") || code.startsWith("C")) {
-      throw new Error(`vcs diff name-status returned unexpected rename/copy status ${code}`)
-    }
-    result.push({ file: normalizeGitPath(file), code, status: parseStatusCode(code) })
-  }
-  return result
-}
-
-function parseNumstat(text: string) {
-  const stats = new Map<string, DiffStat>()
-  const records = zeroSeparatedRecords(text, "vcs diff numstat")
-  for (let index = 0; index < records.length; index++) {
-    const record = records[index]!
-    const firstSeparator = record.indexOf("\t")
-    const secondSeparator = firstSeparator === -1 ? -1 : record.indexOf("\t", firstSeparator + 1)
-    if (firstSeparator <= 0 || secondSeparator <= firstSeparator + 1) {
-      throw new Error("vcs diff numstat returned a malformed record")
-    }
-    const rawAdditions = record.slice(0, firstSeparator)
-    const rawDeletions = record.slice(firstSeparator + 1, secondSeparator)
-    let file = record.slice(secondSeparator + 1)
-    if (!file) {
-      const source = records[++index]
-      const destination = records[++index]
-      if (!source || !destination) throw new Error("vcs diff numstat returned an incomplete source/destination pair")
-      file = destination === "/dev/null" ? source : destination
-    }
-    const binary = rawAdditions === "-" && rawDeletions === "-"
-    const additions = Number.parseInt(rawAdditions, 10)
-    const deletions = Number.parseInt(rawDeletions, 10)
-    if (!binary && (!Number.isFinite(additions) || !Number.isFinite(deletions))) {
-      throw new Error(`vcs diff numstat returned invalid counts for ${file}`)
-    }
-    stats.set(normalizeGitPath(file), {
-      additions: binary ? 0 : additions,
-      deletions: binary ? 0 : deletions,
-      binary,
-    })
-  }
-  return stats
-}
-
-function mergeDiffItems(...lists: DiffItem[][]) {
-  const out = new Map<string, DiffItem>()
-  for (const item of lists.flat()) {
-    if (!out.has(item.file)) out.set(item.file, item)
-  }
-  return [...out.values()].toSorted((a, b) => a.file.localeCompare(b.file))
-}
-
-async function gitText(command: Promise<GitResult>, label: string) {
-  const result = await command
-  if (result.exitCode === 0) return result.text()
-  const stderr = result.stderr.toString().trim()
-  throw new Error(`${label} failed${stderr ? `: ${stderr}` : ""}`)
-}
-
-async function gitDiffText(command: Promise<GitResult>, label: string) {
-  const result = await command
-  if (result.exitCode === 0) return result.text()
-  if (result.exitCode === 1 && result.stdout.length > 0 && result.stderr.length === 0) return result.text()
-  const stderr = result.stderr.toString().trim()
-  throw new Error(`${label} failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
-}
-
-async function hasHead(cwd: string) {
-  const result = await git(["rev-parse", "--verify", "--quiet", "HEAD"], { cwd, timeoutProfile: "fast" })
-  if (result.exitCode === 0) return true
-  if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) return false
-  const stderr = result.stderr.toString().trim()
-  throw new Error(`vcs resolve HEAD failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
-}
-
-async function untrackedEntryDiff(cwd: string, file: string, options?: DiffOptions) {
-  const absolute = path.join(cwd, file)
-  const entry = await fs.lstat(absolute)
-  if (entry.isDirectory() && !entry.isSymbolicLink()) {
-    return { stat: { additions: 0, deletions: 0, binary: true } satisfies DiffStat, patch: undefined }
-  }
-  return undefined
-}
-
-async function statUntracked(cwd: string, file: string): Promise<DiffStat> {
-  const stats = parseNumstat(
-    await gitDiffText(
-      gitSourceEntryGit(
-        [
-          "-c",
-          "core.autocrlf=false",
-          "diff",
-          "--no-ext-diff",
-          "--no-renames",
-          "--numstat",
-          "-z",
-          "--no-index",
-          "--",
-          "/dev/null",
-          file,
-        ],
-        {
-          cwd,
-          timeoutProfile: "default",
-        },
-      ),
-      "vcs diff untracked numstat",
-    ),
-  )
-  const stat = stats.get(file)
-  if (!stat) throw new Error(`vcs diff untracked numstat omitted ${file}`)
-  return stat
-}
-
-async function patchUntracked(cwd: string, file: string, options?: DiffOptions) {
-  const patch = await gitDiffText(
-    gitSourceEntryGit(
-      [
-        "-c",
-        "core.autocrlf=false",
-        "diff",
-        "--no-ext-diff",
-        "--no-renames",
-        `--unified=${patchContext(options)}`,
-        "--no-index",
-        "--",
-        "/dev/null",
-        file,
-      ],
-      {
-        cwd,
-        timeoutProfile: "default",
-      },
-    ),
-    "vcs diff untracked patch",
-  )
-  return patch
-}
-
-async function defaultBranchRef(cwd: string): Promise<string> {
-  const result = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], {
-    cwd,
-    timeoutProfile: "fast",
-  })
-  if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) {
-    throw new VcsPrerequisiteError({
-      reason: "origin_head_missing",
-      message: "vcs branch diff requires refs/remotes/origin/HEAD",
-    })
-  }
-  const ref = (await gitText(Promise.resolve(result), "vcs resolve origin HEAD")).trim()
-  if (!ref) throw new Error("vcs resolve origin HEAD returned an empty ref")
-  return ref
-}
-
-async function mergeBase(cwd: string, ref: string, head = "HEAD"): Promise<string> {
-  const result = await git(["merge-base", head, ref], { cwd, timeoutProfile: "fast" })
-  if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) {
-    throw new VcsPrerequisiteError({
-      reason: "merge_base_missing",
-      message: `vcs branch diff has no merge base between HEAD and ${ref}`,
-    })
-  }
-  const base = (await gitText(Promise.resolve(result), "vcs merge-base")).trim()
-  if (!base) throw new Error(`vcs merge-base returned an empty ref for ${ref}`)
-  return base
-}
-
-async function emptyTree(cwd: string): Promise<string> {
-  // mktree reads EOF from the ignored stdin and returns the repository's own object-format empty-tree ID.
-  const tree = (await gitText(git(["mktree"], { cwd, timeoutProfile: "fast" }), "vcs create empty tree")).trim()
-  if (!tree) throw new Error("vcs create empty tree returned an empty object ID")
-  return tree
-}
-
-async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions, cached = false): Promise<PhysicalFileDiff[]> {
-  const base = cached ? ["--cached"] : ref === "index" ? [] : [ref]
-  const [nameStatus, numstat, source] = await Promise.all([
-    gitText(
-      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", ...base, "--", "."], {
-        cwd,
-        timeoutProfile: "default",
-      }),
-      "vcs diff name-status",
-    ),
-    gitText(
-      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", ...base, "--", "."], {
-        cwd,
-        timeoutProfile: "default",
-      }),
-      "vcs diff numstat",
-    ),
-    cached ? undefined : gitSourceSnapshot(cwd),
-  ])
-  const links = source ? await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context, { source }) : new Map<string, GitSourceLinkDiff>()
-  const untracked = source?.untracked ?? []
-
-  return diffFiles(
-    cwd,
-    mergeDiffItems(
-      parseNameStatus(nameStatus).filter((item) => !links.has(item.file)),
-      untracked.filter((file) => !links.has(file)).map((file) => ({ file, code: "??", status: "added" as const })),
-      [...links]
-        .filter(([, link]) => link.changed)
-        .map(([file, link]) => ({ file, code: link.code, status: link.status })),
-    ),
-    parseNumstat(numstat),
-    base,
-    options,
-    links,
-  )
-}
-
-async function diffWithoutHead(cwd: string, options?: DiffOptions): Promise<PhysicalFileDiff[]> {
-  return diffAgainstRef(cwd, await emptyTree(cwd), options)
-}
-
-async function diffFiles(
-  cwd: string,
-  items: DiffItem[],
-  stats: Map<string, DiffStat>,
-  base: string[],
-  options?: DiffOptions,
-  links = new Map<string, GitSourceLinkDiff>(),
-): Promise<PhysicalFileDiff[]> {
-  const result: PhysicalFileDiff[] = []
-  let total = 0
-  let aggregateCapped = false
-
-  for (let index = 0; index < items.length; index += PATCH_LOAD_CONCURRENCY) {
-    const batch = items.slice(index, index + PATCH_LOAD_CONCURRENCY)
-    const loaded = await Promise.all(
-      batch.map(async (item) => {
-        const entry =
-          links.get(item.file) ?? (item.code === "??" ? await untrackedEntryDiff(cwd, item.file, options) : undefined)
-        const stat =
-          entry?.stat ?? stats.get(item.file) ?? (item.code === "??" ? await statUntracked(cwd, item.file) : undefined)
-        if (!stat) throw new Error(`vcs diff numstat omitted ${item.file}`)
-        if (stat.binary || aggregateCapped || options?.patch === false) return { item, stat, rawPatch: undefined }
-        const rawPatch =
-          entry?.patch ??
-          (item.code === "??"
-            ? (entry?.patch ?? (await patchUntracked(cwd, item.file, options)))
-            : await gitText(
-                gitSourceEntryGit(
-                  [
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-renames",
-                    `--unified=${patchContext(options)}`,
-                    ...base,
-                    "--",
-                    `:(literal)${item.file}`,
-                  ],
-                  { cwd, timeoutProfile: "default" },
-                ),
-                `vcs diff patch for ${item.file}`,
-              ))
-        return { item, stat, rawPatch }
-      }),
-    )
-
-    for (const { item, stat, rawPatch } of loaded) {
-      const patchBytes = Buffer.byteLength(rawPatch ?? "")
-      const patchTruncated =
-        !stat.binary && (aggregateCapped || patchBytes > MAX_PATCH_BYTES || total + patchBytes > MAX_TOTAL_PATCH_BYTES)
-      if (!aggregateCapped && rawPatch !== undefined && total + patchBytes > MAX_TOTAL_PATCH_BYTES) {
-        aggregateCapped = true
-      }
-      if (rawPatch !== undefined && !patchTruncated) total += patchBytes
-      result.push({
-        file: item.file,
-        ...(rawPatch !== undefined && !patchTruncated ? { patch: rawPatch } : {}),
-        ...(patchTruncated ? { patchTruncated: true } : {}),
-        additions: stat.additions,
-        deletions: stat.deletions,
-        status: item.status,
-      })
-    }
-  }
-
-  return result
-}
 
 export namespace Vcs {
   export const PrerequisiteError = VcsPrerequisiteError
@@ -445,7 +87,14 @@ export namespace Vcs {
   export type Mode = z.infer<typeof Mode>
 
   export const ReviewConflict = NamedError.create("VcsReviewConflictError", z.object({
-    reason: z.enum(["stash_changed", "file_changed"]),
+    reason: z.enum(["stash_changed", "file_changed", "discard_partial"]),
+    recovery: z.object({
+      completed: z.array(z.string()),
+      restored: z.array(z.string()),
+      conflicted: z.array(z.string()),
+      uncertain: z.array(z.string()),
+      pending: z.array(z.string()),
+    }).optional(),
     target: z.string(),
     expected: z.string(),
     current: z.string().nullable(),
@@ -602,8 +251,9 @@ export namespace Vcs {
       if (paths.length !== input.entries.length) invalidPath()
       const rows = new Map((await statusRows()).map(row => [row.path, row]))
       const root = await Filesystem.realpath(directory)
-      const tracked: string[] = []
-      const remove: { target: string; row: StatusRow; revision: string }[] = []
+      type Plan = { row: StatusRow; entry: FileStatusEntry; target: string }
+      const tracked: Plan[] = []
+      const remove: Plan[] = []
       for (const { path: file, expectedRevision, expectedEntryIdentity } of input.entries) {
         const row = rows.get(file)
         const entry = row && await observe(root, row)
@@ -615,7 +265,7 @@ export namespace Vcs {
           })
         }
         if (!entry.untracked) {
-          tracked.push(file)
+          tracked.push({ row, entry, target: path.join(root, file) })
           continue
         }
         if (!input.includeUntracked) invalidPath()
@@ -624,17 +274,44 @@ export namespace Vcs {
         const target = path.join(parent, path.basename(file))
         const stat = await fs.lstat(target, { bigint: true })
         if ((!stat.isFile() && !stat.isSymbolicLink()) || physicalEntryIdentity(stat) !== expectedEntryIdentity) invalidPath()
-        remove.push({ target, row, revision: expectedRevision })
+        remove.push({ target, row, entry })
       }
-      if (tracked.length) await runWrite(directory, ["restore", "--worktree", "--", ...tracked])
-      for (const { target, row, revision } of remove) {
-        // Other paths in a batch may have taken time to restore.
-        const current = await observe(root, row)
-        if (current.revision !== revision) throw new ReviewConflict({
-          reason: "file_changed", target: row.path, expected: revision, current: current.revision,
-          message: "File changed before deletion",
-        })
-        await fs.unlink(target)
+      // Restore one literal path per command. A failed multi-path restore
+      // otherwise has no authoritative completed prefix. Never overwrite a
+      // competitor to reconstruct discarded worktree bytes from the index.
+      const plan = [...tracked, ...remove]
+      const completed: string[] = []
+      for (const [index, { row, target, entry }] of plan.entries()) {
+        let current: FileStatusEntry | undefined
+        let admitted = false
+        try {
+          current = await observe(root, row)
+          if (current.revision !== entry.revision || current.entryIdentity !== entry.entryIdentity) {
+            throw new ReviewConflict({
+              reason: "file_changed", target: row.path, expected: entry.revision, current: current.revision,
+              message: "File changed before discard",
+            })
+          }
+          admitted = true
+          if (entry.untracked) await fs.unlink(target)
+          else await runWrite(directory, ["restore", "--worktree", "--", row.path])
+          completed.push(row.path)
+        } catch (cause) {
+          if (!completed.length && !admitted) throw cause
+          const conflict = ReviewConflict.isInstance(cause)
+          throw new ReviewConflict({
+            reason: "discard_partial", target: row.path, expected: entry.revision,
+            current: admitted ? null : current?.revision ?? null,
+            message: "Discard interrupted at " + row.path + ". Refresh Git status before retrying. " +
+              (cause instanceof Error ? cause.message : String(cause)),
+            recovery: {
+              completed, restored: [],
+              conflicted: conflict ? [row.path] : [],
+              uncertain: conflict ? [] : [row.path],
+              pending: plan.slice(index + 1).map(item => item.row.path),
+            },
+          }, { cause })
+        }
       }
       return { ...await info(), discarded: input.entries }
     })
@@ -733,18 +410,7 @@ export namespace Vcs {
     })
   export type Branch = z.infer<typeof Branch>
 
-  export const FileDiff = z
-    .object({
-      file: z.string(),
-      patch: z.string().optional(),
-      patchTruncated: z.boolean().optional(),
-      additions: z.number(),
-      deletions: z.number(),
-      status: z.enum(["added", "deleted", "modified"]).optional(),
-    })
-    .meta({
-      ref: "VcsFileDiff",
-    })
+  export const FileDiff = DiffSchema
   export type FileDiff = z.infer<typeof FileDiff>
 
   export const CommitResult = z

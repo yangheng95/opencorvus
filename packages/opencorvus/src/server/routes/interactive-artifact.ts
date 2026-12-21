@@ -156,7 +156,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
             event: typeof MCP.ToolsChanged | typeof MCP.ResourcesChanged | typeof MCP.PromptsChanged,
             type: Extract<McpAppHostEvent, { serverID: string }>["type"],
           ) => {
-            const listener = bind((envelope: { directory?: string; payload: any }) => {
+            const listener = bind((envelope: import("@/bus/global").GlobalEvent) => {
               const changedServerID = envelope.payload?.properties?.server
               if (typeof changedServerID !== "string") return
               write({ type, serverID: changedServerID })
@@ -171,7 +171,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
             subscribe(MCP.ResourcesChanged, "resources/list_changed")
             subscribe(MCP.PromptsChanged, "prompts/list_changed")
             {
-              const listener = bind((envelope: { directory?: string; payload: any }) => {
+              const listener = bind((envelope: import("@/bus/global").GlobalEvent) => {
                 const changedArtifactID = envelope.payload?.properties?.artifactID
                 if (typeof changedArtifactID !== "string") return
                 write({ type: "mcp-app.lifecycle_changed", artifactID: changedArtifactID })

@@ -252,6 +252,7 @@ export interface CardNode {
    *  differently from hard errors. */
   terminalReason?: CardTerminalReason
   reviewStream?: {
+    attempt: number
     phase: "integrity"
     currentStep?: "manifest" | "runtime" | "visual" | "specialist" | "agent" | "post_repair"
     activity?: string

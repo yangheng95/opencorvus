@@ -17,7 +17,7 @@ export type PromptState = Record<
     latestMessageID?: string
     callbacks: {
       resolve(input: Message.WithParts): void
-      reject(reason?: any): void
+      reject(reason?: unknown): void
       resultMode: ResultMode
       replyToMessageID?: string
       summaryControlID?: string

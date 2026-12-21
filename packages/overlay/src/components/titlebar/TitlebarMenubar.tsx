@@ -1,4 +1,4 @@
-import { For, Show, batch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { type JSX, For, Show, batch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { Portal } from "solid-js/web"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
 import { setRightDockExpanded } from "../../store/right-dock"
@@ -129,7 +129,7 @@ function runTitlebarMenuAction(label: string, action: () => void | Promise<void>
 }
 
 function MenuItem(props: {
-  children: any
+  children: JSX.Element
   onClick: () => void | Promise<void>
   meta?: string
   ariaLabel?: string
@@ -161,7 +161,7 @@ function MenuItem(props: {
   )
 }
 
-function MenuGroup(props: { title: string; children: any }) {
+function MenuGroup(props: { title: string; children: JSX.Element }) {
   return (
     <Menubar.Group class="titlebar-menubar-group">
       <Menubar.GroupLabel class="titlebar-menubar-group-title oc-section-heading">{props.title}</Menubar.GroupLabel>

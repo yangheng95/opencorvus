@@ -1,3 +1,4 @@
+import type { ConversationEvent } from "./event-identity"
 import {
   type QuestionInteraction,
   reuseQuestionInteraction,
@@ -6,7 +7,7 @@ import {
 } from "../../utils/question-interaction"
 import { standaloneInteractions, projection, flushCardStats, markCardTreeVisibleChanged } from "./indexes"
 import { type PermissionInteraction, permissionInteraction } from "../../utils/permission-interaction"
-import { boardStore } from "../../store/board"
+import { boardStore, type Board } from "../../store/board"
 import { regroupTimelineSegments } from "./timeline"
 import { rebuildCardHierarchy } from "./hierarchy"
 import { propsOf } from "./identity"
@@ -14,7 +15,7 @@ import { batch } from "solid-js"
 import { interactionToCardSeeds } from "../../utils/interaction"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "../../utils/timeline-order"
 
-export function handleTaskChanged(event: any): void {
+export function handleTaskChanged(event: ConversationEvent): void {
   // Source of truth for task.request and interactions is boardStore.board — the
   // live overlay writes to it via applyBoardDelta / loadBoard, tests write via
   // the replay harness. Tree-writer just projects the current boardStore view
@@ -48,7 +49,7 @@ export function replaceStandaloneInteractions(
   questions: QuestionInteraction[],
   permissions: PermissionInteraction[],
 ): void {
-  const next = new Map<string, any>()
+  const next = new Map<string, QuestionInteraction | PermissionInteraction>()
   for (const question of questions) {
     next.set(question.id, reuseQuestionInteraction(standaloneInteractions.get(question.id), question))
   }
@@ -63,7 +64,7 @@ export function replaceStandaloneInteractions(
   rebuildCardHierarchy()
 }
 
-export function handleStandalonePermission(event: any): void {
+export function handleStandalonePermission(event: ConversationEvent): void {
   const source = boardStore.selectedSource
   if (source?.kind !== "session") return
   const props = propsOf(event)
@@ -87,7 +88,7 @@ export function handleStandalonePermission(event: any): void {
   rebuildCardHierarchy()
 }
 
-export function handleStandaloneQuestion(event: any): void {
+export function handleStandaloneQuestion(event: ConversationEvent): void {
   const source = boardStore.selectedSource
   if (source?.kind !== "session") return
   const type = String(event?.type || "")
@@ -137,7 +138,10 @@ export function rebuildBoardDerivedCards(): void {
   })
 }
 
-export function validateConversationBoardInteractions(board: any, standaloneInteractions: any[] = []): void {
+export function validateConversationBoardInteractions(
+  board: Board | null,
+  standaloneInteractions: (QuestionInteraction | PermissionInteraction)[] = [],
+): void {
   const boardInteractions = Array.isArray(board?.interactions) ? board.interactions : []
   const seedIDs = new Set<string>()
   const seeds = [...boardInteractions, ...standaloneInteractions]

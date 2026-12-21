@@ -35,7 +35,7 @@ import {
   removeCardReferences,
   advanceActiveOccurrence,
 } from "./indexes"
-import { isBoundaryMessagePart, countPendingUserInputs } from "../../utils/message-part"
+import { type CardPart, type ReviewReasoningPart, isBoundaryMessagePart, countPendingUserInputs } from "../../utils/message-part"
 import { boardStore } from "../../store/board"
 import { interactionToCardSeeds } from "../../utils/interaction"
 import { stageAccent } from "../../utils/card-color"
@@ -129,14 +129,14 @@ export function renderedConversationCardTargetForMessage(
   })
 }
 
-function isReviewStreamPart(part: any): boolean {
-  return String(part?.partID || "").startsWith("review:integrity:")
+function isReviewStreamPart(part: CardPart): part is ReviewReasoningPart {
+  return part?.type === "reasoning" && "partID" in part && part.partID.startsWith("review:integrity:")
 }
 
 /** Boundary rows are rebuilt as fresh objects on every regroup and carry a
  *  translated label, so they are compared by value. Every other part is carried
  *  over by reference from the card it already lives in. */
-function projectedPartIsUnchanged(existing: any, next: any): boolean {
+function projectedPartIsUnchanged(existing: CardPart, next: CardPart): boolean {
   if (existing === next) return true
   if (!isBoundaryMessagePart(existing) || !isBoundaryMessagePart(next)) return false
   return (
@@ -174,9 +174,9 @@ function projectedCardIsUnchanged(
     pendingInputCount: number
     steered: boolean
   },
-  parts: readonly any[],
+  parts: readonly CardPart[],
 ): boolean {
-  const current = existing as Record<string, any>
+  const current = existing
   if (
     current.sessionID !== fields.sessionID ||
     current.parentSessionID !== fields.parentSessionID ||
@@ -237,8 +237,8 @@ function projectedCardIsUnchanged(
   return true
 }
 
-function collectTimelineParts(messageIDs: Set<string>): Map<string, any[]> {
-  const byMessage = new Map<string, any[]>()
+function collectTimelineParts(messageIDs: Set<string>): Map<string, CardPart[]> {
+  const byMessage = new Map<string, CardPart[]>()
   const seenPartIDs = new Set<string>()
   for (const card of Object.values(cardTreeStore.cards)) {
     for (const part of card?.parts || []) {
@@ -508,11 +508,11 @@ export function regroupTimelineSegments(
     // The part index is authoritative for live updates and was just cleared for
     // every target message, so it is rebuilt whether or not the card itself
     // changed. Only the store write below is conditional.
-    const rebuiltParts: any[] = existing?.parts?.filter(isReviewStreamPart) ?? []
+    const rebuiltParts: CardPart[] = existing?.parts?.filter(isReviewStreamPart) ?? []
     for (const [index, message] of displayMessages.entries()) {
       if (index > 0 || message.settlement?.errorReason || message.structuredResponse !== undefined) {
         const boundaryKey = `__boundary__:${segment.session.sessionID}:${message.id}`
-        const boundary = {
+        const boundary: CardPart = {
           type: "boundary",
           messageID: message.id,
           role: message.stage,

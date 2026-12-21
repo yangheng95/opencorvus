@@ -1,3 +1,4 @@
+import type { TaskBoard } from "../store/board"
 // ── Goal-level rollup state ──
 //
 // Maps Task Completion Decision acceptance onto a compact presentation token.
@@ -12,7 +13,7 @@ const GOAL_STATE_ICON_NAMES: Record<GoalState, IconName> = {
   accepted: "check",
 }
 
-export function goalState(goal: any): GoalState {
+export function goalState(goal: Pick<TaskBoard["goals"][number], "acceptance">): GoalState {
   return goal?.acceptance?.accepted === true ? "accepted" : "unaccepted"
 }
 

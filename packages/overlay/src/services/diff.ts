@@ -1,13 +1,13 @@
 // Observed comparison evidence and immutable content authority.
 import type { VcsDiffData, VcsDiffResponse, VcsStageData } from "@opencorvus-ai/sdk"
-import { boardStore } from "../store/board"
+import { boardStore, type TaskBoard } from "../store/board"
 import type { ReviewedFile } from "./meta"
 import type { FileChange, FileChangeReceipt } from "../utils/file-change"
 import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
-import { record, toolFileChangesFromState } from "../utils/tool-file-changes"
+import { isChangeCount, record, toolFileChangesFromState } from "../utils/tool-file-changes"
 import { readToolPart } from "./tool-part"
 const BUILD_OBSERVATION_CONTENT_CHUNK_BYTES = 256 * 1024
 export interface DiffTarget {
@@ -102,7 +102,7 @@ function incomplete(
 export function savedSessionChangeGroups(raw: unknown, sessionID: string): ChangeGroup[] {
   if (!Array.isArray(raw)) return []
   const changes = raw.flatMap((item, fileIndex): FileChange[] => {
-    if (!record(item) || !text(item.file)) return []
+    if (!record(item) || typeof item.file !== "string" || !text(item.file)) return []
     const file = item.file
     const physicalStatus = status(item.status)
     const receipts = [{ sessionID, fileIndex }]
@@ -114,7 +114,7 @@ export function savedSessionChangeGroups(raw: unknown, sessionID: string): Chang
       item.comparisonKind === "text" && physicalStatus &&
       typeof item.before === "string" && typeof item.after === "string" &&
       (physicalStatus !== "added" || item.before === "") && (physicalStatus !== "deleted" || item.after === "") &&
-      [item.additions, item.deletions].every((count) => Number.isSafeInteger(count) && count >= 0)
+      isChangeCount(item.additions) && isChangeCount(item.deletions)
     ) {
       return [{
         ...identity,
@@ -146,6 +146,7 @@ function object(value: unknown): { oid: string; bytes: number } | null | undefin
     record(value) &&
     typeof value.oid === "string" &&
     /^[a-f0-9]{40,64}$/.test(value.oid) &&
+    typeof value.bytes === "number" &&
     Number.isSafeInteger(value.bytes) &&
     value.bytes >= 0
   )
@@ -174,15 +175,30 @@ function immutableBuildIntervalSignature(group: ChangeGroup): string | undefined
   ])
 }
 
-export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
-  if (!record(board) || !Array.isArray(board.buildObservations)) return []
-  const nodes = new Map<string, any>(board.sessionInvocationTopology.nodes.map((node: any) => [node.sessionID, node]))
-  const rawGroups = board.buildObservations.flatMap((payload: any): ChangeGroup[] => {
+export function immutableBuildChangeGroups(board: Pick<TaskBoard, "buildObservations" | "sessionInvocationTopology">): ChangeGroup[] {
+  if (!board || !Array.isArray(board.buildObservations))
+    throw new TypeError("Invalid buildObservations collection")
+  const topology = board.sessionInvocationTopology
+  if (!topology || !Array.isArray(topology.nodes))
+    throw new TypeError("Invalid sessionInvocationTopology.nodes")
+  for (const observation of board.buildObservations) {
+    if (!observation || !text(observation.id) || !text(observation.task_id) ||
+        (observation.session_id !== null && !text(observation.session_id)) ||
+        !Array.isArray(observation.diffs)) throw new TypeError("Invalid build observation identity or diffs")
+  }
+  const nodes = new Map<string, TaskBoard["sessionInvocationTopology"]["nodes"][number]>()
+  for (const node of topology.nodes) {
+    if (!node || !text(node.sessionID) || node.sessionID.trim() !== node.sessionID ||
+        !text(node.agent) || nodes.has(node.sessionID))
+      throw new TypeError("Invalid sessionInvocationTopology node identity")
+    nodes.set(node.sessionID, node)
+  }
+  const rawGroups = board.buildObservations.flatMap((payload): ChangeGroup[] => {
     const sessionID = text(payload.session_id)
     const node = sessionID ? nodes.get(sessionID) : undefined
-    const changes: FileChange[] = (Array.isArray(payload.diffs) ? payload.diffs : []).flatMap(
-      (item: any, fileIndex: number): FileChange[] => {
-        if (!record(item) || !text(item.file)) return []
+    const changes: FileChange[] = payload.diffs.flatMap(
+      (item, fileIndex): FileChange[] => {
+        if (!record(item) || !text(item.file)) throw new TypeError("Invalid build observation file")
         const file = item.file
         const receipts = [{ artifactID: payload.id, fileIndex }]
         const beforeObject = object(item.before),
@@ -219,7 +235,7 @@ export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
           {
             id: `artifact:${payload.id}`,
             observationKind: "immutable_build_interval",
-            taskID: text(payload.task_id) ?? text(board.task?.id),
+            taskID: payload.task_id,
             artifactID: payload.id,
             sessionID,
             agentID: text(node?.agent),
@@ -261,12 +277,11 @@ export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
   return deduplicated
 }
 export function currentChangeGroups(): ChangeGroup[] {
-  const board = boardStore.board as any
-  const artifacts = immutableBuildChangeGroups(board)
-  if (artifacts.length) return artifacts
-  return board?.kind === "session" && text(board.sessionID)
+  const board = boardStore.board
+  if (!board) return []
+  return board.kind === "session"
     ? savedSessionChangeGroups(board.changes, board.sessionID)
-    : []
+    : immutableBuildChangeGroups(board)
 }
 export async function resolveCurrentChangeGroups(): Promise<ChangeGroup[]> {
   return currentChangeGroups()

@@ -1,4 +1,4 @@
-import { registeredServices, state, activeProfilesByDirectory } from "./state-and-services"
+import { reconcilePlugins, sameSpecifiers, state, activeProfilesByDirectory } from "./state-and-services"
 import type { Hooks } from "@opencorvus-ai/plugin"
 import { type ExtensionHostInstance, type RuntimeProfile, resolveRuntimeProfile } from "@/runtime/extension-host"
 import { ProjectInstanceContext } from "../../project/instance-context"
@@ -13,8 +13,13 @@ import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical
 import { Installation } from "@/installation"
 import { globalProviderHooks } from "./internal-providers"
 
-export function services() {
-  return registeredServices()
+export async function services() {
+  return (await state()).current.services
+}
+
+export async function withServices<T>(use: (registry: Awaited<ReturnType<typeof services>>) => Promise<T>) {
+  const { current } = await state()
+  return current.run(() => use(current.services))
 }
 
 export async function trigger<
@@ -96,7 +101,8 @@ export async function triggerPhysicalProvider<
   Input = Parameters<Required<PhysicalProviderHooks>[Name]>[0],
   Output = Parameters<Required<PhysicalProviderHooks>[Name]>[1],
 >(name: Name, input: Input, output: Output): Promise<Output> {
-  return applyPhysicalProviderHooks(name, input, output, (await state()).hooks)
+  const generation = (await state()).current
+  return generation.run(() => applyPhysicalProviderHooks(name, input, output, generation.hooks))
 }
 
 export async function applyPhysicalProviderHooks<
@@ -117,24 +123,23 @@ export async function applyPhysicalProviderHooks<
   return output
 }
 
-function sameSpecifiers(left: readonly string[], right: readonly string[]) {
-  return left.length === right.length && left.every((specifier, index) => specifier === right[index])
-}
-
 /** Explicit selection belongs to the supplied candidate, including an empty selection. */
 export async function list(specifiers?: readonly string[]) {
   const selected = specifiers === undefined ? undefined : [...specifiers]
-  if (selected && !sameSpecifiers(selected, (await Config.get()).plugin ?? [])) {
-    return (await loadSelection(selected)).hooks.map((entry) => entry.hook)
+  if (selected) {
+    const config = await Config.get()
+    if (!sameSpecifiers(selected, config.plugin ?? [])) {
+      return (await loadSelection(selected)).hooks.map(entry => entry.hook)
+    }
+    await reconcilePlugins(config)
   }
-  const current = await state()
-  const loaded = selected && !sameSpecifiers(selected, current.specifiers) ? await loadSelection(selected) : current
-  return loaded.hooks.map((entry) => entry.hook)
+  const { current } = await state()
+  return current.hooks.map((entry) => entry.hook)
 }
 
 /** Exact identity of the loaded hook surface for occurrence materialization. */
 export async function revision(): Promise<string> {
-  const current = await state()
+  const { current } = await state()
   return canonicalDigestSource("plugin-materialization-revision-v2", {
     opencorvus_version: Installation.VERSION,
     configured_specifiers: current.specifiers,

@@ -259,15 +259,15 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           return working > 0 ? { dot: "accent", text: String(working) } : undefined
         }
         if (tab.panel === "goals") {
-          const goals = (boardStore.board as any)?.goals
+          const goals = boardStore.board?.goals
           if (!Array.isArray(goals) || goals.length === 0) return undefined
-          const passed = goals.filter((item: any) => item?.acceptance?.accepted === true).length
+          const passed = goals.filter((item) => item?.acceptance?.accepted === true).length
           return { text: `${passed}/${goals.length}` }
         }
         if (tab.panel === "requirements") {
-          const reqs = (boardStore.board as any)?.requirements
+          const reqs = boardStore.board?.requirements
           if (!Array.isArray(reqs) || reqs.length === 0) return undefined
-          const passed = reqs.filter((item: any) => item?.acceptance?.accepted === true).length
+          const passed = reqs.filter((item) => item?.acceptance?.accepted === true).length
           return { text: `${passed}/${reqs.length}` }
         }
         return undefined

@@ -117,6 +117,9 @@ async function prepareProjectRuntimeTransition(
   })
   return async () => {
     const resetDerivedCaches = options.resetDerivedCaches !== false
+    if (!isDeepStrictEqual(transition.before.plugin, transition.after.plugin)) {
+      await configEffects.get().reconcilePlugins(transition.after)
+    }
     const settled = await Promise.allSettled([
       reconcileMcp(),
       ...(resetDerivedCaches ? [Provider.reset(), NativeAgentRegistryLifecycle.reset()] : []),

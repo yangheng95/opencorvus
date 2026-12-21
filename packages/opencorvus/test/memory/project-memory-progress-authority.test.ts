@@ -69,8 +69,8 @@ for (const memoryToolAvailable of [true, false]) {
             if (autoInject) expect(context).toContain(markdown.trim())
             if (memoryToolAvailable) {
               expect(context).toContain("frozen background context")
-              expect(context).toContain("`search` with a short distinctive term")
-              expect(context).toContain("Compare notes and any `projectDocument` excerpt")
+              expect(context).toContain("Search for the specific fact and read only the relevant excerpt or page")
+              expect(context).toContain("Recheck the store after a project_memory_update, a conflict, an explicit refresh request, or when a fact is missing")
               expect(context).toContain("latest applicable explicit correction")
               expect(SessionRuntimeContext.projectMemoryUpdate(session.id, projectID, [])).toMatchObject({
                 kind: "project_memory",

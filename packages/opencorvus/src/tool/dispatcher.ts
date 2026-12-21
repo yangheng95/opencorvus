@@ -132,17 +132,22 @@ export async function dispatchPostToolFailureHook(input: ToolHookInput & { error
   return wrapped
 }
 
+type StampedPart = Record<string, unknown> & { id: string; sessionID: string; messageID: string }
+
 export function stampSessionToolParts<T>(
   parts: T,
   identity: { sessionID: string; messageID: string },
-): T extends readonly unknown[] ? Array<Record<string, unknown>> : undefined {
-  if (!Array.isArray(parts)) return undefined as never
-  return parts.map((part: any) => ({
-    ...part,
-    id: typeof part?.id === "string" && part.id.length > 0 ? part.id : Identifier.ascending("part"),
-    sessionID: identity.sessionID,
-    messageID: identity.messageID,
-  })) as never
+): T extends readonly unknown[] ? StampedPart[] : undefined
+export function stampSessionToolParts(
+  parts: unknown,
+  identity: { sessionID: string; messageID: string },
+): StampedPart[] | undefined {
+  if (!Array.isArray(parts)) return undefined
+  return parts.map((value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected a tool result part")
+    const id = "id" in value && typeof value.id === "string" && value.id.length ? value.id : Identifier.ascending("part")
+    return { ...value, id, sessionID: identity.sessionID, messageID: identity.messageID }
+  })
 }
 
 export async function finalizeStandardToolResult<
@@ -157,8 +162,10 @@ export async function finalizeStandardToolResult<
   const result = await materializeToolResultInlineAttachments({
     projectID: input.projectID,
     owner: input,
+    signal: input.abortSignal,
     value: input.rawResult,
   })
+  input.abortSignal?.throwIfAborted()
   const hostControl = toolResultControl(result.metadata)
   const stampedAttachments = stampSessionToolParts(result.attachments, {
     sessionID: input.sessionID,
@@ -192,7 +199,7 @@ export async function finalizeStandardToolResult<
     assertToolResultControlPreserved(hostControl, output.metadata)
     // Only re-materialize if an after-hook injected new raw base64 data URLs.
     final = containsInlineBase64DataUrl(output)
-      ? await materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, value: output })
+      ? await materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, signal: input.abortSignal, value: output })
       : output
     return final
   } finally {

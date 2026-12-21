@@ -254,8 +254,19 @@ describe("composer draft records", () => {
     expect(parsed).toEqual({ good: { text: "draft", updated: 100 } })
   })
 
-  test("treats corrupt persisted JSON as empty draft state", () => {
-    expect(parseComposerDraftRecords("{not json")).toEqual({})
+  test("recovers a valid persisted record after corruption and accepts its exact revision", async () => {
+    const empty = parseComposerDraftRecords("{not json")
+    expect(empty).toEqual({})
+    const key = composerDraftKey("session", "ses_recovered")
+    const entry = { text: "Recovered input", updated: 120 }
+    const recovered = nextComposerDraftRecords({ records: empty, key, ...entry })
+    const parsed = parseComposerDraftRecords(JSON.stringify(recovered))
+    expect(parsed).toEqual({ [key]: entry })
+    seedDrafts(parsed)
+    const revision = captureComposerDraftRevision(key)!
+    expect(revision).toEqual({ key, entry })
+    expect(await clearComposerDraftRevision(revision)).toBe(true)
+    expect(composerDraftText(key)).toBe("")
   })
 
   test("transfers the latest launcher text and quotation to its allocated project scope", () => {

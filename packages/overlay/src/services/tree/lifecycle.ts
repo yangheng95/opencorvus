@@ -1,3 +1,4 @@
+import type { ConversationEvent } from "./event-identity"
 import { type ProjectedSessionStatus, type SessionInfo, type MessageInfo } from "./contracts"
 import {
   sessionHasExecutableLifecycle,
@@ -46,7 +47,7 @@ function sessionLifecycleHasVisiblePreOutput(projected: ProjectedSessionStatus):
 }
 
 function holdSessionLifecycleForExecutableCard(
-  event: any,
+  event: ConversationEvent,
   session: SessionInfo,
   projected: ProjectedSessionStatus,
 ): void {
@@ -65,7 +66,7 @@ function holdSessionLifecycleForExecutableCard(
   pendingSessionStatus.set(pendingKey, projected)
 }
 
-function projectSessionStatus(event: any): ProjectedSessionStatus {
+function projectSessionStatus(event: ConversationEvent): ProjectedSessionStatus {
   const props = propsOf(event)
   const sessionID = String(props.sessionID || "")
   const inputMessageID = String(props.inputMessageID || "")
@@ -144,7 +145,7 @@ function applySessionLifecycleProjection(
   }
 }
 
-export function prepareSessionStatus(event: any) {
+export function prepareSessionStatus(event: ConversationEvent) {
   const props = propsOf(event)
   const sessionID = String(props.sessionID || "")
   if (!sessionID) {
@@ -181,7 +182,7 @@ export function prepareSessionStatus(event: any) {
   return { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt }
 }
 
-export function handleSessionStatus(event: any, accepted: NonNullable<ReturnType<typeof prepareSessionStatus>>): void {
+export function handleSessionStatus(event: ConversationEvent, accepted: NonNullable<ReturnType<typeof prepareSessionStatus>>): void {
   const { props, sessionID, inputMessageID, lifecycleOrderKey, emittedAt } = accepted
   const projected = projectSessionStatus(event)
   const info = ensureLifecycleSessionProjection(event, sessionID)
@@ -240,7 +241,7 @@ export function handleSessionStatus(event: any, accepted: NonNullable<ReturnType
  * message. Running cards render as the pending thinking row; error cards retain
  * the ordinary diagnostic surface. The same deterministic card is migrated
  * into the first real message turn. */
-function materializeLifecycleCard(event: any, session: SessionInfo, projected: ProjectedSessionStatus): void {
+function materializeLifecycleCard(event: ConversationEvent, session: SessionInfo, projected: ProjectedSessionStatus): void {
   const orderKey = requireTimelineOrderKeyDomain(event?.orderKey, `lifecycle ${session.sessionID}`, "session")
   const inputMessageID = projected.inputMessageID
   if (!inputMessageID) throw new Error(`lifecycle ${session.sessionID} missing execution occurrence identity`)
@@ -297,7 +298,7 @@ export function drainPendingSessionStatus(sessionID: string): void {
   }
 }
 
-function lifecycleStageFromProps(props: Record<string, any>): string {
+function lifecycleStageFromProps(props: ReturnType<typeof propsOf>): string {
   const channel = String(props.channel || "").trim()
   if (!channel) throw new Error("tree-writer: lifecycle event is missing channel")
   if (channel === "filtered") throw new Error("tree-writer: retired hidden lifecycle channel is invalid")
@@ -308,7 +309,7 @@ function lifecycleStageFromProps(props: Record<string, any>): string {
 /** Index lifecycle metadata. Non-terminal lifecycle events stay buffered
  * until a real message/part materializes the session card; terminal failures
  * materialize a lifecycle card so pre-message startup failures remain visible. */
-function ensureLifecycleSessionProjection(event: any, sessionID: string): SessionInfo | undefined {
+function ensureLifecycleSessionProjection(event: ConversationEvent, sessionID: string): SessionInfo | undefined {
   const props = propsOf(event)
   const existing = sessions.get(sessionID)
   const stage = lifecycleStageFromProps(props)

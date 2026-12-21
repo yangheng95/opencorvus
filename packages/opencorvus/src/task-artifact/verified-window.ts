@@ -1,3 +1,4 @@
+import { ArtifactIntegrityError } from "./contracts"
 import fs from "node:fs/promises"
 import { sha256 } from "./filesystem"
 import { sameFileIdentity } from "./file-digest"
@@ -41,13 +42,13 @@ async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow)
     let filled = 0
     while (filled < length) {
       const { bytesRead } = await handle.read(block, filled, length - filled, pos + filled)
-      if (!bytesRead) throw new Error("TaskArtifactStore: resource truncated during read")
+      if (!bytesRead) throw new ArtifactIntegrityError("TaskArtifactStore: resource truncated during read")
       filled += bytesRead
     }
     const bytes = block.subarray(0, length)
     const hash = sha256(bytes)
     if (expected && expected[pos / block.length] !== hash)
-      throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+      throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
     if (full) {
       full.update(bytes)
       hashes.push(hash)
@@ -57,27 +58,29 @@ async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow)
     if (from < until) bytes.copy(result, from - offset, from - pos, until - pos)
   }
   if (full) {
-    if (full.digest("hex") !== digest) throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    if (full.digest("hex") !== digest) throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
     rememberBlocks(digest, hashes)
   }
   return result
 }
 
-export async function readRegularFile(file: string, context: string, window?: VerifiedWindow): Promise<Uint8Array> {
+export async function readRegularFile(file: string, context: string, window?: VerifiedWindow, signal?: AbortSignal): Promise<Uint8Array> {
   const lexical = await fs.lstat(file, { bigint: true })
-  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
-  if (lexical.nlink !== 1n) throw new Error(`${context}: hard links are not allowed`)
+  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new ArtifactIntegrityError(`${context}: only regular files are allowed`)
+  if (lexical.nlink !== 1n) throw new ArtifactIntegrityError(`${context}: hard links are not allowed`)
   const handle = await fs.open(file, "r")
   let bytes: Uint8Array | undefined
   let primaryFailure: unknown
   try {
     const before = await handle.stat({ bigint: true })
     if (!before.isFile() || before.nlink !== 1n || !sameFileIdentity(lexical, before)) {
-      throw new Error(`${context}: opened file identity does not match its path`)
+      throw new ArtifactIntegrityError(`${context}: opened file identity does not match its path`)
     }
     if (window && before.size !== BigInt(window.size))
-      throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+      throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
+    signal?.throwIfAborted()
     bytes = window ? await readVerifiedWindow(handle, window) : await handle.readFile()
+    signal?.throwIfAborted()
     const [after, lexicalAfter] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true })])
     if (
       !after.isFile() ||

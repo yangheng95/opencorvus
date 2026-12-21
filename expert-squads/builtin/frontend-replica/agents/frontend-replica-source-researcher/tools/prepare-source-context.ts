@@ -1,8 +1,7 @@
+import { readCompiledWebpageEvidence } from "../../../lib/frontend-replica/compiled-assets"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
-  CompiledWebpageAssetGraphSchema,
-  CompiledWebpageStructureSchema,
   ProjectRelativePathSchema,
   tool,
 } from "@opencorvus-ai/plugin"
@@ -71,12 +70,7 @@ export default tool({
     const stagedEvidenceDir = path.join(path.dirname(sourceContextDir), ".webpage-evidence")
     const preparedSourceContextDir = path.join(path.dirname(sourceContextDir), ".prepared-source-context")
     await fs.cp(webpageEvidenceDir, stagedEvidenceDir, { recursive: true })
-    const [pageStructureText, assetManifestText] = await Promise.all([
-      fs.readFile(path.join(stagedEvidenceDir, "page.ir.json"), "utf8"),
-      fs.readFile(path.join(stagedEvidenceDir, "assets", "manifest.json"), "utf8"),
-    ])
-    const pageStructure = CompiledWebpageStructureSchema.parse(JSON.parse(pageStructureText))
-    const assetGraph = CompiledWebpageAssetGraphSchema.parse(JSON.parse(assetManifestText))
+    const { pageIr: pageStructure, assetGraph } = await readCompiledWebpageEvidence(stagedEvidenceDir)
     const handoff = buildWebCloneHandoff(pageStructure, assetGraph)
     await writeWebCloneHandoff(stagedEvidenceDir, handoff)
     await writeWebCloneSourceSkeleton({

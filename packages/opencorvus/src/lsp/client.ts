@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import path from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { sanitizeShellEnvironment } from "@/shell/environment"
@@ -226,8 +227,8 @@ export class LspClient {
     return Date.now() - this.lastActivityAt
   }
 
-  async ready(): Promise<void> {
-    await this.initializedPromise
+  async ready(signal?: AbortSignal): Promise<void> {
+    await awaitWithAbort(this.initializedPromise, signal)
   }
 
   private async initialize(initializationOptions?: Record<string, unknown>): Promise<void> {
@@ -297,11 +298,12 @@ export class LspClient {
     const id = this.nextID++
     return new Promise<T>((resolve, reject) => {
       let settled = false
-      const onAbort = () => {
+      const cancel = (reason: Error) => {
         if (settled) return
-        settled = true
+        cleanup()
         clearTimeout(timer)
         this.pending.delete(id)
+        this.lastActivityAt = Date.now()
         if (!this.closed && !this.exited) {
           try {
             this.sendNotification("$/cancelRequest", { id })
@@ -309,18 +311,15 @@ export class LspClient {
             // Best-effort JSON-RPC cancellation notice.
           }
         }
-        reject(abortErrorFromSignal(signal!))
+        reject(reason)
       }
+      const onAbort = () => cancel(abortErrorFromSignal(signal!))
       const cleanup = () => {
         settled = true
         signal?.removeEventListener("abort", onAbort)
       }
       const timer = setTimeout(() => {
-        if (settled) return
-        cleanup()
-        this.pending.delete(id)
-        this.lastActivityAt = Date.now()
-        reject(new Error(`LSP request '${method}' timed out after ${timeoutMs}ms`))
+        cancel(new Error(`LSP request '${method}' timed out after ${timeoutMs}ms`))
       }, timeoutMs)
       this.pending.set(id, {
         resolve: resolve as (v: unknown) => void,
@@ -420,8 +419,9 @@ export class LspClient {
     }
   }
 
-  async syncDocument(filePath: string, text: string, saved = true): Promise<SyncedDocument> {
-    await this.ready()
+  async syncDocument(filePath: string, text: string, saved = true, signal?: AbortSignal): Promise<SyncedDocument> {
+    await this.ready(signal)
+    signal?.throwIfAborted()
     const uri = filePathToUri(filePath)
     const prev = this.documentVersions.get(uri)
     const version = (prev ?? 0) + 1
@@ -525,7 +525,7 @@ export class LspClient {
 
   async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, saved)
+    const { uri } = await this.syncDocument(filePath, text, saved, signal)
     return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
@@ -537,7 +537,7 @@ export class LspClient {
     signal?: AbortSignal,
   ): Promise<unknown> {
     signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text)
+    const { uri } = await this.syncDocument(filePath, text, true, signal)
     return this.sendRequest(
       "textDocument/references",
       {
@@ -552,19 +552,20 @@ export class LspClient {
 
   async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, saved)
+    const { uri } = await this.syncDocument(filePath, text, saved, signal)
     return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
   async documentSymbols(filePath: string, text: string, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text)
+    const { uri } = await this.syncDocument(filePath, text, true, signal)
     return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }, this.requestTimeoutMs, signal)
   }
 
   async workspaceSymbols(query: string, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted()
-    await this.ready()
+    await this.ready(signal)
+    signal?.throwIfAborted()
     return this.sendRequest("workspace/symbol", { query }, this.requestTimeoutMs, signal)
   }
 

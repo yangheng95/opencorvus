@@ -575,27 +575,37 @@ describe("Conversation Agent-declared output projection", () => {
             })
             await Session.updatePart({ id: Identifier.ascending("part"), messageID: id, sessionID, type: "text", text: "Settlement" })
           }
-          const answer = async (id: string, parentID: string, text: string) => {
+          const answer = async (id: string, parentID: string, text: string, verdict?: "advisory" | "exhausted") => {
             await Session.updateMessage({
               id, parentID, sessionID, role: "assistant", author: "mission", agent: "mission", time: { created: Date.now() },
+              ...(verdict && { habitGuard: {
+                verdict, category: "habit_violation", violatedHabit: "Provide evidence", summary: "Review",
+                evidence: "Missing reference", actionableFix: "Cite evidence", habitSources: ["global_note"],
+                attempt: 1, maxAttempts: 1, reviewedAt: Date.now(),
+              } }),
               modelID: "test", providerID: "test", path: { cwd: project.path, root: project.path },
               cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             })
-            await Session.updatePart({ id: Identifier.ascending("part"), messageID: id, sessionID, type: "text", text })
+            if (text) await Session.updatePart({ id: Identifier.ascending("part"), messageID: id, sessionID, type: "text", text })
           }
           await wake(user1, firstWakeEventID, settledTask)
           await answer(assistant1, user1, "Reviewed initial settlement")
           await wake(user2, secondWakeEventID, settledTask)
           await answer(assistant2Interim, user2, "Inspecting resumed settlement")
-          await answer(assistant2Final, user2, "Accepted resumed settlement")
+          await answer(assistant2Final, user2, "", "advisory")
           await wake(user3, stoppedWakeEventID, stoppedTask)
-          await answer(assistant3, user3, "Acknowledged stopped task")
+          await answer(assistant3, user3, "", "exhausted")
 
           const headers = { "x-opencorvus-directory": project.path }
           const hydrated = await Server.App().request(`/session/${sessionID}/conversation?tail_limit=80`, { headers })
           const { turnArtifacts: projected } = SessionConversationHydration.parse(await hydrated.json())
           const refreshed = await Server.App().request(`/session/${sessionID}/turn-artifacts`, { headers })
           expect(await refreshed.json()).toEqual(projected)
+          for (const page of ["conversation?tail_limit=1", "conversation/history?limit=1"]) {
+            const response = await Server.App().request("/session/" + sessionID + "/" + page, { headers })
+            expect(response.status).toBe(200)
+            expect(await response.json()).toMatchObject({ turnArtifacts: [projected[2]] })
+          }
           console.info("Mission receipts", { bytes: Buffer.byteLength(JSON.stringify(projected)) })
           const response = await Server.App().request(`/task/${settledTask.taskID}/turn-artifacts/detail?scope=mission`, {
             headers: { "x-opencorvus-directory": project.path },

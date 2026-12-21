@@ -31,22 +31,22 @@ export namespace Log {
 
   export type Logger = {
     enabled(level: Level): boolean
-    debug(message?: any, extra?: Record<string, any>): void
-    info(message?: any, extra?: Record<string, any>): void
-    error(message?: any, extra?: Record<string, any>): void
-    warn(message?: any, extra?: Record<string, any>): void
+    debug(message?: unknown, extra?: object): void
+    info(message?: unknown, extra?: object): void
+    error(message?: unknown, extra?: object): void
+    warn(message?: unknown, extra?: object): void
     tag(key: string, value: string): Logger
     clone(): Logger
     time(
       message: string,
-      extra?: Record<string, any>,
+      extra?: object,
     ): {
       stop(): void
       [Symbol.dispose](): void
     }
     timeDebug(
       message: string,
-      extra?: Record<string, any>,
+      extra?: object,
     ): {
       stop(): void
       [Symbol.dispose](): void
@@ -62,10 +62,10 @@ export namespace Log {
   type DurableDestination = ReturnType<typeof pino.destination>
 
   type PendingRecord = {
-    bindings: Record<string, any>
+    bindings: Record<string, unknown>
     level: PinoLevel
-    message: any
-    attributes: Record<string, any>
+    message?: string
+    attributes: Record<string, unknown>
   }
 
   const DEFAULT_LEVEL: Level = "INFO"
@@ -478,9 +478,9 @@ export namespace Log {
     )
   }
 
-  function sanitizeRecord(input?: Record<string, any>): Record<string, any> {
+  function sanitizeRecord(input?: object): Record<string, unknown> {
     if (!input) return {}
-    const output: Record<string, any> = {}
+    const output: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(input)) {
       if (value === undefined || value === null) continue
       const safeValue = ProviderError.safeProviderErrorDiagnostic(value)
@@ -498,8 +498,8 @@ export namespace Log {
   }
 
   function prepareRecord(
-    tags: Record<string, any>,
-    extra: Record<string, any> | undefined,
+    tags: Record<string, unknown>,
+    extra: object | undefined,
     ambient: Record<string, string>,
   ) {
     const { service, ...subjectTags } = tags
@@ -513,7 +513,7 @@ export namespace Log {
     root.child(record.bindings)[record.level](record.attributes, record.message)
   }
 
-  function emit(tags: Record<string, any>, recordLevel: PinoLevel, message: any, extra?: Record<string, any>) {
+  function emit(tags: Record<string, unknown>, recordLevel: PinoLevel, message: unknown, extra?: object) {
     if (pendingInitializations === 0 && !root.isLevelEnabled(recordLevel)) return
     const prepared = prepareRecord(tags, extra, SessionObservability.logTags())
     const safeMessage = message === undefined || message === null ? undefined : sanitizeMessage(message)
@@ -547,23 +547,23 @@ export namespace Log {
     for (const { bytes } of pendingRecords.splice(0)) dispatch(JSON.parse(bytes.toString()))
   }
 
-  export function create(tags?: Record<string, any>) {
+  export function create(tags?: Record<string, unknown>) {
     const ownTags = sanitizeRecord(tags)
 
     const result: Logger = {
       enabled(selectedLevel: Level) {
         return pendingInitializations > 0 || root.isLevelEnabled(pinoLevel[selectedLevel])
       },
-      debug(message?: any, extra?: Record<string, any>) {
+      debug(message, extra) {
         emit(ownTags, "debug", message, extra)
       },
-      info(message?: any, extra?: Record<string, any>) {
+      info(message, extra) {
         emit(ownTags, "info", message, extra)
       },
-      error(message?: any, extra?: Record<string, any>) {
+      error(message, extra) {
         emit(ownTags, "error", message, extra)
       },
-      warn(message?: any, extra?: Record<string, any>) {
+      warn(message, extra) {
         emit(ownTags, "warn", message, extra)
       },
       tag(key: string, value: string) {
@@ -572,15 +572,15 @@ export namespace Log {
       clone() {
         return Log.create({ ...ownTags })
       },
-      time(message: string, extra?: Record<string, any>) {
+      time(message, extra) {
         return timed("INFO", message, extra)
       },
-      timeDebug(message: string, extra?: Record<string, any>) {
+      timeDebug(message, extra) {
         return timed("DEBUG", message, extra)
       },
     }
 
-    function timed(selectedLevel: Level, message: string, extra?: Record<string, any>) {
+    function timed(selectedLevel: Level, message: string, extra?: object) {
       const write = selectedLevel === "DEBUG" ? result.debug : result.info
       if (!result.enabled(selectedLevel)) {
         return {

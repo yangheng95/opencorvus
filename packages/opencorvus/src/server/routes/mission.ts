@@ -468,7 +468,7 @@ export function MissionRoutes() {
             updated = await Session.get(session.id)
             continue
           }
-          const committed = commitMissionArchiveRetention({
+          const committed = await commitMissionArchiveRetention({
             missionID,
             sessionID: session.id,
             expectedClosureEventID: closure.eventID,

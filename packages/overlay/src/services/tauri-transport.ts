@@ -21,11 +21,15 @@ import {
   STREAM_SOCKET_TARGET_HEADER,
   STREAM_SOCKET_METHOD_HEADER,
   STREAM_SOCKET_OPEN_TIMEOUT_MS,
-  type StreamSocketControl,
+  createStreamSocketDecoder,
+  decodeStreamSocketAdmission,
   STREAM_FAILURE_PROVENANCE,
   STREAM_LIFECYCLE_EVENT_NAME,
   STREAM_LIFECYCLE_PROTOCOL,
 } from "@opencorvus-ai/transport-protocol"
+import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core"
+import type { EventCallback, UnlistenFn } from "@tauri-apps/api/event"
+import type { Window as TauriWindow } from "@tauri-apps/api/window"
 import type { StreamCloseInitiator, StreamLifecycleEvent } from "@opencorvus-ai/transport-protocol"
 import {
   ApiAuthorityChangedError,
@@ -55,6 +59,16 @@ import { secureContextFailure } from "../utils/secure-context"
 import { concurrentConnectionChange, loadBrowserOverlaySettings, saveBrowserOverlaySettings } from "./overlay-settings-storage"
 import { randomUUID } from "../utils/random-id"
 
+type TauriScope = {
+  window?: Pick<typeof import("@tauri-apps/api/window"), "getCurrentWindow">
+  event?: Pick<typeof import("@tauri-apps/api/event"), "listen">
+  core?: Pick<typeof import("@tauri-apps/api/core"), "invoke">
+}
+
+export function tauriScope(): TauriScope | undefined {
+  return (globalThis.window as Window & { __TAURI__?: TauriScope } | undefined)?.__TAURI__
+}
+
 /**
  * Tauri window-handle accessor — the ONE place in the overlay that touches
  * `window.__TAURI__.window`. The native close lifecycle and the mutually
@@ -62,11 +76,8 @@ import { randomUUID } from "../utils/random-id"
  * internals do not leak across UI components. Returns null when the Tauri
  * runtime is not present.
  */
-export function getTauriWindowHandle(): any | null {
-  if (typeof globalThis === "undefined") return null
-  const w = (globalThis as any).window
-  if (!w) return null
-  const getCurrent = w.__TAURI__?.window?.getCurrentWindow
+export function getTauriWindowHandle(): TauriWindow | null {
+  const getCurrent = tauriScope()?.window?.getCurrentWindow
   if (typeof getCurrent !== "function") return null
   try {
     return getCurrent() ?? null
@@ -75,13 +86,8 @@ export function getTauriWindowHandle(): any | null {
   }
 }
 
-export interface TauriEvent<T> {
-  payload: T
-}
-
 export function tauriEventApiAvailable(): boolean {
-  const w = (typeof globalThis !== "undefined" ? (globalThis as any).window : undefined) as any
-  return typeof w?.__TAURI__?.event?.listen === "function"
+  return typeof tauriScope()?.event?.listen === "function"
 }
 
 /**
@@ -91,11 +97,10 @@ export function tauriEventApiAvailable(): boolean {
  */
 export async function listenTauriEvent<T>(
   eventName: string,
-  handler: (event: TauriEvent<T>) => void,
-): Promise<() => void> {
-  const w = (typeof globalThis !== "undefined" ? (globalThis as any).window : undefined) as any
-  const eventApi = w?.__TAURI__?.event
-  if (!tauriEventApiAvailable()) {
+  handler: EventCallback<T>,
+): Promise<UnlistenFn> {
+  const eventApi = tauriScope()?.event
+  if (typeof eventApi?.listen !== "function") {
     throw new Error(`Tauri event API unavailable for ${eventName}`)
   }
   return eventApi.listen(eventName, handler)
@@ -110,11 +115,10 @@ export async function listenTauriEvent<T>(
  */
 function invokeTauri(
   command: string,
-  args?: Record<string, unknown> | Uint8Array | ArrayBuffer,
-  options?: { headers?: Record<string, string> },
+  args?: InvokeArgs,
+  options?: InvokeOptions,
 ): Promise<unknown> {
-  const w = (typeof globalThis !== "undefined" ? (globalThis as any).window : undefined) as any
-  const fn = w?.__TAURI__?.core?.invoke
+  const fn = tauriScope()?.core?.invoke
   if (typeof fn !== "function") {
     throw new Error(`Tauri runtime unavailable for ${command}`)
   }
@@ -227,6 +231,7 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
   let opened = false
   let buffer = ""
   const decoder = new TextDecoder()
+  const decodeFrame = createStreamSocketDecoder()
   const lifecycle = (event: StreamLifecycleDetail) => {
     emitStreamLifecycle({
       ...event,
@@ -304,7 +309,7 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
         return
       }
       if (!response.ok) throw new Error("Stream admission " + response.status + ": " + (await response.text()))
-      const { ticket } = (await response.json()) as { ticket: string }
+      const { ticket } = decodeStreamSocketAdmission(await response.json())
       if (closed) return
       const endpoint = new URL(admissionUrl)
       endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:"
@@ -313,11 +318,11 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
       socket.addEventListener("message", (event) => {
         if (closed) return
         try {
-          if (event.data instanceof ArrayBuffer) {
-            consume(decoder.decode(event.data, { stream: true }))
+          const control = decodeFrame(event.data)
+          if (control.type === "data") {
+            consume(decoder.decode(control.bytes, { stream: true }))
             return
           }
-          const control = JSON.parse(event.data) as StreamSocketControl
           if (control.type === "response") {
             if (!control.streaming) return
             opened = true

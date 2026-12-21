@@ -63,6 +63,7 @@ export async function buildState(
     issues.push(loadIssue("auth.read", error))
   }
   const plugins = await (options.pluginHooks?.() ?? Plugin.list(config.plugin ?? [])).catch((error) => {
+    // A failed generation must be retried by the next catalog read.
     if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.catalog", error))
     return []
   })
@@ -305,7 +306,11 @@ export async function buildState(
       if (!auth) continue
       if (!plugin.auth.loader) continue
 
-      const pluginOptions = await plugin.auth.loader(() => Auth.get(providerID) as any, database[plugin.auth.provider])
+      const pluginOptions = await plugin.auth.loader(async () => {
+          const auth = await Auth.get(providerID)
+          if (!auth) throw new Error(`Provider ${providerID} credential is unavailable`)
+          return auth
+        }, database[plugin.auth.provider])
       const opts = pluginOptions ?? {}
       if (typeof opts.apiKey === "string" || !credentialSources[providerID])
         credentialSources[providerID] = { kind: "saved_auth" }
@@ -506,7 +511,7 @@ async function cachedState(
   if (existing) return existing
   const next = init()
     .then((state) => {
-      if (state.issues.some((issue) => issue.phase === "catalog.read")) states.delete(source, next)
+      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog")) states.delete(source, next)
       return state
     })
     .catch((error) => {

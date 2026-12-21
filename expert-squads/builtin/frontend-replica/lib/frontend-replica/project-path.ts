@@ -173,12 +173,16 @@ export function assertDisjointPaths(first: string, firstLabel: string, second: s
 
 function assertProjectChild(projectRoot: string, target: string, label: string) {
   const relative = path.relative(projectRoot, target)
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!isChildPath(relative)) {
     throw new Error(`${label} must resolve to a child of the active project directory`)
   }
 }
 
-function pathsOverlap(first: string, second: string) {
+export function pathsOverlap(first: string, second: string) {
   const relative = path.relative(first, second)
-  return !relative || (!relative.startsWith("..") && !path.isAbsolute(relative))
+  return !relative || isChildPath(relative)
+}
+
+export function isChildPath(relative: string): boolean {
+  return relative !== "" && relative !== ".." && !/^\.\.[\\/]/.test(relative) && !path.isAbsolute(relative)
 }

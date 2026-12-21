@@ -88,7 +88,7 @@ function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[
     },
   }
 
-  const optionsByMessage = new Map<ModelMessage, Record<string, any>>()
+  const optionsByMessage = new Map<ModelMessage, NonNullable<ModelMessage["providerOptions"]>>()
   for (const msg of unique([...systemEdges, ...final])) {
     optionsByMessage.set(msg, msg === stableSystem ? systemOptions : tailOptions)
   }

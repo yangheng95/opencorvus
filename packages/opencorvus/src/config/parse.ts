@@ -265,7 +265,9 @@ export async function migrateCanonicalConfigText(original: string, origin: Confi
 
 // RFC 7396-compatible deep merge: null values in the source delete the
 // corresponding key from the target, matching patchJsonc's behavior.
-export function mergeWithNullDelete(target: any, source: any): any {
+export function mergeWithNullDelete(target: unknown, source: Record<string, unknown>): Record<string, unknown>
+export function mergeWithNullDelete(target: unknown, source: unknown): unknown
+export function mergeWithNullDelete(target: unknown, source: unknown): unknown {
   if (!isRecord(source)) return source
   const result: Record<string, unknown> = isRecord(target) ? { ...target } : {}
   for (const [k, v] of Object.entries(source)) {

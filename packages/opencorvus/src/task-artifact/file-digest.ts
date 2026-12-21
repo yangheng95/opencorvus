@@ -1,3 +1,4 @@
+import { ArtifactIntegrityError } from "./contracts"
 import path from "node:path"
 import fs from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
@@ -52,7 +53,7 @@ export async function verifiedArtifactParentDirectories(root: string, tree: stri
     current = path.join(current, segment)
     const identity = await fs.lstat(current, { bigint: true })
     if (!identity.isDirectory() || identity.isSymbolicLink()) {
-      throw new Error(`TaskArtifactStore: artifact parent must be a real directory at ${current}`)
+      throw new ArtifactIntegrityError(`TaskArtifactStore: artifact parent must be a real directory at ${current}`)
     }
     directories.push(Object.freeze({ path: current, identity }))
   }
@@ -78,8 +79,8 @@ export async function verifyRegularFileDigest(
   workerStop?: Int32Array,
 ): Promise<void> {
   const lexical = await fs.lstat(file, { bigint: true })
-  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
-  if (lexical.nlink !== 1n) throw new Error(`${context}: hard links are not allowed`)
+  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new ArtifactIntegrityError(`${context}: only regular files are allowed`)
+  if (lexical.nlink !== 1n) throw new ArtifactIntegrityError(`${context}: hard links are not allowed`)
   const handle = await fs.open(file, "r")
   let totalBytes = 0
   let digest = ""
@@ -87,7 +88,7 @@ export async function verifyRegularFileDigest(
   try {
     const before = await handle.stat({ bigint: true })
     if (!before.isFile() || before.nlink !== 1n || !sameFileIdentity(lexical, before)) {
-      throw new Error(`${context}: opened file identity does not match its path`)
+      throw new ArtifactIntegrityError(`${context}: opened file identity does not match its path`)
     }
     const hash = createHash("sha256")
     for (;;) {
@@ -133,6 +134,6 @@ export async function verifyRegularFileDigest(
   if (primaryFailure) throw primaryFailure
   if (closeFailure) throw closeFailure
   if (totalBytes !== expectedBytes || digest !== expectedSHA256) {
-    throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
   }
 }

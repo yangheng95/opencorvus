@@ -34,6 +34,7 @@ type PendingCall = {
 export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["payload"]) => void
 
 interface SessionScreencast {
+  stop: () => Promise<void>
   started: Promise<Record<string, unknown>>
   closed: AbortController
   following?: AbortSignal
@@ -111,6 +112,7 @@ export class BrowserRuntimeHost {
     }
   >()
   private disposed = false
+  private disposal?: Promise<void>
 
   private assertActive(): void {
     if (this.disposed) throw new BrowserUseError("BROWSER_WORKER_ERROR", "BrowserRuntimeHost has been disposed.")
@@ -155,9 +157,9 @@ export class BrowserRuntimeHost {
         // Worker diagnostics stay out of protocol stdout
       })
 
-      void handle.exited.finally(() => {
+      const onExit = () => {
         if (this.child && this.child !== handle) return
-        this.child = null
+        if (!this.disposed) this.child = null
         for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
         this.clearLate()
         this.stdoutBuffer = ""
@@ -165,9 +167,10 @@ export class BrowserRuntimeHost {
           entry.finish()
           entry.reject(new BrowserUseError("BROWSER_WORKER_ERROR", "Browser runtime worker exited unexpectedly."))
         }
-      })
+      }
 
       this.child = handle
+      void handle.exited.then(onExit, onExit)
       return handle
     })()
 
@@ -523,10 +526,15 @@ export class BrowserRuntimeHost {
     let stream = this.screencasts.get(browserSessionId)
     if (!stream) {
       const closed = new AbortController()
+      const params = { session_id: browserSessionId, occurrence: randomUUID() }
+      const stop = async () => {
+        if (this.child && !this.disposed) await this.request(ownerKey, "stop_screencast", params)
+      }
       stream = {
         consumers: new Set(),
         closed,
-        started: this.request(ownerKey, "start_screencast", { session_id: browserSessionId }, closed.signal),
+        stop,
+        started: this.request(ownerKey, "start_screencast", params, closed.signal, BROWSER_RPC_TIMEOUT_MS, stop),
       }
       this.screencasts.set(browserSessionId, stream)
     }
@@ -541,7 +549,11 @@ export class BrowserRuntimeHost {
       stream.consumers.delete(consumer)
       if (this.screencasts.get(browserSessionId) === stream && stream.consumers.size === 0) {
         this.finishScreencast(browserSessionId)
-        if (signal?.aborted && this.child) await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId })
+        try {
+          await stream.stop()
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], "Screencast startup and cleanup failed")
+        }
       }
       throw error
     }
@@ -549,9 +561,7 @@ export class BrowserRuntimeHost {
       if (this.screencasts.get(browserSessionId) !== stream || !stream.consumers.delete(consumer)) return
       if (stream.consumers.size > 0) return
       this.finishScreencast(browserSessionId)
-      if (this.child) {
-        await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId }).catch(() => {})
-      }
+      await stream.stop()
     }
   }
 
@@ -565,17 +575,33 @@ export class BrowserRuntimeHost {
     await this.request(ownerKey, "dispose_owner", {})
   }
 
-  async dispose(): Promise<void> {
+  dispose(): Promise<void> {
     this.disposed = true
+    this.disposal ??= this.disposeOnce().catch(error => {
+      this.disposal = undefined
+      throw error
+    })
+    return this.disposal
+  }
+
+  private async disposeOnce() {
     this.clearLate()
     for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
-    await this.starting?.catch(() => {})
+    await this.starting?.catch(() => undefined)
     const current = this.child
-    this.child = null
     if (!current) return
+    const failures: unknown[] = []
     try {
       current.stdin?.end()
-    } catch {}
-    await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker").catch(() => {})
+    } catch (error) {
+      failures.push(error)
+    }
+    try {
+      await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker")
+      if (this.child === current) this.child = null
+    } catch (error) {
+      failures.push(error)
+    }
+    if (failures.length) throw ProcessSupervisor.combineFailures("Browser worker cleanup failed", failures)
   }
 }

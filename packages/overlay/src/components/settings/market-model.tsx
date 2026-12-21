@@ -1,0 +1,419 @@
+import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
+import { localeTag, t, tc } from "../../utils/i18n"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import {
+  expertSquadCatalogScopeIdentity,
+  expertSquadCatalogRequestKeyForScope,
+  expertSquadSettingsScope,
+} from "../../services/expert-squad-scope"
+import {
+  importExpertSquadArchive, importExpertSquadFolder, installExpertSquadMarketPackage, loadExpertSquadMarket,
+  loadExpertSquadMarketDetail, type ExpertSquadInstallationScope, type ExpertSquadMarketIndexItem,
+  type ExpertSquadMarketItem,
+} from "../../services/expert-squad"
+import {
+  clearExpertSquadInstallHandoff,
+  downloadExpertSquadInstallArchive,
+  expertSquadInstallHandoff,
+  importExactExpertSquadHandoff,
+} from "../../services/expert-squad-install-handoff"
+import { getHostTransport } from "../../services/host-transport-runtime"
+import { pickDirectory } from "../../services/workspace"
+import { secureContextFailure } from "../../utils/secure-context"
+
+type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
+
+interface CapturedInstallScope {
+  authority: ReturnType<typeof captureApiAuthority>
+  targetScope: ExpertSquadInstallationScope
+  directory: string
+  project: ReturnType<typeof expertSquadSettingsScope>
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const value = typeof reader.result === "string" ? reader.result : ""
+      const comma = value.indexOf(",")
+      resolve(comma >= 0 ? value.slice(comma + 1) : value)
+    }
+    reader.onerror = () => reject(reader.error || new Error("Failed to read expert-squad archive"))
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+  // SubtleCrypto has no equivalent outside a secure context, so this check
+  // cannot be performed at all there — say so rather than throwing on undefined.
+  if (!crypto.subtle) throw new Error(secureContextFailure("secure_context.subject.package_digest"))
+  const digest = await crypto.subtle.digest("SHA-256", bytes)
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
+}
+
+export function createMarketModel() {
+  const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>("global")
+  const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
+  const [error, setError] = createSignal("")
+  const [notice, setNotice] = createSignal("")
+  const [galleryQuery, setGalleryQuery] = createSignal("")
+  const [debouncedQuery, setDebouncedQuery] = createSignal("")
+  const [galleryPillar, setGalleryPillar] = createSignal<"all" | "code" | "work">("all")
+  const [catalogTotalCount, setCatalogTotalCount] = createSignal<number | null>(null)
+  const [appendedEntries, setAppendedEntries] = createSignal<ExpertSquadMarketIndexItem[]>([])
+  const [appendedCursor, setAppendedCursor] = createSignal<string | null | undefined>(undefined)
+  const [loadingMore, setLoadingMore] = createSignal(false)
+  const [previewEntry, setPreviewEntry] = createSignal<ExpertSquadMarketIndexItem | null>(null)
+  const refs: {
+    previewReturnFocus: HTMLElement | null
+    archiveInput?: HTMLInputElement
+    marketBrowseLink?: HTMLAnchorElement
+    marketCountFeedback?: HTMLDivElement
+  } = { previewReturnFocus: null }
+  let pendingArchiveScope: CapturedInstallScope | null = null
+
+  createEffect(() => {
+    const next = galleryQuery().trim()
+    const timer = window.setTimeout(() => setDebouncedQuery(next), 180)
+    onCleanup(() => window.clearTimeout(timer))
+  })
+
+  const settingsScope = createMemo(expertSquadSettingsScope, undefined, {
+    equals: (a, b) => !!a && expertSquadCatalogScopeIdentity(a) === expertSquadCatalogScopeIdentity(b),
+  })
+  const marketDirectory = createMemo(() => {
+    const scope = settingsScope()
+    return scope.kind === "project" ? scope.directory : ""
+  })
+  const marketSource = createMemo(() => {
+    const scope = settingsScope()
+    if (scope.kind !== "project") return undefined
+    const { directory } = scope
+    const query = debouncedQuery()
+    const pillar = galleryPillar()
+    return {
+      directory,
+      authority: scope.authority,
+      key: expertSquadCatalogRequestKeyForScope(scope),
+      query,
+      productPillar: pillar === "all" ? undefined : pillar,
+    }
+  })
+
+  createEffect(() => {
+    marketSource()
+    setAppendedEntries([])
+    setAppendedCursor(undefined)
+    setLoadingMore(false)
+  })
+
+  createEffect(() => {
+    marketDirectory()
+    captureApiAuthority()
+    setCatalogTotalCount(null)
+    setPreviewEntry(null)
+  })
+
+  const [marketRead, { refetch: retryMarketRead }] = createResource(marketSource, async (source) => {
+    try {
+      const page = await loadExpertSquadMarket(source.directory, {
+        authority: source.authority,
+        query: source.query,
+        productPillar: source.productPillar,
+        limit: 12,
+      })
+      if (marketSource() === source && isApiAuthorityCurrent(source.authority) && !source.query && !source.productPillar) {
+        setCatalogTotalCount(page.total_count)
+      }
+      if (
+        marketSource() === source &&
+        isApiAuthorityCurrent(source.authority) &&
+        refs.marketCountFeedback?.isConnected &&
+        refs.marketBrowseLink?.isConnected &&
+        refs.marketCountFeedback.contains(refs.marketCountFeedback.ownerDocument.activeElement)
+      ) {
+        refs.marketBrowseLink.focus()
+      }
+      return {
+        source,
+        kind: "ready" as const,
+        count: page.total_count,
+        entries: page.entries,
+        nextCursor: page.next_cursor ?? null,
+      }
+    } catch (cause) {
+      return { source, kind: "failed" as const, cause }
+    }
+  })
+  const currentMarketRead = createMemo(() => {
+    const source = marketSource()
+    if (!source || marketRead.state === "unresolved" || marketRead.state === "pending") return undefined
+    const result = marketRead.latest
+    return result?.source === source ? result : undefined
+  })
+  const marketEntries = createMemo<ExpertSquadMarketIndexItem[]>(() => {
+    const result = currentMarketRead()
+    if (result?.kind !== "ready") return []
+    return [...result.entries, ...appendedEntries()]
+  })
+  const marketNextCursor = createMemo<string | null>(() => {
+    const extra = appendedCursor()
+    if (extra !== undefined) return extra
+    const result = currentMarketRead()
+    return result?.kind === "ready" ? result.nextCursor : null
+  })
+  const showGallerySection = createMemo(
+    () => (catalogTotalCount() ?? 0) > 0 || marketEntries().length > 0 || Boolean(galleryQuery().trim()) || galleryPillar() !== "all",
+  )
+  const loadMoreMarketEntries = async () => {
+    const source = marketSource()
+    const cursor = marketNextCursor()
+    if (!source || !cursor || loadingMore()) return
+    setLoadingMore(true)
+    try {
+      const page = await loadExpertSquadMarket(source.directory, {
+        authority: source.authority,
+        query: source.query,
+        productPillar: source.productPillar,
+        cursor,
+        limit: 12,
+      })
+      if (marketSource() !== source || !isApiAuthorityCurrent(source.authority)) return
+      setAppendedEntries((prev) => [...prev, ...page.entries])
+      setAppendedCursor(page.next_cursor ?? null)
+    } catch (caught) {
+      if (marketSource() === source) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      if (marketSource() === source) setLoadingMore(false)
+    }
+  }
+  const marketFailure = () => {
+    const result = currentMarketRead()
+    return result?.kind === "failed" ? result : undefined
+  }
+  const previewDetailSource = createMemo(() => {
+    const entry = previewEntry()
+    const directory = marketDirectory()
+    if (!entry || !directory) return undefined
+    return { directory, id: entry.id, authority: captureApiAuthority() }
+  })
+  const [previewDetailRead, { refetch: retryPreviewDetail }] = createResource(previewDetailSource, async (source) => {
+    try {
+      const detail = await loadExpertSquadMarketDetail(source.directory, source.id, source.authority)
+      return { source, kind: "ready" as const, detail }
+    } catch (cause) {
+      return { source, kind: "failed" as const, cause }
+    }
+  })
+  const currentPreviewDetail = createMemo<
+    | { kind: "loading" }
+    | { kind: "ready"; detail: ExpertSquadMarketItem }
+    | { kind: "failed"; cause: unknown }
+    | undefined
+  >(() => {
+    const source = previewDetailSource()
+    if (!source) return undefined
+    if (previewDetailRead.state === "unresolved" || previewDetailRead.state === "pending") return { kind: "loading" }
+    const result = previewDetailRead.latest
+    if (!result || result.source !== source) return { kind: "loading" }
+    return result.kind === "ready"
+      ? { kind: "ready", detail: result.detail }
+      : { kind: "failed", cause: result.cause }
+  })
+  const openMarketPreview = (entry: ExpertSquadMarketIndexItem, trigger?: HTMLElement | null) => {
+    refs.previewReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    setPreviewEntry(entry)
+  }
+  const closeMarketPreview = () => {
+    setPreviewEntry(null)
+  }
+  const marketCountText = () => {
+    const total = catalogTotalCount()
+    if (total !== null) {
+      return tc("expert_squad.market_count", total, { count: total.toLocaleString(localeTag()) })
+    }
+    const result = currentMarketRead()
+    if (result?.kind === "ready") {
+      return tc("expert_squad.market_count", result.count, { count: result.count.toLocaleString(localeTag()) })
+    }
+    return t(marketSource() ? "expert_squad.market_count_loading" : "expert_squad.market_count_scope_required")
+  }
+
+  let activeInstall: CapturedInstallScope | undefined
+  const ownsInstall = (owner: CapturedInstallScope) =>
+    activeInstall === owner && settingsScope() === owner.project && isApiAuthorityCurrent(owner.authority)
+  createEffect(() => {
+    settingsScope()
+    onCleanup(() => {
+      activeInstall = undefined
+      pendingArchiveScope = null
+    })
+    setBusyAction(null)
+    setNotice("")
+    setError("")
+  })
+  const captureInstallScope = (targetScope = installationScope()): CapturedInstallScope | null => {
+    const project = settingsScope()
+    if (project.kind !== "project" || busyAction()) return null
+    activeInstall = { project, authority: project.authority, directory: project.directory, targetScope }
+    return activeInstall
+  }
+
+  const finishInstall = (owner: CapturedInstallScope) => {
+    if (!ownsInstall(owner)) return
+    activeInstall = undefined
+    setBusyAction(null)
+  }
+
+  const importFolder = async () => {
+    if (getHostTransport().kind !== "tauri") return
+    const captured = captureInstallScope()
+    if (!captured) return
+    const { targetScope } = captured
+    setBusyAction("import-folder")
+    setError("")
+    setNotice("")
+    try {
+      const sourceDirectory = await pickDirectory(captured.directory)
+      if (!sourceDirectory.trim() || !ownsInstall(captured)) return
+      const result = await importExpertSquadFolder({
+        directory: captured.directory,
+        authority: captured.authority,
+        sourceDirectory,
+        installationScope: targetScope,
+      })
+      if (!ownsInstall(captured)) return
+      setNotice(t("expert_squad.local_installed", { id: result.after.id }))
+    } catch (caught) {
+      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      finishInstall(captured)
+    }
+  }
+
+  const openArchivePicker = () => {
+    const captured = captureInstallScope()
+    if (!captured) return
+    pendingArchiveScope = captured
+    refs.archiveInput?.click()
+  }
+
+  const importArchive = async (file: File | undefined) => {
+    const captured = pendingArchiveScope
+    pendingArchiveScope = null
+    if (!captured || !ownsInstall(captured)) return
+    if (!file) {
+      finishInstall(captured)
+      return
+    }
+    const { targetScope } = captured
+    setBusyAction("import-archive")
+    setError("")
+    setNotice("")
+    try {
+      const archiveBase64 = await blobToBase64(file)
+      if (!ownsInstall(captured)) return
+      const result = await importExpertSquadArchive({
+        directory: captured.directory,
+        authority: captured.authority,
+        archiveBase64,
+        filename: file.name,
+        installationScope: targetScope,
+      })
+      if (!ownsInstall(captured)) return
+      setNotice(t("expert_squad.local_installed", { id: result.after.id }))
+    } catch (caught) {
+      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      if (ownsInstall(captured) && refs.archiveInput) refs.archiveInput.value = ""
+      finishInstall(captured)
+    }
+  }
+
+  const installMarketEntry = async (entry: ExpertSquadMarketIndexItem) => {
+    const captured = captureInstallScope()
+    if (!captured) return
+    const { targetScope } = captured
+    setBusyAction(`market:${entry.id}`)
+    setError("")
+    setNotice("")
+    try {
+      const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope, captured.authority)
+      if (!ownsInstall(captured)) return
+      if (outcome.kind === "receipt") {
+        setNotice(t("expert_squad.local_installed", { id: outcome.receipt.after.id }))
+      } else if (outcome.kind === "confirmed") {
+        setNotice(t("expert_squad.market_install_confirmed_without_receipt", { id: entry.id }))
+      } else {
+        setError(t("expert_squad.market_install_unconfirmed", { id: entry.id }))
+      }
+      void retryMarketRead()
+    } catch (caught) {
+      if (ownsInstall(captured)) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      finishInstall(captured)
+    }
+  }
+
+  const installHostedHandoff = async (installationScope: ExpertSquadInstallationScope) => {
+    const handoff = expertSquadInstallHandoff()
+    if (!handoff) return
+    const captured = captureInstallScope(installationScope)
+    if (!captured) return
+    const owns = () => ownsInstall(captured) && expertSquadInstallHandoff() === handoff
+
+    setBusyAction(`handoff:${installationScope}`)
+    setError("")
+    setNotice("")
+    try {
+      const bytes = await downloadExpertSquadInstallArchive(handoff)
+      if (!owns()) return
+      const archiveSha256 = await sha256Hex(bytes)
+      if (!owns()) return
+      if (archiveSha256 !== handoff.archiveSha256) {
+        throw new Error(
+          `Hosted Expert Squad archive digest mismatch: expected ${handoff.archiveSha256}, received ${archiveSha256}`,
+        )
+      }
+      const archiveBase64 = await blobToBase64(new Blob([bytes], { type: "application/zip" }))
+      if (!owns()) return
+      const result = await importExactExpertSquadHandoff({
+        handoff,
+        directory: captured.directory,
+        authority: captured.authority,
+        archiveBase64,
+        filename: `${handoff.id}-${handoff.version}.zip`,
+        installationScope: captured.targetScope,
+      })
+      if (!owns()) return
+      if (
+        result.after.namespace !== handoff.namespace ||
+        result.after.id !== handoff.id ||
+        result.after.version !== handoff.version ||
+        result.after.packageDigest !== handoff.packageDigest
+      ) {
+        throw new Error("Exact Expert Squad import receipt does not match the hosted handoff target")
+      }
+      clearExpertSquadInstallHandoff(handoff)
+      setNotice(t("expert_squad.hosted_handoff_installed", { id: result.after.id }))
+    } catch (caught) {
+      if (owns()) setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      finishInstall(captured)
+    }
+  }
+
+  const scopeAvailable = () => settingsScope().kind === "project"
+
+  return {
+    refs, installationScope, setInstallationScope, busyAction, error, notice, galleryQuery, setGalleryQuery,
+    galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
+    marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
+    currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
+    importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
+  }
+}

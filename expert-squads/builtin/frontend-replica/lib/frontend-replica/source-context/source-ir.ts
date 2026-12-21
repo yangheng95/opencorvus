@@ -1,4 +1,5 @@
 import {
+  webpageRenderFacts,
   type CompiledWebpageStructure,
   type CompiledWebpageAssetGraph,
   type CompiledWebpageNode,
@@ -103,10 +104,11 @@ export function buildSourceIr(
   const styleTokens = buildStyleTokens(pageIr.root, usedSelectors)
   const styleProfile = buildStyleProfile(pageIr, assetGraph, segments, usedSelectors)
   const interactionHints = buildInteractionHints(pageIr.root)
+  const findings = evaluateSourceQuality(pageIr, assetGraph, segments, usedSelectors)
   const sourceQualityAudit = {
     version: 1,
     purpose: "web-clone-source-quality-audit",
-    passed: true,
+    passed: findings.length === 0,
     sourceOnly: true,
     generatedFrontendRequired: false,
     primaryBuildInputs: [
@@ -119,7 +121,7 @@ export function buildSourceIr(
       "../source-skeleton/index.html",
       "../reference.png",
     ],
-    findings: [],
+    findings,
     metrics: {
       componentCount: componentTree.components.length,
       contentTables: contentModel.tables.length,
@@ -468,4 +470,59 @@ function implementationHintForSegment(segment: WebCloneSegment): string {
     return "Keep dense SVG/canvas/raster data as an asset or replace with a maintainable chart/map component."
   if (kind === "navigation") return "Implement navigation items from an array and preserve active state."
   return "Implement as a semantic component with project-owned data and styles."
+}
+
+function evaluateSourceQuality(
+  pageIr: CompiledWebpageStructure,
+  graph: CompiledWebpageAssetGraph,
+  segments: WebCloneSegments,
+  selectors: CssSelectorReachability,
+) {
+  const findings: { code: string; subject: string }[] = []
+  const nodes = new Map<string, CompiledWebpageNode>()
+  const assets = new Map(graph.assets.map(asset => [asset.id, asset]))
+  const segmentIds = new Set<string>()
+  let usableBody = false
+  walk(pageIr.root, node => {
+    if (nodes.has(node.id)) findings.push({ code: "duplicate_node", subject: node.id })
+    nodes.set(node.id, node)
+    if (node.tag === "body" && node.children?.some(child =>
+      child.type === "text" ? Boolean(child.text?.trim()) : child.type === "element" && webpageRenderFacts(child).render,
+    )) usableBody = true
+    for (const ref of [node.assetId, ...(node.attrs ?? []).map(attr => attr.assetId)]) {
+      if (!ref) continue
+      const asset = assets.get(ref)
+      if (!asset) findings.push({ code: "missing_asset", subject: ref })
+      else if (!asset.usedBy.some(owner => owner.nodeId === node.id))
+        findings.push({ code: "missing_asset_owner", subject: ref })
+    }
+  })
+  if (!usableBody) findings.push({ code: "empty_webpage_capture", subject: "body" })
+  if (!segments.segments.length) findings.push({ code: "missing_segments", subject: "segments" })
+  if (assets.size !== pageIr.stats.sidecarAssets || assets.size !== graph.assets.length)
+    findings.push({ code: "asset_inventory_mismatch", subject: "assets/manifest.json" })
+  for (const asset of graph.assets) {
+    if (!asset.usedBy.length || asset.usedBy.some(owner => {
+      const node = nodes.get(owner.nodeId)
+      return !node || (node.assetId !== asset.id && !node.attrs?.some(attr => attr.assetId === asset.id && attr.name === owner.attribute))
+    })) findings.push({ code: "invalid_asset_owner", subject: asset.id })
+  }
+  for (const segment of segments.segments) {
+    if (segmentIds.has(segment.id)) findings.push({ code: "duplicate_segment", subject: segment.id })
+    segmentIds.add(segment.id)
+    const members = new Set(segment.nodeIds)
+    if (!members.has(segment.rootNodeId) || !nodes.has(segment.rootNodeId))
+      findings.push({ code: "invalid_segment_root", subject: segment.id })
+    for (const id of members) if (!nodes.has(id)) findings.push({ code: "missing_segment_node", subject: id })
+    for (const ref of segment.assetRefs) {
+      const asset = assets.get(ref.id)
+      if (!asset || asset.kind !== ref.kind || asset.path !== ref.path || !asset.usedBy.some(owner => members.has(owner.nodeId)))
+        findings.push({ code: "invalid_segment_asset", subject: ref.id })
+    }
+  }
+  for (const rule of selectors.rules) {
+    if (assets.get(rule.assetId)?.path !== rule.assetPath || rule.matchedBy.some(id => !nodes.has(id)))
+      findings.push({ code: "invalid_selector_reference", subject: rule.selector })
+  }
+  return findings
 }

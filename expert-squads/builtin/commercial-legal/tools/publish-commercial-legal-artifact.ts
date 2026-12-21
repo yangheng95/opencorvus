@@ -1,6 +1,7 @@
 // ABI means Application Binary Interface.
 
 import {
+  bindArtifactDeliveryResources,
   EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   inspectEngineArtifactEnvelope,
@@ -89,8 +90,10 @@ export default tool({
     if (reportPublication !== Boolean(args.resource_set)) {
       throw new Error(reportPublication ? "commercial-legal/report requires its exact Markdown resource set" : "Only commercial-legal/report may publish file resources")
     }
-    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, `Typed predecessors for ${artifactType}`)
     const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
+    if ("markdown_path" in payload)
+      bindArtifactDeliveryResources(artifactType, resources, [{ role: "markdown_path", path: payload.markdown_path, mediaType: "text/markdown" }])
+    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, `Typed predecessors for ${artifactType}`)
     context.metadata({ title: `Commercial Legal: ${artifactType.split("/")[1]}` })
     const publication = await context.host.engineArtifacts.publish({
       artifact_type: artifactType,

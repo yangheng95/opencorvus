@@ -18,6 +18,7 @@ import { snapshotSkillConfig } from "./fixture/skill-config"
 type RemoteSkillFixture = {
   server: Server
   source: string
+  firstDownloadEnded: Promise<string>
   requestCount: (path: string) => number
 }
 
@@ -36,6 +37,7 @@ async function remoteSkillFixture(input: {
   truncateFirstSupportingResponse?: boolean
 }): Promise<RemoteSkillFixture> {
   const requests = new Map<string, number>()
+  const ended = Promise.withResolvers<string>()
   const supportingPath = input.supportingPath ?? "references/guide.md"
   const skill = [
     "---",
@@ -61,6 +63,15 @@ async function remoteSkillFixture(input: {
     }
     if (pathname === `/${encodeURIComponent(input.name)}/SKILL.md`) {
       response.writeHead(200, { "content-type": "text/markdown", "content-length": Buffer.byteLength(skill) })
+      if (input.truncateFirstSupportingResponse && count === 1) {
+        response.flushHeaders()
+        const delayed = setTimeout(() => response.end(skill), 5000)
+        response.once("close", () => {
+          clearTimeout(delayed)
+          ended.resolve(response.writableFinished ? "finished" : "cancelled")
+        })
+        return
+      }
       response.end(skill)
       return
     }
@@ -93,6 +104,7 @@ async function remoteSkillFixture(input: {
   const fixture = {
     server,
     source: `http://127.0.0.1:${address.port}/skills.pub/`,
+    firstDownloadEnded: ended.promise,
     requestCount: (requestPath: string) => requests.get(requestPath) ?? 0,
   }
   fixtures.push(fixture)
@@ -197,6 +209,7 @@ describe.serial("Remote Skill cache publication", () => {
     const fixture = await remoteSkillFixture({ name, supportingContent, truncateFirstSupportingResponse: true })
     const firstIssues: string[] = []
     await Discovery.pull(fixture.source, (issue) => firstIssues.push(issue))
+    expect(await fixture.firstDownloadEnded).toBe("cancelled")
     expect(firstIssues).toEqual([
       expect.stringContaining(`Remote Skill ${JSON.stringify(name)} from ${fixture.source} was ignored`),
     ])

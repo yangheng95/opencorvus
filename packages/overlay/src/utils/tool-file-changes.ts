@@ -1,3 +1,5 @@
+import type { ToolPart, PatchPart } from "@opencorvus-ai/sdk"
+import type { StoredAttachmentReference } from "../services/attachment-reference"
 import type { FileChange, FileChangeReceipt } from "./file-change"
 import {
   conversationAttachmentWriteChange,
@@ -13,8 +15,15 @@ export interface ToolFileChange extends FileChange {
 }
 export type ToolReceiptContext = Extract<FileChangeReceipt, { partID: string }>
 
-export function record(value: unknown): value is Record<string, any> {
+export function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
+}
+export function toolMetadata(part: ToolPart | PatchPart): Record<string, unknown> | undefined {
+  if (part?.type === "tool" && part.state && "metadata" in part.state && record(part.state.metadata))
+    return part.state.metadata
+}
+export function isChangeCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 export function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined
@@ -28,7 +37,7 @@ function identity(source: string, target: string, base: string) {
   return { file, openPath: target, displayPath: file, ...(target !== source ? { previousPath: source } : {}) }
 }
 function comparison(
-  raw: Record<string, any>,
+  raw: Record<string, unknown>,
   base: string,
   kind: "edit" | "patch",
   receipts: FileChangeReceipt[],
@@ -58,10 +67,11 @@ function comparison(
   const recorded = toolTextEvidence(raw)
   if (!recorded) return { ...change, isText: true }
   if (recorded.kind === "excerpt") {
-    const exact = [raw.additions, raw.deletions].every(count => Number.isSafeInteger(count) && count >= 0)
+    const { additions, deletions } = raw
+    const exact = isChangeCount(additions) && isChangeCount(deletions)
     return {
       ...change, isText: true, excerpt: recorded.excerpt,
-      additions: exact ? raw.additions : null, deletions: exact ? raw.deletions : null,
+      additions: exact ? additions : null, deletions: exact ? deletions : null,
       evidence: { kind: "complete", receipts },
     }
   }
@@ -75,13 +85,15 @@ function comparison(
   }
 }
 
-function attachmentChange(meta: Record<string, any>, base: string, receipts: FileChangeReceipt[]): ToolFileChange | undefined {
+function attachmentChange(meta: Record<string, unknown>, base: string, receipts: FileChangeReceipt[]): ToolFileChange | undefined {
   const change = conversationAttachmentWriteChange(meta)
   if (!change) return
   const filename = change.filePath.split(/[\\/]/).pop()!
-  const endpoint = (source: Record<string, any>) => ({
-    url: source.url, sha: source.sha, size: source.size, mime: text(source.mime) ?? "", filename,
-  })
+  const endpoint = (source: unknown): StoredAttachmentReference => {
+    if (!record(source) || typeof source.url !== "string" || typeof source.sha !== "string" || typeof source.size !== "number")
+      throw new TypeError("Attachment change missing recorded endpoint")
+    return { url: source.url, sha: source.sha, size: source.size, mime: text(source.mime) ?? "", filename }
+  }
   return {
     ...identity(change.filePath, change.filePath, base),
     status: change.status,

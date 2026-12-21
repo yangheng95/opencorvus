@@ -1,3 +1,5 @@
+import type { CardNode } from "../store/card-tree"
+
 export interface DialogInteractionCandidate {
   id: string
   type?: string
@@ -7,7 +9,7 @@ export interface DialogInteractionCandidate {
   }
 }
 
-export function collectDialogInteractions(cards: Record<string, any> | null | undefined): DialogInteractionCandidate[] {
+export function collectDialogInteractions(cards: Record<string, CardNode> | null | undefined): DialogInteractionCandidate[] {
   if (!cards || typeof cards !== "object") return []
   const byID = new Map<string, DialogInteractionCandidate>()
   for (const card of Object.values(cards)) {

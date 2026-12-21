@@ -1,4 +1,5 @@
 import {
+  bindArtifactDeliveryResources,
   EngineArtifactLocatorSchema,
   inspectEngineArtifactEnvelope,
   readExactArtifactsSettled,
@@ -50,10 +51,10 @@ export default tool({
       ) throw new Error("SEO & Generative Engine Optimization source " + sourceType + " has the wrong projected worker producer")
       parseSeoGeoArtifact(sourceType, source.payload)
     }
-    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, "Typed predecessors for " + parsed.artifactType)
     const resources = args.resource_set ? await context.host.taskArtifacts.resources(args.resource_set) : []
-    if (parsed.artifactType === "seo-geo/optimization-plan" && resources.length === 0)
-      throw new Error("SEO & Generative Engine Optimization terminal delivery requires its canonical immutable resource set")
+    if (parsed.artifactType === "seo-geo/optimization-plan" || parsed.payload.resource_roles.length || resources.length)
+      bindArtifactDeliveryResources(parsed.artifactType, resources, parsed.payload.resource_roles)
+    await selectExactArtifactSources(context.host.engineArtifacts, batch.reads, "Typed predecessors for " + parsed.artifactType)
     const publication = await context.host.engineArtifacts.publish({
       artifact_type: parsed.artifactType,
       schema_version: 1,

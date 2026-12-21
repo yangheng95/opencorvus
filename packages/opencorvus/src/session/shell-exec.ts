@@ -364,7 +364,7 @@ export namespace SessionShell {
       } else {
         const resume = sessionExecution.get().resumeShell
         SessionContext.provide(session, () => resume({ sessionID: input.sessionID, resume_existing: true })).catch(
-          (error: any) => {
+          (error: unknown) => {
             log.error("session loop failed to resume after shell command", { sessionID: input.sessionID, error })
           },
         )

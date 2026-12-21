@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
-import { patchConfig, patchGlobalConfig, patchSessionConfig, updateConfig, updateGlobalConfig } from "../src/services/config"
+import { type ConfigMutator, patchConfig, patchGlobalConfig, patchSessionConfig, updateConfig, updateGlobalConfig } from "../src/services/config"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { appStore, setAppStore, setConfigSnapshot } from "../src/store/app"
@@ -46,7 +46,7 @@ describe("config service fail-fast writes", () => {
         requests.push(request)
         return { status: 200, ok: true, headers: {}, body: request.method === "GET" ? { model: "owned/before" } : response }
       }))
-      const mutate = (config: Record<string, any>) => { config.model = accepted.model }
+      const mutate: ConfigMutator = (config) => { config.model = accepted.model }
       const result = operation === "project-patch" ? await patchConfig(accepted)
         : operation === "global-patch" ? await patchGlobalConfig(accepted)
         : operation === "project-update" ? await updateConfig(mutate)
@@ -73,7 +73,7 @@ describe("config service fail-fast writes", () => {
   })
 
   test("the global permission writer publishes its complete accepted configuration", async () => {
-    const accepted = { permission_mode: "ask" }
+    const accepted = { permission_mode: "ask" } as const
     const requests: TransportRequest[] = []
     configure({ directory: "" })
     setBoardStore({ board: null, selectedSource: null })
@@ -94,8 +94,16 @@ describe("config service fail-fast writes", () => {
   })
 
   test("GET-to-PATCH publishes exact nested and root deletions from the accepted snapshot", async () => {
-    const current = { server: { hostname: "127.0.0.1", publicUrl: "http://127.0.0.1:2" }, model: "owned/previous" }
-    const accepted = { server: { hostname: "127.0.0.1" } }
+    const extension = { settings: { keep: "owned", remove: "old" }, tags: ["one", "two"] }
+    const current = {
+      server: { hostname: "127.0.0.1", publicUrl: "http://127.0.0.1:2" },
+      model: "owned/previous",
+      extension,
+    }
+    const accepted = {
+      server: { hostname: "127.0.0.1" },
+      extension: { settings: { keep: "owned" }, tags: ["two"] },
+    }
     const requests: TransportRequest[] = []
     configure({ directory: "C:/Users/example/project" })
     setAppStore("connected", true)
@@ -108,16 +116,21 @@ describe("config service fail-fast writes", () => {
     expect(await updateConfig((config) => {
       delete config.server.publicUrl
       delete config.model
+      expect(config.extension).toEqual(extension)
+      config.extension = accepted.extension
     })).toEqual(accepted)
     expect(appStore.config).toEqual(accepted)
     expect(requests.map(({ method, body }) => ({ method, body }))).toEqual([
       { method: "GET", body: undefined },
-      { method: "PATCH", body: { kind: "json", value: { server: { publicUrl: null }, model: null } } },
+      { method: "PATCH", body: { kind: "json", value: {
+        server: { publicUrl: null }, model: null,
+        extension: { settings: { remove: null }, tags: ["two"] },
+      } } },
     ])
   })
 
   test("an unchanged GET publishes its complete current configuration", async () => {
-    const accepted = { locale: "zh-CN" }
+    const accepted = { locale: "zh-CN" } as const
     const requests: TransportRequest[] = []
     configure({ directory: "C:/Users/example/project" })
     setAppStore("connected", true)
@@ -136,7 +149,7 @@ describe("config service fail-fast writes", () => {
     ["ProjectConfigCommittedReconcileError", patchConfig],
     ["GlobalConfigCommittedReconcileError", patchGlobalConfig],
   ] as const)("%s publishes its complete committed snapshot with the original error", async (name, write) => {
-    const accepted = { locale: "zh-CN" }
+    const accepted = { locale: "zh-CN" } as const
     const body = { name, data: { committed: true, message: "Owned runtime reconciliation failed", config: accepted, failures: ["owned projection"] } }
     const directory = name === "GlobalConfigCommittedReconcileError" ? "" : "C:/Users/example/project"
     configure({ directory })

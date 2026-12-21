@@ -263,7 +263,7 @@ export async function setProjectExpertSquadActive(
   expertSquadID: string,
   directory: string,
   options: { isCurrentDirectory?: (directory: string) => boolean; authority?: ApiAuthority } = {},
-): Promise<any> {
+): ReturnType<typeof updateConfig> {
   const authority = options.authority ?? captureApiAuthority()
   const saved = await updateConfig(
     (current) => {

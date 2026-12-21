@@ -67,7 +67,7 @@ export function packageFiles(
     ...(approvedMcpOmissions ? [markdownSection("Explicit MCP omissions", approvedMcpOmissions)] : []),
     markdownSection(
       "Portability boundary",
-      "This package preserves the import-time team declaration, exact source Agent instructions, complete Skill directories, every validated public remote MCP capability, and each approved mapping to native Browser Use tools. These source bytes are an immutable snapshot, not a synchronization loop. OpenCorvus Orchestrator remains the scheduler. Task Artifact discovery and exact reads are platform-owned scheduler/worker capabilities, while Artifact publishing is platform-owned and worker-only; none of those tool IDs or Artifact bodies are declared, shadowed, or copied by this package. Multica issue routing, runtime, model, environment, credentials, original local-process commands, Composio, task, and autopilot state are not imported.",
+      "This package preserves the import-time team declaration, exact source Agent instructions, complete Skill directories, every validated public remote MCP capability, and each approved mapping to native Browser Use tools. These source bytes are an immutable snapshot, not a synchronization loop. OpenCorvus Orchestrator remains the scheduler. The scheduler explicitly requests scheduler-transport. Workers receive worker-transport automatically. Read actual Task Artifacts through these platform grants. Multica issue routing, runtime, model, environment, credentials, original local-process commands, Composio, task, and autopilot state are not imported.",
     ),
   ].join("\n")
   files.set("README.md", `${readme.trim()}\n`)
@@ -172,7 +172,10 @@ export function packageFiles(
     capability_sets: {},
     capability_projection: {
       scheduler: {
-        capability_refs: [CapabilityRefCodec.encode(PlatformCapabilitySetRegistry.baseRef({ kind: "scheduler" }))],
+        capability_refs: [
+          CapabilityRefCodec.encode(PlatformCapabilitySetRegistry.baseRef({ kind: "scheduler" })),
+          CapabilityRefCodec.encode(PlatformCapabilitySetRegistry.transportRef("scheduler")),
+        ],
         base_role: "orchestrator",
         prompt: "agents/orchestrator/system.md",
       },

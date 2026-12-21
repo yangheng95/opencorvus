@@ -5,7 +5,7 @@
   "name": "Frontend Replica",
   "label": "Frontend Replica",
   "description": "Source URL and reference-screenshot replica with a desktop surface ledger, rendered proof, durable catalog facts, and visible narrative Turn summaries.",
-  "version": "2026.12.21.1",
+  "version": "2026.12.21.2",
   "product_pillars": [
     "code"
   ],
@@ -123,11 +123,11 @@
     "virtual_workflows": {
       "interface-modeling": {
         "label": "Planned Parallel Interface Modeling",
-        "description": "One source-bound Planner partitions modeling work before intent, source, and interface-model workers execute in parallel.",
+        "description": "Independent investigation can accompany acquisition. Modeling uses the verified source snapshot, and implementation uses the resulting model where requested.",
         "nodes": {
           "frontend-replica-planner": {
             "agent_id": "frontend-replica-planner",
-            "description": "Publishes source closure, region ownership, modeling contract, and acceptance allocation.",
+            "description": "Identifies available sources, acquisition needs, ownership and acceptance.",
             "depends_on": []
           },
           "frontend-replica-intent-analyst": {
@@ -148,18 +148,18 @@
             "agent_id": "frontend-replica-interface-modeler",
             "description": "Produces the planned interface model and mapping evidence.",
             "depends_on": [
-              "frontend-replica-planner"
+              "frontend-replica-source-researcher"
             ]
           }
         }
       },
       "source-replica": {
         "label": "Planned Parallel Source Replica",
-        "description": "One source-bound Planner partitions the complete replica before repository, source, modeling, workload, implementation, and intent workers execute in parallel.",
+        "description": "Independent investigation can accompany acquisition. Modeling uses the verified source snapshot, and implementation uses the resulting model where requested.",
         "nodes": {
           "frontend-replica-planner": {
             "agent_id": "frontend-replica-planner",
-            "description": "Publishes source closure, target region ownership, implementation contract, and acceptance allocation.",
+            "description": "Identifies available sources, acquisition needs, ownership and acceptance.",
             "depends_on": []
           },
           "frontend-replica-explorer": {
@@ -187,7 +187,7 @@
             "agent_id": "frontend-replica-interface-modeler",
             "description": "Produces the planned interface mapping and component contract.",
             "depends_on": [
-              "frontend-replica-planner"
+              "frontend-replica-source-researcher"
             ]
           },
           "frontend-replica-workload-analyst": {
@@ -201,7 +201,7 @@
             "agent_id": "frontend-replica-implementer",
             "description": "Implements assigned regions and captures its own real rendered comparison evidence.",
             "depends_on": [
-              "frontend-replica-planner"
+              "frontend-replica-interface-modeler"
             ]
           }
         }

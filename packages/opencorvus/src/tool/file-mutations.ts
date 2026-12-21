@@ -6,13 +6,33 @@ import { FileTime } from "@/file/time"
 import { FileWriteConflictError } from "@/file/content-revision"
 import type { Tool } from "./tool"
 
-type Undo = { file: string; restore: () => Promise<void> }
-type Stamp = { identity: string; revision: string; mode: number }
+type Undo = { file: string; published: boolean; restore: () => Promise<void> }
+
+function intent(actions: Undo[], file: string, restore: Undo["restore"]) {
+  const entry = { file, published: false, restore }
+  actions.push(entry)
+  return () => {
+    entry.published = true
+  }
+}
+type Stamp = { identity: string; renameIdentity: string; revision: string; mode: number }
 
 export function mutationStamp(stat: BigIntStats): Stamp {
   const kind = stat.isFile() ? "file" : stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "directory" : "other"
   return {
     identity: [kind, stat.dev, stat.ino, stat.birthtimeNs].join(":"),
+    // Windows can tunnel a recently deleted destination's creation time
+    // across rename. Bind the staged file ID, mode, size and last write
+    // across this transition only. Full snapshots retain creation time.
+    renameIdentity: [
+      kind,
+      stat.dev,
+      stat.ino,
+      stat.mode,
+      stat.size,
+      stat.mtimeNs,
+      process.platform === "win32" ? undefined : stat.birthtimeNs,
+    ].join(":"),
     revision: [stat.mode, stat.size, stat.ctimeNs, stat.mtimeNs].join(":"),
     mode: Number(stat.mode),
   }
@@ -49,6 +69,7 @@ async function rollback(error: unknown, actions: Undo[]): Promise<never> {
   const failures: { file: string; cause: unknown }[] = []
   while (actions.length) {
     const action = actions.pop()!
+    if (!action.published) continue
     try {
       await action.restore()
       restored.push(action.file)
@@ -109,33 +130,104 @@ async function verify(files: ToolFiles, file: string, expected: Revision) {
     throw mutationConflict(file)
 }
 
-async function exclusive(files: ToolFiles, file: string, bytes: Uint8Array, mode?: number) {
+// Before the first complete snapshot, reconcile only the identity and bytes
+// supplied by this publication. Once verified, require the full revision.
+type Publication = {
+  target: string
+  parent: string
+  link?: Stamp
+  staged?: Stamp
+  bytes: Uint8Array
+  verified?: Revision
+}
+
+async function reconcile(files: ToolFiles, file: string, publication: Publication) {
+  if (publication.verified) {
+    await verify(files, file, publication.verified)
+    return publication.verified
+  }
+  const current = await snapshot(files, file, !!publication.link)
+  if (
+    current.parent !== publication.parent ||
+    current.target !== publication.target ||
+    (publication.link && (!current.link || !same(publication.link, current.link))) ||
+    (publication.staged && current.stamp.renameIdentity !== publication.staged.renameIdentity) ||
+    !current.bytes.equals(publication.bytes)
+  )
+    throw mutationConflict(file)
+  publication.verified = current
+  return current
+}
+
+async function exclusive(
+  files: ToolFiles,
+  file: string,
+  bytes: Uint8Array,
+  mode?: number,
+  journal?: { undo: Undo[]; onRemove: () => void; signal: AbortSignal },
+) {
+  const undo = journal?.undo ?? []
+  const publication: Publication = { target: file, parent: await parentIdentity(files, file), bytes }
+  const published = intent(undo, file, async () => {
+    await reconcile(files, file, publication)
+    await files.rm(file)
+    journal?.onRemove()
+  })
+  journal?.signal.throwIfAborted()
   try {
     await files.writeFile(file, bytes, { flag: "wx", ...(mode === undefined ? {} : { mode: mode & 0o777 }) })
+    published()
   } catch (error) {
-    // A failed exclusive write can leave a prefix. Without a successful
-    // publication receipt its current pathname is not safe to unlink.
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error
+    // An incomplete exclusive write has no trustworthy identity.
     if (await leaf(files, file)) throw new FileRollbackError(error, [], [{ file, cause: mutationConflict(file) }])
     throw error
   }
-  const written = await snapshot(files, file, false)
-  if (!written.bytes.equals(bytes)) throw mutationConflict(file)
-  return written
+  try {
+    const stat = await leaf(files, file)
+    if (!stat?.isFile()) throw mutationConflict(file)
+    publication.staged = mutationStamp(stat)
+    await reconcile(files, file, publication)
+    return publication
+  } catch (error) {
+    return rollback(error, undo)
+  }
 }
 
-async function replace(files: ToolFiles, file: string, expected: Revision, bytes: Uint8Array, signal?: AbortSignal) {
+async function replace(
+  files: ToolFiles,
+  file: string,
+  expected: Revision,
+  bytes: Uint8Array,
+  journal?: { undo: Undo[]; onRestore: () => void; signal: AbortSignal },
+  mode = expected.stamp.mode,
+): Promise<Publication> {
   const staged = path.join(path.dirname(expected.target), `.oc-write-${randomUUID()}.tmp`)
-  const candidate = await exclusive(files, staged, bytes, expected.stamp.mode)
+  const candidate = (await exclusive(files, staged, bytes, mode)).verified!
+  const publication: Publication = {
+    target: expected.target,
+    parent: expected.parent,
+    link: expected.link,
+    staged: candidate.stamp,
+    bytes,
+  }
+  const undo = journal?.undo ?? []
+  const published = intent(undo, file, async () => {
+    const current = await reconcile(files, file, publication)
+    await replace(files, file, current, expected.bytes, undefined, expected.stamp.mode)
+    journal?.onRestore()
+  })
   try {
     await verify(files, staged, candidate)
     await verify(files, file, expected)
-    signal?.throwIfAborted()
+    journal?.signal.throwIfAborted()
     await files.rename(staged, expected.target)
+    published()
   } catch (error) {
     return rollback(error, [
       {
         file: staged,
+        published: true,
         restore: async () => {
           await verify(files, staged, candidate)
           await files.rm(staged)
@@ -143,21 +235,20 @@ async function replace(files: ToolFiles, file: string, expected: Revision, bytes
       },
     ])
   }
-  const committed = await snapshot(files, file, !!expected.link)
-  if (
-    committed.stamp.identity !== candidate.stamp.identity ||
-    committed.parent !== expected.parent ||
-    committed.target !== expected.target ||
-    !committed.bytes.equals(bytes)
-  )
-    throw mutationConflict(file)
-  return committed
+  try {
+    await reconcile(files, file, publication)
+    return publication
+  } catch (error) {
+    // Recovery itself must not recursively try to undo a restoration.
+    if (!journal) throw error
+    return rollback(error, undo)
+  }
 }
 
 export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "sessionID" | "messageID" | "abort">) {
   const undo: Undo[] = []
   const planned = new Map<string, Revision>()
-  const published = new Map<string, Revision>()
+  const published = new Map<string, Publication>()
   async function observe(file: string, follow = true) {
     const current = await snapshot(files, file, follow)
     planned.set(file, current)
@@ -171,56 +262,63 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
   }
   return {
     observe,
-    journal(file: string, restore: Undo["restore"]) {
-      undo.push({ file, restore })
+    intent(file: string, restore: Undo["restore"]) {
+      return intent(undo, file, restore)
     },
-    async assertPublished(file: string) {
-      const current = published.get(file)
-      if (!current) throw mutationConflict(file)
-      await verify(files, file, current)
+    async format<T>(file: string, format: () => Promise<T>) {
+      const publication = published.get(file)
+      if (!publication) throw mutationConflict(file)
+      const before = await reconcile(files, file, publication)
       ctx.abort.throwIfAborted()
+      const result = await format()
+      if (result) {
+        // A real formatter may atomically replace the inode, including on
+        // warning. The checkpoint and the undo action share this exact read.
+        const after = await snapshot(files, file, !!before.link)
+        if (
+          after.parent !== before.parent ||
+          after.target !== before.target ||
+          (before.link && (!after.link || !same(before.link, after.link)))
+        )
+          throw mutationConflict(file)
+        publication.verified = after
+      } else {
+        await verify(files, file, before)
+      }
+      ctx.abort.throwIfAborted()
+      return { formatted: result, afterBytes: Buffer.from(publication.verified!.bytes) }
     },
     async create(file: string, bytes: Uint8Array) {
       ctx.abort.throwIfAborted()
-      const parent = await parentIdentity(files, file)
-      ctx.abort.throwIfAborted()
-      const written = await exclusive(files, file, bytes)
-      if (written.parent !== parent) throw mutationConflict(file)
-      published.set(file, written)
-      undo.push({
-        file,
-        restore: async () => {
-          await verify(files, file, written)
-          await files.rm(file)
-          FileTime.forget(ctx.sessionID, file)
-        },
+      const written = await exclusive(files, file, bytes, undefined, {
+        undo,
+        signal: ctx.abort,
+        onRemove: () => FileTime.forget(ctx.sessionID, file),
       })
+      published.set(file, written)
     },
     async update(file: string, before: Buffer, after: Uint8Array) {
       const entry = await original(file, before, true)
-      const written = await replace(files, file, entry, after, ctx.abort)
-      published.set(file, written)
-      undo.push({
-        file,
-        restore: async () => {
-          await replace(files, file, written, entry.bytes)
-          FileTime.read(ctx.sessionID, file, entry.bytes, ctx.messageID)
-        },
+      const written = await replace(files, file, entry, after, {
+        undo,
+        signal: ctx.abort,
+        onRestore: () => FileTime.read(ctx.sessionID, file, entry.bytes, ctx.messageID),
       })
+      published.set(file, written)
     },
     async remove(file: string, before: Buffer) {
       const entry = await original(file, before, false)
       await verify(files, file, entry)
+      const removed = intent(undo, file, async () => {
+        await verifyAbsent(files, file, entry.parent)
+        await exclusive(files, file, entry.bytes, entry.stamp.mode)
+        FileTime.read(ctx.sessionID, file, entry.bytes, ctx.messageID)
+      })
       ctx.abort.throwIfAborted()
       await files.rm(file)
-      undo.push({
-        file,
-        restore: async () => {
-          await verifyAbsent(files, file, entry.parent)
-          await exclusive(files, file, entry.bytes, entry.stamp.mode)
-          FileTime.read(ctx.sessionID, file, entry.bytes, ctx.messageID)
-        },
-      })
+      removed()
+      published.delete(file)
+      await verifyAbsent(files, file, entry.parent)
     },
     rollback: (error: unknown) => rollback(error, undo),
   }

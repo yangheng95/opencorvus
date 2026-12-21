@@ -878,7 +878,13 @@ export namespace Database {
     return effectOwnerContext.without(() => ctx.without(fn))
   }
 
-  export function effect(fn: () => any | Promise<any>) {
+  export function effect(callback: () => unknown) {
+    // Effects own completion, never the callback's return value. Keep
+    // synchronous effects synchronous and propagate asynchronous failures.
+    const fn = () => {
+      const result = callback()
+      if (isPromiseLike(result)) return Promise.resolve(result).then(() => undefined)
+    }
     assertEffectAdmission("Database.effect")
     assertLifecycleUnowned("Database.effect")
     const active = ctx.tryUse()

@@ -278,7 +278,8 @@ function project(db: Database.TxOrDb, owner: GoalOwner, goalID?: string): GoalEx
     const boundary = goalOwnerBoundary(owner, last?.seq ?? created.seq)
     if (boundary) {
       status = "paused"
-      reason = boundary
+      const archived = update?.status === "paused" && reason === "owner_archived" && last?.payload?.author === "owner-control"
+      if (!archived || boundary !== "mission_closed") reason = boundary
     } else if (
       status === "active" &&
       ((tokenBudget !== undefined && tokensUsed >= tokenBudget) ||

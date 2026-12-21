@@ -1,4 +1,5 @@
-import type { HabitGuardReview } from "@opencorvus-ai/sdk"
+import type { MessageFacts } from "./event-identity"
+import type { EventMessagePartDelta, HabitGuardReview, SessionConversationResponse, TaskConversationResponse, VisibleMessageWithParts } from "@opencorvus-ai/sdk"
 import { type ResolvedStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { type ContextKind } from "../../utils/message-origin"
 import { type CardStatus, type CardTerminalReason } from "../../store/card-tree"
@@ -210,9 +211,9 @@ export interface SessionThroughputRuntimeState {
   readonly latestSettled: SettledSessionThroughputSnapshot | null
 }
 
-export interface BufferedPartDelta {
-  event: any
-}
+export type BufferedPartDelta = Readonly<Pick<EventMessagePartDelta["properties"],
+  "sessionID" | "messageID" | "partID" | "partType" | "field" | "value"
+>>
 
 export type ProjectionPrerequisiteEntity = "session" | "message" | "part"
 
@@ -253,6 +254,7 @@ export interface RunningReviewPayload {
   sessionID?: string
   agentID: string
   orderKey: string
+  lastChunk?: { orderKey: string; attempt: number; partID: string }
   startedAt: number
   attempt: number
   elapsedMs: number
@@ -317,8 +319,10 @@ export interface HydrateMessageMeta {
   time: number
 }
 
+export type ConversationView = TaskConversationResponse["view"] | SessionConversationResponse["view"]
+
 export interface PreparedConversationView {
-  transcriptByMessageID: Map<string, any>
+  transcriptByMessageID: Map<string, VisibleMessageWithParts & { info: MessageFacts }>
   ordered: HydrateMessageMeta[]
   metadataOnlyMessages: MessageInfo[]
 }

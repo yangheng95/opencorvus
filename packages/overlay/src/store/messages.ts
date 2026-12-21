@@ -1,3 +1,4 @@
+import type { ChatAttachment } from "../services/attachment-reference"
 import { createStore } from "solid-js/store"
 import type { ApiAuthority } from "../services/api"
 
@@ -23,7 +24,7 @@ export type SseConnectionStatus = "idle" | "connecting" | "connected" | "reconne
 const [store, setStore] = createStore({
   sseStatus: "idle" as SseConnectionStatus,
   chatRequest: null as ChatRequestState | null,
-  chatAttachments: [] as any[],
+  chatAttachments: [] as ChatAttachment[],
 })
 
 export { store as messageStore }
@@ -56,6 +57,6 @@ export function retireChatRequestProjection(): void {
   setChatRequest(null)
 }
 
-export function setChatAttachments(attachments: any[]): void {
+export function setChatAttachments(attachments: ChatAttachment[]): void {
   setStore("chatAttachments", Array.isArray(attachments) ? attachments : [])
 }

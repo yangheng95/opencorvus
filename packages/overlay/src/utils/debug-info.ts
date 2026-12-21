@@ -447,9 +447,9 @@ function debugPersistedPlane(label: string, plane: PersistedChatDebugPlane): str
 }
 
 export function buildChatDebugBlob(
-  board: SessionConversationResponse["board"],
+  board: Pick<SessionConversationResponse["board"], "sessionID" | "directory" | "status" | "title">,
   source: BoardSource | null,
-  cardTree: CardTreeStore,
+  cardTree: Pick<CardTreeStore, "cards" | "order">,
   persisted: PersistedChatDebugProjection,
 ): string {
   if (source?.kind !== "session") return ""

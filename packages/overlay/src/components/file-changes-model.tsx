@@ -1,0 +1,520 @@
+import { createCollator, createListState, ListKeyboardDelegate } from "@kobalte/core"
+import { createEffect, createMemo, createSignal, createUniqueId, on } from "solid-js"
+import type { VirtualizerHandle } from "virtua/solid"
+import {
+  changeGroupIdentity,
+  summarizeChangeGroups,
+  type GitReviewActions,
+  type ChangeGroup,
+  type DiffTarget,
+} from "../services/diff"
+import { matchesSearchTerms } from "../services/text-search"
+import { formatNumber, t } from "../utils/i18n"
+import { changeGroupLabel } from "../utils/file-change-summary"
+import { renderedListPageIndex } from "../utils/rendered-list-navigation"
+import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { shortRelativePath } from "../utils/tool"
+import { virtualListPageIndex } from "../utils/virtual-list-navigation"
+import { changeStatusLabel, type FileChange } from "./DiffView"
+import type { SegmentedControlOption } from "./ui/SegmentedControl"
+import {
+  completeReviewFocus,
+  failReviewFocus,
+  pendingReviewFocus,
+  resolveReviewFocusTarget,
+} from "../services/review-focus"
+import {
+  clearReviewItemsViewed,
+  countReviewedItems,
+  findNextUnviewedRowKey,
+  isReviewItemViewed,
+  loadReviewedMap,
+  markAllReviewItemsViewed,
+  reviewItemFingerprint,
+  saveReviewedMap,
+  sortReviewEntries,
+  toggleReviewItemViewed,
+  type ReviewSortMode,
+} from "../utils/review-viewed"
+import {
+  type ChangeStatusFilter, CHANGE_STATUS_FILTERS, type ChangeRowModel, type ChangeSelection, type VisibleGroup,
+  fileSearchText, splitFilePath, groupTitle, diffTargetFromRow,
+} from "./FileChangesView.rows"
+import { VIRTUAL_CHANGE_ROW_THRESHOLD } from "./FileChangesView.virtual"
+
+export interface FileChangesViewProps {
+  git?: GitReviewActions
+  groups: ChangeGroup[]
+  directory: string
+  emptyMessage: string
+  showHeading?: boolean
+  scopeKey?: string
+  groupsSettled?: boolean
+}
+
+export function createFileChangesModel(props: FileChangesViewProps) {
+  const refs: {
+    rowVirtualizer?: VirtualizerHandle
+    filterInputEl?: HTMLInputElement
+    listEl?: HTMLUListElement
+  } = {}
+  let pendingVirtualRowFocus: {
+    list: HTMLUListElement
+    row: ChangeRowModel
+    rows: readonly ChangeRowModel[]
+    scopeKey: string | undefined
+  } | undefined
+  const [selection, setSelection] = createSignal<ChangeSelection>({ key: "", origin: "automatic" })
+  const selectedRowKey = () => selection().key
+  const setSelectedRowKey = (key: string) => setSelection({ key, origin: key ? "reader" : "automatic" })
+  const pinCurrentSelection = () => {
+    const current = selection()
+    if (current.key && current.origin === "automatic") setSelectedRowKey(current.key)
+  }
+  const [filterQuery, setFilterQuery] = createSignal("")
+  const [statusFilter, setStatusFilter] = createSignal<ChangeStatusFilter>("all")
+  const [sortMode, setSortMode] = createSignal<ReviewSortMode>("default")
+  const [hideNonTextFiles, setHideNonTextFiles] = createSignal(false)
+  const [hideReviewed, setHideReviewed] = createSignal(false)
+  const [reviewedMap, setReviewedMap] = createSignal<Record<string, string>>(loadReviewedMap(props.scopeKey || ""))
+  const [fileListVisible, setFileListVisible] = createSignal(true)
+  const [collapsed, setCollapsed] = createSignal(new Set<string>())
+  const showList = () => !!props.git || allRows().length > 1
+  const toggleScope = (key: string) => setCollapsed(current => {
+    const next = new Set(current)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
+  const fileControlsID = createUniqueId()
+  const fileListID = createUniqueId()
+  const filterKeyboardHintID = createUniqueId()
+  const sharedVirtualGroupID = createUniqueId()
+  const resetFilters = () => {
+    setFilterQuery("")
+    setStatusFilter("all")
+    setSortMode("default")
+    setHideNonTextFiles(false)
+    setHideReviewed(false)
+  }
+  const clearFilters = () => {
+    resetFilters()
+    setFileListVisible(true)
+    window.requestAnimationFrame(() => {
+      if (refs.listEl?.isConnected) refs.listEl.focus()
+    })
+  }
+
+  createEffect(
+    on(
+      () => props.scopeKey,
+      (scopeKey) => {
+        resetFilters()
+        setReviewedMap(loadReviewedMap(scopeKey || ""))
+        setSelectedRowKey("")
+        setFileListVisible(true)
+      },
+      { defer: true },
+    ),
+  )
+
+  const groups = createMemo<ChangeGroup[]>(() =>
+    props.groups.filter((group) => group.gitScope || group.changes.length > 0 || (group.unavailableReceipts?.length ?? 0) > 0),
+  )
+  const files = createMemo<FileChange[]>(() => groups().flatMap((group) => group.changes))
+  const summary = createMemo(() => summarizeChangeGroups(groups()))
+  const hasGroupLabels = createMemo(
+    () => !!props.git || groups().length > 1 || groups().some((group) => !!group.sessionID || !!group.agentID),
+  )
+  const summaryCommitRef = createMemo(() => {
+    const refs = [
+      ...new Set(
+        groups()
+          .map((group) => group.commitRef)
+          .filter((ref): ref is string => !!ref),
+      ),
+    ]
+    return refs.length === 1 ? refs[0] : ""
+  })
+  const scopedGroupKey = (group: ChangeGroup) => JSON.stringify([props.scopeKey ?? "", changeGroupIdentity(group)])
+  const allRows = createMemo<ChangeRowModel[]>(() => {
+    let index = 0
+    return groups().flatMap((group) => {
+      const label = changeGroupLabel(group)
+      const title = groupTitle(group)
+      const groupKey = scopedGroupKey(group)
+      return group.changes.map((item) => {
+        const path = splitFilePath(item.file)
+        const fileName = filePathLabel(path.fileName)
+        const pathLabel = filePathLabel(item.file)
+        const directory = item.previousPath
+          ? t("files.rename_from", { path: filePathLabel(shortRelativePath(item.previousPath, props.directory)) })
+          : filePathLabel(path.directory)
+        const status = changeStatusLabel(item.status, item.previousPath)
+        const physicalStatus = changeStatusLabel(item.status)
+        const row: ChangeRowModel = {
+          group,
+          groupKey,
+          item,
+          key: JSON.stringify([groupKey, item.file]),
+          index,
+          fileName,
+          pathLabel,
+          directory,
+          groupLabel: label,
+          groupTitle: title,
+          searchText: fileSearchText(
+            [
+              item.file, item.openPath, item.previousPath ?? "",
+              fileName, pathLabel, directory, filePathLabel(item.openPath),
+              status, physicalStatus, label, title,
+            ].join(" "),
+          ),
+        }
+        index += 1
+        return row
+      })
+    })
+  })
+  const rowFingerprint = (row: ChangeRowModel) => reviewItemFingerprint(row.item)
+  const isRowViewed = (row: ChangeRowModel) => isReviewItemViewed(reviewedMap(), row.item.file, rowFingerprint(row))
+  const reviewedCount = createMemo(() =>
+    countReviewedItems(
+      allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) })),
+      reviewedMap(),
+    ),
+  )
+
+  const filteredRows = createMemo<ChangeRowModel[]>(() => {
+    const query = fileSearchText(filterQuery().trim())
+    const status = statusFilter()
+    const hideDone = hideReviewed()
+    const reviewed = reviewedMap()
+    const matched = allRows().filter((row) => {
+      if (status !== "all" && (row.item.status ?? "changed") !== status) return false
+      if (hideNonTextFiles() && row.item.isText === false) return false
+      if (hideDone && isReviewItemViewed(reviewed, row.item.file, rowFingerprint(row))) return false
+      if (query && !matchesSearchTerms(query, [row.searchText])) return false
+      return true
+    })
+    const mode = sortMode()
+    if (mode === "default") return matched
+    return sortReviewEntries(
+      matched.map((row) => ({
+        row,
+        index: row.index,
+        file: row.item.file,
+        additions: row.item.additions,
+        deletions: row.item.deletions,
+      })),
+      mode,
+    ).map((entry) => entry.row)
+  })
+
+  const markAllReviewed = () => {
+    const targets = allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) }))
+    if (targets.length === 0) return
+    const nextMap = markAllReviewItemsViewed(reviewedMap(), targets)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+  }
+
+  const resetAllReviewed = () => {
+    const keys = allRows().map((row) => row.item.file)
+    if (keys.length === 0) return
+    const nextMap = clearReviewItemsViewed(reviewedMap(), keys)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+  }
+
+  const toggleRowViewed = (row: ChangeRowModel, advanceOnMark = false) => {
+    const fp = rowFingerprint(row)
+    const currentMap = reviewedMap()
+    const wasViewed = isReviewItemViewed(currentMap, row.item.file, fp)
+    const nextMap = toggleReviewItemViewed(currentMap, row.item.file, fp)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+    if (!wasViewed && advanceOnMark) {
+      const nextKey = findNextUnviewedRowKey(
+        filteredRows().map((candidate) => ({
+          rowKey: candidate.key,
+          fileKey: candidate.item.file,
+          fingerprint: rowFingerprint(candidate),
+        })),
+        row.key,
+        nextMap,
+      )
+      if (nextKey) setSelectedRowKey(nextKey)
+    }
+  }
+  const visibleGroups = createMemo<VisibleGroup[]>(() => {
+    const byGroup = new Map<string, ChangeRowModel[]>()
+    for (const row of filteredRows()) {
+      const bucket = byGroup.get(row.groupKey) ?? []
+      bucket.push(row)
+      byGroup.set(row.groupKey, bucket)
+    }
+    return groups().flatMap((group) => {
+      const key = scopedGroupKey(group)
+      const rows = byGroup.get(key) ?? []
+      if (rows.length === 0 && !group.gitScope) return []
+      return [{ key, group, label: changeGroupLabel(group), title: groupTitle(group), rows }]
+    })
+  })
+  const filteredByKey = createMemo(() => new Map(filteredRows().map(row => [row.key, row])))
+  const statusCounts = createMemo<Record<ChangeStatusFilter, number>>(() => {
+    const counts: Record<ChangeStatusFilter, number> = {
+      all: 0,
+      changed: 0,
+      modified: 0,
+      added: 0,
+      deleted: 0,
+    }
+    for (const row of allRows()) {
+      counts.all += 1
+      counts[row.item.status ?? "changed"] += 1
+    }
+    return counts
+  })
+  const shouldShowFilter = createMemo(() => allRows().length > 0)
+  const shouldVirtualizeRows = createMemo(() => !props.git && filteredRows().length > VIRTUAL_CHANGE_ROW_THRESHOLD)
+  const sharedVirtualGroup = createMemo(() => {
+    if (!shouldVirtualizeRows() || !hasGroupLabels() || visibleGroups().length !== 1) return
+    return visibleGroups()[0]
+  })
+  const selectedKeys = createMemo(() => (selectedRowKey() ? [selectedRowKey()] : []))
+  const disallowEmptySelection = () => filteredRows().length > 0
+  const listState = createListState({
+    selectionMode: "single",
+    selectedKeys,
+    onSelectionChange: (keys) => setSelectedRowKey([...keys][0] ?? ""),
+    disallowEmptySelection,
+    dataSource: filteredRows,
+    getKey: () => (row: ChangeRowModel) => row.key,
+    getTextValue: () => (row: ChangeRowModel) => row.searchText,
+  })
+  const selectedRow = createMemo(() => allRows().find((row) => row.key === selectedRowKey()) || null)
+  const selectedDiffTarget = createMemo<DiffTarget | null>(() => {
+    const row = selectedRow()
+    return row ? diffTargetFromRow(row) : null
+  })
+  const statusFilterLabel = (status: ChangeStatusFilter): string =>
+    status === "all" ? t("files.status.all") : changeStatusLabel(status === "changed" ? undefined : status)
+  const statusFilterOptions = createMemo<SegmentedControlOption<ChangeStatusFilter>[]>(() =>
+    CHANGE_STATUS_FILTERS.map((status) => ({
+      value: status,
+      label: (
+        <>
+          <span class="changes-status-option-label">{statusFilterLabel(status)}</span>
+          <span class="changes-status-option-count" aria-hidden="true">
+            {formatNumber(statusCounts()[status])}
+          </span>
+        </>
+      ),
+      tone: status === "added" ? "ok" : status === "deleted" ? "bad" : status === "modified" ? "accent" : "neutral",
+      title: status === "changed"
+        ? t("files.status.changed_hint")
+        : status === "modified"
+          ? t("files.status.modified_hint")
+          : statusFilterLabel(status),
+    })),
+  )
+
+  createEffect(() => {
+    const rows = filteredRows()
+    const current = selection()
+    if (rows.length === 0) {
+      if (current.key) setSelection({ key: "", origin: "automatic" })
+      return
+    }
+    const selected = rows.find((row) => row.key === current.key)
+    const readable = rows.find((row) => row.item.evidence.kind === "complete" && row.item.isText === true)
+    if (
+      selected && (current.origin === "reader" || !readable ||
+        (selected.item.evidence.kind === "complete" && selected.item.isText === true))
+    ) return
+    const initial = readable ?? rows[0]!
+    if (current.key !== initial.key) setSelection({ key: initial.key, origin: "automatic" })
+  })
+
+  const selectRow = (row: ChangeRowModel) => setSelectedRowKey(row.key)
+  const selectedRowPosition = createMemo(() => {
+    const key = selectedRowKey()
+    if (!key) return -1
+    return filteredRows().findIndex((row) => row.key === key)
+  })
+  const selectAdjacentRow = (delta: -1 | 1) => {
+    const rows = filteredRows()
+    if (rows.length <= 1) return
+    const current = selectedRowPosition()
+    const nextIndex = current < 0 ? 0 : (current + delta + rows.length) % rows.length
+    const next = rows[nextIndex]
+    if (next) setSelectedRowKey(next.key)
+  }
+
+  const renderedRow = (row: ChangeRowModel) => refs.listEl?.querySelector<HTMLElement>(`#change-row-${row.index}`)
+  const scrollRenderedRowIntoView = (row: ChangeRowModel) => {
+    renderedRow(row)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }
+
+  const keyByPage = (key: string, direction: -1 | 1) => {
+    const rows = filteredRows()
+    const index = rows.findIndex((row) => row.key === key)
+    const adjacent = index + direction
+    if (index < 0 || !rows[adjacent]) return
+
+    if (shouldVirtualizeRows()) {
+      const virtualizer = refs.rowVirtualizer
+      if (!virtualizer) return
+      return rows[virtualListPageIndex(virtualizer, index, rows.length, direction)]?.key
+    }
+
+    const list = refs.listEl
+    if (!list) return
+    const stickyInset = Number.parseFloat(getComputedStyle(list).scrollPaddingBlockStart) || 0
+    const target = renderedListPageIndex(
+      index,
+      rows.length,
+      direction,
+      list.clientHeight - stickyInset,
+      (position) => renderedRow(rows[position]!)?.getBoundingClientRect(),
+    )
+    return target === undefined ? undefined : rows[target]?.key
+  }
+  const keyboardDelegate = Object.assign(
+    new ListKeyboardDelegate(listState.collection, () => refs.listEl, createCollator({ usage: "search", sensitivity: "base" })),
+    {
+      getKeyPageAbove: (key: string) => keyByPage(key, -1),
+      getKeyPageBelow: (key: string) => keyByPage(key, 1),
+    },
+  )
+
+  const focusExactRow = (row: ChangeRowModel) => {
+    resetFilters()
+    setFileListVisible(true)
+    setSelectedRowKey(row.key)
+    window.requestAnimationFrame(() => {
+      const position = filteredRows().findIndex((candidate) => candidate.key === row.key)
+      if (position >= 0 && shouldVirtualizeRows()) refs.rowVirtualizer?.scrollToIndex(position)
+      window.requestAnimationFrame(() => {
+        const current = allRows().find((candidate) => candidate.key === row.key)
+        if (current) scrollRenderedRowIntoView(current)
+      })
+    })
+  }
+
+  createEffect(() => {
+    const request = pendingReviewFocus()
+    if (!request || request.target.taskID !== props.scopeKey) return
+    const target = resolveReviewFocusTarget(groups(), request.target)
+    if (target) {
+      const row = allRows().find(
+        (candidate) => candidate.group.id === target.groupID && candidate.item.file === target.filePath,
+      )
+      if (!row) throw new Error(`Resolved Review target has no canonical row: ${target.groupID}:${target.filePath}`)
+      focusExactRow(row)
+      completeReviewFocus(request.id)
+      return
+    }
+    if (props.groupsSettled ?? true) failReviewFocus(request.id)
+  })
+
+  const canBrowseFilterResults = () => Boolean(filterQuery().trim()) && filteredRows().length > 0
+
+  const focusFilterInput = () => {
+    if (!shouldShowFilter()) return false
+    refs.filterInputEl?.focus()
+    refs.filterInputEl?.select()
+    return true
+  }
+
+  const currentVirtualRowFocus = () => {
+    const request = pendingVirtualRowFocus
+    if (!request) return
+    if (
+      request.list !== refs.listEl || !request.list.isConnected || !fileListVisible() ||
+      request.list.ownerDocument.activeElement !== request.list ||
+      request.scopeKey !== props.scopeKey || request.rows !== filteredRows()
+    ) {
+      pendingVirtualRowFocus = undefined
+      return
+    }
+    return request
+  }
+
+  const settleVirtualRowFocus = (): void => {
+    const request = currentVirtualRowFocus()
+    if (!request) return
+    const target = renderedRow(request.row)
+    if (!target || getComputedStyle(target).visibility !== "visible") return
+    const rowBox = target.getBoundingClientRect()
+    const viewport = request.list.getBoundingClientRect()
+    if (!rowBox.height || rowBox.bottom <= viewport.top || rowBox.top >= viewport.bottom) return
+    if (rowBox.height <= viewport.height && (rowBox.top < viewport.top - 1 || rowBox.bottom > viewport.bottom + 1)) return
+    pendingVirtualRowFocus = undefined
+    target.focus({ preventScroll: true })
+  }
+
+  const onListShortcutKeyDown = (event: KeyboardEvent) => {
+    if (!event.defaultPrevented && !event.isComposing && event.target === refs.listEl && (event.key === "Enter" || event.key === " ")) {
+      const request = currentVirtualRowFocus()
+      if (request) {
+        event.preventDefault()
+        selectRow(request.row)
+        return
+      }
+    }
+    if (event.key === "/" || (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey))) {
+      if (focusFilterInput()) event.preventDefault()
+    }
+  }
+
+  const scrollToFocusedRow = (key: string) => {
+    const rows = filteredRows()
+    const position = rows.findIndex((row) => row.key === key)
+    pendingVirtualRowFocus = undefined
+    if (position < 0) return
+    const row = rows[position]!
+    if (!shouldVirtualizeRows()) {
+      scrollRenderedRowIntoView(row)
+      return
+    }
+    const list = refs.listEl
+    const active = list?.ownerDocument.activeElement
+    const target = renderedRow(row)
+    if (list && active && list.contains(active) && (!target || getComputedStyle(target).visibility !== "visible")) {
+      // The list survives the jump even when the old focused option leaves the virtual window.
+      pendingVirtualRowFocus = { list, row, rows, scopeKey: props.scopeKey }
+      list.focus({ preventScroll: true })
+    }
+    refs.rowVirtualizer?.scrollToIndex(position)
+    if (pendingVirtualRowFocus) queueMicrotask(settleVirtualRowFocus)
+  }
+
+  const onFilterKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return
+    event.preventDefault()
+    if (filterQuery()) {
+      setFilterQuery("")
+      refs.filterInputEl?.select()
+      return
+    }
+    refs.listEl?.focus()
+  }
+
+  const cancelVirtualRowFocus = () => {
+    pendingVirtualRowFocus = undefined
+  }
+
+  return {
+    refs, cancelVirtualRowFocus, pinCurrentSelection, filterQuery, setFilterQuery, statusFilter, setStatusFilter,
+    sortMode, setSortMode, hideNonTextFiles, setHideNonTextFiles, hideReviewed, setHideReviewed, fileListVisible,
+    setFileListVisible, collapsed, showList, toggleScope, fileControlsID, fileListID, filterKeyboardHintID,
+    sharedVirtualGroupID, clearFilters, groups, files, summary, hasGroupLabels, summaryCommitRef, allRows,
+    isRowViewed, reviewedCount, filteredRows, markAllReviewed, resetAllReviewed, toggleRowViewed, visibleGroups,
+    filteredByKey, shouldShowFilter, shouldVirtualizeRows, sharedVirtualGroup, disallowEmptySelection, listState,
+    selectedRow, selectedDiffTarget, statusFilterOptions, selectRow, selectedRowPosition, selectAdjacentRow,
+    keyboardDelegate, canBrowseFilterResults, settleVirtualRowFocus, onListShortcutKeyDown, scrollToFocusedRow,
+    onFilterKeyDown,
+  }
+}

@@ -45,7 +45,7 @@ export async function renderSkeletonCssBundle(
     base.push("")
   }
   if (computedRules.length > 0) {
-    base.push("/* Browser computed-style evidence rules keyed by source node id. */")
+    base.push(COMPUTED_STYLE_HEADER)
     base.push(...computedRules)
   }
   const reachableRules = rules.filter((rule) => rule.reachable).length
@@ -278,4 +278,11 @@ function addIndex(index: Map<string, string[]>, key: string, nodeId: string): vo
   const list = index.get(key) ?? []
   list.push(nodeId)
   index.set(key, list)
+}
+
+const COMPUTED_STYLE_HEADER = "/* Browser computed-style evidence rules keyed by source node id. */"
+
+export function countComputedStyleRules(criticalCss: string): number {
+  const emitted = criticalCss.split(COMPUTED_STYLE_HEADER)[1] ?? ""
+  return (emitted.match(/^\[data-source-node-id=/gm) ?? []).length
 }

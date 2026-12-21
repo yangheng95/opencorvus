@@ -717,6 +717,26 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       throw new DeclarativeHookBlockedError(event, hookName, reason)
     }
 
+    const outcome = (result: HookExecutionResult) => {
+      const fields = { event, hookName, source, async: entry.async === true }
+      if (result.timedOut) {
+        const timeoutMs = entry.timeout_ms ?? DEFAULT_TIMEOUT_MS
+        log.warn("declarative hook timed out", { ...fields, timeoutMs })
+        return { block: entry.fail_closed ? `Hook timed out after ${timeoutMs}ms` : undefined }
+      }
+      if (result.exitCode === 0) return
+      if (result.exitCode === null) {
+        log.info("declarative hook cancelled", fields)
+        return { block: undefined }
+      }
+      log.warn("declarative hook exited non-zero", {
+        ...fields, exitCode: result.exitCode, stderr: sliceUtf16(result.stderr, 0, MAX_LOG_PREVIEW_CHARS),
+      })
+      const reason = result.stderr || result.stdout || (result.exitCode === 2
+        ? "Blocked by declarative hook (exit code 2)" : `Hook exited with code ${result.exitCode}`)
+      return { block: result.exitCode === 2 || entry.fail_closed ? reason : undefined }
+    }
+
     if (entry.async === true) {
       let reservation: ReturnType<typeof RuntimeExecutionSettlement.reserve>
       try {
@@ -741,7 +761,10 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         payload,
         projectDir: input.projectDir,
         sessionID,
-        signal: reservation.signal,
+        signal: signal ? AbortSignal.any([signal, reservation.signal]) : reservation.signal,
+      }).then(result => {
+        // Detached observations share cancellation and diagnostics, never decision authority.
+        outcome(result)
       }).catch((err) => {
         log.warn("async declarative hook failed", {
           event,
@@ -765,39 +788,9 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
     // A cancelled observation cannot change the outcome already returned by the tool.
     if (signal?.aborted) break
 
-    if (result.timedOut) {
-      log.warn("declarative hook timed out", {
-        event,
-        hookName,
-        source,
-        timeoutMs: entry.timeout_ms ?? DEFAULT_TIMEOUT_MS,
-      })
-      if (entry.fail_closed) {
-        const action = handleHookBlock(`Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`)
-        if (action === "recorded") break
-      }
-      continue
-    }
-
-    if (result.exitCode === 2) {
-      const reason = result.stderr || result.stdout || "Blocked by declarative hook (exit code 2)"
-      if (handleHookBlock(reason) === "recorded") break
-      continue
-    }
-
-    if (result.exitCode !== 0) {
-      log.warn("declarative hook exited non-zero", {
-        event,
-        hookName,
-        source,
-        exitCode: result.exitCode,
-        stderr: sliceUtf16(result.stderr, 0, MAX_LOG_PREVIEW_CHARS),
-      })
-      if (entry.fail_closed) {
-        const reason = result.stderr || result.stdout || `Hook exited with code ${result.exitCode}`
-        const action = handleHookBlock(reason)
-        if (action === "recorded") break
-      }
+    const failure = outcome(result)
+    if (failure) {
+      if (failure.block && handleHookBlock(failure.block) === "recorded") break
       continue
     }
 

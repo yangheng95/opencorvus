@@ -9,6 +9,7 @@ import type { BrowserPreviewNativeNavigationAction } from "../services/host-tran
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/command-menu-surface"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { detectedPortsForDirectory } from "../services/detected-ports"
+import { captureApiAuthority } from "../services/api"
 import { nativeOpen } from "../utils/native"
 import { createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
 import { createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionCard"
@@ -485,7 +486,7 @@ export function createBrowserNavigation(
     () => isLive() || (browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable()) || webEmbedHostMode(),
   )
   const addressExternalOpenSupported = createMemo(
-    () => getHostTransport().capabilities.nativeCommands["open-url"] || typeof window !== "undefined",
+    () => getHostTransport().capabilities.nativeCommands["open-url"],
   )
   const addressActionBusy = createMemo(() => addressSubmitting() || addressExternalOpening())
   const addressInputAvailable = createMemo(
@@ -534,12 +535,48 @@ export function createBrowserNavigation(
     setManualNavigationRequest({ id: ++nextManualNavigationRequestID, url })
   }
 
-  async function openExternalUrl(url: string): Promise<boolean> {
-    if (getHostTransport().capabilities.nativeCommands["open-url"]) {
-      return await nativeOpen(url)
+  const previewOwner = createMemo(() => ({
+    active: panelActive(),
+    authority: captureApiAuthority(),
+    task: props.taskID(),
+    session: props.sessionID(),
+    directory: props.directory(),
+    target: currentTarget(),
+    mode: targetMode(),
+    live: isLive(),
+    displayed: displayedAddress(),
+    address: addressDraft(),
+  }))
+  let opening: ReturnType<typeof previewOwner> | undefined
+  createEffect(() => {
+    const owner = previewOwner()
+    onCleanup(() => {
+      if (opening === owner) {
+        opening = undefined
+        setAddressExternalOpening(false)
+      }
+    })
+  })
+
+  async function openExternalUrl(url: string): Promise<void> {
+    if (!addressExternalOpenAvailable()) return
+    const owner = previewOwner()
+    if (!owner.active) return
+    opening = owner
+    const owns = () => opening === owner && previewOwner() === owner
+    setAddressFeedback(undefined)
+    setAddressExternalOpening(true)
+    try {
+      const opened = await nativeOpen(url)
+      if (owns() && !opened) setAddressFeedback({ key: "external_open_failed" })
+    } catch (error) {
+      if (owns()) setAddressFeedback({ key: "external_open_failed", diagnostic: browserPreviewErrorMessage(error) })
+    } finally {
+      if (owns()) {
+        opening = undefined
+        setAddressExternalOpening(false)
+      }
     }
-    const opened = window.open(url, "_blank", "noopener,noreferrer")
-    return Boolean(opened)
   }
 
   async function openAddressInDefaultBrowser(): Promise<void> {
@@ -548,17 +585,9 @@ export function createBrowserNavigation(
     if (!raw) return
     const url = readAddressInput(raw)
     if (!url) return
-    setAddressFeedback(undefined)
-    try {
-      setAddressDirty(true)
-      setAddressDraft(url)
-      setAddressExternalOpening(true)
-      if (!(await openExternalUrl(url))) setAddressFeedback({ key: "external_open_failed" })
-    } catch (error) {
-      setAddressFeedback({ key: "external_open_failed", diagnostic: browserPreviewErrorMessage(error) })
-    } finally {
-      setAddressExternalOpening(false)
-    }
+    setAddressDirty(true)
+    setAddressDraft(url)
+    await openExternalUrl(url)
   }
 
   createEffect(() => {

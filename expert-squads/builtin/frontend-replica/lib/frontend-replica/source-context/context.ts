@@ -1,4 +1,9 @@
-import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
+import { readCompiledWebpageEvidence } from "../compiled-assets"
+import { pathsOverlap, isChildPath } from "../project-path"
+import {
+  asRecord, collectSkeletonText, rankTextSignals, readArray, readString, readStringArray, readTableRows,
+} from "../project-values"
+import { WebpageCaptureViewport, type CompiledWebpageAssetGraph } from "@opencorvus-ai/plugin"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -71,7 +76,7 @@ export async function prepareWebCloneContext(
   const webpageEvidenceDir = path.resolve(input.webpageEvidenceDir)
   const outputDir = path.resolve(input.outputDir)
   await assertContextInputs(webpageEvidenceDir)
-  if (isSameOrInside(outputDir, webpageEvidenceDir) || isSameOrInside(webpageEvidenceDir, outputDir)) {
+  if (pathsOverlap(outputDir, webpageEvidenceDir) || pathsOverlap(webpageEvidenceDir, outputDir)) {
     throw new Error(`Web clone context outputDir must not overlap webpageEvidenceDir: ${outputDir}`)
   }
 
@@ -81,7 +86,7 @@ export async function prepareWebCloneContext(
     styleTokens,
     styleProfile,
     interactionHints,
-    assetManifest,
+    compiledEvidence,
     skeletonAudit,
     sourceQualityAudit,
     sourceSkeleton,
@@ -91,7 +96,7 @@ export async function prepareWebCloneContext(
     readJson(path.join(webpageEvidenceDir, "source-ir", "style-tokens.json")),
     readJson(path.join(webpageEvidenceDir, "source-ir", "style-profile.json")),
     readJson(path.join(webpageEvidenceDir, "source-ir", "interaction-hints.json")),
-    readJson(path.join(webpageEvidenceDir, "assets", "manifest.json")),
+    readCompiledWebpageEvidence(webpageEvidenceDir),
     readJson(path.join(webpageEvidenceDir, "source-skeleton", "source-skeleton-audit.json")),
     readJson(path.join(webpageEvidenceDir, "source-ir", "source-quality-audit.json")),
     fs.readFile(path.join(webpageEvidenceDir, "source-skeleton", "index.html"), "utf8"),
@@ -102,8 +107,8 @@ export async function prepareWebCloneContext(
     styleTokens,
     styleProfile,
     interactionHints,
-    assetManifest,
     sourceSkeleton,
+    assetManifest: compiledEvidence.assetGraph,
   })
   const stats = {
     components: summary.components.length,
@@ -161,7 +166,7 @@ function buildContextSummary(input: {
   styleTokens: unknown
   styleProfile: unknown
   interactionHints: unknown
-  assetManifest: unknown
+  assetManifest: CompiledWebpageAssetGraph
   sourceSkeleton: string
 }): ContextSummary {
   return {
@@ -176,7 +181,7 @@ function buildContextSummary(input: {
       0,
       80,
     ),
-    assets: readAssets(input.assetManifest),
+    assets: input.assetManifest.assets.map(({ id, kind, path, semanticRole }) => ({ id, kind, path, semanticRole })),
     textSignals: rankTextSignals([
       ...collectNamedStrings(input.contentModel, [
         "headers",
@@ -346,21 +351,12 @@ async function materializeSourceContextTree(input: {
     path.join(input.outputDir, "interaction-states"),
     written,
   )
-  await copyFileIfExists(
-    path.join(input.webpageEvidenceDir, "assets", "manifest.json"),
-    path.join(input.outputDir, "assets", "manifest.json"),
-    written,
-  )
-  await copyDirIfExists(
-    path.join(input.webpageEvidenceDir, "assets", "svg"),
-    path.join(input.outputDir, "assets", "svg"),
-    written,
-  )
-  await copyDirIfExists(
-    path.join(input.webpageEvidenceDir, "assets", "images"),
-    path.join(input.outputDir, "assets", "images"),
-    written,
-  )
+  for (const relative of ["assets/manifest.json", ...input.summary.assets.map((asset) => asset.path)]) {
+    const target = path.join(input.outputDir, relative)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.copyFile(path.join(input.webpageEvidenceDir, relative), target)
+    written.add(target)
+  }
   for (const diagnostic of [
     "page.ir.json",
     "segments.json",
@@ -462,7 +458,7 @@ function renderSourcePackageReadme(webpageEvidenceDir: string, stats: PrepareWeb
     "10. `source-skeleton/critical.css`",
     "11. `source-skeleton/index.html` only as raw evidence for ambiguous DOM order or missing text",
     "",
-    "Use `assets/manifest.json`, `assets/svg/`, and `assets/images/` as reusable sidecars for dense geometry and extracted resources. Reference those files from normal React/Vue/etc. source instead of pasting the payloads inline.",
+    "Use the complete asset inventory in `assets/manifest.json`. Captured scripts are inert evidence only. Never load or execute them.",
     "",
     "Do not mechanically convert `source-skeleton/index.html` into one giant React/Vue/Svelte component. Preserve the structured source skeleton/CSS sidecars and refine modules in place.",
     "",
@@ -566,7 +562,7 @@ async function buildSourceManifestEntries(
   const entries: Array<{ path: string; sha256?: string; bytes?: number; source?: string }> = []
   for (const file of Array.from(written).sort((a, b) => a.localeCompare(b))) {
     const relative = normalizePath(path.relative(outputDir, file))
-    if (!relative || relative.startsWith("..")) continue
+    if (!isChildPath(relative)) throw new Error(`Invalid source manifest path: ${relative}`)
     const stat = await fs.stat(file)
     entries.push({
       path: relative,
@@ -714,23 +710,6 @@ function formatTokenPreview(value: unknown): string | undefined {
   return preview || undefined
 }
 
-function readAssets(assetManifest: unknown): ContextSummary["assets"] {
-  const root = asRecord(assetManifest)
-  const assets = Array.isArray(root.assets) ? root.assets : []
-  return assets
-    .map((item) => {
-      const row = asRecord(item)
-      const id = readString(row.id)
-      const kind = readString(row.kind)
-      const assetPath = readString(row.path)
-      if (!id || !kind || !assetPath) return undefined
-      const semanticRole = readString(row.semanticRole)
-      return semanticRole ? { id, kind, path: assetPath, semanticRole } : { id, kind, path: assetPath }
-    })
-    .filter((asset): asset is { id: string; kind: string; path: string; semanticRole?: string } => Boolean(asset))
-    .slice(0, 240)
-}
-
 function collectNamedStrings(value: unknown, keys: string[], key = ""): string[] {
   if (typeof value === "string") return keys.includes(key) ? [value] : []
   if (Array.isArray(value)) return value.flatMap((item) => collectNamedStrings(item, keys, key))
@@ -740,88 +719,13 @@ function collectNamedStrings(value: unknown, keys: string[], key = ""): string[]
   )
 }
 
-function collectSkeletonText(html: string): string[] {
-  const withoutScripts = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
-  return Array.from(withoutScripts.matchAll(/>([^<>]{2,180})</g), (match) => decodeEntities(match[1] ?? ""))
-}
-
-function rankTextSignals(values: string[]): string[] {
-  const unique = Array.from(new Set(values.map(canonicalText).filter((value): value is string => Boolean(value))))
-  return unique
-    .filter((value) => value.length >= 3 && value.length <= 120)
-    .filter((value) => !/^https?:\/\//i.test(value))
-    .map((value) => ({ value, score: textSignalScore(value) }))
-    .sort((a, b) => b.score - a.score || a.value.length - b.value.length)
-    .map((item) => item.value)
-}
-
-function textSignalScore(value: string): number {
-  let score = Math.min(value.length, 40)
-  if (/\d/.test(value)) score += 40
-  if (/[A-Za-z]\s+[A-Za-z]/.test(value)) score += 20
-  if (/[.%$€¥£]/.test(value)) score += 12
-  if (value.length <= 24) score += 8
-  return score
-}
-
-function canonicalText(value: string): string | undefined {
-  const normalized = decodeEntities(value).replace(/\s+/g, " ").trim()
-  if (!normalized) return undefined
-  if (/^__COMPILED_WEBPAGE_[A-Z_]+_\d+__$/.test(normalized)) return undefined
-  if (/^[{}[\],:;./\\|_-]+$/.test(normalized)) return undefined
-  if (/data:/i.test(normalized)) return undefined
-  return normalized
-}
-
 function readPassed(value: unknown): boolean | undefined {
   const row = asRecord(value)
   return typeof row.passed === "boolean" ? row.passed : undefined
 }
 
-function readStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.map((item) => readString(item)).filter((item): item is string => Boolean(item))
-}
-
-function readTableRows(value: unknown): string[][] {
-  if (!Array.isArray(value)) return []
-  return value
-    .map((row) => (Array.isArray(row) ? row.map((cell) => readString(cell) ?? "") : []))
-    .filter((row) => row.some((cell) => cell.length > 0))
-}
-
-function readArray(value: unknown, key: string): unknown[] {
-  const row = asRecord(value)
-  return Array.isArray(row[key]) ? (row[key] as unknown[]) : []
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
-}
-
-function readString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0
-    ? decodeEntities(value).replace(/\s+/g, " ").trim()
-    : undefined
-}
-
 function readNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined
-}
-
-function decodeEntities(value: string): string {
-  return value
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-}
-
-function isSameOrInside(child: string, parent: string): boolean {
-  const relative = path.relative(parent, child)
-  return relative === "" || (!!relative && !relative.startsWith("..") && !path.isAbsolute(relative))
 }
 
 async function assertContextInputs(webpageEvidenceDir: string): Promise<void> {

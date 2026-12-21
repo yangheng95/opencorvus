@@ -1,10 +1,11 @@
+import type { PatchPart, ToolPart } from "@opencorvus-ai/sdk"
 import { createMemo, createRoot } from "solid-js"
 import { cardTreeStore, type CardNode } from "../store/card-tree"
 import { selectedConversationDirectory } from "../store/board"
-import type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../components/DiffView"
+import type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "./file-change"
 import { changeGroupIdentity, summarizeFileChanges, type ChangeGroup } from "../services/diff"
 import { textComparisonCounts } from "./text-comparison"
-import { record, text, displayPath, toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
+import { record, toolMetadata, text, displayPath, toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
 import { conversationFactsVersion, projectedConversationMessageFacts, type ProjectedMessageFacts } from "../services/tree-writer"
 import { conversationDeferredToolState, conversationToolFileChanges } from "@opencorvus-ai/transport-protocol"
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
@@ -23,8 +24,10 @@ export interface ArtifactFileRow {
   isText?: boolean
   evidence: FileChange["evidence"]
 }
+type ChangePart = ToolPart | PatchPart
+
 export interface FileChangeInput {
-  part: unknown
+  part: ChangePart
   agentID: string
   sessionID?: string
 }
@@ -47,8 +50,8 @@ function unavailable(
     evidence: { kind: "incomplete", reason, receipts: receiptsUnique(receipts) },
   }
 }
-function context(part: Record<string, any>, base: string): ToolReceiptContext | undefined {
-  const deferredState = conversationDeferredToolState(part.state?.metadata)
+function context(part: ChangePart, base: string): ToolReceiptContext | undefined {
+  const deferredState = conversationDeferredToolState(toolMetadata(part))
   return text(part.sessionID) && text(part.messageID) && text(part.id)
     ? {
         sessionID: part.sessionID,
@@ -69,27 +72,30 @@ function equalBatch(left: ProjectedMessageFacts, right: ProjectedMessageFacts): 
     JSON.stringify(left.acceptedInputMessageIDs) === JSON.stringify(right.acceptedInputMessageIDs)
   )
 }
-function isFileUpdate(part: Record<string, any>, change: ToolFileChange): boolean {
+function isFileUpdate(part: ToolPart, change: ToolFileChange): boolean {
   if (change.previousPath !== undefined || (change.status !== undefined && change.status !== "modified")) return false
   if (part.tool === "edit") return true
   if (part.tool !== "apply_patch") return false
   const receipt = change.evidence.receipts.find((source) => "partID" in source)
   if (!receipt || !("fileIndex" in receipt) || typeof receipt.fileIndex !== "number") return false
-  const file = part.state?.metadata?.files?.[receipt.fileIndex]
+  const files = toolMetadata(part)?.files
+  const file: unknown = Array.isArray(files) ? files[receipt.fileIndex] : undefined
   return record(file) && file.type === "update" && file.filePath === change.openPath && file.movePath === undefined
 }
-function isFileCreation(part: Record<string, any>, change: ToolFileChange): boolean {
+function isFileCreation(part: ChangePart, change: ToolFileChange): boolean {
+  if (part.type !== "tool") return false
   if (change.previousPath !== undefined || change.status !== "added" || change.before !== "") return false
   if (part.tool === "write") return true
   if (part.tool !== "apply_patch") return false
   const receipt = change.evidence.receipts.find((source) => "partID" in source)
   if (!receipt || !("fileIndex" in receipt) || typeof receipt.fileIndex !== "number") return false
-  const file = part.state?.metadata?.files?.[receipt.fileIndex]
+  const files = toolMetadata(part)?.files
+  const file: unknown = Array.isArray(files) ? files[receipt.fileIndex] : undefined
   return record(file) && file.type === "add" && file.filePath === change.openPath && file.movePath === undefined
 }
 function normalRelation(
-  left: Record<string, any>,
-  right: Record<string, any>,
+  left: ChangePart,
+  right: ChangePart,
   timeline: readonly ProjectedMessageFacts[],
   positions: ReadonlyMap<string, number>,
   actor: string,
@@ -137,7 +143,8 @@ function normalRelation(
     if ((fact.id === left.messageID && tool.id !== left.id) || (fact.id === right.messageID && tool.id !== right.id))
       return "missing_message_facts"
     const endpointPart = fact.id === left.messageID ? left : fact.id === right.messageID ? right : undefined
-    if (endpointPart && (tool.start !== endpointPart.state?.time?.start || tool.end !== endpointPart.state?.time?.end))
+    const time = endpointPart?.type === "tool" ? endpointPart.state?.time : undefined
+    if (endpointPart && (tool.start !== time?.start || tool.end !== (time && "end" in time ? time.end : undefined)))
       return "non_normal_step"
     if (
       tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read" &&
@@ -157,7 +164,7 @@ export function reduceToolFileChangeGroups(
   base: string,
 ): ChangeGroup[] {
   type Entry = {
-    part: Record<string, any>
+    part: ChangePart
     agentID: string
     sessionID: string
     change: ToolFileChange
@@ -193,16 +200,16 @@ export function reduceToolFileChangeGroups(
       }
     }
     if (part.type !== "tool") continue
-    if (conversationDeferredToolState(part.state?.metadata)) {
+    if (conversationDeferredToolState(toolMetadata(part))) {
       if (producesComparisons(part)) {
         const known = toolFileChangesFromState(part.state, base, context(part, base))
-        if (conversationToolFileChanges(part.state?.metadata)) {
+        if (conversationToolFileChanges(toolMetadata(part))) {
           for (const change of known) add(change, isFileUpdate(part, change), false)
           continue
         }
-        if (part.tool === "write" && text(part.state.metadata.filepath)) {
-          const path = part.state.metadata.filepath,
-            ctx = context(part, base)
+        const path = text(toolMetadata(part)?.filepath)
+        if (part.tool === "write" && path) {
+          const ctx = context(part, base)
           known.push({
             file: displayPath(path, base),
             openPath: path,
@@ -285,7 +292,7 @@ export function reduceToolFileChangeGroups(
       positions = new Map(timeline.map((fact, index) => [fact.id, index]))
       indexes.set(sessionID, positions)
     }
-    const located = (part: Record<string, any>) => positions.get(part.messageID) ?? -1
+    const located = (part: ChangePart) => positions.get(part.messageID) ?? -1
     if (deduplicated.every((entry) => located(entry.part) >= 0))
       deduplicated.sort((a, b) => located(a.part) - located(b.part))
     const first = deduplicated[0]
@@ -313,8 +320,8 @@ export function reduceToolFileChangeGroups(
           break
         }
         if (
-          conversationDeferredToolState(previous.part.state?.metadata) ||
-          conversationDeferredToolState(next.part.state?.metadata)
+          conversationDeferredToolState(toolMetadata(previous.part)) ||
+          conversationDeferredToolState(toolMetadata(next.part))
         ) {
           reason = "deferred"
           break
@@ -479,17 +486,17 @@ function collectFileChangeSource() {
   ]
   return { inputs, facts: projectedConversationMessageFacts(sessionIDs), directory: selectedConversationDirectory() }
 }
-function producesComparisons(part: Record<string, any>): boolean {
+function producesComparisons(part: ToolPart): boolean {
   if (part.tool !== "run_script") return ["edit", "apply_patch", "write"].includes(part.tool)
-  const meta = part.state?.metadata
-  return Boolean(conversationToolFileChanges(meta)) || meta?.scriptFileChangeCount > 0
+  const meta = toolMetadata(part)
+  return Boolean(conversationToolFileChanges(meta)) || (typeof meta?.scriptFileChangeCount === "number" && meta.scriptFileChangeCount > 0)
 }
-function deferredFileChangeReceipt(part: unknown, directory: string): ToolReceiptContext | undefined {
+function deferredFileChangeReceipt(part: ChangePart, directory: string): ToolReceiptContext | undefined {
   if (
     !record(part) ||
     part.type !== "tool" ||
     !producesComparisons(part) ||
-    !conversationDeferredToolState(part.state?.metadata)
+    !conversationDeferredToolState(toolMetadata(part))
   )
     return undefined
   return context(part, directory)

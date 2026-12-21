@@ -36,10 +36,17 @@ async function waitForSupervisorStreamClose(
   }
 }
 
+export class StdioTransportClosedError extends Error {
+  override name = "StdioTransportClosedError"
+  constructor() { super("MCP stdio transport closed") }
+}
+
 export class SupervisedStdioClientTransport implements Transport {
   private readBuffer = new ReadBuffer()
   private handle?: ProcessSupervisor.Handle
   private lastHandle?: ProcessSupervisor.Handle
+  private startup?: Promise<void>
+  private readonly closed = new AbortController()
   private closePromise?: Promise<void>
   private stdinEnded = false
   private processDisposed = false
@@ -70,8 +77,17 @@ export class SupervisedStdioClientTransport implements Transport {
   }
 
   async start(): Promise<void> {
-    if (this.lastHandle || this.closePromise)
+    if (this.startup || this.closed.signal.aborted)
       throw new Error("SupervisedStdioClientTransport already started or closed.")
+    this.startup = this.spawn()
+    await this.startup
+    if (this.closed.signal.aborted) {
+      await this.close()
+      throw new StdioTransportClosedError()
+    }
+  }
+
+  private async spawn() {
     const command = {
       executable: this.server.command,
       args: this.server.args ?? [],
@@ -90,7 +106,7 @@ export class SupervisedStdioClientTransport implements Transport {
             command,
           )
         : await ProcessSupervisor.spawnHostCommand({ ...command, cwd: this.processAuthority.cwd })
-    this.handle = handle
+    if (!this.closed.signal.aborted) this.handle = handle
     this.lastHandle = handle
     handle.stdout?.on("data", (chunk: Buffer) => {
       this.readBuffer.append(chunk)
@@ -117,6 +133,7 @@ export class SupervisedStdioClientTransport implements Transport {
         },
       )
       .finally(() => {
+        this.closed.abort(new StdioTransportClosedError())
         if (this.handle === handle) this.handle = undefined
         if (this.stderrStream instanceof PassThrough) this.stderrStream.end()
         this.onclose?.()
@@ -136,6 +153,7 @@ export class SupervisedStdioClientTransport implements Transport {
   }
 
   async close(): Promise<void> {
+    this.closed.abort(new StdioTransportClosedError())
     this.closePromise ??= this.closeOnce().catch((error) => {
       this.closePromise = undefined
       throw error
@@ -144,6 +162,9 @@ export class SupervisedStdioClientTransport implements Transport {
   }
 
   private async closeOnce(): Promise<void> {
+    // start() reports spawn failure to its caller. Close joins the physical
+    // spawn only, so a late handle is disposed by this same retryable owner.
+    await this.startup?.catch(() => undefined)
     const handle = this.handle ?? this.lastHandle
     this.handle = undefined
     this.readBuffer.clear()
@@ -173,14 +194,28 @@ export class SupervisedStdioClientTransport implements Transport {
   }
 
   send(message: JSONRPCMessage): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const stdin = this.handle?.stdin
-      if (!stdin) throw new Error("Not connected")
-      const payload = serializeMessage(message)
-      if (stdin.write(payload)) {
-        resolve()
-      } else {
-        stdin.once("drain", resolve)
+      const signal = this.closed.signal
+      if (!stdin || signal.aborted || supervisorStreamClosed(stdin)) throw new StdioTransportClosedError()
+      const finish = (error?: unknown) => {
+        stdin.off("drain", drain)
+        stdin.off("close", closed)
+        stdin.off("error", finish)
+        signal.removeEventListener("abort", closed)
+        if (error === undefined) resolve()
+        else reject(error)
+      }
+      const drain = () => finish()
+      const closed = () => finish(new StdioTransportClosedError())
+      stdin.once("drain", drain)
+      stdin.once("close", closed)
+      stdin.once("error", finish)
+      signal.addEventListener("abort", closed, { once: true })
+      try {
+        if (stdin.write(serializeMessage(message))) drain()
+      } catch (error) {
+        finish(error)
       }
     })
   }

@@ -10,7 +10,7 @@ import { DispatchOutcomeSchema } from "./dispatch-outcome"
 interface DispatchAdapterContract {
   /** Core-owned Application Binary Interface version for worker projection evidence. */
   readonly abiVersion: 1
-  readonly inputSchema: z.ZodObject<any>
+  readonly inputSchema: z.ZodObject<z.ZodRawShape>
   readonly sessionKind: SessionKind
   readonly privateStageToolIDs: readonly string[]
   /** Explicit effectful subset. Every other private stage Tool is a pure in-memory collector/control Tool. */

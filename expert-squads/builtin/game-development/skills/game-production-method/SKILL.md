@@ -1,43 +1,22 @@
 ---
 name: game-production-method
-description: Engineer complete playable games with deterministic fixed-timestep simulation kernels, curated open-source visual and audio assets blended with procedural VFX and WebAudio DSP, multi-archetype AI Monte Carlo balance loops, 60 FPS optimization, and real visible desktop playtesting.
+description: Plan and verify playable games through deterministic simulation, asset provenance, measured performance and visible playtesting.
 ---
 
-# Studio Game Production & Verification Method
+# Game production and verification
 
-Use this method across planning, open-source asset curation, deterministic simulation engineering, content/AI balance, hybrid audiovisual client assembly, and real visible desktop playtesting.
+## Establish the play contract
 
-## 1. Deterministic Simulation & Replay Architecture
+Describe what players can do, how the world responds, the challenge and feedback, and what a complete session looks like. Choose mechanics, language, engine, controls, entity counts, content volume, supported locales and packaging from the request and project. Identify assumptions. Derive timing budgets from the target device, display and intended pace. State the scene, load, measurement interval and acceptable result.
 
-- Decouple the fixed-timestep simulation kernel (e.g., `60 Hz`, `dt = 1 / 60 s`) completely from DOM, Canvas/WebGL rendering, and wall-clock timers.
-- Drive all simulation randomness exclusively through an explicit seeded pseudo-random number generator (`sfc32` or `xoshiro128**`) stored inside canonical world state; never call `Math.random()` or `Date.now()` inside simulation logic.
-- Validate and execute all player and AI actions through one canonical command reducer (`applyCommand`) that rejects malformed, out-of-bounds, or `NaN` inputs with structured `{ ok: false, errorCode, message }` receipts without mutating valid world state.
-- Maintain a canonical world-state digest (`getStateHash()`) and mid-match snapshot serializer (`serializeState()` / `loadState()`). Replaying identical seed + commands over `10,000+` ticks—including mid-match save, fresh-instance reload, and continuation—must produce 100% identical state hashes.
-- Subject the kernel and persistence boundaries to `100,000+` steps of destructive chaos fuzzing (cyclic topologies, deep reflection loops, rapid build/remove/undo/redo bursts, truncated/corrupted JSON payloads) and verify `0` uncaught exceptions and `0` `NaN`/`Infinity` values.
+## Make outcomes reproducible
 
-## 2. Permissive Open-Source Asset Curation + Procedural Hybrid Pipeline
+Keep rendering separate from simulation. Use discrete turns or a fixed step appropriate to the design, explicit input ordering and seeded randomness. Compare actual state and outcomes after replaying the same commands. Verify save and resume when supported. Exercise normal play and meaningful boundary conditions with focused non-visual tests. For a puzzle, verify representative solutions and recovery. For continuous action, profile peak concurrent interactions and frame timing. Choose balance experiments from the game’s actual decisions and risks.
 
-- You do **not** need to synthesize every sprite, icon, font, or audio sample from scratch. Proactively gather high-craft open-source game assets and combine them with procedural runtime rendering and WebAudio DSP:
-  - **Approved Permissive Licenses Only**: `CC0-1.0` (Public Domain), `CC-BY-4.0` / `CC-BY-3.0`, `MIT`, `BSD-2-Clause` / `BSD-3-Clause`, `Apache-2.0`, and `SIL OFL-1.1` (for fonts). Reject `NonCommercial (NC)`, `NoDerivatives (ND)` when modified, GPL/copyleft incompatibilities, unattributed web scrapes, or ripped commercial IP.
-  - **Local Vendoring for 100% Offline Play**: Download and commit/bundle all chosen open-source sprite sheets, isometric tilesets, SVG icons, fonts, and `.ogg`/`.wav` audio clips directly inside the project (`assets/` / `public/assets/`) so `dist/` runs completely offline with **zero external runtime HTTP/CDN requests**.
-  - **Mandatory Provenance Ledger (`ASSETS_ATTRIBUTION.md`)**: Record every external asset pack's name, author, source URL, exact license identifier, local path, and modifications.
-  - **Cohesive Hybrid Polish**: Harmonize imported assets through unified palette/lighting shaders or offscreen tinting, high-DPI (`devicePixelRatio`) crisp scaling, dynamic 2.5D depth sorting, additive laser/particle/bloom VFX, and WebAudio multi-stem crossfading (`AudioBufferSourceNode` + procedural FM/subtractive layers -> `StereoPannerNode` -> algorithmic `ConvolverNode` reverb -> master `DynamicsCompressorNode` brickwall limiter -> live `AnalyserNode` exposing `rms`, `peak <= 0.995`, and `clippingCount === 0`).
+## Integrate assets and controls
 
-## 3. Kinesthetics & Pro-Grade Game Feel
+Use supplied or original assets and verified permissively licensed materials. Record each external asset’s creator, source, license, local file, modifications and attribution. Match artwork, animation, sound and input feedback to the intended experience. Check readability and accessibility in every supported language. Validate distribution requirements in the actual target environment.
 
-- Render with smooth sub-tick interpolation (`alpha` lerp between fixed simulation steps).
-- Implement critically damped camera pan/zoom, directional spring trauma shake (user-adjustable), `60–100 ms` action input buffering, and `30–50 ms` impact hit-stop on major shatters/boss phase breaks.
-- Provide tactile builder/strategy ergonomics where applicable: live pre-placement ghost & optical/range raycast previews, drag-paint pathing with auto-cornering, box-select blueprints (`Copy/Paste/Rotate/Pipette`), multi-step `Undo/Redo` stack, and active tactical pause with command queuing.
-- Ship complete bilingual localization (`zh-CN` and `en-US` live toggle covering every title, HUD control, entity tooltip, tutorial, editor action, and error message) plus colorblind geometric iconography.
+## Verify visible playability
 
-## 4. Multi-Archetype AI Bots & Monte Carlo Balance Closed-Loop
-
-- Build multiple distinct autonomous AI policies (including a novice baseline, distinct strategic build archetypes, and an adaptive tactician) operating strictly via legal `applyCommand` inputs.
-- Run at least `3` full Monte Carlo simulation rounds (`<= 2` concurrent CPU workers to respect host coexistence, thousands of complete matches across all campaign levels and difficulties), persisting structured summaries (`results/balance/round_N_summary.json`).
-- Diagnose statistical pathologies (unwinnable levels, auto-win skill floors, dominant single units/towers `> 42%` damage share, or dead content `< 5%` pick rate), retune data-driven balance tables, and re-simulate until all quantitative balance gates hold simultaneously.
-
-## 5. Real Visible Desktop Playtesting & 60 FPS Profiling
-
-- **Zero UI Automated Test Suites**: Never write, update, or execute UI automated assertion tests (`@playwright/test`, DOM text/selector assertions, component snapshots, headless UI scripts, or pixel-diff baselines). Non-UI kernel, physics, AI, validator, and fuzz modules use focused positive contract tests (`node --test`).
-- **Mandatory Visible Desktop GUI Verification**: Launch a real local static/dev HTTP server and open a **real user-visible `1440×900` desktop browser window** (`headless: false` via Node.js `playwright-core` with local Edge/Chrome and an isolated `--user-data-dir`, or platform Browser Use).
-- Execute multi-round real gameplay journeys across Title, Tutorial, Mid-game systems, Boss phases, Level Editor, Replay Theater, Observatory, and `zh-CN`/`en-US`/colorblind modes. In each round, capture fresh screenshots, live WebAudio `AnalyserNode` metrics, and heavy-scene frame-time P99 (`<= 16.67 ms` for locked 60 FPS), personally inspect every screenshot for depth-sorting, overlap, contrast, or feel defects, repair source code, and re-capture proof.
+Launch the real build in an isolated, user-visible window. Play the requested journey, inspect current screenshots and measure representative and demanding scenes against the agreed budgets. Check input response, feedback and sound where relevant. Report environment, measurements, defects and unresolved constraints. Repair and repeat affected journeys with fresh evidence. Never create or run automated interface tests, screenshot baselines or pixel comparisons.

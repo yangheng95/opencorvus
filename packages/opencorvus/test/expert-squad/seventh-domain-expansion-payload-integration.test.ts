@@ -1,11 +1,10 @@
+import { shippedPackage } from "./shipped-package-fixture"
 import { afterAll, describe, expect, test } from "bun:test"
-import path from "node:path"
 import { Config } from "../../src/config/config"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
-import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const squadIDs = [
   "public-health-surveillance",
@@ -28,15 +27,13 @@ const fiveAgentSquads = new Set<string>([
   "customs-trade-compliance",
   "forestry-wildfire-resource-management",
 ])
-const sourceRoot = (id: string) => path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", id)
-
 afterAll(async () => {
   await resetMemoryDatabase()
 })
 
 describe("Seventh ten-domain generated payload integration", () => {
   test("publishes exactly ten additions with one saved Skill in the one-hundred-seventeen-package Market payload", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const market = await ExpertSquadPackageManager.payloadMarket({ projectDirectory: project.path })
     const additions = market
       .filter((entry) => squadIDs.includes(entry.id as (typeof squadIDs)[number]))
@@ -47,12 +44,12 @@ describe("Seventh ten-domain generated payload integration", () => {
   })
 
   test("installs every generated revision and resolves its exact Skill and parallel-to-join workflow", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         for (const id of squadIDs) {
-          const source = await ExpertSquadRegistry.loadSourcePackage(sourceRoot(id))
+          const source = shippedPackage(id)
           const receipt = await ExpertSquadPackageManager.installPayloadPackage({
             projectDirectory: project.path,
             id,
