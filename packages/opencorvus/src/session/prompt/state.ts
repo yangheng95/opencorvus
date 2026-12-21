@@ -121,8 +121,10 @@ export namespace SessionPromptState {
     retryTimer?: ReturnType<typeof setTimeout>
   }
   const cancellationReceipts = new Map<string, CancellationReceipt>()
+  // Successors can themselves be cancelled while an older generation is still retrying.
+  const retainedCleanup = new Map<string, Map<AbortSignal, CancellationReceipt>>()
   let processSettlementGate: symbol | undefined
-  const taskRootIngressOwners = new Map<
+  const missionPublicationOwners = new Map<
     string,
     {
       tail: Promise<void>
@@ -224,6 +226,9 @@ export namespace SessionPromptState {
   function admitStart(sessionID: string, directory?: string, inboxWake?: SessionPromptOwner.InboxWake): StartAdmission {
     if (processSettlementGate) throw new Error("Cannot start a Session prompt during runtime settlement")
     if (pendingReleases.has(sessionID)) throw new BusyError(sessionID)
+    for (const retained of retainedCleanup.get(sessionID)?.values() ?? []) {
+      adoptRetainedCleanup(sessionID, retained)
+    }
     const priorCancellation = cancellationReceipts.get(sessionID)
     if (priorCancellation?.outcome === "succeeded" && !priorCancellation.settlementRequired) {
       priorCancellation.reuse()
@@ -664,25 +669,21 @@ export namespace SessionPromptState {
     return Boolean(promptState && Object.keys(promptState).length > 0)
   }
 
-  export function hasTaskRootIngressOwner(rootSessionID: string, ingressID: string): boolean {
-    return taskRootIngressOwners.get(rootSessionID)?.entries.has(ingressID) === true
-  }
-
   /**
    * Wait for the current physical owner of one durable wake identity to
    * settle. Callers may then re-evaluate durable state before deciding
    * whether the same wake still requires a different delivery phase.
    */
   export async function waitForRootWakeSettlement(rootSessionID: string, wakeID: string): Promise<void> {
-    const execution = taskRootIngressOwners.get(rootSessionID)?.entries.get(wakeID)
+    const execution = missionPublicationOwners.get(rootSessionID)?.entries.get(wakeID)
     if (!execution) return
     await execution.catch(() => undefined)
   }
 
   /**
-   * Preserve one physical writer for persisted Task ingress within a root
-   * Session. The durable ingress ID is supplied by the caller; this owner
-   * chain does not rank work or decide whether another Task may execute.
+   * Serialize Mission acceptance publication within one root Session.
+   * The wake ID belongs to the acceptance occurrence. Physical Task
+   * activations are owned by their runtime execution reservations.
    * Joiners receive the writer's result and must verify their own request identity.
    */
   export function runTaskRootIngress<T>(input: {
@@ -705,7 +706,7 @@ export namespace SessionPromptState {
         }),
       )
     }
-    let ownership = taskRootIngressOwners.get(input.rootSessionID)
+    let ownership = missionPublicationOwners.get(input.rootSessionID)
     if (!ownership) {
       ownership = {
         tail: Promise.resolve(),
@@ -713,7 +714,7 @@ export namespace SessionPromptState {
         controllers: new Map(),
         idleWaiters: new Set(),
       }
-      taskRootIngressOwners.set(input.rootSessionID, ownership)
+      missionPublicationOwners.set(input.rootSessionID, ownership)
     }
     const existing = ownership.entries.get(input.wakeID)
     if (existing) return existing as Promise<T>
@@ -736,12 +737,12 @@ export namespace SessionPromptState {
     )
     void execution
       .finally(() => {
-        const current = taskRootIngressOwners.get(input.rootSessionID)
+        const current = missionPublicationOwners.get(input.rootSessionID)
         if (!current || current.entries.get(input.wakeID) !== execution) return
         current.entries.delete(input.wakeID)
         current.controllers.delete(input.wakeID)
         if (current.entries.size > 0) return
-        taskRootIngressOwners.delete(input.rootSessionID)
+        missionPublicationOwners.delete(input.rootSessionID)
         for (const resolve of current.idleWaiters) resolve()
         current.idleWaiters.clear()
       })
@@ -750,7 +751,7 @@ export namespace SessionPromptState {
   }
 
   export function cancelTaskRootIngresses(rootSessionID: string, origin: RootSessionDestructiveOrigin): number {
-    const ownership = taskRootIngressOwners.get(rootSessionID)
+    const ownership = missionPublicationOwners.get(rootSessionID)
     if (!ownership) return 0
     let cancelled = 0
     for (const [wakeID, controller] of ownership.controllers) {
@@ -827,12 +828,12 @@ export namespace SessionPromptState {
     if (!Number.isInteger(inactivityTimeoutMs) || inactivityTimeoutMs <= 0) {
       throw new Error(`Invalid root Session wake idle timeout ${inactivityTimeoutMs}`)
     }
-    let remaining = taskRootIngressOwners.get(rootSessionID)?.entries.size ?? 0
+    let remaining = missionPublicationOwners.get(rootSessionID)?.entries.size ?? 0
     if (remaining === 0) return
     let inactiveAt = Date.now() + inactivityTimeoutMs
     const pollMs = Math.min(250, Math.max(25, Math.floor(inactivityTimeoutMs / 10)))
     while (remaining > 0) {
-      const ownership = taskRootIngressOwners.get(rootSessionID)
+      const ownership = missionPublicationOwners.get(rootSessionID)
       if (!ownership || ownership.entries.size === 0) return
       let timer: ReturnType<typeof setTimeout> | undefined
       let onIdle: (() => void) | undefined
@@ -848,7 +849,7 @@ export namespace SessionPromptState {
         if (onIdle) ownership.idleWaiters.delete(onIdle)
       }
       signal?.throwIfAborted()
-      const next = taskRootIngressOwners.get(rootSessionID)?.entries.size ?? 0
+      const next = missionPublicationOwners.get(rootSessionID)?.entries.size ?? 0
       if (next === 0) return
       if (next !== remaining) {
         remaining = next
@@ -911,7 +912,12 @@ export namespace SessionPromptState {
       sessionID,
       directory: receipt.directory,
     })
-    cancellationReceipts.delete(sessionID)
+    if (cancellationReceipts.get(sessionID) === receipt) {
+      const generations = retainedCleanup.get(sessionID) ?? new Map<AbortSignal, CancellationReceipt>()
+      generations.set(receipt.owner, receipt)
+      retainedCleanup.set(sessionID, generations)
+      cancellationReceipts.delete(sessionID)
+    }
     if (receipt.retryTimer) {
       clearTimeout(receipt.retryTimer)
       receipt.retryTimer = undefined
@@ -922,6 +928,13 @@ export namespace SessionPromptState {
   function startCancellationReceiptRetry(sessionID: string, receipt: CancellationReceipt): void {
     if (receipt.outcome !== "failed" || !receipt.retryCleanup || receipt.retryRunning || receipt.retryTimer) return
     const retry = receipt.retryCleanup
+    if ((receipt.cleanupFailures ?? 0) >= 8) {
+      // The exhausted attempt already reported failure to its waiters.
+      // New joiners wait for the fresh attempt on this same generation.
+      const settlement = createFinishSignal()
+      receipt.finished = settlement.finished
+      receipt.settle = settlement.finish
+    }
     receipt.outcome = "pending"
     receipt.retryRunning = true
     void Promise.resolve()
@@ -931,6 +944,8 @@ export namespace SessionPromptState {
           receipt.retryRunning = false
           receipt.outcome = "succeeded"
           receipt.retryCleanup = undefined
+          const generations = retainedCleanup.get(sessionID)
+          if (generations?.delete(receipt.owner) && !generations.size) retainedCleanup.delete(sessionID)
           receipt.settle()
           if (!receipt.settlementRequired) {
             receipt.reuse()
@@ -957,7 +972,7 @@ export namespace SessionPromptState {
   }
 
   export function cancellationReceipt(sessionID: string, directory?: string, owner?: AbortSignal) {
-    const receipt = cancellationReceipts.get(sessionID)
+    const receipt = (owner && retainedCleanup.get(sessionID)?.get(owner)) ?? cancellationReceipts.get(sessionID)
     if (!receipt) return undefined
     if (directory !== undefined && receipt.directory !== directoryKey(directory)) return undefined
     if (owner !== undefined && receipt.owner !== owner) return undefined
@@ -971,6 +986,11 @@ export namespace SessionPromptState {
     owner?: AbortSignal
     settlementRequired: boolean
   }) {
+    const retained = input.owner && retainedCleanup.get(input.sessionID)?.get(input.owner)
+    if (retained && retained.directory === directoryKey(input.directory)) {
+      startCancellationReceiptRetry(input.sessionID, retained)
+      return { status: "joined" as const, receipt: retained }
+    }
     const receipt = cancellationReceipts.get(input.sessionID)
     if (!receipt) return { status: "missing" as const }
     if (receipt.directory !== directoryKey(input.directory) || (input.owner && receipt.owner !== input.owner)) {
@@ -1178,7 +1198,7 @@ export namespace SessionPromptState {
   }
 
   export function waitForOwnedFinish(sessionID: string, directory: string, owner: AbortSignal): Promise<void> {
-    const receipt = cancellationReceipts.get(sessionID)
+    const receipt = retainedCleanup.get(sessionID)?.get(owner) ?? cancellationReceipts.get(sessionID)
     if (receipt?.directory === directoryKey(directory) && receipt.owner === owner) return receipt.finished
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (match?.abort.signal === owner) return match.finished
@@ -1187,7 +1207,7 @@ export namespace SessionPromptState {
 
   export const TestHooks = {
     taskRootIngressSnapshot(rootSessionID: string) {
-      const ownership = taskRootIngressOwners.get(rootSessionID)
+      const ownership = missionPublicationOwners.get(rootSessionID)
       return ownership ? { entries: ownership.entries.size, idleWaiters: ownership.idleWaiters.size } : undefined
     },
     promptResourceSnapshot(sessionID: string) {
@@ -1197,7 +1217,7 @@ export namespace SessionPromptState {
         messageOwnerRegistries: entry?.promptState[sessionID]?.messageIDs ? 1 : 0,
         startReservations:
           (promptStartReservations.has(sessionID) ? 1 : 0) + (promptSettlementReservations.has(sessionID) ? 1 : 0),
-        cancellationReceipts: cancellationReceipts.has(sessionID) ? 1 : 0,
+        cancellationReceipts: (cancellationReceipts.has(sessionID) ? 1 : 0) + (retainedCleanup.get(sessionID)?.size ?? 0),
       }
     },
     isPromptTerminating(sessionID: string, directory?: string) {
@@ -1371,8 +1391,7 @@ export namespace SessionPromptState {
       deleteDirectoryIfEmpty(key, promptState)
     }
     const terminalError = settleRelease(input.sessionID, match, errors, worktreeReleaseError)
-    if (terminalError) throw terminalError
-    if (through && key) return { directory: key, through }
+    return { terminalError, wake: through && key ? { directory: key, through } : undefined }
   }
 
   export async function finish(sessionID: string, abort?: AbortSignal, directory?: string, reason?: unknown) {
@@ -1393,10 +1412,21 @@ export namespace SessionPromptState {
       }
       return false
     }
-    const wake = await terminatePromptResources({ sessionID, abort, directory, reason })
-    if (!wake) return false
-    const { SessionInboxRunner } = await import("../inbox-runner")
-    return SessionInboxRunner.wakeReleased(sessionID, wake.directory, wake.through)
+    const release = await terminatePromptResources({ sessionID, abort, directory, reason })
+    let resumed = false
+    if (release?.wake) {
+      // Deleting the durable owner already consumed this generation's wake.
+      // Transfer it before surfacing any independent cleanup failure.
+      try {
+        const { SessionInboxRunner } = await import("../inbox-runner")
+        resumed = SessionInboxRunner.wakeReleased(sessionID, release.wake.directory, release.wake.through)
+      } catch (error) {
+        if (release.terminalError) throw new AggregateError([release.terminalError, error], "Session release and inbox wake failed")
+        throw error
+      }
+    }
+    if (release?.terminalError) throw release.terminalError
+    return resumed
   }
 
   export async function release(sessionID: string, directory?: string): Promise<void> {

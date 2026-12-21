@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { badRequestBody, errors } from "../error"
+import { badRequestBody, errors, BAD_REQUEST_SCHEMA } from "../error"
 import {
   AutomationCreationConflictError,
   AutomationDeletionConflictError,
@@ -17,11 +17,9 @@ import {
   AutomationService,
 } from "@/scheduler/automation-service"
 
-const AutomationTarget = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("session"), sessionId: z.string().min(1) }).strict(),
-  z.object({ scope: z.literal("project"), projectIds: z.array(z.string().min(1)).min(1) }).strict(),
-  z.object({ scope: z.literal("global") }).strict(),
-])
+import { CreateAutomationBody, UpdateAutomationBody, AutomationTargetSchema as AutomationTarget } from "@/scheduler/automation/commands"
+import { InvalidAutomationRecurrenceError } from "@/scheduler/recurrence"
+import { Provider } from "@/provider/provider"
 
 const AutomationView = z
   .object({
@@ -105,39 +103,12 @@ const AutomationFireHistoryViewSchema = z
   })
   .strict()
 
-const AutomationDefinitionInput = z
-  .object({
-    name: z.string().min(1),
-    target: AutomationTarget,
-    recurrence: z.string().min(1),
-    executionMode: z.enum(["local", "worktree"]).optional(),
-    model: z.object({ providerID: z.string().min(1), modelID: z.string().min(1) }).optional(),
-    reasoningEffort: z.string().min(1).optional(),
-    prompt: z.string().min(1),
-  })
-  .strict()
-
-function validateAutomationMode(input: { target?: { scope: string }; executionMode?: string }, ctx: z.RefinementCtx) {
-  const issue = AutomationService.executionModeIssue({scope:input.target?.scope, executionMode:input.executionMode})
-  if (issue) ctx.addIssue(issue)
+const definitionBadRequest = {
+  description: "Invalid automation definition, recurrence or model",
+  content: { "application/json": { schema: resolver(z.union([
+    BAD_REQUEST_SCHEMA, InvalidAutomationRecurrenceError.Schema, Provider.ModelNotFoundError.Schema,
+  ])) } },
 }
-
-const CreateAutomationBody = AutomationDefinitionInput.extend({
-  requestID: z.string().trim().min(1).max(200).optional(),
-}).strict().superRefine(validateAutomationMode)
-
-const UpdateAutomationBody = AutomationDefinitionInput.partial()
-  .extend({
-    expectedRevisionId: z.string().min(1),
-    requestID: z.string().trim().min(1).max(200).optional(),
-    model: z
-      .object({ providerID: z.string().min(1), modelID: z.string().min(1) })
-      .nullable()
-      .optional(),
-    reasoningEffort: z.string().min(1).nullable().optional(),
-    status: z.enum(["active", "paused"]).optional(),
-  })
-  .strict().superRefine(validateAutomationMode)
 
 const RunAutomationBody = z.object({ requestID: z.string().trim().min(1).max(200).optional() }).strict().optional()
 
@@ -181,7 +152,8 @@ export function GlobalAutomationRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: definitionBadRequest,
           409: {
             description: "The creation request is already bound to a different definition",
             content: { "application/json": { schema: resolver(AutomationCreationConflictError.Schema) } },
@@ -195,7 +167,12 @@ export function GlobalAutomationRoutes() {
       validator("json", CreateAutomationBody),
       async (c) => {
         const { requestID, ...input } = c.req.valid("json")
-        return c.json(await AutomationService.create(input, requestID), 201)
+        try {
+          return c.json(await AutomationService.create(input, requestID), 201)
+        } catch (error) {
+          if (error instanceof z.ZodError) return c.json(badRequestBody("Request validation failed", error.issues), 400)
+          throw error
+        }
       },
     )
     .patch(
@@ -209,7 +186,8 @@ export function GlobalAutomationRoutes() {
             description: "Updated scheduled automation with live metadata for its bound conversation when available",
             content: { "application/json": { schema: resolver(AutomationView) } },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: definitionBadRequest,
           409: {
             description: "Observed definition changed, its execution is running, or the update request is bound to different inputs",
             content: {
@@ -234,8 +212,7 @@ export function GlobalAutomationRoutes() {
         try {
           return c.json(await AutomationService.update({ ...input, id: c.req.param("id") }, requestID))
         } catch (error) {
-          // A partial update can inherit one half of an invalid mode/target pair.
-          if (error instanceof z.ZodError) return c.json(badRequestBody(error.issues.map(issue => issue.message).join("; "), error.issues), 400)
+          if (error instanceof z.ZodError) return c.json(badRequestBody("Request validation failed", error.issues), 400)
           throw error
         }
       },

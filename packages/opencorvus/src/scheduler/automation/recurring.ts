@@ -43,7 +43,6 @@ export async function executeRecurring(
   takePermit: () => (() => void) | undefined,
 ): Promise<string> {
   const { id: fireID, scheduled_due_at: scheduledDue } = fire
-  const executionSignal = inactivityFence.signal
   const reschedule = fire.origin === "scheduled"
   if (!job.recurrence) throw new Error(`Automation ${job.id} has no recurrence rule`)
   inactivityFence.touch("target resolution")
@@ -247,7 +246,7 @@ export async function executeRecurring(
       .map((run) => run.id),
   )
   const deferred = new Map<number, PromiseSettledResult<TargetResult>>()
-  await settledWork<ExecutionTarget, TargetResult>({
+  await inactivityFence.runDelegated("target execution", () => settledWork<ExecutionTarget, TargetResult>({
     concurrency: executionPermits.limit,
     items: targets,
     onSettled(result, index) {
@@ -269,7 +268,9 @@ export async function executeRecurring(
       })
     },
     run: async (target, index) => {
-      const release = (index === 0 ? takePermit() : undefined) ?? (await acquireExecutionPermit(executionSignal))
+      using targetFence = inactivityFence.child("Automation target " + runIDs[index], "execution permit")
+      const release = (index === 0 ? takePermit() : undefined) ?? (await acquireExecutionPermit(targetFence.signal))
+      targetFence.touch("wake admission")
       const reserved = reservedRuns.get(runIDs[index]!)
       try {
         if (reserved?.outcome === "succeeded") {
@@ -306,12 +307,12 @@ export async function executeRecurring(
         if (existing) {
           return {
             kind: "succeeded" as const,
-            sessionID: await resumeAutomationWake(existing, inactivityFence, reserved.id),
+            sessionID: await resumeAutomationWake(existing, targetFence, reserved.id),
           }
         }
         return {
           kind: "succeeded" as const,
-          ...(await executePublicWake(job, target, fireID, runIDs[index]!, owner, executionSignal, inactivityFence)),
+          ...(await executePublicWake(job, target, fireID, runIDs[index]!, owner, targetFence.signal, targetFence)),
         }
       } catch (error) {
         const ownerDisposition = reserved
@@ -334,11 +335,10 @@ export async function executeRecurring(
         if (reserved && operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
         throw error
       } finally {
-        inactivityFence.touch(`target ${index + 1}/${targets.length} settled`)
         release()
       }
     },
-  })
+  }))
   const committedAt = Date.now()
   const failures = [...deferred.values()].filter((result) => result.status === "rejected")
   const exhausted = Math.max(job.failure_count + 1, job.attempt_ordinal) >= MAX_FIRE_ATTEMPTS

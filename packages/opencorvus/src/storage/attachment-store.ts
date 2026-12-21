@@ -978,7 +978,10 @@ export namespace AttachmentStore {
   /** Keep fresh, incomplete blobs while their publication may still be in flight. */
   const GC_MIN_AGE_MS = 60_000
 
-  const blobPattern = String.raw`([0-9a-f]{64})\.${SAFE_EXTENSION}`
+  const compoundExtensions = Object.values(MIME_EXT)
+    .filter(extension => extension.includes("."))
+    .map(extension => extension.replaceAll(".", "\\."))
+  const blobPattern = String.raw`([0-9a-f]{64})\.(?:` + [...compoundExtensions, SAFE_EXTENSION].join("|") + ")"
   const REFERENCE_RE = new RegExp(String.raw`/attachment/[^/"\s]+/${blobPattern}(?![a-z0-9_-])`, "gi")
   const blobName = new RegExp(`^${blobPattern}$`, "i")
   const stagingName = new RegExp(

@@ -1,3 +1,4 @@
+import * as ProjectOwners from "@/project/independent-project-owner"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
@@ -22,6 +23,8 @@ import {
   captureContinuousGoalUsage,
   createContinuousGoal,
   readContinuousGoal,
+  goalRecoveryHints,
+  nextGoalDirectory,
   readGoalExecutionState,
   goalContinuationIdentity,
   resolveGoalOwner,
@@ -104,12 +107,27 @@ test("parallel Projects retain their own unavailable-model Goal blockers", async
   }))
   expect(new Set(fixtures.map(fixture => fixture.owner.projectID)).size).toBe(2)
   await Instance.disposeAll()
+  const run = ProjectOwners.runWithInitializedIndependentProject
+  const waiting = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  using initialization = spyOn(ProjectOwners, "runWithInitializedIndependentProject").mockImplementation(async input => {
+    if (input.directory === first.path) {
+      waiting.resolve()
+      await release.promise
+    }
+    return run(input)
+  })
   initializeContinuousGoals()
   try {
+    await waiting.promise
+    const independent = await awaitModelBlock(second.path, fixtures[1]!.owner)
+    expect(independent).toMatchObject({ id: fixtures[1]!.goal.id, status: "blocked", reason: "model_unavailable" })
+    release.resolve()
     const blocked = await joinAll(fixtures.map(fixture => awaitModelBlock(fixture.directory, fixture.owner)))
     expect(blocked.map(goal => ({ id: goal.id, projectID: goal.projectID, status: goal.status, reason: goal.reason })))
       .toEqual(fixtures.map(fixture => ({ id: fixture.goal.id, projectID: fixture.owner.projectID, status: "blocked", reason: "model_unavailable" })))
   } finally {
+    release.resolve()
     await Scheduler.disposeGlobal()
   }
 }, 30_000)
@@ -395,3 +413,27 @@ test("a Mission close and reopen retains its Goal pause during model admission",
     }
   } })
 })
+
+test("directory and owner cursors carry discovery through a busy Project and a full owner page", async () => {
+  await using first = await memoryDirectory()
+  await using second = await memoryDirectory()
+  const directories = [first.path, second.path].sort()
+  const expected: string[] = []
+  for (const directory of directories) {
+    await Instance.provideProjectIdentity({ directory, fn: async () => {
+      const count = directory === directories[0] ? 17 : 1
+      for (let i = 0; i < count; i++) {
+        const owner = await ownerFor("chat")
+        createContinuousGoal(owner, { requestID: "create-" + i, objective: directory }, "user")
+        if (count === 17) expected.push(owner.id)
+      }
+    } })
+  }
+  const directory = nextGoalDirectory(undefined, [])!
+  expect(directory).toBe(directories[0]!)
+  expect(nextGoalDirectory(directory, [directory])).toBe(directories[1]!)
+  const page = goalRecoveryHints({ directory })
+  const tail = goalRecoveryHints({ directory }, page.next)
+  expect([page.owners.length, tail.owners.length]).toEqual([16, 1])
+  expect([...page.owners, ...tail.owners].map(owner => owner.id).sort()).toEqual(expected.sort())
+}, 30_000)

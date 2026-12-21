@@ -78,7 +78,15 @@ export async function waitForRuntimeSettlementIdle(input: {
   }
 }
 
+type TaskActivation = Readonly<{
+  taskID: string
+  ingressID: string
+  activationID: string
+  ownerOccurrenceID: string
+}>
+
 type Entry = {
+  activation?: TaskActivation
   kind: RuntimeExecutionKind
   label: string
   settled: Promise<void>
@@ -89,6 +97,7 @@ export type RuntimeExecutionReservation = {
   readonly kind: RuntimeExecutionKind
   readonly label: string
   readonly signal: AbortSignal
+  bindTaskActivation(activation: TaskActivation): void
   cancel(reason: unknown): void
   onCancel(cancel: (reason: unknown) => void): void
   settleWith(operation: Promise<unknown>): void
@@ -110,6 +119,14 @@ let activeGate: symbol | undefined
 export namespace RuntimeExecutionSettlement {
   export function assertAdmissionOpen(kind: RuntimeExecutionKind): void {
     if (closedAdmission.has(kind)) throw new RuntimeExecutionAdmissionClosedError(kind)
+  }
+
+  export function ownsTaskActivation(identity: TaskActivation): boolean {
+    for (const { activation } of entries) {
+      if (activation && activation.taskID === identity.taskID && activation.ingressID === identity.ingressID &&
+          activation.activationID === identity.activationID && activation.ownerOccurrenceID === identity.ownerOccurrenceID) return true
+    }
+    return false
   }
 
   export function reserve(kind: RuntimeExecutionKind, label: string): RuntimeExecutionReservation {
@@ -155,6 +172,12 @@ export namespace RuntimeExecutionSettlement {
       kind,
       label,
       signal: controller.signal,
+      bindTaskActivation(activation) {
+        if (kind !== "task_control_activation" || entry.activation || attached || finished) {
+          throw new Error('Invalid Task activation binding for ' + label)
+        }
+        entry.activation = { ...activation }
+      },
       cancel(reason) {
         entry.requestCancellation(reason)
       },

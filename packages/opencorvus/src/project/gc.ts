@@ -34,6 +34,7 @@ export namespace ProjectGC {
     removedSnapshotDirs: number
     removedSessionDiffDirs: number
     vacuumed: boolean
+    checkpoint?: ReturnType<typeof Database.checkpointTruncate>
   }
 
   export function init() {
@@ -81,11 +82,16 @@ export namespace ProjectGC {
 
     const totalWork = removedSnapshotDirs + removedSessionDiffDirs
     let vacuumed = false
+    let checkpoint: ApplyResult["checkpoint"]
     if (totalWork > 0) {
       try {
-        Database.checkpointTruncate()
-        Database.vacuum()
-        vacuumed = true
+        checkpoint = Database.checkpointTruncate()
+        if (checkpoint.busy) {
+          log.warn("checkpoint blocked by active readers", checkpoint)
+        } else {
+          Database.vacuum()
+          vacuumed = true
+        }
       } catch (err) {
         log.warn("vacuum failed", { error: err instanceof Error ? err.message : String(err) })
       }
@@ -96,7 +102,7 @@ export namespace ProjectGC {
       })
     }
 
-    return { removedSnapshotDirs, removedSessionDiffDirs, vacuumed }
+    return { removedSnapshotDirs, removedSessionDiffDirs, vacuumed, ...(checkpoint && { checkpoint }) }
   }
 
   function cacheRoot(worktree: string, kind: "snapshot" | "session_diff") {

@@ -1578,24 +1578,23 @@ describe("prompt ownership termination", () => {
           while (receipt.outcome !== "failed" || receipt.retryRunning) {
             await Bun.sleep(5)
           }
-          // The next ordinary start is the quarantine's exit: it re-attempts
-          // the retained release instead of refusing until a restart.
-          const nextOwner = SessionPromptState.start(sessionID, worktree.directory)
-          deterministicFailure = false
-          expect(nextOwner).toBeInstanceOf(AbortSignal)
-          expect(SessionPromptState.TestHooks.promptResourceSnapshot(sessionID).cancellationReceipts).toBe(0)
-          await receipt.finished
-          const settledOutcome: string = receipt.outcome
-          expect({ outcome: settledOutcome, retriedOnStart: attempts >= 3 }).toEqual({
-            outcome: "succeeded",
-            retriedOnStart: true,
+          await assert.rejects(receipt.finished, /injected deterministic managed owner release failure/)
+          expect(receipt.cleanupFailures).toBe(8)
+          expect(SessionPromptState.TestHooks.promptResourceSnapshot(sessionID).cancellationReceipts).toBe(1)
+          const nextOwner = SessionPromptState.start(sessionID, worktree.directory)!
+          expect(SessionPromptState.promptOwner(sessionID)).toBe(nextOwner)
+          while (receipt.retryRunning) await Bun.sleep(5)
+          expect(SessionPromptState.TestHooks.promptResourceSnapshot(sessionID)).toMatchObject({
+            cancellationReceipts: 1, promptOwners: 1,
           })
+          expect({ attempts, failures: receipt.cleanupFailures, outcome: receipt.outcome })
+            .toEqual({ attempts: 10, failures: 9, outcome: "failed" })
+          deterministicFailure = false
+          expect(SessionPromptState.cancellationReceipt(sessionID, worktree.directory, owner)).toBe(receipt)
+          await Promise.all([receipt.finished, receipt.reusable])
+          expect({ outcome: receipt.outcome, attempts, successor: SessionPromptState.promptOwner(sessionID) })
+            .toEqual({ outcome: "succeeded", attempts: 11, successor: nextOwner })
           await SessionPromptState.release(sessionID)
-          expect(
-            (await validWorktreeOwners(Instance.project.worktree)).filter(
-              (entry) => entry.marker.cwd === worktree.directory,
-            ),
-          ).toEqual([])
         } finally {
           release.mockRestore()
         }

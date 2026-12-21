@@ -17,6 +17,7 @@ export class SchedulerExecutionInactivityError extends Error {
 export interface SchedulerExecutionInactivityFence {
   signal: AbortSignal
   touch(nextPhase: string): void
+  child(occurrence: string, initialPhase: string): SchedulerExecutionInactivityFence
   runDelegated<T>(nextPhase: string, run: () => Promise<T>): Promise<T>
   [Symbol.dispose](): void
 }
@@ -32,6 +33,13 @@ export async function createSchedulerExecutionInactivityFence(input: {
   if (!Number.isInteger(configured) || configured <= 0) {
     throw new Error(`Invalid scheduler execution inactivity timeout ${configured}`)
   }
+  return executionFence(input, configured)
+}
+
+function executionFence(
+  input: { occurrence: string; signals: readonly AbortSignal[]; initialPhase: string },
+  configured: number,
+): SchedulerExecutionInactivityFence {
   const controller = new AbortController()
   const signal = AbortSignal.any([...input.signals, controller.signal])
   let phase = input.initialPhase
@@ -54,6 +62,11 @@ export async function createSchedulerExecutionInactivityFence(input: {
   arm()
   return {
     signal,
+    child(occurrence, initialPhase) {
+      // All targets inherit the Fire's admitted policy and cancellation,
+      // while the timer and the transfer to a Session belong to one target.
+      return executionFence({ occurrence, initialPhase, signals: [signal] }, configured)
+    },
     touch(nextPhase: string) {
       if (disposed || signal.aborted) return
       phase = nextPhase

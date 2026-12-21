@@ -203,3 +203,28 @@ describe("Task-control sweep scope", () => {
     })
   })
 })
+
+test("recovery observes the running activation after its simulated expiry", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const root = await Session.create({ kind: "root", title: "Held activation" })
+    const taskID = seedTask({ rootSessionID: root.id, title: "Held activation" })
+    const entered = Promise.withResolvers<string>()
+    const release = Promise.withResolvers<void>()
+    using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async ({ wakeID }) => {
+      entered.resolve(wakeID!)
+      await release.promise
+    } })
+    const scan = reconcileTaskControlPlane(taskID)
+    const ingress = await entered.promise
+    const expired = Date.now() + 3_600_000
+    try {
+      const observation = await TaskControlTestHooks.recoverTaskRootActivationOwner(ingress, expired)
+      expect(observation.wakeAt).toBeGreaterThan(expired)
+    } finally {
+      release.resolve()
+      await scan
+    }
+    expect(await TaskControlTestHooks.recoverTaskRootActivationOwner(ingress, expired)).toEqual({ changed: true })
+  } })
+})

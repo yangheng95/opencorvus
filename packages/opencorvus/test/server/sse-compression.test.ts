@@ -326,6 +326,20 @@ test("public Session gzip streams hydrate exact project history and reconnect th
     }
   }
   try {
+    for (const path of ["events", "native-control-events"]) {
+      const invalid = await fetch(new URL(`/session/malformed/${path}`, server.url), {
+        headers: { "x-opencorvus-directory": first.path },
+      })
+      expect([invalid.status, await invalid.json()]).toMatchObject([400, { success: false, error: [{ path: ["sessionID"] }] }])
+      for (const sessionID of [owners[1]!.sessionID, Identifier.ascending("session")]) {
+        const response = await fetch(new URL(`/session/${sessionID}/${path}`, server.url), {
+          headers: { "x-opencorvus-directory": first.path },
+        })
+        expect([response.status, await response.json()]).toEqual([
+          404, { name: "NotFoundError", data: { message: "Session not found: " + sessionID } },
+        ])
+      }
+    }
     expect(await Promise.all(owners.map(read))).toEqual(owners.map(({ sessionID, text }) => ({ sessionID, text })))
     expect(await read(owners[0]!)).toEqual({ sessionID: owners[0]!.sessionID, text: owners[0]!.text })
   } finally {
@@ -335,3 +349,22 @@ test("public Session gzip streams hydrate exact project history and reconnect th
     await resetMemoryDatabase()
   }
 }, 30_000)
+
+test("runtime OpenAPI describes automation validation and pre-stream Session errors", async () => {
+  const spec = JSON.parse(JSON.stringify(await Server.openapi()))
+  const schema = (response: any) => response.content["application/json"].schema
+  for (const route of [spec.paths["/global/automations"].post, spec.paths["/global/automations/{id}"].patch]) {
+    expect(schema(route.responses[400]).anyOf.map((branch: any) => branch.$ref)).toEqual([
+      "#/components/schemas/BadRequestError",
+      "#/components/schemas/InvalidAutomationRecurrenceError",
+      "#/components/schemas/ProviderModelNotFoundError",
+    ])
+  }
+  for (const stream of ["events", "native-control-events"]) {
+    const responses = spec.paths[`/session/{sessionID}/${stream}`].get.responses
+    expect(Object.keys(responses)).toEqual(["200", "400", "404", "406"])
+    expect(schema(responses[400]).$ref).toBe("#/components/schemas/BadRequestError")
+    expect(schema(responses[404]).properties.name.const).toBe("NotFoundError")
+    expect(responses[200].content["text/event-stream"].schema).toBeObject()
+  }
+})

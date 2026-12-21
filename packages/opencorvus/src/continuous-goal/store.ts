@@ -342,18 +342,38 @@ function goalIntentFilter(intent: "all" | "unresolved" | "active") {
       ORDER BY decision.seq DESC LIMIT 1),'active') ${intent === "active" ? sql`='active'` : sql`<>'complete'`}`
 }
 
-export function goalRecoveryHints(projectID?: string) {
+const GOAL_PAGE_SIZE = 16
+
+function activeGoalSessions() {
   const e = ProtocolEventTable
-  return Database.use((db) =>
-    db.all<ContinuousGoalOwner & { directory: string }>(sql`
-      SELECT s.directory, ${e.aggregate_id} AS id, json_extract(${e.payload}, '$.owner.kind') AS kind
-      FROM ${e} JOIN session s ON
-        (${e.aggregate_type}='session' AND ${e.aggregate_id}=s.id) OR
-        (${e.aggregate_type}='task' AND ${e.session_id}=s.id)
-      WHERE ${goalIntentFilter("active")} AND s.time_archived IS NULL
-        ${projectID ? sql`AND s.project_id=${projectID}` : sql``}
-    `),
-  )
+  return sql`FROM ${e} JOIN session s ON
+    (${e.aggregate_type}='session' AND ${e.aggregate_id}=s.id) OR
+    (${e.aggregate_type}='task' AND ${e.session_id}=s.id)
+    WHERE ${goalIntentFilter("active")} AND s.time_archived IS NULL`
+}
+
+export function nextGoalDirectory(after: string | undefined, busy: readonly string[]) {
+  return Database.use(db => db.get<{ directory: string }>(sql`
+    SELECT s.directory ${activeGoalSessions()}
+    ${after ? sql`AND s.directory > ${after}` : sql``}
+    ${busy.length ? sql`AND s.directory NOT IN (${sql.join(busy.map(dir => sql`${dir}`), sql`,`)})` : sql``}
+    ORDER BY s.directory LIMIT 1
+  `)?.directory)
+}
+
+export function goalRecoveryHints(scope: { projectID: string } | { directory: string }, after?: string) {
+  const e = ProtocolEventTable
+  const rows = Database.use(db => db.all<ContinuousGoalOwner & { cursor: string }>(sql`
+    SELECT ${e.id} AS cursor, ${e.aggregate_id} AS id, json_extract(${e.payload}, '$.owner.kind') AS kind
+    ${activeGoalSessions()}
+    AND ${"projectID" in scope ? sql`s.project_id=${scope.projectID}` : sql`s.directory=${scope.directory}`}
+    ${after ? sql`AND ${e.id} > ${after}` : sql``}
+    ORDER BY ${e.id} LIMIT ${GOAL_PAGE_SIZE}
+  `))
+  return {
+    owners: rows.map(({ kind, id }) => ({ kind, id })),
+    next: rows.length === GOAL_PAGE_SIZE ? rows.at(-1)!.cursor : undefined,
+  }
 }
 
 export function projectGoalOwners(projectID = Instance.project.id, intent: "all" | "unresolved" = "all"): ContinuousGoalOwner[] {

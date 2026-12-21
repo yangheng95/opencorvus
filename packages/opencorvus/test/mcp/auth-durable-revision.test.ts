@@ -1,3 +1,4 @@
+import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -296,3 +297,34 @@ describe("MCP credential lease generation", () => {
     })
   })
 })
+
+test("an interrupted peer refresh remains uncertain until new credential admission", async () => {
+  const revision = await McpAuth.beginCredentialLease(AUTH_KEY)
+  const tokens = { issuer: "https://issuer.fixture.test", accessToken: "synthetic", refreshToken: "rotating" }
+  await McpAuth.updateTokens(AUTH_KEY, tokens, undefined, revision)
+  const snapshot = { generation: (await McpAuth.get(AUTH_KEY))!.tokenGeneration, tokens, clientInfo: undefined }
+  const peer = Bun.spawn([process.execPath, "-e", `
+    import { Global } from "./src/global"
+    import { McpAuth } from "./src/mcp/auth"
+    await Global.provideRoot(process.env.TEST_ROOT, async () => {
+      const key = process.env.TEST_KEY
+      const entry = await McpAuth.get(key)
+      const claim = await McpAuth.claimRefresh(key, entry.revision, {
+        generation: entry.tokenGeneration, tokens: entry.tokens, clientInfo: entry.tokenClientInfo,
+      }, 1)
+      if (claim.ownerID) process.stdout.write("claimed")
+    })
+  `], {
+    cwd: path.join(import.meta.dir, "../.."),
+    env: { ...currentTestChildEnvironment(), TEST_ROOT: Global.Path.root, TEST_KEY: AUTH_KEY },
+    stdout: "pipe", stderr: "pipe",
+  })
+  const [exit, output] = await Promise.all([peer.exited, new Response(peer.stdout).text()])
+  expect({ exit, output }).toEqual({ exit: 0, output: "claimed" })
+  await expect(McpAuth.claimRefresh(AUTH_KEY, revision, snapshot, 1000)).rejects.toBeInstanceOf(McpAuth.RefreshExchangeUncertainError)
+  await McpAuth.updateTokens(AUTH_KEY, { ...tokens, accessToken: "reauthorized" }, undefined, revision)
+  const fresh = (await McpAuth.get(AUTH_KEY))!
+  expect(await McpAuth.claimRefresh(AUTH_KEY, revision, {
+    generation: fresh.tokenGeneration, tokens: fresh.tokens!, clientInfo: fresh.tokenClientInfo,
+  }, 1000)).toMatchObject({ ownerID: expect.any(String) })
+}, 30_000)

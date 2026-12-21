@@ -1,6 +1,6 @@
 import "../../src/mcp/assembly"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
 import { McpAuth } from "@/mcp/auth"
@@ -23,6 +23,7 @@ afterEach(async () => {
 })
 
 async function temporaryRoot(label: string) {
+  await mkdir(Global.Path.temporary, { recursive: true })
   return mkdtemp(path.join(Global.Path.temporary, `mcp-broker-${label}-`))
 }
 

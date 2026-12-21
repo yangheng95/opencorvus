@@ -1,3 +1,6 @@
+import { Bus } from "@/bus"
+import { BusEvent } from "@/bus/bus-event"
+import z from "zod"
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import {
   EventJobDefinitionTombstoneTable,
@@ -28,6 +31,7 @@ import { ensureMissionSession } from "@/mission/session"
 afterAll(resetMemoryDatabase)
 
 const TYPE = "test.scheduler.event.fact"
+const Lifecycle = BusEvent.define("test.scheduler.activation.lifecycle", z.object({ attempt: z.number() }))
 
 function observeReservation(sessionID: string) {
   return Database.immediateTransaction(db => {
@@ -530,8 +534,11 @@ describe("Event Job durable fact authority", () => {
       using claim = EventService.TestHooks.installAfterEventFireClaim(({ signal }) => { claimSignal = signal })
       using loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
       let attempt = 0
+      const ancestry: Array<Bus.Causation | undefined> = []
+      const unsubscribe = Bus.subscribe(Lifecycle, event => { ancestry.push(event.causation) })
       using activation = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
-        if (++attempt === 1) throw new Error("activation interrupted before ownership")
+        await Bus.publish(Lifecycle, { attempt: ++attempt })
+        if (attempt === 1) throw new Error("activation interrupted before ownership")
         await release.promise
       })
       EventService.init({ sessionWake: {
@@ -556,9 +563,12 @@ describe("Event Job durable fact authority", () => {
         const input = await resumed.promise
         expect(input.messageID).toBe(EventService.TestHooks.messageID(first.id))
         expect(input.signal).toBe(claimSignal)
+        while (ancestry.length < 2) await Bun.sleep(5)
+        expect(ancestry).toEqual(Array(2).fill({ source: "scheduler.event", occurrenceID: first.id }))
         cancel(reason)
         expect(input.signal?.reason).toBe(reason)
       } finally {
+        unsubscribe()
         release.resolve()
       }
       await EventService.TestHooks.waitForIdle()

@@ -1,3 +1,4 @@
+import { SessionLoop } from "@/session/loop"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
@@ -184,6 +185,9 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
               .where(eq(MessageTable.id, accepted!.user_message.info.id)).get(),
           )!.sessionID
           const active = SessionRuntimeContractStore.get(activeSessionID)!
+          expect(SessionLoop.validateSessionRuntimeContractForContinuation({
+            sessionID: activeSessionID, expectedTaskID: taskID, requireRuntimeContract: true,
+          })).toBe(active)
           prior = active
           expect(() => SessionRuntimeContractStore.set(activeSessionID, active)).toThrow(SessionRuntimeContractBusyError)
           // The installed Turn still owns its model even if the persisted selection becomes unavailable.

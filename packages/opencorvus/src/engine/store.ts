@@ -306,7 +306,7 @@ export function listActiveMissionTaskIDsPageInTransaction(
     afterTaskID?: string
     limit: number
   },
-): string[] {
+): { taskIDs: string[]; next?: string } {
   if (!Number.isSafeInteger(input.limit) || input.limit <= 0 || input.limit > 64) {
     throw new Error("Active Mission Task page limit must be between 1 and 64")
   }
@@ -320,21 +320,22 @@ export function listActiveMissionTaskIDsPageInTransaction(
       ),
     )
     .orderBy(EngineTaskTable.id)
+    .limit(input.limit)
     .all()
-  const active: string[] = []
-  for (const row of rows) {
-    if (taskActivityInTransaction(db, row.id).activity_status !== "running") continue
-    active.push(row.id)
-    if (active.length >= input.limit) break
-  }
-  return active
+  const taskIDs = rows.filter(row => taskActivityInTransaction(db, row.id).activity_status === "running").map(row => row.id)
+  return { taskIDs, next: rows.length === input.limit ? rows.at(-1)!.id : undefined }
 }
 
 export function findActiveMissionTaskIDInTransaction(
   db: Database.TxOrDb,
   input: { projectID: string; missionID: string; sessionID: string },
 ): string | undefined {
-  return listActiveMissionTaskIDsPageInTransaction(db, { ...input, limit: 1 })[0]
+  let afterTaskID: string | undefined
+  do {
+    const page = listActiveMissionTaskIDsPageInTransaction(db, { ...input, afterTaskID, limit: 64 })
+    if (page.taskIDs.length) return page.taskIDs[0]
+    afterTaskID = page.next
+  } while (afterTaskID)
 }
 
 /** Archived roots still belong to the Mission. Scope reads need no runtime projection. */
@@ -1334,21 +1335,4 @@ export function viewBuildHostObservationArtifact(
     time_created: row.time_created,
     time_updated: row.time_updated,
   }
-}
-
-function stringArrayFromUnknown(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-}
-
-function changedFilePathsFromObservation(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    if (typeof item === "string" && item.trim()) return [item.trim()]
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      const path = (item as Record<string, unknown>).path
-      if (typeof path === "string" && path.trim()) return [path.trim()]
-    }
-    return []
-  })
 }

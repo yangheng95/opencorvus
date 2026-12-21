@@ -3,7 +3,7 @@ import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingre
 import { EngineTaskCreationContractTable, EngineTaskTable } from "../src/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction } from "../src/engine/task-root-fact-store"
 import { latestSettledTaskStopWaveInTransaction } from "../src/engine/task-stop-fence"
-import { listMissionTasks, requireTask } from "../src/engine/store"
+import { listActiveMissionTaskIDsPageInTransaction, listMissionTasks, requireTask } from "../src/engine/store"
 import { closeMissionExecutionOperation, currentMissionExecutionClosure, MissionExecutionClosureTestHooks } from "../src/mission/execution-closure"
 import { RuntimeExecutionSettlement } from "../src/runtime/execution-settlement"
 import { ensureMissionSession } from "../src/mission/session"
@@ -600,6 +600,12 @@ describe("Mission Task creation exact opened occurrence", () => {
         for (let index = 0; index < 9; index += 1) {
           activeTaskIDs.push(await seedMissionChild(mission, `active-${index}`, false))
         }
+
+        const firstPage = Database.use(db => listActiveMissionTaskIDsPageInTransaction(db, {
+          projectID: mission.projectID, missionID: mission.missionID, sessionID: mission.id, limit: 4,
+        }))
+        const firstIDs = [...terminalTaskIDs, ...activeTaskIDs].sort().slice(0, 4)
+        expect(firstPage).toEqual({ taskIDs: firstIDs.filter(id => activeTaskIDs.includes(id)), next: firstIDs[3] })
 
         let activeCancellations = 0
         let maximumActiveCancellations = 0

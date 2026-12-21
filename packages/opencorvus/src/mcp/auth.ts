@@ -1,4 +1,5 @@
 import path from "path"
+import { sleepAbortable } from "@/util/abort"
 import z from "zod"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
@@ -24,12 +25,15 @@ export namespace McpAuth {
   export type ClientInfo = z.infer<typeof ClientInfo>
 
   export interface CredentialSnapshot {
+    generation?: string
     tokens: Tokens | undefined
     clientInfo: ClientInfo | undefined
     tokenClientInfo: ClientInfo | undefined
   }
 
   export interface RefreshSnapshot {
+    generation?: string
+    ownerID?: string
     tokens: Tokens
     clientInfo: ClientInfo | undefined
   }
@@ -85,6 +89,15 @@ export namespace McpAuth {
 
   const CredentialEntry = z.object({
     tokens: Tokens.optional(),
+    // A credential lease can outlive several refreshes. The exchange claim
+    // is spent before the request leaves the process, even across a crash.
+    tokenGeneration: z.string().optional(),
+    refreshedFrom: z.string().optional(),
+    refreshExchange: z.object({
+      ownerID: z.string(),
+      deadline: z.number(),
+      outcome: z.enum(["exchanging", "uncertain"]),
+    }).optional(),
     clientInfo: ClientInfo.optional(),
     staticCredential: StaticCredential.optional(),
     /**
@@ -409,6 +422,7 @@ export namespace McpAuth {
       authKey,
       () => ({
         ...structuredClone(entry),
+        ...(entry.tokens ? { tokenGeneration: crypto.randomUUID(), refreshExchange: undefined, refreshedFrom: undefined } : {}),
         ...(serverUrl ? { serverUrl } : {}),
         ...(credentialIdentity ? { credentialIdentity } : {}),
       }),
@@ -782,6 +796,57 @@ export namespace McpAuth {
     return result
   }
 
+  export class RefreshExchangeUncertainError extends Error {
+    override readonly name = "RefreshExchangeUncertainError"
+    constructor() { super("MCP OAuth refresh outcome is uncertain. Reauthorization is required.") }
+  }
+
+  /** Only the selected generation can spend its refresh grant. Peers observe
+   * the committed successor, never a second request after a lost response. */
+  export async function claimRefresh(
+    authKey: string, revision: Revision, input: RefreshSnapshot, timeout: number, signal?: AbortSignal,
+  ): Promise<{ ownerID: string } | { committed: Entry }> {
+    const ownerID = crypto.randomUUID()
+    const generation = input.generation ?? ""
+    let observed: Entry | undefined
+    await updateStore(authKey, entry => {
+      signal?.throwIfAborted()
+      if (!entry?.tokens || !sameFact(entry.tokenClientInfo ?? entry.clientInfo, input.clientInfo)) {
+        throw new Error("MCP OAuth refresh client changed")
+      }
+      if ((entry.tokenGeneration ?? "") !== generation || entry.refreshExchange) {
+        observed = entry
+        return entry
+      }
+      if (!sameFact(entry.tokens, Tokens.parse(input.tokens))) throw new Error("MCP OAuth refresh input changed")
+      entry.refreshExchange = { ownerID, deadline: Date.now() + timeout, outcome: "exchanging" }
+      return entry
+    }, revision)
+    if (!observed) return { ownerID }
+    for (;;) {
+      if (observed?.revision !== revision || !observed.tokens ||
+          !sameFact(observed.tokenClientInfo ?? observed.clientInfo, input.clientInfo)) {
+        throw new Error("MCP OAuth credentials changed during refresh")
+      }
+      if (observed.refreshedFrom === generation) return { committed: observed }
+      const claim = observed.refreshExchange
+      if ((observed.tokenGeneration ?? "") !== generation || !claim) throw new Error("MCP OAuth refresh was superseded")
+      if (claim.outcome === "uncertain" || claim.deadline <= Date.now()) throw new RefreshExchangeUncertainError()
+      await sleepAbortable(40, signal)
+      observed = await get(authKey)
+    }
+  }
+
+  export async function finishFailedRefresh(authKey: string, revision: Revision, ownerID: string, uncertain: boolean) {
+    await updateStore(authKey, entry => {
+      if (entry?.refreshExchange?.ownerID === ownerID) {
+        if (uncertain) entry.refreshExchange.outcome = "uncertain"
+        else delete entry.refreshExchange
+      }
+      return entry
+    }, revision)
+  }
+
   export async function updateTokens(
     authKey: string,
     tokens: Tokens,
@@ -791,6 +856,7 @@ export namespace McpAuth {
     finishing?: { oauthState: string; ownerID: string },
     expectedRefresh?: RefreshSnapshot,
   ): Promise<void> {
+    const tokenGeneration = crypto.randomUUID()
     const committedTokens = Tokens.required({ issuer: true }).parse(tokens)
     let target:
       | {
@@ -819,6 +885,8 @@ export namespace McpAuth {
               const currentRefreshClient =
                 entry?.tokens && entry.tokenClientInfo ? entry.tokenClientInfo : entry?.clientInfo
               if (
+                entry?.tokenGeneration !== expectedRefresh.generation ||
+                entry?.refreshExchange?.ownerID !== expectedRefresh.ownerID ||
                 !sameFact(entry?.tokens, Tokens.parse(expectedRefresh.tokens)) ||
                 !sameFact(currentRefreshClient, expectedRefresh.clientInfo)
               ) {
@@ -841,6 +909,9 @@ export namespace McpAuth {
             return {
               ...(entry ? { ...entry, staticCredential: undefined } : {}),
               tokens: committedTokens,
+              tokenGeneration,
+              refreshedFrom: expectedRefresh ? expectedRefresh.generation ?? "" : undefined,
+              refreshExchange: undefined,
               ...(target.tokenClientInfo ? { tokenClientInfo: target.tokenClientInfo } : {}),
               ...(serverUrl ? { serverUrl } : {}),
               ...(credentialIdentity ? { credentialIdentity } : {}),
@@ -870,6 +941,8 @@ export namespace McpAuth {
           current?.tokens && current.tokenClientInfo ? current.tokenClientInfo : current?.clientInfo
         const refreshInputIsExact =
           expectedRefresh !== undefined &&
+          current?.tokenGeneration === expectedRefresh.generation &&
+          current?.refreshExchange?.ownerID === expectedRefresh.ownerID &&
           sameFact(current?.tokens, expectedRefresh.tokens) &&
           sameFact(currentRefreshClient, expectedRefresh.clientInfo)
         const credentialInputIsExact =
@@ -880,6 +953,7 @@ export namespace McpAuth {
           current &&
           revisionIsExact &&
           (finishing === undefined || finishingIsExact) &&
+          current.tokenGeneration === tokenGeneration &&
           sameFact(current.tokens, committedTokens) &&
           sameFact(current.tokenClientInfo, target.tokenClientInfo) &&
           current.serverUrl === target.serverUrl &&
@@ -932,7 +1006,8 @@ export namespace McpAuth {
           if (
             expected &&
             ((type !== "client" &&
-              (!sameFact(entry.tokens, expected.tokens) ||
+              (entry.tokenGeneration !== expected.generation ||
+                !sameFact(entry.tokens, expected.tokens) ||
                 !sameFact(entry.tokenClientInfo, expected.tokenClientInfo))) ||
               (type !== "tokens" && !sameFact(entry.clientInfo, expected.clientInfo)))
           ) {
@@ -940,6 +1015,9 @@ export namespace McpAuth {
           }
           if (type === "all" || type === "tokens") {
             delete entry.tokens
+            delete entry.tokenGeneration
+            delete entry.refreshedFrom
+            delete entry.refreshExchange
             delete entry.tokenClientInfo
           }
           if (type === "all" || type === "client") {

@@ -24,7 +24,7 @@ import {
   taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "@/engine/task-stop-fence"
-import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import { taskControlProjectFrontierSliceInTransaction, type TaskControlProjectFrontierCursor, recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { Event } from "@/engine/model"
 import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-delivery"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
@@ -43,7 +43,8 @@ import {
 } from "@/engine/cancellation-projection"
 import { requestTaskAgentLifecycleCancellation } from "@/engine/task-agent-lifecycle"
 import { createDecisionLog } from "@/decision-log"
-import { listProjectTasks, type TaskRow, taskDeletedInTransaction } from "@/engine/store"
+import { FifoPermitPool, mapBounded } from "@/util/queue"
+import { type TaskRow, taskDeletedInTransaction } from "@/engine/store"
 import {
   assertControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
@@ -116,6 +117,8 @@ type TaskCancellationOperation = {
 }
 
 const cancellationOperations = new Map<string, TaskCancellationOperation>()
+const RECOVERY_CONCURRENCY = 4
+const recoveryPermits = new Map<string, FifoPermitPool>()
 const CANCELLATION_CONVERGENCE_LEASE_MS = 10_000
 const CANCELLATION_CONVERGENCE_HEARTBEAT_MS = 2_000
 
@@ -260,6 +263,21 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
     return afterSettle
   }
 
+  // A bootstrap stop can itself start heartbeat discovery. Both sources
+  // must share physical capacity across directories of the same Project.
+  async function recoverStop(taskID: string, pending: NonNullable<ReturnType<typeof findPendingTaskCancellationRequestEvent>>) {
+    const project = JSON.stringify([Database.Path(), Instance.project.id])
+    const permits = recoveryPermits.get(project) ?? new FifoPermitPool(RECOVERY_CONCURRENCY)
+    recoveryPermits.set(project, permits)
+    try {
+      await permits.run(() => startTaskCancellationOperation(taskID, { origin: pending.request.origin }, pending.requested.id).promise)
+    } finally {
+      if (!permits.snapshot.active && !permits.snapshot.pending && recoveryPermits.get(project) === permits) {
+        recoveryPermits.delete(project)
+      }
+    }
+  }
+
   /**
    * Drive one Task's requested stop wave to convergence.
    *
@@ -268,31 +286,46 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
   async function reconcilePendingTaskCancellation(taskID: string): Promise<boolean> {
     const pending = findPendingTaskCancellationRequestEvent(taskID)
     if (!pending) return false
-    await startTaskCancellationOperation(taskID, { origin: pending.request.origin }, pending.requested.id).promise
+    await recoverStop(taskID, pending)
     return true
   }
 
   async function reconcilePendingTaskCancellations() {
-    const rows = listProjectTasks(Instance.project.id, { limit: Number.MAX_SAFE_INTEGER })
+    const exhausted = { state: "exhausted" } as const
+    let cursor: TaskControlProjectFrontierCursor | undefined = {
+      connectionEpoch: Database.physicalConnectionEpoch(),
+      ingress: exhausted, wait: exhausted, dispatch: exhausted, preparation: exhausted,
+    }
     const result = {
       attempted: 0, settled: 0, ownedElsewhere: 0,
       failures: [] as { taskID: string; requestEventID: string; error: string }[],
     }
-    await Promise.all(rows.map(async (row) => {
-      const pending = findPendingTaskCancellationRequestEvent(row.id)
-      if (!pending) return
-      result.attempted++
-      const requestEventID = pending.requested.id
-      try {
-        await startTaskCancellationOperation(row.id, { origin: pending.request.origin }, requestEventID).promise
-        if (findPendingTaskCancellationRequestEvent(row.id)?.requested.id === requestEventID) result.ownedElsewhere++
-        else result.settled++
-      } catch (error) {
-        const failure = { taskID: row.id, requestEventID, error: error instanceof Error ? error.message : String(error) }
-        result.failures.push(failure)
-        log.error("recovered Task stop convergence failed", failure)
-      }
-    }))
+    do {
+      const page = Database.transaction(db => {
+        const slice = taskControlProjectFrontierSliceInTransaction(db, {
+          projectID: Instance.project.id, cursor, perSourceLimit: 16,
+        })
+        const requests = slice.taskIDs.flatMap(taskID => {
+          const pending = findPendingTaskCancellationRequestEvent(taskID)
+          return pending ? [{ taskID, pending }] : []
+        })
+        return { requests, next: slice.next }
+      })
+      await mapBounded(page.requests, RECOVERY_CONCURRENCY, async ({ taskID, pending }) => {
+        result.attempted++
+        const requestEventID = pending.requested.id
+        try {
+          await recoverStop(taskID, pending)
+          if (findPendingTaskCancellationRequestEvent(taskID)?.requested.id === requestEventID) result.ownedElsewhere++
+          else result.settled++
+        } catch (error) {
+          const failure = { taskID, requestEventID, error: error instanceof Error ? error.message : String(error) }
+          result.failures.push(failure)
+          log.error("recovered Task stop convergence failed", failure)
+        }
+      })
+      cursor = page.next
+    } while (cursor)
     return result
   }
 
@@ -302,22 +335,25 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
 
   function startTaskCancellationOperation(taskID: string, options: CancelTaskOptions, recoveryEventID?: string): TaskCancellationOperation {
     requireTaskInCurrentProject(taskID)
-    const existing = cancellationOperations.get(taskID)
-    if (existing) {
-      if (options.projectDeletionAdmission) existing.options.projectDeletionAdmission = options.projectDeletionAdmission
-      return existing
-    }
     const operationOptions = { ...options }
     const requestEventDeferred = Promise.withResolvers<string>()
-    let requestEventResolved = false
     void requestEventDeferred.promise.catch(() => undefined)
+    let waveKey: string | undefined
     const onRequestCommitted = (eventID: string) => {
-      if (requestEventResolved) return
-      requestEventResolved = true
       requestEventDeferred.resolve(eventID)
+      const wave = Database.use(db => findPendingTaskStopWaveInTransaction(db, taskID))
+      if (wave?.requestEventID !== eventID) return
+      const key = JSON.stringify([taskID, eventID, wave.stoppedThroughEpoch, wave.stoppedThroughSequence])
+      const existing = cancellationOperations.get(key)
+      if (existing) {
+        if (options.projectDeletionAdmission) existing.options.projectDeletionAdmission = options.projectDeletionAdmission
+        return existing.promise
+      }
+      waveKey = key
+      cancellationOperations.set(key, joined)
     }
     const authority = RuntimeExecutionSettlement.reserve("task_cancellation", `task-cancellation:${taskID}`)
-    const operation = (async () => {
+    const operation = Promise.resolve().then(async () => {
       const task = requireTaskInCurrentProject(taskID)
       const project = Project.get(task.project_id)
       if (!project) throw new NotFoundError({ message: `Project not found: ${task.project_id}` })
@@ -332,22 +368,17 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
             directory: project.worktree,
             fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted, recoveryEventID),
           })
-    })()
-    void operation.catch((error) => {
-      if (requestEventResolved) return
-      requestEventResolved = true
-      requestEventDeferred.reject(error)
     })
+    void operation.catch(requestEventDeferred.reject)
     const joined: TaskCancellationOperation = {
       promise: operation,
       requestEventID: requestEventDeferred.promise,
       options: operationOptions,
     }
     authority.settleWith(operation)
-    cancellationOperations.set(taskID, joined)
     void operation
       .finally(() => {
-        if (cancellationOperations.get(taskID) === joined) cancellationOperations.delete(taskID)
+        if (waveKey && cancellationOperations.get(waveKey) === joined) cancellationOperations.delete(waveKey)
       })
       .catch(() => undefined)
     return joined
@@ -356,7 +387,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
   async function cancelTaskOnce(
     taskID: string,
     options: CancelTaskOptions,
-    onRequestCommitted?: (eventID: string) => void,
+    onRequestCommitted: (eventID: string) => Promise<boolean> | undefined,
     recoveryEventID?: string,
   ): Promise<boolean> {
     const task = requireTaskInCurrentProject(taskID)
@@ -403,7 +434,8 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       stopRequestedPub = Bus.publishOwnedInTransaction(Event.TaskStopRequested, payload)
       return requested
     })
-    onRequestCommitted?.(cancellationRequest.id)
+    const joined = onRequestCommitted(cancellationRequest.id)
+    if (joined) return joined
     await stopRequestedPub
     const parsedCancellation = findPendingTaskCancellationRequestEvent(taskID)
     if (!parsedCancellation || parsedCancellation.requested.id !== cancellationRequest.id) {

@@ -218,16 +218,21 @@ export async function executeMissionClosingEffects(input: ClosingInput): Promise
   let afterTaskID: string | undefined
   while (true) {
     input.signal.throwIfAborted()
-    const childTaskIDs = Database.use((db) =>
-      listActiveMissionTaskIDsPageInTransaction(db, {
-        projectID: session.projectID,
-        missionID: session.missionID,
-        sessionID: session.id,
-        afterTaskID,
-        limit: MISSION_CHILD_CANCELLATION_CONCURRENCY,
-      }),
-    )
-    if (childTaskIDs.length === 0) return
+    const childTaskIDs: string[] = []
+    do {
+      input.signal.throwIfAborted()
+      const page = Database.use((db) =>
+        listActiveMissionTaskIDsPageInTransaction(db, {
+          projectID: session.projectID,
+          missionID: session.missionID,
+          sessionID: session.id,
+          afterTaskID,
+          limit: MISSION_CHILD_CANCELLATION_CONCURRENCY - childTaskIDs.length,
+        }),
+      )
+      childTaskIDs.push(...page.taskIDs)
+      afterTaskID = page.next
+    } while (afterTaskID && childTaskIDs.length < MISSION_CHILD_CANCELLATION_CONCURRENCY)
     const settled = await Promise.allSettled(
       childTaskIDs.map(async (taskID) => {
         if (beforeChildTaskCancellationForTest) await beforeChildTaskCancellationForTest(taskID)
@@ -245,7 +250,7 @@ export async function executeMissionClosingEffects(input: ClosingInput): Promise
         ),
       })
     }
-    afterTaskID = childTaskIDs.at(-1)
+    if (!afterTaskID) return
   }
 }
 

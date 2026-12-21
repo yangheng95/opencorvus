@@ -770,7 +770,3 @@ function snapshotRuntimeContract(
 export function sessionRuntimeToolOwner(contract: SessionRuntimeContract | undefined): RuntimeToolOwner | undefined {
   return contract?.resources.tools
 }
-
-export function assertSessionLoopRuntimeContract(contract: SessionRuntimeContract | undefined, context: string): void {
-  if (contract?.identity.identityKind !== "projected-worker") return
-}

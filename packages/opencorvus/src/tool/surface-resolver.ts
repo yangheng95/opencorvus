@@ -59,7 +59,6 @@ import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
 import { normalizeToolInput, readInputPaths } from "@/session/tool-input-norm"
 import {
-  assertSessionLoopRuntimeContract,
   sessionRuntimeToolOwner,
   SessionRuntimeContractStore,
   type SessionRuntimeContract,
@@ -625,7 +624,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   const executionPermission = CapabilityRules.merge(input.agent.permission, input.session.permission)
   const runtimeContract = SessionRuntimeContractStore.get(input.session.id)
-  assertSessionLoopRuntimeContract(runtimeContract, `ToolSurfaceResolver ${input.session.id}`)
   const executionAuthority = await resolveSessionExecutionAuthority({
     sessionID: input.session.id,
     projectID: Instance.project.id,

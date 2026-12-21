@@ -106,7 +106,7 @@ async function createAutomation(
   input: CreateAutomationInput,
   source: AutomationDefinitionWriteSource,
 ): Promise<AutomationDefinitionReceipt> {
-  assertExecutionMode(input)
+  CreateAutomationBody.parse(input)
   const causation = source.kind === "tool" ? source.causation : undefined
   const id = Identifier.deterministic(
     "automation",
@@ -236,7 +236,8 @@ async function updateAutomation(
   input: UpdateAutomationInput,
   source: AutomationDefinitionWriteSource,
 ): Promise<typeof AutomationTable.$inferSelect> {
-  assertExecutionMode(input)
+  const { id: _id, ...patch } = input
+  UpdateAutomationBody.parse(patch)
   const causation = source.kind === "tool" ? source.causation : undefined
   const revisionID = Identifier.deterministic(
     "automation",
@@ -280,7 +281,8 @@ async function updateAutomation(
   })
   if (observed.kind === "accepted") return observed.row
   const { next } = observed
-  await assertPublicInput(next)
+  const { status: _status, ...merged } = next
+  await assertPublicInput(CreateAutomationBody.parse(merged))
   const recurrence = Recurrence.normalize(next.recurrence)
   const committedAt = Date.now()
   return Database.immediateTransaction((tx) => {
@@ -345,24 +347,54 @@ export function executionModeIssue(input: { scope?: string; executionMode?: stri
   return { code: "custom" as const, path: ["executionMode"], message }
 }
 
-function assertExecutionMode(input: Pick<UpdateAutomationInput, "target" | "executionMode">) {
+const nonBlank = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
+const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank })
+export const AutomationTargetSchema = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("session"), sessionId: nonBlank }).strict(),
+  z.object({
+    scope: z.literal("project"),
+    projectIds: z.array(nonBlank).min(1).refine(ids => new Set(ids).size === ids.length, "Project IDs must be unique"),
+  }).strict(),
+  z.object({ scope: z.literal("global") }).strict(),
+])
+const definition = z.object({
+  name: nonBlank,
+  target: AutomationTargetSchema,
+  recurrence: z.string().min(1),
+  executionMode: z.enum(["local", "worktree"]).optional(),
+  model: automationModel.optional(),
+  reasoningEffort: nonBlank.optional(),
+  prompt: nonBlank,
+}).strict()
+const requestID = z.string().trim().min(1).max(200).optional()
+function validateDefinition(input: Partial<UpdateAutomationInput>, ctx: z.RefinementCtx, complete: boolean) {
   const issue = executionModeIssue({ scope: input.target?.scope, executionMode: input.executionMode })
-  if (issue) throw new z.ZodError([issue])
+  if (issue) ctx.addIssue(issue)
+  if (input.reasoningEffort && (complete || input.model === null) && !input.model) {
+    ctx.addIssue({ code: "custom", path: ["reasoningEffort"], message: "Automation reasoning effort requires an explicit model" })
+  }
+}
+export const CreateAutomationBody = definition.extend({ requestID })
+  .superRefine((input, ctx) => validateDefinition(input, ctx, true))
+export const UpdateAutomationBody = definition.partial().extend({
+  expectedRevisionId: nonBlank,
+  requestID,
+  model: automationModel.nullable().optional(),
+  reasoningEffort: nonBlank.nullable().optional(),
+  status: z.enum(["active", "paused"]).optional(),
+}).superRefine((input, ctx) => validateDefinition(input, ctx, false))
+
+function invalidEffort(message: string): never {
+  throw new z.ZodError([{ code: "custom", path: ["reasoningEffort"], message }])
 }
 
 async function assertPublicInput(input: CreateAutomationInput) {
-  assertExecutionMode(input)
-  if (!input.name.trim()) throw new Error("Automation name is required")
-  if (!input.prompt.trim()) throw new Error("Automation prompt is required")
   Recurrence.parse(input.recurrence)
   if (input.target.scope === "session") {
     await Session.get(input.target.sessionId)
   }
   if (input.target.scope === "project") {
-    const projectIds = [...new Set(input.target.projectIds)]
-    if (projectIds.length === 0 || projectIds.length !== input.target.projectIds.length) {
-      throw new Error("Project automation requires one or more unique project IDs")
-    }
+    const projectIds = input.target.projectIds
     const projects = Database.use((db) =>
       projectIds.map((projectID) =>
         db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get(),
@@ -371,18 +403,12 @@ async function assertPublicInput(input: CreateAutomationInput) {
     if (projects.some((project) => !project))
       throw new NotFoundError({ message: "Automation target project not found" })
   }
-  if (input.model && (!input.model.providerID.trim() || !input.model.modelID.trim())) {
-    throw new Error("Automation model requires providerID and modelID")
-  }
-  if (!input.model && input.reasoningEffort) {
-    throw new Error("Automation reasoning effort requires an explicit model")
-  }
   if (input.model && input.target.scope === "global") {
     const modelInput = input.model
     const config = await Config.getGlobal()
     const model = await Provider.getModelGlobal(modelInput.providerID, modelInput.modelID, config)
     if (input.reasoningEffort && !model.variants?.[input.reasoningEffort]) {
-      throw new Error(
+      invalidEffort(
         `Automation reasoning effort ${input.reasoningEffort} is not available for ${modelInput.providerID}/${modelInput.modelID}`,
       )
     }
@@ -409,7 +435,7 @@ async function assertPublicInput(input: CreateAutomationInput) {
         fn: async () => {
           const model = await Provider.getModel(modelInput.providerID, modelInput.modelID)
           if (input.reasoningEffort && !model.variants?.[input.reasoningEffort]) {
-            throw new Error(
+            invalidEffort(
               `Automation reasoning effort ${input.reasoningEffort} is not available for ${modelInput.providerID}/${modelInput.modelID}`,
             )
           }

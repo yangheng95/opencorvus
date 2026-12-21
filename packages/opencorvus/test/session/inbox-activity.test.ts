@@ -1,3 +1,4 @@
+import * as ManagedOwner from "@/worktree/managed-session-owner"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import { sql } from "drizzle-orm"
@@ -673,7 +674,8 @@ test("queue events, wakeups and cancellation handoff use the outer commit", asyn
           sessionID, directory, parts: [{ type: "text", text }],
         })
         rollback(() => enqueue("cancelled"))
-        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: true, inbox_wake_seq: 0 })
+        // Normal close retains the committed resume for revision 1. Only Stop clears it.
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: true, inbox_wake_seq: 1 })
         const accepted = Database.immediateTransaction(() => enqueue("accepted"))
         expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: true, inbox_wake_seq: 2 })
 
@@ -819,3 +821,21 @@ test("inbox stays steerable between assistant steps and parks at standby", async
     },
   })
 })
+
+test("a committed closing wake reaches one reply even when worktree release fails", async () => {
+  await withInboxModel(async (model, provider) => {
+    const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Wake handoff" })
+    const owner = SessionPromptState.start(sessionID, directory)!
+    SessionPromptState.beginTermination(sessionID, owner, directory)
+    const accepted = SessionInboxRunner.enqueueAndWake({
+      sessionID, directory, model, agent: "chat", requestID: "handoff", parts: [{ type: "text", text: "Resume" }],
+    })
+    expect(accepted.view.revision).toBe(1)
+    using release = spyOn(ManagedOwner, "releaseManagedWorktreeSessionOwner").mockRejectedValueOnce(new Error("release held"))
+    await expect(SessionPromptState.finish(sessionID, owner, directory)).rejects.toThrow("release held")
+    await SessionInboxRunner.waitForDrainForTest(sessionID)
+    const history = await Session.messages({ sessionID })
+    expect(history.map(row => row.parts.find(part => part.type === "text")?.text)).toEqual(["Resume", "provider reply 1"])
+    expect(provider.promptRequests()).toHaveLength(1)
+  })
+}, 90_000)

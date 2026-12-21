@@ -1,6 +1,6 @@
 import { armDeadlineTimer } from "@/util/deadline-timer"
 import { awaitWithAbort } from "@/util/abort"
-import { type RemoteMcpConfig } from "./contracts"
+import { effectiveTimeout, type RemoteMcpConfig } from "./contracts"
 import type { McpOAuthProvider } from "./oauth-provider"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
@@ -75,6 +75,7 @@ export function createRemoteTransport(
   authProvider?: McpOAuthProvider,
   requestInit?: RequestInit,
   credentialSecret?: string,
+  timeout = effectiveTimeout(mcp),
 ) {
   const materialized = materializeRemoteRequest(mcp, requestInit, credentialSecret)
   const options = {
@@ -82,7 +83,7 @@ export function createRemoteTransport(
     requestInit: materialized.requestInit,
     fetch: (url: string | URL, init?: RequestInit) => {
       const signal = requestInit?.signal
-      return fetch(
+      const send = () => fetch(
         url,
         signal
           ? {
@@ -91,6 +92,10 @@ export function createRemoteTransport(
             }
           : init,
       )
+      if (authProvider && init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token") {
+        return authProvider.exchangeRefresh(init.body, send, timeout, signal ?? undefined)
+      }
+      return send()
     },
   }
   switch (mcp.transport) {

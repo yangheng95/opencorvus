@@ -1,3 +1,5 @@
+import path from "node:path"
+import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import { Instance } from "../src/project/instance"
@@ -72,4 +74,41 @@ test("a retained malformed publication reports its canonical reader error and pr
       expect(await fs.readFile(absolute)).toEqual(bytes)
     },
   })
+})
+
+test("collection accounts for canonical and staged bytes for every compound attachment suffix", async () => {
+  await using directory = await tmpdir({ git: true })
+  await Instance.provide({ directory: directory.path, fn: async () => {
+    const project = Instance.project.id
+    const aged = new Date(Date.now() - 120_000)
+    let reclaimed = 0
+    const completed = []
+    for (const [suffix, mime] of [
+      ["png", "image/png"],
+      ["directory.json", DIRECTORY_REFERENCE_MIME],
+      ["work-artifact-receipt.json", "application/vnd.opencorvus.work-artifact-validation-receipt+json"],
+    ] as const) {
+      const bytes = Buffer.from("published " + suffix)
+      const reference = await AttachmentStore.write(project, bytes, mime)
+      completed.push({ reference, bytes })
+      const name = reference.url.split("/").at(-1)!
+      expect(name.slice(65)).toBe(suffix)
+      const canonical = AttachmentStore.resolveAbsolute(project, name)!
+      await fs.utimes(canonical, aged, aged)
+      const partial = await AttachmentStore.write(project, Buffer.from("incomplete " + suffix), mime)
+      const orphan = AttachmentStore.resolveAbsolute(project, partial.url.split("/").at(-1)!)!
+      await fs.unlink(orphan + ".metadata.json")
+      const staged = path.join(path.dirname(canonical), "." + name + ".staging-" + crypto.randomUUID())
+      await fs.copyFile(canonical, staged)
+      await fs.copyFile(canonical + ".metadata.json", staged + ".metadata.json")
+      for (const file of [orphan, staged, staged + ".metadata.json"]) {
+        reclaimed += (await fs.stat(file)).size
+        await fs.utimes(file, aged, aged)
+      }
+    }
+    expect(await AttachmentStore.sweep(project)).toMatchObject({ kept: 3, deleted: 9, bytesFreed: reclaimed })
+    for (const item of completed) {
+      expect(await AttachmentStore.readVerifiedReference({ projectID: project, url: item.reference.url })).toEqual(item)
+    }
+  } })
 })

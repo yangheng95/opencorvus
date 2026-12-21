@@ -1,4 +1,4 @@
-import { rrulestr } from "rrule"
+import { rrulestr, RRuleSet } from "rrule"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -18,6 +18,12 @@ export namespace Recurrence {
   const DTSTART_PATTERN = /^DTSTART(?:(?:;TZID=([^:]+)):(\d{8}T\d{6})|:(\d{8}T\d{6}Z))$/im
   const RRULE_PATTERN = /^RRULE:/im
 
+  // Inclusive bounds for numeric selectors. Negative ordinals count backwards.
+  const selectors = new Map<string, [number, number]>([
+    ["BYMONTH", [1, 12]], ["BYHOUR", [0, 23]], ["BYMINUTE", [0, 59]], ["BYSECOND", [0, 60]],
+    ["BYMONTHDAY", [-31, 31]], ["BYYEARDAY", [-366, 366]], ["BYWEEKNO", [-53, 53]], ["BYSETPOS", [-366, 366]],
+  ])
+
   export function parse(rule: string) {
     const normalized = rule.replace(/\r\n?/g, "\n").trim()
     if (!normalized) invalid(rule, "Recurrence rule is required")
@@ -26,6 +32,35 @@ export namespace Recurrence {
       invalid(rule, "RFC 5545 recurrence requires an anchored DTSTART with TZID or UTC Z suffix")
     }
     if (!RRULE_PATTERN.test(normalized)) invalid(rule, "RFC 5545 recurrence requires an RRULE")
+    for (const line of normalized.split("\n")) {
+      const separator = line.indexOf(":")
+      const property = line.slice(0, separator).split(";")[0]!.toUpperCase()
+      const value = line.slice(separator + 1)
+      if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
+        for (const date of value.split(",")) assertCalendarDate(rule, date)
+      }
+      if (property === "RRULE" || property === "EXRULE") {
+        for (const field of value.toUpperCase().split(";")) {
+          const [name, raw = ""] = field.split("=")
+          if (name === "UNTIL") assertCalendarDate(rule, raw)
+          const range = selectors.get(name)
+          if (range) {
+            const [min, max] = range
+            for (const item of raw.split(",")) {
+              const n = Number(item)
+              if (!/^[+-]?\d+$/.test(item) || n < min || n > max || (min < 0 && n === 0)) {
+                invalid(rule, "Invalid " + name + " selector: " + item)
+              }
+            }
+          }
+          if (name === "INTERVAL" || name === "COUNT") {
+            if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 2_147_483_647) {
+              invalid(rule, name + " must be a positive RFC 5545 integer")
+            }
+          }
+        }
+      }
+    }
     const timeZone = start[1]
     if (timeZone) assertTimeZone(rule, timeZone)
     try {
@@ -43,11 +78,35 @@ export namespace Recurrence {
   }
 
   export function describe(rule: string): string {
-    return parse(rule).toText()
+    const parsed = parse(rule)
+    if (!(parsed instanceof RRuleSet)) return parsed.toText()
+    const parts = parsed.rrules().map(entry => entry.toText())
+    for (const excluded of parsed.exrules()) parts.push("except " + excluded.toText())
+    for (const line of parsed.toString().split("\n")) {
+      const dates = /^(EXDATE|RDATE)(?:;TZID=([^:]+))?:(.+)$/.exec(line)
+      if (!dates) continue
+      const formatted = dates[3].split(",").map(date => {
+        const local = date.replace(/^(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")
+          .replace(/T(\d{2})(\d{2})(\d{2})/, " $1:$2:$3").replace(/Z$/, " UTC")
+        return dates[2] ? local + " " + dates[2] : local
+      })
+      parts.push((dates[1] === "EXDATE" ? "excluding " : "including ") + formatted.join(", "))
+    }
+    return parts.join(", ")
   }
 
   export function normalize(rule: string): string {
     return parse(rule).toString()
+  }
+
+  function assertCalendarDate(rule: string, value: string) {
+    const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/i.exec(value)
+    if (!match) invalid(rule, "Invalid calendar date: " + value)
+    const [, year, month, day, hour = 0, minute = 0, second = 0] = match.map(Number)
+    const date = new Date(0)
+    date.setUTCFullYear(year!, month! - 1, day)
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day ||
+        hour > 23 || minute > 59 || second > 59) invalid(rule, "Invalid calendar date: " + value)
   }
 
   function assertTimeZone(rule: string, timeZone: string): void {

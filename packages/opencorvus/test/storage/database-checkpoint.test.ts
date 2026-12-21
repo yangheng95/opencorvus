@@ -226,3 +226,23 @@ test("server settlement joins a real checkpoint exit and rollback resumes the pr
   await waitFor(mainFileBackfilled)
   expect(mainFileRows()).toEqual(expected([first, second, third]))
 }, 30_000)
+
+test("explicit truncation reports the reader pin and its completed retry", () => {
+  const before = project("pinned")
+  const after = project("new")
+  store(before)
+  Database.checkpointTruncate()
+  const reader = new SQLite(Database.Path(), { readonly: true })
+  try {
+    reader.exec("BEGIN")
+    expect(reader.query("SELECT id FROM project").get()).toEqual({ id: before.id })
+    store(after)
+    const result = Database.checkpointTruncate()
+    expect(result.busy).toBe(1)
+    expect(result.log).toBeGreaterThan(0)
+    expect(result.checkpointed).toBe(0)
+    reader.exec("COMMIT")
+  } finally { reader.close() }
+  expect(Database.checkpointTruncate()).toEqual({ busy: 0, log: 0, checkpointed: 0 })
+  expect(mainFileRows()).toEqual(expected([before, after]))
+}, 30_000)

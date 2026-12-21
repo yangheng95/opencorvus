@@ -1,3 +1,5 @@
+import { createSafely } from "@/mcp/connection-factory"
+import { oauthFlowKey, pendingOAuthFlows, retirePendingOAuthFlow } from "@/mcp/oauth-flow-state"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
@@ -854,7 +856,16 @@ describe("MCP OAuth finish from durable facts", () => {
             },
           })
 
+          const key = oauthFlowKey(authKey)
+          const original = pendingOAuthFlows.get(key)!
+          expect(original.state).toBe(oauthState)
           const status = await MCP.finishAuthCallback(SERVER, "original-occurrence-code", oauthState)
+          expect([...pendingOAuthFlows.values()].filter(flow => flow.authKey === authKey).length).toBe(0)
+          const successor = { ...original, revision: crypto.randomUUID(), state: crypto.randomUUID() }
+          pendingOAuthFlows.set(key, successor)
+          retirePendingOAuthFlow({ ...original })
+          expect(pendingOAuthFlows.get(key)).toBe(successor)
+          expect(retirePendingOAuthFlow({ ...successor })).toBe(true)
           expect({
             status,
             exchange: tokenRequests.find((request) => request.grant_type === "authorization_code"),
@@ -967,39 +978,32 @@ describe("MCP OAuth finish from durable facts", () => {
             },
           }))
           const authKey = McpAuth.scopedKey({ projectID: Instance.project.id, mcpName: SERVER })
-          const identity = McpOAuthProvider.credentialIdentity(url, {
-            issuer: `http://127.0.0.1:${server.port}`,
-            clientId: CLIENT_ID,
-          })
-          const revision = await McpAuth.beginCredentialLease(authKey, url, identity)
-          const oauthState = "peer-broker-finish-state"
-          await McpAuth.updateOAuthState(
-            authKey,
-            oauthState,
-            revision,
-            url,
-            identity,
-            callbackBinding.generation,
-            callbackBinding.redirectUrl,
-          )
-          await McpAuth.updateCodeVerifier(authKey, "peer-broker-verifier", revision)
+          const started = await MCP.startAuth(SERVER)
+          const oauthState = new URL(started.authorizationUrl).searchParams.get("state")!
+          const verifier = (await McpAuth.get(authKey))!.codeVerifier!
+          const key = oauthFlowKey(authKey)
+          expect(pendingOAuthFlows.get(key)?.state).toBe(oauthState)
+          const beforeCallback = events.length
           const settlement = McpOAuthCallback.waitForCallbackSettlement(oauthState, authKey, "peer-broker-finish")
 
           const response = await fetch(`${callbackBinding.redirectUrl}?code=peer-broker-code&state=${oauthState}`)
           const waiter = await Promise.race([settlement, Bun.sleep(10_000).then(() => "timeout" as const)])
+          const callbackEvents = events.slice(beforeCallback)
           expect({
+            localFlows: pendingOAuthFlows.has(key) ? "waiting" : "retired",
             response: response.status,
             waiter,
             exchange: tokenRequests.find((form) => form.grant_type === "authorization_code"),
-            eventCount: events.length,
-            issuedEvent: events[0],
-            mcpEvents: events.slice(1),
+            eventCount: callbackEvents.length,
+            issuedEvent: callbackEvents[0],
+            mcpEvents: callbackEvents.slice(1),
           }).toEqual({
+            localFlows: "retired",
             response: 200,
             waiter: { status: "fulfilled", result: { status: "connected" } },
             exchange: expect.objectContaining({
               code: "peer-broker-code",
-              code_verifier: "peer-broker-verifier",
+              code_verifier: verifier,
               redirect_uri: callbackBinding.redirectUrl,
             }),
             eventCount: 5,
@@ -2706,16 +2710,16 @@ describe("MCP OAuth finish from durable facts", () => {
             admitResolvedDuplicate()
             await duplicateResolutionGate
           })
-          const duplicateResponse = McpOAuthCallback.handleRequest(
-            new Request(`${callback}?error=access_denied&state=${oauthState}`),
-          )
+          const duplicateResponse = fetch(`${callback}?error=access_denied&state=${oauthState}`)
           await waitForFixturePhase(duplicateResolved, duplicateResponse, "duplicate-resolution")
 
           releaseExchange()
           const winner = await winnerResponse
           const mapCleared = !MCP.TestHooks.oauthFinishInFlight(SERVER, oauthState)
-          releaseResolvedDuplicate()
-          const [duplicate, settled] = await Promise.all([duplicateResponse, waiter])
+          // A peer callback can outlive the server's default 10-second socket timeout.
+          const [duplicate, settled] = await Promise.all([
+            duplicateResponse, waiter, Bun.sleep(18_000).then(releaseResolvedDuplicate),
+          ])
           const authorizationExchanges = tokenRequests.filter((form) => form.grant_type === "authorization_code")
 
           expect({
@@ -2886,3 +2890,62 @@ describe("MCP OAuth finish from durable facts", () => {
     })
   }, 60_000)
 })
+
+test("two connection owners share a rotating exchange while another Project refreshes independently", async () => {
+  await using first = await memoryProject("refresh-left")
+  await using second = await memoryProject("refresh-right")
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const { server, tokenRequests } = startOAuthMcpServer({
+    requireAuthentication: true,
+    acceptedBearerToken: "durable-finish-access-token",
+    onRefreshTokenExchange: async fields => {
+      if (fields.refresh_token === "first") {
+        entered.resolve()
+        await release.promise
+      }
+    },
+  })
+  const issuer = "http://127.0.0.1:" + server.port
+  const config = { type: "remote" as const, transport: "streamable-http" as const,
+    url: issuer + "/mcp", oauth: { issuer, clientId: CLIENT_ID } }
+  const setup = (directory: string, name: string) => Instance.provide({ directory, fn: async () => {
+    await Config.updateProjectPatchAtomic(() => ({ mcp: { [SERVER]: config } }))
+    const authKey = McpAuth.scopedKey({ projectID: Instance.project.id, mcpName: SERVER })
+    const identity = McpOAuthProvider.credentialIdentity(config.url, config.oauth)
+    const revision = await McpAuth.beginCredentialLease(authKey, config.url, identity)
+    await McpAuth.updateTokens(authKey, {
+      issuer, accessToken: "expired", refreshToken: name, expiresAt: 1,
+    }, config.url, revision, identity)
+    return { authKey, generation: (await McpAuth.get(authKey))!.tokenGeneration }
+  } })
+  const connect = (directory: string) => Instance.provide({ directory, fn: async () => {
+    const result = await createSafely(SERVER, config, {
+      serverID: SERVER, processAuthority: { kind: "host", cwd: directory },
+      credentialAuthority: { kind: "project", serverID: SERVER },
+    })
+    try {
+      expect(result.status).toEqual({ status: "connected" })
+      return (await result.mcpClient!.listTools()).tools.map(tool => tool.name)
+    } finally { await result.mcpClient?.close() }
+  } })
+  try {
+    const left = await setup(first.path, "first")
+    const right = await setup(second.path, "second")
+    const pair = Promise.all([connect(first.path), connect(first.path)])
+    try {
+      await Promise.race([entered.promise, pair])
+      expect(await connect(second.path)).toEqual(["ping"])
+    } finally { release.resolve() }
+    expect(await pair).toEqual([["ping"], ["ping"]])
+    expect(tokenRequests.map(request => request.refresh_token).sort()).toEqual(["first", "second"])
+    for (const target of [left, right]) {
+      const current = await McpAuth.get(target.authKey)
+      expect(current?.refreshedFrom).toBe(target.generation)
+      expect(current?.tokens?.accessToken).toBe("durable-finish-access-token")
+    }
+  } finally {
+    release.resolve()
+    await server.stop(true)
+  }
+}, 60_000)

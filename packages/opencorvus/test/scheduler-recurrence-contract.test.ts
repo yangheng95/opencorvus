@@ -145,3 +145,19 @@ test("Bun ESM and Node CommonJS use the same named-zone instants under three hos
     }
   }
 })
+
+test("recurrence validates calendar fields and positive counts before computing the frontier", () => {
+  for (const rule of [
+    "DTSTART:20260231T090000Z\nRRULE:FREQ=DAILY",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;INTERVAL=0",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;COUNT=-1",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=MONTHLY;BYMONTHDAY=0",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;BYHOUR=24",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;UNTIL=20260229T090000Z",
+    "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY\nEXDATE:20260231T090000Z",
+  ]) expect(() => Recurrence.nextRun(rule, 0)).toThrow(InvalidAutomationRecurrenceError)
+  const rule = "DTSTART:20280228T090000Z\nRRULE:FREQ=DAILY;COUNT=2\nEXDATE:20280228T090000Z"
+  const last = Date.parse("2028-02-29T09:00:00Z")
+  expect([Recurrence.nextRun(rule, 0), Recurrence.nextRun(rule, last), Recurrence.describe(rule)])
+    .toEqual([last, null, "every day for 2 times, excluding 2028-02-28 09:00:00 UTC"])
+})

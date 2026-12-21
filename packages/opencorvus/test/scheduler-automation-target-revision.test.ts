@@ -1,3 +1,4 @@
+import { EngineConfig } from "@/engine/config"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
@@ -306,3 +307,35 @@ test("retargeted retry reopens its exact Fire after database restart with indepe
     },
   })
 }, 60_000)
+
+test("a delegated reply and a stalled preparation settle independently in one fire", async () => {
+  await using first = await memoryProject("delegated")
+  await using second = await memoryProject("stalled")
+  const left = await register(first.path)
+  const right = await register(second.path)
+  await Instance.provide({ directory: first.path, fn: async () => {
+    using config = spyOn(EngineConfig, "getGlobal").mockResolvedValue({
+      ...EngineConfig.defaults, activity: { ...EngineConfig.defaults.activity, execution_progress_idle_ms: 1500 },
+    })
+    const job = await AutomationService.create(definition("independent timers", { scope: "project", projectIds: [left, right] }))
+    const completion = Promise.withResolvers<{ ok: true }>()
+    let timeout: unknown
+    using wake = AutomationService.TestHooks.installWakeExecutor(async input => {
+      const session = await Session.get(input.sessionID!)
+      if (session.projectID === right) {
+        const signal = input.signal!
+        if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }))
+        timeout = signal.reason
+        completion.resolve({ ok: true })
+        throw timeout
+      }
+      return { sessionID: session.id, messageID: input.messageID!,
+        activation: Promise.resolve({ owner: new AbortController().signal }), completion: completion.promise }
+    })
+    const runs = await AutomationService.runNow(job.id)
+    expect(timeout).toMatchObject({ name: "SchedulerExecutionInactivityError", phase: "wake admission" })
+    expect(new Set(runs.map(run => run.fireId)).size).toBe(1)
+    expect(Object.fromEntries(runs.map(run => [run.targetProjectId, run.outcome])))
+      .toEqual({ [left]: "succeeded", [right]: "retry_wait" })
+  } })
+}, 30_000)

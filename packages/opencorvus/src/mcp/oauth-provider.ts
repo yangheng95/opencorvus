@@ -69,6 +69,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
     if (!credentials.some((value) => value && !value.issuer)) return false
     await this.assertCurrent?.()
     await McpAuth.invalidateCredentials(this.authKey, "all", this.authRevision, {
+      generation: entry?.tokenGeneration,
       tokens: entry?.tokens,
       clientInfo: entry?.clientInfo,
       tokenClientInfo: entry?.tokenClientInfo,
@@ -79,6 +80,9 @@ export class McpOAuthProvider implements OAuthClientProvider {
   private clientSnapshotRead = false
   private clientInfoSnapshot: McpAuth.ClientInfo | undefined
   private tokenClientInfoSnapshot: McpAuth.ClientInfo | undefined
+  private tokenGeneration?: string
+  private exchangeOwner?: string
+  private joinedGeneration?: string
   private tokenSnapshotRead = false
   private tokenSnapshot: McpAuth.Tokens | undefined
   private storedTokensDisclosed = false
@@ -91,6 +95,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
     this.clientSnapshotRead = true
     this.clientInfoSnapshot = entry?.clientInfo ? McpAuth.ClientInfo.parse(entry.clientInfo) : undefined
     this.tokenClientInfoSnapshot = entry?.tokenClientInfo ? McpAuth.ClientInfo.parse(entry.tokenClientInfo) : undefined
+    this.tokenGeneration = entry?.tokenGeneration
     this.tokenSnapshot = entry?.tokens ? McpAuth.Tokens.parse(entry.tokens) : undefined
   }
 
@@ -197,7 +202,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
     // refresh is not allowed to invalidate a newer callback's client/token
     // set merely because both providers still hold the same flow revision.
     let entry = this.mode === "authorization" ? await this.authorizationEntry() : await this.connectionCredentials()
-    this.captureCredentialSnapshot(entry)
+    // A challenge for the previously disclosed access token may arrive
+    // after a peer already committed its replacement. Join that exact refresh.
+    if (this.mode !== "connection" || !this.tokenSnapshotRead || entry?.refreshedFrom !== (this.tokenGeneration ?? "")) {
+      this.captureCredentialSnapshot(entry)
+    }
     if (await this.retireUnboundCredentials(entry)) {
       entry = undefined
       this.captureCredentialSnapshot(undefined)
@@ -283,7 +292,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
       const capturedClient = this.tokenClientInfoSnapshot ?? this.clientInfoSnapshot
       const currentClient = current?.tokens ? (current.tokenClientInfo ?? current.clientInfo) : current?.clientInfo
       if (
-        JSON.stringify(current?.tokens) !== JSON.stringify(this.tokenSnapshot) ||
+        (current?.refreshedFrom !== (this.tokenGeneration ?? "") &&
+          (current?.tokenGeneration !== this.tokenGeneration || JSON.stringify(current?.tokens) !== JSON.stringify(this.tokenSnapshot))) ||
         JSON.stringify(currentClient) !== JSON.stringify(capturedClient)
       ) {
         throw new McpOAuthCredentialSnapshotChangedError()
@@ -307,7 +317,45 @@ export class McpOAuthProvider implements OAuthClientProvider {
     }
   }
 
+  async exchangeRefresh(body: URLSearchParams, send: () => Promise<Response>, timeout: number, signal?: AbortSignal) {
+    if (this.mode !== "connection" || !this.tokenSnapshotRead || !this.tokenSnapshot?.refreshToken ||
+        body.get("refresh_token") !== this.tokenSnapshot.refreshToken) throw new McpOAuthCredentialSnapshotChangedError()
+    await this.assertCurrent?.()
+    const claim = await McpAuth.claimRefresh(this.authKey, this.authRevision, {
+      tokens: this.tokenSnapshot,
+      clientInfo: this.tokenClientInfoSnapshot ?? this.clientInfoSnapshot,
+      generation: this.tokenGeneration,
+    }, timeout, signal)
+    if ("committed" in claim) {
+      await this.assertCurrent?.()
+      this.captureCredentialSnapshot(claim.committed)
+      this.joinedGeneration = claim.committed.tokenGeneration
+      return Response.json(await this.tokens())
+    }
+    this.exchangeOwner = claim.ownerID
+    try {
+      const response = await send()
+      if (!response.ok) {
+        await McpAuth.finishFailedRefresh(this.authKey, this.authRevision, claim.ownerID, response.status >= 500)
+        this.exchangeOwner = undefined
+      }
+      return response
+    } catch (error) {
+      await McpAuth.finishFailedRefresh(this.authKey, this.authRevision, claim.ownerID, true)
+      throw new McpOAuthTokenCommitUncertainError(this.authKey, error)
+    }
+  }
+
   async saveTokens(tokens: OAuthTokens): Promise<void> {
+    if (this.joinedGeneration) {
+      const current = await this.connectionCredentials()
+      if (current?.tokenGeneration !== this.joinedGeneration || current.tokens?.accessToken !== tokens.access_token ||
+          current.tokens.refreshToken !== tokens.refresh_token || current.tokens.issuer !== tokens.issuer) {
+        throw new McpOAuthCredentialSnapshotChangedError()
+      }
+      this.joinedGeneration = undefined
+      return
+    }
     if (this.mode === "connection" && (!this.tokenSnapshotRead || !this.tokenSnapshot)) {
       throw new UnauthorizedError("Interactive MCP OAuth authorization is required before saving tokens")
     }
@@ -332,17 +380,24 @@ export class McpOAuthProvider implements OAuthClientProvider {
         this.mode === "connection" && this.tokenSnapshot
           ? {
               tokens: this.tokenSnapshot,
+              generation: this.tokenGeneration,
+              ownerID: this.exchangeOwner,
               clientInfo: this.tokenClientInfoSnapshot ?? this.clientInfoSnapshot,
             }
           : undefined,
       )
     } catch (error) {
+      if (this.exchangeOwner) {
+        await McpAuth.finishFailedRefresh(this.authKey, this.authRevision, this.exchangeOwner, true)
+        throw new McpOAuthTokenCommitUncertainError(this.authKey, error)
+      }
       if (this.finishingOwnerID && this.ownedOAuthState) {
         throw new McpOAuthTokenCommitUncertainError(this.authKey, error)
       }
       throw error
     }
-    this.tokenSnapshot = committedTokens
+    this.exchangeOwner = undefined
+    this.captureCredentialSnapshot(await this.connectionCredentials())
     log.info("saved oauth tokens", { mcpName: this.mcpName })
   }
 
@@ -423,6 +478,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       this.authRevision,
       this.mode === "connection"
         ? {
+            generation: this.tokenGeneration,
             tokens: this.tokenSnapshot,
             clientInfo: this.clientInfoSnapshot,
             tokenClientInfo: this.tokenClientInfoSnapshot,

@@ -1,3 +1,4 @@
+import { setEngineTaskArchived } from "@/engine/task"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { GlobalRoutes } from "@/server/routes/global"
@@ -16,7 +17,8 @@ import { EngineProtocol } from "@/engine/protocol"
 import { listRecoverableTaskIDs, requireTask } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { TestHooks, TASK_INFRASTRUCTURE_INGRESS_BUDGET, persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-ingress-delivery"
-import { latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
+import { serverErrorResponse } from "@/server/error-handler"
+import { listTaskStopWavesInTransaction, latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
@@ -410,6 +412,9 @@ test("startup reports peer-owned and then settled cancellation of one exact stop
       taskID, stopped_through_epoch: 1, stopped_through_sequence: 1,
       actor: "user", surface: "api", reason: "interrupt", summary: "Stop requested: interrupt",
     }, { source: "task.cancel", correlationID: "peer-stop" }))
+    Database.immediateTransaction(db => setEngineTaskArchived(db, {
+      taskID, timeArchived: Date.now(), timeUpdated: Date.now(),
+    }))
     const target = { target: "lifecycle" as const, targetID: stop.id, ownerOccurrenceID: "other-runtime" }
     const { lease } = acquireControlLease({ ...target, now: Date.now(), leaseMilliseconds: 60_000 })
     expect(await EngineService.reconcilePendingTaskCancellations()).toEqual({
@@ -443,3 +448,103 @@ test("host recovery reports an owner release fault with its original stop and Ta
   }])
   expect(() => assertStartedTaskProjectRecoverySucceeded(result)).toThrow(AggregateError)
 })
+
+test("a second stop owns the follow-up ingress while the settled first stop drains worktrees", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { taskID } = await establishedTask()
+    const held = Promise.withResolvers<void>()
+    const draining = Promise.withResolvers<void>()
+    const capture = Ownership.Worktree.captureTaskRelease
+    using release = spyOn(Ownership.Worktree, "captureTaskRelease").mockImplementationOnce(input => {
+      const finish = capture(input)
+      return async () => {
+        draining.resolve()
+        await held.promise
+        await finish()
+      }
+    })
+    const cancel = (requestID: string) => EngineService.cancelTask(taskID, {
+      origin: { actor: "user", source: "task.cancel", surface: "api", requestID, reason: requestID },
+    })
+    const a = cancel("stop-a")
+    try {
+      await Promise.race([draining.promise, a])
+      await operatorMessage(taskID)
+      expect(await cancel("stop-b")).toBe(true)
+      const waves = Database.use(db => listTaskStopWavesInTransaction(db, taskID))
+      expect(waves.map(wave => [wave.stoppedThroughSequence, ProtocolStore.requireEvent(wave.settledEventID!).causationID]))
+        .toEqual([[1, waves[0]!.requestEventID], [2, waves[1]!.requestEventID]])
+      expect(new Set(waves.map(wave => wave.requestEventID)).size).toBe(2)
+    } finally {
+      held.resolve()
+      await a
+    }
+  } })
+}, 60_000)
+
+test("create and partial update report matching field issues and named recurrence errors", async () => {
+  const app = new Hono().onError(serverErrorResponse).route("/global", GlobalRoutes())
+  const valid = { name: "daily", prompt: "run", recurrence, target: { scope: "global" as const } }
+  const job = await AutomationService.create(valid)
+  for (const method of ["POST", "PATCH"]) {
+    const send = (fields: object) => app.request("/global/automations" + (method === "PATCH" ? "/" + job.id : ""), {
+      method, headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...(method === "PATCH" ? { expectedRevisionId: job.revisionId } : valid), ...fields }),
+    })
+    for (const [fields, path] of [
+      [{ name: " " }, ["name"]], [{ prompt: "   " }, ["prompt"]],
+      [{ target: { scope: "project", projectIds: ["a", "a"] } }, ["target", "projectIds"]],
+      [{ reasoningEffort: "high" }, ["reasoningEffort"]],
+      [{ model: { providerID: "a", modelID: " " } }, ["model", "modelID"]],
+    ] as const) {
+      const response = await send(fields)
+      expect([response.status, await response.json()]).toMatchObject([400, { success: false, error: [{ path }] }])
+    }
+    const invalid = await send({ recurrence: "invalid" })
+    expect([invalid.status, await invalid.json()]).toMatchObject([400, {
+      name: "InvalidAutomationRecurrenceError", data: { recurrence: "invalid" },
+    }])
+  }
+})
+
+test("startup scans past settled stop pages and bounds physical cleanup of pending tasks", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const history = await establishedTask()
+    for (let i = 0; i < 17; ++i) stop(history.taskID)
+    const requests = []
+    for (let i = 0; i < 6; ++i) {
+      const { taskID } = await establishedTask()
+      const request = Database.immediateTransaction(() => EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
+        taskID, stopped_through_epoch: 1, stopped_through_sequence: 1,
+        actor: "user", surface: "api", reason: "recover", summary: "Recover requested stop",
+      }, { source: "task.cancel", correlationID: "pending-" + i }))
+      requests.push({ taskID, id: request.id })
+    }
+    const capture = Ownership.Worktree.captureTaskRelease
+    const full = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let active = 0
+    let peak = 0
+    using holds = spyOn(Ownership.Worktree, "captureTaskRelease").mockImplementation(input => {
+      const finish = capture(input)
+      return async () => {
+        peak = Math.max(peak, ++active)
+        if (active === 4) full.resolve()
+        try {
+          await release.promise
+          await finish()
+        } finally { active-- }
+      }
+    })
+    const reconciliation = EngineService.reconcilePendingTaskCancellations()
+    try {
+      await Promise.race([full.promise, reconciliation])
+    } finally { release.resolve() }
+    expect(await reconciliation).toEqual({ attempted: 6, settled: 6, ownedElsewhere: 0, failures: [] })
+    expect(peak).toBe(4)
+    expect(requests.map(({ taskID }) => ProtocolStore.latestTaskEvent(taskID, "task.stop.settled")?.causationID))
+      .toEqual(requests.map(request => request.id))
+  } })
+}, 60_000)

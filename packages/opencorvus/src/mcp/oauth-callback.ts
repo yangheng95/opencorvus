@@ -7,6 +7,7 @@ import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "../util/process-lock"
 import { Log } from "../util/log"
 import { OAUTH_CALLBACK_PATH, type McpOAuthCallbackBinding } from "./oauth-provider"
 import { McpAuth } from "./auth"
+import { oauthFlowKey, pendingOAuthFlows, retirePendingOAuthFlow } from "./oauth-flow-state"
 import type { Status } from "./contracts"
 import { resolveDurableOwner, type CallbackAuthorityContract, type CallbackResolution, type DurableCallbackOwner } from "./oauth-callback-contract"
 export type { CallbackResolution } from "./oauth-callback-contract"
@@ -151,7 +152,11 @@ export namespace McpOAuthCallback {
     return JSON.stringify([root, authKey])
   }
 
-  export async function handleRequest(req: Request, binding?: BrokerIdentity): Promise<Response> {
+  export async function handleRequest(
+    req: Request,
+    binding?: BrokerIdentity,
+    server?: Pick<ReturnType<typeof Bun.serve>, "timeout">,
+  ): Promise<Response> {
     const url = new URL(req.url)
 
     const currentBinding = binding ?? (await readBrokerIdentity(Global.Path.root))
@@ -196,6 +201,9 @@ export namespace McpOAuthCallback {
     // outcome. Stop its independent timeout/cancel paths before resolving the
     // durable owner: once finish begins, a second local settlement could report
     // cancellation while the irreversible exchange succeeds.
+    // A cold Project open or a joined finishing lease can exceed the
+    // listener's idle timeout. The callback owner now settles this response.
+    server?.timeout(req, 0)
     beginLocalSettlement(state, callbackOwner)
 
     // A callback no caller in this process is waiting on is not thereby
@@ -429,9 +437,9 @@ export namespace McpOAuthCallback {
         hostname: "127.0.0.1",
         port: identity.port,
         reusePort: false,
-        fetch: (request) =>
+        fetch: (request, listener) =>
           currentIdentity
-            ? Global.provideRoot(root, () => handleRequest(request, currentIdentity!))
+            ? Global.provideRoot(root, () => handleRequest(request, currentIdentity!, listener))
             : new Response("MCP OAuth callback broker is starting", { status: 503 }),
       })
       server.unref()
@@ -665,6 +673,7 @@ export namespace McpOAuthCallback {
   ): Promise<Status> {
     const root = Global.Path.root
     const stateKey = pendingAuthKey(oauthState, root)
+    const localFlow = authKey ? pendingOAuthFlows.get(oauthFlowKey(authKey, root)) : undefined
     const mcpKey = authKey ? pendingMcpKey(authKey, root) : undefined
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -696,6 +705,8 @@ export namespace McpOAuthCallback {
           }
           pending.terminalReadFailures = 0
           if (!terminal) return
+          // The callback can finish on the broker peer, outside this process.
+          if (localFlow?.state === oauthState) retirePendingOAuthFlow(localFlow)
           if (terminal.outcome === "connected") {
             settleLocally(oauthState, pending, (current) => current.resolve({ status: "connected" }), root)
             return

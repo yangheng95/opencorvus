@@ -337,8 +337,9 @@ async function recoverTaskRootActivationOwner(
   })
   if (!snapshot) return { changed: true }
   if (local) {
-    const { SessionPromptState } = await import("@/session/prompt/state")
-    if (SessionPromptState.hasTaskRootIngressOwner(snapshot.rootSessionID, ingressID)) {
+    if (RuntimeExecutionSettlement.ownsTaskActivation({
+      taskID: facts.ingress.taskID, ingressID, activationID: latest.id, ownerOccurrenceID: latest.ownerOccurrenceID,
+    })) {
       return { wakeAt: now + TASK_CONTROL_HEARTBEAT_MS }
     }
   } else if (observeProcessLiveness(latest.ownerOccurrenceID, observe) !== "dead_or_reused") {
@@ -454,6 +455,7 @@ async function activate(input: {
       return { activated: false, projection: acquired.projection }
     }
     activation = { id: acquired.activationID, ownerOccurrenceID: ownerID }
+    reservation.bindTaskActivation({ ...input, activationID: acquired.activationID, ownerOccurrenceID: ownerID })
     // The lease transaction may have applied this exact Mission input. Rebuild from its immutable outcome.
     event = eventForIngress(ingress)
     const operation = runTaskIngress({

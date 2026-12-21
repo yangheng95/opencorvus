@@ -45,6 +45,14 @@ export function oauthFlowKey(authKey: string, root = Global.Path.root): string {
   return JSON.stringify([root, authKey])
 }
 
+export function retirePendingOAuthFlow(flow: Pick<PendingOAuthFlow, "root" | "authKey" | "state" | "revision">): boolean {
+  const key = oauthFlowKey(flow.authKey, flow.root)
+  const current = pendingOAuthFlows.get(key)
+  if (!current || current.root !== flow.root || current.authKey !== flow.authKey ||
+      current.state !== flow.state || current.revision !== flow.revision) return false
+  return pendingOAuthFlows.delete(key)
+}
+
 export function oauthFinishKey(authKey: string, oauthState: string, root = Global.Path.root): string {
   return JSON.stringify([root, authKey, oauthState])
 }

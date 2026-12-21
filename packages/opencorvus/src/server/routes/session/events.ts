@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { Identifier } from "@/id/id"
 import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "@/server/sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -66,6 +67,7 @@ export function SessionEventRoutes() {
         summary: "Subscribe to browser and desktop control changes for a session",
         operationId: "session.nativeControlEvents",
         responses: {
+          ...errors(400, 404),
           ...sseEncodingResponses,
           200: {
             description: "Refresh the indicated ownership records, including on connection",
@@ -73,7 +75,7 @@ export function SessionEventRoutes() {
           },
         },
       }),
-      validator("param", z.object({ sessionID: z.string().min(1) })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const { sessionID } = c.req.valid("param")
         await assertActiveProjectSession(sessionID)
@@ -135,6 +137,7 @@ export function SessionEventRoutes() {
         summary: "Subscribe to session events",
         operationId: "session.events",
         responses: {
+          ...errors(400, 404),
           ...sseEncodingResponses,
           200: {
             description: "Session event stream",
@@ -149,7 +152,7 @@ export function SessionEventRoutes() {
       validator(
         "param",
         z.object({
-          sessionID: z.string().meta({ description: "Session ID" }),
+          sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
       async (c) => {
@@ -186,7 +189,10 @@ export function SessionEventRoutes() {
           })
           let bufferingProtocolEvents = true
           let bufferedProtocolEvents: ProtocolEventView[] = []
+          // Retained frames keep their identities. Only superseded events need a rolling replay window.
           const seenProtocolEventIDs = new Set<string>()
+          const supersededIDs = new Set<string>()
+          const replayWindow = 2048
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           let bufferedBytes = 0
@@ -206,13 +212,16 @@ export function SessionEventRoutes() {
               }
             }
             if (bufferingProtocolEvents) {
-              if (seenProtocolEventIDs.has(event.id)) return
+              if (seenProtocolEventIDs.has(event.id) || supersededIDs.has(event.id)) return
               seenProtocolEventIDs.add(event.id)
               bufferedBytes += Buffer.byteLength(JSON.stringify(event))
               appendConversationLiveEvent(bufferedProtocolEvents, event, (previous) => {
                 bufferedBytes -= Buffer.byteLength(JSON.stringify(previous))
+                seenProtocolEventIDs.delete(previous.id)
+                supersededIDs.add(previous.id)
+                if (supersededIDs.size > replayWindow) supersededIDs.delete(supersededIDs.values().next().value!)
               })
-              writer.withinCapacity(seenProtocolEventIDs.size, bufferedBytes)
+              writer.withinCapacity(bufferedProtocolEvents.length, bufferedBytes)
               return
             }
             void writeData(JSON.stringify(protocolSessionEvent(event)))
@@ -325,6 +334,7 @@ export function SessionEventRoutes() {
                 bufferedProtocolEvents = []
                 for (const event of reconnectEvents) receiveProtocolEvent(event)
                 bufferedProtocolEvents = bufferedProtocolEvents.concat(liveEvents)
+                writer.withinCapacity(bufferedProtocolEvents.length, bufferedBytes)
               }
               bufferingProtocolEvents = false
               const releaseWrites = bufferedProtocolEvents
@@ -332,6 +342,7 @@ export function SessionEventRoutes() {
                 .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
               bufferedBytes = 0
               seenProtocolEventIDs.clear()
+              supersededIDs.clear()
               if (releaseWrites.length > 0) await releaseWrites[releaseWrites.length - 1]
             }
             // One writer per connection. A peer commit during a read or

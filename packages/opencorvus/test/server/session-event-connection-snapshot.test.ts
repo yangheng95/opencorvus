@@ -1154,32 +1154,28 @@ test("session.connected precedes a newer live Part update captured after snapsho
         await Instance.provide({
           directory: project.path,
           fn: async () => {
-            await Session.updatePart({
-              id: partID,
-              sessionID: work.id,
-              messageID: message.id,
-              type: "text",
-              text: "",
-            })
-            await Session.updatePart({
-              id: partID,
-              sessionID: work.id,
-              messageID: message.id,
-              type: "text",
-              text: "newer live content",
-            })
+            for (let index = 1; index <= 1025; index++) {
+              await Session.updatePart({
+                id: partID, sessionID: work.id, messageID: message.id, type: "text", text: "update " + index,
+              })
+            }
           },
         })
       }
 
       const abort = new AbortController()
-      const response = await Server.App().request(`/session/${work.id}/events`, {
+      await using server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
+      const response = await fetch(new URL(`/session/${work.id}/events`, server.url), {
         headers: { "x-opencorvus-directory": project.path },
         signal: abort.signal,
       })
       const events = sessionEventReader(response)
       const connected = await events.next("session.connected")
       const livePart = await events.next("message.part.updated")
+      await Session.updatePart({
+        id: partID, sessionID: work.id, messageID: message.id, type: "text", text: "following live update",
+      })
+      expect((await events.next("message.part.updated")).payload.part.text).toBe("following live update")
       await events.cancel()
       abort.abort()
 
@@ -1192,7 +1188,7 @@ test("session.connected precedes a newer live Part update captured after snapsho
         snapshotText: "snapshot content",
         liveSessionID: work.id,
         livePartID: partID,
-        liveText: "newer live content",
+        liveText: "update 1025",
       })
     },
   })
@@ -1321,4 +1317,34 @@ test("two project streams receive their own non-Task child Message and Part even
       text: "project B child",
     },
   ])
+}, 30_000)
+
+test("a distinct 1025-frame Session backlog closes the connection and retires its subscriptions", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    ensureTaskMessageProtocolBridge()
+    const session = await createRightSidebarConversationSession("work")
+    const messageID = Identifier.ascending("message")
+    const started = Promise.withResolvers<number>()
+    SessionEventStreamTestHooks.afterConversationSnapshotRead = ({ sessionID }) => {
+      if (sessionID !== session.id) return
+      started.resolve(ProtocolStore.liveReplayStats().subscriptions)
+      for (let i = 1; i <= 1025; ++i) {
+        ProtocolStore.dispatchEphemeral({
+          aggregate: "session", type: "message.part.updated", sessionID, orderKey: String(i), source: "session",
+          payload: { part: { id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: String(i) } },
+        })
+      }
+    }
+    const abort = new AbortController()
+    try {
+      const response = await Server.App().request(`/session/${session.id}/events`, {
+        headers: { "x-opencorvus-directory": project.path }, signal: abort.signal,
+      })
+      const subscribed = await started.promise
+      const result = await response.body!.getReader().read()
+      expect(result.done).toBe(true)
+      expect(ProtocolStore.liveReplayStats().subscriptions).toBe(subscribed - 2)
+    } finally { abort.abort() }
+  } })
 }, 30_000)

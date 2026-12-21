@@ -1,3 +1,4 @@
+import { SessionRuntimeContractMissingError } from "@/session/runtime-contract-error"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -960,7 +961,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           providerID: model.providerID,
           time: { created: Date.now() },
         }
-        SessionRuntimeContractStore.set(session.id, {
+        const installed = SessionRuntimeContractStore.set(session.id, {
           identity: {
             identityKind: "projected-worker",
             sessionID: session.id,
@@ -993,6 +994,12 @@ describe("SessionLoop Tool execution authority integration", () => {
         })
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
+        expect(SessionLoop.validateSessionRuntimeContractForContinuation({
+          sessionID: session.id, expectedTaskID: taskID, requireRuntimeContract: true, requireWorkerTurnDescriptor: true,
+        })).toBe(installed)
+        expect(() => SessionLoop.validateSessionRuntimeContractForContinuation({
+          sessionID: root.id, requireRuntimeContract: true, expectedAgentID: projection.workerCapability.identity.agentID,
+        })).toThrow(SessionRuntimeContractMissingError)
         const projectedRuntime = sessionRuntimeWithResolvedModel(projection.workerCapability.runtime, {
             providerID: model.providerID,
             modelID: model.id,

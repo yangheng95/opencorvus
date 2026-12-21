@@ -150,7 +150,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     let transportName: string
     let transport: ReturnType<typeof createRemoteTransport>["transport"]
     try {
-      const remote = createRemoteTransport(mcp, authProvider, { signal: opening.signal }, staticCredentialSecret)
+      const remote = createRemoteTransport(mcp, authProvider, { signal: opening.signal }, staticCredentialSecret, requestTimeout)
       transportName = remote.name
       transport = remote.transport
     } catch (error) {

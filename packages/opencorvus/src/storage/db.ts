@@ -658,16 +658,19 @@ export namespace Database {
    * DELETEs that shift many pages to free-list. Must run outside a
    * transaction — caller is responsible for not holding one.
    */
-  export function checkpointTruncate() {
+  export function checkpointTruncate(): ReturnType<typeof checkpointSqlite> {
     // Forcing Client() ensures the sqlite handle is initialised; we cannot use
     // `use()` here because checkpoint must not run inside a transaction ctx.
     try {
       Client()
       const sqlite = state.sqlite
-      if (!sqlite) return
+      if (!sqlite) throw new Error("Database checkpoint requires an open connection")
       releaseCheckpoint()
-      checkpointSqlite(sqlite, "TRUNCATE", "maintenance")
-      scheduleCheckpoint(sqlite)
+      try {
+        return checkpointSqlite(sqlite, "TRUNCATE", "maintenance")
+      } finally {
+        scheduleCheckpoint(sqlite)
+      }
     } catch (error) {
       throwNormalized(error, "Database.checkpointTruncate")
     }

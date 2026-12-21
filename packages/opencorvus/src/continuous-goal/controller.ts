@@ -15,6 +15,7 @@ import {
   settledRecoveryReplyExistsInTransaction,
   settledRecoveryReplyPredicateSql,
 } from "@/session/completed-reply"
+import { mapBounded } from "@/util/queue"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -43,6 +44,7 @@ import {
   goalContinuationIdentity,
   goalReplyBoundary,
   goalRecoveryHints,
+  nextGoalDirectory,
   latestGoalInput,
   readContinuousGoal,
   resolveGoalOwner,
@@ -443,8 +445,15 @@ function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
 
 /** Exact owner hints from the same plan used at execution; no queue or stored plan. */
 export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOwner[]> {
-  const { candidates } = projectGoalExecutionScan(goalRecoveryHints(Instance.project.id))
-  return candidates.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
+  const result: ContinuousGoalOwner[] = []
+  let cursor: string | undefined
+  do {
+    const page = goalRecoveryHints({ projectID: Instance.project.id }, cursor)
+    const { candidates } = projectGoalExecutionScan(page.owners)
+    for (const { owner } of candidates) result.push({ kind: owner.kind, id: owner.id })
+    cursor = page.next
+  } while (cursor)
+  return result
 }
 
 // The scan deadline covers admission only. Once activation completes, the
@@ -473,14 +482,14 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
       directory,
       signal,
       fn: async () => {
-        await Promise.allSettled(candidates.map(async ({ owner }) => {
+        await mapBounded(candidates, 4, async ({ owner }) => {
           try {
             await reconcileGoalInBatch(resolveGoalOwner(owner), signal, lifecycle)
           } catch (error) {
             if ((signal.aborted && error === signal.reason) || ContinuousGoalError.isInstance(error as Error)) return
             log.error("goal reconciliation failed", { owner, error: String(error) })
           }
-        }))
+        })
       },
     })
   } catch (error) {
@@ -501,22 +510,33 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
 }
 
 export function initializeContinuousGoals() {
-  Scheduler.register({
-    id: "continuous-goal.reconcile",
-    interval: 1_000,
-    runAtStart: false,
-    async run(signal, lifecycle) {
-      const directories = Map.groupBy(goalRecoveryHints(), (hint) => hint.directory)
-      await Promise.allSettled(
-        [...directories].map(async ([directory, owners]) => {
-          try {
-            await reconcileProjectGoals(directory, owners, signal, lifecycle)
-          } catch (error) {
-            if (signal.aborted && error === signal.reason) return
-            log.error("goal project reconciliation failed", { directory, error: String(error) })
-          }
-        }),
-      )
-    },
-  })
+  // The scheduler joins overlapping ticks by ID. Independent workers let
+  // other Projects advance while one initialization is still pending.
+  const busy = new Set<string>()
+  const ownerAfter = new Map<string, string>()
+  let after: string | undefined
+  for (let worker = 0; worker < 4; worker++) {
+    Scheduler.register({
+      id: "continuous-goal.reconcile." + worker,
+      interval: 1_000,
+      runAtStart: false,
+      async run(signal, lifecycle) {
+        const directory = nextGoalDirectory(after, [...busy]) ?? (after ? nextGoalDirectory(undefined, [...busy]) : undefined)
+        if (!directory) return
+        after = directory
+        busy.add(directory)
+        try {
+          const page = goalRecoveryHints({ directory }, ownerAfter.get(directory))
+          if (page.next) ownerAfter.set(directory, page.next)
+          else ownerAfter.delete(directory)
+          await reconcileProjectGoals(directory, page.owners, signal, lifecycle)
+        } catch (error) {
+          if (signal.aborted && error === signal.reason) return
+          log.error("goal project reconciliation failed", { directory, error: String(error) })
+        } finally {
+          busy.delete(directory)
+        }
+      },
+    })
+  }
 }

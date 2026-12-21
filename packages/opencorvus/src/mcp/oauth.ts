@@ -1,6 +1,6 @@
 import open from "open"
 import { type OAuthPageLocale, McpOAuthCallback } from "./oauth-callback"
-import { type PendingOAuthFlow, oauthFlowKey, pendingOAuthFlows } from "./oauth-flow-state"
+import { type PendingOAuthFlow, oauthFlowKey, pendingOAuthFlows, retirePendingOAuthFlow } from "./oauth-flow-state"
 import { settledProjectConnection, add } from "./project-connections"
 import { isMcpConfigured, mcpAuthKey, errorMessage, requireMcpEntry } from "./identity"
 import {
@@ -221,7 +221,7 @@ async function startAuthFlow(
   let authStateCleanupError: unknown
   if (!retainOAuthState) {
     try {
-      if (pendingOAuthFlows.get(flowKey)?.revision === authRevision) pendingOAuthFlows.delete(flowKey)
+      retirePendingOAuthFlow({ root: Global.Path.root, authKey, state: oauthState, revision: authRevision })
       await McpAuth.clearOAuthStateIfOwned(authKey, authRevision)
     } catch (error) {
       authStateCleanupError = error
@@ -254,9 +254,7 @@ async function startAuthFlow(
     } catch (ownerError) {
       businessError = ownerError
       if (retainOAuthState) {
-        const pending = pendingOAuthFlows.get(flowKey)
-        if (pending?.revision === authRevision && pending.state === oauthState) {
-          pendingOAuthFlows.delete(flowKey)
+        if (retirePendingOAuthFlow({ root: Global.Path.root, authKey, state: oauthState, revision: authRevision })) {
           McpOAuthCallback.cancelPending(authKey)
         }
         try {
@@ -300,10 +298,7 @@ export async function debugAuthProbe(mcpName: string): Promise<{
       ...(clientID ? { clientInformation: { client_id: clientID } } : {}),
     }
   } finally {
-    const local = pendingOAuthFlows.get(oauthFlowKey(flow.authKey, flow.root))
-    if (local?.state === flow.state && local.revision === flow.revision) {
-      pendingOAuthFlows.delete(oauthFlowKey(flow.authKey, flow.root))
-    }
+    retirePendingOAuthFlow(flow)
     await McpAuth.retireCredentialLeaseIfOwned(flow.authKey, flow.revision)
   }
 }

@@ -10,6 +10,7 @@ import {
   oauthFinishKey,
   runtimeHooks,
   pendingOAuthFlows,
+  retirePendingOAuthFlow,
   oauthFlowKey,
   type PendingOAuthFlow,
   type FinishingOAuthFlow,
@@ -345,13 +346,13 @@ async function abandonAuthCallback(
         throw error
       }
     }
-    if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === localOwner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+    if (localOwner?.state === oauthState) retirePendingOAuthFlow(localOwner)
     throw new OAuthStateError({
       mcpName,
       message: "OAuth state is not current - it was already used, superseded, or never issued",
     })
   }
-  if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === localOwner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+  if (localOwner?.state === oauthState) retirePendingOAuthFlow(localOwner)
   return { outcome: "abandoned" }
 }
 
@@ -400,7 +401,7 @@ async function resolveOAuthStateOwner(mcpName: string, authKey: string, oauthSta
     // durable flow is the current one and the local record is dropped.
     const rebuilt = await rebuildPendingOAuthFlowFromDurableFacts(authKey)
     if (rebuilt?.state === oauthState) {
-      if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === owner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+      retirePendingOAuthFlow(owner)
       owner = rebuilt
     }
   }
@@ -435,10 +436,7 @@ async function assertCurrentOAuthFlowIdentity(
     owner.revision,
     "finishingOwnerID" in owner && typeof owner.finishingOwnerID === "string" ? owner.finishingOwnerID : undefined,
   )
-  const local = pendingOAuthFlows.get(oauthFlowKey(authKey))
-  if (local?.state === owner.state && local.revision === owner.revision) {
-    pendingOAuthFlows.delete(oauthFlowKey(authKey))
-  }
+  retirePendingOAuthFlow(owner)
   const outcome = terminal?.outcome === "connected" || !terminal ? "superseded" : terminal.outcome
   throw new Error(McpAuth.oauthCallbackTerminalMessage(outcome))
 }
@@ -459,7 +457,7 @@ async function assertOAuthState(mcpName: string, authKey: string, oauthState: st
     Date.now() + runtimeHooks.oauthFinishingLeaseDurationMs,
   )
   if (!spent) {
-    if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === owner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+    retirePendingOAuthFlow(owner)
     throw new OAuthStateError({
       mcpName,
       message: "OAuth state is not current - it was already used, superseded, or never issued",
@@ -492,6 +490,7 @@ function finishAuthCallbackWithClaim(
     return current.operation
   }
 
+  const localFlow = pendingOAuthFlows.get(oauthFlowKey(authKey))
   const owned = finishAuthCallbackOccurrence(mcpName, authorizationCode, oauthState, authKey)
   const operation = owned
     .then(
@@ -506,6 +505,7 @@ function finishAuthCallbackWithClaim(
       },
     )
     .finally(() => {
+      if (localFlow?.state === oauthState) retirePendingOAuthFlow(localFlow)
       if (pendingOAuthFinishes.get(key)?.operation === operation) pendingOAuthFinishes.delete(key)
     })
   pendingOAuthFinishes.set(key, { root: Global.Path.root, authKey, oauthState, operation, joiners: 0 })
@@ -625,7 +625,7 @@ async function finishAuthCallbackOwned(
     clearInterval(renewalTimer)
     // The state was already spent by the admission above; clearing it again
     // here would be a second owner of the same fact.
-    if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === owner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+    retirePendingOAuthFlow(owner)
   }
 }
 
@@ -687,7 +687,7 @@ async function finishAuth(
     await renewFinishing()
 
     // Re-add the MCP server to establish connection
-    if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === owner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+    retirePendingOAuthFlow(owner)
     const currentConfig = await assertCurrentOAuthFlowIdentity(mcpName, authKey, owner)
     const result = await add(mcpName, currentConfig)
 
@@ -702,7 +702,7 @@ async function finishAuth(
     log.error("failed to finish oauth", { mcpName, correlationID: owner.correlationID })
     throw error
   } finally {
-    if (pendingOAuthFlows.get(oauthFlowKey(authKey)) === owner) pendingOAuthFlows.delete(oauthFlowKey(authKey))
+    retirePendingOAuthFlow(owner)
     await transport.close()
   }
 }
