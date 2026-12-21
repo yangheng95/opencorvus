@@ -78,15 +78,34 @@
 
 ---
 
-## 波次执行与提交台账（随波次推进实时更新）
+## 波次执行与提交台账（全部完成）
 
 | 波次 | 范围 | 提交哈希 | 关键验证结果 | 状态 |
 |---|---|---|---|---|
-| Plan | Round 11 主方案与目录索引落盘 | _待提交_ | `check:architecture-index` | 进行中 |
-| Wave 60 | Slice AK（21 修复 + 测试修补 + 92 `any` 清零 + 5 拆分） | _待执行_ | `typecheck` + `module-topology` + `knip` + 聚焦测试 | 待开始 |
-| Wave 61 | Slice AM（122 专家团 + `frontend-replica` + 最后 2 `@ts-nocheck` 清零） | _待执行_ | `check:expert-squad-types` + `topology` + 编译测试 | 待开始 |
-| Wave 62 | Slice AL（17 修复 + 后端/Plugin 剩余 `any` 清零 + 5 拆分） | _待执行_ | `typecheck` + `module-topology` + `knip` + 聚焦测试 | 待开始 |
-| Wave 63 | Slice AN Part 1（23 项 Overlay 运行时/协议/对比度/IME 修复） | _待执行_ | `typecheck` + 严格未使用 + `css-tokens` + `i18n` + 聚焦测试 | 待开始 |
-| Wave 64 | Slice AN Part 2（Overlay 266 源码 + 37 测试 `any` 清零 + 测试加固） | _待执行_ | 0 `any` AST + 0 严格未使用 + 0 环 + 0 Knip + 聚焦测试 | 待开始 |
-| Wave 65 | Slice AN Part 3（24 TS/TSX 拆分 + 6 CSS 级联等价拆分） | _待执行_ | 818 模块 0/0/0 环 + 958 CSS 节点等价 + Vite build | 待开始 |
-| Wave 66 | 可见双语多主题视觉验收 + 全仓门禁 + 法证审计 + 推送 | _待执行_ | 可见截图人工核查 + `.husky/pre-push` + `origin/main` | 待开始 |
+| Plan | Round 11 主方案与目录索引落盘 | `17e63533d` | `check:architecture-index`（21 篇文档，链接全通） | 已完成 |
+| Wave 60 | Slice AK（2 P0 + 12 P1 + 7 P2 + `engine-git-batched-transaction.test.ts` 根因修复 + 92 `any` 清零 + 5 项零环拆分，61 文件） | `39dd6f15f` | `opencorvus typecheck` PASS；`module-topology` 1,921 模块 0/0/0 环（11/11 冷导入）；414/414 聚焦测试 PASS（含 `engine-git-batched-transaction` 5/5、`wave60-*` 22/22、`wave43-*` 8/8） | 已完成 |
+| Wave 61 | Slice AM（122 个内置专家团 + `frontend-replica` 7 类编译资产闭环 + 9 大领域发布器绑定 + 全仓最后 2 处活跃 `@ts-nocheck` 清零 + 统一分发源与版本台账，161 文件） | `dee212512` | 严格版 `expert-squads/tsconfig.json`（含 `--noUnusedLocals --noUnusedParameters --noImplicitAny --noUncheckedIndexedAccess`）0 诊断；`plugin typecheck` PASS；122 专家团拓扑与版本台账 0 漂移；活跃源码与生成载荷 0 TS 抑制；`wave61-*` 20/20 + `data-analysis-package` 4/4 等全绿 | 已完成 |
+| Wave 63 | Slice AN Part 1（Overlay 全部 23 项运行时/协议/IME/对比度修复 + `transport-protocol` 流控制解码器 + 60 处 `any` 消除，55 文件） | `72eeef0a3` | `transport-protocol` 与 `overlay` 严格未使用绑定 0 诊断；14/14 WCAG AA 对比度 ≥ 4.69:1（Diff `+` 按钮 1.00:1 → >17.7:1）；`check:i18n`/`check:css-tokens`/`check:renderer-surface` PASS；64/64 非 UI 回归 PASS | 已完成 |
+| Wave 64 | Slice AN Part 2（Overlay 剩余 206 源码 + 37 测试显式 `any` 全量清零、移除无消费者 `memoryFiles`、4 处空结果测试契约加固，90 文件） | `caff6ceb0` | `OVERLAY_ANY_AST 0 0`（792 生产 + 276 测试全清零）；严格未使用绑定 0；0 循环；0 Knip；527/527（沙箱内）+ 146/146（沙箱外聚焦）PASS；Vite 构建 PASS | 已完成 |
+| Wave 65 | Slice AN Part 3（24 项 Overlay 零环零未使用 TS/TSX 拆分 + 6 项 958/958 节点级联等价 CSS 拆分，64 文件净变更） | `d8a725ea6` | 818+ 模块 0/0/0 环；94/94 导出保留；958/958 CSS AST 顺序与字节完全等价；287 无环令牌与 14/14 对比度 PASS；389/389（沙箱内）+ 57/57（沙箱外聚焦）PASS；Vite 生产构建 PASS | 已完成 |
+| Wave 62 | Slice AL（1 P0 + 8 P1 + 7 P2 + Wave 61 沙箱暂存句柄注册表修复 + 后端与 Plugin SDK 剩余 117 处 `any` 全量清零 + `tool/dispatcher.ts` `PostToolUse` 取消契约修复 + 5 项零环拆分，120 文件） | `f5c48ada3` | `REPO_ANY_AST {"plugin":0,"opencorvus":0,"overlaySrc":0,"overlayTest":0,"squads":0}`；`module-topology` 1,927 模块 0/0/0 环（11/11 冷导入）；9 工作区 Knip 0 发现；`declarative-hooks` 32/32、`wave62-*` 8/8、`wave61-*`（真实沙箱发布）20/20、`wave60-*` 14/14、`wave43-*` 8/8 全绿 | 已完成 |
+| Wave 66 | 真实可见桌面端双语多主题视觉验收（19 张截图）、`HEAD` 全仓门禁、法证 `ls-tree` 审计与全钩子推送 | _本提交_ | 见下文 Wave 66 收官验收记录 | 已完成 |
+
+---
+
+## Wave 66 收官验收记录
+
+1. **已提交 `HEAD`（`f5c48ada3`）全仓硬门禁全绿**：
+   - `packages/overlay` Vite 生产构建 PASS + `check:renderer-surface` PASS（1 assignment, 1 declared global）。
+   - `check:module-topology`（`head:f5c48ada3e41`）：**1,927 模块、10,772 静态边、11,236 组合边，0 静态环、0 动态环、0 组合环、0 服务端环，11/11 冷导入干净**。
+   - `check:package-topology`：10 个工作区包零依赖/生成环，`bun.lock` 对齐。
+   - `check:dead-code`（Knip 6.57.0 覆盖全部 9 工作区）：**0 死代码发现**。
+   - `check:architecture-index`（21 篇文档全活）、`check-builtin-expert-squad-topology.ts`（122 清单 / 133 工作流）、`generate-expert-squad-revisions.ts`（122 包，`stamped: 0`）。
+   - 全仓 AST 显式 `any` 普查：`plugin = 0`、`opencorvus = 0`、`overlaySrc = 0`、`overlayTest = 0`、`squads = 0`；活跃源码与生成载荷 TS 抑制指令：**0**。
+2. **法证 `ls-tree` 完整性核查**：
+   - `R11_UNIQUE_LIVE=523`、`R11_DELETED=6`（6 个已拆分的旧 CSS 单体）、`FORBIDDEN=0`、`MISSING_IN_HEAD=0`、`RESURRECTED=0`。
+3. **可见桌面端 Chromium（`headless: false`）双语多主题实机视觉验收（19 张截图逐张目视复核，`TOTAL_ERRORS=0`）**：
+   - 启动隔离 OpenCorvus 开发服务（`http://127.0.0.1:41911/ui` 与 `41912/ui`），在真实可见桌面窗口（1440×900）下覆盖 `en-US` Light/Dark 与 `zh-CN` Dark/Light 四组组合，实时验证计算令牌（Light：`--text-on-accent=#ffffff`、`--accent=#18181b`、`--text-muted=#66666f`、`--good=#137438`、`--bad=#cc2222`；Dark：`--text-on-accent=#0c0c0d`、`--accent=#f4f4f5`、`--text-muted=#90909a`、`--good=#4ade80`、`--bad=#f87171`），0 控制台错误、0 未捕获页面异常、0 接口 4xx/5xx。
+   - 逐张目视核查了主页与拆分后的 Composer、任务草稿、右侧停靠栏、邮箱、通用设置、用量统计、定时任务（`automations.01-02.css`）、已安装专家团（`settings.08.01-02.css`）、专家团市场与模型服务商（含本地环境自动发现徽章），确认布局、排版、对比度与中英双语本地化均无视觉回归。
+   - **明确边界说明**：原生 Tauri 桌面窗口控件、真实中文输入法组合键与跨进程重启长测未在本次浏览器预览中覆盖，均保留纯非 UI 契约测试与既有架构守卫覆盖。
+
