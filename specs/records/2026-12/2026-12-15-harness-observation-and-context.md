@@ -3122,3 +3122,13 @@
 - i6XisP 的独立连接在写事务启动前已提交首项 dead_letter。旧领取仍返回该终态标识、leaseOwner 为 successor、attempt 为 1，下一条没有得到本次领取。将原查询移入写事务，改用同事务领取函数，直接对已查出的不可变行执行投影，删除事务外对同一行的再读。
 
 - scheduler-task-root-message-schema 筛 an intervening terminal commit、an immutable scheduler terminal wins、settles a Mission delivery against、materializes one delivery reference 为 5 项 25 断言，筛 pages only due unresolved recipient heads、global discovery admits a later Project 为 2 项 78 断言。protocol-delivery-fact-storage 1 项 9 断言。共 8 项 112 断言。重开时首项保持原终态与 0 次尝试，下一项为同收件人新持有人和 1 次尝试。事务包装函数补传类型上的同步参数后再跑竞争用例 1 项 3 断言。两文件类型、文档、架构、路由、租约及差异通过。下查已交还投递的回拨可见性。
+
+## P246　调度投递在回拨时按已交还的租约重试
+
+### Recall
+
+- 接续总 Recall、P232 至 P236、P244 与 P245。查 task-control-plane、02-data、engine/control-lease 和租约授予表、protocol/delivery、delivery-projection、scheduler-message、任务与使命关闭和事件调度。全仓检索 protocol_delivery、schedulerDeliveryHeadAvailableAt、schedulerDeliveryHeadIsDueAndUnleased、nextSchedulerDeliveryDueAt、listPendingSchedulerRecipientIDs、rescheduleSchedulerDelivery、项目发现、领取、终态审计、队首并行容量与重开用例。没有委托。
+- 任务和使命都先确定下次可见时间，再登记重试并提前归还。如果提交重试时已越过预期可见时间，而另一个观察者时钟落在两者之间，旧实现只按行上时间判占用。共享获取已识别归还，但前置筛选排除了候选，详情与晚重排还可能接受交还后的旧持有人。原有终态保持最高优先级，真正未到的退避、自然过期、后继取得与多个项目仍按各自持久事实。
+- 真实投递入队后由首位领取者写入已到时间的重试，重开以介于可见和交还间的时钟检验最早时点、收件人、领取与旧身份写入。若成立，投影与重排复用授予和当前行的一次读取，队首查询只在同一赢家仍持有原授予且未过期时考虑其期限，删掉重复的截止子查询。检查两种收件人和普通、重试、终态、队首阻塞、重开、多项目。无存储结构、授权、模型或界面变化。
+
+- UOC4BK 三路失败。重试可见时点 1797581794983 被误推迟到已交还时点 1797581834483，收件人列表为空，旧持有人还能继续重排或写入 dead_letter。全仓另有任务根读取按相同的租约标识和倒序序号查末次授予。提取同一标量查询供两处使用；队首先选最新激活再判断期限，不回头选历史执行。重排在事务内取当前时间。

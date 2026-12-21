@@ -14,7 +14,6 @@ import {
 import { Database, and, asc, count, eq, lt, sql } from "@/storage/db"
 import {
   EngineControlActivationLeaseTable,
-  EngineControlActivationLeaseGrantTable,
   EngineArtifactTable,
   EngineTaskTable,
   EngineTaskRootIngressPolicyTable,
@@ -58,6 +57,7 @@ import {
   acquireControlLeaseInTransaction,
   controlLeaseAuthorityInTransaction,
   isActiveControlLease,
+  latestControlLeaseGrantExpirySQL,
   renewControlLeaseInTransaction,
 } from "./control-lease"
 import { exactDueTaskWaitForIngressInTransaction, settleTaskWaitsForIngressInTransaction } from "./task-wait"
@@ -326,7 +326,6 @@ function lifecycleFacts(db: Database.TxOrDb, taskID: string): TaskLifecycleFact[
 
 export function taskRootIngressLeasesInTransaction(db: Database.TxOrDb, ingressID: string) {
   const lease = EngineControlActivationLeaseTable
-  const grant = EngineControlActivationLeaseGrantTable
   return db
     .select({
       id: lease.id,
@@ -334,10 +333,7 @@ export function taskRootIngressLeasesInTransaction(db: Database.TxOrDb, ingressI
       ownerOccurrenceID: lease.owner_occurrence_id,
       timeActivated: lease.time_activated,
       expiresAt: lease.expires_at,
-      released: sql<boolean>`${lease.expires_at} < (
-        SELECT ${grant.expires_at} FROM ${grant}
-        WHERE ${grant.lease_id} = ${lease.id} ORDER BY ${grant.ordinal} DESC LIMIT 1
-      )`.mapWith(Boolean),
+      released: sql<boolean>`${lease.expires_at} < ${latestControlLeaseGrantExpirySQL(sql`${lease.id}`)}`.mapWith(Boolean),
     })
     .from(lease)
     .where(and(eq(lease.target, "task_root_ingress"), eq(lease.target_id, ingressID)))

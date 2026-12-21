@@ -18,7 +18,8 @@ import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } 
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
 import {
   acquireControlLeaseInTransaction,
-  currentControlLeaseInTransaction,
+  activeControlLeaseInTransaction,
+  latestControlLeaseGrantExpirySQL,
   releaseControlLeaseInTransaction,
 } from "@/engine/control-lease"
 import {
@@ -90,17 +91,16 @@ function schedulerDeliveryHeadAvailableAt(now: number) {
       LIMIT 1
     ), ${ProtocolInboxTable.visible_at})`
   const leaseExpiresAt = sql<number>`COALESCE((
-      SELECT scheduler_latest_lease.expires_at
+      SELECT CASE WHEN scheduler_latest_lease.expires_at > ${now}
+        AND scheduler_latest_lease.expires_at = ${latestControlLeaseGrantExpirySQL(sql`scheduler_latest_lease.id`)}
+        THEN scheduler_latest_lease.expires_at ELSE 0 END
       FROM engine_control_activation_lease AS scheduler_latest_lease
       WHERE scheduler_latest_lease.target = 'protocol_delivery'
         AND scheduler_latest_lease.target_id = ${ProtocolInboxTable.id}
       ORDER BY scheduler_latest_lease.time_activated DESC, scheduler_latest_lease.id DESC
       LIMIT 1
     ), 0)`
-  return sql<number>`MAX(
-    ${visibleAt},
-    CASE WHEN ${leaseExpiresAt} > ${now} THEN ${leaseExpiresAt} ELSE 0 END
-  )`
+  return sql<number>`MAX(${visibleAt}, ${leaseExpiresAt})`
 }
 
 function schedulerSessionWakeHasRecoverableTerminalReceipt() {
@@ -1129,9 +1129,9 @@ export function rescheduleSchedulerDelivery(input: {
   visibleAt: number
   now?: number
 }) {
-  const now = input.now ?? Date.now()
   const error = input.error instanceof Error ? input.error.message : String(input.error)
   return Database.immediateTransaction((db) => {
+    const now = input.now ?? Date.now()
     const row = db.select({ inbox: ProtocolInboxTable, terminal: ProtocolDeliveryReceiptTable.id })
       .from(ProtocolInboxTable)
       .leftJoin(ProtocolDeliveryReceiptTable, and(
@@ -1141,8 +1141,8 @@ export function rescheduleSchedulerDelivery(input: {
       .where(eq(ProtocolInboxTable.id, input.inboxID)).get()
     const current = row?.inbox
     if (row?.terminal) return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, row.inbox, now))
-    const lease = currentControlLeaseInTransaction(db, "protocol_delivery", input.inboxID)
-    if (!current || !lease || lease.owner_occurrence_id !== input.ownerID || lease.expires_at <= now)
+    const lease = activeControlLeaseInTransaction(db, "protocol_delivery", input.inboxID, now)?.lease
+    if (!current || !lease || lease.owner_occurrence_id !== input.ownerID)
       throw new Error(`Scheduler delivery ${input.inboxID} is not leased by ${input.ownerID}`)
     db.insert(ProtocolDeliveryReceiptTable)
       .values({

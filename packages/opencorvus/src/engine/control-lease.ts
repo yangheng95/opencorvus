@@ -1,7 +1,7 @@
 import { Identifier } from "@/id/id"
 import { isLaterLease } from "./control-lease-order"
 import { Log } from "@/util/log"
-import { Database, and, desc, eq, gt, sql } from "@/storage/db"
+import { Database, and, desc, eq, gt, sql, type SQL } from "@/storage/db"
 import {
   EngineControlActivationLeaseGrantTable,
   EngineControlActivationLeaseTable,
@@ -87,6 +87,15 @@ export function currentControlLeaseInTransaction(
   // The target/time/id index seeks the winner directly, regardless of retained
   // attempt history. Expiry is evaluated by the caller on that exact winner.
   return currentControlLeasesInTransaction(db, target, [targetID]).get(targetID)
+}
+
+/** Correlated lookup for projections that already selected a physical attempt. */
+export function latestControlLeaseGrantExpirySQL(leaseID: SQL) {
+  const grant = EngineControlActivationLeaseGrantTable
+  return sql<number | null>`(
+    SELECT ${grant.expires_at} FROM ${grant}
+    WHERE ${grant.lease_id} = ${leaseID} ORDER BY ${grant.ordinal} DESC LIMIT 1
+  )`
 }
 
 // The current expiry can only be shortened without a new grant by a handback.

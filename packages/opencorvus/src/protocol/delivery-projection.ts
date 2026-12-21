@@ -1,4 +1,4 @@
-import { currentControlLeaseInTransaction } from "@/engine/control-lease"
+import { controlLeaseAuthorityInTransaction, isActiveControlLease } from "@/engine/control-lease"
 import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
 import { Database, and, count, desc, eq, sql } from "@/storage/db"
 import { ProtocolDeliveryReceiptTable, ProtocolInboxTable } from "./protocol.sql"
@@ -27,9 +27,10 @@ export function projectProtocolDeliveryInTransaction(db: Database.TxOrDb, row: t
   const terminal = latestReceipt && latestReceipt.kind !== "retry_wait" ? latestReceipt : null
   const attempt = db.select({ total: count() }).from(leases)
     .where(and(eq(leases.target, "protocol_delivery"), eq(leases.target_id, row.id))).get()!.total
-  const lease = currentControlLeaseInTransaction(db, "protocol_delivery", row.id)
+  const authority = controlLeaseAuthorityInTransaction(db, "protocol_delivery", row.id)
+  const lease = authority?.lease
   const status = terminal ? terminal.kind === "dead_letter" ? "dead_letter" : "delivered"
-    : lease && lease.expires_at > now ? "leased" : "pending"
+    : authority && isActiveControlLease(authority, now) ? "leased" : "pending"
   return {
     ...row,
     visible_at: latestReceipt?.kind === "retry_wait" ? latestReceipt.visible_at : row.visible_at,

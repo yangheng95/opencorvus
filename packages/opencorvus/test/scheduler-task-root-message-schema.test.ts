@@ -211,6 +211,37 @@ afterEach(async () => {
 })
 
 describe("scheduler Task-root Message protocol", () => {
+  test.each(["claim", "retry", "settle"])("a handed-back scheduler lease stays released during %s after clock rollback", async operation => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const recipient = await establishSchedulerTaskDelivery(project.path)
+      const { inboxID } = recipient.enqueue()
+      const { actorID } = requireSchedulerDelivery(inboxID)
+      const input = { actor: "task" as const, actorID, leaseMilliseconds: 60_000 }
+      const ownerID = "previous"
+      const now = Date.now()
+      const visibleAt = now + 500
+      expect(claimNextSchedulerDelivery({ ...input, ownerID, now })).toMatchObject({ id: inboxID, attempt: 1 })
+      expect(rescheduleSchedulerDelivery({
+        inboxID, ownerID, error: "Try again", visibleAt, now: now + 40_000,
+      })).toMatchObject({ status: "pending", visibleAt })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const observedAt = now + 1_000
+      const old = { inboxID, ownerID, error: "Late writer", now: observedAt }
+      const lost = `Scheduler delivery ${inboxID} is not leased by ${ownerID}`
+      if (operation === "settle") expect(() => deadLetterSchedulerDelivery(old)).toThrow(lost)
+      if (operation === "retry") expect(() => rescheduleSchedulerDelivery({ ...old, visibleAt: now + 20_000 })).toThrow(lost)
+      expect({
+        due: nextSchedulerDeliveryDueAt(recipient.projectID, observedAt),
+        recipients: listPendingSchedulerRecipientIDs({ actor: "task", projectID: recipient.projectID, now: observedAt, limit: 1 }),
+      }).toEqual({ due: visibleAt, recipients: [actorID] })
+      expect(requireSchedulerDelivery(inboxID)).toMatchObject({ status: "pending", visibleAt, lastError: "Try again" })
+      expect(claimNextSchedulerDelivery({ ...input, ownerID: "successor", now: observedAt }))
+        .toMatchObject({ id: inboxID, status: "leased", leaseOwner: "successor", attempt: 2 })
+    } })
+  }, 90_000)
+
   test("an intervening terminal commit gives the scheduler claim to the next recipient input", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
