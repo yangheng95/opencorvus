@@ -18,6 +18,7 @@ const REACTIVE_SERVICE_TESTS = new Set([
   "session-inbox-state.test.ts",
   "vcs-commit-controller.test.ts",
   "wave44-overlay-coherence.test.ts",
+  "wave51-controller-splits.test.ts",
 ])
 const testProcessSupervisor = prepareTestProcessSupervisor()
 const runnerRuntime = await bootstrapIsolatedTestRuntime("runner")
