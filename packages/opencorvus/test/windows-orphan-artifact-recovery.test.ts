@@ -18,7 +18,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test("transferred Windows requests follow the exact successor's live and unknown dispositions", async () => {
+test.each(["pending", "committed", "job_closed"])("Windows %s transfer follows the exact successor across helper death", async (outcome) => {
   if (process.platform !== "win32") return
   const current = currentRuntimeProcessOccurrence()
   const root = await fs.mkdtemp(path.join(Global.Path.temporary, "supervisor-transfer-contract-"))
@@ -36,14 +36,27 @@ test("transferred Windows requests follow the exact successor's live and unknown
     helper_pid: helper.pid, target_pid: successor.pid, target_process_instance_id: successor.processInstanceID }))
   const receipt = { protocol: 1, request_id: requestID, outcome: "committed", previous_owner: original, successor, helper }
   await fs.writeFile(path.join(root, "restart-ready.json"), JSON.stringify({ protocol: 1, request_id: requestID, successor, url: "http://127.0.0.1:1" }))
-  await fs.writeFile(path.join(root, "transfer-receipt.json"), JSON.stringify(receipt))
+  await fs.writeFile(path.join(root, "transfer-request.json"), JSON.stringify({
+    protocol: 1, request_id: requestID, expected_owner: original, successor,
+  }))
+  const prepared = outcome !== "committed"
+  await fs.writeFile(path.join(root, prepared ? "transfer-pending.json" : "transfer-receipt.json"),
+    JSON.stringify({ ...receipt, outcome: prepared ? "pending" : "committed" }))
   try {
+    if (outcome === "job_closed") {
+      const settled = await ProcessSupervisor.recoverOrphanedWindowsRequests({
+        currentOccurrenceID: "peer", observeProcessOccurrence: () => "dead_or_reused",
+      })
+      expect(settled.removed).toBe(1)
+      return
+    }
     const observations: string[] = []
     const live = await ProcessSupervisor.recoverOrphanedWindowsRequests({ currentOccurrenceID: "peer", observeProcessOccurrence: owner => {
       observations.push(owner.occurrenceID)
       return owner.pid === successor.pid ? "exact_live" : "dead_or_reused"
     } })
-    expect({ retained: live.retainedLive, observed: observations }).toEqual({ retained: 1, observed: ["transferred-successor"] })
+    expect(live.retainedLive).toBe(1)
+    expect(observations.at(-1)).toBe("transferred-successor")
     const unknown = await ProcessSupervisor.recoverOrphanedWindowsRequests({ currentOccurrenceID: "peer", observeProcessOccurrence: () => "unknown_live" })
     expect(unknown.retainedUnknown).toBe(1)
     expect(JSON.parse(await fs.readFile(path.join(root, "transfer-receipt.json"), "utf8"))).toEqual(receipt)

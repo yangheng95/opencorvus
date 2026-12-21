@@ -1,3 +1,4 @@
+import { missionExecution, sessionExecution } from "@/application/execution"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
 import type { TaskCancellationOrigin } from "@/engine/cancellation-origin"
@@ -21,37 +22,6 @@ import {
 
 const MISSION_CHILD_CANCELLATION_CONCURRENCY = 4
 let beforeChildTaskCancellationForTest: ((taskID: string) => void | Promise<void>) | undefined
-type RecoveredAssistantTerminalizer = (
-  sessionID: string,
-  signal?: AbortSignal,
-  exactMessages?: readonly { messageID: string; completedAt: number }[],
-) => Promise<boolean>
-type MissionChildTaskCanceller = (taskID: string, origin: TaskCancellationOrigin) => Promise<boolean>
-let recoveredAssistantTerminalizer: RecoveredAssistantTerminalizer | undefined
-let missionChildTaskCanceller: MissionChildTaskCanceller | undefined
-
-function requireRecoveredAssistantTerminalizer(): RecoveredAssistantTerminalizer {
-  if (!recoveredAssistantTerminalizer) {
-    throw new Error("Mission close assistant terminalizer is not bound by Session runtime bootstrap")
-  }
-  return recoveredAssistantTerminalizer
-}
-
-function requireMissionChildTaskCanceller(): MissionChildTaskCanceller {
-  if (!missionChildTaskCanceller) {
-    throw new Error("Mission close child Task canceller is not bound by Task runtime bootstrap")
-  }
-  return missionChildTaskCanceller
-}
-
-export function bindMissionClosingAssistantTerminalizer(terminalizer: RecoveredAssistantTerminalizer): void {
-  recoveredAssistantTerminalizer = terminalizer
-}
-
-export function bindMissionClosingChildTaskCanceller(canceller: MissionChildTaskCanceller): void {
-  missionChildTaskCanceller = canceller
-}
-
 type ClosingInput = {
   closure: Extract<MissionExecutionClosure, { state: "closing" }>
   signal: AbortSignal
@@ -83,7 +53,7 @@ async function settleMissionPrompt(input: ClosingSession): Promise<void> {
     if (!owner) return
     const observation = SessionPromptOwner.observation(owner)
     if (observation === "dead_or_reused") {
-      await requireRecoveredAssistantTerminalizer()(session.id, input.signal)
+      await sessionExecution.get().terminalize(session.id, input.signal)
       input.signal.throwIfAborted()
       if (!SessionPromptOwner.release(owner)) {
         throw createTaskCancellationIncomplete({
@@ -144,7 +114,7 @@ async function settleMissionProcessRecoveryWake(input: ClosingSession): Promise<
     recovery.reason.interruptedAssistantMessageIDs,
   )
   if (incompleteFrontier.length > 0) {
-    await requireRecoveredAssistantTerminalizer()(
+    await sessionExecution.get().terminalize(
       input.closure.sessionID,
       input.signal,
       incompleteFrontier.map((messageID) => ({ messageID, completedAt: occurrence.terminalAt })),
@@ -237,7 +207,7 @@ export async function executeMissionClosingEffects(input: ClosingInput): Promise
       childTaskIDs.map(async (taskID) => {
         if (beforeChildTaskCancellationForTest) await beforeChildTaskCancellationForTest(taskID)
         input.signal.throwIfAborted()
-        await awaitWithAbort(requireMissionChildTaskCanceller()(taskID, origin), input.signal)
+        await awaitWithAbort(missionExecution.get().cancelChild(taskID, origin), input.signal)
       }),
     )
     const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))

@@ -1,4 +1,4 @@
-import "@/application/project-composition"
+// Executable callers enter through session/prompt, which installs the application bindings.
 import { LLM } from "./llm"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import z from "zod"
@@ -55,14 +55,12 @@ import { isExecutionCancellationError } from "./prompt/cancellation"
 import { runSessionPrompt } from "./prompt/run"
 import { muteAISdkWarnings } from "@/runtime/ai-sdk-warnings"
 import type { Config } from "@/config/config"
-import { configureSessionShellResume } from "./shell-exec"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { RsiRuntimeHealth } from "@/rsi/runtime-health"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
-import { bindMissionClosingAssistantTerminalizer } from "@/mission/execution-close-effects"
 import {
   isSessionRuntimeSystemProjection,
   SessionRuntimeContractStore,
@@ -189,10 +187,6 @@ export namespace SessionLoop {
     return SessionRuntimeContractStore.hasPendingWake(sessionID)
   }
 
-  function consumeRuntimeContractTurn(sessionID: string): void {
-    SessionRuntimeContractStore.consumeWake(sessionID)
-  }
-
   const actionableControlKinds: readonly SessionControl.Kind[] = compactionControlKinds
 
   function compactionControlErrorText(error: unknown): string {
@@ -311,36 +305,42 @@ export namespace SessionLoop {
   }
   export type StepHook = (event: StepHookEvent) => void | Promise<void>
 
-  const ephemeralStepHooks = new Map<string, StepHook>()
+  const ephemeralStepHooks = new Map<string, Set<{ hook: StepHook }>>()
 
   export function setStepHook(sessionID: string, hook: StepHook | undefined): void {
     if (!hook) {
       ephemeralStepHooks.delete(sessionID)
       return
     }
-    ephemeralStepHooks.set(sessionID, hook)
+    ephemeralStepHooks.set(sessionID, new Set([{ hook }]))
   }
 
   async function fireStepHook(sessionID: string, event: StepHookEvent): Promise<void> {
-    const hook = ephemeralStepHooks.get(sessionID)
-    if (!hook) return
-    try {
-      await hook(event)
-    } catch (err) {
-      log.warn("step-hook threw; loop continues", {
-        sessionID,
-        step: event.step,
-        error: err instanceof Error ? err.message : String(err),
-      })
+    const hooks = ephemeralStepHooks.get(sessionID)
+    if (!hooks) return
+    for (const { hook } of [...hooks]) {
+      try {
+        await hook(event)
+      } catch (err) {
+        log.warn("step-hook threw; loop continues", {
+          sessionID,
+          step: event.step,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
     }
   }
 
   export async function withStepHook<T>(sessionID: string, hook: StepHook, fn: () => Promise<T>): Promise<T> {
-    setStepHook(sessionID, hook)
+    const hooks = ephemeralStepHooks.get(sessionID) ?? new Set<{ hook: StepHook }>()
+    const registration = { hook }
+    hooks.add(registration)
+    ephemeralStepHooks.set(sessionID, hooks)
     try {
       return await fn()
     } finally {
-      setStepHook(sessionID, undefined)
+      hooks.delete(registration)
+      if (!hooks.size && ephemeralStepHooks.get(sessionID) === hooks) ephemeralStepHooks.delete(sessionID)
     }
   }
 
@@ -523,11 +523,12 @@ export namespace SessionLoop {
   async function beginStandby(input: StandbyInput) {
     log.info("entering standby", { sessionID: input.sessionID })
     touch(input.sessionID)
+    const contract = SessionRuntimeContractStore.get(input.sessionID)
     const waitForWake = waitForUserMessage(input)
     await SessionPromptState.enterStandby(input.sessionID, input.abort, {
       idle: input.waitingControlID === undefined,
     })
-    SessionRuntimeContractStore.settleConsumedWake(input.sessionID)
+    if (contract) SessionRuntimeContractStore.settleConsumedWake(input.sessionID, contract)
     await standbyObserverForTest?.(input.sessionID)
     return { waitForWake }
   }
@@ -1231,6 +1232,7 @@ export namespace SessionLoop {
     inboxWake?: SessionPromptOwner.InboxWake,
   ) {
     const { sessionID, resume_existing } = input
+    const admissionContract = SessionRuntimeContractStore.get(sessionID)
     const resultMode = input.result_mode ?? "reply"
     const directory = session.directory
 
@@ -1264,7 +1266,10 @@ export namespace SessionLoop {
         authority: candidate.existingOwner,
         signal: input.peer_wait_signal,
       })
-      if (joined.type === "result") return joined.message
+      if (joined.type === "result") {
+        if (input.reply_to_message_id) SessionRuntimeContractStore.replayWake(sessionID, admissionContract, input.reply_to_message_id)
+        return joined.message
+      }
     }
     const { abort, startedOwner, firstResult } = admitted
     // Replay and cancellation can reject the attachment while admission is
@@ -1326,11 +1331,10 @@ export namespace SessionLoop {
         // The prior owner can finish between the peer's last read and local admission.
         if (retry || !persistedReply) throwIfOperatorStoppedInput(sessionID, input.reply_to_message_id, persistedReply)
         if (persistedReply && (!retry || isCompletedReplyToUserMessage(persistedReply, input.reply_to_message_id))) {
-          consumeRuntimeContractTurn(sessionID)
+          SessionRuntimeContractStore.replayWake(sessionID, admissionContract, input.reply_to_message_id)
           if (startedOwner) {
             if (!publishTerminalResult(persistedReply, "reply")) {
               await finish(sessionID, abort, directory)
-              SessionRuntimeContractStore.settleConsumedWake(sessionID)
               return firstResult
             }
           } else {
@@ -1356,7 +1360,7 @@ export namespace SessionLoop {
       }
     } catch (error) {
       if (abort && !resume_existing) SessionPromptState.beginTermination(sessionID, abort, directory)
-      SessionRuntimeContractStore.failConsumedWake(sessionID, error)
+      if (admissionContract) SessionRuntimeContractStore.failConsumedWake(sessionID, error, admissionContract)
       if (abort && !resume_existing) {
         await finish(sessionID, abort, directory, error)
       } else {
@@ -1490,7 +1494,7 @@ export namespace SessionLoop {
             }
             let acceptedInputMessageIDs: readonly string[] | undefined
             let activeOwnerGeneration: string | undefined
-            let activeRunRuntimeContractTurn = false
+            let activeRunRuntimeContractTurn: RuntimeContract | undefined
             let activeValidatedRuntimeContract: RuntimeContract | undefined
             let titleEnsuredForOccurrenceID: string | undefined
 
@@ -1550,8 +1554,8 @@ export namespace SessionLoop {
                   }
                 }
                 const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
-                activeRunRuntimeContractTurn = runRuntimeContractTurn
                 const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
+                activeRunRuntimeContractTurn = runRuntimeContractTurn ? currentRuntimeContract : undefined
                 // A checkpoint can cover a settled reply or an unanswered direct input.
                 // Use the actual turn for inbox admission, respecting deferred arrivals.
                 const inboxTail = (msgs === durableMessages ? inputHistory : msgs).at(-1)
@@ -1891,7 +1895,7 @@ export namespace SessionLoop {
               },
               async afterStep({ step: completedStep, turn, lastUser }) {
                 const pendingCompaction = turn === "continue" && SessionControl.hasPending(sessionID, { kinds: ["compaction_request"] })
-                if (activeRunRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
+                if (activeRunRuntimeContractTurn && !pendingCompaction) SessionRuntimeContractStore.consumeWake(sessionID, activeRunRuntimeContractTurn)
                 await fireStepHook(sessionID, { step: completedStep, turn })
                 if (turn === "restart") {
                   SessionStatus.markContinuingPromptGeneration(sessionID, abort)
@@ -1983,7 +1987,7 @@ export namespace SessionLoop {
         }
       } catch (e) {
         SessionPromptState.beginTermination(sessionID, abort, directory)
-        SessionRuntimeContractStore.failConsumedWake(sessionID, e)
+        if (state(directory)[sessionID]?.abort.signal === abort) SessionRuntimeContractStore.failConsumedWake(sessionID, e)
         if (!terminalPublished && !isExecutionCancellationError(e) && !isExecutionCancellationError(abort.reason)) {
           try {
             if (!(await lifecycle.reenter({ directory, fn: () => publishTerminal(e) }))) {
@@ -2005,12 +2009,16 @@ export namespace SessionLoop {
         rejectCallbacks(e)
       } finally {
         const s = state(directory)[sessionID]
+        const closing = s?.abort.signal === abort ? SessionRuntimeContractStore.get(sessionID) : undefined
         try {
           const resumed = s?.abort.signal === abort && await finish(sessionID, abort, directory)
-          SessionRuntimeContractStore.settleConsumedWake(sessionID)
+          if (closing) {
+            if (abort.aborted) SessionRuntimeContractStore.failConsumedWake(sessionID, abort.reason, closing)
+            else SessionRuntimeContractStore.settleConsumedWake(sessionID, closing)
+          }
           if (!resumed) await settleInboxOnLoopExit({ session, directory })
         } catch (error) {
-          SessionRuntimeContractStore.failConsumedWake(sessionID, error)
+          if (closing) SessionRuntimeContractStore.failConsumedWake(sessionID, error, closing)
           log.error("session prompt resources failed to settle", {
             sessionID,
             directory,
@@ -2019,7 +2027,7 @@ export namespace SessionLoop {
         }
       }
     })().catch((error) => {
-      SessionRuntimeContractStore.failConsumedWake(sessionID, error)
+      if (admissionContract) SessionRuntimeContractStore.failConsumedWake(sessionID, error, admissionContract)
       log.error("detached session prompt loop failed to converge", {
         sessionID,
         directory,
@@ -2129,6 +2137,7 @@ export namespace SessionLoop {
   }
 
   export const TestHooks = {
+    fireStepHook,
     collectLoopState,
     partitionPendingDelivery,
     currentUnacceptedInputBatch,
@@ -2151,8 +2160,3 @@ export namespace SessionLoop {
     },
   }
 }
-
-configureSessionShellResume((input) => SessionLoop.loop(input))
-bindMissionClosingAssistantTerminalizer((sessionID, signal, exactMessages) =>
-  SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID, signal, exactMessages),
-)

@@ -303,7 +303,7 @@ export function analyzeMessages(
     allMessagesCompactionCount: compactionCount,
     outputText,
     options: compositionOptions,
-    fallbackMessages: messages,
+    activeMessages: compositionOptions?.activeMessages ?? messages,
   })
 
   const throughput = summarizeStepThroughputs(measuredStepThroughputs) ?? undefined

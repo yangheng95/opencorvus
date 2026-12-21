@@ -7,7 +7,6 @@ import { tool as aiTool } from "ai"
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
-import { preferredPrimaryEditToolForModel } from "@/capability/routine-tools"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { shellCommandAnalysis } from "@/permission/shell-scope"
@@ -909,17 +908,6 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       },
     })
   }, 60_000)
-
-  test("Pillar 6B: editor choice follows adapter capability and explicit preferences across aliases", () => {
-    for (const id of ["custom-endpoint", "gpt-5.3-codex", "team/proxy"]) {
-      const native = { id, api: { npm: "@ai-sdk/openai" } }
-      const compatible = { id, api: { npm: "@ai-sdk/openai-compatible" } }
-      expect(preferredPrimaryEditToolForModel(native)).toBe("apply_patch")
-      expect(preferredPrimaryEditToolForModel(compatible)).toBe("edit")
-      expect(preferredPrimaryEditToolForModel({ ...native, options: { preferred_edit_tool: "edit" } })).toBe("edit")
-      expect(preferredPrimaryEditToolForModel({ ...compatible, options: { preferred_edit_tool: "apply_patch" } })).toBe("apply_patch")
-    }
-  })
 
   test("Pillar 6C: shellCommandAnalysis extracts POSIX & PowerShell write-redirect targets and degraded-sandbox BashTool blocks protected/outside writes", async () => {
     const posixAnalysis = await shellCommandAnalysis("echo secret=1 > .env && echo ok >> ../outside.txt", {

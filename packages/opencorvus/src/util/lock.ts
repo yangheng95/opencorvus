@@ -47,7 +47,10 @@ export async function withKeyedLock<T>(
     }
   }
   signal?.throwIfAborted()
-  const promise = fn()
+  const promise = Promise.resolve().then(() => {
+    signal?.throwIfAborted()
+    return fn()
+  })
   locks.set(key, promise)
   try {
     return await promise

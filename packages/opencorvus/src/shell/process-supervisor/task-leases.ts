@@ -1,8 +1,9 @@
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import { disposeTaskExecutionCapsule } from "@/execution-capsule/runtime"
 import { Lock } from "@/util/lock"
 import { awaitWithAbort } from "@/util/abort"
 import { type Handle, type TaskCancellationRole } from "./contracts"
-import { waitForOwnedPhysicalSettlement } from "./settlement"
+import { awaitWithTimeout, waitForOwnedPhysicalSettlement } from "./settlement"
 
 const taskSpawnRegistrations = new Map<string, Set<Promise<void>>>()
 const taskLeaseKey = (taskID: string, role: TaskCancellationRole) => `task-process:${taskID}:${role}`
@@ -37,7 +38,10 @@ export async function taskProcessReadLease(taskID: string, role: TaskCancellatio
       finishRegistration: (handle?: Handle) => {
         if (handle) {
           void waitForOwnedPhysicalSettlement(handle)
-            .then(() => lease[Symbol.dispose]())
+            .then(async () => {
+              if (role === "auxiliary") await Promise.allSettled([handle.settled])
+              lease[Symbol.dispose]()
+            })
             .catch(() => undefined)
         } else {
           lease[Symbol.dispose]()
@@ -58,26 +62,41 @@ export async function taskProcessReadLease(taskID: string, role: TaskCancellatio
 /** Holds the Task process write lease across the physical stop proof and the
  * terminal commit so no new mutating Task process can enter the gap. */
 export function taskLeaseOperations(operations: {
-  disposeLiveProcessesForTask(taskID: string, role?: TaskCancellationRole, physicalExitOnly?: boolean): Promise<void>
+  disposeLiveProcessesForTask(
+    taskID: string,
+    role?: TaskCancellationRole,
+    physicalExitOnly?: boolean,
+    deadlineAt?: number,
+  ): Promise<void>
   mandatoryTaskIDs(): string[]
 }) {
   async function withTaskCancellationBarrier<T>(
     taskID: string,
     terminalCommit: () => Promise<T>,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; deadlineAt?: number },
   ): Promise<T> {
     options?.signal?.throwIfAborted()
+    const deadlineAt = options?.deadlineAt ?? processSettlementDeadline()
+    const join = <T>(operation: Promise<T>) =>
+      awaitWithAbort(
+        awaitWithTimeout(
+          operation,
+          Math.max(0, deadlineAt - Date.now()),
+          "Task " + taskID + " process settlement deadline exceeded",
+        ),
+        options?.signal,
+      )
     const leaseKey = taskLeaseKey(taskID, "mandatory")
     const reservation = Lock.reserveWrite(leaseKey)
     try {
       const registrations = taskSpawnRegistrations.get(leaseKey)
-      if (registrations) await awaitWithAbort(Promise.all([...registrations]), options?.signal)
+      if (registrations) await join(Promise.all([...registrations]))
       options?.signal?.throwIfAborted()
-      await operations.disposeLiveProcessesForTask(taskID, "mandatory", true)
+      await operations.disposeLiveProcessesForTask(taskID, "mandatory", true, deadlineAt)
       options?.signal?.throwIfAborted()
       await disposeTaskExecutionCapsule(taskID)
       options?.signal?.throwIfAborted()
-      using lease = await awaitWithAbort(reservation.acquired, options?.signal)
+      using lease = await join(reservation.acquired)
       if (operations.mandatoryTaskIDs().includes(taskID))
         throw new Error("Task still owns mandatory processes after cancellation: " + taskID)
       options?.signal?.throwIfAborted()
@@ -95,9 +114,19 @@ export function taskLeaseOperations(operations: {
     const reservation = Lock.reserveWrite(RUNTIME_MANDATORY_SPAWN_LEASE_KEY)
     let gate: Disposable | undefined
     try {
-      gate = await reservation.acquired
-      for (const taskID of operations.mandatoryTaskIDs())
-        await withTaskCancellationBarrier(taskID, async () => undefined)
+      const deadlineAt = processSettlementDeadline()
+      gate = await awaitWithTimeout(
+        reservation.acquired,
+        deadlineAt - Date.now(),
+        "Runtime process admission timed out",
+      )
+      const results = await Promise.allSettled(
+        operations
+          .mandatoryTaskIDs()
+          .map((taskID) => withTaskCancellationBarrier(taskID, async () => undefined, { deadlineAt })),
+      )
+      const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+      if (failures.length) throw new AggregateError(failures, "Runtime process settlement failed")
       if (operations.mandatoryTaskIDs().length)
         throw new Error("Runtime still owns mandatory processes after settlement")
       return gate
@@ -109,6 +138,7 @@ export function taskLeaseOperations(operations: {
   }
 
   async function withTaskCheckpointLease<T>(taskID: string, run: () => Promise<T>): Promise<T> {
+    const deadlineAt = processSettlementDeadline()
     const mandatoryLeaseKey = taskLeaseKey(taskID, "mandatory")
     const auxiliaryLeaseKey = taskLeaseKey(taskID, "auxiliary")
     const mandatoryReservation = Lock.reserveWrite(mandatoryLeaseKey)
@@ -118,8 +148,13 @@ export function taskLeaseOperations(operations: {
         ...(taskSpawnRegistrations.get(mandatoryLeaseKey) ?? []),
         ...(taskSpawnRegistrations.get(auxiliaryLeaseKey) ?? []),
       ]
-      if (registrations.length > 0) await Promise.all(registrations)
-      await operations.disposeLiveProcessesForTask(taskID)
+      if (registrations.length > 0)
+        await awaitWithTimeout(
+          Promise.all(registrations),
+          deadlineAt - Date.now(),
+          "Task checkpoint admission timed out",
+        )
+      await operations.disposeLiveProcessesForTask(taskID, undefined, false, deadlineAt)
       await disposeTaskExecutionCapsule(taskID)
       using mandatoryLease = await mandatoryReservation.acquired
       using auxiliaryLease = await auxiliaryReservation.acquired

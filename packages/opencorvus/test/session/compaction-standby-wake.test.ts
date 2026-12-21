@@ -29,6 +29,7 @@ afterEach(async () => {
 
 async function withStagedWake(
   run: (session: Session.Info, contract: SessionLoop.SessionRuntimeContract) => Promise<void>,
+  inputMessageID?: string,
 ) {
   await using project = await memoryProject()
   await Instance.provide({
@@ -90,6 +91,7 @@ async function withStagedWake(
             packageRevision: schedulerCapability.packageRevision,
             taskID,
             contractKind: "orchestrator-wake",
+            inputMessageID,
             installedAt: Date.now(),
           },
           skillProjection,
@@ -179,6 +181,29 @@ test("standby resumes from pending and settled controls while only the selected 
       caller.abort()
     }
   } })
+}, 60_000)
+
+test("an exact replay and pre-step cancellation settle their own wake before disposal", async () => {
+  const input = Identifier.ascending("message")
+  await withStagedWake(async ({ id }, contract) => {
+    const store = SessionRuntimeContractStore
+    let notifications = 0
+    const unsubscribe = store.subscribeWake(id, () => { notifications++ })
+    try {
+      store.admitVisibleWake(id, contract, input)
+      store.replayWake(id, contract, input)
+      store.admitVisibleWake(id, contract, input)
+      expect(notifications).toBe(1)
+    } finally {
+      unsubscribe()
+    }
+    await expect(store.finishWake(id, contract, { kind: "returned" }).then(() => input)).resolves.toBe(input)
+    await store.dispose(id, contract)
+    const next = store.set(id, contract)
+    const cause = new Error("cancelled before the first step")
+    await expect(store.finishWake(id, next, { kind: "terminated", cause })).rejects.toBe(cause)
+    await expect(store.waitForWakeConsumed(id, next)).rejects.toBe(cause)
+  }, input)
 }, 60_000)
 
 test("the registered standby boundary resumes a newly armed staged wake", async () => {

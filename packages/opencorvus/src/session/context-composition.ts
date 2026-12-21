@@ -24,6 +24,7 @@ import { toolFailureModelText } from "./tool-failure-cause"
 
 export const ContextCategoryKeySchema = z.enum([
   "system",
+  "unattributed_prefix",
   "user",
   "assistant",
   "compaction",
@@ -549,11 +550,10 @@ export function buildContextComposition(input: {
   allMessagesCompactionCount: number
   outputText: (part: Message.ToolPart, text: string) => string
   options?: ContextCompositionAnalysisInput
-  fallbackMessages: readonly Message.WithParts[]
+  activeMessages: readonly Message.WithParts[]
 }): SessionContextComposition {
   const options = input.options
-  const rawWindow = options?.activeMessages ?? input.fallbackMessages
-  const activeMessages = rawWindow.filter((msg) => !Message.isPendingInput(msg))
+  const activeMessages = input.activeMessages.filter((msg) => !Message.isPendingInput(msg))
   const coveredDiagnostics = CompactionCoverage.coveredDiagnostics([...activeMessages])
 
   // Locate the latest post-compaction non-summary assistant step with positive single-request prompt tokens.
@@ -914,6 +914,7 @@ export function buildContextComposition(input: {
 
   const leafTokens = new Map<LeafAccumulator, number>()
   let calibrated = false
+  let unattributedPrefixTokens = 0
 
   if (hasAnchor && anchorPromptTokens !== undefined && anchorPromptTokens > 0) {
     calibrated = true
@@ -924,14 +925,13 @@ export function buildContextComposition(input: {
         orderedLeaves.map((leaf) => leaf.preWeight),
       )
     } else {
-      // Legacy session without persisted active_prefix_snapshot: preserve actual
-      // message token magnitudes and attribute the unrecorded prefix gap to systemCore.
+      // Without a recorded prefix, only the size of the residual is known.
       const msgTarget = Math.min(anchorPromptTokens, Math.round(preWeightTotal))
       preTokens = apportionIntegerTokens(
         msgTarget,
         orderedLeaves.map((leaf) => leaf.preWeight),
       )
-      preTokens[0] = (preTokens[0] ?? 0) + (anchorPromptTokens - msgTarget)
+      unattributedPrefixTokens = anchorPromptTokens - msgTarget
     }
 
     const postTarget = Math.round(postWeightTotal)
@@ -1012,6 +1012,7 @@ export function buildContextComposition(input: {
   const subagentChars = subagentSchema.chars + subagentHandoffChars
 
   const totalTokens =
+    unattributedPrefixTokens +
     systemTokens +
     userTokens +
     assistantTokens +
@@ -1145,6 +1146,15 @@ export function buildContextComposition(input: {
     },
   ]
 
+  if (unattributedPrefixTokens > 0) {
+    categories.push({
+      key: "unattributed_prefix",
+      tokens: unattributedPrefixTokens,
+      chars: 0,
+      sharePct: pctOfTotal(unattributedPrefixTokens),
+      itemCount: 1,
+    })
+  }
   const contextLimitTokens =
     options?.modelLimits?.contextLimitTokens && options.modelLimits.contextLimitTokens > 0
       ? options.modelLimits.contextLimitTokens

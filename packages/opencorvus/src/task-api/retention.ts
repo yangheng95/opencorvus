@@ -1,3 +1,5 @@
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import fs from "node:fs/promises"
 import { Bus } from "@/bus"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
@@ -675,6 +677,15 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         handle: "EngineService.deleteSession",
         publishTerminalStatus: false,
       })
+      // Registry cleanup uses the exact directory, even after the Instance lease closes.
+      await Promise.all(cancellation.promptSessions.map(async ({ id, directory }) => {
+        const stops = await Promise.allSettled([
+          BackgroundProcessRegistry.disposeSession(id, directory),
+          PersistentShellRegistry.disposeSession(id, "session deleted", directory),
+        ])
+        const failures = stops.flatMap(stop => stop.status === "rejected" ? [stop.reason] : [])
+        if (failures.length) throw new AggregateError(failures, "Session shell retirement failed for " + id)
+      }))
       // Prompt settlement is the closed producer boundary. A second fixed-page
       // reduction catches requests admitted before cancellation was observed;
       // the physical deletion fence rejects every later requested row.

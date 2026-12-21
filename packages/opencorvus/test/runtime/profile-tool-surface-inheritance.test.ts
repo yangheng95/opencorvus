@@ -52,22 +52,19 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
 
     expect(reviewMinimal.toolSurface).toEqual({ mode: "core-minimal" })
 
-    const model = { id: "claude-sonnet-4", providerID: "anthropic" }
     const cliMinimalRefs = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model,
       runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     const reviewMinimalRefs = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model,
       runtimeProfile: resolveRuntimeProfile("review-minimal"),
     }).map((ref) => ref.local_ref)
 
     expect(reviewMinimalRefs).toEqual(cliMinimalRefs)
-    expect(reviewMinimalRefs).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
+    expect(reviewMinimalRefs).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].sort())
 
     // Declarative includeTools / excludeTools & allowlist respect HarnessGrantSet boundaries (ungranted tools are ignored).
     const readOnlyInspector = composeRuntimeProfile({
@@ -83,7 +80,6 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
     const inspectorRefs = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model,
       runtimeProfile: readOnlyInspector,
     }).map((ref) => ref.local_ref)
     expect(inspectorRefs).toEqual(["read", "search_code", "todo"])
@@ -184,7 +180,7 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
           },
         })
       }
-      expect(capturedByProfile["cli-minimal"]).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
+      expect(capturedByProfile["cli-minimal"]).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].sort())
       expect(capturedByProfile["review-minimal"]).toEqual(capturedByProfile["cli-minimal"])
     } finally {
       await server.stop(true)

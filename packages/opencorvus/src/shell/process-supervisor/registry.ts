@@ -1,3 +1,4 @@
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import { Filesystem } from "@/util/filesystem"
 import { type RuntimeProcessOccurrenceInfo } from "@/runtime/process-occurrence"
 import { type DetachedCommandContext, type TaskCancellationRole, type Handle } from "./contracts"
@@ -16,18 +17,20 @@ type LiveHandle = {
   owner: string
   taskID?: string
   taskCancellationRole: TaskCancellationRole
+  physicalExitProven: boolean
   handle: Handle
 }
 
 let nextLiveHandleID = 1
 const liveHandles = new Map<number, LiveHandle>()
 export async function disposeLiveProcessesUnder(directory: string): Promise<{ disposed: number; pids: number[] }> {
+  const deadlineAt = processSettlementDeadline()
   const target = normalizeCwd(directory)
   const matches = Array.from(liveHandles.values()).filter(
     (entry) => entry.cwd !== undefined && Filesystem.contains(target, entry.cwd),
   )
   const results = await Promise.allSettled(
-    matches.map((entry) => disposeAndWaitForExit(entry.handle, `supervised process ${entry.pid}`)),
+    matches.map((entry) => disposeAndWaitForExit(entry.handle, `supervised process ${entry.pid}`, { deadlineAt })),
   )
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected")
   if (failures.length > 0) {
@@ -43,15 +46,21 @@ export async function disposeLiveProcessesForTask(
   taskID: string,
   role?: TaskCancellationRole,
   physicalExitOnly = false,
+  deadlineAt = processSettlementDeadline(),
 ): Promise<void> {
   const matches = Array.from(liveHandles.values()).filter(
-    (entry) => entry.taskID === taskID && (role === undefined || entry.taskCancellationRole === role),
+    (entry) =>
+      entry.taskID === taskID &&
+      (!physicalExitOnly || !entry.physicalExitProven) &&
+      (role === undefined || entry.taskCancellationRole === role),
   )
   const results = await Promise.allSettled(
     matches.map((entry) =>
       physicalExitOnly
-        ? requestDisposeAndWaitForPhysicalExit(entry.handle, `Task ${taskID} supervised process ${entry.pid}`)
-        : disposeAndWaitForExit(entry.handle, `Task ${taskID} supervised process ${entry.pid}`),
+        ? requestDisposeAndWaitForPhysicalExit(entry.handle, `Task ${taskID} supervised process ${entry.pid}`, {
+            deadlineAt,
+          })
+        : disposeAndWaitForExit(entry.handle, `Task ${taskID} supervised process ${entry.pid}`, { deadlineAt }),
     ),
   )
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected")
@@ -123,10 +132,8 @@ export function trackLiveHandle(
     terminalFact: handle.terminalFact,
     outputSettled: handle.outputSettled,
     settled,
-    terminate: () => handle.terminate(),
-    dispose: async () => {
-      await handle.dispose()
-    },
+    terminate: (deadlineAt) => handle.terminate(deadlineAt),
+    dispose: (deadlineAt) => handle.dispose(deadlineAt),
     unref: () => {
       if (opts.detached && !ownershipReleased)
         throw new Error("Detached ownership must be explicitly transferred before unref")
@@ -143,7 +150,8 @@ export function trackLiveHandle(
         }
       : {}),
   }
-  liveHandles.set(id, {
+  const entry: LiveHandle = {
+    physicalExitProven: false,
     id,
     pid: handle.pid,
     cwd,
@@ -151,9 +159,14 @@ export function trackLiveHandle(
     taskID,
     taskCancellationRole: opts.taskCancellationRole ?? "mandatory",
     handle: tracked,
-  })
+  }
+  liveHandles.set(id, entry)
   void waitForOwnedPhysicalSettlement(tracked)
-    .then(unregister)
+    .then(async () => {
+      entry.physicalExitProven = true
+      await Promise.allSettled([settled])
+      unregister()
+    })
     .catch(() => undefined)
   return tracked
 }
@@ -162,7 +175,7 @@ export function mandatoryTaskIDs() {
   return [
     ...new Set(
       [...liveHandles.values()].flatMap((entry) =>
-        entry.taskID && entry.taskCancellationRole === "mandatory" ? [entry.taskID] : [],
+        entry.taskID && !entry.physicalExitProven && entry.taskCancellationRole === "mandatory" ? [entry.taskID] : [],
       ),
     ),
   ]

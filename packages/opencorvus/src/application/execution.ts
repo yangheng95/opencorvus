@@ -55,12 +55,14 @@ export const sessionExecution = executionBinding<{
       | "PromptInput"
       | "withPromptOwnerCapture"
       | "capturePromptOwner"
+      | "waitForOwnedFinish"
       | "continuePersistedPrompt"
     >
   >
   terminalize: typeof import("@/session/interrupted-assistant-recovery").terminalizeRecoveredIncompleteAssistant
   harness: () => Promise<typeof import("@/session/harness-driver").SessionHarnessDriver>
   resumeWake: () => Promise<typeof import("@/session/wake").SessionWake.resumePersistedWakeWithReceipt>
+  resumeShell: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
   resumePermission: typeof import("@/session/loop").SessionLoop.resumePermissionContinuation
 }>("sessionExecution")
 
@@ -74,6 +76,8 @@ export const extensionExecution = executionBinding<{
 }>("extensionExecution")
 
 export const missionExecution = executionBinding<{
+  cancelChild: (taskID: string, origin: import("@/engine/cancellation-origin").TaskCancellationOrigin) => Promise<boolean>
+  deleteSession: typeof import("@/task-api").EngineService.deleteSession
   recover: typeof import("@/mission/process-recovery").recoverMissionProcessSession
   dispatch: typeof import("@/mission/dispatch").dispatchMissionDraft
 }>("missionExecution")

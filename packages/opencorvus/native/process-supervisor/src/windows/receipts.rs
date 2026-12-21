@@ -106,7 +106,7 @@ pub(super) fn publish_pre_target_settlement_marker_fields(
     publish(launch_failed_file, &marker)
 }
 
-fn publish(destination: &str, marker: &impl serde::Serialize) -> Result<(), String> {
+pub(super) fn publish(destination: &str, marker: &impl serde::Serialize) -> Result<(), String> {
     let temporary = format!("{destination}.{}.tmp", std::process::id());
     let publish = || -> Result<(), String> {
         let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;

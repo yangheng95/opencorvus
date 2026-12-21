@@ -26,24 +26,56 @@ pub(super) fn terminate_job_once(
     Ok(())
 }
 
+// A launch can outlive its original execution deadline. Start the cleanup
+// budget only at actual termination, including autonomous owner-death cleanup.
+// Re-entering failure settlement must never extend this occurrence's budget.
+pub(super) struct SettlementBudget {
+    milliseconds: u64,
+    deadline: std::cell::Cell<Option<u128>>,
+}
+
+impl SettlementBudget {
+    pub(super) fn new(milliseconds: u64) -> Self {
+        Self {
+            milliseconds,
+            deadline: std::cell::Cell::new(None),
+        }
+    }
+
+    pub(super) fn check(&self, cancel_file: &str) -> Result<(), String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_millis();
+        let mut limit = self
+            .deadline
+            .get()
+            .unwrap_or(now + self.milliseconds as u128);
+        if cancellation_requested(cancel_file) {
+            let raw = std::fs::read_to_string(cancel_file).map_err(|e| e.to_string())?;
+            limit = limit.min(raw.parse::<u128>().map_err(|e| e.to_string())?);
+        }
+        self.deadline.set(Some(limit));
+        if now >= limit {
+            return Err("Job membership remains unresolved at settlement deadline".into());
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn wait_for_job_active_process_zero(
+    budget: &SettlementBudget,
     job: HANDLE,
     cancel_file: &str,
     owner: Option<HANDLE>,
     cancellation_applied: &mut bool,
 ) -> Result<(), String> {
-    let mut cancellation_started = None;
     loop {
-        if *cancellation_applied
-            && cancellation_started
-                .get_or_insert_with(std::time::Instant::now)
-                .elapsed()
-                >= std::time::Duration::from_secs(4)
-        {
-            return Err("Job membership remains unresolved after termination".into());
-        }
         if job_active_process_count(job)? == 0 {
             return Ok(());
+        }
+        if *cancellation_applied {
+            budget.check(cancel_file)?;
         }
         let owner_dead = match owner.map(|handle| unsafe { WaitForSingleObject(handle, 0) }) {
             None | Some(WAIT_TIMEOUT) => false,
@@ -62,6 +94,7 @@ pub(super) fn wait_for_job_active_process_zero(
 }
 
 pub(super) fn settle_target_after_failure(
+    budget: &SettlementBudget,
     operation: &'static str,
     primary: String,
     request: &LaunchRequest,
@@ -71,7 +104,15 @@ pub(super) fn settle_target_after_failure(
 ) -> String {
     let mut cancelled = false;
     let cleanup = terminate_job_once(target.job.0, &mut cancelled)
-        .and_then(|()| wait_for_job_active_process_zero(target.job.0, "", None, &mut cancelled))
+        .and_then(|()| {
+            wait_for_job_active_process_zero(
+                budget,
+                target.job.0,
+                &request.cancel_file,
+                None,
+                &mut cancelled,
+            )
+        })
         .and_then(|()| {
             publish_settlement_marker(
                 request,

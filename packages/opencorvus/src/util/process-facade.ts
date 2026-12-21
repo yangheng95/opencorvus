@@ -71,7 +71,7 @@ function supervisedProcessFacade(input: {
     const handle = input.task
       ? await input.task(command)
       : await spawnHostCommand({ ...command, cwd: request.cwd })
-    physical?.own(handle.settled, () => disposeAndWaitForExit(handle, "Host RPC process"))
+    physical?.own(handle.settled, () => disposeAndWaitForExit(handle, "Host RPC process", { deadlineAt: request.settlementDeadline() }))
     const terminal = terminalReceipt(request.occurrenceID, handle.pid, handle)
     const outputSettled = handle.outputSettled
     const settled = Promise.allSettled([terminal, outputSettled, handle.settled]).then((outcomes) => {
@@ -117,11 +117,11 @@ function supervisedProcessFacade(input: {
       outputSettled,
       settled,
       async terminate(reason = "terminated") {
-        await disposeAndWaitForExit(handle, "Process facade termination")
+        await disposeAndWaitForExit(handle, "Process facade termination", { deadlineAt: request.settlementDeadline() })
         return { ...(await settled), reason }
       },
       async dispose() {
-        await disposeAndWaitForExit(handle, "Process facade disposal")
+        await disposeAndWaitForExit(handle, "Process facade disposal", { deadlineAt: request.settlementDeadline() })
         return await settled
       },
       unref: () => handle.unref(),

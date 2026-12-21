@@ -85,14 +85,14 @@ export interface Handle {
   /** One authoritative settlement: physical exit, output closure, and
    * supervisor-owned request cleanup. */
   settled: Promise<void>
-  terminate(): Promise<void>
-  dispose(): Promise<void>
+  terminate(deadlineAt?: number): Promise<void>
+  dispose(deadlineAt?: number): Promise<void>
   unref(): void
   transferOwnership?(successor: RuntimeProcessOccurrenceInfo): Promise<OwnershipRelease>
 }
 
 export const TERMINATION_CLEANUP_TIMEOUT_MS = PROCESS_SETTLEMENT_TIMEOUT_MS
-export const TERMINATION_EXIT_TIMEOUT_MS = 1_000
+export const TERMINATION_EXIT_TIMEOUT_MS = PROCESS_SETTLEMENT_TIMEOUT_MS
 
 export type Factory = (opts: SpawnOptions) => Promise<Handle>
 export type CommandFactory = (opts: CommandSpawnOptions) => Promise<Handle>

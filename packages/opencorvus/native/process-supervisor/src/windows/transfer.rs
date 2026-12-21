@@ -3,6 +3,7 @@ use super::job::release_transferred_job;
 use super::protocol::{
     LaunchRequest, ProcessOwner, RestartReady, TransferHelper, TransferReceipt, TransferRequest,
 };
+use super::receipts::publish;
 use std::fs;
 use std::path::Path;
 use windows_sys::Win32::Foundation::HANDLE;
@@ -12,7 +13,7 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 pub(super) enum TransferError {
     Prepare(String),
     PreCommitRelease(String),
-    Publish(std::io::Error),
+    Publish(String),
 }
 
 impl From<String> for TransferError {
@@ -91,38 +92,45 @@ pub(super) fn commit_transfer_if_requested(
             process_instance_id: helper_identity,
         },
     };
-    commit_receipt(root, target.job.0, &receipt)?;
+    commit_receipt(root, target.job.0, target.process.0, &receipt)?;
     Ok(true)
+}
+
+pub(super) fn prepare_transfer(
+    root: &Path,
+    job: HANDLE,
+    target: HANDLE,
+    receipt: &TransferReceipt<'_>,
+) -> Result<(), TransferError> {
+    let pending = root.join("transfer-pending.json");
+    if pending.try_exists().map_err(|e| e.to_string())?
+        || root
+            .join("transfer-receipt.json")
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
+        return Err("Transfer already prepared before native commit".into());
+    }
+    let mut intent = serde_json::to_value(receipt).map_err(|e| e.to_string())?;
+    intent["outcome"] = serde_json::json!("pending");
+    publish(&pending.to_string_lossy(), &intent)?;
+    release_transferred_job(job, target).map_err(TransferError::PreCommitRelease)
 }
 
 pub(super) fn commit_receipt(
     root: &Path,
     job: HANDLE,
+    target: HANDLE,
     receipt: &TransferReceipt<'_>,
 ) -> Result<(), TransferError> {
-    let destination = root.join("transfer-receipt.json");
-    if destination.exists() {
-        return Err("Transfer receipt already exists before native commit".into());
-    }
-    let temporary = root.join(format!("transfer-receipt.{}.tmp", unsafe {
-        GetCurrentProcessId()
-    }));
-    let publish = || -> Result<(), TransferError> {
-        let mut file = fs::File::create(&temporary)
-            .map_err(|error| format!("Create transfer receipt failed: {error}"))?;
-        serde_json::to_writer(&mut file, receipt)
-            .map_err(|error| format!("Write transfer receipt failed: {error}"))?;
-        file.sync_all()
-            .map_err(|error| format!("Flush transfer receipt failed: {error}"))?;
-        drop(file);
-        // The predecessor still owns failure settlement through the open handle.
-        // Neither the request nor the private staging file is a committed transfer.
-        release_transferred_job(job).map_err(TransferError::PreCommitRelease)?;
-        fs::rename(&temporary, destination).map_err(TransferError::Publish)
-    };
-    let result = publish();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
+    prepare_transfer(root, job, target, receipt)?;
+    publish(
+        &root.join("transfer-receipt.json").to_string_lossy(),
+        receipt,
+    )
+    .map_err(TransferError::Publish)?;
+    // From publication onward only the committed receipt has authority.
+    // A crash before unlink is harmless, recovery checks the receipt first.
+    let _ = fs::remove_file(root.join("transfer-pending.json"));
+    Ok(())
 }

@@ -797,7 +797,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           backgroundDisposePromise = ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`).finally(
             () => closeSandboxNetwork().catch(() => undefined),
           )
-          backgroundDisposePromise.catch(() => undefined)
+          void backgroundDisposePromise.catch(() => { backgroundDisposePromise = undefined })
         }
         return backgroundDisposePromise
       }

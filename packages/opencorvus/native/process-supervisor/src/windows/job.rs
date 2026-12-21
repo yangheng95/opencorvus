@@ -87,11 +87,23 @@ pub(super) fn job_active_process_count(job: HANDLE) -> Result<u32, String> {
     Ok(info.ActiveProcesses)
 }
 
-// Only the transfer transaction may release kill-on-close. It keeps the job
-// handle for explicit termination until the receipt rename succeeds.
-pub(super) fn release_transferred_job(job: HANDLE) -> Result<(), String> {
+// Keep kill-on-close enforceable across a helper crash. The exact child owns
+// a non-inheritable, zero-access lifetime reference. Only the helper can
+// terminate the Job, including on publication failure. The kernel closes the
+// lifetime reference on target exit, even when the helper has already died.
+pub(super) fn release_transferred_job(job: HANDLE, target: HANDLE) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::DuplicateHandle;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut lifetime = null_mut();
+    if unsafe { DuplicateHandle(GetCurrentProcess(), job, target, &mut lifetime, 0, 0, 0) } == 0 {
+        return Err(format!(
+            "Transfer Job lifetime failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
     if unsafe {
         SetInformationJobObject(
             job,

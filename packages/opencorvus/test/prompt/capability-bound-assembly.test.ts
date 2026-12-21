@@ -319,7 +319,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
             handoff: "Call the directly available `panel_wake_mission` only when the user explicitly requests Mission. Keep the visible confirmation.",
           })
 
-          expect(minimalReq.tools).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
+          expect(minimalReq.tools).toEqual(["apply_patch", "bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
           expect(minimalReq.system).toContain("`list` (directory tree)")
           expect(minimalReq.system.length).toBeLessThan(17_000)
           const minimalHeadings = minimalReq.system.split("\n").filter((line) => line.startsWith("# "))

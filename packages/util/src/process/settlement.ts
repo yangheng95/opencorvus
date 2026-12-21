@@ -8,7 +8,7 @@ export async function awaitSettlement<T>(operation: Promise<T>, options: Resolve
     return await Promise.race([
       operation,
       new Promise<never>((_resolve, reject) => {
-        cancel = scheduleDeadline(Date.now() + options.settlementTimeoutMs, () =>
+        cancel = scheduleDeadline(options.settlementDeadline(), () =>
           reject(new ProcessSettlementUncertainError("Process settlement exceeded its finite cleanup budget")),
         )
       }),

@@ -1,3 +1,4 @@
+import * as ControlLease from "@/engine/control-lease"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { Server as McpServer } from "@modelcontextprotocol/sdk/server/index.js"
@@ -1509,7 +1510,7 @@ describe("two-mode permission authority", () => {
     } })
   })
 
-  test("a completed execution replays the original Session-owned result and outcome identity", async () => {
+  test("a completed execution replays its durable result after a transient heartbeat failure", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1522,7 +1523,19 @@ describe("two-mode permission authority", () => {
         let first: unknown
         let replay: unknown
         try {
-          first = await PermissionAuthority.authorizeAndExecute(input, async () => { effects++; return { output: "durable result" } })
+          const attempted = Promise.withResolvers<string>()
+          const renew = ControlLease.renewControlLease
+          using heartbeat = spyOn(ControlLease, "renewControlLease").mockImplementation((input) => {
+            if (input.target !== "effect") return renew(input)
+            attempted.resolve(input.targetID)
+            throw new Error("transient renewal transport failure")
+          })
+          first = await PermissionAuthority.authorizeAndExecute(input, async () => {
+            effects++
+            const attempt = await attempted.promise
+            expect(currentControlLease("effect", attempt)?.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())
+            return { output: "durable result" }
+          })
           replay = await PermissionAuthority.authorizeAndExecute(input, async () => {
             effects += 1
             return { output: "duplicate" }
@@ -1547,7 +1560,7 @@ describe("two-mode permission authority", () => {
           .toEqual({ event: "execution_succeeded", attempt: stored.attempt_id })
       },
     })
-  })
+  }, 90_000)
 
   test("projects a structured Permission result through the canonical Tool output boundary", async () => {
     await using project = await memoryProject()

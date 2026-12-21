@@ -110,15 +110,11 @@ export function isWorkspaceAutoAdmitted(
     if (record.parse_mode !== "ast") return false
     if (record.sandbox_permissions === "require_escalated") return false
     const workingDirectory = typeof record.working_directory === "string" ? record.working_directory : ""
-    if (!workingDirectory || !workspaceRootForPaths([workingDirectory])) return false
+    if (!workingDirectory) return false
+    const workspaceRoot = workspaceRootForPaths([workingDirectory])
+    if (!workspaceRoot) return false
     if (record.safety_tier === "read_only_safe") return true
     if (record.safety_tier === "standard") {
-      let workspaceRoot = process.cwd()
-      try {
-        workspaceRoot = Instance.directory
-      } catch {
-        // Fallback outside active Instance context.
-      }
       const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
         config: options?.config?.sandbox,
         securityPreset: options?.config?.security_preset,

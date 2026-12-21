@@ -941,7 +941,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const permanentRefs = routineToolRefs({
     harness: executionHarnessProjection,
     visibleToolIDs: visibleOccurrenceToolIDs,
-    model: input.model,
     runtimeProfile,
   })
   const routineRegistryIDs = permanentRefs

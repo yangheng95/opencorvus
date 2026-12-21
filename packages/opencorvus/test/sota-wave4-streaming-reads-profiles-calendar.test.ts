@@ -15,8 +15,6 @@ import {
   CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS,
   CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
   CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
-  deferredRoutineToolNames,
-  preferredPrimaryEditToolForModel,
   routineToolRefs,
 } from "@/capability/routine-tools"
 import { Config } from "@/config/config"
@@ -577,7 +575,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     })
   })
 
-  test("P1-3a: AgentProfileRegistry exposes declarative routineCore and routineToolRefs selects model-aware primary editor with graceful fallback", () => {
+  test("P1-3a: AgentProfileRegistry exposes declarative routineCore and routineToolRefs exposes authorized editors", () => {
     expect(AgentProfileRegistry.get("coding").toolSet.routineCore).toEqual(
       [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort(),
     )
@@ -588,8 +586,6 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       [...CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS].sort(),
     )
 
-    expect(preferredPrimaryEditToolForModel({ id: "team-model", api: { npm: "@ai-sdk/azure" } })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "team-model", api: { npm: "@ai-sdk/deepseek" } })).toBe("edit")
 
     const assignment = AgentToolPool.assignment("coding")
     const codingPool = [...assignment.global, ...assignment.private]
@@ -602,68 +598,16 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       })),
     })
 
-    const gpt5Permanent = routineToolRefs({
+    const routine = (profile: string) => routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
-      runtimeProfile: resolveRuntimeProfile("studio-full"),
-    })
-    const gpt5Names = gpt5Permanent.map((ref) => ref.local_ref)
-    expect(gpt5Names).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())
-    expect(
-      deferredRoutineToolNames({
-        harness: grants,
-        visibleToolIDs: codingPool,
-        permanentRefs: gpt5Permanent,
-      }),
-    ).toContain("edit")
-
-    const claudePermanent = routineToolRefs({
-      harness: grants,
-      visibleToolIDs: codingPool,
-      model: { id: "claude-sonnet-4-5", providerID: "anthropic" },
-      runtimeProfile: resolveRuntimeProfile("studio-full"),
-    })
-    const claudeNames = claudePermanent.map((ref) => ref.local_ref)
-    expect(claudeNames).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
-    expect(
-      deferredRoutineToolNames({
-        harness: grants,
-        visibleToolIDs: codingPool,
-        permanentRefs: claudePermanent,
-      }),
-    ).toContain("apply_patch")
-
-    // When the preferred editor is disabled by policy, keep the remaining authorized editor active.
-    const gpt5WithoutApplyPatch = routineToolRefs({
-      harness: grants,
-      visibleToolIDs: codingPool.filter((id) => id !== "apply_patch"),
-      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
-      runtimeProfile: resolveRuntimeProfile("studio-full"),
+      runtimeProfile: resolveRuntimeProfile(profile),
     }).map((ref) => ref.local_ref)
-    expect(gpt5WithoutApplyPatch).toContain("edit")
-
-    // cli-minimal converges to 8 core primitives matching the adapter.
-    const minimalGpt5 = routineToolRefs({
-      harness: grants,
-      visibleToolIDs: codingPool,
-      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
-      runtimeProfile: resolveRuntimeProfile("cli-minimal"),
-    }).map((ref) => ref.local_ref)
-    expect(minimalGpt5).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())
-    expect(minimalGpt5).toHaveLength(8)
-
-    const minimalDeepSeek = routineToolRefs({
-      harness: grants,
-      visibleToolIDs: codingPool,
-      model: { id: "deepseek-reasoner", providerID: "deepseek" },
-      runtimeProfile: resolveRuntimeProfile("cli-minimal"),
-    }).map((ref) => ref.local_ref)
-    expect(minimalDeepSeek).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
-    expect(minimalDeepSeek).toHaveLength(8)
+    expect(routine("studio-full")).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort())
+    expect(routine("cli-minimal")).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].sort())
   })
 
-  test("P1-3b: SessionPrompt uses edit for DeepSeek and selects the model-specific editor among eight cli-minimal tools", async () => {
+  test("P1-3b: SessionPrompt exposes both editors to DeepSeek and OpenAI in cli-minimal", async () => {
     await using project = await memoryDirectory()
     const prevProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
     try {
@@ -756,7 +700,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
 
       const deepseekFull = await captureWire("deepseek", "deepseek-reasoner")
       expect(deepseekFull.toolNames).toEqual(
-        [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
+        [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort(),
       )
       expect(deepseekFull.system0).toContain("Use capability_search for missing specialists and extensions.")
 
@@ -764,13 +708,13 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       await Instance.disposeAll()
       process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
       const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner")
-      expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
+      expect(deepseekMinimal.toolNames).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].sort())
       expect(deepseekMinimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",
       )
 
       const gpt5Minimal = await captureWire("openai", "gpt-5.4")
-      expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "list", "process", "read", "search_code", "write"])
+      expect(gpt5Minimal.toolNames).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].sort())
       expect(gpt5Minimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",
       )

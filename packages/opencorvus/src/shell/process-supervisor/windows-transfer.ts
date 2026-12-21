@@ -41,6 +41,11 @@ export function parseTransferReceipt(
   if (
     request.detached !== true ||
     !ready.detached ||
+    ready.helper_pid !== helper.helper_pid ||
+    ready.request_id !== request.request_id ||
+    ready.runtime_occurrence_id !== request.runtime_occurrence_id ||
+    helper.request_id !== request.request_id ||
+    helper.runtime_occurrence_id !== request.runtime_occurrence_id ||
     receipt.request_id !== request.request_id ||
     !sameOwner(receipt.previous_owner, {
       pid: request.owner_pid,
@@ -58,6 +63,46 @@ export function parseTransferReceipt(
   }
   return receipt
 }
+/** Only the exact helper's death permits another process to finish its publication. */
+export async function recoverPendingTransfer(
+  root: string,
+  request: DurableWindowsRequest,
+  ready: WindowsReadyMarker,
+  helper: WindowsHelperMarker,
+  observe: import("@/runtime/process-occurrence").RuntimeProcessOccurrenceObserver,
+) {
+  const raw = await readJsonFile(path.join(root, "transfer-pending.json"))
+  if (raw === undefined) return
+  const pending = TransferReceiptSchema.extend({ outcome: z.literal("pending") }).parse(raw)
+  const application = await readJsonFile(path.join(root, "restart-ready.json"))
+  const receipt = parseTransferReceipt({ ...pending, outcome: "committed" }, request, ready, helper, application)
+  const intent = z
+    .object({
+      protocol: z.literal(1),
+      request_id: z.string(),
+      expected_owner: OwnerSchema,
+      successor: OwnerSchema,
+    })
+    .strict()
+    .parse(await readJsonFile(path.join(root, "transfer-request.json")))
+  if (
+    intent.request_id !== request.request_id ||
+    !sameOwner(intent.expected_owner, receipt.previous_owner) ||
+    !sameOwner(intent.successor, receipt.successor)
+  )
+    throw new Error("Transfer intent differs from native preparation")
+  if (observe({ ...receipt.helper, occurrenceID: request.runtime_occurrence_id }) !== "dead_or_reused") return
+  const state = observe(receipt.successor)
+  if (state === "unknown_live") throw new Error("Pending transfer successor identity remains unresolved")
+  // Both possible lifetime references have closed. The Job retains kill-on-close
+  // on either side of the interrupted handoff.
+  if (state === "dead_or_reused") return { kind: "job_closed" } as const
+  const destination = path.join(root, "transfer-receipt.json")
+  await Filesystem.writeDurableAtomicIfAbsent(destination, JSON.stringify(receipt))
+  const committed = parseTransferReceipt(await readJsonFile(destination), request, ready, helper, application)
+  return { kind: "committed", receipt: committed } as const
+}
+
 export function diagnosticTail(file: string) {
   let fd: number | undefined
   try {
@@ -89,12 +134,7 @@ export async function createDetachedCommandContext(): Promise<DetachedCommandCon
 }
 export async function assertDetachedCommandAvailable(): Promise<void> {
   if (process.platform !== "win32") return
-  const helper = await resolveWindowsHelper()
-  if (!helper)
-    throw new DetachedCommandAvailabilityError(
-      "helper_protocol_unavailable",
-      "Windows process supervisor helper is required",
-    )
+  const helper = resolveWindowsHelper()
   const result = await NodeProcess.run({
     command: { executable: helper, args: ["--detached-capability"] },
     ownership: "detached",

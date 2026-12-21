@@ -24,11 +24,14 @@ sessionExecution.install({
     (await import("@/session/interrupted-assistant-recovery")).terminalizeRecoveredIncompleteAssistant(...args),
   harness: async () => (await import("@/session/harness-driver")).SessionHarnessDriver,
   resumeWake: async () => (await import("@/session/wake")).SessionWake.resumePersistedWakeWithReceipt,
+  resumeShell: async (input) => (await import("@/session/loop")).SessionLoop.loop(input),
   resumePermission: async (request) =>
     (await import("@/session/loop")).SessionLoop.resumePermissionContinuation(request),
 })
 
 missionExecution.install({
+  cancelChild: async (taskID, origin) => (await import("@/task-api")).EngineService.cancelTask(taskID, { origin }),
+  deleteSession: async (...args) => (await import("@/task-api")).EngineService.deleteSession(...args),
   recover: async (...args) => (await import("@/mission/process-recovery")).recoverMissionProcessSession(...args),
   dispatch: async (...args) => (await import("@/mission/dispatch")).dispatchMissionDraft(...args),
 })

@@ -1,3 +1,4 @@
+import { missionExecution } from "@/application/execution"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Bus } from "@/bus"
@@ -32,22 +33,6 @@ let afterDeleteIntentCommittedForTest: ((intent: MissionDeleteRetentionIntent) =
 let afterDeleteCompletionObservedPendingForTest:
   | ((intent: MissionDeleteRetentionIntent) => void | Promise<void>)
   | undefined
-type MissionSessionDeleter = (
-  sessionID: string,
-  input: { deleteTasks: true; projectID: string; cancellationOrigin: TaskCancellationOrigin },
-) => Promise<boolean>
-let missionSessionDeleter: MissionSessionDeleter | undefined
-
-export function bindMissionRetentionSessionDeleter(deleter: MissionSessionDeleter): void {
-  missionSessionDeleter = deleter
-}
-
-function requireMissionRetentionSessionDeleter(): MissionSessionDeleter {
-  if (!missionSessionDeleter) {
-    throw new Error("Mission retention Session deleter is not bound by Task runtime bootstrap")
-  }
-  return missionSessionDeleter
-}
 
 export const MissionDeleteRetentionRequestedError = NamedError.create(
   "MissionDeleteRetentionRequestedError",
@@ -294,7 +279,7 @@ export async function resumeMissionDeleteRetention(input: {
       completed = true
       return { status: "completed", intent }
     }
-    await requireMissionRetentionSessionDeleter()(intent.sessionID, {
+    await missionExecution.get().deleteSession(intent.sessionID, {
       deleteTasks: true,
       projectID: input.projectID,
       cancellationOrigin: cancellationOrigin(intent),

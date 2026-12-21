@@ -1,5 +1,3 @@
-import { bindMissionClosingChildTaskCanceller } from "@/mission/execution-close-effects"
-import { bindMissionRetentionSessionDeleter } from "@/mission/retention"
 import { orchestratorState } from "@/engine/orchestrator-state"
 import { EngineInteraction } from "@/engine/interaction"
 import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
@@ -118,9 +116,3 @@ export const EngineService = {
   deliverContinuousGoalMessage,
   getTaskOperatorModelContext,
 }
-
-bindMissionClosingChildTaskCanceller((taskID, origin) => EngineService.cancelTask(taskID, { origin }))
-bindMissionRetentionSessionDeleter(async (sessionID, input) => {
-  await EngineService.deleteSession(sessionID, input)
-  return true
-})

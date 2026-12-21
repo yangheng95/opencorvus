@@ -1,3 +1,4 @@
+import { Filesystem } from "@/util/filesystem"
 import { Bus } from "@/bus"
 import { GlobalBus } from "@/bus/global"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -42,8 +43,32 @@ import { awaitWithAbort } from "@/util/abort"
 const log = Log.create({ service: "task-message-protocol-bridge" })
 let globalRelayInitialized = false
 const initializedLocalDirectories = new Set<string>()
-let crossInstanceBridgeQueue = Promise.resolve()
-let crossInstanceBridgeFailures: unknown[] = []
+type RelayQueue = { directory: string; tail: Promise<void>; failures: unknown[] }
+const relays = new Map<string, RelayQueue>()
+
+function relayQueue(hostDirectory: string): RelayQueue {
+  const key = Filesystem.normalizeForCompare(hostDirectory)
+  let queue = relays.get(key)
+  if (!queue) {
+    queue = { directory: key, tail: Promise.resolve(), failures: [] }
+    relays.set(key, queue)
+  }
+  return queue
+}
+
+function trackRelay(queue: RelayQueue, operation: Promise<void>, signal?: AbortSignal) {
+  const observed = operation.catch((error) => {
+    if (!signal?.aborted || signal.reason !== error) queue.failures.push(error)
+  })
+  // An aborted waiter can return before the previous relay physically settles.
+  const tail = Promise.all([queue.tail, observed]).then(() => {
+    if (queue.tail === tail && !queue.failures.length && relays.get(queue.directory) === queue) {
+      relays.delete(queue.directory)
+    }
+  })
+  queue.tail = tail
+}
+
 const projectDeletionBridgeAdmission = Context.create<ProjectDeletionAdmission>(
   "task-message-protocol-bridge-project-deletion-admission",
 )
@@ -55,32 +80,36 @@ export function provideTaskMessageProtocolBridgeProjectDeletionAdmission<R>(
   return projectDeletionBridgeAdmission.provide(admission, fn)
 }
 
-export async function awaitTaskMessageProtocolBridgeIdle() {
-  while (true) {
-    const current = crossInstanceBridgeQueue
-    await current
-    if (current !== crossInstanceBridgeQueue) continue
-    const failures = crossInstanceBridgeFailures
-    crossInstanceBridgeFailures = []
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) {
-      throw new AggregateError(failures, `${failures.length} cross-instance message bridge operations failed`)
-    }
-    return
+/** Session publication drains its host. Process shutdown drains every host. */
+export async function awaitTaskMessageProtocolBridgeIdle(hostDirectory?: string) {
+  const key = hostDirectory === undefined ? undefined : Filesystem.normalizeForCompare(hostDirectory)
+  const failures: unknown[] = []
+  for (;;) {
+    const pending = [...relays].filter(([directory]) => key === undefined || directory === key)
+    if (!pending.length) break
+    await Promise.all(pending.map(async ([directory, queue]) => {
+      const tail = queue.tail
+      await tail
+      if (queue.tail !== tail || relays.get(directory) !== queue) return
+      relays.delete(directory)
+      failures.push(...queue.failures)
+    }))
   }
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, "Cross-instance message bridge operations failed")
+}
+
+export function awaitSessionMessageBridgeIdle(sessionID: string) {
+  return awaitTaskMessageProtocolBridgeIdle(hostProjectDirectoryForSession(sessionID))
 }
 
 export const TaskMessageProtocolBridgeTestHooks = {
-  trackLifecycle(operation: Promise<void>): Promise<void> {
-    const queued = crossInstanceBridgeQueue.then(() =>
+  trackLifecycle(operation: Promise<void>, directory = Instance.current()?.directory ?? "test-held-bridge"): Promise<void> {
+    const queue = relayQueue(directory)
+    const queued = queue.tail.then(() =>
       Database.runLifecycleActivity("test-held message bridge", () => operation),
     )
-    crossInstanceBridgeQueue = queued.then(
-      () => undefined,
-      (error) => {
-        crossInstanceBridgeFailures.push(error)
-      },
-    )
+    trackRelay(queue, queued)
     return queued
   },
   enqueueRelay(input: {
@@ -754,7 +783,7 @@ async function persistPublishedSessionLifecycle(type: string, properties: Record
   await enqueueCrossInstanceBridge(type, properties, hostDirectory, Instance.directory, async (props) => {
     await persistSessionLifecycle(type, props)
   })
-  await awaitTaskMessageProtocolBridgeIdle()
+  await awaitTaskMessageProtocolBridgeIdle(hostDirectory)
 }
 
 function sessionErrorSummary(properties: Record<string, unknown>): string {
@@ -1074,7 +1103,8 @@ function enqueueCrossInstanceBridge(
     await runOutsideInstanceContext(() => Instance.provideProjectIdentity({ directory: hostDirectory, fn }))
   }
   Database.runOutsideContext(() => {
-    const previous = crossInstanceBridgeQueue
+    const queue = relayQueue(hostDirectory)
+    const previous = queue.tail
     const operation = (async () => {
       await awaitWithAbort(previous, signal)
       signal?.throwIfAborted()
@@ -1124,18 +1154,7 @@ function enqueueCrossInstanceBridge(
         })
         throw err
       })
-    const observed = operation.then(
-      () => undefined,
-      (error) => {
-        if (signal?.aborted && error === signal.reason) return
-        crossInstanceBridgeFailures.push(error)
-      },
-    )
-    // A cancelled relay may stop waiting for its predecessor promptly, but it
-    // must not replace the serialization tail until that predecessor has
-    // physically settled. Otherwise the next relay can overtake still-running
-    // work and observe a late ProtocolStore delivery from the old owner.
-    crossInstanceBridgeQueue = Promise.all([previous, observed]).then(() => undefined)
+    trackRelay(queue, operation, signal)
     queued = operation
   })
   if (!queued) throw new Error(`cross-instance message bridge ${type} was not queued`)

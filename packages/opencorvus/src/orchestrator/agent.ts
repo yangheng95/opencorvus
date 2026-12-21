@@ -490,8 +490,6 @@ export namespace Orchestrator {
           authority: SessionPrompt,
         })
       }
-      let runtimeWakeArmed = false
-      let promptInvocationStarted = false
       try {
         // Transfer ownership synchronously. Earlier failures release the claim on scope exit.
         preparation[Symbol.dispose]()
@@ -550,7 +548,6 @@ export namespace Orchestrator {
           commitParticipantDelivery(() =>
             Database.effect(() => {
               SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
-              runtimeWakeArmed = true
             }),
           )
           wakeStartMessageID = event!.rootMessage!.messageID
@@ -593,7 +590,6 @@ export namespace Orchestrator {
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
                     SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
-                    runtimeWakeArmed = true
                   }),
               },
             },
@@ -609,7 +605,6 @@ export namespace Orchestrator {
             beforeVisibilityEffects: () =>
               Database.effect(() => {
                 SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
-                runtimeWakeArmed = true
               }),
           })
           if (materialized === "reused") {
@@ -621,7 +616,6 @@ export namespace Orchestrator {
               )
             }
             SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
-            runtimeWakeArmed = true
           }
         } else if (currentSchedulerInputMessageID) {
           const currentMessage = await MessageStore.get({
@@ -638,10 +632,7 @@ export namespace Orchestrator {
                 `${agentSession.id}; latest user Message is ${latestUserMessageID ?? "<none>"}`,
             )
           }
-          if (!runtimeWakeArmed) {
-            SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
-            runtimeWakeArmed = true
-          }
+          SessionRuntimeContractStore.admitVisibleWake(agentSession.id, runtimeContract, currentSchedulerInputMessageID)
         }
         if (missionAcceptanceRepairForEvent(event)) {
           if (!currentControlMessage) {
@@ -678,13 +669,16 @@ export namespace Orchestrator {
               throw new Error(`Session ${agentSession.id} orchestrator Turn captured multiple prompt generation owners`)
             }
             promptGenerationOwner = owner
+            if (executionSignal.aborted && !owner.aborted) {
+              SessionPromptState.cancelOwned(agentSession.id, agentSession.directory, owner, { origin: resolveAbortOrigin() })
+            }
           },
           () =>
             SessionContext.provide(agentSession, () =>
               provideInitializedProjectExecution({
                 directory: agentSession.directory,
                 fn: async () => {
-                  promptInvocationStarted = true
+                  executionSignal.throwIfAborted()
                   const result = appendCreatorMessage
                     ? ((await SessionPrompt.prompt({
                         sessionID: agentSession.id,
@@ -693,13 +687,14 @@ export namespace Orchestrator {
                         agent: "orchestrator",
                         byteMaterializationProjectID: agentSession.projectID,
                         parts: partsWithIds,
-                      })) as Message.WithParts)
+                      }, { signal: executionSignal })) as Message.WithParts)
                     : ((await SessionPrompt.loop({
                         sessionID: agentSession.id,
+                        peer_wait_signal: executionSignal,
                         ...(currentVisibleInputMessageID ? { reply_to_message_id: currentVisibleInputMessageID } : {}),
                       })) as Message.WithParts)
                   if (runtimeContract.runOnce) {
-                    await SessionRuntimeContractStore.waitForWakeConsumed(agentSession.id, runtimeContract)
+                    await SessionRuntimeContractStore.finishWake(agentSession.id, runtimeContract, { kind: "returned" })
                   }
                   return result
                 },
@@ -714,10 +709,18 @@ export namespace Orchestrator {
           })
         }
         promptInFlight = false
+      } catch (error) {
+        if (installedRuntimeContract?.runOnce) {
+          await SessionRuntimeContractStore.finishWake(agentSession.id, installedRuntimeContract, {
+            kind: "terminated", cause: error,
+          }).catch(() => undefined)
+        }
+        throw error
       } finally {
         await using _release = defer(async () => {
           errorUnsub()
           abortBridge.dispose()
+          if (executionSignal.aborted) await abortBridge.trigger().catch(() => undefined)
           if (installedRuntimeContract) {
             await SessionRuntimeContractStore.dispose(agentSession.id, installedRuntimeContract)
           }
@@ -729,23 +732,10 @@ export namespace Orchestrator {
         if (!executionInputMessageID && promptGenerationOwner && occurrence?.owner === promptGenerationOwner) {
           executionInputMessageID = occurrence.inputMessageID
         }
-        // SessionPrompt cancellation rejects attached callers before its
-        // background loop finishes unwinding the active model-turn owner.
-        // Exceptional exits therefore have to settle that exact run-once
-        // Turn, or join a failed prompt owner, before the runtime contract can
-        // be cleared. A persistent owner that successfully returned to
-        // standby deliberately remains alive and must not be awaited as a
-        // finished Session.
-        if (promptInFlight) {
-          if (installedRuntimeContract?.runOnce && runtimeWakeArmed && SessionPrompt.hasGeneration(agentSession.id)) {
-            try {
-              await SessionRuntimeContractStore.waitForWakeConsumed(agentSession.id, installedRuntimeContract)
-            } catch {
-              await SessionPrompt.waitForFinish(agentSession.id, agentSession.directory)
-            }
-          } else if (promptInvocationStarted) {
-            await SessionPrompt.waitForFinish(agentSession.id, agentSession.directory)
-          }
+        // A cancelled attachment returns before its own prompt generation unwinds.
+        // A peer or a successor can remain in standby indefinitely.
+        if (promptInFlight && promptGenerationOwner?.aborted) {
+          await SessionPrompt.waitForOwnedFinish(agentSession.id, agentSession.directory, promptGenerationOwner)
         }
       }
 

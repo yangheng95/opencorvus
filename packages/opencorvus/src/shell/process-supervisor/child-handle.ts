@@ -1,6 +1,6 @@
 import { posixProcessTree } from "@opencorvus-ai/util/posix-process-tree"
 import { type ChildProcess } from "node:child_process"
-import { type Handle, TERMINATION_EXIT_TIMEOUT_MS } from "./contracts"
+import { type Handle } from "./contracts"
 import { joinPhysicalAndOutputSettlement } from "./settlement"
 import { SIGKILL_TIMEOUT_MS } from "./posix-tree"
 
@@ -19,7 +19,19 @@ export async function initializedChildHandle(
   opts: { gracefulTerminationMs?: number; terminateChildrenOnRootExit?: boolean },
 ): Promise<Handle> {
   if (!proc.pid) throw await childSpawnFailure(proc, label)
-  return childHandle(proc, { ...opts, tree: posixProcessTree(proc.pid, label) })
+  const tree = posixProcessTree(proc.pid, label)
+  const handle = childHandle(proc, { ...opts, tree })
+  try {
+    tree.observeLaunch()
+    return handle
+  } catch (error) {
+    try {
+      await handle.dispose()
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], label + " launch observation and cleanup failed")
+    }
+    throw error
+  }
 }
 
 const TREE_OBSERVATION_ATTEMPTS = 3
@@ -37,7 +49,7 @@ export class TreeSettlementUnresolvedError extends Error {
 export function childHandle(
   proc: ChildProcess,
   opts: {
-    tree?: ReturnType<typeof posixProcessTree>
+    tree?: Pick<ReturnType<typeof posixProcessTree>, "terminate" | "waitForEmpty">
     gracefulTerminationMs?: number
     terminateChildrenOnRootExit?: boolean
   },
@@ -106,11 +118,11 @@ export function childHandle(
   const settled = Promise.race([joinPhysicalAndOutputSettlement({ exited, outputSettled }), unresolved.promise])
   void settled.catch(() => undefined)
 
-  const terminate = () => {
+  const terminate = (deadlineAt?: number) => {
     if (termination) return termination
     const attempt = (async () => {
       if (tree) {
-        if (!treeDone) await tree.terminate(opts.gracefulTerminationMs ?? TERMINATION_EXIT_TIMEOUT_MS, proc)
+        if (!treeDone) await tree.terminate(opts.gracefulTerminationMs ?? SIGKILL_TIMEOUT_MS, proc, deadlineAt)
         confirm()
         return
       }
@@ -130,10 +142,10 @@ export function childHandle(
     return attempt
   }
 
-  const dispose = () => {
+  const dispose = (deadlineAt?: number) => {
     if (disposal) return disposal
     const attempt = (async () => {
-      await terminate()
+      await terminate(deadlineAt)
       await exited
     })()
     disposal = attempt

@@ -4,12 +4,12 @@ import {
   type ProcessFacade,
   type ResolvedProcessFacadeOptions,
 } from "./process/contracts.js"
-import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "./process/defaults.js"
+import { PROCESS_SETTLEMENT_TIMEOUT_MS, processSettlementDeadline } from "./process/defaults.js"
 import { newOccurrenceID } from "./process/shared.js"
 import { spawnWithAdmissionControls, failAfterHandleCleanup, admissionError } from "./process/admission.js"
 import { controlledHandle } from "./process/controls.js"
 import { runProcess } from "./process/run.js"
-export { PROCESS_SETTLEMENT_TIMEOUT_MS } from "./process/defaults.js"
+export { PROCESS_SETTLEMENT_TIMEOUT_MS, processSettlementDeadline } from "./process/defaults.js"
 export {
   type ProcessOwnership,
   type ProcessStdio,
@@ -44,14 +44,17 @@ export function createProcessFacade(
   spawner: ProcessSpawner,
   options: ProcessFacadeOptions = { settlementTimeoutMs: PROCESS_SETTLEMENT_TIMEOUT_MS },
 ): ProcessFacade {
-  const resolvedOptions: ResolvedProcessFacadeOptions = {
-    settlementTimeoutMs: options.settlementTimeoutMs ?? PROCESS_SETTLEMENT_TIMEOUT_MS,
-  }
-  if (!Number.isSafeInteger(resolvedOptions.settlementTimeoutMs) || resolvedOptions.settlementTimeoutMs <= 0)
+  const timeoutMs = options.settlementTimeoutMs ?? PROCESS_SETTLEMENT_TIMEOUT_MS
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)
     throw new Error("Process settlement budget must be a positive safe integer")
   const facade: ProcessFacade = {
     async spawn(request) {
       const occurrenceID = request.occurrenceID?.trim() || newOccurrenceID()
+      let deadlineAt: number | undefined
+      const resolvedOptions: ResolvedProcessFacadeOptions = {
+        settlementTimeoutMs: timeoutMs,
+        settlementDeadline: () => deadlineAt ??= processSettlementDeadline(timeoutMs),
+      }
       const boundRequest = { ...request, occurrenceID }
       const { raw, controls } = await spawnWithAdmissionControls(spawner, boundRequest, resolvedOptions)
       if (raw.occurrenceID !== occurrenceID) {

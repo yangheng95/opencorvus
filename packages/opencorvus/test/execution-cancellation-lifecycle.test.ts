@@ -77,7 +77,7 @@ async function inputOccurrence(sessionID: string, agent: string) {
   return input.id
 }
 
-for (const source of ["user", "mission", "provider", "standby"] as const) {
+for (const source of ["user", "mission", "provider", "standby", "before-step"] as const) {
   test(`Orchestrator records the exact ${source} disposition while its wake signal remains active`, async () => {
     await using project = await memoryProject(`orchestrator-disposition-${source}`)
     await Instance.provide({
@@ -115,11 +115,11 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
           inputID = input.reply_to_message_id!
           const contract = SessionPrompt.getSessionRuntimeContract(sessionID)
           taskID = contract!.identity.taskID!
-          if (source === "standby") {
+          if (source === "standby" || source === "before-step") {
             standbyOwner = SessionPromptState.start(sessionID, project.path)
             if (!standbyOwner) throw new Error("Expected the actual standby Prompt owner")
             SessionPrompt.capturePromptOwner(sessionID, project.path)
-            SessionRuntimeContractStore.consumeWake(sessionID)
+            if (source === "standby") SessionRuntimeContractStore.consumeWake(sessionID)
             standbyOwner.addEventListener(
               "abort",
               () => {
@@ -168,7 +168,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
             message: reason,
             origin: createExecutionCancellationOrigin({ ...origin, causationEventID: requested.id }),
           })
-          if (source === "standby") {
+          if (source === "standby" || source === "before-step") {
             const receipt = SessionPromptState.cancel(sessionID, project.path, {
               origin: cancellation.origin,
               settlementRequired: true,

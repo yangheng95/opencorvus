@@ -1,6 +1,8 @@
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
+  WindowsReadinessDeadlineError,
   observeWindowsRequest,
   windowsTargetExitCode,
   isWindowsSandboxProfile,
@@ -10,7 +12,11 @@ import { randomUUID } from "node:crypto"
 import { Filesystem } from "@/util/filesystem"
 import { Global } from "@/global"
 import { whichAsync } from "@/util/which"
-import { currentRuntimeProcessOccurrence, type RuntimeProcessOccurrenceInfo } from "@/runtime/process-occurrence"
+import {
+  observeRuntimeProcessOccurrence,
+  currentRuntimeProcessOccurrence,
+  type RuntimeProcessOccurrenceInfo,
+} from "@/runtime/process-occurrence"
 import { PassThrough } from "node:stream"
 import {
   type DetachedCommandContext,
@@ -20,7 +26,7 @@ import {
   type CommandSpawnOptions,
   type Handle,
   TERMINATION_CLEANUP_TIMEOUT_MS,
-  TERMINATION_EXIT_TIMEOUT_MS,
+  type DurableWindowsRequest,
   type WindowsOutputObserver,
   type WindowsRequestObserver,
 } from "./contracts"
@@ -37,6 +43,7 @@ import { resolveWindowsHelper } from "./windows-helper"
 import {
   sameOwner,
   parseTransferReceipt,
+  recoverPendingTransfer,
   diagnosticTail,
   validateDetachedContext,
   parseDurableWindowsRequest,
@@ -130,11 +137,7 @@ async function spawnWindowsRequest(opts: {
   request: (readyPath: string, requestID: string) => Record<string, unknown>
 }): Promise<Handle> {
   opts.signal?.throwIfAborted()
-  const helper = await resolveWindowsHelper()
-  opts.signal?.throwIfAborted()
-  if (!helper) {
-    throw new Error("Windows process supervisor helper is required for process-tree cleanup")
-  }
+  const helper = resolveWindowsHelper()
   if (opts.detached) await validateDetachedContext(opts.detached)
   opts.signal?.throwIfAborted()
   const requestID = opts.detached?.requestID ?? randomUUID()
@@ -175,7 +178,7 @@ async function spawnWindowsRequest(opts: {
   try {
     if (opts.detached) diagnostic = await fs.open(opts.detached.diagnosticPath, "a")
     opts.signal?.throwIfAborted()
-    proc = spawn(helper, ["--request", requestPath], {
+    proc = spawn(helper, ["--request", requestPath, String(TERMINATION_CLEANUP_TIMEOUT_MS)], {
       stdio: diagnostic ? ["ignore", diagnostic.fd, diagnostic.fd] : [opts.stdin ?? "ignore", "pipe", "pipe"],
       env: opts.env,
       detached: true,
@@ -199,11 +202,11 @@ async function spawnWindowsRequest(opts: {
     detached: Boolean(opts.detached),
   })
   const requestCancellation = observation.cancel
-  const cancelAndSettleHelper = async () => {
-    await requestCancellation()
+  const cancelAndSettleHelper = async (deadline: number) => {
+    await requestCancellation(deadline)
     await awaitWithTimeout(
       helperHandle.exited,
-      TERMINATION_CLEANUP_TIMEOUT_MS,
+      Math.max(0, deadline - Date.now()),
       "Windows process supervisor did not publish physical settlement after cancellation",
     )
     await helperHandle.dispose()
@@ -251,206 +254,242 @@ async function spawnWindowsRequest(opts: {
       : [Buffer.concat(startupStderr).toString().trim(), Buffer.concat(startupStdout).toString().trim()]
           .filter(Boolean)
           .join("\n")
-  helperStdout?.on("data", captureStdout)
-  helperStderr?.on("data", captureStderr)
-  if (stdout) helperStdout!.pipe(stdout)
-  if (stderr) helperStderr!.pipe(stderr)
-  // Join descriptor closure inside native admission so failure uses the
-  // same cancellation, active-zero and retirement contract as a pipe error.
-  if (diagnostic) await diagnostic.close().catch((error) => recordOutputFailure("diagnostic close", error))
+  const prepare = async () => {
+    helperStdout?.on("data", captureStdout)
+    helperStderr?.on("data", captureStderr)
+    if (stdout) helperStdout!.pipe(stdout)
+    if (stderr) helperStderr!.pipe(stderr)
+    if (diagnostic) await diagnostic.close()
+  }
   let observed = false
-  const ready = await observation
-    .admit({
-      exited: helperHandle.exited,
-      signal: opts.signal,
-      deadlineAt: opts.deadlineAt,
-      stopHelper: () =>
-        awaitWithTimeout(helperHandle.dispose(), TERMINATION_EXIT_TIMEOUT_MS, "Helper termination unresolved"),
-      drain: () => {
-        stdout?.resume()
-        stderr?.resume()
+  return observation
+    .admit(
+      {
+        prepare,
+        exited: helperHandle.exited,
+        signal: opts.signal,
+        deadlineAt: opts.deadlineAt,
+        stopHelper: (deadline) =>
+          awaitWithTimeout(helperHandle.dispose(), Math.max(0, deadline - Date.now()), "Helper termination unresolved"),
+        drain: () => {
+          stdout?.resume()
+          stderr?.resume()
+        },
+        details: startupDetails,
+        checkOutput() {
+          if (!opts.detached && (!helperStdout || !helperStderr))
+            throw new Error("Windows supervisor pipes unavailable")
+          if (!observed && helperStdout && helperStderr) {
+            observed = true
+            windowsOutputObserver?.(helperStdout, helperStderr)
+          }
+          if (outputFailures.length) throw combineFailures("Windows supervisor startup stream failure", outputFailures)
+        },
       },
-      details: startupDetails,
-      checkOutput() {
-        if (!opts.detached && (!helperStdout || !helperStderr)) throw new Error("Windows supervisor pipes unavailable")
-        if (!observed && helperStdout && helperStderr) {
-          observed = true
-          windowsOutputObserver?.(helperStdout, helperStderr)
-        }
-        if (outputFailures.length) throw combineFailures("Windows supervisor startup stream failure", outputFailures)
-      },
-    })
-    .finally(detachStartupCapture)
-  const pid = ready.target_pid
-  let helperExited = false
-  let ownershipRelease: OwnershipRelease | undefined
-  const detachedRequest = opts.detached
-    ? parseDurableWindowsRequest(await readJsonFile(requestPath), requestDir)
-    : undefined
-  const detachedReady = ready
-  const detachedHelper = opts.detached ? await readWindowsHelperMarker(requestDir, detachedRequest!) : undefined
-  const observeTransfer = async () => {
-    if (ownershipRelease || !opts.detached) return ownershipRelease
-    const value = await readJsonFile(path.join(requestDir, "transfer-receipt.json"))
-    if (value === undefined) return
-    if (!detachedHelper) throw new Error("Detached request helper identity is unavailable")
-    ownershipRelease = {
-      kind: "native_transfer",
-      receipt: parseTransferReceipt(
-        value,
-        detachedRequest!,
-        detachedReady!,
-        detachedHelper,
-        await readJsonFile(path.join(requestDir, "restart-ready.json")),
-      ),
-    }
-    return ownershipRelease
-  }
-  const assertOwned = async () => {
-    const release = await observeTransfer()
-    if (release) throw new ProcessOwnershipTransferredError(release)
-  }
-  const physical = helperHandle.exited
-    .finally(() => {
-      helperExited = true
-    })
-    .then(() => observation.waitForSettlement())
-  const exited = physical.then(windowsTargetExitCode)
-  const outputSettled = helperHandle.outputSettled.then(() => {
-    if (outputFailures.length === 1) throw outputFailures[0]
-    if (outputFailures.length > 1) {
-      throw new AggregateError(outputFailures, "Windows process supervisor output streams failed")
-    }
-  })
-  // Consumers still observe the original rejected promise; this attachment
-  // prevents an early process or stream rejection from becoming unhandled.
-  void exited.catch(() => undefined)
-  void outputSettled.catch(() => undefined)
-
-  const cleanupRequestDirectory = observation.retire
-  let termination: Promise<void> | undefined
-  const terminate = () => {
-    if (termination) return termination
-    const attempt = (async () => {
-      await assertOwned()
-      if (helperExited) return
-      await requestCancellation()
-    })()
-    termination = attempt
-    void attempt.catch(() => {
-      if (termination === attempt) termination = undefined
-    })
-    return attempt
-  }
-
-  let disposal: Promise<void> | undefined
-  const dispose = () => {
-    if (disposal) return disposal
-    const attempt = (async () => {
-      await assertOwned()
-      if (opts.detached) {
-        await requestCancellation()
-        const deadline = Date.now() + TERMINATION_CLEANUP_TIMEOUT_MS
-        while (!helperExited) {
-          await assertOwned()
-          if (Date.now() >= deadline) throw new ProcessOwnershipUncertainError(opts.detached)
-          await Bun.sleep(20)
-        }
-        await assertOwned()
-      }
-      const helperResult = await Promise.allSettled([
-        helperExited ? helperHandle.dispose() : cancelAndSettleHelper(),
-      ]).then(([result]) => result!)
-      const physicalResult = await Promise.allSettled([physical]).then(([result]) => result!)
-      const cleanupResult =
-        physicalResult.status === "fulfilled"
-          ? await Promise.allSettled([cleanupRequestDirectory()]).then(([result]) => result!)
+      async (ready): Promise<Handle> => {
+        const pid = ready.target_pid
+        let helperExited = false
+        let ownershipRelease: OwnershipRelease | undefined
+        const detachedRequest: DurableWindowsRequest | undefined = opts.detached
+          ? parseDurableWindowsRequest(await readJsonFile(requestPath), requestDir)
           : undefined
-      const failures = [
-        ...(helperResult.status === "rejected" ? [helperResult.reason] : []),
-        ...(physicalResult.status === "rejected" ? [physicalResult.reason] : []),
-        ...(cleanupResult?.status === "rejected" ? [cleanupResult.reason] : []),
-      ]
-      if (failures.length === 1) throw failures[0]
-      if (failures.length > 1) {
-        throw new AggregateError(failures, "Windows process supervisor disposal and request cleanup failed")
-      }
-    })()
-    disposal = attempt
-    void attempt.catch(() => {
-      if (disposal === attempt) disposal = undefined
-    })
-    return attempt
-  }
-
-  const settled = (async () => {
-    const [tree, terminal, output] = await Promise.allSettled([physical, exited, outputSettled])
-    const cleanup =
-      tree.status === "fulfilled" && !opts.detached
-        ? await Promise.allSettled([cleanupRequestDirectory()]).then(([result]) => result!)
-        : undefined
-    const failures = [
-      ...(terminal.status === "rejected" ? [terminal.reason] : []),
-      ...(output.status === "rejected" ? [output.reason] : []),
-      ...(cleanup?.status === "rejected" ? [cleanup.reason] : []),
-    ]
-    if (failures.length > 0) throw combineFailures("Windows process supervisor settlement failed", failures)
-  })()
-  void settled.catch(() => undefined)
-  const terminalFact = observation.rootTermination(physical).then((exitCode) => ({ exitCode, signal: null }))
-  void terminalFact.catch(() => undefined)
-
-  return {
-    ...helperHandle,
-    pid,
-    stdout,
-    stderr,
-    exited,
-    terminalFact,
-    outputSettled,
-    settled,
-    terminate,
-    dispose,
-    ...(opts.detached
-      ? {
-          transferOwnership: async (successor: RuntimeProcessOccurrenceInfo): Promise<OwnershipRelease> => {
-            if (
-              successor.pid !== pid ||
-              successor.processInstanceID !== detachedReady!.target_process_instance_id ||
-              !successor.occurrenceID
-            ) {
-              throw new ProcessOwnershipConflictError("Detached successor identity does not match its native target")
-            }
-            const existing = await observeTransfer()
-            if (existing) {
-              if (existing.kind !== "native_transfer" || !sameOwner(existing.receipt.successor, successor))
-                throw new ProcessOwnershipConflictError("Detached successor conflicts with committed transfer")
-              return existing
-            }
-            const intent = { protocol: 1, request_id: requestID, expected_owner: runtimeOwner, successor }
-            const intentPath = path.join(requestDir, "transfer-request.json")
-            await Filesystem.writeDurableAtomicIfAbsent(intentPath, JSON.stringify(intent))
-            if (JSON.stringify(await readJsonFile(intentPath)) !== JSON.stringify(intent))
-              throw new ProcessOwnershipConflictError("Detached transfer request conflicts with existing intent")
-            const deadline = Date.now() + TERMINATION_CLEANUP_TIMEOUT_MS
-            while (Date.now() < deadline) {
-              const release = await observeTransfer()
-              if (release) return release
-              if (helperExited) {
-                await exited
-                throw new Error("Detached target settled before ownership transfer")
-              }
-              await Bun.sleep(20)
-            }
-            try {
-              await dispose()
-            } catch (error) {
-              if (error instanceof ProcessOwnershipTransferredError) return error.release
-              throw new ProcessOwnershipUncertainError(opts.detached!, { cause: error })
-            }
-            throw new Error("Detached target settled after transfer timeout")
-          },
+        const detachedHelper = opts.detached ? await readWindowsHelperMarker(requestDir, detachedRequest!) : undefined
+        if (
+          opts.detached &&
+          (!detachedHelper ||
+            detachedHelper.helper_pid !== helperHandle.pid ||
+            !detachedRequest?.detached ||
+            detachedRequest.request_id !== requestID ||
+            detachedRequest.owner_pid !== runtimeOwner.pid ||
+            detachedRequest.owner_process_instance_id !== runtimeOwner.processInstanceID ||
+            detachedRequest.runtime_occurrence_id !== runtimeOwner.occurrenceID)
+        ) {
+          throw new Error("Detached admission requires the exact request and helper occurrence")
         }
-      : {}),
-  }
+        opts.signal?.throwIfAborted()
+        if (opts.deadlineAt !== undefined && Date.now() >= opts.deadlineAt)
+          throw new WindowsReadinessDeadlineError(requestID, requestDir, opts.deadlineAt)
+        const observeTransfer = async () => {
+          if (ownershipRelease || !opts.detached) return ownershipRelease
+          const value = await readJsonFile(path.join(requestDir, "transfer-receipt.json"))
+          if (value === undefined) {
+            if (helperExited && detachedHelper && !(await observation.readSettlement())) {
+              const recovered = await recoverPendingTransfer(
+                requestDir,
+                detachedRequest!,
+                ready,
+                detachedHelper,
+                observeRuntimeProcessOccurrence,
+              )
+              if (recovered?.kind === "committed")
+                ownershipRelease = { kind: "native_transfer", receipt: recovered.receipt }
+            }
+            return ownershipRelease
+          }
+          if (!detachedHelper) throw new Error("Detached request helper identity is unavailable")
+          ownershipRelease = {
+            kind: "native_transfer",
+            receipt: parseTransferReceipt(
+              value,
+              detachedRequest!,
+              ready,
+              detachedHelper,
+              await readJsonFile(path.join(requestDir, "restart-ready.json")),
+            ),
+          }
+          return ownershipRelease
+        }
+        const assertOwned = async () => {
+          const release = await observeTransfer()
+          if (release) throw new ProcessOwnershipTransferredError(release)
+        }
+        const physical = helperHandle.exited
+          .finally(() => {
+            helperExited = true
+          })
+          .then(() => observation.waitForSettlement())
+        const exited = physical.then(windowsTargetExitCode)
+        const outputSettled = helperHandle.outputSettled.then(() => {
+          if (outputFailures.length === 1) throw outputFailures[0]
+          if (outputFailures.length > 1) {
+            throw new AggregateError(outputFailures, "Windows process supervisor output streams failed")
+          }
+        })
+        // Consumers still observe the original rejected promise; this attachment
+        // prevents an early process or stream rejection from becoming unhandled.
+        void exited.catch(() => undefined)
+        void outputSettled.catch(() => undefined)
+
+        const cleanupRequestDirectory = observation.retire
+        let termination: Promise<void> | undefined
+        const terminate = (deadline = processSettlementDeadline()) => {
+          if (termination) return termination
+          const attempt = (async () => {
+            await assertOwned()
+            if (helperExited) return
+            await requestCancellation(deadline)
+          })()
+          termination = attempt
+          void attempt.catch(() => {
+            if (termination === attempt) termination = undefined
+          })
+          return attempt
+        }
+
+        let disposal: Promise<void> | undefined
+        const dispose = (deadline = processSettlementDeadline()) => {
+          if (disposal) return disposal
+          const attempt = (async () => {
+            await assertOwned()
+            if (opts.detached) {
+              await requestCancellation(deadline)
+              while (!helperExited) {
+                await assertOwned()
+                if (Date.now() >= deadline) throw new ProcessOwnershipUncertainError(opts.detached)
+                await Bun.sleep(20)
+              }
+              await assertOwned()
+            }
+            const helperResult = await Promise.allSettled([
+              helperExited ? helperHandle.dispose() : cancelAndSettleHelper(deadline),
+            ]).then(([result]) => result!)
+            const physicalResult = await Promise.allSettled([physical]).then(([result]) => result!)
+            const cleanupResult =
+              physicalResult.status === "fulfilled"
+                ? await Promise.allSettled([cleanupRequestDirectory()]).then(([result]) => result!)
+                : undefined
+            const failures = [
+              ...(helperResult.status === "rejected" ? [helperResult.reason] : []),
+              ...(physicalResult.status === "rejected" ? [physicalResult.reason] : []),
+              ...(cleanupResult?.status === "rejected" ? [cleanupResult.reason] : []),
+            ]
+            if (failures.length === 1) throw failures[0]
+            if (failures.length > 1) {
+              throw new AggregateError(failures, "Windows process supervisor disposal and request cleanup failed")
+            }
+          })()
+          disposal = attempt
+          void attempt.catch(() => {
+            if (disposal === attempt) disposal = undefined
+          })
+          return attempt
+        }
+
+        const settled = (async () => {
+          const [tree, terminal, output] = await Promise.allSettled([physical, exited, outputSettled])
+          const cleanup =
+            tree.status === "fulfilled" && !opts.detached
+              ? await Promise.allSettled([cleanupRequestDirectory()]).then(([result]) => result!)
+              : undefined
+          const failures = [
+            ...(terminal.status === "rejected" ? [terminal.reason] : []),
+            ...(output.status === "rejected" ? [output.reason] : []),
+            ...(cleanup?.status === "rejected" ? [cleanup.reason] : []),
+          ]
+          if (failures.length > 0) throw combineFailures("Windows process supervisor settlement failed", failures)
+        })()
+        void settled.catch(() => undefined)
+        const terminalFact = observation.rootTermination(physical).then((exitCode) => ({ exitCode, signal: null }))
+        void terminalFact.catch(() => undefined)
+
+        return {
+          ...helperHandle,
+          pid,
+          stdout,
+          stderr,
+          exited,
+          terminalFact,
+          outputSettled,
+          settled,
+          terminate,
+          dispose,
+          ...(opts.detached
+            ? {
+                transferOwnership: async (successor: RuntimeProcessOccurrenceInfo): Promise<OwnershipRelease> => {
+                  if (
+                    successor.pid !== pid ||
+                    successor.processInstanceID !== ready.target_process_instance_id ||
+                    !successor.occurrenceID
+                  ) {
+                    throw new ProcessOwnershipConflictError(
+                      "Detached successor identity does not match its native target",
+                    )
+                  }
+                  const existing = await observeTransfer()
+                  if (existing) {
+                    if (existing.kind !== "native_transfer" || !sameOwner(existing.receipt.successor, successor))
+                      throw new ProcessOwnershipConflictError("Detached successor conflicts with committed transfer")
+                    return existing
+                  }
+                  const intent = { protocol: 1, request_id: requestID, expected_owner: runtimeOwner, successor }
+                  const intentPath = path.join(requestDir, "transfer-request.json")
+                  await Filesystem.writeDurableAtomicIfAbsent(intentPath, JSON.stringify(intent))
+                  if (JSON.stringify(await readJsonFile(intentPath)) !== JSON.stringify(intent))
+                    throw new ProcessOwnershipConflictError("Detached transfer request conflicts with existing intent")
+                  const deadline = Date.now() + TERMINATION_CLEANUP_TIMEOUT_MS
+                  while (Date.now() < deadline) {
+                    const release = await observeTransfer()
+                    if (release) return release
+                    if (helperExited) {
+                      const recovered = await observeTransfer()
+                      if (recovered) return recovered
+                      await exited
+                      throw new Error("Detached target settled before ownership transfer")
+                    }
+                    await Bun.sleep(20)
+                  }
+                  try {
+                    await dispose()
+                  } catch (error) {
+                    if (error instanceof ProcessOwnershipTransferredError) return error.release
+                    throw new ProcessOwnershipUncertainError(opts.detached!, { cause: error })
+                  }
+                  throw new Error("Detached target settled after transfer timeout")
+                },
+              }
+            : {}),
+        }
+      },
+    )
+    .finally(detachStartupCapture)
 }

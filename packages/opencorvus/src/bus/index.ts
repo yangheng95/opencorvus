@@ -188,7 +188,7 @@ export namespace Bus {
         result = Promise.reject(err)
       }
       pending.push(
-        awaitWithAbort(Promise.resolve(result), payload.signal)
+        Promise.resolve(result)
           .catch((err) => {
             log.warn("subscriber failed", { type: payload.type, label, error: String(err) })
             throw err
@@ -334,8 +334,9 @@ export namespace Bus {
           reservation.onCancel(removeOwnerAbort)
         }
       }
-      result = executePublication(payload, directory, subscriptions, reservation.signal)
-      reservation.settleWith(result)
+      const delivery = executePublication(payload, directory, subscriptions, reservation.signal)
+      reservation.settleWith(delivery)
+      result = awaitWithAbort(delivery, reservation.signal)
     } catch (error) {
       reservation?.settle()
       result = Promise.reject(error)
@@ -393,8 +394,8 @@ export namespace Bus {
       if (signal.aborted) throw signal.reason
       activity.phase = "global"
       try {
-        await awaitWithAbort(subscriberScope.provide(signal,
-          () => GlobalBus.emitAndWait("event", { directory, payload: deliveryPayload })), signal)
+        await subscriberScope.provide(signal,
+          () => GlobalBus.emitAndWait("event", { directory, payload: deliveryPayload }))
       } catch (error) {
         failures.push(error)
       }
@@ -442,6 +443,7 @@ export namespace Bus {
         })
       })()
       reservation.settleWith(operation)
+      operation = awaitWithAbort(operation, reservation.signal)
     } catch (error) {
       reservation?.settle()
       operation = Promise.reject(error)

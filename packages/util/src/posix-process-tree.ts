@@ -103,10 +103,9 @@ async function waitForOwnedChildExit(proc: ChildProcess, timeoutMs: number): Pro
 
 // Retain observed descendants across reparenting. Re-expand the tree from
 // live members and the group on every pass, including after escalation.
-export function posixProcessTree(root: number, label: string) {
+export function posixMembership(root: number, label: string) {
   const known = new Map<number, string>()
-  function members() {
-    const rows = posixProcessIdentities()
+  return (rows: readonly PosixProcessIdentity[]) => {
     const owned = new Set<number>()
     for (const row of rows) {
       const start = known.get(row.pid)
@@ -124,18 +123,29 @@ export function posixProcessTree(root: number, label: string) {
     for (const row of rows) if (owned.has(row.pid)) known.set(row.pid, row.started)
     return rows.filter((row) => !row.zombie && owned.has(row.pid)).map((row) => row.pid)
   }
-  async function terminate(gracefulMs: number, child?: ChildProcess) {
+}
+
+// A detached launch creates a process group. Capture its membership before
+// yielding to the event loop. A descendant that leaves both the group and
+// ancestry before the first successful ps sample is outside portable POSIX evidence.
+export function posixProcessTree(root: number, label: string) {
+  const observe = posixMembership(root, label)
+  const members = () => observe(posixProcessIdentities())
+  function observeLaunch() {
+    return members()
+  }
+  async function terminate(gracefulMs: number, child?: ChildProcess, deadlineAt = Infinity) {
     const initial = members()
     if (child && child.exitCode === null && child.signalCode === null && initial.includes(root)) {
       signalOwnedPosixProcess(root, "SIGTERM", label)
-      const until = Date.now() + gracefulMs
+      const until = Math.min(Date.now() + gracefulMs, deadlineAt - SIGKILL_TIMEOUT_MS)
       while (Date.now() < until) {
         if (await waitForOwnedChildExit(child, Math.min(100, until - Date.now()))) break
         members()
       }
     }
-    const escalate = Date.now() + (child ? SIGKILL_TIMEOUT_MS : gracefulMs)
-    const deadline = escalate + 1000
+    const escalate = Math.min(Date.now() + (child ? SIGKILL_TIMEOUT_MS : gracefulMs), deadlineAt - 100)
+    const deadline = Math.min(deadlineAt, escalate + 1000)
     let empty = 0
     const notified = new Set<number>()
     for (;;) {
@@ -161,5 +171,5 @@ export function posixProcessTree(root: number, label: string) {
       await delay(100)
     }
   }
-  return { terminate, waitForEmpty }
+  return { observeLaunch, terminate, waitForEmpty }
 }

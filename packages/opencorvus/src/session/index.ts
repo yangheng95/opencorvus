@@ -46,8 +46,6 @@ import { PermissionAuthority } from "@/permission/authority"
 import { SessionEvents } from "./events"
 import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
-import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
@@ -983,8 +981,6 @@ export namespace Session {
         try {
           SystemPrompt.clearSession(sessionID)
           FileTime.clearSession(sessionID)
-          await BackgroundProcessRegistry.disposeSession(sessionID, directory).catch(() => undefined)
-          await PersistentShellRegistry.disposeSession(sessionID, "session deleted", directory).catch(() => undefined)
           void dispatchLifecycleHook({
             name: "session.end",
             projectDir: directory,

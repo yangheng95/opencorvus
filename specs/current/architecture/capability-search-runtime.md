@@ -38,19 +38,13 @@ universal executable interface.
    core sets directly on `AgentRoleContract` / `AgentProfile.toolSet.routineCore`
    (`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS`,
    `CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS`,
-   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). When both `apply_patch` and
-   `edit` are authorized and visible on a conversation surface,
-   `preferredPrimaryEditToolForModel` selects one primary editor at Revision 0
-   using the explicit model option `preferred_edit_tool`, otherwise the adapter
-   (`apply_patch` on native OpenAI or Azure and `edit` elsewhere). The model
-   name is opaque. The preference stays local to the harness. The secondary editor uses
-   `deferredRoutineToolNames` for 1-step reveal via `capability_search` (if the
-   preferred editor is policy-disabled, the remaining authorized editor stays
-   active). Under any `RuntimeProfile` whose declarative `toolSurface.mode` is
+   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). Revision zero exposes both `apply_patch` and
+   `edit` whenever authorized and visible. Model adapters format their schemas
+   without changing the granted set. Under any `RuntimeProfile` whose declarative `toolSurface.mode` is
    `"core-minimal"` (such as built-in `cli-minimal` or any custom profile
    composed from it via `composeRuntimeProfile`), conversation surfaces converge
-   to `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (8 core engineering primitives after
-   model-aware edit selection: `read`, `list`, primary editor, `write`, `bash`, `glob`,
+   to `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (9 core engineering primitives
+   including `read`, `list`, `edit`, `apply_patch`, `write`, `bash`, `glob`,
    `search_code`, `process`), with `toolSurface.allowlist`, `includeTools`, and
    `excludeTools` applied purely within the role's `HarnessGrantSet` and
    suppressing `skill`, `capability_search`, and unreachable Layer 3 tool

@@ -280,8 +280,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
         })
 
         expect(wireSteps).toHaveLength(2)
-        // GPT-5 family materializes `apply_patch` as its primary editor and defers `edit` to zero-schema index.
-        expect(wireSteps[0]!.toolCount).toBe(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.size - 1)
+        expect(wireSteps[0]!.toolCount).toBe(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.size)
         expect(wireSteps[1]!.toolCount).toBe(wireSteps[0]!.toolCount)
         expect(wireSteps[1]!.toolsSerialized).toBe(wireSteps[0]!.toolsSerialized)
         expect(wireSteps[1]!.systemMessages[0]).toBe(wireSteps[0]!.systemMessages[0])
@@ -353,11 +352,10 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
         const chatWire = await measureTurn1("chat")
         const workWire = await measureTurn1("work")
 
-        // GPT-5 family keeps `apply_patch` materialized at Revision 0 and moves `edit` to deferred index.
-        const gpt5Expected = (ids: ReadonlySet<string>) => [...ids].filter((id) => id !== "edit").sort()
-        expect(codingWire.toolNames).toEqual(gpt5Expected(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS))
-        expect(chatWire.toolNames).toEqual(gpt5Expected(CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS))
-        expect(workWire.toolNames).toEqual(gpt5Expected(CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS))
+        const expectedRoutine = (ids: ReadonlySet<string>) => [...ids].sort()
+        expect(codingWire.toolNames).toEqual(expectedRoutine(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS))
+        expect(chatWire.toolNames).toEqual(expectedRoutine(CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS))
+        expect(workWire.toolNames).toEqual(expectedRoutine(CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS))
         expect(codingWire.toolNames).toContain("apply_patch")
         expect(workWire.toolNames).toContain("work_artifact_inspect")
 

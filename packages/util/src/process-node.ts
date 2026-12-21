@@ -1,13 +1,12 @@
 import { posixProcessTree } from "./posix-process-tree.js"
-import { observeWindowsRequest, windowsTargetExitCode } from "./windows-supervisor-receipts.js"
+import { resolveWindowsProcessSupervisor, observeWindowsRequest, windowsTargetExitCode } from "./windows-supervisor-receipts.js"
 import { spawn, type ChildProcess } from "node:child_process"
-import { existsSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
 import {
   createProcessFacade,
+  PROCESS_SETTLEMENT_TIMEOUT_MS,
   type ProcessByteSink,
   type ProcessByteSource,
   type ProcessFacade,
@@ -19,7 +18,6 @@ import {
 } from "./process.js"
 
 const DEFAULT_GRACEFUL_TERMINATION_MS = 2_000
-const DEFAULT_TERMINAL_WAIT_MS = 5_000
 
 function processIsRunning(pid: number): boolean {
   try {
@@ -44,7 +42,7 @@ async function terminateRootProcess(child: ChildProcess, gracefulMs: number): Pr
   child.kill("SIGTERM")
   if (await waitUntil(() => processIsRunning(pid), gracefulMs)) return
   child.kill("SIGKILL")
-  if (!(await waitUntil(() => processIsRunning(pid), DEFAULT_TERMINAL_WAIT_MS)))
+  if (!(await waitUntil(() => processIsRunning(pid), PROCESS_SETTLEMENT_TIMEOUT_MS)))
     throw new Error(`Process ${pid} did not exit after SIGKILL`)
 }
 export function nodeProcessByteSource(stream: NodeJS.ReadableStream | null): ProcessByteSource | null {
@@ -56,25 +54,6 @@ export function nodeProcessByteSource(stream: NodeJS.ReadableStream | null): Pro
       }
     },
   }
-}
-
-function resolveWindowsProcessSupervisor(): string {
-  const configured = process.env.OPENCORVUS_PROCESS_SUPERVISOR
-  const executable = "opencorvus-process-supervisor.exe"
-  const candidates = [
-    configured,
-    path.join(path.dirname(fileURLToPath(import.meta.url)), executable),
-    path.join(path.dirname(process.execPath), executable),
-    path.join(path.dirname(process.execPath), "bin", executable),
-    path.join(path.dirname(path.dirname(process.execPath)), executable),
-  ]
-  const resolved = candidates.find((candidate): candidate is string => Boolean(candidate && existsSync(candidate)))
-  if (!resolved) {
-    throw new Error(
-      "Windows owned_tree execution requires opencorvus-process-supervisor.exe or OPENCORVUS_PROCESS_SUPERVISOR",
-    )
-  }
-  return resolved
 }
 
 async function runControlledWindowsProbe(input: {
@@ -212,7 +191,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
       }),
       "utf8",
     )
-    child = spawn(helper, ["--request", requestPath], {
+    child = spawn(helper, ["--request", requestPath, String(request.settlementTimeoutMs)], {
       env: request.env as NodeJS.ProcessEnv | undefined,
       shell: false,
       stdio: [request.stdin ?? "ignore", request.stdout ?? "pipe", request.stderr ?? "pipe"],
@@ -254,12 +233,13 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   })
   const cancelAndJoinHelper = async (): Promise<void> => {
     const failures: unknown[] = []
+    const deadline = request.settlementDeadline()
     try {
-      await observation.cancel()
+      await observation.cancel(deadline)
     } catch (error) {
       failures.push(error)
     }
-    if (!helperExited && !(await waitUntil(() => !helperExited, DEFAULT_TERMINAL_WAIT_MS))) {
+    if (!helperExited && !(await waitUntil(() => !helperExited, Math.max(0, deadline - Date.now())))) {
       try {
         await terminateRootProcess(child, 0)
       } catch (error) {
@@ -274,6 +254,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
   }
   const ready = await observation.admit({
     exited: helperTerminal,
+    settlementDeadline: request.settlementDeadline,
     signal: request.controlSignal,
     stopHelper: () => terminateRootProcess(child, 0),
     drain: () => {
@@ -281,7 +262,7 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
       child.stderr?.resume()
     },
   })
-  const physical = helperTerminal.then(() => observation.waitForSettlement())
+  const physical = helperTerminal.then(() => observation.waitForSettlement(request.settlementDeadline()))
   const terminal = physical.then(
     (receipt): ProcessTerminalReceipt => ({
       occurrenceID: requestID,
@@ -421,13 +402,26 @@ export async function spawnNodeProcess(request: ProcessSpawnerRequest): Promise<
   })
   const tree =
     ownership === "owned_tree" && child.pid ? posixProcessTree(child.pid, "process group " + child.pid) : undefined
+  if (tree) {
+    try {
+      tree.observeLaunch()
+    } catch (error) {
+      void baseTerminal.catch(() => undefined)
+      try {
+        await tree.terminate(0, child)
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], "Process group admission and cleanup failed")
+      }
+      throw error
+    }
+  }
   let treeDone = false
   let treeCleanup: Promise<void> | undefined
   const cleanTree = () => {
     if (!tree || treeDone) return Promise.resolve()
     if (!treeCleanup) {
       const attempt = tree
-        .terminate(request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS, child)
+        .terminate(request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS, child, request.settlementDeadline())
         .then(() => {
           treeDone = true
         })

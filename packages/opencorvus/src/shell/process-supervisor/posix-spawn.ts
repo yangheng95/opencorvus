@@ -46,13 +46,13 @@ export async function spawnPosixCommand(opts: CommandSpawnOptions): Promise<Hand
     }
     return {
       ...handle,
-      terminate: async () => {
+      terminate: async (deadlineAt) => {
         assertOwned()
-        await handle.terminate()
+        await handle.terminate(deadlineAt)
       },
-      dispose: async () => {
+      dispose: async (deadlineAt) => {
         assertOwned()
-        await handle.dispose()
+        await handle.dispose(deadlineAt)
       },
       async transferOwnership(successor) {
         if (release) {

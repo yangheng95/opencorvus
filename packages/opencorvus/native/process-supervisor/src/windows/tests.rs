@@ -72,7 +72,7 @@ fn owner_admission_refusals_publish_correlated_pre_target_settlement() {
                 "request_id":request_id, "owner_pid":owner_pid, "owner_process_instance_id":owner_identity,
                 "runtime_occurrence_id":"native-parent-admission"
             })).map_err(|error| error.to_string())?;
-            let error = run_request(request).err().ok_or_else(|| "Expected the declared owner admission error".to_string())?;
+            let error = run_request(request, 5000).err().ok_or_else(|| "Expected the declared owner admission error".to_string())?;
             let marker = fs::read_to_string(directory.join("launch-failed.json")).map_err(|error| error.to_string())?;
             let marker = serde_json::from_str(&marker).map_err(|error| error.to_string())?;
             Ok((error, marker))
@@ -225,8 +225,14 @@ fn managed_job_settles_only_after_every_assigned_process_exits() {
         "managed descendant {descendant_pid} must retain the Job after root exit; active={active_after_root}"
     );
     let mut cancellation_applied = false;
-    wait_for_job_active_process_zero(job.0, "", None, &mut cancellation_applied)
-        .expect("wait for managed Job active-process-zero");
+    wait_for_job_active_process_zero(
+        &super::settlement::SettlementBudget::new(5000),
+        job.0,
+        "",
+        None,
+        &mut cancellation_applied,
+    )
+    .expect("wait for managed Job active-process-zero");
     assert_eq!(
         unsafe { WaitForSingleObject(descendant.0, 0) },
         WAIT_OBJECT_0
@@ -468,17 +474,22 @@ fn detached_request() -> LaunchRequest {
 
 #[test]
 fn transfer_release_failure_settles_the_original_job_before_reporting_failure() {
-    exercise_transfer(true)
+    exercise_transfer(true, false)
 }
 
 #[test]
 fn transfer_releases_provisional_job_ownership_to_the_successor() {
-    exercise_transfer(false)
+    exercise_transfer(false, false)
 }
 
-fn exercise_transfer(fail_release: bool) {
+#[test]
+fn interrupted_transfer_keeps_exact_intent_and_successor_job_lifetime() {
+    exercise_transfer(false, true)
+}
+
+fn exercise_transfer(fail_release: bool, interrupt: bool) {
     let root = env::temp_dir().join(format!(
-        "transfer-test-{}-{fail_release}",
+        "transfer-test-{}-{fail_release}-{interrupt}",
         std::process::id()
     ));
     let request = LaunchRequest {
@@ -512,13 +523,19 @@ fn exercise_transfer(fail_release: bool) {
     if fail_release {
         // An invalid Job handle exercises the actual failing kernel call.
         // The owner still has the original handle to reclaim the tree.
-        let error =
-            super::transfer::commit_receipt(&root, std::ptr::null_mut(), &receipt).unwrap_err();
+        let error = super::transfer::commit_receipt(
+            &root,
+            std::ptr::null_mut(),
+            target.process.0,
+            &receipt,
+        )
+        .unwrap_err();
         assert!(matches!(
             error,
             super::transfer::TransferError::PreCommitRelease(_)
         ));
         let message = settle_target_after_failure(
+            &super::settlement::SettlementBudget::new(5000),
             "transfer",
             error.to_string(),
             &request,
@@ -535,16 +552,29 @@ fn exercise_transfer(fail_release: bool) {
         assert_eq!(settlement["active_processes"], 0);
         assert_eq!(job_active_process_count(target.job.0).unwrap(), 0);
         fs::remove_file(&request.settled_file).unwrap();
+        fs::remove_file(root.join("transfer-pending.json")).unwrap();
         fs::remove_dir(root).unwrap();
         return;
     }
-    super::transfer::commit_receipt(&root, target.job.0, &receipt).unwrap();
-    let file = root.join("transfer-receipt.json");
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
-        serde_json::to_value(receipt).unwrap()
-    );
-    fs::remove_file(file).unwrap();
+    if interrupt {
+        super::transfer::prepare_transfer(&root, target.job.0, target.process.0, &receipt).unwrap();
+        let file = root.join("transfer-pending.json");
+        let mut expected = serde_json::to_value(&receipt).unwrap();
+        expected["outcome"] = serde_json::json!("pending");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
+            expected
+        );
+        fs::remove_file(file).unwrap();
+    } else {
+        super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt).unwrap();
+        let file = root.join("transfer-receipt.json");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
+            serde_json::to_value(receipt).unwrap()
+        );
+        fs::remove_file(file).unwrap();
+    }
     fs::remove_dir(root).unwrap();
     drop(target.job);
     assert_eq!(unsafe { ResumeThread(target.thread.0) }, 1);
@@ -570,6 +600,7 @@ fn pre_ready_failure_proves_detached_target_settlement() {
     let target = create_suspended_target(&request, None).unwrap();
     let instance = process_instance_id(target.process.0).unwrap();
     settle_target_after_failure(
+        &super::settlement::SettlementBudget::new(5000),
         "ready",
         "publication".into(),
         &request,
@@ -587,4 +618,15 @@ fn pre_ready_failure_proves_detached_target_settlement() {
         "terminal":{"kind":"supervisor_failure","operation":"ready","message":"publication"}})
     );
     assert_eq!(job_active_process_count(target.job.0).unwrap(), 0);
+}
+
+#[test]
+fn an_expired_owner_deadline_survives_failure_reentry() {
+    let file = env::temp_dir().join(format!("cancel-deadline-{}", std::process::id()));
+    fs::write(&file, "1").unwrap();
+    let budget = super::settlement::SettlementBudget::new(5000);
+    let expected = "Job membership remains unresolved at settlement deadline";
+    assert_eq!(budget.check(file.to_str().unwrap()).unwrap_err(), expected);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(budget.check("").unwrap_err(), expected);
 }

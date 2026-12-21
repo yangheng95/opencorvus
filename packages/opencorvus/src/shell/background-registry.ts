@@ -129,13 +129,34 @@ function stopEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, 
   return entry.stopping
 }
 
-async function disposeRegistryState(s: BackgroundRegistryState, reason = "instance disposed"): Promise<void> {
-  const entries = [...s.byID.values()]
-  s.byID.clear()
-  s.bySession.clear()
-  await Promise.allSettled(
-    entries.map((entry) => stopEntry(s, entry, reason).finally(() => entry.output.notify())),
-  )
+async function retireEntries(s: BackgroundRegistryState, entries: ManagedBackgroundProcess[], reason: string) {
+  const results = await Promise.allSettled(entries.map(async (entry) => {
+    try {
+      await stopEntry(s, entry, reason)
+      if (s.byID.get(entry.id) !== entry) return
+      s.byID.delete(entry.id)
+      const ids = s.bySession.get(entry.sessionID)
+      ids?.delete(entry.id)
+      if (ids?.size === 0) s.bySession.delete(entry.sessionID)
+    } catch (cause) {
+      throw new BackgroundStopError(entry.sessionID, entry.id, entry.pid, { cause })
+    } finally {
+      entry.output.notify()
+    }
+  }))
+  const failures = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+  if (failures.length) throw new AggregateError(failures, "Background process retirement failed")
+}
+
+export class BackgroundStopError extends Error {
+  override readonly name = "BackgroundStopError"
+  constructor(readonly sessionID: string, readonly processID: string, readonly pid: number | null, options: ErrorOptions) {
+    super("Failed to stop background process " + processID + " for Session " + sessionID, options)
+  }
+}
+
+function disposeRegistryState(s: BackgroundRegistryState, reason: string): Promise<void> {
+  return retireEntries(s, [...s.byID.values()], reason)
 }
 
 const registryState = State.create<BackgroundRegistryState>(
@@ -380,13 +401,7 @@ async function disposeSession(sessionID: string, directory?: string): Promise<vo
   const entries = [...ids]
     .map((id) => s.byID.get(id))
     .filter((item): item is ManagedBackgroundProcess => Boolean(item))
-  s.bySession.delete(sessionID)
-  for (const entry of entries) {
-    s.byID.delete(entry.id)
-  }
-  await Promise.allSettled(
-    entries.map((entry) => stopEntry(s, entry, "session disposed").finally(() => entry.output.notify())),
-  )
+  await retireEntries(s, entries, "session disposed")
 }
 
 function* runningSessionIDs() {

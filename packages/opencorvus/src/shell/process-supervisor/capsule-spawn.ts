@@ -91,7 +91,7 @@ export async function spawnTaskCapsuleCommand(
   return {
     ...base,
     settled: settlement,
-    terminate: async () => {
+    terminate: async (deadlineAt) => {
       if (!settled) {
         try {
           await stopUnit()
@@ -99,11 +99,11 @@ export async function spawnTaskCapsuleCommand(
           if (!settled) throw error
         }
       }
-      await base.terminate()
+      await base.terminate(deadlineAt)
     },
-    dispose: async () => {
+    dispose: async (deadlineAt) => {
       if (!settled) await stopUnit()
-      await base.dispose()
+      await base.dispose(deadlineAt)
     },
   }
 }

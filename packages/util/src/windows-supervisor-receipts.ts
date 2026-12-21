@@ -1,8 +1,44 @@
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { statSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { readFile, rename, rm, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
-import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "./process.js"
+import { processSettlementDeadline } from "./process.js"
+
+/** Both adapters select only prepared artifacts. An explicit override is authoritative. */
+export function resolveWindowsProcessSupervisor(preparedDirectory?: () => string | undefined): string {
+  const configured = process.env.OPENCORVUS_PROCESS_SUPERVISOR
+  const exe = "opencorvus-process-supervisor.exe"
+  const exec = path.dirname(process.execPath)
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const candidates = configured
+    ? [configured]
+    : [
+        path.join(here, exe),
+        path.join(exec, exe),
+        path.join(exec, "bin", exe),
+        path.join(exec, "..", exe),
+        path.join(exec, "..", "bin", exe),
+        path.resolve(here, "../../opencorvus/native/process-supervisor/target/debug", exe),
+      ]
+  for (const candidate of candidates) {
+    const stat = statSync(candidate, { throwIfNoEntry: false })
+    if (stat?.isFile() && stat.size > 0) return candidate
+  }
+  if (!configured && preparedDirectory) {
+    const directory = preparedDirectory()
+    if (directory) {
+      const prepared = path.join(directory, exe)
+      const stat = statSync(prepared, { throwIfNoEntry: false })
+      if (stat?.isFile() && stat.size > 0) return prepared
+      candidates.push(prepared)
+    }
+  }
+  throw new Error(
+    "Prepare opencorvus-process-supervisor.exe and set OPENCORVUS_PROCESS_SUPERVISOR. Checked " + candidates.join(", "),
+  )
+}
 
 export type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
 
@@ -216,6 +252,16 @@ export function windowsTargetExitCode(receipt: WindowsPhysicalSettlement): numbe
   return receipt.terminal.exit_code
 }
 
+export class WindowsAdmissionError extends Error {
+  override readonly name = "WindowsAdmissionError"
+  constructor(
+    cause: unknown,
+    readonly cleanup: { kind: "settled"; receipt: WindowsPhysicalSettlement } | { kind: "unresolved"; error: unknown },
+  ) {
+    super("Windows supervisor admission failed: " + String(cause), { cause })
+  }
+}
+
 export class WindowsReadinessDeadlineError extends Error {
   override readonly name = "WindowsReadinessDeadlineError"
   readonly code = "deadline_exceeded"
@@ -254,6 +300,7 @@ export function observeWindowsRequest(input: Observation) {
   let proof: WindowsPhysicalSettlement | undefined
   let retirement: Promise<void> | undefined
   let cancellation: Promise<void> | undefined
+  let settlementDeadline: number | undefined
 
   async function readReady() {
     const text = await readMarker(input.directory, "ready.json")
@@ -361,7 +408,7 @@ export function observeWindowsRequest(input: Observation) {
     return (proof = marker)
   }
 
-  async function waitForSettlement(deadline = Date.now() + PROCESS_SETTLEMENT_TIMEOUT_MS) {
+  async function waitForSettlement(deadline = settlementDeadline ?? processSettlementDeadline()) {
     for (;;) {
       const result = await readSettlement()
       if (result) return result
@@ -372,18 +419,29 @@ export function observeWindowsRequest(input: Observation) {
       await delay(20)
     }
   }
-  function cancel() {
+  function cancel(deadlineAt = processSettlementDeadline()) {
+    if (proof || retirement) return Promise.resolve()
     if (!cancellation) {
-      cancellation = writeFile(path.join(input.directory, "cancel"), input.requestID, "utf8")
-      void cancellation.catch(() => {
-        cancellation = undefined
+      settlementDeadline = deadlineAt
+      const temporary = path.join(input.directory, "cancel." + crypto.randomUUID() + ".tmp")
+      const attempt = writeFile(temporary, String(deadlineAt), { flag: "wx", flush: true })
+        .then(() => rename(temporary, path.join(input.directory, "cancel")))
+        .catch(async (error) => {
+          await unlink(temporary).catch(() => undefined)
+          if (proof || retirement) return
+          throw error
+        })
+      cancellation = attempt
+      void attempt.catch(() => {
+        if (cancellation === attempt) cancellation = undefined
       })
     }
     return cancellation
   }
-  function retireAfterOwnerDeath(committedTransfer: boolean) {
+  function retireAfterOwnerDeath(proofKind: "committed" | "job_closed" | "helper_only") {
     if (!proof && incompleteTarget) throw new Error("Windows target settlement lacks correlated root or ready evidence")
-    if (!proof && input.detached && !committedTransfer) throw new Error("Detached target settlement unresolved")
+    if (!proof && input.detached && proofKind === "helper_only")
+      throw new Error("Detached target settlement unresolved")
     return removeEvidence()
   }
   function retire() {
@@ -392,22 +450,30 @@ export function observeWindowsRequest(input: Observation) {
   }
   function removeEvidence() {
     if (!retirement) {
-      retirement = rm(input.directory, { recursive: true, force: true })
+      const pendingCancellation = cancellation
+      retirement = Promise.allSettled(pendingCancellation ? [pendingCancellation] : []).then(() =>
+        rm(input.directory, { recursive: true, force: true }),
+      )
       void retirement.catch(() => {
         retirement = undefined
       })
     }
     return retirement
   }
-  async function admit(options: {
+  type AdmissionOptions = {
     exited: Promise<unknown>
     signal?: AbortSignal
     deadlineAt?: number
     checkOutput?: () => void
     details?: () => string
     drain?: () => void
-    stopHelper: () => Promise<void>
-  }) {
+    stopHelper: (deadline: number) => Promise<void>
+    prepare?: () => Promise<void>
+    settlementDeadline?: () => number
+  }
+  function admit(options: AdmissionOptions): Promise<WindowsReadyMarker>
+  function admit<T>(options: AdmissionOptions, construct: (ready: WindowsReadyMarker) => Promise<T>): Promise<T>
+  async function admit<T>(options: AdmissionOptions, construct?: (ready: WindowsReadyMarker) => Promise<T>) {
     let ended = false
     void options.exited.then(
       () => {
@@ -423,7 +489,8 @@ export function observeWindowsRequest(input: Observation) {
         throw new WindowsReadinessDeadlineError(input.requestID, input.directory, options.deadlineAt)
       options.checkOutput?.()
     }
-    try {
+    async function acquire() {
+      await options.prepare?.()
       for (;;) {
         checkAdmission()
         const ready = await readReady()
@@ -436,7 +503,7 @@ export function observeWindowsRequest(input: Observation) {
           checkAdmission()
           if (final) return final
           const receipt = await waitForSettlement(
-            Math.min(Date.now() + PROCESS_SETTLEMENT_TIMEOUT_MS, options.deadlineAt ?? Infinity),
+            Math.min(options.settlementDeadline?.() ?? processSettlementDeadline(), options.deadlineAt ?? Infinity),
           )
           checkAdmission()
           if (receipt.stage === "target_ready" && admitted) return admitted
@@ -444,16 +511,20 @@ export function observeWindowsRequest(input: Observation) {
         }
         await delay(Math.min(20, Math.max(1, (options.deadlineAt ?? Infinity) - Date.now())))
       }
+    }
+    try {
+      const ready = await acquire()
+      return construct ? await construct(ready) : ready
     } catch (primary) {
       options.drain?.()
-      const deadline = Date.now() + PROCESS_SETTLEMENT_TIMEOUT_MS
+      const deadline = options.settlementDeadline?.() ?? processSettlementDeadline()
       try {
         if (!ended) {
           try {
-            await cancel()
+            await cancel(deadline)
             while (!ended && Date.now() < deadline) await delay(20)
           } finally {
-            if (!ended) await options.stopHelper()
+            if (!ended) await options.stopHelper(deadline)
           }
           if (!ended) throw new Error("Windows helper exit remains unproven after cancellation")
         }
@@ -461,13 +532,15 @@ export function observeWindowsRequest(input: Observation) {
         const receipt = await waitForSettlement(deadline)
         await retire()
         if (primary instanceof WindowsReadinessDeadlineError) primary.cleanup = { kind: "settled", receipt }
+        else if (
+          !(primary instanceof WindowsSupervisorFailure) &&
+          (input.detached || primary !== options.signal?.reason)
+        ) {
+          primary = new WindowsAdmissionError(primary, { kind: "settled", receipt })
+        }
       } catch (error) {
         if (primary instanceof WindowsReadinessDeadlineError) primary.cleanup = { kind: "unresolved", error }
-        else
-          throw new AggregateError(
-            [primary, error],
-            "Windows supervisor admission and cleanup failed at " + input.directory,
-          )
+        else throw new WindowsAdmissionError(primary, { kind: "unresolved", error })
       }
       throw primary
     }

@@ -1905,7 +1905,7 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       })).rejects.toThrow("already restricted to read-only delegation")
     } })
     expect(requests).toEqual([
-      fork ? ["glob", "read"] : ["bash", "edit", "glob", "read", "write"],
+      fork ? ["glob", "read"] : ["apply_patch", "bash", "edit", "glob", "read", "write"],
       ["glob", "read"], ["glob"], ["glob"], ["read"], ["read"], ["read"],
     ])
   } finally {

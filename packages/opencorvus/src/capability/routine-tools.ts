@@ -17,21 +17,6 @@ export {
   CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
 }
 
-export type RoutineEditToolModelHint = {
-  readonly id: string
-  readonly providerID?: string
-  readonly api?: { readonly id?: string; readonly npm?: string }
-  readonly options?: Readonly<Record<string, unknown>>
-}
-
-// Model aliases are opaque. Use the configured preference or the native
-// adapter's editing convention, always within the currently visible tools.
-export function preferredPrimaryEditToolForModel(model: RoutineEditToolModelHint): "apply_patch" | "edit" {
-  const preferred = model.options?.preferred_edit_tool
-  if (preferred === "apply_patch" || preferred === "edit") return preferred
-  return model.api?.npm === "@ai-sdk/openai" || model.api?.npm === "@ai-sdk/azure" ? "apply_patch" : "edit"
-}
-
 function conversationRoutineAllowlist(
   agentID: string | undefined,
   toolSurface: Readonly<RuntimeProfileToolSurface>,
@@ -60,7 +45,6 @@ function conversationRoutineAllowlist(
 export function routineToolRefs(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
-  model?: RoutineEditToolModelHint
   runtimeProfile?: RuntimeProfile
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
@@ -78,26 +62,13 @@ export function routineToolRefs(input: {
         (ref.owner_ref === "tool-registry" && (!allowlist || allowlist.has(ref.local_ref))) ||
         ref.owner_ref.startsWith("runtime-projection:")),
   )
-  let filtered = candidates
-  if (input.model && input.harness.context.kind === "conversation") {
-    const hasApplyPatch = candidates.some(
-      (ref) => ref.owner_ref === "tool-registry" && ref.local_ref === "apply_patch",
-    )
-    const hasEdit = candidates.some((ref) => ref.owner_ref === "tool-registry" && ref.local_ref === "edit")
-    if (hasApplyPatch && hasEdit) {
-      const preferred = preferredPrimaryEditToolForModel(input.model)
-      const secondary = preferred === "apply_patch" ? "edit" : "apply_patch"
-      filtered = candidates.filter((ref) => !(ref.owner_ref === "tool-registry" && ref.local_ref === secondary))
-    }
-  }
-  return filtered.sort((left, right) => left.local_ref.localeCompare(right.local_ref))
+  return candidates.sort((left, right) => left.local_ref.localeCompare(right.local_ref))
 }
 
 export function deferredRoutineToolNames(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
   permanentRefs?: readonly CapabilityRef[]
-  model?: RoutineEditToolModelHint
   runtimeProfile?: RuntimeProfile
 }): string[] {
   const visible = new Set(input.visibleToolIDs)
@@ -107,7 +78,6 @@ export function deferredRoutineToolNames(input: {
       routineToolRefs({
         harness: input.harness,
         visibleToolIDs: input.visibleToolIDs,
-        model: input.model,
         runtimeProfile: input.runtimeProfile,
       })
     ).map((ref) => ref.local_ref),

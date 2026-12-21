@@ -11,6 +11,7 @@ import { TERMINATION_CLEANUP_TIMEOUT_MS } from "./contracts"
 import { errorCode, WindowsOrphanRequestArtifactUnknownError } from "./errors"
 import {
   parseTransferReceipt,
+  recoverPendingTransfer,
   parseDurableWindowsRequest,
   readJsonFile,
   readWindowsHelperMarker,
@@ -87,7 +88,11 @@ export async function recoverOrphanedWindowsRequests(input: {
         occurrenceID: request.runtime_occurrence_id,
       }
       const transferValue = await readJsonFile(path.join(requestDir, "transfer-receipt.json"))
-      if (transferValue === undefined && retain(owner)) continue
+      const pending =
+        request.detached &&
+        transferValue === undefined &&
+        (await readJsonFile(path.join(requestDir, "transfer-pending.json"))) !== undefined
+      if (transferValue === undefined && !pending && retain(owner)) continue
       const helper = await readWindowsHelperMarker(requestDir, request)
       const observation = observeWindowsRequest({
         directory: requestDir,
@@ -117,10 +122,22 @@ export async function recoverOrphanedWindowsRequests(input: {
           processInstanceID: helper.helper_process_instance_id,
           occurrenceID: request.runtime_occurrence_id,
         }) === "dead_or_reused"
+      if (pending && !helperDead && retain(owner)) continue
       if (await observation.readSettlement()) {
         await observation.retire()
       } else if (helperDead) {
         if (request.detached && transferValue === undefined) {
+          const ready = await observation.readReady()
+          const recovered =
+            ready && (await recoverPendingTransfer(requestDir, request, ready, helper, observeProcessOccurrence))
+          if (recovered?.kind === "committed") {
+            if (retain(recovered.receipt.successor)) continue
+          }
+          if (recovered) {
+            await observation.retireAfterOwnerDeath(recovered.kind)
+            result.removed++
+            continue
+          }
           result.retainedUnknown++
           result.unreconciled.push(
             new WindowsOrphanRequestArtifactUnknownError(
@@ -132,13 +149,13 @@ export async function recoverOrphanedWindowsRequests(input: {
           continue
         }
         // Exact dead helper plus kill-on-close, or committed transfer plus exact dead successor.
-        await observation.retireAfterOwnerDeath(transferValue !== undefined)
+        await observation.retireAfterOwnerDeath(transferValue !== undefined ? "committed" : "helper_only")
       } else {
-        if (transferValue === undefined) await observation.cancel()
         const deadline = Math.min(
           Date.now() + (input.timeoutMilliseconds ?? TERMINATION_CLEANUP_TIMEOUT_MS),
           budgetDeadline,
         )
+        if (transferValue === undefined) await observation.cancel(deadline)
         await observation.waitForSettlement(deadline)
         await observation.retire()
       }

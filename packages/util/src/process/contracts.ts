@@ -88,6 +88,9 @@ export interface ProcessRunResult {
 export type ProcessSpawnerRequest = Omit<ProcessSpawnRequest, "signal" | "deadlineAt"> & {
   occurrenceID: string
   controlSignal: AbortSignal
+  /** First cleanup or terminal observation starts the shared deadline. */
+  settlementDeadline(): number
+  settlementTimeoutMs: number
 }
 
 export type ProcessSpawner = (request: ProcessSpawnerRequest) => Promise<ProcessSpawnedHandle>
@@ -99,4 +102,4 @@ export interface ProcessFacade {
 
 export type ProcessFacadeOptions = Readonly<{ settlementTimeoutMs?: number }>
 
-export type ResolvedProcessFacadeOptions = Readonly<Required<ProcessFacadeOptions>>
+export type ResolvedProcessFacadeOptions = Pick<ProcessSpawnerRequest, "settlementDeadline" | "settlementTimeoutMs">

@@ -68,24 +68,18 @@ function acquireEffectLease(attempt: string, owner: ProcessLivenessReference, ta
 }
 
 export async function executeUnderEffectLease<T>(lease: EffectLease, execute: () => Promise<T>): Promise<T> {
-  let renewalFailure: unknown
   const heartbeat = setInterval(() => {
-    if (renewalFailure) {
-      clearInterval(heartbeat)
-      return
-    }
     try {
       renewControlLease({ ...effectIdentity(lease), leaseMilliseconds: 120_000 })
     } catch (error) {
-      renewalFailure ??= error
-      clearInterval(heartbeat)
+      // The outcome transaction checks the fence. A transient renewal failure
+      // cannot classify the effect and the next heartbeat may still renew it.
+      log.warn("effect lease renewal failed", { attemptID: lease.targetID, errorName: error instanceof Error ? error.name : "unknown" })
     }
   }, 30_000)
   heartbeat.unref?.()
   try {
-    const result = await execute()
-    if (renewalFailure) throw renewalFailure
-    return result
+    return await execute()
   } finally {
     clearInterval(heartbeat)
   }

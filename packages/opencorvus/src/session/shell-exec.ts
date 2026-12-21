@@ -1,3 +1,4 @@
+import { sessionExecution } from "@/application/execution"
 import path from "path"
 import { provideInitializedProjectExecution } from "../project/independent-project-execution"
 import { Filesystem } from "@/util/filesystem"
@@ -50,22 +51,6 @@ import {
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
-
-type SessionShellResume = (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
-
-let resumeSessionLoop: SessionShellResume | undefined
-
-export function configureSessionShellResume(resume: SessionShellResume): void {
-  if (resumeSessionLoop && resumeSessionLoop !== resume) {
-    throw new Error("Session shell resume runner is already configured")
-  }
-  resumeSessionLoop = resume
-}
-
-function requireSessionShellResume(): SessionShellResume {
-  if (!resumeSessionLoop) throw new Error("Session shell resume runner is not configured")
-  return resumeSessionLoop
-}
 
 export namespace SessionShell {
   const { log, state, startExclusive, finish } = SessionPromptState
@@ -377,7 +362,7 @@ export namespace SessionShell {
       if (callbacks.length === 0) {
         await finish(input.sessionID, abort, session.directory)
       } else {
-        const resume = requireSessionShellResume()
+        const resume = sessionExecution.get().resumeShell
         SessionContext.provide(session, () => resume({ sessionID: input.sessionID, resume_existing: true })).catch(
           (error: any) => {
             log.error("session loop failed to resume after shell command", { sessionID: input.sessionID, error })

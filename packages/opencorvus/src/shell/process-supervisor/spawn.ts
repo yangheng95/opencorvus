@@ -53,11 +53,19 @@ const { spawn } = require("node:child_process")
 const plan = process.platform === "win32"
 ? JSON.parse(process.argv[1])
 : { executable: process.argv[1], args: ["-c", process.argv[2]] }
-let admitted = false
-process.stdin.once("data", (chunk) => {
-if (admitted) return
-admitted = true
-if (chunk.toString("utf8").trim() !== "start") process.exit(125)
+const frames = ["start\n", "start\r\n"]
+let frame = ""
+function rejectFrame(reason) {
+  console.error("shell_start_frame_" + reason)
+  process.exit(125)
+}
+function readFrame(chunk) {
+  if (frame.length + chunk.length > 7) rejectFrame("oversized")
+  frame += chunk.toString("latin1")
+  if (!frames.some(value => value.startsWith(frame))) rejectFrame("malformed")
+  if (!frame.endsWith("\n")) return
+  process.stdin.off("data", readFrame)
+  process.stdin.pause()
 const child = spawn(plan.executable, plan.args, {
   argv0: plan.argv0,
   windowsVerbatimArguments: plan.windowsVerbatimArguments === true,
@@ -70,9 +78,10 @@ child.once("error", (error) => {
   process.exit(126)
 })
 child.once("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)))
-})
+}
+process.stdin.on("data", readFrame)
 process.stdin.once("end", () => {
-if (!admitted) process.exit(125)
+  if (!frame.endsWith("\n")) rejectFrame("incomplete")
 })
 process.stdin.resume()
 `

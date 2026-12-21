@@ -586,6 +586,12 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       },
     ]
 
+    const historical = SessionContextDiagnostics.analyzeMessages("ses_multi", multiStepMessages).composition
+    const gap = historical.categories.find(category => category.key === "unattributed_prefix")!
+    expect(gap.tokens).toBeGreaterThan(13_000)
+    expect(historical.systemDetail.coreTokens).toBe(0)
+    expect(historical.categories.reduce((sum, category) => sum + category.tokens, 0)).toBe(historical.totalTokens)
+
     const multiReport = SessionContextDiagnostics.analyzeMessages("ses_multi", multiStepMessages, {
       activePrefix: {
         providerID: "openai",

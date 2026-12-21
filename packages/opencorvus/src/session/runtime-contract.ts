@@ -697,23 +697,60 @@ export namespace SessionRuntimeContractStore {
     return installedWake(sessionID)?.phase === "armed"
   }
 
-  export function consumeWake(sessionID: string): void {
-    const wake = installedWake(sessionID)
+  export function consumeWake(sessionID: string, expected = get(sessionID)): void {
+    if (!expected || expected !== get(sessionID)) return
+    const wake = runtimeWakes.get(expected)
     if (wake?.phase === "armed") wake.phase = "consumed"
   }
 
-  export function settleConsumedWake(sessionID: string): void {
-    const wake = installedWake(sessionID)
+  export function settleConsumedWake(sessionID: string, expected = get(sessionID)): void {
+    if (!expected || expected !== get(sessionID)) return
+    const wake = runtimeWakes.get(expected)
     if (wake?.phase !== "consumed") return
     wake.phase = "settled"
     wake.completion.resolve()
   }
 
-  export function failConsumedWake(sessionID: string, error: unknown): void {
-    const wake = installedWake(sessionID)
+  export function failConsumedWake(sessionID: string, error: unknown, expected = get(sessionID)): void {
+    if (!expected || expected !== get(sessionID)) return
+    const wake = runtimeWakes.get(expected)
     if (!wake || wake.phase === "settled") return
     wake.phase = "settled"
     wake.completion.reject(error instanceof Error ? error : new Error(String(error)))
+  }
+
+  /** The reply reader already proved this exact input. Replay has no local step. */
+  export function replayWake(sessionID: string, expected: SessionRuntimeContract | undefined, inputID: string) {
+    if (!expected || expected.identity.contractKind !== "orchestrator-wake" ||
+        expected.identity.inputMessageID !== inputID || runtimeWakes.get(expected)?.phase !== "armed") return
+    consumeWake(sessionID, expected)
+    settleConsumedWake(sessionID, expected)
+  }
+
+  /** A retiring owner cannot leave an unconsumed wake to its own disposer.
+   * Consumed turns still join the actual standby/finish transition. */
+  export function finishWake(
+    sessionID: string,
+    expected: SessionRuntimeContract,
+    disposition: { kind: "returned" } | { kind: "terminated"; cause: unknown },
+  ) {
+    const wake = runtimeWakes.get(expected)
+    if (disposition.kind === "terminated") {
+      failConsumedWake(sessionID, disposition.cause, expected)
+    } else if (wake?.phase === "armed" || wake?.phase === "staged") {
+      failConsumedWake(sessionID, new Error("Orchestrator returned before wake consumption for " + sessionID), expected)
+    }
+    return waitForWakeConsumed(sessionID, expected)
+  }
+
+  /** Reused participant messages bypass the first-delivery visibility callback.
+   * A concurrent standby owner may already be consuming this same activation. */
+  export function admitVisibleWake(sessionID: string, expected: SessionRuntimeContract, inputID: string) {
+    if (get(sessionID) !== expected || expected.identity.contractKind !== "orchestrator-wake" ||
+        expected.identity.inputMessageID !== inputID) {
+      throw new Error("Visible input does not own the installed Orchestrator wake for " + sessionID)
+    }
+    if (runtimeWakes.get(expected)?.phase === "staged") armPendingWake(sessionID, expected)
   }
 
   export function armPendingWake(sessionID: string, expected: SessionRuntimeContract): void {

@@ -50,7 +50,15 @@ pub fn main() {
                     std::process::exit(2);
                 }
             };
-            match run_request(request) {
+            let Some(budget_ms) = args
+                .next()
+                .and_then(|arg| arg.parse::<u64>().ok())
+                .filter(|ms| *ms > 0)
+            else {
+                eprintln!("request requires a positive settlement budget in milliseconds");
+                std::process::exit(2);
+            };
+            match run_request(request, budget_ms) {
                 Ok(code) => std::process::exit(code as i32),
                 Err(err) => {
                     eprintln!("opencorvus process supervisor failed: {err}");

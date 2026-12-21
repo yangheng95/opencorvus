@@ -16,21 +16,25 @@ import { existingRewindDirectory, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const blobHash = z.string().regex(/^[a-f0-9]{64}$/, "Invalid checkpoint blob hash")
 
-const heldSessionWriteLocks = new AsyncLocalStorage<ReadonlySet<string>>()
+const heldSessionWriteLocks = new AsyncLocalStorage<ReadonlyMap<string, { active: boolean }>>()
 
 async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
   const root = sessionCheckpointRoot(sessionID)
   const key = Filesystem.normalizeForCompare(root)
   const held = heldSessionWriteLocks.getStore()
-  if (held?.has(key)) return fn()
+  if (held?.get(key)?.active) return fn()
   using _ = await Lock.write(`file-checkpoint:${key}`)
   await mkdir(path.dirname(root), { recursive: true })
   // The lock lives beside the session directory so clearing it never unlinks a live lock.
-  const next = new Set(held)
-  next.add(key)
-  return withProcessLock(root, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, () =>
-    heldSessionWriteLocks.run(next, fn),
-  )
+  const token = { active: true }
+  const next = new Map(held).set(key, token)
+  return withProcessLock(root, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
+    try {
+      return await heldSessionWriteLocks.run(next, fn)
+    } finally {
+      token.active = false
+    }
+  })
 }
 
 const checkpointEntry = z.object({

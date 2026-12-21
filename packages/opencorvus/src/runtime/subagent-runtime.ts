@@ -26,7 +26,6 @@ import { readSessionFailures, readSessionTerminalReceipt } from "@/session/termi
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
-import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
@@ -328,7 +327,8 @@ export namespace SubagentRuntime {
   }): SubagentAbortBridge {
     const cascadePolicy = input.cascadePolicy ?? "never"
     const signal = input.signal && AbortSignal.any([input.signal])
-    const trigger = async () => {
+    let cancellation: Promise<void> | undefined
+    const requestCancellation = async () => {
       const shouldCascade =
         cascadePolicy === "always"
           ? true
@@ -343,10 +343,12 @@ export namespace SubagentRuntime {
         cancelSession: input.cancelSession,
       })
     }
+    const trigger = () => cancellation ??= requestCancellation()
     const listener = () => {
       void trigger().catch(error => log.warn("subagent cancellation failed", { sessionID: input.session.id, error }))
     }
-    signal?.addEventListener("abort", listener, { once: true })
+    if (signal?.aborted) listener()
+    else signal?.addEventListener("abort", listener, { once: true })
     const dispose = () => signal?.removeEventListener("abort", listener)
     return {
       dispose,
@@ -376,6 +378,7 @@ export namespace SubagentRuntime {
       input.onSessionStarted?.(session)
       signal.throwIfAborted()
       const runPrompt = async () => {
+        signal.throwIfAborted()
         using _bridge = bridgeAbortSignal({ signal, session, resolveOrigin: cancelOrigin })
         return await SessionPrompt.prompt({
           sessionID: session.id,
@@ -396,7 +399,8 @@ export namespace SubagentRuntime {
           },
         })
       }
-      const execute = () => SessionPrompt.withPromptOwnerCapture(session.id, (_owner, _started, generation) => {
+      const execute = () => SessionPrompt.withPromptOwnerCapture(session.id, (owner, _started, generation) => {
+        promptGenerationOwner = owner
         receipt.promptGeneration = generation
       }, runPrompt)
       const result = input.withExecutionContext ? await input.withExecutionContext(execute) : await execute()
@@ -476,6 +480,9 @@ export namespace SubagentRuntime {
       throw error
     } finally {
       errorUnsub()
+      if (promptGenerationOwner?.aborted) {
+        await SessionPrompt.waitForOwnedFinish(session.id, session.directory, promptGenerationOwner)
+      }
     }
   }
 
@@ -1235,18 +1242,9 @@ export namespace SubagentRuntime {
     if (cancelled) {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
       await entry.handle.cancel({ reason })
-      try {
-        if (entry.status === "running") {
-          using local = observeSettlements(store, [entry])
-          await withTimeout(local.promise, 2_000, "subagent cancellation")
-        }
-      } catch (error) {
-        if (!(error instanceof AwaitTimeoutError)) throw error
-        if (entry.status === "running") {
-          entry.endedAt = Date.now()
-          entry.error = reason
-          settleManagedRun(store, entry, "aborted")
-        }
+      if (entry.status === "running") {
+        using local = observeSettlements(store, [entry])
+        await local.promise
       }
     }
     return { snapshot: snapshotsOf([entry])[0]!, cancelled }

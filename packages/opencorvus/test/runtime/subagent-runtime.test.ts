@@ -312,7 +312,11 @@ describe("SubagentRuntime unified seam", () => {
         const sessionID = original.session.id
         SubagentRuntime.registerManagedRun(original)
         await entered.promise
-        const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID, reason: "Review superseded" })
+        const cancelling = SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID, reason: "Review superseded" })
+        await Bun.sleep(2_100)
+        expect(SubagentRuntime.getManagedRun(parentSessionID, sessionID)).toMatchObject({ sessionID, status: "running" })
+        release.resolve()
+        const stopped = await cancelling
         expect(stopped).toMatchObject({
           cancelled: true, snapshot: { sessionID, status: "aborted", error: "Review superseded" },
         })
@@ -320,7 +324,6 @@ describe("SubagentRuntime unified seam", () => {
         const next = await SubagentRuntime.resume({ ...turn, sessionID, promptText: "Review the replacement." })
         SubagentRuntime.registerManagedRun(next)
         const current = await next.completion
-        release.resolve()
         await expect(original.completion).rejects.toMatchObject({
           name: "ExecutionCancellationError", origin: { reason: "Review superseded", targetSessionID: sessionID },
         })

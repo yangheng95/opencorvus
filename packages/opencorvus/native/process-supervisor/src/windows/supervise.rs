@@ -36,7 +36,8 @@ fn pre_target_identity(request: &Request) -> (String, String, String) {
     }
 }
 
-pub(super) fn run_request(request: Request) -> Result<u32, String> {
+pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, String> {
+    let budget = super::settlement::SettlementBudget::new(budget_ms);
     let (launch_failed_file, request_id, runtime_occurrence_id) = pre_target_identity(&request);
     let request = match launch_request(request) {
         Ok(request) => request,
@@ -74,7 +75,7 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
         Ok(value) => value,
         Err(error) => {
             return Err(settle_target_after_failure(
-                "identity", error, &request, &target, None, false,
+                &budget, "identity", error, &request, &target, None, false,
             ))
         }
     };
@@ -90,6 +91,7 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
         request.detached,
     ) {
         return Err(settle_target_after_failure(
+            &budget,
             "ready",
             error,
             &request,
@@ -101,6 +103,7 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
 
     let fail = |operation, error| {
         settle_target_after_failure(
+            &budget,
             operation,
             error,
             &request,
@@ -141,8 +144,14 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
         if owner_dead || cancellation_requested(&request.cancel_file) {
             terminate_job_once(target.job.0, &mut cancelled)
                 .map_err(|error| fail("cancel", error))?;
-            wait_for_job_active_process_zero(target.job.0, "", None, &mut cancelled)
-                .map_err(|error| fail("cancel", error))?;
+            wait_for_job_active_process_zero(
+                &budget,
+                target.job.0,
+                &request.cancel_file,
+                None,
+                &mut cancelled,
+            )
+            .map_err(|error| fail("cancel", error))?;
         } else if !cancelled
             && commit_transfer_if_requested(
                 &request,
@@ -183,15 +192,14 @@ pub(super) fn run_request(request: Request) -> Result<u32, String> {
     } else {
         (request.cancel_file.as_str(), Some(owner.0))
     };
-    wait_for_job_active_process_zero(target.job.0, cancel, owner, &mut cancelled).map_err(
-        |error| {
+    wait_for_job_active_process_zero(&budget, target.job.0, cancel, owner, &mut cancelled)
+        .map_err(|error| {
             if transferred {
                 error
             } else {
                 fail("membership", error)
             }
-        },
-    )?;
+        })?;
     publish_settlement_marker(
         &request,
         target.pid,

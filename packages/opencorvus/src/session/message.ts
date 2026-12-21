@@ -1111,7 +1111,7 @@ export namespace Message {
     }
     signal?.throwIfAborted()
     for (const [message, segments] of userSegments) message.parts = segments.flat()
-    const tools = Object.fromEntries(Array.from(toolNames).map((toolName) => [toolName, { toModelOutput }]))
+    const tools = Object.fromEntries(Array.from(toolNames).map((toolName) => [toolName, { inputSchema: ToolInput, toModelOutput }]))
 
     // Reasoning blocks intentionally pass through unchanged. An earlier
     // attempt stripped reasoning from every assistant message except the
@@ -1132,7 +1132,6 @@ export namespace Message {
     // Net: pass-through wins on cost AND correctness. Don't strip.
 
     const messages = await convertToModelMessages(result, {
-      //@ts-expect-error (convertToModelMessages expects a ToolSet but only actually needs tools[name]?.toModelOutput)
       tools,
     })
     signal?.throwIfAborted()

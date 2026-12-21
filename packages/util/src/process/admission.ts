@@ -45,7 +45,9 @@ export async function spawnWithAdmissionControls(
   if (immediate) throw immediate
   const controls = createProcessControlLease(request)
   const { signal: _signal, deadlineAt: _deadlineAt, ...physicalRequest } = request
-  const pending = Promise.resolve().then(() => spawner({ ...physicalRequest, controlSignal: controls.signal }))
+  const pending = Promise.resolve().then(() =>
+    spawner({ ...physicalRequest, controlSignal: controls.signal, ...options }),
+  )
   // Attach the cleanup owner before racing. The caller's budget limits only
   // its wait, never the lifetime of the physical disposal and settlement join.
   let decide!: (owner: "admitted" | "cleanup") => void
