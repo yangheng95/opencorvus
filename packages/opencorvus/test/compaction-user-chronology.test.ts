@@ -636,13 +636,26 @@ test("checkpoint publication validates each captured owner in the same session w
       const history = await CompactionPolicyCase.history({ target, project: project.path })
       const one = await arrangeOwners(history, 1)
       const batch = await arrangeOwners(history, 8)
-      const reads = async (sample: typeof one) => {
-        using statements = spyOn(Database.Client().$client, "prepare")
+      const publishBatch = async (sample: typeof one) => {
+        const matching = MessageStore.matching
+        let reads = 0
+        // Sample only the synchronous source lookup, excluding publication effects on the shared connection.
+        using lookup = spyOn(MessageStore, "matching").mockImplementation((input) => {
+          using statements = spyOn(Database.Client().$client, "prepare")
+          const result = matching(input)
+          reads += statements.mock.calls.filter(([query]) => /^select /i.test(query)).length
+          return result
+        })
         const published = await sample.publish()
         expect(published.part.covered_parts).toEqual(sample.coverage)
-        return statements.mock.calls.filter(([query]) => /^select /i.test(query)).length
+        expect(lookup.mock.calls).toEqual([[{
+          sessionID: sample.info.sessionID,
+          messageIDs: sample.coverage.map((owner) => owner.messageID),
+          partIDs: sample.coverage.flatMap((owner) => owner.parts.map((part) => part.partID)),
+        }]])
+        return reads
       }
-      const baseline = await reads(one)
+      const baseline = await publishBatch(one)
       const first = batch.coverage[0]!
       const misplaced = batch.coverage[1]!.parts[0]!
       await expect(batch.publish([{ ...first, parts: [misplaced] }])).rejects.toMatchObject({
@@ -652,7 +665,7 @@ test("checkpoint publication validates each captured owner in the same session w
         name: "CompactionCoverageIntegrityError", data: { messageID: one.coverage[0]!.messageID },
       })
       expect(baseline).toBeGreaterThan(0)
-      expect(await reads(batch)).toEqual(baseline)
+      expect(await publishBatch(batch)).toEqual(baseline)
       Database.close()
       const reloaded = await MessageStore.get({ sessionID: batch.info.sessionID, messageID: batch.info.id })
       expect(reloaded.parts.find(part => part.type === "compaction")?.covered_parts).toEqual(batch.coverage)
