@@ -98,6 +98,7 @@ test("the current writer reports the typed error for an invalid legacy mutation 
   await Instance.provide({
     directory: project.path,
     fn: async () => {
+      await configureBuildProject()
       using _spies = await installPhysicalBuildSpies()
       const fixture = await createProductionFixture(project.path, "Legacy evolution identity")
       const id = `art_evolution_mutation_${"a".repeat(64)}`
@@ -163,6 +164,21 @@ afterEach(async () => {
   }
 })
 
+async function configureBuildProject() {
+  await Config.updateProjectPatch({
+    prompt_profile: { active: "base" },
+    model: `${modelRef.providerID}/${modelRef.modelID}`,
+    provider: {
+      [modelRef.providerID]: {
+        npm: providerModel().api.npm,
+        api: providerModel().api.url,
+        options: { apiKey: "owned-build-test-participant" },
+        models: { [modelRef.modelID]: { name: providerModel().name, limit: providerModel().limit } },
+      },
+    },
+  })
+}
+
 async function createProductionTask(
   projectPath: string,
   title: string,
@@ -176,18 +192,6 @@ async function createProductionTask(
     source: "user-upload"
   }> = [],
 ) {
-  await Config.updateProjectPatch({
-    prompt_profile: { active: "base" },
-    model: `${modelRef.providerID}/${modelRef.modelID}`,
-    provider: {
-      [modelRef.providerID]: {
-        npm: providerModel().api.npm,
-        api: providerModel().api.url,
-        options: { apiKey: "owned-build-test-participant" },
-        models: { [modelRef.modelID]: { name: providerModel().name, limit: providerModel().limit } },
-      },
-    },
-  })
   const config = Config.mergeOverlay(await EffectiveConfig.snapshotCurrent(), {
     prompt_profile: { active: "base" },
     model: `${modelRef.providerID}/${modelRef.modelID}`,
@@ -411,7 +415,14 @@ async function executeProductionBuild(input: {
 }
 
 async function withBootstrappedProject<R>(directory: string, fn: () => R): Promise<Awaited<R>> {
-  return await Instance.provide({ directory, init: InstanceBootstrap, fn })
+  return await Instance.provide({
+    directory,
+    init: InstanceBootstrap,
+    fn: async () => {
+      await configureBuildProject()
+      return fn()
+    },
+  })
 }
 
 async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; realProcessor?: boolean }) {
