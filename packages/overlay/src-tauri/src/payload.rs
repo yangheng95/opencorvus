@@ -51,7 +51,17 @@ const EMBEDDED_PAYLOAD_LEASE_DIR: &str = ".opencorvus-sidecar-leases";
 const EMBEDDED_PAYLOAD_LEASE_SUFFIX: &str = ".lock";
 
 pub(crate) struct EmbeddedPayloadLease {
-    _file: fs::File,
+    file: fs::File,
+}
+
+impl Drop for EmbeddedPayloadLease {
+    fn drop(&mut self) {
+        // Closing a handle alone can leave a lock held by a transient duplicate
+        // during process creation. Independent leases use separately opened handles.
+        if let Err(error) = FileExt::unlock(&self.file) {
+            eprintln!("overlay: [payload_unlock_failed] {error}");
+        }
+    }
 }
 
 pub(crate) struct ResolvedEmbeddedServer {
@@ -79,7 +89,7 @@ fn open_embedded_payload_lock(path: &Path) -> Result<fs::File, String> {
         })
 }
 
-fn acquire_embedded_payload_lifecycle_lock(parent: &Path) -> Result<fs::File, String> {
+fn acquire_embedded_payload_lifecycle_lock(parent: &Path) -> Result<EmbeddedPayloadLease, String> {
     let path = parent.join(EMBEDDED_PAYLOAD_LIFECYCLE_LOCK_FILE);
     let file = open_embedded_payload_lock(&path)?;
     FileExt::lock(&file).map_err(|err| {
@@ -88,7 +98,7 @@ fn acquire_embedded_payload_lifecycle_lock(parent: &Path) -> Result<fs::File, St
             path.to_string_lossy()
         )
     })?;
-    Ok(file)
+    Ok(EmbeddedPayloadLease { file })
 }
 
 pub(crate) fn acquire_embedded_payload_lease(
@@ -110,7 +120,7 @@ pub(crate) fn acquire_embedded_payload_lease(
             path.to_string_lossy()
         )
     })?;
-    Ok(EmbeddedPayloadLease { _file: file })
+    Ok(EmbeddedPayloadLease { file })
 }
 
 fn collect_stale_embedded_payloads(
@@ -185,7 +195,11 @@ fn collect_stale_embedded_payloads(
 
         let lease_file = open_embedded_payload_lock(&lease_path)?;
         match FileExt::try_lock(&lease_file) {
-            Ok(()) => removable_payloads.push((entry.path(), lease_path, lease_file)),
+            Ok(()) => removable_payloads.push((
+                entry.path(),
+                lease_path,
+                EmbeddedPayloadLease { file: lease_file },
+            )),
             Err(TryLockError::WouldBlock) => continue,
             Err(TryLockError::Error(err)) => {
                 return Err(format!(
@@ -558,6 +572,9 @@ mod tests {
             .expect("current payload lease should be acquired");
         let active_lease = acquire_embedded_payload_lease(&parent, active_name)
             .expect("active payload lease should be acquired");
+        let peer = acquire_embedded_payload_lease(&parent, active_name)
+            .expect("second server should hold its own lease");
+        let duplicate = peer.file.try_clone().expect("duplicate file handle");
         drop(
             acquire_embedded_payload_lease(&parent, removable_name)
                 .expect("removable payload should participate in the lease protocol"),
@@ -574,17 +591,44 @@ mod tests {
         assert!(parent.join(active_name).is_dir());
         assert!(parent.join(unproven_name).is_dir());
         assert!(parent.join(unrelated_name).is_dir());
-        assert!(!parent.join(unpublished_name).exists());
-        assert!(!parent.join(removable_name).exists());
-        assert!(!embedded_payload_lease_path(&parent, removable_name).exists());
-        assert!(embedded_payload_lease_path(&parent, active_name).is_file());
-        assert!(!embedded_payload_lease_path(&parent, unproven_name).exists());
+        let children = |directory: &Path| {
+            let mut names = fs::read_dir(directory)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect::<Vec<_>>();
+            names.sort();
+            names
+        };
+        let lease_dir = parent.join(EMBEDDED_PAYLOAD_LEASE_DIR);
+        assert_eq!(
+            children(&lease_dir),
+            ["sidecar-active.lock", "sidecar-current.lock"]
+        );
 
         drop(active_lease);
+        let probe = open_embedded_payload_lock(&embedded_payload_lease_path(&parent, active_name))
+            .expect("open the peer's lease");
+        assert!(matches!(
+            FileExt::try_lock(&probe),
+            Err(TryLockError::WouldBlock)
+        ));
+        drop(probe);
+        drop(peer);
         let removed = collect_stale_embedded_payloads(&parent, current_name)
             .expect("released protocol payload should be collectible");
         assert_eq!(removed, vec![parent.join(active_name)]);
-        assert!(!parent.join(active_name).exists());
+        drop(duplicate);
+        assert_eq!(children(&lease_dir), ["sidecar-current.lock"]);
+        assert_eq!(
+            children(&parent),
+            [
+                EMBEDDED_PAYLOAD_LEASE_DIR,
+                EMBEDDED_PAYLOAD_LIFECYCLE_LOCK_FILE,
+                current_name,
+                unproven_name,
+                unrelated_name,
+            ]
+        );
         assert!(parent.join(unproven_name).is_dir());
         assert!(parent.join(current_name).is_dir());
 
