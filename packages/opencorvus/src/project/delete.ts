@@ -24,7 +24,12 @@ import { assertBuildObservationCleanupsCompleteInTransaction } from "@/engine/bu
 import { ImplicitProject } from "./implicit-project"
 import { Instance, type ProjectDeletionAdmission } from "./instance"
 import { Project } from "./project"
-import { closeProjectDeletionRegistryAdmission, type ProjectDeletionRegistryAdmission } from "./deletion-registry"
+import {
+  assertProjectDeletionRegistryAdmission,
+  closeProjectDeletionRegistryAdmission,
+  type ProjectDeletionRegistryAdmission,
+} from "./deletion-registry"
+import { ProjectDirectoryAdmission } from "./directory-admission"
 import { ProjectMaintenanceFenceTable, ProjectTable } from "./project.sql"
 import { ProjectRuntimePaths } from "./runtime-paths"
 import { ProjectWorktreeDeletion, type ProjectWorktreeDeletionEntry } from "./worktree-deletion"
@@ -124,10 +129,27 @@ async function planProjectRootRemoval(target: string, label: string): Promise<Pr
 }
 
 async function stageProjectRootRemoval(
-  plan: ProjectDeletionCleanupPlan["manifest"]["targets"][number],
+  cleanupPlan: ProjectDeletionCleanupPlan,
+  index: number,
+  registryAdmission: ProjectDeletionRegistryAdmission,
+  directoryAdmissions: ProjectDeletionDirectoryAdmissions,
 ): Promise<boolean> {
+  const plan = cleanupPlan.manifest.targets[index]!
+  const move = () => Filesystem.renameDurableNoReplace(plan.source, plan.quarantine)
   try {
-    await Filesystem.renameDurableNoReplace(plan.source, plan.quarantine)
+    if (process.platform === "win32" && plan.occurrence) {
+      // A descendant handle can block a directory move. Waiting is safe only
+      // while the original source and every deletion authority still agree.
+      await Filesystem.withTransientRenameRetry(move, async () => {
+        await assertProjectDeletionCleanupPlanCurrent(cleanupPlan, index)
+        Database.readSnapshot((db) => {
+          assertProjectDeletionRegistryAdmission(db, registryAdmission)
+          for (const token of directoryAdmissions) ProjectDirectoryAdmission.assertOwned(db, token)
+        })
+      })
+    } else {
+      await move()
+    }
     return projectDeletionCleanupTargetStaged(plan)
   } catch (error) {
     const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
@@ -466,9 +488,9 @@ export async function deleteProject(
     })
     directoryAdmissions = await acquireProjectDeletionDirectoryAdmissions(cleanupPlan)
     await assertProjectDeletionCleanupPlanCurrent(cleanupPlan)
-    for (const plan of cleanupPlan.manifest.targets) {
+    for (const [index, plan] of cleanupPlan.manifest.targets.entries()) {
       stagedPlans.push(plan)
-      if (!(await stageProjectRootRemoval(plan))) stagedPlans.pop()
+      if (!(await stageProjectRootRemoval(cleanupPlan, index, registryAdmission, directoryAdmissions))) stagedPlans.pop()
     }
     const finalTaskIDs = projectTaskIDs(projectID)
     if (finalTaskIDs.length !== taskIDs.length || finalTaskIDs.some((taskID) => !taskIDs.includes(taskID))) {

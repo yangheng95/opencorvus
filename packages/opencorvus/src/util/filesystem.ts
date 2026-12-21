@@ -346,9 +346,17 @@ export namespace Filesystem {
    * The operation does not switch to a copy/delete path, so publication stays atomic.
    */
   export async function renameAfterTransientContention(source: string, target: string): Promise<void> {
+    return withTransientRenameRetry(() => rename(source, target))
+  }
+
+  export async function withTransientRenameRetry(
+    move: () => Promise<void>,
+    beforeRetry?: () => Promise<void>,
+  ): Promise<void> {
     for (let attempt = 1; attempt <= Flag.OPENCORVUS_FILESYSTEM_RENAME_ATTEMPTS; attempt += 1) {
+      if (attempt > 1) await beforeRetry?.()
       try {
-        await rename(source, target)
+        await move()
         return
       } catch (error) {
         const code =
