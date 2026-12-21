@@ -263,11 +263,10 @@ export const CapabilitySearchInput = z
   .object({
     queries: z.array(z.string().max(500)).max(CAPABILITY_SEARCH_MAX_ITEMS).default([""]),
     kinds: z.array(CapabilityKind).max(20).optional().describe(
-      "Optional filter, including for exact names. Omit to search all authorized kinds. " +
-      "tool includes built-in tools and project Genome micro-tools. mcp_tool is only for tools from MCP servers.",
+      "Filters exact names too. Omit for all authorized kinds. tool: built-ins and Genome micro-tools. mcp_tool: MCP servers.",
     ),
-    next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-owner filters"),
-    owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs"),
+    next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional(),
+    owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional(),
     exact_refs: z
       .array(
         CapabilityRef.refine((ref) => ref.kind !== "capability_set", {
@@ -277,7 +276,7 @@ export const CapabilitySearchInput = z
       .max(CAPABILITY_SEARCH_MAX_ITEMS)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
-    auto_reveal: z.boolean().optional().describe("For queries without exact_refs, true also activates fuzzy matches and false only browses. Default is exact names only."),
+    auto_reveal: z.boolean().optional().describe("Without exact_refs, activate exact names by default, fuzzy too if true, browse only if false."),
     limit: numericInput(z.number().int().min(1).max(CAPABILITY_SEARCH_MAX_ITEMS)).optional(),
   })
   .strict()

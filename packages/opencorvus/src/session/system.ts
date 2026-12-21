@@ -371,9 +371,9 @@ export namespace SystemPrompt {
       "",
       mission
         ? "Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect `<available_skills>` before planning."
-        : "For optional Skills, start from the user's instructions, project memory and actual task inputs. Do the work directly when these already tell you how. Even an exact match to scope or request cues only indicates relevance. Load a Skill only when it supplies a method for a specific operation you cannot reliably perform from these sources. Checking a known convention again, a missing fact, or a shared subject or format does not justify a load. Respect the listed request intents. Saving, copying or moving unchanged bytes is ordinary file handling. Format Skills apply when working on the contents.",
-      `For a required ${label}, reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow the instructions and supporting passages still in context. Load needed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
-      `For each new user directive \`@${directive}("<exact-name>")\`, you must call \`${toolID}\` with that exact name ${
+        : "Select Skills by the requested operation. Use user instructions, project memory and task inputs first. Load optional Skills only for a missing method within the listed intents. Matching cues, shared topics, known conventions or missing facts alone are insufficient. Format Skills apply when working on the contents. Unchanged file transfers need none.",
+      `Reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow retained instructions and load missing or changed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
+      `On each new \`@${directive}("<exact-name>")\` directive, call \`${toolID}\` with that name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"
           : "before planning, delegation, or execution"
