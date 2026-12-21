@@ -6,6 +6,7 @@ import { Log } from "../../util/log"
 import { Message } from "../message"
 import { recordOperatorInputStop } from "../completed-reply"
 import { SessionStatus } from "../status"
+import type { SessionWakeHub } from "../wake-hub"
 import {
   ExecutionCancellationError,
   cancellationReasonText,
@@ -48,6 +49,7 @@ export class SessionPromptReplyError extends Error {
 
 export namespace SessionPromptState {
   export const log = Log.create({ service: "session.prompt" })
+  export const IDLE_CHAT_LIMITS = { prompts: 8, messageReceipts: 128 } as const
   export type ResultMode = DirectoryResultMode
 
   class BusyError extends Error {
@@ -385,7 +387,7 @@ export namespace SessionPromptState {
     owner.throwIfAborted()
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
-    match.standby = false
+    match.standby = undefined
     SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
     SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
   }
@@ -394,15 +396,56 @@ export namespace SessionPromptState {
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (match && !match.terminating && !owner.aborted) {
       SessionPromptOwner.setExecutionInput(match.durableOwner, null)
-      match.standby = options?.idle === true
+      match.standby = options?.idle ? {} : undefined
     }
     SessionStatus.clearContinuingPromptGeneration(sessionID, owner)
     return SessionStatus.set(sessionID, { type: "idle" }, { promptGenerationOwner: owner })
   }
 
-  export function leaveStandby(sessionID: string, owner: AbortSignal): void {
+  // A standby loop outlives the Project instance. Bound warm chat loops using
+  // the existing owner registry, without a second queue or per-chat timers.
+  export function retainIdleChat(sessionID: string, owner: AbortSignal, wait: SessionWakeHub.IdleWait) {
+    const current = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
+    if (!current?.standby || current.terminating || owner.aborted) return
+    current.standby.wait = wait
+    if (processSettlementGate) return
+    const idle = [...sessionDirectoryIndex.keys()].flatMap(id => {
+      const match = existingStateEntryBySessionID(id)?.promptState[id]
+      if (!match?.standby?.wait || !isIdleStandbyEntry(id, match)) return []
+      return [{ id, match, wait: match.standby.wait }]
+    })
+    // Message receipts must remain exact for the entire live generation.
+    // Release that generation at an idle boundary instead of trimming its set.
+    let excess = idle.length - IDLE_CHAT_LIMITS.prompts
+    for (const item of idle.sort((a, b) => a.match.timeUpdated - b.match.timeUpdated)) {
+      const { id, match } = item
+      if (match.messageIDs.size < IDLE_CHAT_LIMITS.messageReceipts && (excess <= 0 || id === sessionID)) continue
+      if (promptStartReservations.has(id) || promptSettlementReservations.has(id)) continue
+      try {
+        const claimed = Database.immediateTransaction(db => {
+          const durable = SessionPromptOwner.currentInTransaction(db, id)
+          if (!durable || durable.generation !== match.durableOwner.generation ||
+              durable.active_input_message_id || durable.inbox_closing || durable.inbox_wake_seq ||
+              item.wait.isReady()) return false
+          // Normal close transfers a concurrent inbox wake to the successor.
+          SessionPromptOwner.beginInboxClose(id, durable.generation, "finish")
+          return true
+        })
+        if (!claimed) continue
+        match.terminating = "closing"
+        match.standby = undefined
+        item.wait.finish()
+        excess--
+      } catch (error) {
+        log.warn("could not release idle chat prompt", { sessionID: id, error })
+      }
+    }
+  }
+
+  export function leaveStandby(sessionID: string, owner: AbortSignal) {
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
-    if (match) match.standby = false
+    if (match) match.standby = undefined
+    return match?.terminating === "closing" && !owner.aborted
   }
 
   export function bindMessageOwner(sessionID: string, messageID: string, owner: AbortSignal): void {
@@ -450,7 +493,7 @@ export namespace SessionPromptState {
       return Promise.reject(new Error(`Session ${sessionID} prompt owner missing during attach`))
     }
     if (match.terminating) return Promise.reject(new BusyError(sessionID))
-    match.standby = false
+    match.standby = undefined
     publishPromptOwnerCapture(sessionID, match, false)
     if (match.abort.signal.aborted || match.timeCancelled !== undefined) {
       if (!match.cancellation) {
@@ -488,7 +531,7 @@ export namespace SessionPromptState {
   export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match || match.abort.signal !== owner) return false
-    match.standby = false
+    match.standby = undefined
     if (!match.terminating && !match.cancellation) SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation, "finish")
     match.terminating ??= "closing"
     return true
@@ -953,7 +996,7 @@ export namespace SessionPromptState {
     options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
   ): CancellationReceipt {
     log.info("cancel", { sessionID })
-    match.standby = false
+    match.standby = undefined
     if (match.cancellation) {
       const receipt = cancellationReceipts.get(sessionID)
       if (receipt?.owner === match.abort.signal) {

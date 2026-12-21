@@ -3,6 +3,7 @@
 - [共享工作区的 Git 索引恢复与提交保护](2026-12-21-shared-git-index-recovery.md)
 - [OpenCorvus 0.3.3 正式版与 Office 交付复验](2026-12-21-release-0.3.3.md)
 - [OpenCorvus 0.3.2 正式版发布](2026-12-21-release-0.3.2.md)
+- [看板尾延迟与跨轮会话内存](2026-12-21-board-latency-and-session-retention.md)
 - [完整产物校验、控制看板与隔离长测](2026-12-21-full-verification-board-and-24h.md)
 - [长任务资源、工程恢复与诊断投影治理](2026-12-21-runtime-resource-retention.md)
 

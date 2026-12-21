@@ -33,6 +33,10 @@ export type SessionWakeNotification = { source: SessionWakeSource }
  * bounded deadline re-arming, and abort cleanup across all session wake paths.
  */
 export namespace SessionWakeHub {
+  export type IdleWait = {
+    isReady: () => boolean
+    finish: () => void
+  }
   /** Recheck a peer that can exit without publishing a final database change. */
   export const PEER_LIVENESS_INTERVAL_MS = 250
   /** Max signed 32-bit timer delay supported by Node.js/Bun `setTimeout` (~24.85d). */
@@ -219,6 +223,7 @@ export namespace SessionWakeHub {
     abort?: AbortSignal
     wakeAt?: number
     isReady: (notification?: SessionWakeNotification) => boolean
+    onIdle?: (wait: IdleWait) => void
   }): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const signal = input.abort && AbortSignal.any([input.abort])
@@ -275,6 +280,10 @@ export namespace SessionWakeHub {
       scheduleWakeDeadline()
 
       check()
+      if (!settled) input.onIdle?.({
+        isReady: () => settled || input.isReady(),
+        finish: () => settle(),
+      })
     })
   }
 

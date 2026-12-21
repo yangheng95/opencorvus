@@ -4,6 +4,7 @@ import { Message } from "../message"
 import { ExecutionCancellationError } from "./cancellation"
 import { type ManagedWorktreeSessionOwnerAuthority } from "@/worktree/managed-session-owner"
 import { SessionPromptOwner } from "./owner"
+import type { SessionWakeHub } from "../wake-hub"
 
 export type ResultMode = "reply" | "summary"
 
@@ -25,7 +26,7 @@ export type PromptState = Record<
     finish(error?: unknown): void
     reusable: Promise<void>
     reuse(): void
-    standby?: boolean
+    standby?: { wait?: SessionWakeHub.IdleWait }
     terminating?: "closing" | "releasing"
     cancellationSettlementRequired?: boolean
     timeCreated: number

@@ -4936,6 +4936,7 @@ import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-
 import { BUS_RETENTION_V20_DDL } from "./migrations/bus-retention-v20"
 import { RSI_CONVERSATION_V22_DDL } from "./migrations/rsi-conversation-v22"
 import { CHANNEL_DELIVERY_V24_DDL } from "./migrations/channel-delivery-v24"
+import { INCIDENT_INDEX_V25_DDL } from "./migrations/incident-index-v25"
 import { MCP_APP_CALL_BINDING_DDL } from "./migrations/mcp-app-call-binding-and-retire-memory-embedding-v23"
 import { RSI_EVALUATION_V18_DDL } from "./migrations/rsi-evaluation-v18"
 import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
@@ -4951,4 +4952,5 @@ export const SCHEMA_DDL = [
   RSI_CONVERSATION_V22_DDL,
   MCP_APP_CALL_BINDING_DDL,
   CHANNEL_DELIVERY_V24_DDL,
+  INCIDENT_INDEX_V25_DDL,
 ].join("\n\n")

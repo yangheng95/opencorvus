@@ -134,7 +134,7 @@ export namespace SessionStatus {
   // many occurrences; one occurrence's terminal fact must never seal another.
   type ExecutionOccurrence = {
     inputMessageID: string
-    owner?: AbortSignal
+    owner?: WeakRef<AbortSignal>
     orderKey?: string
     precedingTerminalID?: string | null
     status?: Info
@@ -143,7 +143,20 @@ export namespace SessionStatus {
   const executionOccurrences: Record<string, ExecutionOccurrence> = {}
   const activityMonitors: Record<string, StreamActivityMonitor> = {}
   const promptGenerationOwners: Record<string, AbortSignal> = {}
-  const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
+  // The live owner above keeps its signal. A status receipt only needs to
+  // recognize a caller that still holds that exact generation.
+  const finishedPromptGenerationOwners: Record<string, WeakRef<AbortSignal>> = {}
+  const generationRefs = new WeakMap<AbortSignal, WeakRef<AbortSignal>>()
+
+  // A publication may roll back after release, even after the underlying
+  // signal was collected. Compare stable identities, never two empty derefs.
+  function generationRef(owner: AbortSignal) {
+    const existing = generationRefs.get(owner)
+    if (existing) return existing
+    const ref = new WeakRef(owner)
+    generationRefs.set(owner, ref)
+    return ref
+  }
   const continuingPromptOwners: Record<string, AbortSignal> = {}
   const publications: Record<string, { status: Info; taskID?: string; completion: Promise<void> }> = {}
   const dispatchChain = Context.create<{ statuses: readonly Info[]; initial?: ExecutionOccurrence }>("session-status-dispatch")
@@ -274,9 +287,10 @@ export namespace SessionStatus {
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
     settledSessionOrder.delete(sessionID)
     const current = executionOccurrences[sessionID]
-    if (current?.inputMessageID === inputMessageID && current.owner === owner) return
+    const ref = owner && generationRef(owner)
+    if (current?.inputMessageID === inputMessageID && current.owner === ref) return
     const orderKey = verifyExecutionInput(sessionID, inputMessageID)
-    executionOccurrences[sessionID] = { inputMessageID, owner, orderKey }
+    executionOccurrences[sessionID] = { inputMessageID, owner: ref, orderKey }
     delete activityMonitors[sessionID]
     notifySettlementWaiters(sessionID)
   }
@@ -285,7 +299,7 @@ export namespace SessionStatus {
     const occurrence = executionOccurrences[sessionID]
     if (!occurrence) return undefined
     const { inputMessageID, owner, status } = occurrence
-    return { inputMessageID, owner, status }
+    return { inputMessageID, owner: owner?.deref(), status }
   }
 
   /** Wait for one exact input-message generation to leave streaming/retry. */
@@ -296,7 +310,7 @@ export namespace SessionStatus {
   }): Promise<void> {
     const settled = () => {
       const occurrence = executionOccurrences[input.sessionID]
-      if (!occurrence || occurrence.inputMessageID !== input.inputMessageID || occurrence.owner !== input.owner) {
+      if (!occurrence || occurrence.inputMessageID !== input.inputMessageID || occurrence.owner?.deref() !== input.owner) {
         return true
       }
       return !isExecuting(getExecution(input.sessionID, input.inputMessageID))
@@ -332,7 +346,7 @@ export namespace SessionStatus {
   /** Publish the accepted boundary of this prompt owner's exact execution occurrence. */
   export function settleAcceptedExecutionOccurrence(sessionID: string, owner: AbortSignal): Promise<void> {
     const occurrence = executionOccurrences[sessionID]
-    if (!occurrence || occurrence.owner !== owner) return Promise.resolve()
+    if (!occurrence || occurrence.owner?.deref() !== owner) return Promise.resolve()
     return set(sessionID, { type: "idle" }, { promptGenerationOwner: owner, inputMessageID: occurrence.inputMessageID })
   }
 
@@ -350,7 +364,7 @@ export namespace SessionStatus {
     if (continuingPromptOwners[sessionID] === owner) delete continuingPromptOwners[sessionID]
     if (promptGenerationOwners[sessionID] !== owner) return
     delete promptGenerationOwners[sessionID]
-    finishedPromptGenerationOwners[sessionID] = owner
+    finishedPromptGenerationOwners[sessionID] = generationRef(owner)
     clearReleasedActivity(sessionID)
     touchSettledSession(sessionID)
   }
@@ -463,7 +477,7 @@ export namespace SessionStatus {
       ((promptOwner && options?.promptGenerationOwner !== promptOwner) ||
         (!promptOwner &&
           options?.promptGenerationOwner &&
-          options.promptGenerationOwner !== finishedPromptGenerationOwners[sessionID]))
+          options.promptGenerationOwner !== finishedPromptGenerationOwners[sessionID]?.deref()))
     ) {
       return
     }
@@ -513,7 +527,7 @@ export namespace SessionStatus {
     if (!previous || occurrence) {
       executionOccurrences[sessionID] = {
         inputMessageID,
-        owner: occurrence ? occurrence.owner : options?.promptGenerationOwner,
+        owner: occurrence ? occurrence.owner : options?.promptGenerationOwner && generationRef(options.promptGenerationOwner),
         orderKey,
         taskID: options?.taskID,
         status: restored ?? parsedStatus,

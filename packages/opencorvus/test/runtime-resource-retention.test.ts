@@ -12,6 +12,10 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
+import { SessionLoop } from "@/session/loop"
+import { SessionPromptState } from "@/session/prompt/state"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { withTimeout } from "@/util/await-with-timeout"
 import { recoverTaskArtifactsDuringBootstrap } from "@/task-artifact/recovery"
 import { withTaskArtifactPublication } from "@/task-artifact/store"
 import { compileBoard, compileConversationBoard } from "@/workbench/board"
@@ -65,6 +69,11 @@ test("control and conversation readers project bounded incidents with exact evid
       expect(incident.message!.length).toBeLessThan(1024)
     }
     const event = ProtocolStore.latestTaskEvent(taskID, "task.infrastructure.failed")!
+    const preview = task.artifacts.find(item => item.id === artifactID)!.payload
+    expect(preview?.operation).toBe("collect-git-workspace")
+    expect(preview?.reason).toMatch(/terminal timeout$/)
+    expect(task.processIncidents.find(item => item.id === artifactID)?.message)
+      .toBe(`collect-git-workspace: ${preview!.reason}`)
     expect(event.payload).toMatchObject({ details: expect.stringMatching(/^git add failed [\s\S]+terminal timeout$/) })
     expect(JSON.stringify(event.payload).length).toBeLessThan(24_000)
     expect(findArtifact({ taskID, artifactID })?.payload).toMatchObject({ reason })
@@ -98,6 +107,47 @@ test("control board budgets escaped UTF-8 previews and preserves every exact art
       .toMatchObject({ context: { rows: Array(8).fill(detail) } })
   } })
 }, 90_000)
+
+test("idle chat pressure honors an admission reservation and reopens an older conversation on its next input", async () => {
+  await using project = await memoryProject("idle-pressure")
+  const model = { providerID: "resource-local", modelID: "controlled-stream" }
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptDeltas: [{ content: "Ready" }] })
+  try {
+    await writeControlledProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const chat = async (sessionID: string, text: string) => {
+        const parked = Promise.withResolvers<string>()
+        using observer = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+        const reply = await SessionPrompt.prompt({
+          sessionID, author: "user", agent: "work", model, parts: [{ type: "text", text }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        expect(await withTimeout(parked.promise, 10_000, "chat standby")).toBe(sessionID)
+        provider.requests.length = 0
+      }
+      const open = async (title: string) => {
+        const session = await Session.create({ kind: "assistant", title })
+        await chat(session.id, title)
+        return session.id
+      }
+      const first = await open("Reserved")
+      const firstGeneration = SessionPromptOwner.current(first)!.generation
+      using reservation = SessionPromptState.claimPromptStartReservation(first)
+      const second = await open("Reusable")
+      const finished = SessionPromptState.waitForFinish(second, project.path)
+      for (let i = 0; i < SessionPromptState.IDLE_CHAT_LIMITS.prompts - 1; i++) await open("More " + i)
+      await withTimeout(finished, 10_000, "old idle owner release")
+      expect(SessionPromptState.localPromptOccupancy(second)).toEqual({ status: "unowned" })
+      expect(SessionPromptOwner.current(first)?.generation).toBe(firstGeneration)
+      await chat(second, "Continue in this conversation")
+      expect(SessionPromptState.localPromptOccupancy(second)).toEqual({
+        status: "idle_standby", generation: SessionPromptOwner.current(second)!.generation,
+      })
+    } })
+  } finally {
+    provider.server.stop(true)
+  }
+}, 120_000)
 
 test("settled streamed turns retain a bounded number of live cancellation signals", async () => {
   await using project = await memoryProject("stream-lifetime")

@@ -240,6 +240,7 @@ export namespace SessionLoop {
     sessionID: string
     abort: AbortSignal
     afterOrderKey: string
+    ordinaryChat?: boolean
     waitingControlID?: string
     observedRuntimeContract?: RuntimeContract
     wakeAt?: number
@@ -249,11 +250,15 @@ export namespace SessionLoop {
     log.info("entering standby", { sessionID: input.sessionID })
     touch(input.sessionID)
     const contract = SessionRuntimeContractStore.get(input.sessionID)
-    const waitForWake = waitForUserMessage(input)
+    let pending: SessionWakeHub.IdleWait | undefined
+    const waitForWake = waitForUserMessage(input, wait => { pending = wait })
     await SessionPromptState.enterStandby(input.sessionID, input.abort, {
       idle: input.waitingControlID === undefined,
     })
     if (contract) SessionRuntimeContractStore.settleConsumedWake(input.sessionID, contract)
+    if (pending && input.ordinaryChat && !contract && !input.waitingControlID) {
+      SessionPromptState.retainIdleChat(input.sessionID, input.abort, pending)
+    }
     await standbyObserverForTest?.(input.sessionID)
     return { waitForWake }
   }
@@ -796,6 +801,7 @@ export namespace SessionLoop {
                     sessionID,
                     abort,
                     afterOrderKey: timelineMessageOrderKey(lastAssistant),
+                    ordinaryChat: session.kind === "assistant" && !session.parentID,
                   })
                   return { kind: "break", result: { type: "standby", waitForWake } }
                 }
@@ -1095,7 +1101,7 @@ export namespace SessionLoop {
           if (outcome.type === "stop") break
           standby = outcome
           await lifecycle.runOutside(async () => outcome.waitForWake)
-          SessionPromptState.leaveStandby(sessionID, abort)
+          if (SessionPromptState.leaveStandby(sessionID, abort)) break
           if (abort.aborted) {
             await runInActiveInstance(finalizePrompt)
             break
@@ -1154,7 +1160,7 @@ export namespace SessionLoop {
     return firstResult
   }
 
-  function waitForUserMessage(input: StandbyInput): Promise<void> {
+  function waitForUserMessage(input: StandbyInput, onIdle?: (wait: SessionWakeHub.IdleWait) => void): Promise<void> {
     const { sessionID, abort, afterOrderKey, waitingControlID, observedRuntimeContract } = input
     const observedRuntimeWake =
       shouldRunRuntimeContractTurn(sessionID) && SessionRuntimeContractStore.get(sessionID) === observedRuntimeContract
@@ -1165,6 +1171,7 @@ export namespace SessionLoop {
 
     return SessionWakeHub.waitUntil({
       sessionID,
+      onIdle,
       abort,
       wakeAt: input.wakeAt,
       waitingControlID,

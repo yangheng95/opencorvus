@@ -27,6 +27,7 @@ import {
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { Database, and, desc, eq, getColumns, inArray, sql } from "@/storage/db"
+import { INCIDENT_INDEX, INCIDENT_MESSAGE_LIMIT, INCIDENT_PAYLOAD_SQL } from "@/storage/migrations/incident-index-v25"
 import { CONVERSATION_TAIL_MESSAGE_LIMIT, conversationExecutionWindow } from "@/conversation/history-window"
 import { timelineOrderKey } from "@/timeline/order"
 import { compileBrief } from "./brief"
@@ -55,22 +56,6 @@ const BOARD_SUMMARY_LIMIT = 4000
 const BOARD_ARTIFACT_STRING_LIMIT = 1200
 const BOARD_ARTIFACT_ARRAY_LIMIT = 8
 const BOARD_ARTIFACT_OBJECT_DEPTH_LIMIT = 3
-const INCIDENT_MESSAGE_LIMIT = 640
-
-// Clip before the SQLite driver materializes all historic failures in JS.
-// Exact artifact readers and process recovery context retain the original data.
-function boardPayload() {
-  const a = EngineArtifactTable
-  const reason = sql`json_extract(${a.payload}, '$.reason')`
-  const side = Math.floor((INCIDENT_MESSAGE_LIMIT - 48) / 2)
-  return sql`CASE WHEN ${a.kind} = 'task-infrastructure-error' AND ${a.payload_bytes} > ${INCIDENT_MESSAGE_LIMIT}
-    THEN CASE WHEN json_type(${a.payload}, '$.reason') = 'text' AND length(${reason}) > ${INCIDENT_MESSAGE_LIMIT}
-      THEN json_set(${a.payload}, '$.reason',
-        substr(${reason}, 1, ${side}) || ' ...[truncated ' || (length(${reason}) - ${2 * side}) ||
-        ' chars]... ' || substr(${reason}, ${-side}))
-      ELSE ${a.payload} END
-    ELSE ${a.payload} END`.mapWith(a.payload)
-}
 
 function artifactPayloadRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {}
@@ -182,7 +167,8 @@ function readTaskFacts(
     ])
     // Keep every fact required by goal/review derivation, even outside the preview window.
     const payload = purpose === "conversation" ? a.payload
-      : sql`CASE WHEN ${facts} OR ${inArray(a.id, recentArtifactIDs(db, task.id))} THEN ${boardPayload()} END`.mapWith(a.payload)
+      : sql`CASE WHEN ${facts} OR (${a.kind} != 'task-infrastructure-error'
+          AND ${inArray(a.id, recentArtifactIDs(db, task.id))}) THEN ${a.payload} END`.mapWith(a.payload)
     return db.select({ ...getColumns(a), payload }).from(a)
       .where(and(eq(a.task_id, task.id), purpose === "conversation" ? facts : undefined))
       .orderBy(a.time_created, a.id).all()
@@ -208,6 +194,14 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
   if (!task) throw new Error(`Task not found: ${taskID}`)
   const { goals, artifacts, fields } = readTaskFacts(task, taskDirectory(task), agentSessions, purpose)
   const { executionProjection } = fields
+  const incidents = readInfrastructureIncidents(task.id)
+  if (purpose === "control") {
+    const recent = new Map(artifacts.slice(-CONVERSATION_TAIL_MESSAGE_LIMIT).map(item => [item.id, item]))
+    for (const row of incidents) {
+      const item = recent.get(row.id)
+      if (item) item.payload = row.payload
+    }
+  }
   const lastSequence = latestTaskProtocolSequence(task.id)
   const interactions = listInteractions(task.id).toReversed()
   const brief = compileBrief(task, goals)
@@ -263,7 +257,7 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
         updated: item.time_updated,
       },
     })),
-    processIncidents: taskProcessIncidents(task.id, executionProjection),
+    processIncidents: taskProcessIncidents(task.id, executionProjection, incidents),
     overview,
     brief: {
       content: brief.content,
@@ -287,7 +281,22 @@ function latestTaskProtocolSequence(taskID: string) {
   )
 }
 
-function taskProcessIncidents(taskID: string, executionProjection: ReturnType<typeof taskExecutionProjectionForTask>) {
+function readInfrastructureIncidents(taskID: string) {
+  const a = EngineArtifactTable
+  return Database.use(db => db.select({
+    id: sql<string>`${a.id}`,
+    payload: sql.raw(INCIDENT_PAYLOAD_SQL).mapWith(a.payload),
+    timeCreated: sql<number>`${a.time_created}`,
+  }).from(sql`${a} INDEXED BY ${sql.raw(INCIDENT_INDEX)}`)
+    .where(sql`${a.task_id} = ${taskID} AND ${a.kind} = 'task-infrastructure-error'`)
+    .orderBy(a.time_created, a.id).all())
+}
+
+function taskProcessIncidents(
+  taskID: string,
+  executionProjection: ReturnType<typeof taskExecutionProjectionForTask>,
+  infrastructureRows: ReturnType<typeof readInfrastructureIncidents>,
+) {
   const streamRows = ProtocolStore.listTaskScopedEventRowsByType(taskID, "session.error", {
     order: "emitted_asc",
   }).map((row) => ({
@@ -324,19 +333,6 @@ function taskProcessIncidents(taskID: string, executionProjection: ReturnType<ty
       emittedAt: row.emittedAt,
     }
   })
-  const infrastructureRows = Database.use((db) =>
-    db
-      .select({
-        id: EngineArtifactTable.id,
-        label: EngineArtifactTable.label,
-        payload: boardPayload(),
-        timeCreated: EngineArtifactTable.time_created,
-      })
-      .from(EngineArtifactTable)
-      .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "task-infrastructure-error")))
-      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
-      .all(),
-  )
   const recoveryInputMessageIDs = new Set<string>()
   const infrastructureIncidents = infrastructureRows.map((row) => {
     const payload = artifactPayloadRecord(row.payload)

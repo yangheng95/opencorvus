@@ -82,7 +82,7 @@ async function lastOpen() {
 }
 
 for (const version of [1, 22] as const) {
-  test(`v${version} replay matches the frozen file and the production opener preserves history through v24`, async () => {
+  test(`v${version} replay matches the frozen file and the production opener preserves history through v25`, async () => {
     const original = await installHistory(version)
     using replay = new SQLite(":memory:")
     for (const step of DATABASE_MIGRATIONS.slice(0, version)) replay.exec((step.ddl ?? step.sql)!)
@@ -93,7 +93,7 @@ for (const version of [1, 22] as const) {
     await Log.init({ print: false })
     Database.Client()
     const receipt = await lastOpen()
-    expect(receipt).toMatchObject({ action: "migrated", from: version, to: 24 })
+    expect(receipt).toMatchObject({ action: "migrated", from: version, to: 25 })
     expect(typeof receipt.backupPath).toBe("string")
     checkHistoricalFile(receipt.backupPath, version, original)
     expect(findInteractiveArtifact({ projectID: "p", sessionID: "ses_history", artifactID: "art_history" }))
@@ -103,7 +103,7 @@ for (const version of [1, 22] as const) {
     fresh.exec(SCHEMA_DDL)
     {
       using upgraded = new SQLite(Database.Path(), { readonly: true })
-      expect(schemaVersion(upgraded)).toBe(24)
+      expect(schemaVersion(upgraded)).toBe(25)
       expect(readSchemaObjectShape(upgraded)).toEqual(readSchemaObjectShape(fresh))
       expect(upgraded.query("PRAGMA foreign_key_check").all()).toEqual([])
       expect(upgraded.query("PRAGMA integrity_check").all()).toEqual([{ integrity_check: "ok" }])
@@ -114,7 +114,7 @@ for (const version of [1, 22] as const) {
         .toEqual([{ name: "memory_chunk" }, { name: "memory_fts" }])
     }
     Database.Client()
-    expect(await lastOpen()).toMatchObject({ action: "validated", from: 24, to: 24 })
+    expect(await lastOpen()).toMatchObject({ action: "validated", from: 25, to: 25 })
   })
 }
 

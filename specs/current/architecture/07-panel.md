@@ -8892,6 +8892,11 @@ uncompressed UTF-8 JSON budget. An omitted preview leaves its locator usable
 for the exact read. Required facts take precedence if they alone exceed the
 budget. Goal and review derivation still reads all relevant historical facts.
 
+Both board readers select infrastructure incidents in time and identity
+order from the versioned SQLite expression index. The control board uses
+those same rows for the recent preview window. Exact reads by locator still
+return the original diagnostic including its recovery context.
+
 The current board contains:
 
 ```text
