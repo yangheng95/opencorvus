@@ -29,13 +29,13 @@ function remoteConfig() {
 }
 
 describe("MCP configure commits the credential before the definition", () => {
-  test("a refreshed Instance admits credentials for the recreated Project occurrence", async () => {
+  test("a new lease on the refreshed Instance admits credentials for the recreated Project occurrence", async () => {
     await using project = await memoryProject()
-    await Instance.provide({
+    const recreatedGeneration = crypto.randomUUID()
+    const { projectID, refreshed } = await Instance.provide({
       directory: project.path,
       fn: async () => {
         const projectID = Instance.project.id
-        const recreatedGeneration = crypto.randomUUID()
         Database.use((db) => {
           const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
           if (!row) throw new Error("Expected the old Project occurrence")
@@ -45,7 +45,16 @@ describe("MCP configure commits the credential before the definition", () => {
             .run()
         })
 
-        await Instance.refresh(project.path)
+        const refreshed = await Instance.refresh(project.path)
+        expect(() => Instance.current()).toThrow("Cannot access instance context after its cache owner was released")
+        return { projectID, refreshed }
+      },
+    })
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        expect(Instance.current()).toBe(refreshed)
         await MCP.configure(SERVER, remoteConfig(), "replacement-secret")
 
         expect({

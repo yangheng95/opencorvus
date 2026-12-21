@@ -1700,8 +1700,9 @@ Instance 初始化在公共 `Project.Info` 之外捕获不可复用的 SQLite Pr
 static credential stage/promote/rollback、reconcile invalidate/remove 与 stale-credential cleanup 都在 auth-store mutation 内复核 exact
 Project ID、worktree 和该 generation；删除前先获 auth lock 的 writer 会被后续 prefix cleanup 包含，删除后或 same-ID 重建后的旧 Instance
 writer 则在写入前被拒。Project deletion cleanup 是唯一不走该 ordinary admission fence 的 project-wide credential retirement owner。
-`Instance.refresh` 原地切换 Project context 时同步替换这个 generation；刷新后的 context 可写入新 occurrence，而刷新前捕获的旧 writer
-仍由 store 内 fence 拒绝。
+`Instance.refresh` 仅在同一项目代次内原地更新元数据。同一项目标识重新登记后，刷新会释放旧实例状态并为新代次创建独立的缓存项。
+发起刷新的回调仍持有旧租约。退出该回调后，后续操作通过 `Instance.provide` 取得新租约，才能为新代次写入配置。
+刷新前已经启动的写入仍须在存储操作中复核项目归属和代次。
 OAuth callback 和 dynamic-client 日志只投影 correlation/presence 等固定字段；connection failure 只投影 endpoint presence，不记录 URL、
 userinfo/query、provider query error、client id、token SDK error 或 broker proof material。已向远端披露 stored refresh token 后的
 `UnauthorizedError` 属于固定 failed connection，不重新解释为首次 interactive `needs_auth`。
