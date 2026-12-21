@@ -106,25 +106,6 @@ export function normalizeRuntimePathRefs(projectRoot: string, input: unknown): u
   return out
 }
 
-function normalizeBrowserPreviewRuntimePathRefs(projectRoot: string, taskID: string, input: unknown): unknown {
-  if (Array.isArray(input))
-    return input.map((item) => normalizeBrowserPreviewRuntimePathRefs(projectRoot, taskID, item))
-  if (!input || typeof input !== "object") return input
-  if (isTaskArtifactRef(input)) return input
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(input)) {
-    if (key === "artifactPaths" && Array.isArray(value)) {
-      out[key] = value.map((item) =>
-        typeof item === "string" ? toBrowserPreviewRuntimeRelativePath(projectRoot, taskID, item) : item,
-      )
-    } else if (typeof value === "string" && isPathRefKey(key)) {
-      out[key] = toBrowserPreviewRuntimeRelativePath(projectRoot, taskID, value)
-    } else {
-      out[key] = normalizeBrowserPreviewRuntimePathRefs(projectRoot, taskID, value)
-    }
-  }
-  return out
-}
 
 export function stripRuntimePathRefs(input: unknown): unknown {
   if (Array.isArray(input)) return input.map((item) => stripRuntimePathRefs(item))

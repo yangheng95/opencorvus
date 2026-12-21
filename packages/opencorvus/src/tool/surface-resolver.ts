@@ -1,14 +1,15 @@
-import { type ResolvedToolSurfaceState, resolvedToolSurfaces, visibleChatSkillNames, toolExecutionExtra, coordinateResolvedToolExecutionSurface, type TurnToolSurfaceCache, isSkillLoader, resolveSkillTool } from "./resolved-surface-state"
-import z from "zod"
-import { isDeepStrictEqual } from "node:util"
-import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import {
-  tool,
-  type Tool as AITool,
-  type ToolExecutionOptions,
-} from "ai"
+  type ResolvedToolSurfaceState,
+  resolvedToolSurfaces,
+  visibleChatSkillNames,
+  coordinateResolvedToolExecutionSurface,
+  type TurnToolSurfaceCache,
+  isSkillLoader,
+  resolveSkillTool,
+} from "./resolved-surface-state"
+import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
+import type { Tool as AITool, ToolExecutionOptions } from "ai"
 import { Message } from "@/session/message"
-import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Session } from "@/session"
 import type { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
@@ -20,26 +21,17 @@ import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
 import { Plugin } from "@/plugin"
 import { ToolRegistry } from "@/tool/registry"
-import { getBuiltinToolManifest } from "@/tool/tool-manifest"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { mcpToolProviderKind } from "@/mcp/provider-kind"
 import type { SessionProcessor } from "@/session/processor"
 import { MissionSkillTool, SkillTool } from "@/tool/skill"
 import type { Tool } from "@/tool/tool"
-import {
-  admitProviderToolName,
-  ProviderToolNameCollisionError,
-  type ProviderToolNameOwner,
-} from "@/tool/provider-name-authority"
+import { admitProviderToolName, ProviderToolNameCollisionError, type ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
 import { PermissionAuthority } from "@/permission/authority"
-import { assertNativeTaskToolBinding, nativeTaskToolBindingOf } from "@/tool/native-task-tool-binding"
-import { bindProjectedTaskToolRuntime, projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
-import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
 import { CapabilityRules } from "@/capability/rules"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { SessionStatus } from "@/session/status"
 import { Truncate } from "@/tool/truncation"
 import {
   applyToolExecutionPolicy,
@@ -47,33 +39,16 @@ import {
   createToolExecutionSurface,
   visibleExecutionToolIDs,
   type SurfaceBridgedTool,
-  type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
-import { HostProcessingFaultError } from "@/llm/host-fault"
-import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
-import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
+import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import type { Config } from "@/config/config"
-import { normalizeToolInput, readInputPaths } from "@/session/tool-input-norm"
-import {
-  sessionRuntimeToolOwner,
-  SessionRuntimeContractStore
-} from "@/session/runtime-contract"
-import {
-  createMcpAppToolLifecycle,
-  mcpAppAuthorityForRuntimeTool,
-} from "@/interactive-artifact/mcp-app-lifecycle"
-import {
-  bindHarnessProjection,
-  harnessGrantedRefs,
-  type HarnessGrantSet,
-  type HarnessProjection,
-} from "@/capability/harness-projection"
+import { sessionRuntimeToolOwner, SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { createMcpAppToolLifecycle, mcpAppAuthorityForRuntimeTool } from "@/interactive-artifact/mcp-app-lifecycle"
+import { bindHarnessProjection, harnessGrantedRefs, type HarnessGrantSet, type HarnessProjection } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { RuntimeCapabilityCatalog } from "@/tool/capability-runtime-catalog"
 import {
-  CAPABILITY_REVEAL_OWNER_EXTRA_KEY,
   CapabilityRevealAuthorizationError,
   capabilityRevealOccurrenceParts,
   createCapabilityRevealOwner,
@@ -97,229 +72,38 @@ import {
   type ActivatedCapability,
   measureToolDefinition,
   type MeasuredToolDefinition,
-  type PriorSessionRevealedCapability, type TurnCapabilityProjectionV3
+  type PriorSessionRevealedCapability,
+  type TurnCapabilityProjectionV3,
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
 import { routineToolRefs } from "@/capability/routine-tools"
-import { canonicalDigestSource } from "@/util/canonical-digest"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
 import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "@/engine/task-session-lineage"
-import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
-import {
-  bindToolExecutionMode,
-  bindToolRepeatCallPolicy,
-  bindToolSelfCommittedCompletion,
-  copyToolCoordinationBindings,
-  ToolResultDelivery,
-  ToolTurnExecutionCoordinator, type ToolExecutionModeDeclaration,
-  type ToolRepeatCallPolicyResolver
-} from "@/tool/execution-mode"
-import { internalStageToolBindingOf, stageToolMaterializerBindingOf } from "@/agent/stage-tool-materializer"
+import { ToolTurnExecutionCoordinator } from "@/tool/execution-mode"
 import { Log } from "@/util/log"
-import {
-  dispatchPostToolFailureHook,
-  finalizeStandardToolResult,
-  runWithMcpAppFailureGuard,
-  triggerToolBeforeHook,
-} from "./dispatcher"
-import {
-  prepareProviderTool,
-  providerBoundInputSchema,
-} from "./provider-tool"
-export { visibleChatSkillNames, toolExecutionExtra, finalizeResolvedToolSkillSurface, skillSurfaceForResolvedTools, capabilityProjectionForResolvedTools, routineSurfaceForResolvedTools, executionCoordinatorForResolvedTools, bindReservedProviderTool, coordinateResolvedToolExecutionSurface, type TurnToolSurfaceCache, createTurnToolSurfaceCache } from "./resolved-surface-state"
+import { runWithMcpAppFailureGuard, triggerToolBeforeHook } from "./dispatcher"
+import { prepareProviderTool, providerBoundInputSchema } from "./provider-tool"
+import { wrapExtraTool } from "./surface-extra"
+import { createRegistryPreparation } from "./surface-registry"
+export {
+  visibleChatSkillNames,
+  toolExecutionExtra,
+  finalizeResolvedToolSkillSurface,
+  skillSurfaceForResolvedTools,
+  capabilityProjectionForResolvedTools,
+  routineSurfaceForResolvedTools,
+  executionCoordinatorForResolvedTools,
+  bindReservedProviderTool,
+  coordinateResolvedToolExecutionSurface,
+  type TurnToolSurfaceCache,
+  createTurnToolSurfaceCache,
+} from "./resolved-surface-state"
 
 export { prepareProviderTool, providerBoundInputSchema }
 
 const log = Log.create({ service: "tool.surface-resolver" })
-
-function wrapExtraTool(
-  name: string,
-  raw: AITool,
-  ctx: {
-    sessionID: string
-    messageID: string
-    executionSurface: () => ToolExecutionSurface
-    ensureToolPart: (
-      toolCallID: string,
-      toolName: string,
-      toolInput: Record<string, unknown>,
-    ) => Promise<Message.ToolPart>
-    mcpAppLifecycle?: ReturnType<typeof createMcpAppToolLifecycle>
-  },
-): AITool {
-  const original = raw as AITool & { execute?: (...args: any[]) => any }
-  if (!original.execute) return raw
-  const execute = original.execute
-  const mcpAuthorityBinding = MCP.toolAuthorityBinding(raw as object)
-  const assertExactMcpCurrent = MCP.exactToolAssertion(raw as object)
-  const stageMaterializerBinding = stageToolMaterializerBindingOf(raw as object)
-  const internalStageBinding = internalStageToolBindingOf(raw as object)
-  const nativeTaskBinding = nativeTaskToolBindingOf(raw as object)
-  if (internalStageBinding) {
-    const runtimeIdentity = SessionRuntimeContractStore.get(ctx.sessionID)?.identity
-    const runtimeAdapterID =
-      runtimeIdentity?.identityKind === "projected-worker" ? runtimeIdentity.dispatchAdapterID : undefined
-    if (
-      runtimeAdapterID !== internalStageBinding.adapterID ||
-      internalStageBinding.toolName !== name ||
-      DispatchAdapterContractRegistry.permissionBearingStageToolIDSet(internalStageBinding.adapterID).has(name)
-    ) {
-      throw new Error(`Internal stage Tool ${name} has an invalid dispatch-adapter effect binding`)
-    }
-  }
-  let projectedBinding = projectedTaskToolRuntimeBindingOf(raw as object)
-  const runtimeContract = SessionRuntimeContractStore.get(ctx.sessionID)
-  if (nativeTaskBinding) {
-    if (
-      !runtimeContract ||
-      mcpAuthorityBinding ||
-      ctx.mcpAppLifecycle ||
-      projectedBinding ||
-      stageMaterializerBinding ||
-      internalStageBinding
-    ) {
-      throw new Error(`Native Task Tool ${name} requires one unambiguous Core runtime owner`)
-    }
-    assertNativeTaskToolBinding(nativeTaskBinding, {
-      taskID: runtimeContract.identity.taskID,
-      sessionID: ctx.sessionID,
-      toolName: name,
-    })
-    if (runtimeContract.identity.sessionID !== ctx.sessionID) {
-      throw new Error(`Native Task Tool ${name} runtime Session does not match its execution owner`)
-    }
-  }
-  if (
-    !mcpAuthorityBinding &&
-    !projectedBinding &&
-    !nativeTaskBinding &&
-    runtimeContract
-  ) {
-    const ownerKind = sessionRuntimeToolOwner(runtimeContract)?.kind(name)
-    if (ownerKind) {
-      const bound = bindProjectedTaskToolRuntime(
-        { ...(raw as object) },
-        {
-          taskID: runtimeContract.identity.taskID,
-          projectDirectory: runtimeContract.projectDirectory,
-          ownerKind: "projected-worker",
-          expertSquadID: runtimeContract.identity.expertSquadID,
-          packageRevision: runtimeContract.identity.packageRevision,
-          agentID: runtimeContract.identity.agentID,
-          projectionHash: runtimeContract.identity.projectionHash,
-          providerKind: "package-tool",
-          toolRef: name,
-          providerName: name,
-          runtimeToolID: name,
-        },
-      )
-      projectedBinding = projectedTaskToolRuntimeBindingOf(bound)
-    }
-  }
-  if (
-    !mcpAuthorityBinding &&
-    !projectedBinding &&
-    !stageMaterializerBinding &&
-    !internalStageBinding &&
-    !nativeTaskBinding
-  ) {
-    throw new Error(`Projected Tool ${name} is missing its immutable authorization binding`)
-  }
-  const wrappedTool = {
-    ...(raw as any),
-    async execute(args: unknown, options: unknown) {
-      const toolCallID = typeof (options as any)?.toolCallId === "string" ? (options as any).toolCallId : undefined
-      if (!toolCallID) throw new Error(`${name}: tool execution requires a tool call ID.`)
-      const normalizedInput = normalizeToolInput(args)
-      const toolInput = normalizedInput.ok ? normalizedInput.value : {}
-      const toolPart = await ctx.ensureToolPart(toolCallID, name, toolInput)
-      const mcpMetadata = projectedBinding && projectedMcpToolMetadata(projectedBinding)
-      if (mcpMetadata) {
-        await Session.appendToolProgress({
-          sessionID: ctx.sessionID,
-          messageID: toolPart.messageID,
-          partID: toolPart.id,
-          metadata: {
-            ...("metadata" in toolPart.state ? toolPart.state.metadata : undefined),
-            ...mcpMetadata,
-          },
-        })
-      }
-      const invocationIdentity = {
-        projectID: Instance.project.id,
-        sessionID: ctx.sessionID,
-        messageID: ctx.messageID,
-        toolCallID,
-        toolPartID: toolPart.id,
-        providerName: name,
-        providerKind: ctx.mcpAppLifecycle
-          ? ("mcp_app" as const)
-          : nativeTaskBinding
-            ? nativeTaskBinding.providerKind
-            : internalStageBinding
-              ? ("internal" as const)
-              : ("projected" as const),
-        providerID:
-          mcpAuthorityBinding?.serverID ??
-          stageMaterializerBinding?.id ??
-          projectedBinding?.providerName ??
-          internalStageBinding?.toolName ??
-          name,
-        providerDigest: mcpAuthorityBinding
-          ? `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`
-          : stageMaterializerBinding
-            ? `${stageMaterializerBinding.revision}:${stageMaterializerBinding.inputSha256}`
-            : projectedBinding
-              ? `${projectedBinding.projectionHash}:${projectedBinding.mcpServerConfigSHA256 ?? projectedBinding.packageRevision.packageDigest}`
-              : undefined,
-        requiresMcpExecutionContext: Boolean(mcpAuthorityBinding),
-        args: toolInput,
-      }
-      const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal
-      return runWithMcpAppFailureGuard({
-        tool: name,
-        sessionID: ctx.sessionID,
-        callID: toolCallID,
-        args: toolInput,
-        abortSignal: signal,
-        assertExactMcpCurrent,
-        mcpAppLifecycle: ctx.mcpAppLifecycle,
-        async execute() {
-          const result = await withTaskToolInvocation(invocationIdentity, ctx.executionSurface(), async (invocationAuthority) => {
-            const value = await execute(args, {
-              ...(options && typeof options === "object" ? (options as Record<string, unknown>) : {}),
-              opencorvus: {
-                ...invocationIdentity,
-                visibleToolName: name,
-                invocationAuthority,
-              },
-            })
-            if (!ctx.mcpAppLifecycle) return value
-            const protocol = value && typeof value === "object" ? MCP.appToolResult(value) : undefined
-            if (!protocol) throw new Error(`${name}: scoped MCP App tool did not retain its protocol result`)
-            return { ...value, ...McpAppResultFields.parse(protocol) }
-          }, signal)
-          return finalizeStandardToolResult({
-            projectID: invocationIdentity.projectID,
-            sessionID: ctx.sessionID,
-            messageID: ctx.messageID,
-            tool: name,
-            callID: toolCallID,
-            args: toolInput,
-            rawResult: normalizeToolResult(result),
-            runAfterHook: false,
-            preserveUnsetFields: true,
-          })
-        },
-      })
-    },
-  } as AITool
-  copyToolCoordinationBindings(raw as object, wrappedTool as object)
-  return wrappedTool
-}
 
 export type ResolveToolSurfaceInput = {
   agent: SessionAgentRuntime
@@ -467,207 +251,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return surface
   }
 
-  const buildToolContext = (
-    options: ToolExecutionOptions<Record<string, unknown>>,
-    invocation: {
-      projectID: string
-      toolPartID: string
-      invocationAuthority: import("@/tool/task-tool-invocation").TaskToolInvocationAuthority
-      executionSurface: ToolExecutionSurface
-    },
-  ) => {
-    let execution: ToolExecutionDeadline | undefined
-    const metadataSink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async (value) => {
-      const match = input.processor.partFromToolCall(options.toolCallId)
-      if (!match || match.id !== invocation.toolPartID || match.state.status !== "running") {
-        if (execution) throw new Error("Execution deadline lost its running Tool Part")
-        return
-      }
-      const progress = await Session.appendToolProgress({
-        sessionID: input.session.id,
-        messageID: match.messageID,
-        partID: match.id,
-        title: value.title,
-        metadata: execution ? {
-          ...value.metadata,
-          execution_deadline: {
-            deadline_at: execution.deadlineAt,
-            settlement_deadline_at: execution.settlementDeadlineAt,
-          },
-        } : value.metadata,
-      })
-      // An identical running snapshot also returns persisted=false. Only the
-      // projected request can distinguish it from a competing terminal outcome.
-      if (execution && progress.part.state.status !== "running") {
-        throw new Error(`Tool Part ${match.id} already settled as ${progress.part.state.status}`)
-      }
-      if (progress.persisted) SessionStatus.observeActivity(input.session.id)
-    })
-    const ctx: Tool.Context = {
-      sessionID: input.session.id,
-      abort: options.abortSignal!,
-      messageID: input.processor.message.id,
-      callID: options.toolCallId,
-      delivery: options.context instanceof ToolResultDelivery ? options.context : undefined,
-      extra: {
-        ...toolExecutionExtra({ messageExtra: input.extra, model: input.model }),
-        toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {
-          const match = input.processor.partFromToolCall(options.toolCallId)
-          if (!match || match.id !== invocation.toolPartID || match.state.status !== "running")
-            throw new Error("Execution deadline requires a running Tool Part")
-          input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
-          execution = deadline
-          metadataSink.update({ title: match.state.title, metadata: match.state.metadata })
-          try {
-            await metadataSink.flush()
-          } catch (cause) {
-            throw new HostProcessingFaultError(`Could not persist the execution deadline for ${match.tool}`, { cause })
-          }
-        },
-        projectID: invocation.projectID,
-        toolPartID: invocation.toolPartID,
-        invocationAuthority: invocation.invocationAuthority,
-        ...(capabilityRevealOwner ? { [CAPABILITY_REVEAL_OWNER_EXTRA_KEY]: capabilityRevealOwner } : {}),
-      },
-      agent: input.agentID,
-      messages: input.messages,
-      executionAuthority,
-      executionSurface: invocation.executionSurface,
-      prompt: input.prompt,
-      metadata(value) {
-        metadataSink.update(redactToolDiagnosticValue(value))
-      },
-    }
-    return { ctx, metadataSink }
-  }
-
-  const prepareInvocation = async <T>(
-    tool: string,
-    { toolCallId: callID, abortSignal }: Pick<ToolExecutionOptions<Record<string, unknown>>, "toolCallId" | "abortSignal">,
-    args: T,
-    skip?: boolean,
-  ) => {
-    const effectiveArgs = await triggerToolBeforeHook({ tool, sessionID: input.session.id, callID, args, skip, abortSignal })
-    // The request is immutable. Authorization and execution share the hook result.
-    const toolPart = await input.processor.ensureToolPart(callID, tool, args)
-    return { effectiveArgs, toolPart }
-  }
-
-  const prepareRegistryTool = (
-    item: {
-      id: string
-      description: string
-      parameters: z.ZodType
-      execute: Tool.Info["init"] extends (...args: any[]) => Promise<infer Result>
-        ? Result extends { execute: infer Execute }
-          ? Execute
-          : never
-        : never
-      executionMode?: ToolExecutionModeDeclaration
-      repeatCallPolicy?: ToolRepeatCallPolicyResolver
-      selfCommittedCompletion?: boolean
-    },
-  ) => {
-    // Project the same bridge contract that run_script enforces. Keep it on
-    // the prepared definition so accounting and replay see the exact wording.
-    let description = item.description
-    if (item.id !== "run_script" && baseRegistryToolsByID.has("run_script")) {
-      const access = getBuiltinToolManifest(item.id)?.ptcAccess
-      if (access === "none") description += "\nTop-level calls only. Unavailable inside run_script."
-      if (access === "mutation_only") description += "\nInside run_script, requires allow_mutations: true."
-    }
-    const workspaceMode = (args: unknown) => isWorkspaceSerializedBuiltin(item.id, args) ? "serialized" as const : "ordinary" as const
-    const registryTool = tool({
-      id: item.id as any,
-      description,
-      inputSchema: item.parameters as any,
-      async execute(args, opts) {
-        const toolCallID = opts.toolCallId
-        if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
-        const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
-        const prepare = async () => {
-          const { effectiveArgs, toolPart } = await prepareInvocation(item.id, opts, args, integrityOwnedReveal)
-          const projectID = Instance.project.id
-          const executionSurface = buildExecutionSurface()
-          const invocationIdentity = {
-            projectID,
-            sessionID: input.session.id,
-            messageID: input.processor.message.id,
-            toolCallID,
-            toolPartID: toolPart.id,
-            providerName: item.id,
-            providerKind: "builtin" as const,
-            providerID: item.id,
-            providerDigest: permissionProviderDigest,
-            args: effectiveArgs,
-          }
-          const execute = () => withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
-            const { ctx, metadataSink } = buildToolContext(opts, {
-              projectID, toolPartID: toolPart.id, invocationAuthority, executionSurface,
-            })
-            let rawResult: Awaited<ReturnType<typeof item.execute>>
-            const paths = item.id === "read" ? readInputPaths(effectiveArgs) : undefined
-            try {
-              rawResult = await item.execute(effectiveArgs, ctx)
-              // missingIndexes belongs to this execution, even when the hook changed the batch.
-              if (paths && !isDeepStrictEqual(paths, readInputPaths(args))) {
-                rawResult.metadata.redirectedReadPaths = paths
-              }
-            } catch (error) {
-              if (integrityOwnedReveal) throw error
-              throw await dispatchPostToolFailureHook({
-                tool: item.id, sessionID: ctx.sessionID, callID: toolCallID, args: effectiveArgs, error, abortSignal: ctx.abort,
-              })
-            } finally {
-              await metadataSink.closeDiagnostics(log, { sessionID: ctx.sessionID, callID: toolCallID, tool: item.id })
-            }
-            return finalizeStandardToolResult({
-              projectID,
-              sessionID: ctx.sessionID,
-              messageID: input.processor.message.id,
-              tool: item.id,
-              callID: toolCallID,
-              args: effectiveArgs,
-              rawResult,
-              abortSignal: ctx.abort,
-              runAfterHook: !integrityOwnedReveal,
-            })
-          }, opts.abortSignal)
-          return {
-            mode: workspaceMode(effectiveArgs),
-            async execute() {
-              await input.processor.observeWorkspaceAccess(item.id, effectiveArgs)
-              return execute()
-            },
-          }
-        }
-        // The outer wrapper already coordinates explicitly declared control modes.
-        if (item.executionMode !== undefined) return (await prepare()).execute()
-        return surfaceState.coordinator.runPrepared(prepare)
-      },
-    })
-    const preparedRegistryTool = prepareProviderTool({
-      name: item.id,
-      source: "registry",
-      model: input.model,
-      tool: registryTool,
-    })
-    if (item.executionMode === undefined) surfaceState.coordinatedTools.add(preparedRegistryTool)
-    const metrics = measureToolDefinition(normalizedProviderToolDefinition(item.id, preparedRegistryTool))
-    const permissionProviderDigest = canonicalDigestSource("registry-permission-provider-authority-v2", {
-      definition_digest: metrics.digest,
-      owner_revision: executionHarnessProjection.owner_revision,
-      local_ref: item.id,
-    }).sha256
-    bindToolExecutionMode(preparedRegistryTool, item.executionMode ?? workspaceMode)
-    if (item.repeatCallPolicy) {
-      bindToolRepeatCallPolicy(preparedRegistryTool as object, item.repeatCallPolicy)
-    }
-    if (item.selfCommittedCompletion) {
-      bindToolSelfCommittedCompletion(preparedRegistryTool as object, true)
-    }
-    return { tool: preparedRegistryTool, metrics }
-  }
+  const { prepareInvocation, prepareRegistryTool } = createRegistryPreparation(
+    input, surfaceState, executionAuthority, executionHarnessProjection, buildExecutionSurface,
+    () => capabilityRevealOwner, () => baseRegistryToolsByID.has("run_script"), log,
+  )
 
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
     admitProviderToolName(providerToolNameOwners, name, { source: "registry", ref: name }, options)
@@ -799,8 +386,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       isMcpApp: Boolean(mcpAppLifecycle),
     })
     const mcpTool = {
-      ...(item as any),
-      async execute(args: any, opts: ToolExecutionOptions<Record<string, unknown>>) {
+      ...item,
+      async execute(args: Record<string, unknown>, opts: ToolExecutionOptions<Record<string, unknown>>) {
         const { effectiveArgs, toolPart } = await prepareInvocation(key, opts, args)
         const executionSurface = buildExecutionSurface()
         const invocationIdentity = {
@@ -834,6 +421,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               const materialized = await materializeMcpToolResult({
                 projectID: Instance.project.id,
                 result,
+                signal: opts.abortSignal,
               })
               const truncated = await Truncate.output(
                 materialized.text,
@@ -894,7 +482,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               )
               await Plugin.trigger("tool.execute.after", { ...hook, args }, result)
               // Preserve the complete intermediate text for the script to parse.
-              const materialized = await materializeMcpToolResult({ projectID, result })
+              const materialized = await materializeMcpToolResult({ projectID, result, signal: abort })
               return {
                 title: key,
                 output: materialized.text,

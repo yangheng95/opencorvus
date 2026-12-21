@@ -1,3 +1,4 @@
+import { PNG } from "pngjs"
 import { afterEach, describe, expect, test } from "bun:test"
 import { materializeMcpToolResult } from "../../src/mcp/materialize"
 import { Instance } from "../../src/project/instance"
@@ -35,10 +36,7 @@ describe("MCP & native Browser result provenance", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const pngBytes = Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1cAAAAASUVORK5CYII=",
-          "base64",
-        )
+        const pngBytes = PNG.sync.write(new PNG({ width: 1, height: 1, fill: true }))
         const stored = await AttachmentStore.write(Instance.project.id, pngBytes, "image/png", "browser-shot.png")
         const sessionID = "ses_browser_provenance"
         const messageID = "msg_browser_provenance"

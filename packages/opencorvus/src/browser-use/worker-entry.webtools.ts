@@ -1,3 +1,20 @@
+type PageTool = {
+  name?: unknown
+  description?: unknown
+  inputSchema?: unknown
+  readOnlyHint?: unknown
+  annotations?: { readOnlyHint?: unknown; untrustedContentHint?: unknown }
+}
+type ModelContextHost = {
+  modelContext?: {
+    listTools?: () => Promise<unknown[] | { tools?: unknown[] }>
+    getTools?: () => Promise<unknown[]>
+    tools?: unknown[]
+    callTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>
+    executeTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>
+  }
+}
+
 import type { PlaywrightPage } from "./worker-entry.model"
 import { BrowserUseError } from "./protocol"
 
@@ -12,11 +29,11 @@ async function probeWebMcpTools(page: PlaywrightPage): Promise<{
   }>
 }> {
   const result = await page.evaluate(async () => {
-    const mc = (document as any).modelContext ?? (navigator as any).modelContext
+    const mc = (document as ModelContextHost).modelContext ?? (navigator as ModelContextHost).modelContext
     if (!mc || typeof mc !== "object") {
       return { webmcpAvailable: false, tools: [] }
     }
-    let rawTools: any[] = []
+    let rawTools: unknown[] = []
     try {
       if (typeof mc.listTools === "function") {
         const res = await mc.listTools()
@@ -32,19 +49,22 @@ async function probeWebMcpTools(page: PlaywrightPage): Promise<{
     }
     return {
       webmcpAvailable: true,
-      tools: rawTools.slice(0, 50).map((tool: any) => ({
-        name: String(tool?.name ?? ""),
-        description: String(tool?.description ?? "").slice(0, 300),
-        ...(tool?.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-        ...(typeof tool?.annotations?.readOnlyHint === "boolean"
-          ? { readOnlyHint: tool.annotations.readOnlyHint }
-          : typeof tool?.readOnlyHint === "boolean"
-            ? { readOnlyHint: tool.readOnlyHint }
+      tools: rawTools.slice(0, 50).map((value) => {
+        const tool: PageTool = value && typeof value === "object" ? value : {}
+        return {
+          name: String(tool?.name ?? ""),
+          description: String(tool?.description ?? "").slice(0, 300),
+          ...(tool?.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+          ...(typeof tool?.annotations?.readOnlyHint === "boolean"
+            ? { readOnlyHint: tool.annotations.readOnlyHint }
+            : typeof tool?.readOnlyHint === "boolean"
+              ? { readOnlyHint: tool.readOnlyHint }
+              : {}),
+          ...(typeof tool?.annotations?.untrustedContentHint === "boolean"
+            ? { untrustedContentHint: tool.annotations.untrustedContentHint }
             : {}),
-        ...(typeof tool?.annotations?.untrustedContentHint === "boolean"
-          ? { untrustedContentHint: tool.annotations.untrustedContentHint }
-          : {}),
-      })),
+        }
+      }),
     }
   })
   if ("discoveryError" in result)
@@ -61,7 +81,7 @@ async function invokeWebMcpTool(
 ): Promise<unknown> {
   const outcome = await page.evaluate(
     async ({ name, inputArgs }: { name: string; inputArgs: Record<string, unknown> }) => {
-      const mc = (document as any).modelContext ?? (navigator as any).modelContext
+      const mc = (document as ModelContextHost).modelContext ?? (navigator as ModelContextHost).modelContext
       if (!mc || typeof mc !== "object") {
         return { ok: false, reason: "unavailable" as const }
       }

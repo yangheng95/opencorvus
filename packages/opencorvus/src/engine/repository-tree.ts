@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { EngineGitProcess, type EngineGitRepository } from "./git-process"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -236,18 +237,32 @@ type FinalizedGitTransaction = {
 
 export type RegisterFinalizedGitTransaction = (transaction: FinalizedGitTransaction) => void
 
+type FinalizedHook = (checkpoint: Readonly<{ commit: string; checkpoint_ref: string }>) => Promise<void>
+const finalizedHook = new AsyncLocalStorage<FinalizedHook>()
+
+export function withFinalizedCheckpointHookForTest<T>(hook: FinalizedHook, operation: () => Promise<T>) {
+  return finalizedHook.run(hook, operation)
+}
+
 export async function withRepositoryTreeLock<T>(
   fn: (lease: GitLease, register: RegisterFinalizedGitTransaction) => Promise<T>,
 ) {
   const { Worktree } = await import("@/worktree")
   let finalized: FinalizedGitTransaction | undefined
   try {
-    return await Worktree.withGitLock((lease) =>
-      fn(lease, (transaction) => {
+    return await Worktree.withGitLock(async (lease) => {
+      const result = await fn(lease, (transaction) => {
         if (finalized) throw new Error("Repository-tree checkpoint registered more than one finalized transaction")
         finalized = transaction
-      }),
-    )
+      })
+      const hook = finalizedHook.getStore()
+      if (finalized && hook && result && typeof result === "object" &&
+        "commit" in result && typeof result.commit === "string" &&
+        "checkpoint_ref" in result && typeof result.checkpoint_ref === "string") {
+        await hook({ commit: result.commit, checkpoint_ref: result.checkpoint_ref })
+      }
+      return result
+    })
   } catch (error) {
     if (!finalized) throw error
     const recoveryErrors = await finalized.rollback()

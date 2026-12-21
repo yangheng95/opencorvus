@@ -34,7 +34,7 @@ function validate(input: FormatterProcessInput) {
 }
 
 function capture(value: Buffer, enabled: boolean | undefined) {
-  return enabled ? value.subarray(0, MAX_CAPTURED_OUTPUT_BYTES).toString() : ""
+  return enabled ? value.toString() : ""
 }
 
 async function run(
@@ -47,6 +47,8 @@ async function run(
     env: input.env,
     stdin: "ignore",
     nothrow: true,
+    // The supervisor retires over-budget processes and reports an output-limit error to Format.file.
+    maxOutputBytes: MAX_CAPTURED_OUTPUT_BYTES,
     timeoutMs: input.timeoutMs,
     inactivityTimeoutMs: input.timeoutMs,
     inactivityTimeoutMessage: `Formatter command ${input.command.join(" ")} was inactive for ${input.timeoutMs}ms`,

@@ -42,7 +42,6 @@ export namespace FileWatcher {
     onFailure: (listener: (error: Error) => void) => () => void
     failureReason: () => Error | undefined
   }
-  type Subscribe = (dir: string, ignore: string[]) => Promise<Subscription>
   export type SubscriptionController = {
     subscription: Subscription
     fail: (error: unknown) => void

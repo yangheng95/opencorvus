@@ -128,16 +128,12 @@ export const EditTool = Tool.define("edit", {
         await mutations.create(filePath, submittedBytes)
         let afterBytes: Uint8Array
         try {
-          await mutations.assertPublished(filePath)
-          const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
-          if (typeof formatted === "object") formatting = formatted.warning
-          if (formatted) {
-            afterBytes = await files.readFile(filePath)
-            contentNew = Buffer.from(afterBytes).toString("utf8")
-          } else {
-            afterBytes = submittedBytes
-            contentNew = submittedBytes.toString("utf8")
-          }
+          const result = await mutations.format(filePath, () =>
+            Format.file(filePath, processAuthority, { trigger: "tool_write" }),
+          )
+          if (typeof result.formatted === "object") formatting = result.formatted.warning
+          afterBytes = result.afterBytes
+          contentNew = result.afterBytes.toString("utf8")
         } catch (createError) {
           return mutations.rollback(createError)
         }
@@ -183,16 +179,12 @@ export const EditTool = Tool.define("edit", {
       await mutations.update(filePath, beforeBytes, submittedBytes)
       let afterBytes: Uint8Array
       try {
-        await mutations.assertPublished(filePath)
-        const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
-        if (typeof formatted === "object") formatting = formatted.warning
-        if (formatted) {
-          afterBytes = await files.readFile(filePath)
-          contentNew = Buffer.from(afterBytes).toString("utf8")
-        } else {
-          afterBytes = submittedBytes
-          contentNew = submittedBytes.toString("utf8")
-        }
+        const result = await mutations.format(filePath, () =>
+          Format.file(filePath, processAuthority, { trigger: "tool_write" }),
+        )
+        if (typeof result.formatted === "object") formatting = result.formatted.warning
+        afterBytes = result.afterBytes
+        contentNew = result.afterBytes.toString("utf8")
       } catch (editError) {
         return mutations.rollback(editError)
       }

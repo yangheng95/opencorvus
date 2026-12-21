@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
-import { spawn } from "node:child_process"
+import { spawnHostCommand } from "@/shell/process-supervisor/spawn"
+import { disposeAndWaitForExit } from "@/shell/process-supervisor/settlement"
+import { awaitWithAbort } from "@/util/abort"
 import { lstat, mkdir, readFile, readlink, symlink } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
@@ -92,40 +94,27 @@ async function controlCommand(input: {
   timeoutMs?: number
 }): Promise<OciTaskContainerControlResult> {
   const timeoutMs = input.timeoutMs ?? DEFAULT_CONTROL_COMMAND_TIMEOUT_MS
-  const child = spawn(input.executable, input.args, {
-    cwd: input.cwd,
-    env: input.env,
-    shell: false,
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
+  const child = await spawnHostCommand({
+    executable: input.executable, args: input.args, cwd: input.cwd, env: input.env,
+    owner: "oci-task-controller", stdin: "ignore", terminateChildrenOnRootExit: true,
   })
   let stdout = ""
   let stderr = ""
+  child.stdout?.setEncoding("utf8").on("data", chunk => (stdout += chunk))
+  child.stderr?.setEncoding("utf8").on("data", chunk => (stderr += chunk))
+  const timeout = AbortSignal.timeout(timeoutMs)
+  let result: Awaited<typeof child.terminalFact> | undefined
   let timedOut = false
-  child.stdout.setEncoding("utf8")
-  child.stderr.setEncoding("utf8")
-  child.stdout.on("data", (chunk) => (stdout += String(chunk)))
-  child.stderr.on("data", (chunk) => (stderr += String(chunk)))
-  const timer = setTimeout(() => {
-    timedOut = true
-    try {
-      child.kill("SIGKILL")
-    } catch {
-      // Child already exited.
-    }
-  }, timeoutMs)
-  timer.unref?.()
-  let result: { code: number | null; signal: NodeJS.Signals | null }
   try {
-    result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-      child.once("error", reject)
-      // Wait for "close" rather than "exit" so stdout/stderr pipe buffers flush completely.
-      child.once("close", (code, signal) => resolve({ code, signal }))
-    })
+    const [fact] = await awaitWithAbort(Promise.all([child.terminalFact, child.exited, child.outputSettled]), timeout)
+    result = fact
+  } catch (error) {
+    if (error !== timeout.reason) throw error
+    timedOut = true
   } finally {
-    clearTimeout(timer)
+    await disposeAndWaitForExit(child, "OCI task controller")
   }
-  if (timedOut) {
+  if (timedOut || !result) {
     throw new OciTaskContainerUnavailableError(
       `Execution Capsule control command ${input.executable} timed out after ${timeoutMs}ms: ${stderr.trim()}`,
     )
@@ -135,7 +124,7 @@ async function controlCommand(input: {
       `Execution Capsule control command ${input.executable} exited by ${result.signal}: ${stderr.trim()}`,
     )
   }
-  return { code: result.code, stdout: stdout.trim(), stderr: stderr.trim() }
+  return { code: result.exitCode, stdout: stdout.trim(), stderr: stderr.trim() }
 }
 
 export async function captureFailedUnitDiagnostics(input: {
@@ -722,7 +711,7 @@ export async function createOciTaskExec(input: {
   brokerEnvironment: NodeJS.ProcessEnv
 }) {
   input.signal?.throwIfAborted()
-  const paths = await ensureOciTaskContainer(input)
+  const paths = await awaitWithAbort(ensureOciTaskContainer(input), input.signal)
   input.signal?.throwIfAborted()
   const commandID = randomUUID()
   const processFile = path.join(paths.processes, `${commandID}.json`)

@@ -155,17 +155,17 @@ test("selecting an extension twice on one surface commits both calls and charges
   await Instance.provide({ directory: project.path, fn: async () => {
     const context = await occurrence()
     const core = Object.keys(context.resolved.tools)
-    const ref = context.resolved.occurrence.ref("apply_patch")
-    const first = await executeSearch(context, "by_name", ["apply_patch"], {})
+    const ref = context.resolved.occurrence.ref("browser_observe")
+    const first = await executeSearch(context, "by_name", ["browser_observe"], {})
     const second = await executeSearch(context, "by_ref", [], {}, { exact_refs: [ref] })
     const { active_payload_chars, active_payload_tokens } = JSON.parse(first.result.output)
     expect(second.receipt).toMatchObject({
       prior_revision: 1, revision: 2, active_refs: [ref], active_payload_chars, active_payload_tokens,
-      activated: [{ requested_ref: ref, executable_ref: ref, provider_name: "apply_patch" }],
+      activated: [{ requested_ref: ref, executable_ref: ref, provider_name: "browser_observe" }],
     })
     expect(await context.resolved.tools.capability_search!.execute!(first.params, first.options)).toEqual(first.result)
     const { tools } = await context.resolve()
-    expect(Object.keys(tools)).toEqual([...core, "apply_patch"])
+    expect(Object.keys(tools)).toEqual([...core, "browser_observe"])
     expect(SessionLoop.capabilityProjectionForResolvedTools(tools)).toMatchObject({
       revision: 2, active_payload_chars, active_payload_tokens,
     })
@@ -497,10 +497,10 @@ test("the durable search history determines inherited tools across stale context
   await Instance.provide({ directory: project.path, fn: async () => {
     const first = await occurrence()
     const core = Object.keys(first.resolved.tools)
-    await executeSearch(first, "load_editor", ["apply_patch"], {})
+    await executeSearch(first, "load_observer", ["browser_observe"], {})
     const second = await occurrence(first.session)
     await executeSearch(second, "load_session", ["browser_session"], {})
-    expect(Object.keys((await first.resolve()).tools)).toEqual([...core, "apply_patch"])
+    expect(Object.keys((await first.resolve()).tools)).toEqual([...core, "browser_observe"])
     const turn = await occurrence(first.session)
     const { session, agent, processor, user, config } = turn
     const cache = createTurnToolSurfaceCache()
@@ -509,7 +509,7 @@ test("the durable search history determines inherited tools across stale context
       session, agent, agentID: "coding", processor, model, messages, config, surfaceCache: cache,
       occurrenceID: user.id, harnessGrants: turn.resolved.occurrence.grants,
     }))
-    expect(await resolve(snapshot)).toEqual([...core, "apply_patch", "browser_session"])
+    expect(await resolve(snapshot)).toEqual([...core, "browser_observe", "browser_session"])
     await Session.removeMessage({ sessionID: session.id, messageID: first.assistant.id })
     const remaining = [...core, "browser_session"]
     expect(await resolve(await Session.messages({ sessionID: session.id }))).toEqual(remaining)

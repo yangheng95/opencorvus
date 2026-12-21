@@ -36,14 +36,16 @@ function activateTab(session: ManagedSession, tab: ManagedTab): void {
   publishSelectedPage(session, tab)
   if (!session.screencast || session.screencast.tab === tab) return
   // A live view failure must not fail the tool action that selected the tab.
-  void startScreencast(session, tab).catch(() => {
+  const occurrence = session.screencast.occurrence
+  void startScreencast(session, tab, occurrence).catch(() => {
+    if (session.screencast && session.screencast.occurrence !== occurrence) return
     writeMessage({ type: "event", event: "screencast.closed", payload: { sessionId: session.sessionId } })
   })
 }
 
-async function stopScreencast(session: ManagedSession): Promise<void> {
+async function stopScreencast(session: ManagedSession, occurrence?: string): Promise<void> {
   const current = session.screencast
-  if (!current) return
+  if (!current || (occurrence !== undefined && current.occurrence !== occurrence)) return
   session.screencast = undefined
   clearTimeout(current.timer)
   if (current.cdp) {
@@ -52,13 +54,20 @@ async function stopScreencast(session: ManagedSession): Promise<void> {
   }
 }
 
-async function startScreencast(session: ManagedSession, tab: ManagedTab): Promise<void> {
+async function startScreencast(session: ManagedSession, tab: ManagedTab, occurrence: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
   const stopped = stopScreencast(session)
-  const cast: Screencast = { tab }
+  const cast: Screencast = { tab, occurrence }
   session.screencast = cast
-  await stopped
-  if (session.screencast !== cast) return
+  let stopping: Promise<void> | undefined
+  const cancel = () => {
+    if (session.screencast === cast) stopping = stopScreencast(session, occurrence)
+  }
+  signal?.addEventListener("abort", cancel, { once: true })
   try {
+    await stopped
+    signal?.throwIfAborted()
+    if (session.screencast !== cast) return
     const cdp = await tab.page.context().newCDPSession(tab.page)
     if (session.screencast !== cast) {
       await cdp.detach().catch(() => {})
@@ -66,6 +75,7 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
     }
     cast.cdp = cdp
     const viewport = await tabViewport(tab)
+    if (session.screencast !== cast) return
     type Frame = { data: string; metadata?: { deviceWidth?: number; deviceHeight?: number } }
     let latest: Frame | undefined
     let lastSent = 0
@@ -124,8 +134,12 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
     }
   } catch (error) {
     if (session.screencast !== cast) return
-    await stopScreencast(session)
+    await stopScreencast(session, occurrence)
     throw error
+  } finally {
+    signal?.removeEventListener("abort", cancel)
+    if (stopping) await stopping
+    signal?.throwIfAborted()
   }
 }
 

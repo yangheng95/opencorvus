@@ -306,7 +306,8 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
         name: "opencorvus",
         version: Installation.VERSION,
       })
-      await client.connect(transport, mcpRequestOptions(requestTimeout))
+      const opening = remoteEstablishment(requestTimeout, options.signal)
+      await opening.run(() => client!.connect(transport!, mcpRequestOptions(requestTimeout, opening.signal)))
       mcpClient = client
       mcpTransport = transport
       status = {
@@ -340,6 +341,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
           new Error(diagnostics.sanitize(errorMessage(cleanupError))),
         )
       }
+      options.signal?.throwIfAborted()
     }
   }
 

@@ -1,3 +1,4 @@
+import { LeaseRevokedError } from "./auth-store"
 import open from "open"
 import { type OAuthPageLocale, McpOAuthCallback } from "./oauth-callback"
 import { type PendingOAuthFlow, oauthFlowKey, pendingOAuthFlows, retirePendingOAuthFlow } from "./oauth-flow-state"
@@ -184,7 +185,7 @@ async function startAuthFlow(
       try {
         await assertCurrentOAuthOwner("before the OAuth authorization flow was published")
         if ((await McpAuth.revision(authKey)) !== authRevision) {
-          throw new Error(`MCP auth lease was revoked: ${authKey}`)
+          throw new LeaseRevokedError(authKey)
         }
         pendingOAuthFlows.set(flowKey, {
           root: Global.Path.root,
@@ -248,7 +249,7 @@ async function startAuthFlow(
           pending?.revision !== authRevision ||
           pending.state !== oauthState
         ) {
-          throw new Error(`MCP auth lease was revoked: ${authKey}`)
+          throw new LeaseRevokedError(authKey)
         }
       }
     } catch (ownerError) {

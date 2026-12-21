@@ -126,16 +126,12 @@ export const WriteTool = Tool.define("write", {
         let afterBytes: Uint8Array
         let contentNew: string
         try {
-          await mutations.assertPublished(filepath)
-          const formatted = await Format.file(filepath, processAuthority, { trigger: "tool_write" })
-          if (typeof formatted === "object") formatting = formatted.warning
-          if (formatted) {
-            afterBytes = await files.readFile(filepath)
-            contentNew = Buffer.from(afterBytes).toString("utf8")
-          } else {
-            afterBytes = submittedBytes
-            contentNew = submittedBytes.toString("utf8")
-          }
+          const result = await mutations.format(filepath, () =>
+            Format.file(filepath, processAuthority, { trigger: "tool_write" }),
+          )
+          if (typeof result.formatted === "object") formatting = result.formatted.warning
+          afterBytes = result.afterBytes
+          contentNew = result.afterBytes.toString("utf8")
         } catch (writeError) {
           return mutations.rollback(writeError)
         }

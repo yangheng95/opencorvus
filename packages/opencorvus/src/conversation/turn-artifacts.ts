@@ -8,7 +8,7 @@ import {
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { TaskArtifactRefSchema, type TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { EngineService } from "@/task-api"
-import { conversationPartHasDisplay, type ConversationView } from "./view"
+import { assistantHasDisplay, conversationPartHasDisplay, type ConversationView } from "./view"
 import { ConversationTurnArtifactSummary, ConversationTurnArtifactDetail } from "@/engine/model"
 import { requireEngineArtifactsByLocator } from "@/engine/engine-artifact-version-facts"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
@@ -183,10 +183,20 @@ type Wake = { userMessageID: string; eventID: string }
 
 /** Only the display predicates are needed for a manifest refresh. Tool input,
  * output and attachment bytes belong to transcript / exact Part reads. */
-function visibleReplies(rows: Array<Owner & { display: number }>) {
+type ReplyFacts = Owner & { hasError: number; hasStructured: number; review: string | null }
+const assistantColumns = sql`
+  json_type(data, '$.error') = 'object' AS hasError,
+  json_type(data, '$.structured') IS NOT NULL AS hasStructured,
+  CASE WHEN json_type(data, '$.habitGuard') = 'object' THEN json_extract(data, '$.habitGuard') END AS review
+`
+
+function visibleReplies(rows: ReplyFacts[]) {
   if (!rows.length) return []
-  const visible = new Set(rows.filter((row) => row.display).map((row) => row.messageID))
-  const pending = JSON.stringify(rows.filter((row) => !row.display).map((row) => row.messageID))
+  const visible = new Set(rows.filter(row => assistantHasDisplay({
+    error: row.hasError, structured: row.hasStructured ? true : undefined,
+    habitGuard: row.review ? JSON.parse(row.review) : undefined,
+  })).map((row) => row.messageID))
+  const pending = JSON.stringify(rows.filter(row => !visible.has(row.messageID)).map((row) => row.messageID))
   const parts = Database.use((db) =>
     db.all<{
       messageID: string
@@ -208,55 +218,38 @@ function visibleReplies(rows: Array<Owner & { display: number }>) {
 }
 
 type MissionPage = { sessionIDs: string[]; messageIDs?: string[] }
-function missionOwners(input: MissionPage | { transcript: readonly any[]; view: ConversationView }) {
-  if ("sessionIDs" in input) {
-    const ids = JSON.stringify(input.sessionIDs)
-    // A page can split the scheduler notification from the final reply.
-    // Resolve the entire owning turn for either side of that boundary.
-    const page = input.messageIDs ? JSON.stringify(input.messageIDs) : undefined
-    const selected = page ? sql`AND id IN (
-      SELECT coalesce(json_extract(data, '$.parentID'), id) FROM message
-      WHERE id IN (SELECT value FROM json_each(${page}))
-    )` : sql``
-    const wakes = Database.use((db) =>
-      db.all<Wake>(sql`
-      SELECT id AS userMessageID, json_extract(data,${SessionWake.reasonJSONPath("eventID")}) AS eventID FROM message
-      WHERE session_id IN (SELECT value FROM json_each(${ids})) AND json_extract(data,'$.role') = 'user'
-        AND json_extract(data,${SessionWake.reasonJSONPath("source")}) = 'scheduler.message'
-        AND json_extract(data,${SessionWake.reasonJSONPath("messageKind")}) = 'notification'
-        ${selected}
-      ORDER BY time_created, id
-    `),
-    )
-    if (!wakes.length) return []
-    const parents = JSON.stringify(wakes.map((w) => w.userMessageID))
-    const replies = Database.use((db) =>
-      db.all<Owner & { display: number }>(sql`
-      SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
-        (json_type(data, '$.error') = 'object' OR json_type(data, '$.structured') IS NOT NULL) AS display
-      FROM message WHERE session_id IN (SELECT value FROM json_each(${ids}))
-        AND json_extract(data, '$.role') = 'assistant'
-        AND json_extract(data, '$.parentID') IN (SELECT value FROM json_each(${parents}))
-      ORDER BY time_created, id
-    `),
-    )
-    return joinWakes(wakes, visibleReplies(replies))
-  }
-  const wakes: Wake[] = []
-  const assistants = new Set<string>()
-  for (const { info } of input.transcript) {
-    if (info.role === "assistant") assistants.add(info.id)
-    const wake = info.extra?.wake_reason
-    if (info.role === "user" && wake?.source === "scheduler.message" && wake.messageKind === "notification") {
-      wakes.push({ userMessageID: info.id, eventID: wake.eventID })
-    }
-  }
-  return joinWakes(
-    wakes,
-    input.view.messages
-      .filter((m) => assistants.has(m.messageID))
-      .map((m) => ({ userMessageID: m.inputMessageID, messageID: m.messageID })),
+function missionOwners(input: MissionPage) {
+  const ids = JSON.stringify(input.sessionIDs)
+  // A page can split the scheduler notification from the final reply.
+  // Resolve the entire owning turn for either side of that boundary.
+  const page = input.messageIDs ? JSON.stringify(input.messageIDs) : undefined
+  const selected = page ? sql`AND id IN (
+    SELECT coalesce(json_extract(data, '$.parentID'), id) FROM message
+    WHERE id IN (SELECT value FROM json_each(${page}))
+  )` : sql``
+  const wakes = Database.use((db) =>
+    db.all<Wake>(sql`
+    SELECT id AS userMessageID, json_extract(data,${SessionWake.reasonJSONPath("eventID")}) AS eventID FROM message
+    WHERE session_id IN (SELECT value FROM json_each(${ids})) AND json_extract(data,'$.role') = 'user'
+      AND json_extract(data,${SessionWake.reasonJSONPath("source")}) = 'scheduler.message'
+      AND json_extract(data,${SessionWake.reasonJSONPath("messageKind")}) = 'notification'
+      ${selected}
+    ORDER BY time_created, id
+  `),
   )
+  if (!wakes.length) return []
+  const parents = JSON.stringify(wakes.map((w) => w.userMessageID))
+  const replies = Database.use((db) =>
+    db.all<ReplyFacts>(sql`
+    SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
+      ${assistantColumns}
+    FROM message WHERE session_id IN (SELECT value FROM json_each(${ids}))
+      AND json_extract(data, '$.role') = 'assistant'
+      AND json_extract(data, '$.parentID') IN (SELECT value FROM json_each(${parents}))
+    ORDER BY time_created, id
+  `),
+  )
+  return joinWakes(wakes, visibleReplies(replies))
 }
 
 function joinWakes(wakes: Wake[], replies: Owner[]) {
@@ -268,7 +261,7 @@ function joinWakes(wakes: Wake[], replies: Owner[]) {
 }
 
 export function projectMissionTurnArtifacts(
-  input: { transcript: readonly any[]; view: ConversationView } | MissionPage,
+  input: MissionPage,
 ) {
   const owners = missionOwners(input)
   if (!owners.length) return []
@@ -346,9 +339,9 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
         }))
     : visibleReplies(
         Database.use((db) =>
-          db.all<Owner & { display: number }>(sql`
+          db.all<ReplyFacts>(sql`
         SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
-          (json_type(data, '$.error') = 'object' OR json_type(data, '$.structured') IS NOT NULL) AS display
+          ${assistantColumns}
         FROM message WHERE id IN (SELECT value FROM json_each(${JSON.stringify(events.map((e) => e.messageID))}))
           AND json_extract(data, '$.role') = 'assistant'
       `),

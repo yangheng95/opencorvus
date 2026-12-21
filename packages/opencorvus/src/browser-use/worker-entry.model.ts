@@ -2,10 +2,24 @@ import type { BrowserConsoleEntry, BrowserPageErrorEntry, BrowserNetworkEntry, B
 import { FifoPermitPool } from "../util/queue"
 import { BrowserTabs } from "./execution"
 
-type PlaywrightBrowser = any
-type PlaywrightContext = any
-type PlaywrightPage = any
-type PlaywrightCdpSession = any
+import type {
+  Browser as PlaywrightBrowser,
+  BrowserContext as PlaywrightContext,
+  Page as PlaywrightPage,
+  CDPSession as PlaywrightCdpSession,
+} from "playwright-core"
+
+// Commands implemented by the OpenCorvus relay extend Chromium's protocol.
+export type ExtensionSession = PlaywrightCdpSession & {
+  send(method: "OpenCorvus.attachTab", params: { tabId: number }): Promise<{ targetId: string; tabId: number }>
+  send(method: "OpenCorvus.detachTab", params: { tabId: number }): Promise<void>
+  send(method: "OpenCorvus.beginMutation", params: { tabId: number; id: string }): Promise<void>
+  send(method: "OpenCorvus.endMutation", params: { id: string }): Promise<void>
+  send(method: "OpenCorvus.beginDownload" | "OpenCorvus.endDownload"): Promise<void>
+  send(
+    method: "OpenCorvus.finishDownload",
+  ): Promise<{ suggestedFilename?: string; path: string; bytes: number; url: string }>
+}
 
 interface DialogRecord {
   at: number
@@ -47,6 +61,7 @@ interface ManagedTab {
 }
 
 interface Screencast {
+  occurrence: string
   tab: ManagedTab
   cdp?: PlaywrightCdpSession
   timer?: ReturnType<typeof setTimeout>

@@ -135,11 +135,15 @@ export function executionProjectionLifecycleEvents(projection: {
   )
 }
 
-export function conversationTranscriptMessageOrder(left: any, right: any): number {
+type ProjectionFields = ReturnType<typeof import("@/protocol/message-identity").overlayMeta> & { originSource: string }
+type TranscriptMessage = (Message.WithParts | Message.VisibleWithParts) & { info: Partial<ProjectionFields> }
+type Transcript = readonly TranscriptMessage[]
+
+export function conversationTranscriptMessageOrder(left: TranscriptMessage, right: TranscriptMessage): number {
   return compareTimelineOrderKeys(timelineMessageOrderKey(left), timelineMessageOrderKey(right))
 }
 
-function stageFromMessageInfo(info: any): string {
+function stageFromMessageInfo(info: TranscriptMessage["info"]): string {
   if (typeof info?.originSource !== "string") {
     throw new Error(`projectConversationView: message ${String(info?.id || "<unknown>")} missing info.originSource`)
   }
@@ -151,7 +155,7 @@ function stageFromMessageInfo(info: any): string {
   })
 }
 
-function messageActorsFromInfo(info: any) {
+function messageActorsFromInfo(info: TranscriptMessage["info"]) {
   const agentID = String(info?.agentID || "").trim()
   if (!agentID)
     throw new Error(`projectConversationView: message ${String(info?.id || "<unknown>")} missing info.agentID`)
@@ -278,7 +282,7 @@ function applyLedgerLatestStatus(session: ConversationSessionView, ledger: Conve
   applyObservedStatus(session, ledger.latestStatus, observedAt)
 }
 
-export function conversationPartHasDisplay(part: any): boolean {
+export function conversationPartHasDisplay(part: { type: string; text?: string | null; artifactID?: string | null }): boolean {
   const type = String(part?.type || "")
   if (!type || !isConversationDisplayMessagePartType(type)) return false
   if (type === "interactive-artifact") {
@@ -292,43 +296,44 @@ export function conversationPartHasDisplay(part: any): boolean {
   return true
 }
 
-export function conversationMessageHasDisplay(message: any): boolean {
-  const info = message?.info
-  if (info?.role === "assistant") {
-    if (info.error || info.structured !== undefined) return true
-    const verdict = info.habitGuard && HabitGuardReviewSchema.safeParse(info.habitGuard).data?.verdict
-    if (verdict === "advisory" || verdict === "exhausted") return true
-  }
+export function assistantHasDisplay(info: { error?: unknown; structured?: unknown; habitGuard?: unknown }): boolean {
+  if (info.error || info.structured !== undefined) return true
+  const verdict = info.habitGuard && HabitGuardReviewSchema.safeParse(info.habitGuard).data?.verdict
+  return verdict === "advisory" || verdict === "exhausted"
+}
+
+export function conversationMessageHasDisplay(message: TranscriptMessage): boolean {
+  const info = message.info
+  if (info.role === "assistant" && assistantHasDisplay(info)) return true
   if (info?.role === "user" && info.author === "hook" &&
       HabitGuardReviewSchema.safeParse(info.extra?.habit_guard).data?.verdict === "intercepted") return true
   return Array.isArray(message?.parts) && message.parts.some(conversationPartHasDisplay)
 }
 
-function userMessageInputPreview(message: any): ConversationSessionView["inputPreview"] | undefined {
+function userMessageInputPreview(message: TranscriptMessage): ConversationSessionView["inputPreview"] | undefined {
   if (String(message?.info?.role || "") !== "user") return undefined
   const messageID = String(message?.info?.id || "")
   const observedAt = Number(message?.info?.time?.created || 0)
-  const text = (Array.isArray(message?.parts) ? message.parts : [])
-    .filter((part: any) => part?.type === "text")
-    .map((part: any) => String(part?.text || "").trim())
+  const text = message.parts
+    .flatMap(part => part.type === "text" ? [part.text.trim()] : [])
     .filter(Boolean)
     .join("\n\n")
   return text ? { text: Array.from(text.slice(0, 720)).slice(0, 360).join(""), messageID, observedAt, source: "user_message" } : undefined
 }
 
 export function projectConversationView(input: {
-  transcript: any[]
+  transcript: Transcript
   ledgerSessions?: ConversationAgentSessionLedgerEntry[]
 }): ConversationView {
   return projectOrderedConversation(orderedTranscript(input.transcript), input.ledgerSessions)
 }
 
-function orderedTranscript(transcript: any[]) {
-  return [...(Array.isArray(transcript) ? transcript : [])].sort(conversationTranscriptMessageOrder)
+function orderedTranscript(transcript: Transcript) {
+  return [...transcript].sort(conversationTranscriptMessageOrder)
 }
 
 function projectOrderedConversation(
-  sorted: any[],
+  sorted: Transcript,
   ledgerSessions: ConversationAgentSessionLedgerEntry[] = [],
 ): ConversationView {
   const ledgerBySession = new Map<string, ConversationAgentSessionLedgerEntry>()
@@ -379,7 +384,7 @@ function projectOrderedConversation(
       ownerSessionID: sessionID,
       ownerAgentID: declaredOwner,
       messageID,
-      parentMessageID: String(info?.parentID || "").trim(),
+      parentMessageID: String(("parentID" in info ? info.parentID : undefined) || "").trim(),
     })
     if (info?.participantEvidence !== undefined && !missionCallerReceiptParticipant) {
       throw new Error(`projectConversationView: message ${messageID} has invalid participant evidence`)
@@ -394,7 +399,7 @@ function projectOrderedConversation(
       )
     }
     const parentSessionID = String(info?.parentSessionID || "")
-    const occurrenceInputMessageID = role === "user" ? messageID : String(info?.parentID || "").trim()
+    const occurrenceInputMessageID = role === "user" ? messageID : String(("parentID" in info ? info.parentID : undefined) || "").trim()
     if (!occurrenceInputMessageID) {
       throw new Error(`projectConversationView: message ${messageID} missing execution input message identity`)
     }
@@ -471,7 +476,7 @@ function projectOrderedConversation(
 }
 
 export function projectConversationAgentView(
-  transcript: any[],
+  transcript: Transcript,
   lifecycleEvents: ConversationLifecycleEvent[] = [],
   ledgerSessions: ConversationAgentSessionLedgerEntry[] = [],
   persistedActivityByExecution: ReadonlyMap<string, ConversationAgentActivityItem[]> = new Map(),
@@ -698,7 +703,7 @@ export function projectConversationAgentView(
 /** A history page supplies occurrence identities only for the requested slice.
  * Session-wide Todos and unrelated precommit rows belong to the current tail. */
 export function projectHistoryAgentView(
-  transcript: any[],
+  transcript: Transcript,
   events: ConversationLifecycleEvent[],
   sessions: ConversationAgentSessionLedgerEntry[],
 ) {

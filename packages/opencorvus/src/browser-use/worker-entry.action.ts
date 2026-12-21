@@ -1,5 +1,5 @@
 import { type BrowserAction, BrowserUseError, BrowserActParamsSchema, BrowserEvalParamsSchema } from "./protocol"
-import type { ManagedTab, PlaywrightCdpSession, DownloadRecord } from "./worker-entry.model"
+import type { ManagedTab, ExtensionSession, DownloadRecord } from "./worker-entry.model"
 import type { Page } from "playwright-core"
 import { typeBrowserText, runBrowserActions } from "./execution"
 import fs from "node:fs/promises"
@@ -184,7 +184,7 @@ async function executeSingleAction(
       await fs.mkdir(targetDir, { recursive: true })
       signal.throwIfAborted()
       if (tab.browserTabId) {
-        const channel: PlaywrightCdpSession = await page.context().newCDPSession(page)
+        const channel = await page.context().newCDPSession(page) as ExtensionSession
         const cancel = () => {
           void channel.send("OpenCorvus.endDownload").catch(() => {})
         }

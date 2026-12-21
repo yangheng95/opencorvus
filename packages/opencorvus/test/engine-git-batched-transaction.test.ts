@@ -8,9 +8,13 @@ import { requireTask } from "@/engine/store"
 import { Instance } from "@/project/instance"
 import { Database, and, eq } from "@/storage/db"
 import { hostGit } from "@/util/git"
-import { Worktree } from "@/worktree"
+import { withFinalizedCheckpointHookForTest } from "@/engine/repository-tree"
+import { z } from "zod"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
+
+const anchor = z.object({ commit: z.string(), checkpoint_ref: z.string() })
+const baseline = z.object({ git: z.object({ baseline: anchor.extend({ repositories: z.array(anchor.extend({ path: z.string() })) }) }) })
 
 afterAll(async () => {
   await resetMemoryDatabase()
@@ -69,18 +73,12 @@ test("final lease failure returns its exact error and preserves the user's repos
       await fs.writeFile(path.join(project.path, "user.txt"), "current work\n")
       const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Final lease recovery" })
       const before = await state(project.path)
-      const original = Worktree.withGitLock
-      ;(Worktree as any).withGitLock = (fn: Parameters<typeof Worktree.withGitLock>[0]) =>
-        original(async (lease) => {
-          await fn(lease)
+      const result = await withFinalizedCheckpointHookForTest(
+        async () => {
           throw new Error("project Git lease final verification failed")
-        })
-      let result: Awaited<ReturnType<typeof EngineGit.prepare>>
-      try {
-        result = await EngineGit.prepare(requireTask(taskID))
-      } finally {
-        Worktree.withGitLock = original
-      }
+        },
+        () => EngineGit.prepare(requireTask(taskID)),
+      )
       expect(result.error).toContain("project Git lease final verification failed")
       expect(outcome(taskID, "baseline")).toMatchObject({
         error: expect.stringContaining("project Git lease final verification failed"),
@@ -138,9 +136,9 @@ test("a partial nested-ref failure settles its recovery and the next Task retain
       expect(await git(child, ["rev-parse", "HEAD"])).toBe(childHead)
       const retryID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Nested successor" })
       const prepared = await EngineGit.prepare(requireTask(retryID))
-      const repositories = (prepared.task.metadata as any).git.baseline.repositories
-      const root = repositories.find((row: any) => row.path === ".")
-      const leaf = repositories.find((row: any) => row.path === "child")
+      const repositories = baseline.parse(prepared.task.metadata).git.baseline.repositories
+      const root = repositories.find((row) => row.path === ".")!
+      const leaf = repositories.find((row) => row.path === "child")!
       expect(await git(project.path, ["ls-tree", root.commit, "child"])).toBe(`160000 commit ${leaf.commit}\tchild`)
       expect(await git(child, ["show", `${leaf.commit}:child.txt`])).toBe("child result")
       expect(await git(project.path, ["rev-parse", root.checkpoint_ref])).toBe(root.commit)
@@ -161,12 +159,10 @@ test("a competing private-ref winner retains its exact commit and external user 
       const tree = await git(project.path, ["rev-parse", "HEAD^{tree}"])
       const external = await git(project.path, ["commit-tree", tree, "-p", predecessor, "-m", "external owner"])
       await fs.writeFile(path.join(project.path, "user.txt"), "Task working state\n")
-      const original = Worktree.withGitLock
       let winnerRef = ""
       let expected: Awaited<ReturnType<typeof state>> | undefined
-      ;(Worktree as any).withGitLock = (fn: Parameters<typeof Worktree.withGitLock>[0]) =>
-        original(async (lease) => {
-          const checkpoint = (await fn(lease)) as any
+      const result = await withFinalizedCheckpointHookForTest(
+        async (checkpoint) => {
           winnerRef = checkpoint.checkpoint_ref
           await git(project.path, ["update-ref", "--no-deref", winnerRef, external, checkpoint.commit])
           await git(project.path, ["update-ref", "HEAD", external, predecessor])
@@ -174,15 +170,12 @@ test("a competing private-ref winner retains its exact commit and external user 
           await git(project.path, ["add", "user.txt"])
           expected = await state(project.path)
           throw new Error("project Git lease final verification failed after external update")
-        })
-      let result: Awaited<ReturnType<typeof EngineGit.captureCheckpoint>>
-      try {
-        result = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
-      } finally {
-        Worktree.withGitLock = original
-      }
+        },
+        () => EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" }),
+      )
       expect(result.error).toContain("recovery conflict: checkpoint ref")
       expect(await git(project.path, ["rev-parse", winnerRef])).toBe(external)
+      if (!expected) throw new Error("Expected a recorded competing repository state")
       expect(await state(project.path)).toEqual(expected)
     },
   })
@@ -202,7 +195,7 @@ test.each(["detached", "unborn"] as const)(
         const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: `${mode} snapshot` })
         const before = await state(project.path)
         const prepared = await EngineGit.prepare(requireTask(taskID))
-        const checkpoint = (prepared.task.metadata as any).git.baseline
+        const checkpoint = baseline.parse(prepared.task.metadata).git.baseline
         expect(await git(project.path, ["show", `${checkpoint.commit}:user.txt`])).toBe(`${mode} working state`)
         expect(await git(project.path, ["rev-parse", checkpoint.checkpoint_ref])).toBe(checkpoint.commit)
         expect(await state(project.path)).toEqual(before)

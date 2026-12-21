@@ -955,7 +955,9 @@ describe("MCP OAuth finish from durable facts", () => {
       acceptedBearerToken: "durable-finish-access-token",
     })
     const bindingOutput = path.join(project.path, "broker-binding.json")
-    const broker = Bun.spawn([process.execPath, brokerWorker, Global.Path.root, bindingOutput], {
+    // The peer opens an executable project when it receives the callback.
+    // Install the same application composition as the initiating backend.
+    const broker = Bun.spawn([process.execPath, "--preload", "./src/application/composition.ts", brokerWorker, Global.Path.root, bindingOutput], {
       cwd: path.join(import.meta.dir, "../.."),
       env: currentTestChildEnvironment(),
       stdout: "pipe",

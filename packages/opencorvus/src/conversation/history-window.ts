@@ -40,52 +40,41 @@ export const ConversationHistoryQuery = ConversationHistoryFields.transform((que
   limit: query.limit,
 }))
 
-function conversationItemTimestamp(item: any): number {
-  const value =
-    typeof item?.timestamp === "number"
-      ? item.timestamp
-      : typeof item?.info?.time?.created === "number"
-        ? item.info.time.created
-        : 0
-  return Number.isFinite(value) ? value : 0
+type HistoryItem =
+  | { info: { id: string; time: { created: number }; orderKey: string } }
+  | { info: { id: string; time: { created: number } }; orderKey: string }
+  | { id: string; timestamp: number; orderKey: string }
+
+function historyCursor(item: HistoryItem) {
+  const id = "info" in item ? item.info.id : item.id
+  const orderKey = "orderKey" in item ? item.orderKey : item.info.orderKey
+  if (!orderKey) throw new Error("conversation item " + (id || "<unknown>") + " missing orderKey")
+  const timestamp = "info" in item ? item.info.time.created : item.timestamp
+  return { id, orderKey, timestamp: Number.isFinite(timestamp) ? timestamp : 0 }
 }
 
-function conversationItemID(item: any): string {
-  return String(item?.info?.id || item?.id || "")
+export function compareConversationItems(left: HistoryItem, right: HistoryItem): number {
+  return compareTimelineOrderKeys(historyCursor(left).orderKey, historyCursor(right).orderKey)
 }
 
-function conversationItemOrderKey(item: any): string {
-  const key =
-    typeof item?.orderKey === "string"
-      ? item.orderKey
-      : typeof item?.info?.orderKey === "string"
-        ? item.info.orderKey
-        : ""
-  if (!key) throw new Error(`conversation item ${conversationItemID(item) || "<unknown>"} missing orderKey`)
-  return key
-}
-
-export function compareConversationItems(left: any, right: any): number {
-  return compareTimelineOrderKeys(conversationItemOrderKey(left), conversationItemOrderKey(right))
-}
-
-export function conversationHistoryState(allTranscript: any[], visibleTranscript: any[], limit: number) {
-  const visibleKeys = new Set(visibleTranscript.map(conversationItemOrderKey))
-  let oldestItem: any = null
+export function conversationHistoryState(allTranscript: readonly HistoryItem[], visibleTranscript: readonly HistoryItem[], limit: number) {
+  const visibleKeys = new Set(visibleTranscript.map(item => historyCursor(item).orderKey))
+  let oldestItem: HistoryItem | null = null
   // Protected primary messages can precede gaps in the returned tail. Page from
   // the continuous covered suffix so those gaps remain reachable.
   let start = allTranscript.length
-  while (start > 0 && visibleKeys.has(conversationItemOrderKey(allTranscript[start - 1]))) {
+  while (start > 0 && visibleKeys.has(historyCursor(allTranscript[start - 1]).orderKey)) {
     oldestItem = allTranscript[--start]
   }
   return conversationHistoryBoundary(oldestItem, oldestItem != null && start > 0, limit)
 }
 
-export function conversationHistoryBoundary(oldestItem: any, hasMore: boolean, limit: number) {
+export function conversationHistoryBoundary(oldestItem: HistoryItem | null | undefined, hasMore: boolean, limit: number) {
+  const cursor = oldestItem && historyCursor(oldestItem)
   return {
-    oldestTimestamp: oldestItem ? conversationItemTimestamp(oldestItem) : null,
-    oldestOrderKey: oldestItem ? conversationItemOrderKey(oldestItem) : null,
-    oldestMessageID: oldestItem ? conversationItemID(oldestItem) || null : null,
+    oldestTimestamp: cursor?.timestamp ?? null,
+    oldestOrderKey: cursor?.orderKey ?? null,
+    oldestMessageID: cursor?.id || null,
     hasMore,
     limit,
   }
