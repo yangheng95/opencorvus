@@ -5,7 +5,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "./filesystem"
 import { mapBounded } from "./queue"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
-import { hostGit, type GitResult } from "./git"
+import { gitPathBatches, hostGit, type GitResult } from "./git"
 
 export const GitSourceEnumerationError = NamedError.create(
   "GitSourceEnumerationError",
@@ -84,7 +84,8 @@ async function included(run: Runner, candidates: string[], root: string) {
     (value) => path.resolve(root, value).replaceAll(path.sep, "/") + (value.endsWith("/") ? "/" : ""),
   )
   async function* input() {
-    for (const value of inputs) yield Buffer.from(value + "\0")
+    // Keep the NUL protocol, with one pipe write per path batch.
+    for (const group of gitPathBatches(inputs, value => value)) yield Buffer.from(group.join("\0") + "\0")
   }
   const result = await run(["check-ignore", "--no-index", "--verbose", "--non-matching", "-z", "--stdin"], input())
   if (result.exitCode !== 0 && result.exitCode !== 1) {

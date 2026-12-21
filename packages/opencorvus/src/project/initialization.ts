@@ -1,6 +1,6 @@
 import { Global } from "../global"
 import { Plugin } from "../plugin"
-import { Instance } from "./instance"
+import { Instance, runInstanceBackgroundWork } from "./instance"
 import { Log } from "@/util/log"
 import { Truncate } from "../tool/truncation"
 import { Config } from "@/config/config"
@@ -226,21 +226,22 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
   configureTaskIngressRunner(runTaskLoop)
   await mountIndependentWorkspaceSubsystems()
-  const taskArtifactRecovery = await ProjectOpenLifecycle.stage(
-    "task-artifact.recover-unreferenced",
-    lifecycleContext,
-    () =>
+  // Maintenance owns a serving lease after the exclusive initialization turn.
+  // Exact consumers always verify their own bytes. Publication and reclamation
+  // serialize on the same per-Task lease, independent of the Skill catalog.
+  void runInstanceBackgroundWork("task-artifact.recover-unreferenced", async signal => {
+    const report = await ProjectOpenLifecycle.stage("task-artifact.recover-unreferenced", lifecycleContext, () =>
       recoverTaskArtifactsDuringBootstrap({
-        projectID: Instance.project.id,
-        projectDirectory: Instance.directory,
+        projectID: Instance.project.id, projectDirectory: Instance.directory, signal,
       }),
-  )
-  if (taskArtifactRecovery.status === "corrupt") {
-    Log.Default.error("task artifact corruption isolated during project open", {
-      ...lifecycleContext,
-      ...taskArtifactRecovery.error,
-    })
-  }
+    )
+    if (report.status === "corrupt") {
+      Log.Default.error("task artifact corruption isolated during project open", {
+        ...lifecycleContext,
+        ...report.error,
+      })
+    }
+  })
   await mountIndependentPostGcSubsystems()
   await registerStudioSubsystem("studio:schedulers", "schedulers", async () => {
     const [{ AutomationService }, { EventService }] = await Promise.all([

@@ -18,6 +18,7 @@ import {
 } from "./snapshot-catalog"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Lock } from "@/util/lock"
+import { mapBounded } from "@/util/queue"
 import { catalogLockKey, deepFreeze, sameFileIdentity, sha256 } from "./filesystem"
 import { assertTaskArtifactReadAuthority, taskArtifactResourceSetRefs } from "./authority"
 import { type BigIntStats } from "node:fs"
@@ -249,6 +250,7 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
   items: readonly T[],
   selectRef: (item: T) => TaskArtifactRef,
   validateScope: () => void,
+  signal?: AbortSignal,
 ): Promise<{
   records: readonly TaskArtifactSnapshotRecord[]
   firstFailure: { item: T; error: unknown } | null
@@ -262,6 +264,7 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
     }
   }
   const records = await listCommittedSnapshotRecordsUnlocked(scope, validateScope)
+  signal?.throwIfAborted()
   if (items.length === 0) {
     return { records, firstFailure: null }
   }
@@ -310,7 +313,7 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
       const scratch = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES)
       for (;;) {
         const index = cursor++
-        if (index >= items.length || index >= earliestFailureIndex) return
+        if (signal?.aborted || index >= items.length || index >= earliestFailureIndex) return
         const ref = parsedRefs[index]!
         const root = uniqueSnapshots.get(ref.snapshot.snapshot_id)!.root
         try {
@@ -321,6 +324,7 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
             ref.sha256,
             "TaskArtifactStore artifact",
             scratch,
+            signal,
           )
           await revalidateArtifactParentDirectories(parentDirectories)
         } catch (error) {
@@ -330,6 +334,8 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
       }
     }),
   )
+  // Join every active reader before releasing the catalog lock on cancellation.
+  signal?.throwIfAborted()
   if (earliestFailureIndex < items.length) {
     return {
       records,
@@ -338,17 +344,17 @@ async function verifyTaskArtifactRefsBatchUnlocked<T>(
   }
 
   const afterBySnapshotID = new Map<string, TaskArtifactSnapshotManifest>()
-  await Promise.all(
-    [...uniqueSnapshots.values()].map(async ({ identity, firstIndex }) => {
-      try {
-        const after = await verifyCommittedSnapshotManifest(scope, identity, validateScope)
-        afterBySnapshotID.set(identity.snapshot_id, after.manifest)
-      } catch (error) {
-        if (failures[firstIndex] === undefined) failures[firstIndex] = error
-        if (firstIndex < earliestFailureIndex) earliestFailureIndex = firstIndex
-      }
-    }),
-  )
+  await mapBounded([...uniqueSnapshots.values()], BATCH_VERIFY_CONCURRENCY, async ({ identity, firstIndex }) => {
+    if (signal?.aborted || firstIndex >= earliestFailureIndex) return
+    try {
+      const after = await verifyCommittedSnapshotManifest(scope, identity, validateScope)
+      afterBySnapshotID.set(identity.snapshot_id, after.manifest)
+    } catch (error) {
+      failures[firstIndex] = error
+      if (firstIndex < earliestFailureIndex) earliestFailureIndex = firstIndex
+    }
+  })
+  signal?.throwIfAborted()
   if (earliestFailureIndex < items.length) {
     return {
       records,
@@ -392,15 +398,15 @@ export async function verifyTaskArtifactRefsWithSnapshotCatalog<T>(
   scope: TaskArtifactReadAuthority,
   items: readonly T[],
   selectRef: (item: T) => TaskArtifactRef,
+  signal?: AbortSignal,
 ): Promise<{
   records: readonly TaskArtifactSnapshotRecord[]
   firstFailure: { item: T; error: unknown } | null
 }> {
   const lock = await Lock.read(catalogLockKey(scope))
   try {
-    return await verifyTaskArtifactRefsBatchUnlocked(scope, items, selectRef, () =>
-      assertTaskArtifactReadAuthority(scope),
-    )
+    return await verifyTaskArtifactRefsBatchUnlocked(scope, items, selectRef,
+      () => assertTaskArtifactReadAuthority(scope), signal)
   } finally {
     lock[Symbol.dispose]()
   }

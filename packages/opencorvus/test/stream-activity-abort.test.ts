@@ -6,6 +6,19 @@ import {
   type ReadableStreamActivitySettlement,
 } from "../src/util/stream-activity"
 
+test("activity owners receive the original cancellation and distinguish the idle deadline", async () => {
+  const cause = new Error("operator cancelled")
+  const observations: Array<[unknown, boolean]> = []
+  const owner = withStreamActivity({ idleMs: 60_000, onAbort: (reason, idle) => observations.push([reason, idle]) })
+  owner.abort(cause)
+  owner.dispose()
+  expect(observations).toEqual([[cause, false]])
+  const expired = Promise.withResolvers<boolean>()
+  const monitor = withStreamActivity({ idleMs: 10, onAbort: (_reason, idle) => expired.resolve(idle) })
+  expect(await expired.promise).toBe(true)
+  monitor.dispose()
+})
+
 describe("abortableIterable cancellation settlement", () => {
   test("returns the exact abort outcome after requesting cleanup from a parked provider iterator", async () => {
     const controller = new AbortController()

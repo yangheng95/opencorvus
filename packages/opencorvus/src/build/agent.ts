@@ -31,6 +31,7 @@ import { $ } from "bun"
 import { hostGit as runGit } from "@/util/git"
 import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeEntry } from "@/util/git-tree"
 import { stageGitSourceEntries } from "@/util/git-source-stage"
+import { taskCheckpointExcludes } from "@/snapshot/excludes"
 import { tool, type Tool as AITool, type ToolExecutionOptions, type ToolSet } from "ai"
 import { Log } from "@/util/log"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -874,7 +875,7 @@ async function resolveExecutionContributionRefs(
 }
 
 /**
- * Pin the exact worktree tree in the repository object database without
+ * Pin the worktree source tree in the repository object database without
  * touching the user's index or branch. The private ref keeps every observed
  * blob reachable for later exact-file reads.
  */
@@ -892,7 +893,24 @@ export async function pinBuildObservationTree(input: { worktreeDir: string; refN
       seed,
       input.worktreeDir,
     )
-    await stageGitSourceEntries({ cwd: input.worktreeDir, env, timeoutProfile: "default" })
+    // Git accepts one lowest-priority excludes file. Preserve the user's
+    // rules (including negations) after the generated-file defaults.
+    const configArgs = ["config", "--path", "--default",
+      process.env.XDG_CONFIG_HOME ? path.join(process.env.XDG_CONFIG_HOME, "git", "ignore") : "~/.config/git/ignore",
+      "--get", "core.excludesFile"]
+    const config = await runGit(configArgs, { cwd: input.worktreeDir, env, timeoutProfile: "fast" })
+    requireExecutionContributionGitSuccess(config, configArgs, input.worktreeDir)
+    const source = config.text().replace(/\r?\n$/, "")
+    const rules = source ? await fs.readFile(path.resolve(input.worktreeDir, source)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return Buffer.alloc(0)
+      throw error
+    }) : Buffer.alloc(0)
+    const excludes = path.join(tempRoot, "excludes")
+    await fs.writeFile(excludes, Buffer.concat([Buffer.from(taskCheckpointExcludes), rules]))
+    await stageGitSourceEntries({
+      cwd: input.worktreeDir, env, timeoutProfile: "default",
+      prefix: ["-c", `core.excludesFile=${excludes}`],
+    })
     for (const args of [
       [
         "rm",

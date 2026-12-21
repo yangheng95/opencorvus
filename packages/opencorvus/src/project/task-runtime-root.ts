@@ -1,5 +1,5 @@
 import { ProjectRuntimePaths } from "./runtime-paths"
-import { requireTask } from "@/engine/store"
+import { requireTaskOwnerBinding } from "@/engine/store"
 import { taskRootDirectory } from "@/engine/task-directory"
 import { NotFoundError } from "@/storage/db"
 
@@ -9,7 +9,7 @@ export function taskPrimaryProjectRoot(
     activeProjectID?: string
   } = {},
 ): string {
-  const task = requireTask(taskID)
+  const task = requireTaskOwnerBinding(taskID)
   if (input.activeProjectID && task.project_id !== input.activeProjectID) {
     throw new NotFoundError({
       message: `Task not found in current project: ${taskID}`,

@@ -13,8 +13,8 @@ import { Filesystem } from "@/util/filesystem"
 import { withProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
 import { writeSyncedExclusiveFile, syncDirectoryMetadata, missing, canonicalDirectory } from "./filesystem"
 import { Database } from "@/storage/db"
-import { requireTask } from "@/engine/store"
-import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
+import { requireTaskOwnerBinding } from "@/engine/store"
+import { taskRootDirectory } from "@/engine/task-directory"
 import { type TaskToolExecutionScope } from "@/tool/task-tool-execution-scope"
 
 export function taskArtifactSnapshotResourceRefs(record: TaskArtifactSnapshotRecord): readonly TaskArtifactRef[] {
@@ -58,9 +58,11 @@ const publicationContext = new AsyncLocalStorage<ReadonlyMap<string, { held: boo
 export async function withTaskArtifactPublication<T>(
   targets: readonly PublicationTarget[],
   run: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const keys = new Set<string>()
   for (const target of targets) {
+    signal?.throwIfAborted()
     const root = ProjectRuntimePaths.taskRoot(target.projectDirectory, target.taskID)
     const collection = path.dirname(root)
     await assertManagedDirectoryPath({
@@ -73,6 +75,7 @@ export async function withTaskArtifactPublication<T>(
   }
   const sorted = [...keys].sort()
   async function acquire(index: number): Promise<T> {
+    signal?.throwIfAborted()
     const key = sorted[index]
     if (key === undefined) return run()
     const owners = publicationContext.getStore()
@@ -82,6 +85,7 @@ export async function withTaskArtifactPublication<T>(
       {
         realpath: false,
         retries: CROSS_PROCESS_LOCK_RETRY,
+        signal,
       },
       async () => {
         const lease = { held: true }
@@ -173,9 +177,11 @@ export async function ownsTaskArtifactSnapshots(root: string) {
 }
 
 export function assertTaskArtifactReadAuthority(scope: TaskArtifactReadAuthority): void {
-  const task = requireTask(scope.taskID)
-  if (task.project_id !== scope.projectID) throw new Error("TaskArtifactStore: Task project ownership changed")
-  const projectDirectory = taskPrimaryProjectRoot(scope.taskID, { activeProjectID: scope.projectID })
+  const projectDirectory = Database.readSnapshot(() => {
+    const task = requireTaskOwnerBinding(scope.taskID)
+    if (task.project_id !== scope.projectID) throw new Error("TaskArtifactStore: Task project ownership changed")
+    return taskRootDirectory(task)
+  })
   if (canonicalDirectory(projectDirectory) !== canonicalDirectory(scope.projectDirectory)) {
     throw new Error("TaskArtifactStore: Task project root changed")
   }

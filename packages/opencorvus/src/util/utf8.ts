@@ -13,6 +13,15 @@ export function sliceUtf16(text: string, start: number, end = text.length): stri
   return from >= to ? "" : text.slice(from, to)
 }
 
+/** Keep the operation and the final cause even when stderr starts with a warning flood. */
+export function diagnosticExcerpt(text: string, limit: number): string {
+  if (text.length <= limit) return text
+  const side = Math.floor((limit - 48) / 2)
+  const head = sliceUtf16(text, 0, side)
+  const tail = sliceUtf16(text, text.length - side)
+  return `${head}\n...[truncated ${text.length - head.length - tail.length} chars]...\n${tail}`
+}
+
 /** Decode a byte-bounded prefix. A budget cut is not the input's real EOF. */
 export function decodeUtf8Prefix(bytes: Uint8Array, maxBytes: number): string {
   if (Number.isNaN(maxBytes) || maxBytes <= 0) return ""

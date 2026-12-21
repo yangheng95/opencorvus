@@ -5,6 +5,8 @@ import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-director
 import { hostGit, type GitOptions, type GitResult } from "./git"
 import { gitSourceSnapshot } from "./git-source-paths"
 import { Filesystem } from "./filesystem"
+import { diagnosticExcerpt } from "./utf8"
+import { MAX_LOG_ERROR_TEXT_CHARS } from "./log-safety"
 import {
   installGitIndexLock,
   prepareGitIndexLock,
@@ -43,7 +45,7 @@ export async function checkedSourceGit(
 ) {
   const result = await run(args, input)
   if (result.exitCode !== 0)
-    throw new Error(`git ${args[0]} failed: ${result.stderr.toString().trim() || result.exitCode}`)
+    throw new Error(`git ${args[0]} failed: ${diagnosticExcerpt(result.stderr.toString().trim(), MAX_LOG_ERROR_TEXT_CHARS) || result.exitCode}`)
   return result
 }
 

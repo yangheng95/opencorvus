@@ -1126,25 +1126,18 @@ export namespace Provider {
                 idleMs: inactivityMs,
                 signal: opts.signal ?? undefined,
                 label: `provider:${model.providerID}`,
+                onAbort(_reason, timedOut) {
+                  if (timedOut) {
+                    log.warn("fetch inactivity timeout — no data for configured period, aborting", {
+                      providerID: model.providerID,
+                      inactivityMs,
+                    })
+                  }
+                },
               })
             : undefined
 
-        if (fetchActivity) {
-          fetchActivity.signal.addEventListener(
-            "abort",
-            () => {
-              if (fetchActivity.timedOut()) {
-                log.warn("fetch inactivity timeout — no data for configured period, aborting", {
-                  providerID: model.providerID,
-                  inactivityMs,
-                })
-              }
-              fetchActivity.dispose()
-            },
-            { once: true },
-          )
-          opts.signal = fetchActivity.signal
-        }
+        if (fetchActivity) opts.signal = fetchActivity.signal
 
         let response: Response
         try {

@@ -120,6 +120,7 @@ export async function verifyRegularFileDigest(
   expectedSHA256: string,
   context: string,
   scratch: Buffer = Buffer.allocUnsafe(STREAM_DIGEST_CHUNK_BYTES),
+  signal?: AbortSignal,
 ): Promise<void> {
   const lexical = await fs.lstat(file, { bigint: true })
   if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
@@ -135,6 +136,7 @@ export async function verifyRegularFileDigest(
     }
     const hash = createHash("sha256")
     for (;;) {
+      signal?.throwIfAborted()
       const { bytesRead } = await handle.read(scratch, 0, scratch.length, totalBytes)
       if (bytesRead === 0) break
       hash.update(bytesRead === scratch.length ? scratch : scratch.subarray(0, bytesRead))

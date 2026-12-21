@@ -75,6 +75,28 @@ test("an isolated worktree stages source and project settings alongside a live s
   expect((await git(project.path, ["diff", "--cached", "--name-only"])).text().trim().split("\n")).toEqual(entries)
 })
 
+test("Build snapshots honor committed weights, opted-in results, and the user's global ignore rules", async () => {
+  await using project = await memoryProject("generated-snapshot")
+  const cwd = project.path
+  await fs.mkdir(path.join(cwd, "results"))
+  await fs.writeFile(path.join(cwd, ".gitignore"), "!results/input.jsonl\n!explicit.pt\n")
+  await fs.writeFile(path.join(cwd, ".git/global-ignore"), "private.txt\n")
+  await git(cwd, ["config", "core.excludesFile", ".git/global-ignore"])
+  await fs.writeFile(path.join(cwd, "tracked.pt"), "first\n")
+  await git(cwd, ["add", "tracked.pt", ".gitignore"])
+  await git(cwd, ["commit", "-m", "Track a model fixture"])
+  for (const file of ["tracked.pt", "explicit.pt", "private.txt", "results/big.pt", "results/check.witness",
+    "results/notes.md", "results/input.jsonl", "results/stream.jsonl", "results/job.log", "sample.jsonl"]) {
+    await fs.writeFile(path.join(cwd, file), "current\n")
+  }
+  const tree = await pinBuildObservationTree({ worktreeDir: cwd, refName: "refs/opencorvus/test/generated" })
+  expect((await git(cwd, ["ls-tree", "-r", "--name-only", tree])).text().trim().split("\n")).toEqual([
+    ".gitignore", ".opencorvus-test-project-identity", "explicit.pt", "results/input.jsonl", "results/notes.md",
+    "sample.jsonl", "tracked.pt",
+  ])
+  expect((await git(cwd, ["show", tree + ":tracked.pt"])).text()).toBe("current\n")
+}, 60_000)
+
 test("tracked files under ignored directories retain their current contents in source staging and Build pins", async () => {
   await using project = await memoryProject("stage-tracked-ignored")
   await fs.mkdir(path.join(project.path, "qa"))

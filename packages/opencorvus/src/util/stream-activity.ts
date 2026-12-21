@@ -91,6 +91,8 @@ interface StreamActivityOptions {
    * trip error is the stall's only surviving diagnostic.
    */
   describePause?: () => string
+  /** Scoped to this monitor. Normal settlement releases the listener as well. */
+  onAbort?: (reason: unknown, timedOut: boolean) => void
 }
 
 export type ReadableStreamActivitySettlement = "eof" | "error" | "cancelled" | "aborted"
@@ -440,7 +442,11 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     clear()
     clearPause()
   }
-  if (!combined.aborted) combined.addEventListener("abort", clearTimers, { once: true })
+  const onAbort = () => {
+    clearTimers()
+    options.onAbort?.(combined.reason, inactivity.signal.aborted)
+  }
+  if (!combined.aborted) combined.addEventListener("abort", onAbort, { once: true })
 
   schedule()
 
@@ -522,7 +528,7 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     dispose() {
       if (disposed) return
       disposed = true
-      combined.removeEventListener("abort", clearTimers)
+      combined.removeEventListener("abort", onAbort)
       holds.clear()
       clearTimers()
     },

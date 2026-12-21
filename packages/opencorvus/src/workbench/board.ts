@@ -1,6 +1,7 @@
 import { reviewJudgment } from "./review-judgment"
 import { Log } from "@/util/log"
-import { canonicalDigestSource } from "@/util/canonical-digest"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
+import { diagnosticExcerpt } from "@/util/utf8"
 
 const log = Log.create({ service: "workbench.board" })
 import {
@@ -25,7 +26,7 @@ import {
 } from "@/engine"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
+import { Database, and, desc, eq, getColumns, inArray, sql } from "@/storage/db"
 import { CONVERSATION_TAIL_MESSAGE_LIMIT, conversationExecutionWindow } from "@/conversation/history-window"
 import { timelineOrderKey } from "@/timeline/order"
 import { compileBrief } from "./brief"
@@ -54,15 +55,30 @@ const BOARD_SUMMARY_LIMIT = 4000
 const BOARD_ARTIFACT_STRING_LIMIT = 1200
 const BOARD_ARTIFACT_ARRAY_LIMIT = 8
 const BOARD_ARTIFACT_OBJECT_DEPTH_LIMIT = 3
+const INCIDENT_MESSAGE_LIMIT = 640
+
+// Clip before the SQLite driver materializes all historic failures in JS.
+// Exact artifact readers and process recovery context retain the original data.
+function boardPayload() {
+  const a = EngineArtifactTable
+  const reason = sql`json_extract(${a.payload}, '$.reason')`
+  const side = Math.floor((INCIDENT_MESSAGE_LIMIT - 48) / 2)
+  return sql`CASE WHEN ${a.kind} = 'task-infrastructure-error' AND ${a.payload_bytes} > ${INCIDENT_MESSAGE_LIMIT}
+    THEN CASE WHEN json_type(${a.payload}, '$.reason') = 'text' AND length(${reason}) > ${INCIDENT_MESSAGE_LIMIT}
+      THEN json_set(${a.payload}, '$.reason',
+        substr(${reason}, 1, ${side}) || ' ...[truncated ' || (length(${reason}) - ${2 * side}) ||
+        ' chars]... ' || substr(${reason}, ${-side}))
+      ELSE ${a.payload} END
+    ELSE ${a.payload} END`.mapWith(a.payload)
+}
 
 function artifactPayloadRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {}
 }
 
 function versionedBoard<T extends object>(projection: T) {
-  const board: T = JSON.parse(JSON.stringify(projection))
-  const digest = canonicalDigestSource("opencorvus.task-board-json.v1", board).sha256
-  return { ...board, snapshotVersion: `W/"task-board-v1:${digest}"` }
+  const digest = canonicalWireSha256("opencorvus.task-board-json.v1", projection)
+  return { ...projection, snapshotVersion: `W/"task-board-v1:${digest}"` }
 }
 
 function artifactMetadata(item: Pick<ArtifactRow, "id" | "task_id" | "catalog_revision" | "payload_sha256" | "kind" | "label" | "time_created" | "time_updated">) {
@@ -137,7 +153,7 @@ function readTaskFacts(
   const goals = listCurrentGoals(task.id)
   const artifacts = Database.use((db) =>
     db
-      .select()
+      .select({ ...getColumns(EngineArtifactTable), payload: boardPayload() })
       .from(EngineArtifactTable)
       .where(and(
         eq(EngineArtifactTable.task_id, task.id),
@@ -281,7 +297,7 @@ function taskProcessIncidents(taskID: string, executionProjection: ReturnType<ty
         ? { streamRequest: StreamRequestIdentity.parse(payload.streamRequest) }
         : {}),
       errorName,
-      ...(message ? { message } : {}),
+      ...(message ? { message: diagnosticExcerpt(message, INCIDENT_MESSAGE_LIMIT) } : {}),
       ...(assistantMessageID ? { assistantMessageID } : {}),
       emittedAt: row.emittedAt,
     }
@@ -291,7 +307,7 @@ function taskProcessIncidents(taskID: string, executionProjection: ReturnType<ty
       .select({
         id: EngineArtifactTable.id,
         label: EngineArtifactTable.label,
-        payload: EngineArtifactTable.payload,
+        payload: boardPayload(),
         timeCreated: EngineArtifactTable.time_created,
       })
       .from(EngineArtifactTable)
@@ -365,7 +381,7 @@ function taskProcessIncidents(taskID: string, executionProjection: ReturnType<ty
         sessionID: occurrence.sessionID,
         inputMessageID: occurrence.inputMessageID,
         errorName: latest.status.reason === "aborted" ? "ExecutionAborted" : "ExecutionError",
-        ...(latest.status.error ? { message: latest.status.error } : {}),
+        ...(latest.status.error ? { message: diagnosticExcerpt(latest.status.error, INCIDENT_MESSAGE_LIMIT) } : {}),
         emittedAt: latest.emittedAt,
       },
     ]

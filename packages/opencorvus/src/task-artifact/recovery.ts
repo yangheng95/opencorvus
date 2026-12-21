@@ -67,6 +67,7 @@ function describeRecoveryError(error: unknown): Extract<TaskArtifactBootstrapRec
 export async function recoverTaskArtifactsDuringBootstrap(input: {
   projectID: string
   projectDirectory: string
+  signal?: AbortSignal
 }): Promise<TaskArtifactBootstrapRecoveryReport> {
   try {
     return Object.freeze({
@@ -74,6 +75,7 @@ export async function recoverTaskArtifactsDuringBootstrap(input: {
       removed: await removeUnreferencedTaskArtifactRoots(input),
     })
   } catch (error) {
+    if (input.signal?.aborted && error === input.signal.reason) throw error
     return describeRecoveryError(error)
   }
 }
@@ -85,7 +87,9 @@ export async function recoverTaskArtifactsDuringBootstrap(input: {
 export async function removeUnreferencedTaskArtifactRoots(input: {
   projectID: string
   projectDirectory: string
+  signal?: AbortSignal
 }): Promise<readonly string[]> {
+  input.signal?.throwIfAborted()
   const tasksRoot = ProjectRuntimePaths.taskCollectionRoot(input.projectDirectory)
   let taskEntries: import("node:fs").Dirent[]
   try {
@@ -117,8 +121,10 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
   })
   const removed: string[] = []
   for (const taskID of candidates) {
+    input.signal?.throwIfAborted()
     const target = ProjectRuntimePaths.taskArtifactRoot(input.projectDirectory, taskID)
     await withTaskArtifactPublication([{ projectDirectory: input.projectDirectory, taskID }], async () => {
+      input.signal?.throwIfAborted()
       const parent = await fs.lstat(path.dirname(target)).catch(cause => {
         if (missing(cause)) return undefined
         throw cause
@@ -144,6 +150,7 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
           ),
         )
         if (!stillUnreferenced) return
+        input.signal?.throwIfAborted()
         await fs.rm(target, { recursive: true, force: false })
         removed.push(target)
         return
@@ -237,7 +244,9 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
         authority,
         [...referencedResources.values()],
         (entry) => entry.resource,
+        input.signal,
       )
+      input.signal?.throwIfAborted()
       if (firstFailure) {
         const { artifactID, resource } = firstFailure.item
         throw new Error(
@@ -252,6 +261,7 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
         }
       }
       for (const record of records) {
+        input.signal?.throwIfAborted()
         const referencedIdentity = referencedSnapshots.get(record.identity.snapshot_id)
         if (referencedIdentity && referencedIdentity !== JSON.stringify(record.identity)) {
           throw new Error(
@@ -262,7 +272,7 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
         if (!await discardEngineArtifactResources({ ...authority, snapshot: record.identity })) continue
         removed.push(ProjectRuntimePaths.taskArtifactSnapshotRoot(projectDirectory, taskID, record.identity.snapshot_id))
       }
-    })
+    }, input.signal)
   }
   return Object.freeze(removed.sort((left, right) => Buffer.from(left).compare(Buffer.from(right))))
 }

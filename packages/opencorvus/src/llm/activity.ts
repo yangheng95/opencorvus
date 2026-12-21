@@ -704,17 +704,16 @@ export async function withLLMActivity<T>(
           maxPauseMs: policy.maxPauseMs,
           label: `act:${id}`,
           describePause: () => Array.from(pauseOwners).join(", "),
+          onAbort(cause, timedOut) {
+            if (settled) return
+            if (!timedOut) return monitorStop.abort(cause)
+            const reason = makeAbortReason("idle", cause instanceof Error ? cause.message : String(cause))
+            Object.defineProperty(reason, "cause", { value: cause })
+            idleCtrl.abort(reason)
+          },
         })
         idleMonitor = monitor
         for (const _owner of pauseOwners) monitor.pause()
-        monitor.signal.addEventListener("abort", () => {
-          if (settled) return
-          const cause = monitor.signal.reason
-          if (!monitor.timedOut()) return monitorStop.abort(cause)
-          const reason = makeAbortReason("idle", cause instanceof Error ? cause.message : String(cause))
-          Object.defineProperty(reason, "cause", { value: cause })
-          idleCtrl.abort(reason)
-        }, { once: true })
         unregisterActivityMonitor = options.publishActivityMonitor?.(monitor)
       }
 

@@ -1,4 +1,6 @@
 import { Identifier } from "@/id/id"
+import { diagnosticExcerpt } from "@/util/utf8"
+import { MAX_LOG_ERROR_TEXT_CHARS } from "@/util/log-safety"
 import { releaseControlLeaseInTransaction } from "./control-lease"
 import { isDeepStrictEqual } from "node:util"
 import { Database, and, eq, sql } from "@/storage/db"
@@ -1592,7 +1594,7 @@ export function recordTaskInfrastructureErrorInTransaction(db: Database.TxOrDb, 
         component: input.component,
         operation: input.operation,
         summary: `${input.component} infrastructure failure`,
-        details: input.reason,
+        details: diagnosticExcerpt(input.reason, MAX_LOG_ERROR_TEXT_CHARS),
         errorName: input.errorName,
         evidenceLocators: [
           {

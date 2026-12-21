@@ -99,10 +99,14 @@ staging authority; they do not publish a replacement canonical index.
 
 Engine Git checkpoints and Execution Capsule source snapshots use the same
 enumerator and retain their raw-link blob and stable snapshot contracts.
-For checkpoint discovery only, Git's lowest-priority excludes come from
-`snapshot/excludes.ts`. Dependency and build rules are shared with private
-Session snapshots. Task checkpoints also exclude untracked `*.zip` and
-`*.npz` by default. Project negations can select a source archive, and indexed
+For checkpoint and Build observation discovery, Git's lowest-priority excludes
+come from `snapshot/excludes.ts`. Build uses a per-capture excludes file with
+the caller's global rules appended after the defaults. The user index and Git
+configuration stay unchanged. Private Session snapshots share dependency,
+build, weight (`*.pt`), witness (`*.witness`), log (`*.log`, `*.log.[0-9]*`)
+and result stream (`**/results/**/*.jsonl`) defaults. Task checkpoints and
+Build pins also exclude untracked `*.zip` and `*.npz` by default.
+Project negations can select a source archive, and indexed
 entries and explicitly declared output files retain their authority. A
 `results/` directory alone does not make its contents disposable. Execution
 Capsule source identities keep their own complete source selection.

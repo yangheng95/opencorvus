@@ -165,10 +165,22 @@ export function findTask(taskID: string) {
   })
 }
 
-export function taskOwnerBindingInTransaction(db: Database.TxOrDb, projectID: string, taskID: string) {
+function readTaskBinding(db: Database.TxOrDb, taskID: string, projectID?: string) {
   const t = EngineTaskTable
-  return db.select({ session_id: t.session_id, time_archived: t.time_archived })
-    .from(t).where(and(eq(t.id, taskID), eq(t.project_id, projectID), taskNotDeleted)).get()
+  return db.select({ id: t.id, project_id: t.project_id, session_id: t.session_id, time_archived: t.time_archived })
+    .from(t).where(and(eq(t.id, taskID), projectID === undefined ? undefined : eq(t.project_id, projectID), taskNotDeleted)).get()
+}
+
+export function taskOwnerBindingInTransaction(db: Database.TxOrDb, projectID: string, taskID: string) {
+  const row = readTaskBinding(db, taskID, projectID)
+  return row && { session_id: row.session_id, time_archived: row.time_archived }
+}
+
+/** Filesystem authority depends on ownership and root lineage, independent of dispatch history. */
+export function requireTaskOwnerBinding(taskID: string) {
+  const binding = Database.use(db => readTaskBinding(db, taskID))
+  if (!binding) throw new NotFoundError({ message: `Task not found: ${taskID}` })
+  return binding
 }
 
 export function taskDeletedInTransaction(db: Database.TxOrDb, taskID: string): boolean {

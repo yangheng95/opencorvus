@@ -22,6 +22,11 @@ const generated = [
   "*.dll",
   "*.dylib",
   "*.pdb",
+  "*.pt",
+  "*.witness",
+  "*.log",
+  "*.log.[0-9]*",
+  "**/results/**/*.jsonl",
 ]
 
 export const sessionSnapshotExcludes = [
