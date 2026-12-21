@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { Readable } from "node:stream"
+import { Readable, Writable } from "node:stream"
 import {
   createProcessFacade,
   ProcessAbortedError,
@@ -12,7 +12,7 @@ import {
   type ProcessByteSource,
   type ProcessSpawnedHandle,
 } from "../src/process"
-import { NodeProcess, nodeProcessByteSource } from "../src/process-node"
+import { NodeProcess, nodeProcessByteSink, nodeProcessByteSource } from "../src/process-node"
 
 function processIsAlive(pid: number): boolean {
   try {
@@ -42,6 +42,44 @@ async function waitForExit(pid: number, timeoutMs = 4_000): Promise<boolean> {
 }
 
 describe("structured process facade", () => {
+  test.skipIf(process.platform === "win32")("reports a closed child pipe and retains its own terminal receipt", async () => {
+    const handle = await NodeProcess.spawn({
+      command: { executable: "/bin/sh", args: ["-c", "exec 0<&-; printf R; sleep 1; exit 2"] },
+      stdin: "pipe",
+      stderr: "ignore",
+      occurrenceID: "closed-input",
+    })
+    try {
+      const ready = await handle.stdout![Symbol.asyncIterator]().next()
+      expect(new TextDecoder().decode(ready.value)).toBe("R")
+      const send = async () => {
+        await handle.stdin!.write(Buffer.from("event"))
+        await handle.stdin!.close()
+      }
+      await expect(send()).rejects.toMatchObject({ code: "EPIPE" })
+      expect(await handle.settled).toMatchObject({ occurrenceID: "closed-input", reason: "exited", exitCode: 2 })
+    } finally {
+      await handle.dispose()
+    }
+  })
+
+  test.each(["write", "close"])("reports a child pipe failure during %s through stream closure", async (phase) => {
+    const failure = Object.assign(new Error("child closed stdin"), { code: "EPIPE" })
+    const stream = new Writable({
+      write(_chunk, _encoding, done) { done(phase === "write" ? failure : undefined) },
+      final(done) { done(failure) },
+    })
+    const closed = new Promise<void>((resolve) => stream.once("close", resolve))
+    const sink = nodeProcessByteSink(stream)!
+    const send = async () => {
+      await sink.write(Buffer.from("event"))
+      await sink.close()
+    }
+    await expect(send()).rejects.toBe(failure)
+    await closed
+    expect(stream.destroyed).toBe(true)
+  })
+
   test("settles a failed spawn before admitting the next occurrence", async () => {
     await expect(
       NodeProcess.spawn({

@@ -187,7 +187,7 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
 
           const events = SessionEventLog.list(session.id)
           expect(events.filter((e) => e.kind === "session_control").map((e) => e.payload.control_kind))
-            .toEqual(["active_prefix_snapshot"])
+            .toEqual(["genome_pin", "active_prefix_snapshot"])
           expect(events.filter((e) => e.kind === "tool_result" && e.payload.repeat_guard)
             .map((e) => e.payload.repeat_guard)).toEqual([
             { action: "advisory", count: 4, cycle_length: 1 },

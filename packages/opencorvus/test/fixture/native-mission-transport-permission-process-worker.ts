@@ -55,24 +55,6 @@ if (
 declareNativeTaskProcessDeployment()
 installDefaultControlPlaneToolLoaders()
 
-const model = {
-  id: "native-mission-transport-permission-model",
-  providerID: "openai",
-  name: "Native Mission transport permission",
-  limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-  capabilities: {
-    toolcall: true,
-    attachment: false,
-    reasoning: false,
-    temperature: true,
-    input: { text: true, image: false, audio: false, video: false },
-    output: { text: true, image: false, audio: false, video: false },
-  },
-  api: { id: "native-mission-transport-permission-model", npm: "@ai-sdk/openai" },
-  options: {},
-} as Provider.Model
-
 const packageRevision = {
   scope: "built_in" as const,
   projectID: null,
@@ -100,6 +82,9 @@ async function prepare(scenario: ProcessState["scenario"]) {
         requestID: "native-mission-permission-open",
       })
       const config = await Config.get()
+      if (!config.model) throw new Error("The opened Mission requires its configured project model")
+      const { providerID, modelID } = Provider.parseModel(config.model)
+      const model = await Provider.getModel(providerID, modelID, { config })
       const user = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: mission.id,
@@ -168,11 +153,14 @@ async function prepare(scenario: ProcessState["scenario"]) {
           timeCreated: now,
         }),
       })
+      const owner = SessionPromptState.start(mission.id, projectPath)
+      if (!owner) throw new Error("Native Mission permission fixture requires its real Prompt owner")
+      SessionPromptState.bindMessageOwner(mission.id, assistant.id, owner)
       const processor = SessionProcessor.create({
         assistantMessage: assistant,
         sessionID: mission.id,
         model,
-        abort: new AbortController().signal,
+        abort: owner,
       })
       const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("mission", { config }))
       const structuredOutput =
@@ -207,9 +195,6 @@ async function prepare(scenario: ProcessState["scenario"]) {
       const tools = resolved.tools
       const schedulerMessage = tools.scheduler_message
       if (!schedulerMessage?.execute) throw new Error("Native Mission scheduler_message was not materialized.")
-      const owner = SessionPromptState.start(mission.id, projectPath)
-      if (!owner) throw new Error("Native Mission permission fixture requires its real Prompt owner")
-      SessionPromptState.bindMessageOwner(mission.id, assistant.id, owner)
       let resolveAsked!: (request: PermissionAuthority.Request) => void
       const asked = new Promise<PermissionAuthority.Request>((resolve) => (resolveAsked = resolve))
       const stop = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => resolveAsked(properties))
@@ -249,7 +234,6 @@ async function prepare(scenario: ProcessState["scenario"]) {
 
 async function resume() {
   const state = JSON.parse(await fs.readFile(statePath, "utf8")) as ProcessState
-  Provider.getModel = (async () => model) as typeof Provider.getModel
   LLM.prepare = preparedStreamImplementation((async () => ({
     stream: (async function* () {
       yield { type: "start" }

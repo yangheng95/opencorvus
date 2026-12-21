@@ -1,14 +1,10 @@
-import fs from "node:fs/promises"
 import type { Hooks } from "@opencorvus-ai/plugin"
 import { ProviderAuth } from "@/provider/auth"
 import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 import { Auth } from "@/auth"
 
-const providerID = process.argv[2]
-const marker = process.argv[3]
-const mode = process.argv[4] ?? "authorization"
-const boundary = process.argv[5] ?? "ready"
-if (!providerID || !marker) throw new Error("provider-oauth-exchange-worker requires provider ID and marker path")
+const [providerID, mode, boundary] = process.argv.slice(2)
+if (!providerID || !process.send) throw new Error("Exchange worker requires a provider and a parent process channel")
 
 const hooks: Hooks[] = [
   {
@@ -31,11 +27,16 @@ const hooks: Hooks[] = [
 ]
 
 const block = async ({ flowID }: { flowID: string }) => {
-  await fs.writeFile(marker, flowID, "utf8")
+  process.send!({ boundary, flowID })
   await new Promise<void>(() => undefined)
 }
 if (boundary === "write") ProviderCredentialExchange.TestHooks.afterCredentialWrite = block
 else ProviderCredentialExchange.TestHooks.afterCredentialReady = block
+
+const start = Promise.withResolvers<unknown>()
+process.once("message", start.resolve)
+process.send("loaded")
+if ((await start.promise) !== "start") throw new Error("Expected exchange start")
 
 if (mode === "refresh") {
   const current = await Auth.get(providerID)

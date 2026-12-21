@@ -98,14 +98,14 @@ const skillName = z.string().min(1)
 const SkillParameters = z.union([
   z.strictObject({ name: skillName }),
   z.strictObject({
-    file: z.string().trim().min(1).describe("Relative supporting-file path"),
+    file: z.string().trim().min(1).describe("Relative resource path"),
     name: skillName,
     offset: numericInput(z.number().int().min(1)).optional().describe("1-based start line"),
     column: numericInput(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional().describe("1-based UTF-16 column"),
     limit: numericInput(z.number().int().min(1).max(DEFAULT_TEXT_FILE_LIMIT)).optional().describe("Max text lines"),
   }),
   z.strictObject({
-    query: z.string().optional().describe(`Fuzzy search. Omit to list. Top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}.`),
+    query: z.string().optional().describe(`Fuzzy top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}. Omit to list.`),
   }),
 ], {
   error: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit. Search with query alone.",
@@ -120,7 +120,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const mounted = surface.skills
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
-    const description = `Load an exact ${input.label} for a needed procedure missing from context or for an explicit directive. Use available project memory directly for known conventions. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Only supporting text files accept offset, column or limit. Current agent: ${surface.agent}.`
+    const description = `Load an exact ${input.label} for missing or changed instructions or an explicit directive. Reuse project memory. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Only supporting text files accept offset, column or limit. Current agent: ${surface.agent}.`
 
     return {
       description,

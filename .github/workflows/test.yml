@@ -150,16 +150,17 @@ jobs:
           retention-days: 7
 
   unit:
-    name: ${{ inputs.test_files != '' && 'selected unit' || 'unit' }} (${{ matrix.settings.name }})
+    name: ${{ inputs.test_files != '' && 'selected unit' || 'unit' }} (${{ matrix.settings.name }}, ${{ matrix.shard }})
     needs: verify
     if: needs.verify.outputs.scope == 'code'
     timeout-minutes: ${{ matrix.settings.timeoutMinutes }}
     concurrency:
-      group: ci-unit-${{ matrix.settings.name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      group: ci-unit-${{ matrix.settings.name }}-${{ matrix.shard }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
+        shard: ${{ fromJSON(inputs.test_files != '' && '["1/1"]' || '["1/4","2/4","3/4","4/4"]') }}
         settings:
           - name: linux
             host: ubuntu-24.04
@@ -169,7 +170,6 @@ jobs:
             timeoutMinutes: 180
           - name: windows
             host: windows-latest
-            # The complete serial suite plus native setup exceeds three hours.
             timeoutMinutes: 240
     runs-on: ${{ matrix.settings.host }}
     defaults:
@@ -191,7 +191,7 @@ jobs:
           prepare_sdk: "true"
 
       - name: Run non-UI release and package contract inventory
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && startsWith(matrix.shard, '1/')
         run: >-
           bun test
           ./packages/opencorvus/test/wave58-module-topology-guard.test.ts
@@ -240,7 +240,7 @@ jobs:
           bun packages/opencorvus/script/prepare-test-process-supervisor.ts
 
       - name: Test Windows process supervisor
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
         run: |
           cargo fetch --locked --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
           cargo test --locked --offline --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
@@ -270,17 +270,19 @@ jobs:
         if: always() && steps.evidence-contract.outputs.path != ''
         uses: actions/upload-artifact@v7
         with:
-          name: ci-evidence-archive-${{ matrix.settings.name }}-${{ github.run_attempt }}
+          name: ci-evidence-archive-${{ matrix.settings.name }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ steps.evidence-contract.outputs.path }}
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
 
       - name: Run utility filesystem tests
+        if: startsWith(matrix.shard, '1/')
         run: bun run --cwd packages/util test
 
       - name: Run unit tests
         env:
+          TEST_SHARD: ${{ matrix.shard }}
           SELECTED_TEST_FILES: ${{ inputs.test_files || '' }}
         run: |
           SELECTED=()
@@ -288,7 +290,7 @@ jobs:
             file="${file%$'\r'}"
             if [[ -n "$file" ]]; then SELECTED+=("$file"); fi
           done <<< "$SELECTED_TEST_FILES"
-          bunx turbo run test --filter=opencorvus --log-order=stream -- "${SELECTED[@]}"
+          bunx turbo run test --filter=opencorvus --log-order=stream -- "--shard=$TEST_SHARD" "${SELECTED[@]}"
 
       - name: Archive failed backend evidence
         if: failure() && steps.test-evidence.outcome == 'success'
@@ -301,7 +303,7 @@ jobs:
         if: failure() && steps.backend-evidence.outputs.path != ''
         uses: actions/upload-artifact@v7
         with:
-          name: failed-backend-${{ matrix.settings.name }}-${{ github.run_attempt }}
+          name: failed-backend-${{ matrix.settings.name }}-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ steps.backend-evidence.outputs.path }}
           compression-level: 0
           include-hidden-files: true

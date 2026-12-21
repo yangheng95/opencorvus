@@ -292,7 +292,7 @@ describe.serial("Config JSONC diagnostic projection", () => {
           name: "ConfigJsonError",
           message: `ConfigJsonError: ${fileMessage}`,
           stack: expect.stringMatching(/^ConfigJsonError: ConfigJsonError: CloseBraceExpected at line 1, column 20\n/),
-          data: { type: "Object", stack: "", path: globalFile, message: fileMessage },
+          data: { path: globalFile, message: fileMessage },
         },
       },
     })

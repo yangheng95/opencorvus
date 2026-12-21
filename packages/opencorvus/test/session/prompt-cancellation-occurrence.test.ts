@@ -214,6 +214,17 @@ test("exact owner settlement preserves an idle input and its unconsumed durable 
 }, 30_000)
 
 for (const route of ["session", "coding/work/session"]) {
+  async function abort(owned: Awaited<ReturnType<typeof ownedInput>>, idle: boolean) {
+    const body = route === "session" ? undefined : idle
+      ? { stopKind: "background", expectedUpdatedAt: (await Session.get(owned.session.id)).time.updated }
+      : { stopKind: "foreground", expectedInputMessageID: owned.input.id }
+    return Server.App().request(`/${route}/${owned.session.id}/abort`, {
+      method: "POST",
+      headers: { "x-opencorvus-directory": owned.session.directory, ...(body && { "content-type": "application/json" }) },
+      body: JSON.stringify(body),
+    })
+  }
+
   test(`${route} public abort retains settled input history and publishes an active input cancellation`, async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -221,10 +232,7 @@ for (const route of ["session", "coding/work/session"]) {
       fn: async () => {
         for (const status of [{ type: "idle" }, { type: "streaming" }] as const) {
           const owned = await ownedInput(status)
-          const response = await Server.App().request(`/${route}/${owned.session.id}/abort`, {
-            method: "POST",
-            headers: { "x-opencorvus-directory": project.path },
-          })
+          const response = await abort(owned, status.type === "idle")
           const body = await response.json()
           await owned.finish()
           expect({
@@ -261,10 +269,7 @@ for (const route of ["session", "coding/work/session"]) {
       fn: async () => {
         const owned = await ownedInput({ type: "streaming" }, false)
         try {
-          const response = await Server.App().request(`/${route}/${owned.session.id}/abort`, {
-            method: "POST",
-            headers: { "x-opencorvus-directory": project.path },
-          })
+          const response = await abort(owned, false)
           const body = await response.json()
           expect({
             http: response.status,

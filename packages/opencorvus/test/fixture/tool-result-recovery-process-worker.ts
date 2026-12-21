@@ -3,7 +3,7 @@ import { Bus } from "../../src/bus"
 import { Instance } from "../../src/project/instance"
 import { declareNativeTaskProcessDeployment } from "../../src/runtime/task-process-deployment"
 import { SessionLoop } from "../../src/session/prompt"
-import { SessionPromptOwner } from "../../src/session/prompt/owner"
+import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionWake } from "../../src/session/wake"
 import { recoverMissionProcessSession } from "../../src/mission/process-recovery"
 import { MessageStore } from "../../src/session/message-store"
@@ -24,11 +24,12 @@ installDefaultControlPlaneToolLoaders()
 await Instance.provide({ directory, fn: async () => {
   if (mode === "receipt-cut" || mode === "transaction-cut" || mode === "mission-cut") {
     const mission = mode === "mission-cut" ? await openResultRecoveryMission() : undefined
-    if (mission) {
-      const owner = SessionPromptOwner.acquire({ sessionID: mission.id, projectID: Instance.project.id, directory })
-      if (!owner.acquired) throw new Error("Actual Mission prompt ownership required before process exit")
-    }
     const value = await completedReadResult({ mode: "ask", filePath, session: mission })
+    if (mission) {
+      const owner = SessionPromptState.start(mission.id, directory)
+      if (!owner) throw new Error("Actual Mission prompt ownership required before process exit")
+      SessionPromptState.bindMessageOwner(mission.id, value.assistant.id, owner)
+    }
     const draft = mission && await createMcpAppToolLifecycle({
       sessionID: mission.id, messageID: value.assistant.id, binding: binding("b".repeat(64)), authority: { kind: "configured" },
     }).partial("mission-draft", { value: "incomplete" })

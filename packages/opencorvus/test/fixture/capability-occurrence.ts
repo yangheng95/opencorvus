@@ -62,6 +62,7 @@ export const missionRoutineNames = [
 
 export const workRoutineNames = [
   "capability_search",
+  "apply_patch",
   "bash",
   "code_intel",
   "create_continuous_goal",

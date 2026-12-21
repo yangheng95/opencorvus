@@ -15,7 +15,7 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
 import { createExactOrchestratorTool, OrchestratorToolsTestHooks } from "@/orchestrator/tools"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
-import { Provider } from "@/provider/provider"
+import { controlledProviderDefinition } from "./controlled-streaming-provider"
 import { Instance } from "@/project/instance"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
@@ -65,25 +65,6 @@ const config = Config.Info.parse({
   prompt_profile: { active: "base" },
 })
 
-const model = {
-  id: "dispatch-admission-test-model",
-  providerID: "dispatch-admission-test-provider",
-  name: "Dispatch admission test",
-  limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-  capabilities: {
-    toolcall: true,
-    attachment: false,
-    reasoning: false,
-    temperature: true,
-    input: { text: true, image: false, audio: false, video: false },
-    output: { text: true, image: false, audio: false, video: false },
-  },
-  api: { id: "dispatch-admission-test", npm: "@ai-sdk/anthropic" },
-  options: {},
-} as Provider.Model
-
-Provider.getModel = (async () => model) as typeof Provider.getModel
 const createProcessor = SessionProcessor.create
 SessionProcessor.create = input => {
   const assistant = input.assistantMessage
@@ -151,6 +132,14 @@ async function run() {
     directory: projectPath,
     fn: async () => {
       using _ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
+      if (mode === "seed") {
+        await Config.updateProjectPatch({
+          model: config.model,
+          provider: {
+            "dispatch-admission-test-provider": controlledProviderDefinition("dispatch-admission-test-model", "http://127.0.0.1:0/v1"),
+          },
+        })
+      }
       const projection = await PromptProfileResolver.resolveSkillProjection({ projectDirectory: projectPath, config })
       const worker = projection.projectedAgents.find(agent => agent.identity.agentID === "base-researcher")
       if (!worker) throw new Error("Expected the projected base researcher")

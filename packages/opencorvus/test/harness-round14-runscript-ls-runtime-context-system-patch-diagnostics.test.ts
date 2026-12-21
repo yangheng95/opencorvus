@@ -259,6 +259,8 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         expect(standardText).toBeDefined()
         expect(standardText!).toContain("## Skill Policy")
         expect(standardText!).toContain("Select Skills by the requested operation.")
+        expect(standardText!).toContain("Use user instructions, project memory and task inputs first.")
+        expect(standardText!).toContain("Load optional Skills only for a missing method within the listed intents.")
         expect(standardText!).toContain("Format Skills apply when working on the contents.")
         expect(standardText!).toContain("Reuse successful `skill` results across follow-ups for the same currently mounted Skill.")
         expect(standardText!).toContain("load missing or changed material by exact `name` and optional `file`")

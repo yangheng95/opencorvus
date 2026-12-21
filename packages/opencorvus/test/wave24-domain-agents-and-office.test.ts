@@ -325,7 +325,7 @@ test("partial webpage evidence survives both before and after source registratio
     reference_image_evidence_ids: ["e1"],
     style_requirements: [style],
   })
-  expect(snapshot.missing).toContainEqual(expect.stringContaining("update_webpage_visual_layout"))
+  expect(snapshot.missing).toContain("webpage_visual_layout")
 })
 
 test("unverified review claims enter both domain collectors and the structured review", async () => {
@@ -429,9 +429,7 @@ test("capture receipts, version-bound reviews and all evidence rows determine th
   expect(kit.getCollector().draft.visual_validation_evidence).toMatchObject([
     { id: "main", review_status: "unreviewed" },
   ])
-  expect((await kit.snapshotCurrent()).missing).toContainEqual(
-    expect.stringContaining("update_frontend_visual_evidence"),
-  )
+  expect((await kit.snapshotCurrent()).missing).toContain("visual_validation_evidence.main.review_status")
   await run("update_frontend_visual_evidence", review)
   bytes = Buffer.concat([raster, Buffer.from("second version")])
   const second = await capture("main")

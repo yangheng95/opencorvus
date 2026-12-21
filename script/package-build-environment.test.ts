@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { Database as SQLite } from "bun:sqlite"
+import { expectedTestProcessSupervisor } from "../packages/opencorvus/script/test-process-supervisor"
 import {
   PACKAGE_RUNTIME_RELATIVE_PATH,
   preparePackageBuildEnvironment,
@@ -70,6 +71,10 @@ test.skipIf(process.platform !== "win32")("a fresh Windows build can run the mat
   try {
     const env = await preparePackageBuildEnvironment(repoRoot, {})
     const helper = env.OPENCORVUS_PROCESS_SUPERVISOR!
+    expect(helper).toBe(expectedTestProcessSupervisor())
+    const toolchain = path.join(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "toolchain")
+    expect(process.env.RUSTUP_HOME).toBe(path.join(toolchain, "rustup-home"))
+    expect(process.env.CARGO_HOME).toBe(path.join(toolchain, "cargo-home"))
     const expected = await Bun.file(path.resolve(import.meta.dir, "../packages/opencorvus/package.json")).json()
     const result = Bun.spawnSync([helper, "--version"], { env: { ...process.env, ...env } })
     expect({ exit: result.exitCode, version: result.stdout.toString().trim() }).toEqual({

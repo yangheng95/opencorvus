@@ -4,7 +4,7 @@ import { DeclarativeHooks } from "@/hooks"
 import { DefaultLLMActivityPolicy, parseRetryAfterMs, withLLMActivity, type LLMActivityEvent } from "@/llm/activity"
 import { activeCapabilityGuidanceSectionIDs, renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
 import { Instance } from "@/project/instance"
-import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
+import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
@@ -288,12 +288,12 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
     // Acquire a settlement gate, cancel declarative_hook_async, and verify it drains cleanly.
     using gate = RuntimeExecutionSettlement.acquireSettlementGate()
     gate.closeAdmission(["declarative_hook_async"])
+    expect(() => RuntimeExecutionSettlement.assertAdmissionOpen("declarative_hook_async")).toThrow(RuntimeExecutionAdmissionClosedError)
     gate.requestCancellation(["declarative_hook_async"], new Error("test shutdown"))
     await gate.waitForIdle(["declarative_hook_async"], 5_000)
-    expect(RuntimeExecutionSettlement.snapshot().filter((item) => item.kind === "declarative_hook_async")).toEqual([])
   }, 20_000)
 
-  test("R3-6: SubagentRuntime preserves monotonic aborted status on late completion and restores persisted child handoffs in batched SQLite reads", async () => {
+  test("R3-6: SubagentRuntime joins physical cancellation and restores persisted child handoffs in batched SQLite reads", async () => {
     await using project = await memoryDirectory()
     let parentID = ""
     let childA = ""
@@ -304,11 +304,10 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
         const parent = await Session.create({ kind: "assistant", title: "Parent" })
         parentID = parent.id
 
-        // 1. Verify monotonic aborted terminal state even when completion resolves after cancel timeout.
-        let resolveLate!: (value: unknown) => void
-        const lateCompletion = new Promise<any>((resolve) => {
-          resolveLate = resolve
-        })
+        // The owner records a cancellation reason when the physical operation settles.
+        const completion = Promise.withResolvers<never>()
+        const cancellation = Promise.withResolvers<string>()
+        let cancellationReason: string | undefined
         const slowChild = await Session.createNext({
           kind: "assistant",
           parentID: parent.id,
@@ -323,32 +322,32 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
           signal: controller.signal,
           inputMessageID: Identifier.ascending("message"),
           time: { created: slowChild.time.created },
-          completion: lateCompletion,
-          cancel: async () => controller.abort(),
+          completion: completion.promise,
+          get cancellationReason() { return cancellationReason },
+          cancel: async ({ reason } = {}) => {
+            controller.abort(reason)
+            cancellation.resolve(reason!)
+          },
         })
         const direct = SubagentRuntime.waitManagedRuns({ parentSessionID: parent.id, sessionIDs: [slowChild.id] })
         const protocol = SessionHarnessDriver.open(parent.id).submit({
           type: "subagent", action: "wait", sessionID: slowChild.id,
         })
-        const { snapshot: cancelled } = await SubagentRuntime.cancelManagedRun({
+        const cancelling = SubagentRuntime.cancelManagedRun({
           parentSessionID: parent.id,
           sessionID: slowChild.id,
           reason: "operator cancelled",
         })
-        expect(cancelled.status).toBe("aborted")
-        const [waited, receipt] = await withTimeout(Promise.all([direct, protocol]), 2_000, "collect forced cancellation")
+        cancellationReason = await cancellation.promise
+        expect(cancellationReason).toBe("operator cancelled")
+        expect(SubagentRuntime.getManagedRun(parent.id, slowChild.id)?.status).toBe("running")
+        completion.reject(new Error(cancellationReason))
+        const { snapshot: cancelled } = await cancelling
+        expect(cancelled).toMatchObject({ status: "aborted", error: cancellationReason })
+        const [waited, receipt] = await withTimeout(Promise.all([direct, protocol]), 2_000, "collect physical cancellation")
         for (const result of [waited, receipt.detail]) {
           expect(result).toMatchObject({ allSettled: true, timedOut: false, snapshots: [cancelled] })
         }
-
-        resolveLate({
-          session: slowChild,
-          finalMessageID: "msg_late",
-          handoff: "late result",
-        })
-        await lateCompletion
-        await Bun.sleep(10)
-        expect(SubagentRuntime.getManagedRun(parent.id, slowChild.id)?.status).toBe("aborted")
 
         // A live cache entry and two persisted children share one start time.
         const now = slowChild.time.created

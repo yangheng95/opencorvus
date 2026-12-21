@@ -653,6 +653,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       serverScript,
       `
 let buf = Buffer.alloc(0);
+const versions = new Map();
 function send(obj) {
   const json = JSON.stringify({ jsonrpc: "2.0", ...obj });
   process.stdout.write("Content-Length: " + Buffer.byteLength(json, "utf8") + "\\r\\n\\r\\n" + json);
@@ -672,13 +673,16 @@ process.stdin.on("data", (chunk) => {
       send({ id: msg.id, result: { capabilities: { hoverProvider: true, definitionProvider: true } } });
     } else if (msg.method === "textDocument/hover") {
       send({ id: msg.id, result: { contents: { kind: "markdown", value: "function greet(name: string): string" } } });
+    } else if (msg.method === "textDocument/didOpen" || msg.method === "textDocument/didChange") {
+      const { uri, version } = msg.params.textDocument;
+      versions.set(uri, version);
     } else if (msg.method === "textDocument/didSave") {
       const uri = msg.params.textDocument.uri;
       const text = msg.params.text || "";
       const diags = text.includes("TYPE_ERR")
         ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 8 } }, severity: 1, source: "ts", message: "Synthetic type error" }]
         : [];
-      send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: diags } });
+      send({ method: "textDocument/publishDiagnostics", params: { uri, version: versions.get(uri), diagnostics: diags } });
     } else if (msg.method === "shutdown") {
       send({ id: msg.id, result: null });
     } else if (msg.method === "exit") {
@@ -979,6 +983,7 @@ process.stdin.on("data", (chunk) => {
       hugeLspScript,
       [
         "let buf = Buffer.alloc(0);",
+        "const versions = new Map();",
         "function send(msg) { const body = Buffer.from(JSON.stringify(msg), 'utf8'); process.stdout.write(`Content-Length: ${body.length}\\r\\n\\r\\n`); process.stdout.write(body); }",
         "process.stdin.on('data', (chunk) => {",
         "  buf = Buffer.concat([buf, chunk]);",
@@ -997,10 +1002,13 @@ process.stdin.on("data", (chunk) => {
         "    } else if (msg.method === 'textDocument/documentSymbol') {",
         "      const result = Array.from({ length: 1200 }, (_, i) => ({ name: 'sym_' + i + '_' + 'x'.repeat(80), kind: 12 }));",
         "      setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result }), 400);",
+        "    } else if (msg.method === 'textDocument/didOpen' || msg.method === 'textDocument/didChange') {",
+        "      const { uri, version } = msg.params.textDocument;",
+        "      versions.set(uri, version);",
         "    } else if (msg.method === 'textDocument/didSave' && msg.params.textDocument.uri.endsWith('/diagnostics.ts')) {",
         "      const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };",
         "      const diagnostics = [{ range, severity: 1, message: 'delayed diagnostic' }];",
-        "      const params = { uri: msg.params.textDocument.uri, diagnostics };",
+        "      const params = { uri: msg.params.textDocument.uri, version: versions.get(msg.params.textDocument.uri), diagnostics };",
         "      setTimeout(() => send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params }), 400);",
         "    } else if (msg.method === 'shutdown') {",
         "      send({ jsonrpc: '2.0', id: msg.id, result: null });",

@@ -79,23 +79,13 @@ const runtime = await bootstrapIsolatedTestRuntime("test")
 isolatedRuntime = runtime
 const dir = runtime.processRoot
 testRuntimeDirectory = dir
-const runtimeRoot = runtime.runtimeRoot
 process.env["OPENCORVUS_TEST_RUNS_ROOT"] = runtime.ownerRoot
 
 process.env["OPENCORVUS_MODELS_PATH"] = path.join(dir, "models.json")
 
-// Set test home directory to isolate tests from user's actual home directory
-// This prevents tests from picking up real user configs/skills from ~/.claude/skills
-const testHome = process.env.OPENCORVUS_TEST_HOME!
-
 // Set test managed config directory to isolate tests from system managed settings
 const testManagedConfigDir = path.join(dir, "managed")
 process.env["OPENCORVUS_TEST_MANAGED_CONFIG_DIR"] = testManagedConfigDir
-
-// Write the cache version file to prevent global/index.ts from clearing the cache
-const cacheDir = path.join(runtimeRoot, "cache")
-await fs.mkdir(cacheDir, { recursive: true })
-await fs.writeFile(path.join(cacheDir, "version"), "21")
 
 // Clear provider env vars to ensure clean test state
 delete process.env["ANTHROPIC_API_KEY"]
@@ -119,6 +109,8 @@ delete process.env["CEREBRAS_API_KEY"]
 delete process.env["SAMBANOVA_API_KEY"]
 
 // Now safe to import from src/
+const { Global } = await import("../src/global")
+await Global.bootstrap()
 const { Log } = await import("../src/util/log")
 const { ModelsDev } = await import("../src/provider/models")
 const modelFixture = JSON.parse(

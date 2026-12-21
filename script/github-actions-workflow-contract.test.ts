@@ -4,6 +4,7 @@ import path from "node:path"
 import os from "node:os"
 import { nativeReleasePlatforms } from "./release-platform-contract"
 import { classifyCIPaths } from "./ci-scope"
+import { selectBackendTestFiles } from "../packages/opencorvus/script/test-shard"
 import { RELEASE_BUDGET_MINUTES } from "./release-automation"
 
 type WorkflowStep = {
@@ -35,6 +36,7 @@ type WorkflowJob = {
     matrix?: string | {
       include?: Array<{ runner: string; platform: string }>
       kind?: string[]
+      shard?: string
       settings?: Array<{ name: string; host: string; timeoutMinutes?: number }>
     }
   }
@@ -69,7 +71,22 @@ describe("GitHub Actions workflow contract", () => {
     expect(steps[preparation]?.run).toContain('require("playwright").chromium.executablePath()')
   })
 
-  test("budgets each complete native test matrix row for its measured host workload", async () => {
+  test("the native shards run the entire tracked backend inventory exactly once on each host", () => {
+    const cwd = path.resolve(import.meta.dir, "../packages/opencorvus")
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--", "test/*.test.ts"], { cwd })
+    expect(tracked.exitCode).toBe(0)
+    const files = tracked.stdout.toString().split("\0").filter(file => file && file !== "test/isolated-test-entry.test.ts")
+      .map(file => path.resolve(cwd, file)).sort()
+    const groups = ["1/4", "2/4", "3/4", "4/4"].map(shard => selectBackendTestFiles(cwd, [], shard))
+    expect(groups.flat().sort()).toEqual(files)
+    expect(groups.map(files => files.length)).toEqual([0, 1, 2, 3].map(i => Math.ceil((files.length - i) / 4)))
+    const selection = [files.at(-1)!, files[0]!]
+    expect(selectBackendTestFiles(cwd, selection, "1/1")).toEqual(selection)
+    expect(() => selectBackendTestFiles(cwd, [], "5/4")).toThrow("Expected --shard=<part>/<total>")
+    expect(() => selectBackendTestFiles(cwd, selection, "2/4")).toThrow("Selected backend files require a single shard")
+  })
+
+  test("budgets each native test matrix row for its measured host workload", async () => {
     const workflow = await readWorkflow("test.yml")
     const unit = workflow.jobs?.unit
     expect(unit?.["timeout-minutes"]).toBe("${{ matrix.settings.timeoutMinutes }}")
@@ -258,11 +275,11 @@ describe("GitHub Actions workflow contract", () => {
       if (!step?.run) throw new Error("CI unit runner step is missing")
       const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
       const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", `bunx() { printf '%s\\0' "$@"; }\n${step.run}`], {
-        env: { ...process.env, SELECTED_TEST_FILES: input }, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, SELECTED_TEST_FILES: input, TEST_SHARD: input ? "1/1" : "3/4" }, stdout: "pipe", stderr: "pipe",
       })
       expect(result.exitCode, result.stderr.toString()).toBe(0)
       expect(result.stdout.toString().split("\0").slice(0, -1)).toEqual([
-        "turbo", "run", "test", "--filter=opencorvus", "--log-order=stream", "--", ...files,
+        "turbo", "run", "test", "--filter=opencorvus", "--log-order=stream", "--", input ? "--shard=1/1" : "--shard=3/4", ...files,
       ])
     })
   }
@@ -479,7 +496,7 @@ describe("GitHub Actions workflow contract", () => {
     ]))
     const windows = "runner.os == 'Windows'"
     const manifest = "packages/opencorvus/native/process-supervisor/Cargo.toml"
-    const native = requiredRun(unit, `cargo test --locked --offline --manifest-path ${manifest}`, windows)
+    const native = requiredRun(unit, `cargo test --locked --offline --manifest-path ${manifest}`, `${windows} && startsWith(matrix.shard, '1/')`)
     expect(native).toBeGreaterThan(requiredRun(unit, "bun packages/opencorvus/script/prepare-test-process-supervisor.ts", windows))
     expect(unit[native]?.run?.trim().split("\n")[0]).toBe(`cargo fetch --locked --manifest-path ${manifest}`)
     expect(native).toBeLessThan(unit.findIndex(({ name }) => name === "Run unit tests"))
@@ -674,7 +691,7 @@ describe("GitHub Actions workflow contract", () => {
         if: "failure() && steps.backend-evidence.outputs.path != ''",
         uses: "actions/upload-artifact@v7",
         with: {
-          name: "failed-backend-${{ matrix.settings.name }}-${{ github.run_attempt }}",
+          name: "failed-backend-${{ matrix.settings.name }}-${{ strategy.job-index }}-${{ github.run_attempt }}",
           path: "${{ steps.backend-evidence.outputs.path }}",
           "compression-level": 0,
           "include-hidden-files": true,
@@ -700,7 +717,7 @@ describe("GitHub Actions workflow contract", () => {
         if: "always() && steps.evidence-contract.outputs.path != ''",
         uses: "actions/upload-artifact@v7",
         with: {
-          name: "ci-evidence-archive-${{ matrix.settings.name }}-${{ github.run_attempt }}",
+          name: "ci-evidence-archive-${{ matrix.settings.name }}-${{ strategy.job-index }}-${{ github.run_attempt }}",
           path: "${{ steps.evidence-contract.outputs.path }}",
           "compression-level": 0,
           "if-no-files-found": "error",
@@ -1261,7 +1278,7 @@ describe("GitHub Actions workflow contract", () => {
       },
     })
     expect(jobs.unit?.name).toBe(
-      "${{ inputs.test_files != '' && 'selected unit' || 'unit' }} (${{ matrix.settings.name }})",
+      "${{ inputs.test_files != '' && 'selected unit' || 'unit' }} (${{ matrix.settings.name }}, ${{ matrix.shard }})",
     )
     expect(jobs.required?.name).toBe("${{ inputs.test_files != '' && 'Selected CI passed' || 'CI passed' }}")
     expect(jobs.required?.needs).toEqual(["audit", "verify", "unit", "services", "dependency-review"])
@@ -1275,7 +1292,7 @@ describe("GitHub Actions workflow contract", () => {
       })
     }
     for (const [job, group] of [
-      ["unit", "ci-unit-${{ matrix.settings.name }}"],
+      ["unit", "ci-unit-${{ matrix.settings.name }}-${{ matrix.shard }}"],
       ["services", "ci-services"],
     ]) {
       expect(jobs[job!]?.concurrency).toEqual({
@@ -1289,6 +1306,7 @@ describe("GitHub Actions workflow contract", () => {
     expect(jobs.unit?.strategy).toEqual({
       "fail-fast": false,
       matrix: {
+        shard: "${{ fromJSON(inputs.test_files != '' && '[\"1/1\"]' || '[\"1/4\",\"2/4\",\"3/4\",\"4/4\"]') }}",
         settings: [
           { name: "linux", host: "ubuntu-24.04", timeoutMinutes: 180 },
           { name: "macos", host: "macos-latest", timeoutMinutes: 180 },
@@ -1297,7 +1315,7 @@ describe("GitHub Actions workflow contract", () => {
       },
     })
     const selectedStep = jobs.unit?.steps?.find(({ name }) => name === "Run unit tests")
-    expect(selectedStep?.env).toEqual({ SELECTED_TEST_FILES: "${{ inputs.test_files || '' }}" })
+    expect(selectedStep?.env).toEqual({ TEST_SHARD: "${{ matrix.shard }}", SELECTED_TEST_FILES: "${{ inputs.test_files || '' }}" })
     expect(releaseWorkflow.on).toEqual({
       push: { tags: ["v*"] },
       workflow_dispatch: {

@@ -314,37 +314,27 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
 export function nodeProcessByteSink(stream: NodeJS.WritableStream | null): ProcessByteSink | null {
   if (!stream) return null
   let closed = false
+  // An error can be emitted *after* the failing write/end callback. The sink
+  // owns stdin until close, even when the caller accepts early child exit.
+  let failure: Error | undefined
+  const failed = (error: Error) => { failure ??= error }
+  stream.on("error", failed)
+  stream.once("close", () => stream.removeListener("error", failed))
   return {
     async write(chunk) {
-      if (closed || stream.write(chunk)) return
+      if (failure) throw failure
+      if (closed) return
       await new Promise<void>((resolve, reject) => {
-        const cleanup = () => {
-          stream.removeListener("drain", drained)
-          stream.removeListener("error", failed)
-        }
-        const drained = () => {
-          cleanup()
-          resolve()
-        }
-        const failed = (error: unknown) => {
-          cleanup()
-          reject(error)
-        }
-        stream.once("drain", drained)
-        stream.once("error", failed)
+        stream.write(chunk, (error) => error ? reject(error) : resolve())
       })
     },
     async close() {
       if (closed) return
       closed = true
-      await new Promise<void>((resolve) => {
+      if (failure) throw failure
+      await new Promise<void>((resolve, reject) => {
         if ((stream as NodeJS.WritableStream & { destroyed?: boolean }).destroyed) return resolve()
-        const onError = () => resolve()
-        stream.once("error", onError)
-        stream.end(() => {
-          stream.removeListener("error", onError)
-          resolve()
-        })
+        stream.end((error?: Error | null) => error ? reject(error) : resolve())
       })
     },
   }

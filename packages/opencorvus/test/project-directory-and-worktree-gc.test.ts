@@ -129,14 +129,12 @@ function sessionLoopDeletionProviderModel(): ProviderType.Model {
 }
 
 async function convergeExactDirectoryFromInstanceCache(target: string, retainedDirectory: string) {
-  const disposed: string[] = []
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await Instance.provideProjectIdentity({ directory: retainedDirectory, fn: () => undefined })
-    const convergence = await Instance.converge({ maximumRetained: 1 })
-    disposed.push(...convergence.disposed)
-    if (disposed.includes(target)) return { disposed }
-  }
-  throw new Error(`Instance convergence did not dispose the requested directory: ${target}`)
+  const selected = Promise.withResolvers<void>()
+  using hook = InstanceTestHooks.installBeforeConvergenceDisposal(({ directory }) => {
+    if (Project.samePath(directory, target)) selected.resolve()
+  })
+  const { convergence } = await beginExactDirectoryConvergence(target, retainedDirectory, selected.promise)
+  return convergence
 }
 
 async function beginExactDirectoryConvergence(target: string, retainedDirectory: string, selected: Promise<void>) {

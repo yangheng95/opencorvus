@@ -2,48 +2,34 @@ import { describe, expect, test } from "bun:test"
 import { ChannelSupervisor } from "../src/channel/supervisor"
 import { Instance } from "../src/project/instance"
 import { setServerUrl } from "../src/server/runtime-url"
+import { startChannelPeer } from "./fixture/channel-peer"
 import { memoryDirectory } from "./fixture/memory"
 
 describe("ChannelSupervisor physical runtime receipt", () => {
   test("publishes only channels admitted by the runtime start receipt", async () => {
     await using project = await memoryDirectory()
-    const originalFetch = globalThis.fetch
-    let settleMatrixSync: ((response: Response) => void) | undefined
-    const matrixSync = new Promise<Response>((resolve) => {
-      settleMatrixSync = resolve
-    })
-    globalThis.fetch = (async (input) => {
-      const url = String(input)
-      if (url.includes("/_matrix/client/v3/account/whoami")) {
-        return Response.json({ user_id: "@bot:matrix.test" })
-      }
-      if (url.includes("/_matrix/client/v3/sync")) return matrixSync
-      if (url.includes("signal.test/v1/receive/")) {
-        return new Response("signal unavailable", { status: 503 })
-      }
-      throw new Error(`Unexpected channel supervisor request: ${url}`)
-    }) as unknown as typeof fetch
-
+    const { peer, firstSync } = startChannelPeer()
     try {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          setServerUrl(new URL("http://127.0.0.1:7878"))
+          setServerUrl(peer.url)
           const running = await ChannelSupervisor.sync({
             channel: {
               matrix: {
                 enabled: true,
-                homeserver: "http://matrix.test",
-                token: "matrix-token",
+                homeserver: peer.url.origin,
+                token: crypto.randomUUID(),
               },
               signal: {
                 enabled: true,
-                service: "http://signal.test",
+                service: peer.url.origin,
                 account: "+15550001111",
               },
             },
           })
 
+          await firstSync
           expect({
             running,
             matrix: await ChannelSupervisor.channelStatus("matrix"),
@@ -64,15 +50,13 @@ describe("ChannelSupervisor physical runtime receipt", () => {
             },
             signal: {
               runtime_status: "error",
-              runtime_detail: "Signal receive failed: 503 signal unavailable",
+              runtime_detail: "Channel polling failed: 503",
             },
             handlesMatrix: true,
             handlesSignal: false,
           })
 
-          const disabling = ChannelSupervisor.sync({})
-          settleMatrixSync!(Response.json({ next_batch: "settled" }))
-          expect(await disabling).toMatchObject({
+          expect(await ChannelSupervisor.sync({})).toMatchObject({
             status: "disabled",
             channels: [],
             running: false,
@@ -80,7 +64,11 @@ describe("ChannelSupervisor physical runtime receipt", () => {
         },
       })
     } finally {
-      globalThis.fetch = originalFetch
+      try {
+        await Instance.disposeAll()
+      } finally {
+        await peer.stop(true)
+      }
     }
   })
 })

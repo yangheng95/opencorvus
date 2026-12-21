@@ -14,7 +14,7 @@ import { RolloutReadInput, RolloutSearchInput, rolloutMemoryResult } from "./rol
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 const historySessionFilter = z.string().min(1).optional().describe(
-  "Exact session. For project-wide history omit, or use null if the key is required.",
+  "Exact session. Omit or pass null for the project.",
 )
 
 const DESCRIPTION = `Read session or project MEMORY.MD, global USER_MEMORY.MD, rollout handoffs, semantic notes and redacted history. Never store secrets. Put rules in AGENTS.md. Verify \`authority="historical_evidence_only"\` against current files.
@@ -28,7 +28,7 @@ export const MemoryTool = Tool.define("memory", {
       action: z.enum(["session_read", "project_organize", "global_read", "list"]),
     }),
     z.object({
-      action: z.literal("project_read").describe("Read a project document or recovery item. For a page use a zero-based character offset and limit, then nextOffset. Omit both for the full project document."),
+      action: z.literal("project_read").describe("Read project docs or recovery items. For pages use offset (chars from 0) and limit, then nextOffset. Omit both for full docs."),
       recoveryListOffset: numericInput(z.number().int().nonnegative()).optional(),
       recoveryOccurrenceID: z.string().min(1).optional(),
       offset: numericInput(z.number().int().nonnegative()).optional(),
@@ -72,7 +72,7 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("history_context"),
-      messageID: z.string().min(1).describe("An exact project message ID alone locates its owning session and attachmentRefs."),
+      messageID: z.string().min(1).describe("Project message ID identifies the session and attachmentRefs."),
       sessionID: historySessionFilter,
       targetOffset: numericInput(z.number().int()).optional(),
       attachmentOffset: numericInput(z.number().int().nonnegative()).optional().describe(

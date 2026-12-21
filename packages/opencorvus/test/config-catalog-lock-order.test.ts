@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { Config } from "@/config/config"
 import { SkillManager } from "@/skill/manager"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
+import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -42,3 +43,25 @@ for (const writer of ["project", "global"] as const) {
     }, 20000)
   }
 }
+
+test("repeated project configuration settles alongside an active catalog projection", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    init: InstanceBootstrap,
+    fn: async () => {
+      const patch = { username: "catalog-owner" }
+      const first = await Config.updateProjectPatch(patch)
+      const [projected, repeated] = await Promise.all([
+        SkillManager.withCatalogProjection(() => Config.get()),
+        Config.updateProjectPatch(patch),
+      ])
+      expect([first.username, projected.username, repeated.username]).toEqual([
+        "catalog-owner", "catalog-owner", "catalog-owner",
+      ])
+      const next = await Config.updateProjectPatch({ username: "catalog-successor" })
+      expect(next.username).toBe("catalog-successor")
+      expect((await Config.get()).username).toBe("catalog-successor")
+    },
+  })
+})

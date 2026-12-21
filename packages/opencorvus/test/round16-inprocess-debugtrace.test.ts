@@ -30,7 +30,7 @@ describe("Round 16: server/in-process-client UTF-8 Basic Auth contract", () => {
       }).toEqual({
         defaultAuth: expected,
         preservedAuth: "Bearer caller-token",
-        blankPassAuth: null,
+        blankPassAuth: `Basic ${Buffer.from("管理员:   ", "utf8").toString("base64")}`,
         unsetPassAuth: null,
       })
     } finally {
