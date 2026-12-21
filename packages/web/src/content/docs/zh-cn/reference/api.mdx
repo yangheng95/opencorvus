@@ -22,9 +22,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/event` | 订阅事件 错误: `UnknownError`. | `event.subscribe` |
 | GET | `/global/agents` | 列出可在全局配置中选择的主助手 | `global.agents.list` |
 | GET | `/global/automations` | 列出定时自动化任务 错误: `BadRequestError`. | `global.automations.list` |
-| POST | `/global/automations` | 创建定时自动化任务 请求体: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; 错误: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.create` |
+| POST | `/global/automations` | 创建定时自动化任务 请求体: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; 错误: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `InvalidAutomationRecurrenceError`, `NotFoundError`, `ProviderModelNotFoundError`. | `global.automations.create` |
 | DELETE | `/global/automations/{id}` | 删除定时自动化任务 错误: `AutomationDeletionConflictError`, `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.delete` |
-| PATCH | `/global/automations/{id}` | 更新定时自动化任务 请求体: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; 错误: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.update` |
+| PATCH | `/global/automations/{id}` | 更新定时自动化任务 请求体: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; 错误: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `InvalidAutomationRecurrenceError`, `NotFoundError`, `ProviderModelNotFoundError`. | `global.automations.update` |
 | GET | `/global/automations/{id}/fires` | 列出定时任务的触发记录 错误: `BadRequestError`, `NotFoundError`. | `global.automations.fires` |
 | POST | `/global/automations/{id}/run` | 立即运行定时任务 请求体: `requestID`; 错误: `AutomationManualRunPendingError`, `AutomationManualRunReceiptUnavailableError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.run` |
 | GET | `/global/automations/{id}/runs` | 列出定时任务的目标执行记录 错误: `BadRequestError`, `NotFoundError`. | `global.automations.runs` |
@@ -127,7 +127,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/command` | 列出命令 错误: `CommandProjectionChangedError`, `UnknownError`. | `command.list` |
 | GET | `/config` | 读取配置 错误: `AuthReadError`, `NonCanonicalConfigFileError`. | `config.get` |
-| PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`. | `config.update` |
+| PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`. | `config.prompt` |
 | GET | `/config/providers` | 列出配置中的服务商 错误: `AuthReadError`. | `config.providers` |
 | POST | `/config/proxy/test` | 测试网络代理 错误: `NetworkProxyTestResponse`. | `config.proxy.test` |
@@ -155,15 +155,15 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/vcs/commit` | 提交当前更改 请求体: `expectedBranch`, `message`, `stageAll`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
 | POST | `/vcs/commit-message/stream` | 流式生成 Git 提交说明 请求体: `sessionID`, `taskID`; 错误: `BadRequestError`, `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | 读取版本差异 错误: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
-| POST | `/vcs/discard` | 丢弃所选工作树更改 请求体: `includeUntracked`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.discard` |
+| POST | `/vcs/discard` | 丢弃所选工作树更改 请求体: `entries`, `includeUntracked`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.discard` |
 | GET | `/vcs/log` | 列出近期 Git 提交 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
 | POST | `/vcs/push` | 推送当前分支 请求体: `expectedBranch`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
 | GET | `/vcs/review` | 解析代码审查的版本和差异统计 错误: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.review` |
 | POST | `/vcs/stage` | 按文件路径或统一补丁暂存更改 请求体: `patch`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
 | GET | `/vcs/stash` | 列出 Git 储藏记录 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
 | POST | `/vcs/stash` | 储藏工作树更改 请求体: `includeUntracked`, `message`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
-| POST | `/vcs/stash/apply` | 应用或弹出 Git 储藏 请求体: `pop`, `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashApply` |
-| POST | `/vcs/stash/drop` | 删除 Git 储藏 请求体: `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashDrop` |
+| POST | `/vcs/stash/apply` | 应用或弹出 Git 储藏 请求体: `expectedOid`, `pop`, `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashApply` |
+| POST | `/vcs/stash/drop` | 删除 Git 储藏 请求体: `expectedOid`, `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashDrop` |
 | GET | `/vcs/status` | 列出工作树和索引状态 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
 | POST | `/vcs/unstage` | 按文件路径或统一补丁取消暂存 请求体: `patch`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
 
@@ -271,7 +271,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/conversation` | 加载会话对话状态 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | 分页读取较早的会话记录 错误: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | 获取消息差异 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
-| GET | `/session/{sessionID}/events` | 订阅会话事件 错误: `UnknownError`. | `session.events` |
+| GET | `/session/{sessionID}/events` | 订阅会话事件 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.events` |
 | POST | `/session/{sessionID}/fork` | 创建会话分支 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | 列出会话分支 错误: `BadRequestError`, `NotFoundError`. | `session.forks` |
 | GET | `/session/{sessionID}/harness/stream` | 流式读取运行框架端口的实时事件 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
@@ -293,7 +293,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | 删除消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | 读取消息片段 错误: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | 更新消息片段 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
-| GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 错误: `UnknownError`. | `session.nativeControlEvents` |
+| GET | `/session/{sessionID}/native-control-events` | 订阅会话的浏览器和桌面控制权变更 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | 预览或应用会话文件回退和对话分支 请求体: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | 运行终端命令 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | 列出旁支对话 错误: `NotFoundError`. | `session.sideChats` |

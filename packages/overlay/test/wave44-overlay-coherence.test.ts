@@ -8,7 +8,7 @@ import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type Stre
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { readGlobalConfig, saveGlobalGuard } from "../src/services/config"
 import { habitGuardReadiness } from "../src/utils/habit-guard"
-import { hasWorkspaceMemory } from "../src/services/project-memory"
+import { refreshProjectMemory } from "../src/services/project-memory"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
@@ -88,11 +88,20 @@ test("global guard edits retain the global reviewer and distinguish committed, r
 
 test("guard eligibility uses project, workspace, global and injection facts", async () => {
   const base = { mode: "advisory" as const, global: false, project: false, workspace: false }
-  host(() => ({ body: { content: "project practice" } }))
-  const workspace = await hasWorkspaceMemory("/work", captureApiAuthority(), new AbortController().signal)
-  expect([base, { ...base, project: true }, { ...base, workspace }, { ...base, global: true },
+  const document = {
+    filename: "MEMORY.MD" as const, scope: "project" as const, content: "", status: "idle", tokenCount: 0,
+    revision: 0, pendingCount: 0, droppedPendingCount: 0, rolloutCount: 0, hasWorkspaceMemory: true,
+    timeCreated: 1, timeUpdated: 1,
+  }
+  host((request) => ({
+    body: { ...document, hasWorkspaceMemory: request.query?.directory === "/work" },
+  }))
+  const withWorkspace = await refreshProjectMemory({ directory: "/work", authority: captureApiAuthority(), signal: new AbortController().signal })
+  const withoutWorkspace = await refreshProjectMemory({ directory: "/empty", authority: captureApiAuthority(), signal: new AbortController().signal })
+  expect([withWorkspace.hasWorkspaceMemory, withoutWorkspace.hasWorkspaceMemory]).toEqual([true, false])
+  expect([base, { ...base, project: true }, { ...base, workspace: withWorkspace.hasWorkspaceMemory }, { ...base, global: true },
     { ...base, global: true, memory: { global_enabled: false } },
-    { ...base, workspace, memory: { enabled: false } }, { ...base, project: true, memory: { auto_inject: false } },
+    { ...base, workspace: withWorkspace.hasWorkspaceMemory, memory: { enabled: false } }, { ...base, project: true, memory: { auto_inject: false } },
     { ...base, project: true, mode: "off" as const }].map(habitGuardReadiness))
     .toEqual(["empty", "active", "active", "active", "disabled", "disabled", "disabled", "off"])
 })

@@ -3275,6 +3275,7 @@ export type FileReplacePlan = {
     path: string
     replacementCount: number
   }>
+  scope: "matches"
   totalReplacements: number
 }
 
@@ -3285,8 +3286,15 @@ export type FileReplaceRequest = {
   preserveCase?: boolean
   regex: boolean
   replacement: string
+  scope: "matches"
   targets: Array<{
     excludedLines: Array<number>
+    matches: Array<{
+      endByte: number
+      lineNumber: number
+      startByte: number
+      text: string
+    }>
     path: string
   }>
   wholeWord?: boolean
@@ -4241,6 +4249,14 @@ export type InteractiveArtifactRecord = {
   sessionID: string
   timeCreated: number
   timeUpdated: number
+}
+
+export type InvalidAutomationRecurrenceError = {
+  data: {
+    message: string
+    recurrence: string
+  }
+  name: "InvalidAutomationRecurrenceError"
 }
 
 export type JsonSchema = {
@@ -5560,6 +5576,14 @@ export type ProjectDurableAdmissionClosedError = {
     projectID: string
   }
   name: "ProjectDurableAdmissionClosedError"
+}
+
+export type ProjectEnvironmentConflictError = {
+  data: {
+    fields: Array<string>
+    message: string
+  }
+  name: "ProjectEnvironmentConflictError"
 }
 
 export type ProjectInitGitResult = {
@@ -8266,6 +8290,26 @@ export type VcsCommitResult = {
   info: VcsInfo
 }
 
+export type VcsDiscardResult = {
+  ahead: number
+  behind: number
+  branch?: string
+  clean: boolean
+  commit?: string
+  conflicts: number
+  dirty: boolean
+  discarded: Array<{
+    expectedEntryIdentity: string
+    expectedRevision: string
+    path: string
+  }>
+  hasRemote: boolean
+  initialized: boolean
+  modified: number
+  staged: number
+  untracked: number
+}
+
 export type VcsFileDiff = {
   additions: number
   deletions: number
@@ -8277,8 +8321,10 @@ export type VcsFileDiff = {
 
 export type VcsFileStatusEntry = {
   conflicted: boolean
+  entryIdentity: string
   indexStatus: string
   path: string
+  revision: string
   staged: boolean
   unstaged: boolean
   untracked: boolean
@@ -8304,11 +8350,40 @@ export type VcsPushResult = {
   info: VcsInfo
 }
 
+export type VcsReviewConflictError = {
+  data: {
+    current: string | null
+    expected: string
+    message: string
+    reason: "stash_changed" | "file_changed"
+    target: string
+  }
+  name: "VcsReviewConflictError"
+}
+
 export type VcsStashEntry = {
   date: string
   index: number
   message: string
+  oid: string
   ref: string
+}
+
+export type VcsStashResult = {
+  ahead: number
+  behind: number
+  branch?: string
+  clean: boolean
+  commit?: string
+  conflicts: number
+  dirty: boolean
+  hasRemote: boolean
+  initialized: boolean
+  modified: number
+  oid: string
+  ref: string
+  staged: number
+  untracked: number
 }
 
 export type VisibleMessage =
@@ -12026,6 +12101,9 @@ export type ConfigGetResponses = {
 export type ConfigGetResponse = ConfigGetResponses[keyof ConfigGetResponses]
 
 export type ConfigUpdateData = {
+  /**
+   * RFC 7396 JSON Merge Patch for project configuration. When local_environment is present, expectedLocalEnvironment (LocalEnvironment or null for creation) is required.
+   */
   body?: {
     [key: string]: unknown
   }
@@ -12045,14 +12123,25 @@ export type ConfigUpdateErrors = {
    */
   400: BadRequestError
   /**
-   * Non-canonical configuration file
+   * Configuration location, environment baseline or post-write reconciliation conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | ProjectEnvironmentConflictError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "ProjectConfigCommittedReconcileError"
+      }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -12625,6 +12714,7 @@ export type ExperimentalProjectMemoryGetResponses = {
     content: string
     droppedPendingCount: number
     filename: "MEMORY.MD"
+    hasWorkspaceMemory: boolean
     notice?: unknown
     pendingCount: number
     revision: number
@@ -19840,9 +19930,9 @@ export type GlobalAutomationsCreateData = {
 
 export type GlobalAutomationsCreateErrors = {
   /**
-   * Bad request
+   * Invalid automation definition, recurrence or model
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidAutomationRecurrenceError | ProviderModelNotFoundError
   /**
    * Not found
    */
@@ -19960,9 +20050,9 @@ export type GlobalAutomationsUpdateData = {
 
 export type GlobalAutomationsUpdateErrors = {
   /**
-   * Bad request
+   * Invalid automation definition, recurrence or model
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidAutomationRecurrenceError | ProviderModelNotFoundError
   /**
    * Not found
    */
@@ -32306,6 +32396,19 @@ export type SessionEventsData = {
 
 export type SessionEventsErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
   406: {
@@ -33614,6 +33717,19 @@ export type SessionNativeControlEventsData = {
 }
 
 export type SessionNativeControlEventsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -43590,8 +43706,12 @@ export type VcsDiffResponse = VcsDiffResponses[keyof VcsDiffResponses]
 
 export type VcsDiscardData = {
   body: {
+    entries: Array<{
+      expectedEntryIdentity: string
+      expectedRevision: string
+      path: string
+    }>
     includeUntracked?: boolean
-    paths: Array<string>
   }
   path?: never
   query?: {
@@ -43608,6 +43728,10 @@ export type VcsDiscardErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Reviewed Git object changed
+   */
+  409: VcsReviewConflictError
   /**
    * Git prerequisite is not satisfied
    */
@@ -43627,9 +43751,9 @@ export type VcsDiscardError = VcsDiscardErrors[keyof VcsDiscardErrors]
 
 export type VcsDiscardResponses = {
   /**
-   * Updated Git status
+   * Updated Git status and reviewed identity
    */
-  200: VcsInfo
+  200: VcsDiscardResult
 }
 
 export type VcsDiscardResponse = VcsDiscardResponses[keyof VcsDiscardResponses]
@@ -43915,6 +44039,7 @@ export type VcsStashPushResponse = VcsStashPushResponses[keyof VcsStashPushRespo
 
 export type VcsStashApplyData = {
   body: {
+    expectedOid: string
     pop?: boolean
     ref: string
   }
@@ -43934,6 +44059,10 @@ export type VcsStashApplyErrors = {
    */
   400: BadRequestError
   /**
+   * Reviewed Git object changed
+   */
+  409: VcsReviewConflictError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -43952,15 +44081,16 @@ export type VcsStashApplyError = VcsStashApplyErrors[keyof VcsStashApplyErrors]
 
 export type VcsStashApplyResponses = {
   /**
-   * Updated Git status
+   * Updated Git status and reviewed identity
    */
-  200: VcsInfo
+  200: VcsStashResult
 }
 
 export type VcsStashApplyResponse = VcsStashApplyResponses[keyof VcsStashApplyResponses]
 
 export type VcsStashDropData = {
   body: {
+    expectedOid: string
     ref: string
   }
   path?: never
@@ -43978,6 +44108,10 @@ export type VcsStashDropErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Reviewed Git object changed
+   */
+  409: VcsReviewConflictError
   /**
    * Git prerequisite is not satisfied
    */
@@ -43997,9 +44131,9 @@ export type VcsStashDropError = VcsStashDropErrors[keyof VcsStashDropErrors]
 
 export type VcsStashDropResponses = {
   /**
-   * Updated Git status
+   * Updated Git status and reviewed identity
    */
-  200: VcsInfo
+  200: VcsStashResult
 }
 
 export type VcsStashDropResponse = VcsStashDropResponses[keyof VcsStashDropResponses]

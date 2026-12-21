@@ -16,6 +16,8 @@ const REACTIVE_SERVICE_TESTS = new Set([
   "project-composer-preferences.test.ts",
   "project-configuration-ownership.test.ts",
   "session-inbox-state.test.ts",
+  "vcs-commit-controller.test.ts",
+  "wave44-overlay-coherence.test.ts",
 ])
 const testProcessSupervisor = prepareTestProcessSupervisor()
 const runnerRuntime = await bootstrapIsolatedTestRuntime("runner")

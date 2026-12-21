@@ -1,5 +1,7 @@
 import { APICallError } from "ai"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { HelperAgentRegistry } from "../../src/agent/helper-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -350,7 +352,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         expect(pendingText).toContain("inline_binary_omitted")
 
         const tool = await MemoryTool.init()
-        const toolResult = await tool.execute({ action: "project_read" }, {
+        const context = {
           sessionID: session.id,
           messageID: "msg_project_memory_tool",
           callID: "call_project_memory_tool",
@@ -359,7 +361,8 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           messages: [],
           metadata: () => {},
           ask: async () => {},
-        } as never)
+        } as never
+        const toolResult = await tool.execute({ action: "project_read" }, context)
         expect(JSON.parse(toolResult.output).document).toEqual(document)
 
         const response = await Server.App().request("/experimental/project-memory", {
@@ -467,6 +470,14 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           pendingCount: 0,
         })
         expect(ProjectMemory.read(Instance.project.id).content).toContain("The user needs the initial request")
+        const page = await tool.execute({ action: "project_read", offset: 19, limit: 8 }, context)
+        expect(JSON.parse(page.output).document).toMatchObject({
+          content: "The user",
+          offset: 19,
+          nextOffset: 27,
+          revision: 1,
+          totalCharacters: ProjectMemory.read(Instance.project.id).content.length,
+        })
 
         Database.close()
         Database.Client()
@@ -2255,5 +2266,30 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         expect(pendingText.includes("channel-secret")).toBe(false)
       },
     })
+  })
+
+  test("project-memory route reports workspace .opencorvus/MEMORY.md presence cleanly with HTTP 200", async () => {
+    await using project = await memoryProject()
+    const headers = { "x-opencorvus-directory": project.path }
+    const memoryPath = path.join(project.path, ".opencorvus", "MEMORY.md")
+
+    const absentRes = await Server.App().request("/experimental/project-memory", { headers })
+    expect(absentRes.status).toBe(200)
+    expect(await absentRes.json()).toMatchObject({
+      filename: "MEMORY.MD",
+      scope: "project",
+      hasWorkspaceMemory: false,
+    })
+
+    await fs.mkdir(path.dirname(memoryPath), { recursive: true })
+    await fs.writeFile(memoryPath, "   \n\t\n", "utf8")
+    const blankRes = await Server.App().request("/experimental/project-memory", { headers })
+    expect(blankRes.status).toBe(200)
+    expect((await blankRes.json()).hasWorkspaceMemory).toBe(false)
+
+    await fs.writeFile(memoryPath, "- Always run focused tests before finishing.\n", "utf8")
+    const presentRes = await Server.App().request("/experimental/project-memory", { headers })
+    expect(presentRes.status).toBe(200)
+    expect((await presentRes.json()).hasWorkspaceMemory).toBe(true)
   })
 })

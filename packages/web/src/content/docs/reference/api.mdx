@@ -22,9 +22,9 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/event` | Subscribe to events Errors: `UnknownError`. | `event.subscribe` |
 | GET | `/global/agents` | List primary assistants for global configuration | `global.agents.list` |
 | GET | `/global/automations` | List scheduled automations Errors: `BadRequestError`. | `global.automations.list` |
-| POST | `/global/automations` | Create a scheduled automation Body: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; Errors: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.create` |
+| POST | `/global/automations` | Create a scheduled automation Body: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; Errors: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `InvalidAutomationRecurrenceError`, `NotFoundError`, `ProviderModelNotFoundError`. | `global.automations.create` |
 | DELETE | `/global/automations/{id}` | Delete a scheduled automation Errors: `AutomationDeletionConflictError`, `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.delete` |
-| PATCH | `/global/automations/{id}` | Update a scheduled automation Body: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; Errors: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.update` |
+| PATCH | `/global/automations/{id}` | Update a scheduled automation Body: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; Errors: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `InvalidAutomationRecurrenceError`, `NotFoundError`, `ProviderModelNotFoundError`. | `global.automations.update` |
 | GET | `/global/automations/{id}/fires` | List scheduled automation Fire history Errors: `BadRequestError`, `NotFoundError`. | `global.automations.fires` |
 | POST | `/global/automations/{id}/run` | Run a scheduled automation now Body: `requestID`; Errors: `AutomationManualRunPendingError`, `AutomationManualRunReceiptUnavailableError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.run` |
 | GET | `/global/automations/{id}/runs` | List scheduled automation target executions Errors: `BadRequestError`, `NotFoundError`. | `global.automations.runs` |
@@ -127,7 +127,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/command` | List commands Errors: `CommandProjectionChangedError`, `UnknownError`. | `command.list` |
 | GET | `/config` | Get configuration Errors: `AuthReadError`, `NonCanonicalConfigFileError`. | `config.get` |
-| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`. | `config.update` |
+| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
 | GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`. | `config.prompt` |
 | GET | `/config/providers` | List config providers Errors: `AuthReadError`. | `config.providers` |
 | POST | `/config/proxy/test` | Test network proxy Errors: `NetworkProxyTestResponse`. | `config.proxy.test` |
@@ -155,15 +155,15 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/vcs/commit` | Commit current VCS changes Body: `expectedBranch`, `message`, `stageAll`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
 | POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI Body: `sessionID`, `taskID`; Errors: `BadRequestError`, `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | Get VCS diff Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
-| POST | `/vcs/discard` | Discard selected working tree changes Body: `includeUntracked`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.discard` |
+| POST | `/vcs/discard` | Discard selected working tree changes Body: `entries`, `includeUntracked`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.discard` |
 | GET | `/vcs/log` | List recent Git commits Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
 | POST | `/vcs/push` | Push current VCS branch Body: `expectedBranch`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
 | GET | `/vcs/review` | Resolve a Git review comparison Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.review` |
 | POST | `/vcs/stage` | Stage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
 | GET | `/vcs/stash` | List Git stashes Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
 | POST | `/vcs/stash` | Stash working tree changes Body: `includeUntracked`, `message`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
-| POST | `/vcs/stash/apply` | Apply or pop a Git stash Body: `pop`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashApply` |
-| POST | `/vcs/stash/drop` | Drop a Git stash Body: `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashDrop` |
+| POST | `/vcs/stash/apply` | Apply or pop a Git stash Body: `expectedOid`, `pop`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashApply` |
+| POST | `/vcs/stash/drop` | Drop a Git stash Body: `expectedOid`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashDrop` |
 | GET | `/vcs/status` | List working tree and index status Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
 | POST | `/vcs/unstage` | Unstage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
 
@@ -271,7 +271,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/conversation` | Hydrate session conversation state Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript Errors: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | Get message diff Errors: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
-| GET | `/session/{sessionID}/events` | Subscribe to session events Errors: `UnknownError`. | `session.events` |
+| GET | `/session/{sessionID}/events` | Subscribe to session events Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | List session forks Errors: `BadRequestError`, `NotFoundError`. | `session.forks` |
 | GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
@@ -293,7 +293,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part Errors: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.update` |
-| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `UnknownError`. | `session.nativeControlEvents` |
+| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork Body: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | Run shell command Body: `agent`, `command`, `messageID`, `model`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | List side conversations Errors: `NotFoundError`. | `session.sideChats` |

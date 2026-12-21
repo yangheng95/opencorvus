@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Post-Wave 47 全链路算法与可见桌面端 GUI 深度端到端验证与缺陷修复方案](2026-12-21-post-wave47-e2e-gui-and-algorithm-verification.md)
 - [OpenCorvus 第九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 46–51）](2026-12-21-round9-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 40–45）](2026-12-21-round8-systemic-coherence-audit-and-consolidation.md)
 - [英文版 Office 场景自进化产品宣传片与英文官网主页更新方案](2026-12-21-english-office-rsi-video-and-homepage.md)

@@ -46,32 +46,32 @@ function sourceDescription(text: string, namespace: string, id: string): string 
   return manifest.description
 }
 
-function localizationSourceDirectory(repoRoot: string): string {
-  return path.join(repoRoot, "packages", "web", "src", "content")
+function localizationSourceModulePath(repoRoot: string): string {
+  return path.join(repoRoot, "packages", "web", "src", "content", "market-zh", "index.ts")
 }
 
 async function loadTranslations(repoRoot: string): Promise<Map<string, SquadTranslation>> {
-  const directory = localizationSourceDirectory(repoRoot)
-  const files = fs
-    .readdirSync(directory)
-    .filter((entry) => /^public-market-zh-.+\.ts$/u.test(entry) && entry !== "public-market-zh-types.ts")
-    .sort()
-  if (files.length === 0) {
-    throw new Error(`Expert squad search localization found no translation modules in ${directory}`)
+  const sourcePath = localizationSourceModulePath(repoRoot)
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`Expert squad search localization source module missing: ${sourcePath}`)
+  }
+  const module = (await import(pathToFileURL(sourcePath).href)) as {
+    publicMarketZhTranslations?: Record<string, SquadTranslation>
+  }
+  const entries = module.publicMarketZhTranslations
+  if (!entries || typeof entries !== "object") {
+    throw new Error(`Expert squad search localization missing publicMarketZhTranslations export in ${sourcePath}`)
   }
   const translations = new Map<string, SquadTranslation>()
-  for (const file of files) {
-    const module = (await import(pathToFileURL(path.join(directory, file)).href)) as Record<string, unknown>
-    for (const value of Object.values(module)) {
-      if (!value || typeof value !== "object") continue
-      for (const [key, translation] of Object.entries(value as Record<string, SquadTranslation>)) {
-        if (!key.includes("/")) continue
-        if (translations.has(key)) {
-          throw new Error(`Expert squad search localization received duplicate translation key ${key}`)
-        }
-        translations.set(key, translation)
-      }
+  for (const [key, translation] of Object.entries(entries)) {
+    if (!key.includes("/")) continue
+    if (translations.has(key)) {
+      throw new Error(`Expert squad search localization received duplicate translation key ${key}`)
     }
+    translations.set(key, translation)
+  }
+  if (translations.size === 0) {
+    throw new Error(`Expert squad search localization loaded zero translations from ${sourcePath}`)
   }
   return translations
 }

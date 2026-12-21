@@ -13,6 +13,7 @@ import { Project } from "../../project/project"
 import { TaskPlan } from "../../memory/task-plan"
 import { SessionMemory } from "../../memory/session-memory"
 import { ProjectMemory } from "../../memory/project-memory"
+import { MemoryInjection } from "../../memory/injection"
 import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordinator"
 import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
@@ -478,6 +479,7 @@ export const ExperimentalRoutes = lazy(() =>
                       .max(50)
                       .optional(),
                     droppedPendingCount: z.number().int().nonnegative(),
+                    hasWorkspaceMemory: z.boolean(),
                     notice: z.unknown().optional(),
                     timeCreated: z.number(),
                     timeUpdated: z.number(),
@@ -489,7 +491,11 @@ export const ExperimentalRoutes = lazy(() =>
         },
       }),
       validator("query", z.object({ unresolvedOffset: z.coerce.number().int().nonnegative().optional() })),
-      async (c) => c.json(ProjectMemory.read(Instance.project.id, c.req.valid("query"))),
+      async (c) =>
+        c.json({
+          ...ProjectMemory.read(Instance.project.id, c.req.valid("query")),
+          hasWorkspaceMemory: Boolean(await MemoryInjection.readWorkspaceMemoryMarkdown(Instance.directory)),
+        }),
     )
     .post(
       "/project-memory/organize",
@@ -521,7 +527,10 @@ export const ExperimentalRoutes = lazy(() =>
         return c.json({
           result: sync.projectMemory,
           extraction: sync.extraction,
-          document: ProjectMemory.read(Instance.project.id),
+          document: {
+            ...ProjectMemory.read(Instance.project.id),
+            hasWorkspaceMemory: Boolean(await MemoryInjection.readWorkspaceMemoryMarkdown(Instance.directory)),
+          },
         })
       },
     )

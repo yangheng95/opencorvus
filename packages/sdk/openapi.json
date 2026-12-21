@@ -11855,6 +11855,7 @@
               "properties": {
                 "changes": {
                   "items": {
+                    "additionalProperties": false,
                     "properties": {
                       "endByte": {
                         "maximum": 9007199254740991,
@@ -11929,6 +11930,10 @@
             },
             "type": "array"
           },
+          "scope": {
+            "const": "matches",
+            "type": "string"
+          },
           "totalReplacements": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -11936,6 +11941,7 @@
           }
         },
         "required": [
+          "scope",
           "files",
           "totalReplacements"
         ],
@@ -11963,6 +11969,10 @@
           "replacement": {
             "type": "string"
           },
+          "scope": {
+            "const": "matches",
+            "type": "string"
+          },
           "targets": {
             "items": {
               "properties": {
@@ -11974,6 +11984,40 @@
                   },
                   "type": "array"
                 },
+                "matches": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "endByte": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "lineNumber": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "startByte": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lineNumber",
+                      "startByte",
+                      "endByte",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
                 "path": {
                   "minLength": 1,
                   "type": "string"
@@ -11981,6 +12025,7 @@
               },
               "required": [
                 "path",
+                "matches",
                 "excludedLines"
               ],
               "type": "object"
@@ -11994,6 +12039,7 @@
           }
         },
         "required": [
+          "scope",
           "pattern",
           "replacement",
           "regex",
@@ -16081,6 +16127,34 @@
         ],
         "type": "object"
       },
+      "InvalidAutomationRecurrenceError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "recurrence": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "recurrence"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "InvalidAutomationRecurrenceError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "JSONSchema": {
         "additionalProperties": {},
         "propertyNames": {
@@ -20093,6 +20167,37 @@
           },
           "name": {
             "const": "ProjectDurableAdmissionClosedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectEnvironmentConflictError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fields",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProjectEnvironmentConflictError",
             "type": "string"
           }
         },
@@ -29754,6 +29859,99 @@
         ],
         "type": "object"
       },
+      "VcsDiscardResult": {
+        "properties": {
+          "ahead": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "behind": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "clean": {
+            "type": "boolean"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "conflicts": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "discarded": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "expectedEntryIdentity": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "expectedRevision": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "path": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "expectedRevision",
+                "expectedEntryIdentity"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "hasRemote": {
+            "type": "boolean"
+          },
+          "initialized": {
+            "type": "boolean"
+          },
+          "modified": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "staged": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "untracked": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "initialized",
+          "clean",
+          "dirty",
+          "staged",
+          "modified",
+          "untracked",
+          "conflicts",
+          "ahead",
+          "behind",
+          "hasRemote",
+          "discarded"
+        ],
+        "type": "object"
+      },
       "VcsFileDiff": {
         "properties": {
           "additions": {
@@ -29793,10 +29991,18 @@
           "conflicted": {
             "type": "boolean"
           },
+          "entryIdentity": {
+            "minLength": 1,
+            "type": "string"
+          },
           "indexStatus": {
             "type": "string"
           },
           "path": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
             "type": "string"
           },
           "staged": {
@@ -29813,6 +30019,8 @@
           }
         },
         "required": [
+          "revision",
+          "entryIdentity",
           "path",
           "indexStatus",
           "worktreeStatus",
@@ -29899,6 +30107,53 @@
         ],
         "type": "object"
       },
+      "VcsReviewConflictError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "current": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expected": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "stash_changed",
+                  "file_changed"
+                ],
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "target",
+              "expected",
+              "current",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "VcsReviewConflictError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "VcsStashEntry": {
         "additionalProperties": false,
         "properties": {
@@ -29913,15 +30168,94 @@
           "message": {
             "type": "string"
           },
+          "oid": {
+            "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           }
         },
         "required": [
           "ref",
+          "oid",
           "index",
           "message",
           "date"
+        ],
+        "type": "object"
+      },
+      "VcsStashResult": {
+        "properties": {
+          "ahead": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "behind": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "clean": {
+            "type": "boolean"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "conflicts": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "hasRemote": {
+            "type": "boolean"
+          },
+          "initialized": {
+            "type": "boolean"
+          },
+          "modified": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "oid": {
+            "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "staged": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "untracked": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "initialized",
+          "clean",
+          "dirty",
+          "staged",
+          "modified",
+          "untracked",
+          "conflicts",
+          "ahead",
+          "behind",
+          "hasRemote",
+          "ref",
+          "oid"
         ],
         "type": "object"
       },
@@ -40356,7 +40690,7 @@
         ]
       },
       "patch": {
-        "description": "Partially update OpenCorvus configuration per RFC 7396. Only include fields to change; set a field to null to delete it.",
+        "description": "Apply a JSON Merge Patch. For local_environment supply expectedLocalEnvironment alongside the patch (null for creation). Only the fields touched by the patch are compared.",
         "operationId": "config.update",
         "parameters": [
           {
@@ -40374,6 +40708,7 @@
             "application/json": {
               "schema": {
                 "additionalProperties": {},
+                "description": "RFC 7396 JSON Merge Patch for project configuration. When local_environment is present, expectedLocalEnvironment (LocalEnvironment or null for creation) is required.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -40407,28 +40742,75 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectEnvironmentConflictError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "NonCanonicalConfigFileError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "committed": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "config": {
+                              "$ref": "#/components/schemas/Config"
+                            },
+                            "failures": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "committed",
+                            "config",
+                            "message",
+                            "failures"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigCommittedReconcileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Non-canonical configuration file"
+            "description": "Configuration location, environment baseline or post-write reconciliation conflict"
           },
           "503": {
             "content": {
@@ -41923,6 +42305,9 @@
                       "const": "MEMORY.MD",
                       "type": "string"
                     },
+                    "hasWorkspaceMemory": {
+                      "type": "boolean"
+                    },
                     "notice": {},
                     "pendingCount": {
                       "maximum": 9007199254740991,
@@ -42019,6 +42404,7 @@
                     "pendingCount",
                     "rolloutCount",
                     "droppedPendingCount",
+                    "hasWorkspaceMemory",
                     "timeCreated",
                     "timeUpdated"
                   ],
@@ -52346,7 +52732,7 @@
     },
     "/file/replace-plan": {
       "post": {
-        "description": "Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
+        "description": "Expand only the reviewed matches (line number, byte range and text) on revisioned text, excluding dismissed lines. Return line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.",
         "operationId": "file.replacePlan",
         "parameters": [
           {
@@ -64167,6 +64553,7 @@
                               },
                               "sessionId": {
                                 "minLength": 1,
+                                "pattern": "\\S",
                                 "type": "string"
                               }
                             },
@@ -64182,6 +64569,7 @@
                               "projectIds": {
                                 "items": {
                                   "minLength": 1,
+                                  "pattern": "\\S",
                                   "type": "string"
                                 },
                                 "minItems": 1,
@@ -64306,10 +64694,12 @@
                     "properties": {
                       "modelID": {
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "providerID": {
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       }
                     },
@@ -64321,14 +64711,17 @@
                   },
                   "name": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "prompt": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "reasoningEffort": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "recurrence": {
@@ -64351,6 +64744,7 @@
                           },
                           "sessionId": {
                             "minLength": 1,
+                            "pattern": "\\S",
                             "type": "string"
                           }
                         },
@@ -64366,6 +64760,7 @@
                           "projectIds": {
                             "items": {
                               "minLength": 1,
+                              "pattern": "\\S",
                               "type": "string"
                             },
                             "minItems": 1,
@@ -64448,11 +64843,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidAutomationRecurrenceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid automation definition, recurrence or model"
           },
           "404": {
             "content": {
@@ -64661,6 +65066,7 @@
                   },
                   "expectedRevisionId": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "model": {
@@ -64669,10 +65075,12 @@
                         "properties": {
                           "modelID": {
                             "minLength": 1,
+                            "pattern": "\\S",
                             "type": "string"
                           },
                           "providerID": {
                             "minLength": 1,
+                            "pattern": "\\S",
                             "type": "string"
                           }
                         },
@@ -64689,16 +65097,19 @@
                   },
                   "name": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "prompt": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "reasoningEffort": {
                     "anyOf": [
                       {
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       {
@@ -64733,6 +65144,7 @@
                           },
                           "sessionId": {
                             "minLength": 1,
+                            "pattern": "\\S",
                             "type": "string"
                           }
                         },
@@ -64748,6 +65160,7 @@
                           "projectIds": {
                             "items": {
                               "minLength": 1,
+                              "pattern": "\\S",
                               "type": "string"
                             },
                             "minItems": 1,
@@ -64899,6 +65312,7 @@
                             },
                             "sessionId": {
                               "minLength": 1,
+                              "pattern": "\\S",
                               "type": "string"
                             }
                           },
@@ -64914,6 +65328,7 @@
                             "projectIds": {
                               "items": {
                                 "minLength": 1,
+                                "pattern": "\\S",
                                 "type": "string"
                               },
                               "minItems": 1,
@@ -65001,11 +65416,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidAutomationRecurrenceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid automation definition, recurrence or model"
           },
           "404": {
             "content": {
@@ -102030,6 +102455,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -102044,6 +102470,43 @@
               }
             },
             "description": "Session event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "406": {
             "content": {
@@ -105308,7 +105771,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -105335,6 +105798,43 @@
               }
             },
             "description": "Refresh the indicated ownership records, including on connection"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "406": {
             "content": {
@@ -139663,20 +140163,39 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "includeUntracked": {
-                    "type": "boolean"
-                  },
-                  "paths": {
+                  "entries": {
                     "items": {
-                      "minLength": 1,
-                      "type": "string"
+                      "additionalProperties": false,
+                      "properties": {
+                        "expectedEntryIdentity": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "expectedRevision": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "expectedRevision",
+                        "expectedEntryIdentity"
+                      ],
+                      "type": "object"
                     },
                     "minItems": 1,
                     "type": "array"
+                  },
+                  "includeUntracked": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "paths"
+                  "entries"
                 ],
                 "type": "object"
               }
@@ -139689,11 +140208,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsInfo"
+                  "$ref": "#/components/schemas/VcsDiscardResult"
                 }
               }
             },
-            "description": "Updated Git status"
+            "description": "Updated Git status and reviewed identity"
           },
           "400": {
             "content": {
@@ -139704,6 +140223,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                }
+              }
+            },
+            "description": "Reviewed Git object changed"
           },
           "412": {
             "content": {
@@ -140429,6 +140958,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedOid": {
+                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+                    "type": "string"
+                  },
                   "pop": {
                     "type": "boolean"
                   },
@@ -140438,7 +140971,8 @@
                   }
                 },
                 "required": [
-                  "ref"
+                  "ref",
+                  "expectedOid"
                 ],
                 "type": "object"
               }
@@ -140451,11 +140985,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsInfo"
+                  "$ref": "#/components/schemas/VcsStashResult"
                 }
               }
             },
-            "description": "Updated Git status"
+            "description": "Updated Git status and reviewed identity"
           },
           "400": {
             "content": {
@@ -140466,6 +141000,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                }
+              }
+            },
+            "description": "Reviewed Git object changed"
           },
           "412": {
             "content": {
@@ -140534,13 +141078,18 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedOid": {
+                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+                    "type": "string"
+                  },
                   "ref": {
                     "pattern": "^stash@\\{\\d+\\}$",
                     "type": "string"
                   }
                 },
                 "required": [
-                  "ref"
+                  "ref",
+                  "expectedOid"
                 ],
                 "type": "object"
               }
@@ -140553,11 +141102,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsInfo"
+                  "$ref": "#/components/schemas/VcsStashResult"
                 }
               }
             },
-            "description": "Updated Git status"
+            "description": "Updated Git status and reviewed identity"
           },
           "400": {
             "content": {
@@ -140568,6 +141117,16 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                }
+              }
+            },
+            "description": "Reviewed Git object changed"
           },
           "412": {
             "content": {

@@ -275,7 +275,7 @@ test("local VCS POST close settles its original operation with actual stream-clo
 
 const memoryDocument: ProjectMemoryDocument = {
   filename: "MEMORY.MD", scope: "project", content: "notes", status: "idle", tokenCount: 5, revision: 1,
-  pendingCount: 0, droppedPendingCount: 0, rolloutCount: 1, timeCreated: 1, timeUpdated: 2,
+  pendingCount: 0, droppedPendingCount: 0, rolloutCount: 1, hasWorkspaceMemory: false, timeCreated: 1, timeUpdated: 2,
 }
 
 test("project memory refresh and acknowledgement follow one directory and authority", async () => {

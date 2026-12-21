@@ -240,7 +240,7 @@ describe("cold passive workspace metadata", () => {
     await Instance.disposeAll()
     const memory = await request(project.path, "/experimental/project-memory")
     expect(memory.status).toBe(200)
-    const document = (await memory.json()) as ReturnType<typeof ProjectMemory.read>
+    const document = (await memory.json()) as ReturnType<typeof ProjectMemory.read> & { hasWorkspaceMemory: boolean }
     expect(document).toMatchObject({
       filename: "MEMORY.MD",
       scope: "project",
@@ -250,6 +250,7 @@ describe("cold passive workspace metadata", () => {
       status: "idle",
       pendingCount: 0,
       droppedPendingCount: 0,
+      hasWorkspaceMemory: false,
     })
     await Instance.disposeAll()
     const reopened = await request(project.path, "/experimental/project-memory")
@@ -258,7 +259,7 @@ describe("cold passive workspace metadata", () => {
       directory: project.path,
       fn: () => ProjectMemory.read(saved.projectID),
     })
-    expect(domain).toEqual(document)
+    expect({ ...domain, hasWorkspaceMemory: false }).toEqual(document)
     await Instance.disposeAll()
     const config = await request(project.path, `/session/${saved.sessionID}/config`)
     expect({ status: config.status, body: await config.json() }).toMatchObject({

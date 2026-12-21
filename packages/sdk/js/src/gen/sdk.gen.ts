@@ -3459,7 +3459,7 @@ export class Config extends HeyApiClient {
   /**
    * Update configuration (JSON Merge Patch)
    *
-   * Partially update OpenCorvus configuration per RFC 7396. Only include fields to change; set a field to null to delete it.
+   * Apply a JSON Merge Patch. For local_environment supply expectedLocalEnvironment alongside the patch (null for creation). Only the fields touched by the patch are compared.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -5609,7 +5609,7 @@ export class File_ extends HeyApiClient {
   /**
    * Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity
    *
-   * Expand ripgrep matches on revisioned text, returning line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.
+   * Expand only the reviewed matches (line number, byte range and text) on revisioned text, excluding dismissed lines. Return line-local UTF-8 byte ranges, counts and exact write payloads. Pass both identities to file.write.
    */
   public replacePlan<ThrowOnError extends boolean = false>(
     parameters: {
@@ -19089,8 +19089,12 @@ export class Vcs extends HeyApiClient {
   public discard<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      entries: Array<{
+        expectedEntryIdentity: string
+        expectedRevision: string
+        path: string
+      }>
       includeUntracked?: boolean
-      paths: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -19100,8 +19104,8 @@ export class Vcs extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "entries" },
             { in: "body", key: "includeUntracked" },
-            { in: "body", key: "paths" },
           ],
         },
       ],
@@ -19308,6 +19312,7 @@ export class Vcs extends HeyApiClient {
   public stashApply<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      expectedOid: string
       pop?: boolean
       ref: string
     },
@@ -19319,6 +19324,7 @@ export class Vcs extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedOid" },
             { in: "body", key: "pop" },
             { in: "body", key: "ref" },
           ],
@@ -19343,6 +19349,7 @@ export class Vcs extends HeyApiClient {
   public stashDrop<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      expectedOid: string
       ref: string
     },
     options?: Options<never, ThrowOnError>,
@@ -19353,6 +19360,7 @@ export class Vcs extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedOid" },
             { in: "body", key: "ref" },
           ],
         },

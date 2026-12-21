@@ -1,5 +1,5 @@
 import { Feedback } from "../../ui/Feedback"
-import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { readGlobalConfig, saveGlobalGuard, type GuardEdit } from "../../../services/config"
 import { fileWorkbenchRevision } from "../../../services/file-workbench"
@@ -7,7 +7,7 @@ import { loadConfigInfo } from "../../../services/config-load"
 import { appStore } from "../../../store/app"
 import { activeProjectDirectory } from "../../../services/project-directory"
 import {
-  activeProjectMemoryDocument, hasWorkspaceMemory, refreshProjectMemory, type GlobalUserMemoryDocument,
+  activeProjectMemoryDocument, refreshProjectMemory, type GlobalUserMemoryDocument,
 } from "../../../services/project-memory"
 import { formatErrorSummary } from "../../../utils/error-details"
 import { habitGuardReadiness, normalizeHabitGuardConfig, type HabitGuardMode } from "../../../utils/habit-guard"
@@ -23,7 +23,6 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
   const effective = createMemo(() => normalizeHabitGuardConfig(appStore.config?.habit_guard))
   const overridden = () => activeProjectDirectory() && appStore.config && globalGuard() &&
     (effective().mode !== guard().mode || effective().max_interceptions !== guard().max_interceptions || effective().model !== guard().model)
-  const [workspaceMemory, setWorkspaceMemory] = createSignal<boolean>()
   const [sourceFailure, setSourceFailure] = createSignal<unknown>()
   const [guardRefresh, retryGuard] = createSignal(0)
   const [savingGuard, setSavingGuard] = createSignal(false)
@@ -34,12 +33,11 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
     const mode = effective().mode
     const memory = appStore.config.experimental?.memory
     const doc = props.globalValue()
-    const workspace = workspaceMemory()
     const project = activeProjectMemoryDocument()
     if (mode !== "off" && memory?.enabled !== false && memory?.auto_inject !== false &&
-        (!doc || workspace === undefined || (activeProjectDirectory() && !project))) return
+        (!doc || (activeProjectDirectory() && !project))) return
     return habitGuardReadiness({
-      mode, memory, workspace: Boolean(workspace), project: Boolean(project?.content.trim()),
+      mode, memory, workspace: Boolean(project?.hasWorkspaceMemory), project: Boolean(project?.content.trim()),
       global: Boolean(doc?.content.trim() || doc?.notes.some(note => note.content.trim())),
     })
   })
@@ -67,16 +65,9 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
     const signal = controller.signal
     onCleanup(() => controller.abort())
     setSourceFailure(undefined)
-    setWorkspaceMemory(undefined)
-    if (!appStore.connected) return
-    if (!directory) return void setWorkspaceMemory(false)
+    if (!appStore.connected || !directory) return
     const owns = () => !signal.aborted && isApiAuthorityCurrent(authority) && directory === activeProjectDirectory()
-    void Promise.all([
-      untrack(activeProjectMemoryDocument) ?? refreshProjectMemory({ authority, directory, signal }),
-      hasWorkspaceMemory(directory, authority, signal),
-    ]).then(([, workspace]) => {
-      if (owns()) setWorkspaceMemory(workspace)
-    }, cause => {
+    void refreshProjectMemory({ authority, directory, signal }).catch((cause) => {
       if (owns()) setSourceFailure(cause)
     })
   })
