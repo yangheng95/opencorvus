@@ -207,7 +207,8 @@ export async function checkPublicPackageRelease(prepared: readonly PreparedPacka
   const consumer = path.join(temporaryRoot, "consumer")
   await fs.mkdir(consumer, { recursive: true })
   const dependencies: Record<string, string> = {}
-  for (const [name, directory] of await externalDependencyDirectories(prepared)) {
+  const external = await externalDependencyDirectories(prepared)
+  for (const [name, directory] of external) {
     dependencies[name] = `file:${directory.replaceAll("\\", "/")}`
   }
   for (const entry of prepared) {
@@ -216,13 +217,19 @@ export async function checkPublicPackageRelease(prepared: readonly PreparedPacka
       path.join(consumer, "package.json"),
       `${JSON.stringify({ private: true, type: "module", dependencies }, null, 2)}\n`,
     )
-    await runNpm(["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
+    // These libraries expose modules only. npm 10 runs prepare on directory links
+    // while building bin links, even when --ignore-scripts is set.
+    await runNpm(["install", "--offline", "--ignore-scripts", "--no-bin-links", "--no-audit", "--no-fund"], consumer)
     const installed = JSON.parse(
       await fs.readFile(path.join(consumer, "node_modules", ...entry.name.split("/"), "package.json"), "utf8"),
     ) as { name?: string; version?: string }
     if (installed.name !== entry.name || installed.version !== entry.version) {
       throw new Error(`npm did not resolve ${entry.name}@${entry.version} in release order`)
     }
+  }
+  for (const [name, directory] of external) {
+    const installed = await fs.realpath(path.join(consumer, "node_modules", ...name.split("/")))
+    if (installed !== directory) throw new Error(`Offline consumer resolved ${name} outside its locked installation`)
   }
   await fs.writeFile(
     path.join(consumer, "runtime.mjs"),
