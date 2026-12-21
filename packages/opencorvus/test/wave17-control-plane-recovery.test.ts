@@ -24,7 +24,9 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
 import { missionStatusRecord } from "@/mission/projection"
 import { requireMissionSession } from "@/mission/session"
+import { ProjectGC } from "@/project/gc"
 import { Instance } from "@/project/instance"
+import { Scheduler } from "@/scheduler"
 import { Provider } from "@/provider/provider"
 import { ProtocolStore } from "@/protocol/store"
 import { AutomationService } from "@/scheduler/automation-service"
@@ -355,6 +357,55 @@ test("the final suppressed worker settles the Mission child and a fresh operator
     expect(await TestHooks.reconcileAbandonedDispatches(taskID)).toMatchObject({ recovered: 1 })
   } })
 })
+
+for (const shutdown of ["dispose", "rollback"] as const) {
+  test(`a second project can finish registering existing maintenance during scheduler ${shutdown}`, async () => {
+    await using first = await memoryProject()
+    await using second = await memoryProject()
+    await Instance.provide({ directory: first.path, fn: () => ProjectGC.init() })
+    const opened = Promise.withResolvers<void>()
+    const settled = Promise.withResolvers<string>()
+    const id = "test.project-maintenance-overlap"
+    Scheduler.register({
+      id, interval: 60_000, runAtStart: true,
+      async run(_, lifecycle) {
+        try {
+          const directory = await Instance.provide({
+            directory: second.path,
+            init: async () => {
+              opened.resolve()
+              await new Promise<void>(resolve => lifecycle.addEventListener("abort", () => resolve(), { once: true }))
+              ProjectGC.init()
+            },
+            fn: () => Instance.directory,
+          })
+          settled.resolve(directory)
+        } catch (error) {
+          opened.reject(error)
+          settled.reject(error)
+        }
+      },
+    })
+    await opened.promise
+    {
+      using gate = shutdown === "rollback" ? Scheduler.acquireGlobalSettlementGate() : undefined
+      const draining = shutdown === "rollback" ? Scheduler.disposeGlobal() : Instance.disposeAll()
+      const [directory] = await Promise.all([settled.promise, draining])
+      expect(directory).toBe(second.path)
+      if (gate) {
+        expect(() => Scheduler.register({
+          id: "test.new-maintenance", interval: 60_000, runAtStart: false, run: async () => {},
+        })).toThrow('Cannot register scheduled task "test.new-maintenance" while the scheduler is settling')
+      }
+    }
+    const next = Promise.withResolvers<string>()
+    Scheduler.register({
+      id: "test.new-maintenance", interval: 60_000, runAtStart: true,
+      run: async () => next.resolve(await Instance.provide({ directory: second.path, fn: () => Instance.directory })),
+    })
+    expect(await next.promise).toBe(second.path)
+  }, 30_000)
+}
 
 test("a slow project's admission deadline leaves an activated streamed goal reply with its own owner", async () => {
   await using project = await memoryProject()
