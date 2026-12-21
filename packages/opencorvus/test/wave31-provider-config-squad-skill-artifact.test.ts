@@ -520,7 +520,7 @@ test("P2-10 inherited global execution mode errors satisfy the common validation
   expect(result.status).toBe(400)
   expect(BAD_REQUEST_SCHEMA.parse(result.body)).toEqual({
     success: false,
-    data: { message },
+    data: { message: "Request validation failed" },
     error: [{ message, path: ["executionMode"], code: "custom" }],
   })
 }, 60000)

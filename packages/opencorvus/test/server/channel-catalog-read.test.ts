@@ -7,6 +7,7 @@ import { ConfigPaths } from "../../src/config/paths"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import { setServerUrl } from "../../src/server/runtime-url"
 import { Server } from "../../src/server/server"
+import { startChannelPeer } from "../fixture/channel-peer"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -48,38 +49,12 @@ test("cold protected projects expose the current channel catalog and exact scope
   ])
 }, 60_000)
 
-function startMatrixPeer() {
-  const handshakes = new Map<string, number>()
-  const firstSync = Promise.withResolvers<void>()
-  const peer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const match = /^(?:\/(west|alternate|unavailable))?\/_matrix\/client\/v3\/(account\/whoami|sync)$/.exec(
-        new URL(request.url).pathname,
-      )
-      if (!match) return new Response("Unexpected local protocol path", { status: 404 })
-      const [, scope = "primary", operation] = match
-      if (operation === "account/whoami") {
-        handshakes.set(scope, (handshakes.get(scope) ?? 0) + 1)
-        await Bun.sleep(50)
-        if (scope === "unavailable") return new Response("Local handshake unavailable", { status: 503 })
-        return Response.json({ user_id: `@owned-${scope}:local` })
-      }
-      firstSync.resolve()
-      await Bun.sleep(50)
-      return Response.json({ next_batch: "polled", rooms: { join: {} } })
-    },
-  })
-  return { peer, handshakes, firstSync: firstSync.promise }
-}
-
 test("a cold protected catalog publishes the existing managed runtime after one real startup handshake", async () => {
   await using project = await memoryProject("channel-catalog-real-adapter")
   await using unavailable = await memoryProject("channel-catalog-failed-adapter")
   await fs.mkdir(path.join(project.path, ".gitignore"))
   await fs.mkdir(path.join(unavailable.path, ".gitignore"))
-  const { peer, handshakes, firstSync } = startMatrixPeer()
+  const { peer, handshakes, firstSync } = startChannelPeer()
   try {
     setServerUrl(peer.url)
     await writeChannelConfig(project.path, {
@@ -123,7 +98,7 @@ test("a cold protected catalog publishes the existing managed runtime after one 
 test("managed restart reopens the selected project's accepted adapter without changing another project's connection", async () => {
   await using east = await memoryProject("channel-managed-restart-east")
   await using west = await memoryProject("channel-managed-restart-west")
-  const { peer, handshakes } = startMatrixPeer()
+  const { peer, handshakes } = startChannelPeer()
   try {
     setServerUrl(peer.url)
     await writeChannelConfig(east.path, {

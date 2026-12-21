@@ -11,27 +11,27 @@ describe("Round 10 Lock.read double-dispose mutual exclusion contract", () => {
     const read1 = await Lock.read(key)
     const read2 = await Lock.read(key)
 
-    let writerAcquired = false
-    const writerPending = Lock.write(key).then((lease) => {
-      writerAcquired = true
+    const order: string[] = []
+    const writerPending = Lock.reserveWrite(key).acquired.then((lease) => {
+      order.push("writer")
       return lease
     })
 
     // Disposing read1 twice must only decrement readers once; read2 still holds the lock.
     read1[Symbol.dispose]()
     read1[Symbol.dispose]()
-    await Bun.sleep(10)
-    expect(writerAcquired).toBe(false)
+    await Promise.resolve()
 
     // Once read2 releases, the queued writer acquires immediately.
+    order.push("last reader release")
     read2[Symbol.dispose]()
     const writerLease = await writerPending
-    expect(writerAcquired).toBe(true)
     writerLease[Symbol.dispose]()
 
     // Subsequent reader acquires cleanly with no corrupted lock state.
-    const read3 = await Lock.read(key)
+    const read3 = await Lock.read(key, () => order.push("next reader"))
     read3[Symbol.dispose]()
+    expect(order).toEqual(["last reader release", "writer", "next reader"])
   })
 })
 
@@ -58,11 +58,19 @@ describe("Round 10 GlobalBus single-source-of-truth listener delivery", () => {
     }
 
     received.length = 0
-    await GlobalBus.emit("event", {
-      directory: "/tmp/round10",
-      payload: { type: "round10.fanout" },
-    })
-    expect(received).toEqual([])
+    const successor = (event: { payload: { type: string } }) => {
+      if (event.payload.type === "round10.fanout") received.push(15)
+    }
+    GlobalBus.on("event", successor)
+    try {
+      await GlobalBus.emit("event", {
+        directory: "/tmp/round10",
+        payload: { type: "round10.fanout" },
+      })
+      expect(received).toEqual([15])
+    } finally {
+      GlobalBus.off("event", successor)
+    }
   })
 })
 
@@ -98,14 +106,23 @@ describe("Round 10 ACP.Agent event subscription reconnect and shutdown contract"
     let eventAttempts = 0
     let streamReturned = false
     const secondStreamDelivered = Promise.withResolvers<void>()
-    const handledTypes: string[] = []
+    const directory = process.cwd()
+    const sessionID = "session-round10"
+    const permissionReads: string[] = []
+    const updates: unknown[] = []
 
     const fakeConnection = {
       signal: connectionAbort.signal,
-      sessionUpdate: async () => undefined,
+      sessionUpdate: async (update: unknown) => { updates.push(update) },
       requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
     }
     const fakeSdk = {
+      permission: {
+        list: async (input: { directory: string }) => {
+          permissionReads.push(input.directory)
+          return { data: [] }
+        },
+      },
       global: {
         event: async (options?: { signal?: AbortSignal }) => {
           eventAttempts += 1
@@ -115,6 +132,12 @@ describe("Round 10 ACP.Agent event subscription reconnect and shutdown contract"
           const stream = (async function* () {
             try {
               yield { payload: { type: "server.connected", properties: {} } }
+              yield {
+                payload: {
+                  type: "message.part.delta",
+                  properties: { sessionID, messageID: "message-round10", partType: "text", delta: "resumed" },
+                },
+              }
               secondStreamDelivered.resolve()
               await new Promise<void>((resolve) => {
                 options?.signal?.addEventListener("abort", () => resolve(), { once: true })
@@ -128,20 +151,26 @@ describe("Round 10 ACP.Agent event subscription reconnect and shutdown contract"
       },
     }
 
-    const agent = new ACP.Agent(fakeConnection as any, { sdk: fakeSdk as any })
-    ;(agent as unknown as { handleEvent: (event: { type: string }) => Promise<void> }).handleEvent = async (event) => {
-      handledTypes.push(event.type)
+    class ReconnectingAgent extends ACP.Agent {
+      restoreSession() {
+        this.sessionManager.restore(sessionID, {
+          id: sessionID, cwd: directory, mcpServers: [], createdAt: new Date(), modeId: "work",
+        })
+      }
     }
-
-    await secondStreamDelivered.promise
-    await Bun.sleep(10)
-
-    expect(eventAttempts).toBe(2)
-    expect(handledTypes).toEqual(["server.connected"])
-
-    connectionAbort.abort(new Error("acp client closed"))
-    await Bun.sleep(20)
-
+    const agent = new ReconnectingAgent(fakeConnection as any, { sdk: fakeSdk as any })
+    agent.restoreSession()
+    try {
+      await secondStreamDelivered.promise
+      expect(permissionReads).toEqual([directory, directory])
+      expect(updates).toEqual([{
+        sessionId: sessionID,
+        update: { sessionUpdate: "agent_message_chunk", messageId: "message-round10", content: { type: "text", text: "resumed" } },
+      }])
+    } finally {
+      connectionAbort.abort(new Error("acp client closed"))
+      await agent.close()
+    }
     expect(streamReturned).toBe(true)
     expect(eventAttempts).toBe(2)
   })

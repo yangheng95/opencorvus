@@ -106,10 +106,26 @@ test.skipIf(process.platform !== "win32")(
     await fs.writeFile(path.join(anonymous.directory, "identity-note.txt"), content)
     const original = await request(anonymous.directory, "GET", "/project/current")
     expect(original.status).toBe(200)
+    const stat = await request(anonymous.directory, "POST", "/file/stat", { paths: ["identity-note.txt"] })
+    expect(stat).toMatchObject({
+      status: 200,
+      body: [{ path: "identity-note.txt", entryKind: "file" }],
+    })
+    const [source] = stat.body
+    expect(source.entryIdentity).toEqual(expect.any(String))
     for (const entry of [
       { method: "POST", route: "/file/item", body: { path: "named?project", type: "directory" } },
       { method: "POST", route: "/file/item/copy", body: { path: "identity-note.txt", newPath: "named?project" } },
-      { method: "PATCH", route: "/file/item", body: { path: "identity-note.txt", newPath: "named?project" } },
+      {
+        method: "PATCH",
+        route: "/file/item",
+        body: {
+          path: source.path,
+          newPath: "named?project",
+          expectedEntryIdentity: source.entryIdentity,
+          expectedEntryKind: source.entryKind,
+        },
+      },
     ]) {
       const actual = await request(anonymous.directory, entry.method, entry.route, entry.body)
       expect(actual).toEqual({

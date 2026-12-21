@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import os from "node:os"
+import { withTimeout } from "@/util/await-with-timeout"
+import { waitForFixturePhase } from "./fixture/json-barrier"
 import { Auth } from "@/auth"
 import { Global } from "@/global"
 import { ProviderAuth } from "@/provider/auth"
@@ -80,13 +81,37 @@ afterEach(async () => {
   await fs.rm(path.join(Global.Path.data, "provider-oauth-flows.json"), { force: true })
 })
 
-async function waitForFile(filepath: string): Promise<string> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const value = await fs.readFile(filepath, "utf8").catch(() => undefined)
-    if (value) return value.trim()
-    await Bun.sleep(25)
+async function interruptExchange(mode: "authorization" | "refresh", boundary: "ready" | "write") {
+  const loaded = Promise.withResolvers<void>()
+  const reached = Promise.withResolvers<void>()
+  let flowID = ""
+  const worker = Bun.spawn(
+    [process.execPath, "run", path.join(import.meta.dir, "fixture", "provider-oauth-exchange-worker.ts"), PROVIDER, mode, boundary],
+    {
+      cwd: path.resolve(import.meta.dir, ".."),
+      env: { ...process.env },
+      stdout: "ignore",
+      stderr: "inherit",
+      ipc(message) {
+        if (message === "loaded") loaded.resolve()
+        if (message?.boundary === boundary && typeof message.flowID === "string" && message.flowID) {
+          flowID = message.flowID
+          reached.resolve()
+        }
+      },
+    },
+  )
+  try {
+    await withTimeout(waitForFixturePhase(loaded.promise, worker.exited, "loaded"), 15_000, "Exchange worker startup")
+    worker.send("start")
+    await withTimeout(waitForFixturePhase(reached.promise, worker.exited, boundary), 5_000, "Exchange boundary")
+    const ready = await ProviderOAuthFlowStore.get(flowID)
+    worker.kill()
+    return { flowID, ready, exitCode: await worker.exited }
+  } finally {
+    if (worker.exitCode === null) worker.kill()
+    await worker.exited
   }
-  throw new Error(`Timed out waiting for ${filepath}`)
 }
 
 class FakeOAuthListener {
@@ -1203,14 +1228,15 @@ describe.serial("Provider OAuth flow occurrence", () => {
     })
   })
 
-  test("API metadata updates bind to the observed key and preserve the current credential winner", async () => {
+  test("API metadata updates bind to the observed generation and preserve the current credential winner", async () => {
     const observed: Extract<Auth.Info, { type: "api" }> = {
       type: "api",
       key: "observed-key",
       metadata: { routers: "old" },
     }
     await Auth.set(PROVIDER, observed)
-    await Auth.updateApiMetadata(PROVIDER, observed, { routers: "current", routers_fetched_at: "123" })
+    const { generation } = await Auth.observe(PROVIDER)
+    expect(await Auth.updateApiMetadata(PROVIDER, generation, { routers: "current", routers_fetched_at: "123" })).toBe("updated")
     const updated = await Auth.get(PROVIDER)
 
     const replacement: Extract<Auth.Info, { type: "oauth" }> = {
@@ -1220,7 +1246,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       expires: 999,
     }
     await Auth.set(PROVIDER, replacement)
-    await Auth.updateApiMetadata(PROVIDER, observed, { routers: "stale" })
+    expect(await Auth.updateApiMetadata(PROVIDER, generation, { routers: "stale" })).toBe("generation_conflict")
 
     expect({ updated, current: await Auth.get(PROVIDER) }).toEqual({
       updated: {
@@ -1462,8 +1488,6 @@ describe.serial("Provider OAuth flow occurrence", () => {
   })
 
   test("a killed runtime refresh owner leaves durable uncertainty and requires explicit reauthorization", async () => {
-    const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-provider-refresh-exchange-"))
-    const marker = path.join(temp, "credential-ready.txt")
     const current: Extract<Auth.Info, { type: "oauth" }> = {
       type: "oauth",
       access: "previous-access",
@@ -1471,72 +1495,42 @@ describe.serial("Provider OAuth flow occurrence", () => {
       expires: 1,
     }
     await Auth.set(PROVIDER, current)
-    const worker = Bun.spawn(
-      [
-        "bun",
-        "run",
-        path.join(import.meta.dir, "fixture", "provider-oauth-exchange-worker.ts"),
-        PROVIDER,
-        marker,
-        "refresh",
-      ],
-      {
-        cwd: path.resolve(import.meta.dir, ".."),
-        env: { ...process.env },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
+    const { flowID } = await interruptExchange("refresh", "ready")
+    expect({ occurrence: await ProviderOAuthFlowStore.get(flowID), credential: await Auth.get(PROVIDER) }).toEqual({
+      occurrence: expect.objectContaining({
+        id: flowID,
+        operation: "refresh",
+        scope: "runtime",
+        state: "credential_ready",
+        credentialProviderID: PROVIDER,
+      }),
+      credential: current,
+    })
+
+    await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
+    await expect(
+      ProviderCredentialExchange.refresh({
+        providerID: PROVIDER,
+        current,
+        exchange: async () => ({ type: "oauth", access: "unsafe", refresh: "unsafe", expires: 999 }),
+      }),
+    ).rejects.toThrow(ProviderOAuthFlowStore.ExchangeUncertainError)
+
+    using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
+      oauthHook({ onCallback: async () => ({ type: "success", key: "replacement-key" }) }),
     )
-    const stdout = new Response(worker.stdout).text()
-    const stderr = new Response(worker.stderr).text()
-
-    try {
-      const flowID = await waitForFile(marker)
-      worker.kill()
-      await worker.exited
-      expect({ occurrence: await ProviderOAuthFlowStore.get(flowID), credential: await Auth.get(PROVIDER) }).toEqual({
-        occurrence: expect.objectContaining({
-          id: flowID,
-          operation: "refresh",
-          scope: "runtime",
-          state: "credential_ready",
-          credentialProviderID: PROVIDER,
-        }),
-        credential: current,
-      })
-
-      await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
-      await expect(
-        ProviderCredentialExchange.refresh({
-          providerID: PROVIDER,
-          current,
-          exchange: async () => ({ type: "oauth", access: "unsafe", refresh: "unsafe", expires: 999 }),
-        }),
-      ).rejects.toThrow(ProviderOAuthFlowStore.ExchangeUncertainError)
-
-      using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
-        oauthHook({ onCallback: async () => ({ type: "success", key: "replacement-key" }) }),
-      )
-      const replacement = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
-      expect({ interrupted: await ProviderOAuthFlowStore.get(flowID), replacement }).toEqual({
-        interrupted: expect.objectContaining({
-          operation: "refresh",
-          state: "exchange_uncertain",
-          error: "Provider OAuth exchange owner expired before credential settlement",
-        }),
-        replacement: expect.objectContaining({ flowID: expect.any(String), method: "code" }),
-      })
-    } finally {
-      if (worker.exitCode === null) worker.kill()
-      await worker.exited
-      await Promise.all([stdout, stderr])
-      await fs.rm(temp, { recursive: true, force: true })
-    }
+    const replacement = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
+    expect({ interrupted: await ProviderOAuthFlowStore.get(flowID), replacement }).toEqual({
+      interrupted: expect.objectContaining({
+        operation: "refresh",
+        state: "exchange_uncertain",
+        error: "Provider OAuth exchange owner expired before credential settlement",
+      }),
+      replacement: expect.objectContaining({ flowID: expect.any(String), method: "code" }),
+    })
   }, 30_000)
 
   test("an expired owner after credential commit converges its durable refresh occurrence to consumed", async () => {
-    const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-provider-refresh-commit-"))
-    const marker = path.join(temp, "credential-written.txt")
     const current: Extract<Auth.Info, { type: "oauth" }> = {
       type: "oauth",
       access: "previous-access",
@@ -1550,120 +1544,67 @@ describe.serial("Provider OAuth flow occurrence", () => {
       expires: 999,
     }
     await Auth.set(PROVIDER, current)
-    const worker = Bun.spawn(
-      [
-        "bun",
-        "run",
-        path.join(import.meta.dir, "fixture", "provider-oauth-exchange-worker.ts"),
-        PROVIDER,
-        marker,
-        "refresh",
-        "write",
-      ],
-      {
-        cwd: path.resolve(import.meta.dir, ".."),
-        env: { ...process.env },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    )
-    const stdout = new Response(worker.stdout).text()
-    const stderr = new Response(worker.stderr).text()
+    const { flowID } = await interruptExchange("refresh", "write")
+    expect({ occurrence: await ProviderOAuthFlowStore.get(flowID), credential: await Auth.get(PROVIDER) }).toEqual({
+      occurrence: expect.objectContaining({
+        operation: "refresh",
+        state: "credential_ready",
+        credentialDigest: ProviderOAuthFlowStore.digestCredential(committed),
+      }),
+      credential: committed,
+    })
 
-    try {
-      const flowID = await waitForFile(marker)
-      worker.kill()
-      await worker.exited
-      expect({ occurrence: await ProviderOAuthFlowStore.get(flowID), credential: await Auth.get(PROVIDER) }).toEqual({
-        occurrence: expect.objectContaining({
-          operation: "refresh",
-          state: "credential_ready",
-          credentialDigest: ProviderOAuthFlowStore.digestCredential(committed),
-        }),
-        credential: committed,
-      })
-
-      await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
-      const recovered = await ProviderCredentialExchange.refresh({
-        providerID: PROVIDER,
-        current,
-        exchange: async () => ({ type: "oauth", access: "unused", refresh: "unused", expires: 1_000 }),
-      })
-      expect({ recovered, occurrence: await ProviderOAuthFlowStore.get(flowID) }).toEqual({
-        recovered: committed,
-        occurrence: expect.objectContaining({ operation: "refresh", state: "consumed" }),
-      })
-    } finally {
-      if (worker.exitCode === null) worker.kill()
-      await worker.exited
-      await Promise.all([stdout, stderr])
-      await fs.rm(temp, { recursive: true, force: true })
-    }
+    await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
+    const recovered = await ProviderCredentialExchange.refresh({
+      providerID: PROVIDER,
+      current,
+      exchange: async () => ({ type: "oauth", access: "unused", refresh: "unused", expires: 1_000 }),
+    })
+    expect({ recovered, occurrence: await ProviderOAuthFlowStore.get(flowID) }).toEqual({
+      recovered: committed,
+      occurrence: expect.objectContaining({ operation: "refresh", state: "consumed" }),
+    })
   }, 30_000)
 
   test("a killed owner leaves credential-ready evidence before a replacement records uncertainty", async () => {
-    const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-provider-oauth-exchange-"))
-    const marker = path.join(temp, "credential-ready.txt")
     await Auth.set(PROVIDER, { type: "api", key: "previous-key" })
-    const worker = Bun.spawn(
-      ["bun", "run", path.join(import.meta.dir, "fixture", "provider-oauth-exchange-worker.ts"), PROVIDER, marker],
-      {
-        cwd: path.resolve(import.meta.dir, ".."),
-        env: { ...process.env },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
+    const { flowID, ready, exitCode } = await interruptExchange("authorization", "ready")
+    expect({
+      exitCode,
+      ready,
+      preservedCredential: await Auth.get(PROVIDER),
+    }).toEqual({
+      exitCode: expect.any(Number),
+      ready: expect.objectContaining({
+        id: flowID,
+        providerID: PROVIDER,
+        scope: "global",
+        state: "credential_ready",
+        credentialProviderID: PROVIDER,
+        exchangeOwnerID: expect.any(String),
+        exchangeLeaseExpiresAt: expect.any(Number),
+      }),
+      preservedCredential: { type: "api", key: "previous-key" },
+    })
+
+    await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
+    using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
+      oauthHook({ onCallback: async () => ({ type: "success", key: "replacement-key" }) }),
     )
-    const stdout = new Response(worker.stdout).text()
-    const stderr = new Response(worker.stderr).text()
-
-    try {
-      const flowID = await waitForFile(marker)
-      const ready = await ProviderOAuthFlowStore.get(flowID)
-      worker.kill()
-      const exitCode = await worker.exited
-      expect({
-        exitCode,
-        ready,
-        preservedCredential: await Auth.get(PROVIDER),
-      }).toEqual({
-        exitCode: expect.any(Number),
-        ready: expect.objectContaining({
-          id: flowID,
-          providerID: PROVIDER,
-          scope: "global",
-          state: "credential_ready",
-          credentialProviderID: PROVIDER,
-          exchangeOwnerID: expect.any(String),
-          exchangeLeaseExpiresAt: expect.any(Number),
-        }),
-        preservedCredential: { type: "api", key: "previous-key" },
-      })
-
-      await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
-      using _hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest(
-        oauthHook({ onCallback: async () => ({ type: "success", key: "replacement-key" }) }),
-      )
-      const replacement = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
-      expect({
-        interrupted: await ProviderOAuthFlowStore.get(flowID),
-        replacement: await ProviderOAuthFlowStore.get(replacement.flowID),
-      }).toEqual({
-        interrupted: expect.objectContaining({
-          id: flowID,
-          state: "exchange_uncertain",
-          credentialProviderID: PROVIDER,
-          timeSettled: expect.any(Number),
-          error: "Provider OAuth exchange owner expired before credential settlement",
-        }),
-        replacement: expect.objectContaining({ id: replacement.flowID, state: "pending" }),
-      })
-    } finally {
-      if (worker.exitCode === null) worker.kill()
-      await worker.exited
-      await Promise.all([stdout, stderr])
-      await fs.rm(temp, { recursive: true, force: true })
-    }
+    const replacement = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
+    expect({
+      interrupted: await ProviderOAuthFlowStore.get(flowID),
+      replacement: await ProviderOAuthFlowStore.get(replacement.flowID),
+    }).toEqual({
+      interrupted: expect.objectContaining({
+        id: flowID,
+        state: "exchange_uncertain",
+        credentialProviderID: PROVIDER,
+        timeSettled: expect.any(Number),
+        error: "Provider OAuth exchange owner expired before credential settlement",
+      }),
+      replacement: expect.objectContaining({ id: replacement.flowID, state: "pending" }),
+    })
   }, 30_000)
 })
 
