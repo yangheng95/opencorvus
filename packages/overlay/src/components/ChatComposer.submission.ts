@@ -22,7 +22,8 @@ import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import { composerMentionQueryKey, resolveComposerMentionDirectives } from "../services/composer-mention"
 import { quotedPrompt } from "../services/quotation"
 import {
-  sameAttachmentReferences, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY, type ChatComposerProps,
+  planAcceptedComposerCleanup, sameAttachmentReferences, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY,
+  type ChatComposerProps,
 } from "./ChatComposer.contract"
 import { utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
 import type { createComposerCatalog } from "./ChatComposer.catalog"
@@ -39,7 +40,7 @@ export function createComposerSubmission(
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
   } = catalog
-  const { attachments, uploadingCount, setAttachments } = files
+  const { attachments, uploadingCount, clearAcceptedAttachments } = files
 
   const parkedInbox = createMemo(() => {
     const target = props.sessionInbox
@@ -218,25 +219,31 @@ export function createComposerSubmission(
           accepted = true
           acceptedInput = input
           const current = ownsScope()
+          const cleanup = planAcceptedComposerCleanup({
+            ownsCurrentScope: current,
+            authorityCurrent: isApiAuthorityCurrent(authority),
+            authoredText,
+            revision,
+            currentAttachments: attachments(),
+            sentAttachments,
+          })
           if (current) {
             setSubmitting(false)
             props.onAcceptedSubmit()
+            if (cleanup.clearSentAttachments) clearAcceptedAttachments()
           }
-          if (!isApiAuthorityCurrent(authority) || !revision || revision.entry.text !== authoredText) return
-          if (current && !sameAttachmentReferences(attachments(), sentAttachments)) return
+          if (!cleanup.clearDraftRevision || !revision) return
           void clearComposerDraftRevision(revision).then((cleared) => {
             if (
               !cleared ||
               !current ||
               !ownsScope() ||
               composerDraftText(scope.key) ||
-              composerQuotation(scope.key) ||
-              !sameAttachmentReferences(attachments(), sentAttachments)
+              composerQuotation(scope.key)
             ) return
             writeText("")
             setCaretPosition(0)
             resetMentionInteraction()
-            setAttachments([])
             if (elements.textareaRef?.isConnected) elements.textareaRef.setSelectionRange(0, 0)
           }).catch(reportDraftFailure)
         },

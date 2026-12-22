@@ -46,6 +46,8 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     }
     setChatAttachments(nextValue)
   }
+  // Clears already-accepted attachments without bumping the persisted text draft revision.
+  const clearAcceptedAttachments = () => setChatAttachments([])
   const [dragover, setDragover] = createSignal(false)
 
   const uploads = createComposerUploadLifetime()
@@ -255,8 +257,8 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   }
 
   return {
-    attachments, uploadingCount, setAttachments, attachmentDisplayLabel, attachmentParts, dragover,
-    attachmentCounts, removeAttachment, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
+    attachments, uploadingCount, setAttachments, clearAcceptedAttachments, attachmentDisplayLabel, attachmentParts,
+    dragover, attachmentCounts, removeAttachment, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
     handlePaste,
   }
 }

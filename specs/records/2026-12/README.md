@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`d3a27d86b`）第五轮并发排队、Worktree 分叉、附件上传、HUD 弹层与多模块真实 OpenAI 端到端验证方案](2026-12-22-v0-3-6-round5-concurrency-worktree-attachments-and-hud-e2e.md)
 - [`v0.3.6`（`78172c5d2`）第四轮深度交互面、多模块真实 OpenAI 算法与冷重启恢复端到端验证方案](2026-12-22-v0-3-6-round4-deep-interactive-and-recovery-e2e.md)
 - [`v0.3.6`（`36efe9329`）深度全表面可见桌面端 GUI 与真实 OpenAI 算法端到端验证方案](2026-12-22-v0-3-6-deep-surface-and-algorithm-e2e-verification.md)
 - [Post-Wave 66（v0.3.5 / `e4b302346`）全链路算法与可见桌面端 GUI 端到端验证与缺陷修复方案](2026-12-22-post-wave66-v0-3-5-e2e-gui-and-algorithm-verification.md)

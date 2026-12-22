@@ -26,6 +26,31 @@ export function sameAttachmentReferences(left: readonly ChatAttachment[], right:
   })
 }
 
+/**
+ * Decides which composer inputs belong to an accepted submission and may be
+ * cleared without clobbering newly authored text or newly staged attachments.
+ */
+export function planAcceptedComposerCleanup(input: {
+  ownsCurrentScope: boolean
+  authorityCurrent: boolean
+  authoredText: string
+  revision: ComposerDraftRevision | undefined
+  currentAttachments: readonly ChatAttachment[]
+  sentAttachments: readonly ChatAttachment[]
+}): {
+  clearSentAttachments: boolean
+  clearDraftRevision: boolean
+} {
+  const attachmentsUnchanged = sameAttachmentReferences(input.currentAttachments, input.sentAttachments)
+  const clearSentAttachments = input.ownsCurrentScope && input.sentAttachments.length > 0 && attachmentsUnchanged
+  const clearDraftRevision =
+    input.authorityCurrent &&
+    Boolean(input.revision) &&
+    input.revision?.entry.text === input.authoredText &&
+    (!input.ownsCurrentScope || attachmentsUnchanged)
+  return { clearSentAttachments, clearDraftRevision }
+}
+
 export type { ExpertSquadOption } from "../services/expert-squad"
 
 export type ComposerLaunchMode = "work" | "code" | "mission"
