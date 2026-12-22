@@ -1,4 +1,5 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
+import { COMPUTER_PROTOCOL, COMPUTER_TOOL, computerSafetyChecks } from "@/provider/computer-tool"
 import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
 import { resolveCanonicalPathSync } from "@/sandbox"
@@ -597,6 +598,7 @@ function buildGrantPattern(input: {
         : null
     }
     if (input.toolName === "computer_act") {
+      if (Array.isArray(input.resource.pendingSafetyChecks) && input.resource.pendingSafetyChecks.length) return null
       const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
       const actions = Array.isArray(rawArgs?.actions) ? (rawArgs.actions as Array<Record<string, unknown>>) : []
       const hasEscalated = actions.some(
@@ -634,6 +636,9 @@ function buildGrantPattern(input: {
 }
 
 export async function permissionDescriptor(input: {
+  projectID?: string
+  toolPartID?: string
+  toolCallID?: string
   providerKind: ToolInvocationProviderKind
   providerID: string
   providerDigest?: string
@@ -711,6 +716,24 @@ export async function permissionDescriptor(input: {
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
   const resource = externalRead ??
     await canonicalResourceScope(input.providerKind, input.toolName, effectClass, input.args, config, input.sessionID)
+  if (input.providerKind === "builtin" && input.toolName === COMPUTER_TOOL) {
+    const args = inputRecord(input.args)
+    const checks = computerSafetyChecks.parse(args.pendingSafetyChecks ?? [])
+    if (checks.length && !(input.projectID && input.sessionID && input.toolPartID && input.toolCallID)) {
+      throw new Error("Computer safety approval requires an exact tool invocation")
+    }
+    const actions = Array.isArray(args.actions) ? args.actions.map(action => {
+      const value = inputRecord(action)
+      return { ...inputRecord(redact(value)), deliveryMode: value.delivery_mode ??
+        (value.scope === "desktop" ? "foreground" : "background") }
+    }) : []
+    Object.assign(resource, {
+      scope_type: "computer", projectId: input.projectID, sessionId: input.sessionID,
+      ...(args.protocol === COMPUTER_PROTOCOL ? { protocol: COMPUTER_PROTOCOL, itemId: args.itemId } : {}),
+      toolRequestId: input.toolPartID, callId: input.toolCallID, desktopSessionId: args.session_id,
+      observationId: args.snapshot_id ?? null, actions, pendingSafetyChecks: checks,
+    })
+  }
   if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
     effectClass = "destructive"
   }
@@ -751,8 +774,9 @@ export async function permissionDescriptor(input: {
     scopeVersion: "3",
     scope,
     fingerprint: sha256(scope),
-    summary:
-      input.toolName === "bash" && resource.sandbox_permissions === "require_escalated"
+    summary: Array.isArray(resource.pendingSafetyChecks) && resource.pendingSafetyChecks.length
+      ? `${input.toolName} (${effectClass}) ${JSON.stringify(resource.pendingSafetyChecks)}`
+      : input.toolName === "bash" && resource.sandbox_permissions === "require_escalated"
         ? `${input.toolName} (${effectClass}) [sandbox-escalated: ${String(resource.justification ?? "")}]`
         : `${input.toolName} (${effectClass})`,
     projectGrantEligible: permissionProjectGrantEligible({

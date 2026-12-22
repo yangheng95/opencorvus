@@ -3,6 +3,7 @@ import {
   type ComputerUseConfig,
   type DiscoveredWindow,
   type WindowBounds,
+  type WindowId,
 } from "./protocol"
 import { frontmostCandidates } from "./window-order"
 
@@ -201,7 +202,7 @@ function coveredArea(rectangles: ClippedArea[]): number {
 export interface WindowOcclusionReport {
   state: "clear" | "partial" | "occluded" | "unknown"
   covered_ratio: number | null
-  covering_windows: Array<{ window_id: number; pid: number; app_name: string; title: string; z_index: number }>
+  covering_windows: Array<{ window_id: WindowId; pid?: number; app_name: string; title: string; z_index: number | string }>
 }
 
 export function computeWindowOcclusion(
@@ -223,11 +224,11 @@ export function computeWindowOcclusion(
     if (candidate.minimized || !candidate.is_on_screen) continue
     const overlap = intersection(target.bounds, candidate.bounds)
     if (!overlap) continue
-    if (candidate.z_index === null || target.z_index === null || candidate.z_index === target.z_index) {
+    if (candidate.z_index === null || target.z_index === null || BigInt(candidate.z_index) === BigInt(target.z_index)) {
       uncertain = true
       continue
     }
-    if (candidate.z_index < target.z_index) continue
+    if (BigInt(candidate.z_index) < BigInt(target.z_index)) continue
     rectangles.push(overlap)
     covering.push({
       window_id: candidate.window_id,
@@ -247,7 +248,7 @@ export function computeWindowOcclusion(
 export function wrapUntrustedDesktopContent(input: {
   appName: string
   pid?: number
-  windowId?: number
+  windowId?: WindowId
   kind: string
   body: string
 }): string {
@@ -255,7 +256,7 @@ export function wrapUntrustedDesktopContent(input: {
   const attrs = [
     `app="${safeApp}"`,
     ...(typeof input.pid === "number" ? [`pid="${input.pid}"`] : []),
-    ...(typeof input.windowId === "number" ? [`window_id="${input.windowId}"`] : []),
+    ...(typeof input.windowId === "string" ? [`window_id="${input.windowId}"`] : []),
     `kind="${input.kind}"`,
   ].join(" ")
   return [`<untrusted_desktop_data ${attrs}>`, input.body, "</untrusted_desktop_data>"].join("\n")

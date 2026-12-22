@@ -1,3 +1,4 @@
+import { resolveProtocol } from "@/provider/protocol-resolver"
 import { afterEach, describe, expect, test } from "bun:test"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
@@ -33,7 +34,7 @@ function makeModel(overrides: {
     api: {
       id: overrides.id,
       url: overrides.url ?? "",
-      npm: overrides.npm,
+      ...resolveProtocol({ providerID: overrides.providerID, npm: overrides.npm }),
     },
     capabilities: {
       temperature: true,
@@ -330,7 +331,8 @@ describe("global KV prompt cache prefix architecture", () => {
         { model: makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" }), sessionID: "ses_sticky_1" } as any,
         { headers: chatHeaders },
       )
-      expect(chatHeaders["session_id"]).toBe("ses_sticky_1")
+      expect(chatHeaders["thread-id"]).toBe("ses_sticky_1")
+      expect(chatHeaders["x-client-request-id"]).toBe("ses_sticky_1")
       expect(chatHeaders["session-id"]).toBe("ses_sticky_1")
 
       const loaded = await hooks.auth!.loader!(
@@ -350,13 +352,13 @@ describe("global KV prompt cache prefix architecture", () => {
       } = {}) => {
         const init = Provider.providerFetchInit({
           method: "POST",
-          headers: { session_id: sessionID, "session-id": sessionID, "content-type": "application/json" },
+          headers: { "session-id": sessionID, "content-type": "application/json" },
           body: JSON.stringify({ model, issued, outcome }),
         }, undefined, scoped ? {
-          sessionID,
+          sessionID, origin: "agent",
           streamRequest: { agentID, requestID, providerID: "openai", modelID: model, apiModelID: model },
         } : undefined)
-        const response = await loaded.fetch!("https://api.openai.com/v1/responses", init)
+        const response = await loaded.fetch!(`${loaded.baseURL}/responses`, init)
         return [response.status, await response.text()]
       }
 

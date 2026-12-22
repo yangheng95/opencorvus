@@ -41,7 +41,7 @@ if ((await start.promise) !== "start") throw new Error("Expected exchange start"
 if (mode === "refresh") {
   const current = await Auth.get(providerID)
   if (current?.type !== "oauth") throw new Error("refresh fixture requires an OAuth credential")
-  await ProviderCredentialExchange.refresh({
+  await ProviderCredentialExchange.refreshCredential({
     providerID,
     current,
     exchange: async () => ({ type: "oauth", access: "new-access", refresh: "new-refresh", expires: 999 }),

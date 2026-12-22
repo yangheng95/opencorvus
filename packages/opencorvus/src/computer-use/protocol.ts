@@ -1,4 +1,5 @@
 import { NamedError } from "@opencorvus-ai/util/error"
+import type { ComputerCall, ComputerTarget, NativeComputerAction } from "@/provider/computer-tool"
 import z from "zod"
 
 export const COMPUTER_USE_TOOL_IDS = [
@@ -10,6 +11,12 @@ export const COMPUTER_USE_TOOL_IDS = [
 
 
 export const COMPUTER_USE_TOOL_ID_SET = new Set<string>(COMPUTER_USE_TOOL_IDS)
+
+// Equal-length decimal strings compare lexically without rounding an HWND.
+export const WindowIdSchema = z.string().regex(/^(?:0|[1-9][0-9]{0,19})$/)
+  .refine(id => id.length < 20 || id <= "18446744073709551615", "Expected an unsigned 64-bit window ID")
+  .describe("Exact decimal window_id string from computer_discover")
+export type WindowId = z.infer<typeof WindowIdSchema>
 
 export const ComputerCaptureScopeSchema = z.enum(["auto", "window"])
 export type ComputerCaptureScope = z.infer<typeof ComputerCaptureScopeSchema>
@@ -67,6 +74,7 @@ export const ComputerErrorCodeSchema = z.enum([
   "COMPUTER_TARGET_OCCLUDED",
   "COMPUTER_DESKTOP_NOT_ESCALATED",
   "COMPUTER_BACKGROUND_UNAVAILABLE",
+  "COMPUTER_UNSUPPORTED_ACTION",
   "COMPUTER_BACKEND_ERROR",
 ])
 export type ComputerErrorCode = z.infer<typeof ComputerErrorCodeSchema>
@@ -74,6 +82,7 @@ export type ComputerErrorCode = z.infer<typeof ComputerErrorCodeSchema>
 export class ComputerUseError extends NamedError.create("ComputerUseError", z.object({
   code: ComputerErrorCodeSchema,
   message: z.string(),
+  details: z.record(z.string(), z.unknown()),
 })) {
   constructor(
     code: ComputerErrorCode,
@@ -81,7 +90,7 @@ export class ComputerUseError extends NamedError.create("ComputerUseError", z.ob
     readonly details: Record<string, unknown> = {},
     options?: ErrorOptions,
   ) {
-    super({ code, message }, options)
+    super({ code, message, details }, options)
     this.message = message
   }
 
@@ -140,8 +149,9 @@ export const ComputerObserveParamsSchema = z
     session_id: z.string().min(1),
     mode: z.enum(["window", "zoom", "desktop"]).default("window"),
     pid: z.number().int().positive().optional(),
-    window_id: z.number().int().optional(),
-    include_screenshot: z.boolean().default(true),
+    window_id: WindowIdSchema.optional(),
+    snapshot_id: z.string().min(1).optional().describe("Zoom requires the source screenshot's current snapshot_id."),
+    include_screenshot: z.boolean().default(false),
     diff: z.boolean().default(true),
     query: z.string().min(1).optional().describe("Case-insensitive substring with ancestors. Indices refer to the walked tree. Browser windows can expose inactive documents. Check the document ancestor of each match."),
     max_elements: z.number().int().positive().optional().describe("Requested node budget before filtering. Queries use at least the platform default. Increase it for node_budget truncation."),
@@ -155,6 +165,7 @@ export const ComputerObserveParamsSchema = z
         y2: z.number().positive(),
       })
       .strict()
+      .refine(({ x1, y1, x2, y2 }) => x2 > x1 && y2 > y1, "Zoom requires x2 > x1 and y2 > y1")
       .optional()
       .describe("Zoom uses pixel coordinates from a recent screenshot of this window, not accessibility frame coordinates."),
   })
@@ -165,17 +176,24 @@ const DeliveryModeSchema = z.enum(["background", "foreground"]).default("backgro
 const PointSchema = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative() }).strict()
 
 export const ComputerActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("wait"), scope: z.enum(["window", "desktop"]),
+    pid: z.number().int().positive().optional(), window_id: WindowIdSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("screenshot"), scope: z.enum(["window", "desktop"]),
+    pid: z.number().int().positive().optional(), window_id: WindowIdSchema.optional(),
+  }),
   z
     .object({
       kind: z.literal("click"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       element_token: z.string().min(1).optional(),
       element_index: z.number().int().nonnegative().optional(),
       x: z.number().nonnegative().optional(),
       y: z.number().nonnegative().optional(),
-      from_zoom: z.boolean().optional(),
       button: z.enum(["left", "right", "middle"]).default("left"),
       modifiers: z.array(z.string().min(1)).max(4).optional().describe(
         "Keys held during the click, e.g. ['ctrl'] or ['shift']. Windows requires foreground delivery for modified clicks.",
@@ -186,14 +204,14 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("double_click"),
+      modifiers: z.array(z.string().min(1)).max(4).optional(),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       element_token: z.string().min(1).optional(),
       element_index: z.number().int().nonnegative().optional(),
       x: z.number().nonnegative().optional(),
       y: z.number().nonnegative().optional(),
-      from_zoom: z.boolean().optional(),
       delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),
@@ -202,12 +220,11 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("right_click"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       element_token: z.string().min(1).optional(),
       element_index: z.number().int().nonnegative().optional(),
       x: z.number().nonnegative().optional(),
       y: z.number().nonnegative().optional(),
-      from_zoom: z.boolean().optional(),
       delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),
@@ -215,7 +232,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("set_value"),
       pid: z.number().int().positive(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       element_token: z.string().min(1).optional(),
       element_index: z.number().int().nonnegative().optional(),
       value: z.string().max(100_000),
@@ -226,13 +243,8 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("type_text"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
-      element_token: z.string().min(1).optional(),
-      element_index: z.number().int().nonnegative().optional(),
-      x: z.number().nonnegative().optional(),
-      y: z.number().nonnegative().optional(),
+      window_id: WindowIdSchema.optional(),
       text: z.string().max(100_000),
-      delay_ms: z.number().int().min(0).max(200).optional(),
       delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),
@@ -241,7 +253,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("press_key"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       key: z.string().min(1),
       modifiers: z.array(z.string().min(1)).max(4).optional(),
       delivery_mode: DeliveryModeSchema.optional(),
@@ -252,7 +264,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("hotkey"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       keys: z.array(z.string().min(1)).min(2).max(8),
       delivery_mode: DeliveryModeSchema.optional(),
     })
@@ -262,9 +274,10 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("scroll"),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       x: z.number().nonnegative().optional(),
       y: z.number().nonnegative().optional(),
+      delivery_mode: DeliveryModeSchema.optional(),
       direction: z.enum(["up", "down", "left", "right"]),
       amount: z.number().int().min(1).max(100).default(3),
     })
@@ -272,9 +285,10 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("drag"),
+      modifiers: z.array(z.string().min(1)).max(4).optional(),
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
       from: PointSchema,
       to: PointSchema,
       duration_ms: z.number().int().min(50).max(10_000).default(500),
@@ -282,9 +296,28 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("move"),
+      scope: z.enum(["window", "desktop"]).default("window"),
+      pid: z.number().int().positive().optional(),
+      window_id: WindowIdSchema.optional(),
+      x: z.number().nonnegative(),
+      y: z.number().nonnegative(),
+    }).strict(),
+  z.strictObject({
+    kind: z.literal("set_window_frame"),
+    pid: z.number().int().positive(),
+    window_id: WindowIdSchema.optional(),
+    frame: z.strictObject({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }),
+  }),
+  z.strictObject({ kind: z.literal("clipboard_read"), scope: z.literal("desktop") }),
+  z.strictObject({ kind: z.literal("clipboard_write"), scope: z.literal("desktop"), text: z.string().max(100_000) }),
+  z.strictObject({ kind: z.literal("get_screen_size"), scope: z.literal("desktop") }),
+  z.strictObject({ kind: z.literal("get_cursor_position"), scope: z.literal("desktop") }),
+  z
+    .object({
       kind: z.literal("bring_to_front"),
       pid: z.number().int().positive(),
-      window_id: z.number().int().optional(),
+      window_id: WindowIdSchema.optional(),
     })
     .strict(),
   z
@@ -304,6 +337,14 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
 
 export type ComputerAction = z.infer<typeof ComputerActionSchema>
 
+export function validateDelivery(action: ComputerAction, platform = process.platform) {
+  if ((action.kind === "click" || action.kind === "double_click") && action.modifiers?.length &&
+      platform === "win32" && action.delivery_mode !== "foreground") {
+    throw new ComputerUseError("COMPUTER_BACKGROUND_UNAVAILABLE", 'Windows modifier clicks require explicit delivery_mode: "foreground".',
+      { operation: action.kind, required_delivery_mode: "foreground", modifiers: action.modifiers })
+  }
+}
+
 export const ComputerActParamsSchema = z
   .object({
     session_id: z.string().min(1),
@@ -317,6 +358,67 @@ export const ComputerActParamsSchema = z
   .strict()
 export type ComputerActParams = z.infer<typeof ComputerActParamsSchema>
 
+function nativeKey(key: string, platform: NodeJS.Platform) {
+  const normalized = key.toLowerCase()
+  const keys = new Map([
+    ["control", "ctrl"], ["return", "enter"], ["esc", "escape"], ["option", "alt"],
+    ["cmd", platform === "darwin" ? "cmd" : "ctrl"], ["command", platform === "darwin" ? "cmd" : "ctrl"],
+    ["meta", platform === "darwin" ? "cmd" : platform === "win32" ? "win" : "super"],
+    ["arrowup", "up"], ["arrowdown", "down"], ["arrowleft", "left"], ["arrowright", "right"],
+    [" ", "space"],
+  ])
+  return keys.get(normalized) ?? normalized
+}
+
+export function nativeComputerAction(action: NativeComputerAction, target: ComputerTarget, platform = process.platform): ComputerAction {
+  const bound = target.scope === "desktop" ? { scope: target.scope } :
+    { scope: target.scope, pid: target.pid, window_id: target.windowId }
+  const keys = "keys" in action ? action.keys?.map(key => nativeKey(key, platform)) : undefined
+  const modifiers = keys?.length ? { modifiers: keys } : {}
+  const delivery_mode: "foreground" | "background" = target.scope === "desktop" ? "foreground" : "background"
+  const unsupported = (reason: string): never => {
+    throw new ComputerUseError("COMPUTER_UNSUPPORTED_ACTION", reason, { action })
+  }
+  switch (action.type) {
+    case "click":
+    case "double_click": {
+      const position = { ...bound, x: action.x, y: action.y, delivery_mode, ...modifiers } as const
+      if (action.type === "double_click") return { kind: "double_click", ...position }
+      if (action.button === "back" || action.button === "forward") return unsupported("Unsupported native mouse button")
+      return { kind: "click", ...position, button: action.button === "wheel" ? "middle" : action.button }
+    }
+    case "move":
+      if (keys?.length) return unsupported("MoveCursorInput cannot hold keys")
+      return { kind: "move", ...bound, x: action.x, y: action.y }
+    case "drag":
+      // Releasing and pressing at each vertex changes drag-and-drop semantics.
+      if (action.path.length !== 2) return unsupported("DragInput requires exactly two path points")
+      return { kind: "drag", ...bound, ...modifiers, from: action.path[0]!, to: action.path[1]!, duration_ms: 500 }
+    case "scroll":
+      // ScrollBy exposes Line and Page. Neither has a known pixel size on the target.
+      return unsupported("ScrollInput cannot deliver exact horizontal and vertical pixel deltas")
+    case "type": return { kind: "type_text", ...bound, text: action.text }
+    case "keypress":
+      if (!keys?.length) return unsupported("keypress requires a key")
+      return keys.length === 1 ? { kind: "press_key", ...bound, key: keys[0]! } : { kind: "hotkey", ...bound, keys }
+    case "wait":
+    case "screenshot": return { kind: action.type, ...bound }
+  }
+}
+
+export function nativeComputerParams(call: ComputerCall): ComputerActParams {
+  const target = call.target
+  if (!target) throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND",
+    "Attach a session and observe a window or explicitly escalate desktop capture before requesting computer actions.")
+  if (!target.observationId && !(call.actions.length === 1 && call.actions[0]?.type === "screenshot")) {
+    throw new ComputerUseError("STALE_OBSERVATION", "A fresh computer screenshot is required.")
+  }
+  return ComputerActParamsSchema.parse({
+    session_id: target.desktopSessionId, snapshot_id: target.observationId ?? undefined,
+    actions: call.actions.map(action => nativeComputerAction(action, target)), return_observe: "screenshot",
+  })
+}
+
 export interface WindowBounds {
   x: number
   y: number
@@ -325,12 +427,12 @@ export interface WindowBounds {
 }
 
 export interface DiscoveredWindow {
-  window_id: number
-  pid: number
+  window_id: WindowId
+  pid?: number
   app_name: string
   title: string
   bounds: WindowBounds
-  z_index: number | null
+  z_index: number | string | null
   is_on_screen: boolean
   minimized: boolean
   window_kind: "browser" | "terminal" | "desktop"

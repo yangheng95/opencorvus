@@ -4,7 +4,11 @@ import { directoryOwnedPath } from "./task-path"
 
 import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
-import type { ProviderListResponse, ProviderAccountUsageCapability, ProviderAuthMethod, ProviderAuthPrompt, ProviderAuthResponse, ProviderConnectionTestResult } from "@opencorvus-ai/sdk"
+import type {
+  ProviderListResponse, ProviderAccountUsageCapability, ProviderAuthMethod, ProviderAuthPrompt, ProviderAuthResponse,
+  ProviderConnectionTestResult, ProviderDiscoverModelsData, ProviderDiscoverModelsResponse, ProviderTestData,
+} from "@opencorvus-ai/sdk"
+import type { LanguageProtocol } from "./provider-form"
 import { t } from "../utils/i18n"
 
 // ── Local helpers ──
@@ -45,6 +49,19 @@ export interface ProviderStatusInfo {
 
 export type ProviderTestResult = ProviderConnectionTestResult
 
+export const providerTestMessages = {
+  connected: "provider.test.success",
+  PROVIDER_PROTOCOL_UNSUPPORTED: "provider.test.protocol_unsupported",
+  PROVIDER_PROTOCOL_AUTH_CONFLICT: "provider.test.protocol_auth_conflict",
+  provider_unavailable: "provider.test.provider_unavailable",
+  catalog_unreadable: "provider.test.catalog_unreadable",
+  provider_disabled: "provider.test.provider_disabled",
+  model_not_projected: "provider.test.model_not_projected",
+  credentials_missing: "provider.test.credentials_missing",
+  no_models: "provider.test.no_models",
+  request_failed: "provider.test.failed",
+} satisfies Record<ProviderTestResult["code"], string>
+
 /** Read a connection result carried by an HTTP error without changing that error. */
 export function readProviderTestResult(value: unknown): ProviderTestResult | undefined {
   if (
@@ -52,7 +69,7 @@ export function readProviderTestResult(value: unknown): ProviderTestResult | und
     typeof value.ok !== "boolean" ||
     (value.status !== "connected" && value.status !== "error") ||
     typeof value.code !== "string" ||
-    !["connected", "provider_unavailable", "no_models", "request_failed"].includes(value.code) ||
+    !Object.hasOwn(providerTestMessages, value.code) ||
     typeof value.providerID !== "string" ||
     typeof value.modelID !== "string" ||
     typeof value.message !== "string" ||
@@ -127,8 +144,11 @@ export function providerEntry(providerID: string): ProviderEntry | undefined {
   return (appStore.providerCatalog?.all ?? []).find((item) => item.id === providerID)
 }
 
+export const GOOGLE_AI_PLAN = "google-ai-plan"
+
 /** Return the display name for a provider, falling back to its ID. */
 export function providerLabel(providerID: string): string {
+  if (providerID === GOOGLE_AI_PLAN) return t("provider.google_ai_plan.name")
   return providerEntry(providerID)?.name || providerID
 }
 
@@ -325,21 +345,34 @@ export function connectedModelOptions(): ConnectedModelOption[] {
     )
 }
 
-// ── Provider connection test ──
+export async function discoverProviderModels(
+  input: Pick<ProviderDiscoverModelsData["body"], "api" | "apiKey" | "providerID" | "protocol">,
+  options: ProviderRequestOptions & { signal?: AbortSignal } = {},
+): Promise<ProviderDiscoverModelsResponse> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson(providerOperationPath("provider/discover-models", "global/providers/discover-models", options), {
+    authority,
+    signal: options.signal,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  })
+}
 
 /** Test the selected model, or let the server select from the effective catalog. */
 export async function testProviderConnection(
   providerID: string,
   modelID: string | undefined,
-  options: ProviderRequestOptions = {},
+  options: ProviderRequestOptions & { protocol?: LanguageProtocol } = {},
 ): Promise<ProviderTestResult> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  return apiJson(providerOperationPath(`provider/${providerID}/test`, `global/providers/${providerID}/test`, options), {
+  return apiJson(providerAuthPath(encodeURIComponent(providerID), "test", options), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ modelID }),
+    body: JSON.stringify({ modelID, protocol: options.protocol } satisfies ProviderTestData["body"]),
   })
 }
 

@@ -93,3 +93,30 @@ test("Vertex options take precedence over credential metadata, environment and t
     },
   })
 })
+
+test("disconnect revokes the observed credential and preserves a concurrent login", async () => {
+  const id = "disconnect-generation"
+  const start = Promise.withResolvers<string>()
+  const resume = Promise.withResolvers<void>()
+  using hooks = ProviderAuth.TestHooks.installGlobalAuthHooksForTest([{
+    auth: {
+      provider: id, methods: [{ type: "api", label: "Test" }],
+      async revoke(auth) {
+        if (auth.type === "api") start.resolve(auth.key)
+        await resume.promise
+      },
+    },
+  }])
+  try {
+    await Auth.set(id, { type: "api", key: "first-fixture" })
+    const disconnect = ProviderAuth.disconnect(id)
+    expect(await start.promise).toBe("first-fixture")
+    await Auth.set(id, { type: "api", key: "second-fixture" })
+    resume.resolve()
+    await expect(disconnect).rejects.toThrow("The newer credential was retained")
+    expect(await Auth.get(id)).toEqual({ type: "api", key: "second-fixture" })
+  } finally {
+    resume.resolve()
+    await Auth.remove(id)
+  }
+})

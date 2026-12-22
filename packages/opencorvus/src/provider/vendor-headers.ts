@@ -16,9 +16,16 @@ interface HeaderRule {
 
 const HEADER_RULES: HeaderRule[] = [
   {
+    tag: "xai-affinity",
+    match: (model) => model.api.npm === "@ai-sdk/xai",
+    apply(headers, _, stickyKey) {
+      if (stickyKey) headers["x-grok-conv-id"] = stickyKey
+    },
+  },
+  {
     tag: "user-agent-except-anthropic",
     // Anthropic's SDK sets its own User-Agent; don't override.
-    match: (m) => m.providerID !== "anthropic",
+    match: (m) => m.api.protocol !== "anthropic-messages",
     apply: (h) => {
       h["User-Agent"] = `opencorvus/${Installation.VERSION}`
     },

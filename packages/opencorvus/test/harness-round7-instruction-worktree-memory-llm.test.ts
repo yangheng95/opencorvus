@@ -847,7 +847,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
       id: "gpt-5.4",
       providerID: "openai",
       name: "GPT-5.4",
-      api: { id: "gpt-5.4", npm: "@ai-sdk/openai" },
+      api: { id: "gpt-5.4", npm: "@ai-sdk/openai", protocol: "openai-responses" },
       limit: { context: 200_000, input: 160_000, output: 8_192 },
       cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
       capabilities: {

@@ -440,6 +440,7 @@ describe.serial("Provider API-key configuration presence", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
+          Env.set("AWS_BEARER_TOKEN_BEDROCK", process.env.AWS_BEARER_TOKEN_BEDROCK!)
           Env.set("CLOUDFLARE_ACCOUNT_ID", "presence-account")
           Env.set("CLOUDFLARE_GATEWAY_ID", "presence-gateway")
           Env.remove("CLOUDFLARE_API_TOKEN")

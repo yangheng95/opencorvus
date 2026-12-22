@@ -2,6 +2,7 @@ import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
+import { computerBinding } from "@/provider/computer-tool"
 import { redactToolDiagnosticValue } from "@/tool/diagnostic-value"
 import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
@@ -282,6 +283,7 @@ export function projectToolPartInTransaction(
 }
 
 export function toolRequestData(part: Message.ToolPart): ToolRequestPartData {
+  computerBinding(part.tool, part.callID, part.metadata)
   return {
     type: "tool-request",
     callID: part.callID,

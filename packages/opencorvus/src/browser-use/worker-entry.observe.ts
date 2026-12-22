@@ -8,10 +8,10 @@ import {
 } from "./protocol"
 import type { Locator, Page } from "playwright-core"
 import { filterInteractiveAriaSnapshot } from "./security"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { safeOrigin, assertCaptureStillCurrent, invalidateSnapshot } from "./worker-entry.snap"
-import { readBrowserObservation, parsePngDimensions } from "./execution"
+import { readBrowserObservation } from "./execution"
 import { diagnostics } from "./worker-entry.telemetry"
 import { performanceMetrics } from "./devtools"
 import { probeWebMcpTools } from "./worker-entry.webtools"
@@ -129,6 +129,7 @@ async function captureObservation<T>(
       assertCaptureStillCurrent(tab, navigation)
     },
   })
+  tab.heading = { navigation, title: observation.title }
   return { ...observation, url: String(tab.page.url()) }
 }
 
@@ -140,9 +141,10 @@ async function captureViewportScreenshot(
   fullPage = false,
 ): Promise<
   | {
+      captureId: string
+      navigation: number
+      durationMs: number
       dataBase64: string
-      width: number
-      height: number
       mimeType: "image/png"
       url: string
     }
@@ -151,6 +153,7 @@ async function captureViewportScreenshot(
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
   if (!requested) return
+  const started = performance.now()
   const buffer: Buffer = await tab.page.screenshot({
     type: "png",
     fullPage,
@@ -160,11 +163,12 @@ async function captureViewportScreenshot(
   })
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
-  const actual = parsePngDimensions(buffer)
+  // The host validates and measures these bytes once when it stores the attachment.
   return {
+    captureId: randomUUID(),
+    navigation,
+    durationMs: Math.round(performance.now() - started),
     dataBase64: buffer.toString("base64"),
-    width: actual.width,
-    height: actual.height,
     mimeType: "image/png",
     url: String(tab.page.url?.() ?? "about:blank"),
   }

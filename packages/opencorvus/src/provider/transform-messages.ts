@@ -1,3 +1,4 @@
+import { protocolCapabilities } from "./protocol-resolver"
 import type { ModelMessage } from "ai"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import {
@@ -20,17 +21,7 @@ import { optionKeys } from "./transform-options"
  *  `tools + staticSystem + messages[0..N-1]` prefix byte-identical across turns without
  *  synthesizing any fake `user` messages. */
 export function supportsTrailingSystemMessage(model: ProviderModel): boolean {
-  if (model.api.npm === "@ai-sdk/openai" || model.api.npm === "@ai-sdk/azure") {
-    return true
-  }
-  if (
-    model.providerID === "anthropic" &&
-    model.api.npm === "@ai-sdk/anthropic" &&
-    (!model.api.url || model.api.url.includes("api.anthropic.com"))
-  ) {
-    return true
-  }
-  return false
+  return protocolCapabilities(model).supportsTrailingSystemMessage
 }
 
 // System updates always keep their own role. For protocols that allow
@@ -96,7 +87,8 @@ function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[
   return msgs.map((msg) => {
     const opts = optionsByMessage.get(msg)
     if (!opts) return msg
-    const useMessageLevelOptions = model.providerID === "anthropic" || model.providerID.includes("bedrock")
+    const useMessageLevelOptions =
+      model.api.protocol === "anthropic-messages" || model.api.protocol === "bedrock-converse"
     const shouldUseContentOptions = !useMessageLevelOptions && Array.isArray(msg.content) && msg.content.length > 0
 
     if (shouldUseContentOptions) {
@@ -339,13 +331,9 @@ export async function message(msgs: ModelMessage[], model: ProviderModel, signal
   msgs = normalizeVendorMessages(msgs, model)
   msgs = relocateVolatileSystemToTail(msgs, model)
   if (
-    (model.providerID === "anthropic" ||
-      model.api.id.includes("anthropic") ||
-      model.api.id.includes("claude") ||
-      model.id.includes("anthropic") ||
-      model.id.includes("claude") ||
-      model.api.npm === "@ai-sdk/anthropic") &&
-    model.api.npm !== "@ai-sdk/gateway"
+    model.api.protocol === "anthropic-messages" ||
+    ((model.api.protocol === "bedrock-converse" || model.api.npm === "@openrouter/ai-sdk-provider") &&
+      /anthropic|claude/.test(model.api.id))
   ) {
     msgs = applyCaching(msgs, model)
   }

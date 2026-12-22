@@ -1,3 +1,8 @@
+import { collectLLMText, NonReplayableLLMActivityPolicy } from "../llm/activity"
+import { LanguageProtocol } from "./protocol"
+import { resolveProtocol } from "./protocol-resolver"
+import { mergeProviderHeaders, providerCredential, resolveFetchProxy, providerFetchInit } from "./provider-fetch"
+import { ProviderTransform } from "./transform"
 import { streamText } from "../llm/api"
 import { Auth } from "../auth"
 import type { Config } from "../config/config"
@@ -12,6 +17,8 @@ export type ProviderOperationScope = {
   config: () => Promise<Config.Info>
   global: boolean
   signal?: AbortSignal
+  protocol?: LanguageProtocol
+  npm?: string
 }
 
 function operationSignal(signal: AbortSignal | undefined, timeout: number) {
@@ -24,6 +31,7 @@ export type DiscoverProviderModelsInput = {
   apiKey?: string
   providerID?: string
   npm?: string
+  protocol?: LanguageProtocol
 }
 
 export type ProviderOperationResult<T> = {
@@ -37,6 +45,8 @@ export const ProviderConnectionTestResult = z
     status: z.enum(["connected", "error"]),
     code: z.enum([
       "connected",
+      "PROVIDER_PROTOCOL_UNSUPPORTED",
+      "PROVIDER_PROTOCOL_AUTH_CONFLICT",
       "provider_unavailable",
       "catalog_unreadable",
       "provider_disabled",
@@ -58,6 +68,7 @@ function normalizeApiBaseURL(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
   try {
     const url = new URL(raw.trim())
+    if (url.username || url.password) return undefined
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
     url.hash = ""
     url.search = ""
@@ -84,12 +95,6 @@ function providerAllowsSavedKey(
   return allowed.has(requestedApi)
 }
 
-async function scopedModel(providerID: string, modelID: string, scope: ProviderOperationScope, config: Config.Info) {
-  return scope.global
-    ? Provider.getModelGlobal(providerID, modelID, config)
-    : Provider.getModel(providerID, modelID, { config })
-}
-
 async function scopedLanguage(model: Provider.Model, scope: ProviderOperationScope, config: Config.Info) {
   const requestContext = { origin: "agent" } as const
   return scope.global
@@ -103,8 +108,6 @@ export async function discoverProviderModels(
 ): Promise<ProviderOperationResult<{ ok: boolean; models: string[]; count: number; error?: string }>> {
   scope.signal?.throwIfAborted()
   const explicitKey = input.apiKey?.trim()
-  const savedAuth = input.providerID ? await Auth.get(input.providerID) : undefined
-  const savedKey = savedAuth?.type === "api" ? savedAuth.key.trim() : ""
   const requestedApi = normalizeApiBaseURL(input.api)
   if (!requestedApi) {
     return {
@@ -112,15 +115,21 @@ export async function discoverProviderModels(
       body: { ok: false, models: [], count: 0, error: "API URL must be an absolute http:// or https:// URL." },
     }
   }
-  if (!explicitKey && savedKey) {
-    const config = await scope.config()
-    const projection = input.providerID
+  const config = await scope.config()
+  const settings = input.providerID ? config.provider?.[input.providerID] : undefined
+  const saved = input.providerID && !explicitKey ? await Auth.get(input.providerID) : undefined
+  const projection =
+    input.providerID && !explicitKey && (saved || settings)
       ? await Provider.operationProjection(input.providerID, { config, global: scope.global, discovery: true })
       : undefined
-    if (projection?.code) {
-      return { status: 400, body: { ok: false, models: [], count: 0, error: projection.message } }
+  const provider = projection?.provider
+  if (projection) {
+    if (projection.code) {
+      return {
+        status: 400,
+        body: { ok: false, models: [], count: 0, error: ProviderError.redactSensitiveProviderText(projection.message) },
+      }
     }
-    const provider = projection?.provider
     const declaration =
       provider && input.providerID && config.provider?.[input.providerID]?.api === undefined
         ? (await ModelsDev.get())[input.providerID]
@@ -139,23 +148,45 @@ export async function discoverProviderModels(
     }
   }
   const modelsURL = `${requestedApi.replace(/\/+$/, "")}/models`
-  const apiKey = explicitKey || savedKey
-  const protocol = input.npm?.trim()
-  const requestHeaders: Record<string, string> = {}
-  if (protocol === "@ai-sdk/anthropic") {
-    requestHeaders["anthropic-version"] = "2023-06-01"
-    if (apiKey) requestHeaders["x-api-key"] = apiKey
-  } else if (protocol === "@ai-sdk/google") {
-    if (apiKey) requestHeaders["x-goog-api-key"] = apiKey
-  } else if (apiKey) {
-    requestHeaders["Authorization"] = `Bearer ${apiKey}`
-  }
-
   try {
-    const response = await fetch(modelsURL, {
-      headers: Object.keys(requestHeaders).length > 0 ? requestHeaders : undefined,
-      signal: operationSignal(scope.signal, 15_000),
+    const endpoint = Object.values(provider?.models ?? {}).find(
+      (model) => normalizeApiBaseURL(model.api.url) === requestedApi,
+    )
+    const { protocol, npm } = resolveProtocol({
+      providerID: input.providerID ?? "custom",
+      protocol: input.protocol ?? settings?.protocol,
+      npm: input.npm?.trim() || settings?.npm || (input.protocol ? undefined : endpoint?.api.npm),
+      catalogProtocol: input.npm ? undefined : endpoint?.api.protocol,
+      authProtocol: saved?.type === "oauth" ? endpoint?.api.protocol : undefined,
+      useCompletionUrls: settings?.options?.useCompletionUrls,
     })
+    const { apiKey, authToken } = providerCredential(provider, explicitKey, projection?.credentialSource, {
+      protocol,
+      url: requestedApi,
+    })
+    const google = protocol === "google-gemini" || protocol === "google-interactions"
+    const headers = new Headers(mergeProviderHeaders(provider?.options.headers, endpoint?.headers))
+    if (protocol === "anthropic-messages") headers.set("anthropic-version", "2023-06-01")
+    if (authToken) headers.set("authorization", `Bearer ${authToken}`)
+    else if (apiKey) {
+      if (protocol === "anthropic-messages") headers.set("x-api-key", apiKey)
+      else if (google) headers.set("x-goog-api-key", apiKey)
+      else if (npm === "@ai-sdk/azure") headers.set("api-key", apiKey)
+      else headers.set("authorization", `Bearer ${apiKey}`)
+    }
+    const fetchFn: typeof fetch = provider?.options.fetch ?? fetch
+    const response = await fetchFn(
+      modelsURL,
+      providerFetchInit(
+        {
+          headers,
+          redirect: "error",
+          signal: operationSignal(scope.signal, 15_000),
+        },
+        resolveFetchProxy(config),
+        { origin: "agent" },
+      ),
+    )
     const text = await response.text()
     scope.signal?.throwIfAborted()
     if (!response.ok) {
@@ -165,7 +196,9 @@ export async function discoverProviderModels(
           ok: false,
           models: [],
           count: 0,
-          error: `GET ${modelsURL} returned HTTP ${response.status}: ${text || response.statusText}`,
+          error: ProviderError.redactSensitiveProviderText(
+            `GET ${modelsURL} returned HTTP ${response.status}: ${text || response.statusText}`,
+          ),
         },
       }
     }
@@ -181,7 +214,7 @@ export async function discoverProviderModels(
     const payload = json as { data?: unknown; models?: unknown }
     const rawItems = Array.isArray(payload.data)
       ? payload.data
-      : protocol === "@ai-sdk/google" && Array.isArray(payload.models)
+      : google && Array.isArray(payload.models)
         ? payload.models
         : undefined
     if (!rawItems) {
@@ -191,10 +224,9 @@ export async function discoverProviderModels(
           ok: false,
           models: [],
           count: 0,
-          error:
-            protocol === "@ai-sdk/google"
-              ? `GET ${modelsURL} response must contain a models or data array.`
-              : `GET ${modelsURL} response must contain a data array.`,
+          error: google
+            ? `GET ${modelsURL} response must contain a models or data array.`
+            : `GET ${modelsURL} response must contain a data array.`,
         },
       }
     }
@@ -205,7 +237,7 @@ export async function discoverProviderModels(
             if (!item || typeof item !== "object") return undefined
             const record = item as { id?: unknown; name?: unknown }
             if (typeof record.id === "string" && record.id.trim()) return record.id.trim()
-            if (protocol === "@ai-sdk/google" && typeof record.name === "string" && record.name.trim()) {
+            if (google && typeof record.name === "string" && record.name.trim()) {
               return record.name.trim().replace(/^models\//, "")
             }
             return undefined
@@ -225,7 +257,12 @@ export async function discoverProviderModels(
     const message = error instanceof Error ? error.message : String(error)
     return {
       status: 200,
-      body: { ok: false, models: [], count: 0, error: `GET ${modelsURL} failed: ${message}` },
+      body: {
+        ok: false,
+        models: [],
+        count: 0,
+        error: ProviderError.redactSensitiveProviderText(`GET ${modelsURL} failed: ${message}`),
+      },
     }
   }
 }
@@ -236,7 +273,32 @@ export async function testProviderConnection(
   scope: ProviderOperationScope,
 ): Promise<ProviderOperationResult<ProviderConnectionTestResult>> {
   scope.signal?.throwIfAborted()
-  const config = await scope.config()
+  const snapshot = await scope.config()
+  const providerConfig = snapshot.provider?.[providerID]
+  const selected = modelID ? providerConfig?.models?.[modelID] : undefined
+  const override = {
+    ...(scope.protocol ? { protocol: scope.protocol } : {}),
+    ...(scope.npm ? { npm: scope.npm } : {}),
+  }
+  const config =
+    scope.protocol || scope.npm
+      ? {
+          ...snapshot,
+          provider: {
+            ...snapshot.provider,
+            [providerID]:
+              modelID && selected
+                ? {
+                    ...providerConfig,
+                    models: {
+                      ...providerConfig?.models,
+                      [modelID]: { ...selected, provider: { ...selected.provider, ...override } },
+                    },
+                  }
+                : { ...providerConfig, ...override },
+          },
+        }
+      : snapshot
   scope.signal?.throwIfAborted()
   const result = await Provider.operationProjection(providerID, { config, global: scope.global }, modelID)
   scope.signal?.throwIfAborted()
@@ -249,7 +311,7 @@ export async function testProviderConnection(
         code: result.code,
         providerID,
         modelID: modelID ?? "",
-        message: result.message,
+        message: ProviderError.redactSensitiveProviderText(result.message),
         output: "",
       },
     }
@@ -273,46 +335,44 @@ export async function testProviderConnection(
 
   let output = ""
   try {
-    const model = await scopedModel(providerID, selectedModelID, scope, config)
+    const model = provider.models[selectedModelID]
     const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model)
     const auth = await Auth.get(providerID)
     const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
     scope.signal?.throwIfAborted()
-    const stream = streamText({
-      model: language,
-      usagePurpose: "provider-connectivity",
-      ...(isCodexOauth ? {} : { maxOutputTokens: 64 }),
-      abortSignal: operationSignal(scope.signal, 30_000),
-      messages: [{ role: "user", content: "Reply with OK." }],
-      ...(isCodexOauth && {
-        providerOptions: { openai: { store: false, instructions: "You are a coding assistant. Reply concisely." } },
-      }),
+    const defaults = ProviderTransform.options({
+      model,
+      sessionID: "provider-connectivity",
+      providerOptions: provider.options,
     })
-    const streamErrors: string[] = []
-    for await (const part of stream.stream) {
-      if (part.type === "text-delta") output += part.text
-      if (part.type === "error") {
-        const error = part.error
-        streamErrors.push(
-          ProviderError.redactSensitiveProviderText(error instanceof Error ? error.message : String(error)),
-        )
-      }
-    }
+    const text = await collectLLMText({
+      context: {
+        sessionID: "provider-connectivity",
+        provider: providerID,
+        model: model.id,
+        protocol: model.api.protocol,
+        transport: provider.options,
+      },
+      external: operationSignal(scope.signal, 30_000),
+      policy: NonReplayableLLMActivityPolicy,
+      onTextDelta(delta) {
+        output += delta
+      },
+      start: (run) =>
+        streamText({
+          model: language,
+          usagePurpose: "provider-connectivity",
+          ...(isCodexOauth ? {} : { maxOutputTokens: 64 }),
+          abortSignal: run.signal,
+          messages: [{ role: "user", content: "Reply with OK." }],
+          providerOptions: ProviderTransform.providerOptions(model, {
+            ...defaults,
+            ...(isCodexOauth ? { instructions: "You are a coding assistant. Reply concisely." } : {}),
+          }),
+        }),
+    })
     scope.signal?.throwIfAborted()
-    if (streamErrors.length > 0) {
-      return {
-        status: 200,
-        body: {
-          ok: false,
-          status: "error",
-          code: "request_failed",
-          providerID,
-          modelID: selectedModelID,
-          message: streamErrors.join("; "),
-          output,
-        },
-      }
-    }
+    if (!text.trim()) throw new Error("Provider returned an empty response.")
     return {
       status: 200,
       body: {

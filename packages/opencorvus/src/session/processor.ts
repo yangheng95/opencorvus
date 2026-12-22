@@ -19,6 +19,7 @@ import { Bus } from "@/bus"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { Plugin } from "@/plugin"
 import type { Provider } from "@/provider/provider"
+import { computerRequestMetadata } from "@/provider/computer-tool"
 import { LLM } from "./llm"
 import { recordProviderActivityEvent } from "./provider-activity-facts"
 import { EngineConfig } from "@/engine/config"
@@ -50,6 +51,8 @@ import { parsePartialJson, ToolChoiceViolationError } from "ai"
 import {
   abortSpeculativeExecutions,
   executeCollectedToolCalls,
+  localComputer,
+  localExecutor,
   projectWireToolsForStream,
   startSpeculativeToolExecution,
   ToolWavePreemptedError,
@@ -280,14 +283,15 @@ export namespace SessionProcessor {
           return part as Message.ToolPart
         })
       },
-      async beginRecoveredToolCall(toolCallID: string) {
+      async beginRecoveredToolCall(toolCallID: string, batched = false) {
         const { activity } = await EngineConfig.get()
         const monitor = beginToolBatch(activity.session_tool_idle_ms)
-        const finishCall = monitor.beginCall(toolCallID)
+        const finishCall = batched ? undefined : monitor.beginCall(toolCallID)
         return {
           signal: monitor.signal,
+          monitor,
           async [Symbol.asyncDispose]() {
-            finishCall()
+            finishCall?.()
             endToolBatch(monitor)
             await publishSnapshotPatch()
           },
@@ -739,6 +743,8 @@ export namespace SessionProcessor {
                   sessionID: input.sessionID,
                   provider: input.model.providerID,
                   model: input.model.id,
+                  protocol: input.model.api.protocol,
+                  transport: streamInput.config?.provider?.[input.model.providerID]?.options,
                 },
                 activityPolicy,
                 input.abort,
@@ -1103,7 +1109,12 @@ export namespace SessionProcessor {
                             const issues = toolInputIssues(value.error)
                             invalidToolCalls.set(value.toolCallId, issues && safeStringify(issues))
                           }
-                          const hasLocalExecutor = typeof streamInput.tools[value.toolName]?.execute === "function"
+                          const definition = streamInput.tools[value.toolName]
+                          const hasLocalExecutor = typeof localExecutor(definition) === "function"
+                          const computer = localComputer(definition)
+                          const requestMetadata = computer
+                            ? computerRequestMetadata(value.toolCallId, value.providerMetadata, computer.target)
+                            : value.providerMetadata
                           const deferToPhase2Batch = hasLocalExecutor && !isInvalidToolCall
                           // Provider-executed tools (no local `.execute`) and Phase-1 SDK-rejected
                           // calls persist immutable `tool_part_request` facts during the stream.
@@ -1146,8 +1157,8 @@ export namespace SessionProcessor {
                                         : Date.now(),
                                   },
                                 },
-                                ...(value.providerMetadata
-                                  ? { metadata: value.providerMetadata }
+                                ...(requestMetadata
+                                  ? { metadata: requestMetadata }
                                   : existingStaged?.metadata
                                     ? { metadata: existingStaged.metadata }
                                     : {}),
@@ -1163,11 +1174,11 @@ export namespace SessionProcessor {
                                     "immutable_tool_request",
                                   )
                                 }
-                                if (existingStaged.metadata === undefined && value.providerMetadata !== undefined) {
+                                if (existingStaged.metadata === undefined && requestMetadata !== undefined) {
                                   stagedPhase1ToolParts.set(value.toolCallId, candidate)
                                   const pendingCall = pendingBatchToolCalls.get(value.toolCallId)
                                   if (pendingCall) {
-                                    pendingCall.providerMetadata = value.providerMetadata as Record<string, unknown>
+                                    pendingCall.providerMetadata = requestMetadata
                                   }
                                 }
                                 return true
@@ -1202,7 +1213,7 @@ export namespace SessionProcessor {
                                   start: match ? toolStartTime(match) : Date.now(),
                                 },
                               },
-                              metadata: value.providerMetadata,
+                              metadata: requestMetadata,
                             })
                             if (part.type !== "tool" || part.state.status !== "running") {
                               activeToolParts.delete(value.toolCallId)
@@ -1229,10 +1240,9 @@ export namespace SessionProcessor {
                               toolName: value.toolName,
                               input: persistedToolInput,
                               stepKey: (currentStepState ?? activeStepState)?.stepKey,
-                              providerMetadata: value.providerMetadata as Record<string, unknown> | undefined,
+                              providerMetadata: requestMetadata,
                             }
                             pendingBatchToolCalls.set(value.toolCallId, collectedCall)
-                            const definition = streamInput.tools[value.toolName]
                             const execute = definition?.execute
                             let speculated = false
                             if (
@@ -1305,6 +1315,9 @@ export namespace SessionProcessor {
                           break
                         }
                         case "tool-result": {
+                          if (localComputer(streamInput.tools[value.toolName])) {
+                            throw new Error("A local computer invocation cannot accept a server execution result")
+                          }
                           pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))

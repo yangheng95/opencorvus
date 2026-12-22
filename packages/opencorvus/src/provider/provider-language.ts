@@ -1,10 +1,12 @@
 import fuzzysort from "fuzzysort"
 import { Config } from "../config/config"
 import { APICallError, NoSuchModelError, type LanguageModel } from "ai"
-import { Auth } from "../auth"
+import { Auth, OAUTH_DUMMY_KEY } from "../auth"
 import { installProvider, loadProviderModule } from "./install"
 import { ProviderError } from "./error"
-import { BUNDLED_PROVIDERS } from "./bundled"
+import { transportTimeouts } from "./protocol"
+import { protocolCapabilities, ProviderProtocolError } from "./protocol-resolver"
+import { BUNDLED_PROVIDERS, createProtocolModel } from "./bundled"
 import { canonicalDigestSource, containsRuntimeCapability } from "@/util/canonical-digest"
 import {
   activityTrackedReadableStream,
@@ -17,11 +19,12 @@ import { takeProviderResponseObserver, type PhysicalRequestContext } from "@/uti
 import { DurableExecutionCapacity } from "@/runtime/durable-execution-capacity"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
 import {
-  resolveFetchInactivityMs,
+  mergeProviderHeaders,
+  providerCredential,
+  customOpenAIEndpoint,
+  prepareProviderRequest,
   resolveFetchProxy,
-  normalizeOpenAIReplayBody,
   providerFetchInit,
-  loadBaseURL,
 } from "./provider-fetch"
 import {
   Model,
@@ -35,7 +38,6 @@ import {
   runnableProvider,
 } from "./provider-declarations"
 import { globalStateFor, stateFor } from "./provider-state"
-import { supportsOpenAICompatibleMultiPartToolImages } from "./transform-media"
 
 async function getSDK(
   model: Model,
@@ -50,31 +52,22 @@ async function getSDK(
     const config = s.config
     const provider = runnableProvider(s, model.providerID)!
     const options = { ...provider.options }
-    if (options["apiKey"] === undefined && provider.key) options["apiKey"] = provider.key
-
-    if (model.providerID === "google-vertex" && !model.api.npm.includes("@ai-sdk/openai-compatible")) {
-      delete options.fetch
+    const capabilities = protocolCapabilities(model)
+    Object.assign(options, providerCredential(provider, undefined, s.credentialSources[model.providerID], model.api))
+    if (model.api.npm === "@ai-sdk/openai-compatible") {
+      options.includeUsage = capabilities.usage.includeStreamUsage
+      options.supportsMultiPartToolContent = capabilities.toolResults.imageTransport === "chat-multipart"
     }
+    const baseURL = model.api.url
+    if (baseURL !== undefined) options.baseURL = baseURL
+    options.headers = mergeProviderHeaders(options.headers, model.headers)
+    const anonymous = model.api.npm === "@ai-sdk/openai" && customOpenAIEndpoint(model.api) && !options.apiKey
+    if (anonymous) options.apiKey = "anonymous"
 
-    if (model.api.npm.includes("@ai-sdk/openai-compatible") && options["includeUsage"] !== false) {
-      options["includeUsage"] = true
-    }
-
-    const baseURL = loadBaseURL(model, options)
-    if (baseURL !== undefined) options["baseURL"] = baseURL
-    if (
-      options["supportsMultiPartToolContent"] === undefined &&
-      supportsOpenAICompatibleMultiPartToolImages(model, baseURL)
-    ) {
-      options["supportsMultiPartToolContent"] = true
-    }
-    if (model.headers)
-      options["headers"] = {
-        ...options["headers"],
-        ...model.headers,
-      }
-
-    const apiKey = selectedAPIKey(options, provider.key)
+    const apiKey =
+      anonymous || options.apiKey === OAUTH_DUMMY_KEY
+        ? undefined
+        : (options.authToken ?? selectedAPIKey(options, provider.key))
     const credentialObservation = apiKey === undefined ? await Auth.inspect(model.providerID) : undefined
     const credentialGeneration =
       apiKey !== undefined
@@ -95,15 +88,17 @@ async function getSDK(
     }).sha256
 
     const customFetch = options["fetch"]
-    const proxyUrl = customFetch ? undefined : resolveFetchProxy(config)
-    const declarativeOptions = { ...options }
-    delete declarativeOptions["fetch"]
+    const proxyUrl = resolveFetchProxy(config)
+    const declarativeOptions = Object.fromEntries(
+      Object.entries(options).filter(([key, value]) => key !== "fetch" && value !== undefined),
+    )
     const sdkSource =
       requestContext || customFetch || containsRuntimeCapability(declarativeOptions)
         ? undefined
         : canonicalDigestSource("opencorvus.provider.sdk-instance.v1", {
             providerID: model.providerID,
             npm: model.api.npm,
+            protocol: model.api.protocol,
             options: declarativeOptions,
           })
     const existing = sdkSource ? s.sdk.get(sdkSource) : undefined
@@ -120,43 +115,35 @@ async function getSDK(
       })
       opts.signal = opts.signal ? AbortSignal.any([opts.signal, capacity.signal]) : capacity.signal
 
-      // Stable providers retain the 5min minimum for long model thinking.
-      // alibaba-coding-plan-cn is documented to hang during peak hours, so
-      // it is clamped fail-fast and never burns the orchestrator for 5min.
-      const inactivityMs = resolveFetchInactivityMs(model.providerID, options["timeout"])
-
-      // Inactivity-based abort: fires if no activity for the configured period.
-      // The timer starts NOW (covers the initial connection phase) and resets
-      // on every streaming chunk. This handles both:
-      // - Server hangs before sending any response (initial connect timeout)
-      // - Server stops sending data mid-stream (stream stall timeout)
-      const fetchActivity =
-        inactivityMs > 0
-          ? withStreamActivity({
-              idleMs: inactivityMs,
-              signal: opts.signal ?? undefined,
-              label: `provider:${model.providerID}`,
-              onAbort(_reason, timedOut) {
-                if (timedOut) {
-                  log.warn("fetch inactivity timeout — no data for configured period, aborting", {
-                    providerID: model.providerID,
-                    inactivityMs,
-                  })
-                }
-              },
-            })
-          : undefined
-
-      if (fetchActivity) opts.signal = fetchActivity.signal
-
+      const { headerMs, chunkMs } = transportTimeouts(model.providerID, options, model.api.protocol)
+      const headerActivity = headerMs
+        ? withStreamActivity({
+            idleMs: headerMs,
+            signal: opts.signal,
+            label: `provider:${model.providerID}:headers`,
+          })
+        : undefined
+      if (headerActivity) opts.signal = headerActivity.signal
+      let fetchActivity: ReturnType<typeof withStreamActivity> | undefined
       let response: Response
       try {
-        if (model.api.npm === "@ai-sdk/openai" && opts.body && opts.method === "POST") {
-          opts.body = normalizeOpenAIReplayBody(opts.body as string, model.providerID)
+        if (anonymous) {
+          const headers = new Headers(opts.headers)
+          headers.delete("authorization")
+          opts.headers = headers
         }
-
+        prepareProviderRequest(model, opts, options)
         response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
-        fetchActivity?.observe()
+        headerActivity?.dispose()
+        opts.signal.throwIfAborted()
+        if (chunkMs) {
+          fetchActivity = withStreamActivity({
+            idleMs: chunkMs,
+            signal: opts.signal,
+            label: `provider:${model.providerID}`,
+          })
+          opts.signal = fetchActivity.signal
+        }
         if (response.body) {
           const observer = response.ok ? takeProviderResponseObserver(response) : undefined
           const body = {
@@ -184,6 +171,7 @@ async function getSDK(
           capacity.release()
         }
       } catch (error) {
+        headerActivity?.dispose()
         fetchActivity?.dispose()
         capacity.release()
         throw error
@@ -224,7 +212,7 @@ async function getSDK(
           `Provider ${model.providerID} returned HTTP ${response.status}: ${detail || response.statusText}`,
         ),
         url,
-        requestBodyValues,
+        requestBodyValues: ProviderError.redactSensitiveProviderValue(requestBodyValues),
         statusCode: response.status,
         responseHeaders: ProviderError.redactSensitiveProviderHeaders(responseHeaders),
         responseBody: text,
@@ -257,6 +245,7 @@ async function getSDK(
     if (sdkSource) s.sdk.set(sdkSource, loaded)
     return loaded as LanguageModelProvider
   } catch (e) {
+    if (e instanceof ProviderProtocolError) throw e
     throw new InitError({ providerID: model.providerID }, { cause: e })
   }
 }
@@ -273,6 +262,8 @@ export async function getLanguage(
     : "streamRequest" in caller
       ? Object.freeze({
           sessionID: caller.sessionID,
+          affinity: caller.affinity,
+          interaction: caller.interaction,
           origin: caller.origin,
           streamRequest: Object.freeze({ ...caller.streamRequest }),
           ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
@@ -292,15 +283,20 @@ export async function getLanguage(
     throw new ModelNotFoundError({ providerID: model.providerID, modelID: model.id, suggestions })
   }
 
+  if (canonical.api.protocol !== model.api.protocol) {
+    throw new ProviderProtocolError("PROVIDER_PROTOCOL_UNSUPPORTED", "Model protocol changed after request preparation")
+  }
   const key = `${canonical.providerID}/${canonical.id}`
   if (!requestContext && s.models.has(key)) return s.models.get(key)!
 
   const sdk = await getSDK(canonical, { ...opts, state, requestContext })
 
   try {
-    const language = s.modelLoaders[canonical.providerID]
-      ? await s.modelLoaders[canonical.providerID](sdk, canonical.api.id, provider.options)
-      : sdk.languageModel(canonical.api.id)
+    const modelID =
+      canonical.api.protocol === "bedrock-converse" && s.modelIDs[canonical.providerID]
+        ? s.modelIDs[canonical.providerID](canonical.api.id, provider.options)
+        : canonical.api.id
+    const language = createProtocolModel(sdk, canonical.api.protocol, modelID, canonical.api.npm)
     if (!requestContext) s.models.set(key, language)
     return language
   } catch (e) {

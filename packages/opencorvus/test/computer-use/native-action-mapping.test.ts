@@ -1,0 +1,149 @@
+import { afterEach, expect, test } from "bun:test"
+import type { ComputerBackend } from "@/computer-use/backend"
+import { ComputerUseService } from "@/computer-use/service"
+import { nativeComputerAction, nativeComputerParams, validateDelivery } from "@/computer-use/protocol"
+import { parseComputerCall } from "@/provider/computer-tool"
+import { Instance } from "@/project/instance"
+import { metadata, pixels, target } from "../fixture/openai-computer"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+test("click, double click, move, type and keypress retain the target, button, modifiers and verbatim text", () => {
+  const point = { x: 5, y: 8 }
+  const click = nativeComputerAction({ type: "click", ...point, keys: ["CTRL"], button: "wheel" }, target)
+  expect(click).toEqual({
+    ...point,
+    kind: "click",
+    button: "middle",
+    modifiers: ["ctrl"],
+    pid: target.pid,
+    window_id: target.windowId,
+    scope: "window",
+    delivery_mode: "background",
+  })
+  const double = nativeComputerAction({ type: "double_click", ...point, keys: ["Alt", "Shift"] }, target)
+  expect(double).toMatchObject({ kind: "double_click", modifiers: ["alt", "shift"] })
+  expect(() => validateDelivery(double, "win32")).toThrow(
+    expect.objectContaining({ code: "COMPUTER_BACKGROUND_UNAVAILABLE" }),
+  )
+  expect(nativeComputerAction({ type: "move", ...point }, target)).toMatchObject({ kind: "move", ...point })
+  expect(nativeComputerAction({ type: "type", text: " a\t字\n" }, target)).toMatchObject({
+    kind: "type_text",
+    text: " a\t字\n",
+  })
+  expect(nativeComputerAction({ type: "keypress", keys: ["Return"] }, target)).toMatchObject({
+    kind: "press_key",
+    key: "enter",
+  })
+  expect(nativeComputerAction({ type: "keypress", keys: ["CMD", "A"] }, target, "win32")).toMatchObject({
+    kind: "hotkey",
+    keys: ["ctrl", "a"],
+  })
+  expect(nativeComputerAction({ type: "keypress", keys: ["CMD", "A"] }, target, "darwin")).toMatchObject({
+    kind: "hotkey",
+    keys: ["cmd", "a"],
+  })
+})
+
+test("typed driver carries two-point drags and identifies unrepresentable paths and pixel deltas exactly", () => {
+  const path = [
+    { x: 5, y: 8 },
+    { x: 12, y: 22 },
+  ]
+  expect(nativeComputerAction({ type: "drag", path, keys: ["Shift"] }, target)).toMatchObject({
+    kind: "drag",
+    modifiers: ["shift"],
+    from: path[0],
+    to: path[1],
+  })
+  for (const action of [
+    { type: "drag" as const, path: [...path, { x: 30, y: 21 }] },
+    { type: "scroll" as const, x: 4, y: 5, scrollX: -192, scrollY: 480 },
+  ]) {
+    expect(() => nativeComputerAction(action, target)).toThrow(
+      expect.objectContaining({
+        code: "COMPUTER_UNSUPPORTED_ACTION",
+        details: { action },
+      }),
+    )
+  }
+})
+
+test("desktop screenshot starts the session observation, ordered input and abortable wait preserve a takeover prefix", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const operations: string[] = []
+      const dispatch = Promise.withResolvers<void>()
+      const backend: ComputerBackend = {
+        async startSession() {
+          return { driverVersion: "0.84.1" }
+        },
+        async getSession() {},
+        async endSession() {},
+        async healthReport() {
+          return {}
+        },
+        async listWindows() {
+          return []
+        },
+        async listApps() {
+          return []
+        },
+        async getWindowState() {
+          throw new Error("Desktop target")
+        },
+        async getDesktopState() {
+          operations.push("capture")
+          return { display_id: "primary", captureId: "primary-1", screenshotBase64: pixels.toString("base64") }
+        },
+        async executeAction({ action }) {
+          operations.push(action.kind)
+          if (action.kind === "type_text") dispatch.resolve()
+          return { effect: "Confirmed" }
+        },
+        async dispose() {},
+      }
+      const service = new ComputerUseService(backend)
+      const owner = "native"
+      await service.session(owner, { action: "attach" }, { config: {} })
+      await service.session(owner, { action: "escalate_desktop", reason: "no_window_target" }, { config: {} })
+      const act = async (actions: unknown[]) => {
+        const call = await parseComputerCall(
+          { ...metadata("test").computerBinding, target: service.nativeTarget(owner) },
+          { actions, status: "completed", pendingSafetyChecks: [] },
+        )
+        return service.act(owner, nativeComputerParams(call), { config: {} })
+      }
+      const capture = await act([{ type: "screenshot" }])
+      expect(capture.metadata).toMatchObject({
+        ok: true,
+        computer: {
+          completedCount: 1,
+          screenshot: {
+            captureId: "primary-1",
+            geometry: { presentedWidth: 48, presentedHeight: 32 },
+          },
+        },
+      })
+      const result = await act([
+        { type: "move", x: 9, y: 5 },
+        { type: "double_click", x: 9, y: 5 },
+      ])
+      expect(result.metadata).toMatchObject({ ok: true, computer: { completedCount: 2 } })
+      expect(operations).toEqual(["capture", "move", "double_click", "capture"])
+      const waiting = act([{ type: "type", text: "note" }, { type: "wait" }, { type: "screenshot" }])
+      await dispatch.promise
+      await Bun.sleep(30)
+      await service.takeover(owner)
+      expect(JSON.parse((await waiting).output)).toMatchObject({
+        ok: false,
+        completed_actions: [{ index: 0, kind: "type_text" }],
+        failed_action: { index: 1, kind: "wait", code: "COMPUTER_RUN_REVOKED" },
+      })
+      await service.disposeAll()
+    },
+  })
+})

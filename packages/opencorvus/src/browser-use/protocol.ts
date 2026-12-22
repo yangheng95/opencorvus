@@ -440,6 +440,7 @@ export const BrowserScreencastFrame = z.strictObject({
 export interface BrowserScreencastFrameEvent {
   type: "event"
   event: "screencast.frame"
+  occurrence: string
   payload: z.infer<typeof BrowserScreencastFrame>
 }
 
@@ -456,7 +457,7 @@ export interface BrowserSessionClosedEvent {
 export type BrowserWorkerEvent =
   | BrowserScreencastFrameEvent
   | { type: "event"; event: "session.active_tab"; payload: { ownerKey: string; sessionId: string; url: string; title: string; revision: number } }
-  | { type: "event"; event: "screencast.closed"; payload: { sessionId: string } }
+  | { type: "event"; event: "screencast.closed"; occurrence: string; payload: { sessionId: string } }
   | BrowserSessionClosedEvent
 
 export interface BrowserWorkerRequest {

@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { type LanguageModelV3StreamPart, UnsupportedFunctionalityError } from "@ai-sdk/provider"
+import { type LanguageModelV4StreamPart } from "@ai-sdk/provider"
 import { Config } from "@/config/config"
 import { activeModelReferences } from "@/config/model-references"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
@@ -25,7 +25,7 @@ import "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { ProjectTable } from "@/project/project.sql"
-import { createOpenaiCompatible } from "@/provider/github-copilot/copilot-provider"
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { ModelsDev } from "@/provider/models"
 import { removalPatch } from "@/provider/removal"
 import { settleOccurrence } from "@/rsi/occurrence"
@@ -487,7 +487,8 @@ test("Copilot streams preserve physical caller intent, request usage and disting
       kind === "tool" ? 2 : 1, kind === "child" ? "ses_parent" : undefined)
   }
   for (const kind of requests) {
-    const provider = createOpenaiCompatible({
+    const provider = createOpenAICompatible({
+      name: "github-copilot",
       baseURL: "http://localhost/copilot",
       includeUsage: true,
       fetch: controlledFetch(async (url, init) => {
@@ -499,16 +500,11 @@ test("Copilot streams preserve physical caller intent, request usage and disting
       }),
     })
     const prompt = [{ role: "user" as const, content: [{ type: "text" as const, text: "Evidence" }] }]
-    const response = await provider.chat("judge").doStream({ prompt })
-    const parts: LanguageModelV3StreamPart[] = []
+    const response = await provider.chatModel("judge").doStream({ prompt })
+    const parts: LanguageModelV4StreamPart[] = []
     for await (const part of response.stream) parts.push(part)
     expect(parts).toContainEqual(expect.objectContaining({ type: "text-delta", delta: "accepted" }))
     expect(parts.at(-1)).toMatchObject({ type: "finish", usage: { inputTokens: { total: 0 }, outputTokens: { total: 0 } } })
-    if (kind === "user") {
-      for (const adapter of [provider.chat("judge"), provider.responses("judge")]) {
-        await expect(adapter.doGenerate({ prompt })).rejects.toBeInstanceOf(UnsupportedFunctionalityError)
-      }
-    }
   }
   expect(captures).toEqual(requests.map(kind => ({ origin: kind === "user" ? "user" : "agent", stream: true, usage: true })))
   const usage = (count?: number) => Session.getUsage({

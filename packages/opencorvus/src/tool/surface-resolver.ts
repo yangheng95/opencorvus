@@ -12,6 +12,7 @@ import type { Tool as AITool, ToolExecutionOptions } from "ai"
 import { Message } from "@/session/message"
 import { Session } from "@/session"
 import type { Provider } from "@/provider/provider"
+import { protocolCapabilities } from "@/provider/protocol-resolver"
 import { Instance } from "@/project/instance"
 import { Shell } from "@/shell/shell"
 import { materializeMcpToolResult } from "@/mcp/materialize"
@@ -254,6 +255,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const { prepareInvocation, prepareRegistryTool } = createRegistryPreparation(
     input, surfaceState, executionAuthority, executionHarnessProjection, buildExecutionSurface,
     () => capabilityRevealOwner, () => baseRegistryToolsByID.has("run_script"), log,
+    protocolCapabilities(input.model).tools.nativeComputer,
   )
 
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {

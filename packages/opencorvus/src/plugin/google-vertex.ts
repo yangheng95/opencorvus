@@ -151,30 +151,6 @@ function createVertexAuthPlugin(providerID: "google-vertex" | "google-vertex-ant
     return {
       auth: {
         provider: providerID,
-        async loader(getAuth) {
-          const auth = await getAuth()
-          if (!auth) return {}
-          if (auth.type === "api" && providerID === "google-vertex") {
-            return {
-              apiKey: auth.key,
-              ...(auth.metadata?.location ? { location: auth.metadata.location } : { location: "global" }),
-            }
-          }
-          if (auth.type === "external" && auth.methodID === ADC_METHOD_ID) {
-            const project = auth.metadata?.project?.trim()
-            const location = auth.metadata?.location?.trim() || "global"
-            const baseURL =
-              providerID === "google-vertex-anthropic" && project && (location === "eu" || location === "us")
-                ? `https://aiplatform.${location}.rep.googleapis.com/v1/projects/${project}/locations/${location}/publishers/anthropic/models`
-                : undefined
-            return {
-              ...(project ? { project } : {}),
-              location,
-              ...(baseURL ? { baseURL } : {}),
-            }
-          }
-          return {}
-        },
         methods: [
           {
             id: ADC_METHOD_ID,

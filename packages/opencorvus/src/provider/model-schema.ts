@@ -1,4 +1,5 @@
 import z from "zod"
+import { LanguageProtocol } from "./protocol"
 
 const ComponentRates = z.object({
   input: z.number(),
@@ -18,6 +19,7 @@ export const ProviderModelSchema = z
         .optional()
         .describe("Explicit API base URL, when declared; otherwise the SDK resolves its endpoint."),
       npm: z.string(),
+      protocol: LanguageProtocol,
     }),
     name: z.string(),
     family: z.string().optional(),

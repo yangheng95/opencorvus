@@ -11,7 +11,7 @@ import { ProviderDiscovery } from "@/provider/discovery"
 import { ModelsDev } from "@/provider/models"
 import { Provider } from "@/provider/provider"
 import { Server } from "@/server/server"
-import { memoryProject } from "../fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const authPath = path.join(Global.Path.data, "auth.json")
 const discoveryStatePath = path.join(Global.Path.data, "provider-discovery-state.json")
@@ -197,6 +197,7 @@ afterAll(async () => {
   await resetProviderCaches()
   await new Promise<void>((resolve, reject) => mockServer.close((err) => (err ? reject(err) : resolve())))
   await rm(tempRoot, { recursive: true, force: true })
+  await resetMemoryDatabase()
   await project[Symbol.asyncDispose]()
 })
 

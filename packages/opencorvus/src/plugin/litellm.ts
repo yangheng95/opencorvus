@@ -1,3 +1,4 @@
+import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 // Built-in LiteLLM proxy PKCE OAuth (/.well-known/litellm-cli-auth) & API key plugin.
 // Synchronized from anomalyco/opencode packages/core/src/plugin/provider/litellm.ts.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
@@ -10,7 +11,6 @@ import { OAUTH_HTTP_REQUEST_TIMEOUT_MS } from "./oauth-lifecycle"
 
 const PROVIDER_ID = "litellm"
 const METHOD_ID = "browser"
-const ACCESS_TOKEN_REFRESH_SKEW_MS = 120_000
 
 const ContractSchema = z.object({
   contract_version: z.literal(1),
@@ -119,15 +119,7 @@ async function postManualRedirect(
       : AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
   })
   if (response.status < 200 || response.status >= 300) {
-    const text = await response.text().catch(() => "")
-    let reason = `HTTP ${response.status}`
-    try {
-      const json = JSON.parse(text) as { error_description?: string; detail?: string; error?: string }
-      reason = json.error_description ?? json.detail ?? json.error ?? reason
-    } catch {
-      // keep status
-    }
-    throw new Error(`LiteLLM refused the sign-in: ${reason}`)
+    return ProviderCredentialExchange.rejectRefresh(response)
   }
   return response.json()
 }
@@ -182,7 +174,6 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
         type OAuthCred = Extract<SdkAuth, { type: "oauth" }> & { methodID?: string; metadata?: Record<string, unknown> }
         const initialMeta = SignInMetadataSchema.safeParse((auth as OAuthCred).metadata)
         const baseRoot = initialMeta.success ? initialMeta.data.baseURL : presetRoot
-        let refreshPromise: Promise<OAuthCred> | undefined
 
         return {
           apiKey: OAUTH_DUMMY_KEY,
@@ -190,45 +181,37 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
             let current = (await getAuth()) as OAuthCred
             if (current.type !== "oauth") throw new Error("LiteLLM OAuth credential was removed during a request")
-            if (!current.access || current.expires - Date.now() <= ACCESS_TOKEN_REFRESH_SKEW_MS) {
+            if (ProviderCredentialExchange.needsRefresh(current)) {
               const meta = SignInMetadataSchema.safeParse(current.metadata)
               if (!meta.success) throw new Error("LiteLLM sign-in metadata is missing; sign in again.")
-              if (!refreshPromise) {
-                refreshPromise = input.credentials
-                  .refresh({
-                    providerID: PROVIDER_ID,
-                    current,
-                    exchange: async () => {
-                      const tokens = TokensSchema.parse(
-                        await postManualRedirect(meta.data.tokenEndpoint, {
-                          form: {
-                            grant_type: "refresh_token",
-                            refresh_token: current.refresh,
-                            client_id: meta.data.clientID,
-                            resource: meta.data.resource,
-                          },
-                        }),
-                      )
-                      return {
-                        type: "oauth" as const,
-                        methodID: METHOD_ID,
-                        access: tokens.access_token,
-                        refresh: tokens.refresh_token,
-                        expires: Date.now() + tokens.expires_in * 1000,
-                        metadata: {
-                          ...meta.data,
-                          ...(tokens.user_id ? { userID: tokens.user_id } : {}),
-                          ...(tokens.team_id ? { teamID: tokens.team_id } : {}),
-                        } satisfies SignInMetadata,
-                      } as unknown as Extract<SdkAuth, { type: "oauth" }>
-                    },
-                  })
-                  .then((updated) => updated as OAuthCred)
-                  .finally(() => {
-                    refreshPromise = undefined
-                  })
-              }
-              current = await refreshPromise
+              current = await input.credentials.refresh({
+                providerID: PROVIDER_ID,
+                current,
+                exchange: async () => {
+                  const tokens = TokensSchema.parse(
+                    await postManualRedirect(meta.data.tokenEndpoint, {
+                      form: {
+                        grant_type: "refresh_token",
+                        refresh_token: current.refresh,
+                        client_id: meta.data.clientID,
+                        resource: meta.data.resource,
+                      },
+                    }),
+                  )
+                  return {
+                    type: "oauth" as const,
+                    methodID: METHOD_ID,
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token,
+                    expires: Date.now() + tokens.expires_in * 1000,
+                    metadata: {
+                      ...meta.data,
+                      ...(tokens.user_id ? { userID: tokens.user_id } : {}),
+                      ...(tokens.team_id ? { teamID: tokens.team_id } : {}),
+                    } satisfies SignInMetadata,
+                  } as unknown as Extract<SdkAuth, { type: "oauth" }>
+                },
+              })
             }
             const headers = new Headers(requestInput instanceof Request ? requestInput.headers : undefined)
             if (init?.headers) {
@@ -290,7 +273,8 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
             return {
               method: "auto" as const,
               url,
-              instructions: "Sign in to LiteLLM in your browser and approve OpenCorvus. This window will close automatically.",
+              instructions:
+                "Sign in to LiteLLM in your browser and approve OpenCorvus. This window will close automatically.",
               submit: (pasted) => flow.submit(pasted),
               dispose: () => flow.dispose(),
               async callback() {

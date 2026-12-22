@@ -698,9 +698,16 @@ export namespace ProviderAuth {
   )
 
   /** Best-effort remote token revocation before local credential removal. */
-  export async function revoke(providerID: string, scope: Scope = "global"): Promise<void> {
-    const current = await Auth.get(providerID)
-    if (!current) return
+  export async function disconnect(providerID: string, scope: Scope = "global"): Promise<"removed" | "absent"> {
+    const observed = await Auth.observe(providerID)
+    if (observed.info) await revoke(providerID, scope, observed.info)
+    if (!await Auth.remove(providerID, observed.generation)) {
+      throw new Error("Provider credential changed during disconnect. The newer credential was retained.")
+    }
+    return observed.info ? "removed" : "absent"
+  }
+
+  async function revoke(providerID: string, scope: Scope, current: Auth.Info): Promise<void> {
     const auth = await state(scope)
       .then((s) => s.methods[providerID])
       .catch(() => undefined)
@@ -717,7 +724,7 @@ export namespace ProviderAuth {
     } catch (error) {
       log.warn("provider credential revocation failed; continuing local logout", {
         providerID,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error ? error.name : "revocation_failed",
       })
     } finally {
       if (timer) clearTimeout(timer)

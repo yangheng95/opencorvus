@@ -1,6 +1,6 @@
 import type { Plugin as PluginInstance, PluginInput, Hooks } from "@opencorvus-ai/plugin"
 import { CodexAuthPlugin } from "../openai/codex"
-import { GoogleAIPlanAuthPlugin } from "../google-ai-plan"
+import { GoogleAIPlanAuthPlugin, GoogleApiAuthPlugin } from "../google-ai-plan"
 import { AmazonBedrockAuthPlugin } from "../amazon-bedrock"
 import { GoogleVertexAuthPlugin, GoogleVertexAnthropicAuthPlugin } from "../google-vertex"
 import { CopilotAuthPlugin } from "../github-copilot/copilot"
@@ -27,6 +27,7 @@ import { emptyResources, pluginFailure } from "./resources"
 export const INTERNAL_PLUGINS: PluginInstance[] = [
   CodexAuthPlugin,
   GoogleAIPlanAuthPlugin,
+  GoogleApiAuthPlugin,
   AmazonBedrockAuthPlugin,
   GoogleVertexAuthPlugin,
   GoogleVertexAnthropicAuthPlugin,
@@ -45,7 +46,7 @@ export const INTERNAL_PLUGINS: PluginInstance[] = [
 ]
 
 export const credentials: PluginInput["credentials"] = {
-  refresh: ProviderCredentialExchange.refresh,
+  refresh: ProviderCredentialExchange.refreshCredential,
   updateApiMetadata: (input) => Auth.updateApiMetadata(input.providerID, input.generation, input.patch),
 }
 

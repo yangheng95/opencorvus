@@ -110,6 +110,12 @@ catalogs continue to report that issue beside readable healthy models.
 
 ## Provider.Model — 统一模型抽象
 
+模型与供应商的显式协议、认证约束、目录声明和端点能力由 `protocol-resolver.ts` 解析为唯一 `LanguageProtocol`。认证冲突或不支持的组合直接报错。全局与项目路径共享解析，`ResolvedProtocolCapabilities` 决定工具、媒体、推理和用量投影。OpenAI Chat、OpenAI Responses 与 Open Responses 分开判断，传输失败不会切换协议。
+
+原生桌面工具限官方 OpenAI Responses、对应适配器及具备工具调用、图像输入和[原生电脑操作能力](https://developers.openai.com/api/docs/guides/tools-computer-use/)的已核实模型。SDK 的 `openai.tools.computer()` 仅提供声明和校验。应用能力 `computer_act` 与声明 `openai.computer` 分离，服务端执行的其他工具保持其事件语义。执行与授权见[桌面扩展](04-extensions.md)。
+
+不可变请求保存协议绑定、`call_id`、`openai.itemId`、目标与原始输入。实际批准检查来自精确权限账本，完成回执保存确认项和原件引用。无状态 `store: false` 回放保持调用项标识，按需从 `AttachmentStore` 验证图片，投影 `computer_call_output` 的 `computer_screenshot` 与 `detail: original`。每张图估算 1,600 媒体词元。超预算历史、协议切换和错误在原轮次保留请求与真实回执，不能把失败编码成截图。
+
 ### OpenAI continuation item identity
 
 OpenAI Responses 的普通重放项只对既有六种类型（message、reasoning、function_call、
@@ -422,8 +428,7 @@ Provider 在首次异步边界前冻结复制该上下文；携带上下文的�
 当前运行时图为 AI SDK 7、Provider 4 和 provider-utils 5；官方 Provider 与公共 override
 一起升级，由 `check-ai-runtime.ts` 检查实际安装图。共享入口消费 `stream`，使用
 `instructions`、`onEnd` / `onStepEnd`、`telemetry` 和 `repairToolCall` 当前契约。
-ProviderLLM 中间件使用 V4。SDK 官方原生接收 V3 模型，因此现有 Copilot/Venice
-适配器仍通过这一入口，不新增 host 兼容实现或第二套依赖图。
+ProviderLLM 中间件使用 V4。Copilot 依据模型声明使用标准适配器，Venice 使用 SDK 原生接纳的 V3 模型。
 
 Venice 的当前 bundled 2.0.2 适配器通过根 `patchedDependencies` 的单一可读补丁交付，
 ESM（ECMAScript Modules，模块导入）与 CJS（CommonJS，模块导入）入口保持相同合同。
@@ -712,7 +717,7 @@ Provider 设置页直接展示无需凭据的“刷新模型目录”，通过�
   Vercel AI Gateway、Together、Perplexity、Vercel、Alibaba、GitLab、GitHub Copilot 和 Venice。
 - `plugin/openai/codex.ts`、`plugin/github-copilot/**`、`plugin/digitalocean.ts`、
   `plugin/snowflake-cortex.ts`、`plugin/xai.ts`、`plugin/cloudflare.ts` 和 `plugin/azure.ts` 来源固定为
-  上游固定提交 `8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46`；包名、客户端调用形态和产品 header
+  上游 OpenCode `46db28b` 对齐基线。Copilot 按端点声明选择 Chat、Responses 或 Messages，读取 `cache_read_price`。Google AI Plan 独立走 Interactions 与用户配额端点。包名、客户端调用形态和产品 header
   只做 OpenCorvus 适配。上游的静默模型目录、持久化、浏览器启动和 transport fallback 不保留。
 - Auth 的 `metadata` / `enterpriseUrl`、声明式 prompt `when`、Provider model projection 通过
   `@opencorvus-ai/plugin` 契约、`auth.json` 和 `Provider.buildState()` 单路流转；CLI、Server、Overlay

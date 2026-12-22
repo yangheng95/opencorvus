@@ -21,14 +21,23 @@ import { createVercel } from "@ai-sdk/vercel"
 import { createXai } from "@ai-sdk/xai"
 import { createGitLab } from "gitlab-ai-provider"
 import { createOpenRouter } from "@openrouter/ai-sdk-provider"
-import { createOpenaiCompatible as createGitHubCopilot } from "./github-copilot/copilot-provider"
 import { createVenice } from "venice-ai-sdk-provider"
 
-type LanguageModelProvider = {
-  languageModel(modelId: string): LanguageModel
-}
+import type { LanguageModelProvider } from "./provider-declarations"
+import type { LanguageProtocol } from "./protocol"
+import { ProviderProtocolError } from "./protocol-resolver"
 
-export const BUNDLED_PROVIDERS: Record<string, (options: Record<string, unknown> & { name: string; apiKey?: string; baseURL?: string; headers?: Record<string, string> }) => LanguageModelProvider> = {
+export const BUNDLED_PROVIDERS: Record<
+  string,
+  (
+    options: Record<string, unknown> & {
+      name: string
+      apiKey?: string
+      baseURL?: string
+      headers?: Record<string, string>
+    },
+  ) => LanguageModelProvider
+> = {
   "@ai-sdk/amazon-bedrock": createAmazonBedrock,
   "@ai-sdk/amazon-bedrock/mantle": createBedrockMantle,
   "@ai-sdk/anthropic": createAnthropic,
@@ -37,7 +46,7 @@ export const BUNDLED_PROVIDERS: Record<string, (options: Record<string, unknown>
   "@ai-sdk/google-vertex": createVertex,
   "@ai-sdk/google-vertex/anthropic": createVertexAnthropic,
   "@ai-sdk/openai": createOpenAI,
-  "@ai-sdk/openai-compatible": options => {
+  "@ai-sdk/openai-compatible": (options) => {
     if (typeof options.baseURL !== "string") throw new TypeError("OpenAI-compatible provider requires baseURL")
     return createOpenAICompatible({ ...options, baseURL: options.baseURL })
   },
@@ -54,6 +63,40 @@ export const BUNDLED_PROVIDERS: Record<string, (options: Record<string, unknown>
   "@ai-sdk/vercel": createVercel,
   "@ai-sdk/alibaba": createAlibaba,
   "gitlab-ai-provider": createGitLab,
-  "@ai-sdk/github-copilot": createGitHubCopilot,
   "venice-ai-sdk-provider": createVenice,
+}
+
+/** Route once, before the request. A missing SDK method is a configuration error. */
+export function createProtocolModel(
+  sdk: LanguageModelProvider,
+  protocol: LanguageProtocol,
+  modelID: string,
+  npm: string,
+): LanguageModel {
+  const method = (() => {
+    switch (protocol) {
+      case "open-responses":
+      case "openai-responses":
+        return "responses"
+      case "openai-chat":
+        if (npm === "@ai-sdk/openai-compatible") return "chatModel"
+        if (["@ai-sdk/openai", "@ai-sdk/azure", "@ai-sdk/amazon-bedrock/mantle"].includes(npm)) return "chat"
+        return "languageModel"
+      case "anthropic-messages":
+        return "messages"
+      case "google-interactions":
+        return "interactions"
+      case "gitlab-agentic":
+        return "agenticChat"
+      case "gitlab-workflow":
+        return "workflowChat"
+      case "google-gemini":
+      case "bedrock-converse":
+        return "languageModel"
+    }
+  })()
+  const factory = (sdk as Partial<Record<typeof method, (id: string) => LanguageModel>>)[method]
+  if (typeof factory !== "function")
+    throw new ProviderProtocolError("PROVIDER_PROTOCOL_UNSUPPORTED", `${npm} requires ${method}`)
+  return factory.call(sdk, modelID)
 }

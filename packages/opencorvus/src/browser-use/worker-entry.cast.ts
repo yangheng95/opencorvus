@@ -21,6 +21,7 @@ function publishSelectedPage(session: ManagedSession, tab: ManagedTab): void {
     .title()
     .then((title: string) => {
       if (!current()) return
+      tab.heading = { navigation, title }
       writeMessage({
         type: "event",
         event: "session.active_tab",
@@ -39,7 +40,7 @@ function activateTab(session: ManagedSession, tab: ManagedTab): void {
   const occurrence = session.screencast.occurrence
   void startScreencast(session, tab, occurrence).catch(() => {
     if (session.screencast && session.screencast.occurrence !== occurrence) return
-    writeMessage({ type: "event", event: "screencast.closed", payload: { sessionId: session.sessionId } })
+    writeMessage({ type: "event", event: "screencast.closed", occurrence, payload: { sessionId: session.sessionId } })
   })
 }
 
@@ -74,25 +75,28 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
       return
     }
     cast.cdp = cdp
+    if (tab.heading?.navigation !== tab.navigation) publishSelectedPage(session, tab)
+    cdp.on("Target.targetInfoChanged", ({ targetInfo }) => {
+      if (session.screencast !== cast || targetInfo.targetId !== tab.chromium?.page ||
+          targetInfo.url !== tab.page.url()) return
+      tab.heading = { navigation: tab.navigation, title: targetInfo.title }
+    })
     const viewport = await tabViewport(tab)
     if (session.screencast !== cast) return
     type Frame = { data: string; metadata?: { deviceWidth?: number; deviceHeight?: number } }
     let latest: Frame | undefined
     let lastSent = 0
-    let sending = false
     // Coalesce bursts, but always publish the last change of a now-static page.
-    const flush = async () => {
+    const flush = () => {
       cast.timer = undefined
       if (!latest || session.screencast !== cast) return
-      sending = true
-      const title = await tab.page.title().catch(() => "")
-      if (session.screencast !== cast) return
       const frame = latest
       latest = undefined
       lastSent = Date.now()
       writeMessage({
         type: "event",
         event: "screencast.frame",
+        occurrence,
         payload: {
           sessionId: session.sessionId,
           tabId: tab.tabId,
@@ -101,20 +105,19 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
           width: tab.page.viewportSize()?.width ?? frame.metadata?.deviceWidth ?? viewport.width,
           height: tab.page.viewportSize()?.height ?? frame.metadata?.deviceHeight ?? viewport.height,
           url: tab.page.url(),
-          title,
+          title: tab.heading?.navigation === tab.navigation ? tab.heading.title : "",
           timestamp: lastSent,
         },
       })
-      sending = false
     }
     cdp.on("Page.screencastFrame", (frame: Frame & { sessionId: number }) => {
       void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
       if (session.screencast !== cast) return
       latest = frame
-      if (sending || cast.timer) return
+      if (cast.timer) return
       const delay = lastSent + 75 - Date.now()
       if (delay > 0) cast.timer = setTimeout(flush, delay)
-      else void flush()
+      else flush()
     })
     await cdp.send("Page.startScreencast", {
       format: "jpeg",
@@ -125,11 +128,11 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
     })
     // A static target may never generate a compositor update. Never replace
     // a newer frame or resurrect a cast retired during the capture.
-    if (!lastSent && !sending && session.screencast === cast) {
+    if (!lastSent && session.screencast === cast) {
       const still = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 75 })
-      if (!lastSent && !sending && session.screencast === cast) {
+      if (!lastSent && session.screencast === cast) {
         latest = still
-        await flush()
+        flush()
       }
     }
   } catch (error) {

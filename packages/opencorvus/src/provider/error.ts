@@ -18,6 +18,7 @@ export namespace ProviderError {
     "secret",
     "token",
     "apikey",
+    "authtoken",
     "accesstoken",
     "refreshtoken",
     "idtoken",
@@ -40,7 +41,7 @@ export namespace ProviderError {
   }
 
   const SENSITIVE_COMMENT_FIELD_NAME =
-    /\b(?:authorization|password|passwd|secret|token|api[-_ ]?key|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)\b/i
+    /\b(?:authorization|password|passwd|secret|token|api[-_ ]?key|auth[-_ ]?token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)\b/i
   // jsonc-parser exposes SyntaxKind as an ambient const enum, which cannot be
   // imported under verbatimModuleSyntax. These are its stable scanner values.
   const JSONC_LINE_COMMENT_TRIVIA = 12
@@ -51,11 +52,11 @@ export namespace ProviderError {
     return input
       .replace(/\*{4}[0-9A-Fa-f]{4,}\b/g, "****<redacted>")
       .replace(
-        /\b((?:authorization|proxy[-_ ]?authorization|cookie|set[-_ ]?cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state)|api[-_ ]?key|password|passwd|secret|token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)["']?\s*[:=]\s*)"[^"\r\n]*"/gi,
+        /\b((?:authorization|proxy[-_ ]?authorization|cookie|set[-_ ]?cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state)|api[-_ ]?key|auth[-_ ]?token|password|passwd|secret|token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)["']?\s*[:=]\s*)"[^"\r\n]*"/gi,
         '$1"<redacted>"',
       )
       .replace(
-        /\b((?:authorization|proxy[-_ ]?authorization|cookie|set[-_ ]?cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state)|api[-_ ]?key|password|passwd|secret|token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)["']?\s*[:=]\s*)'[^'\r\n]*'/gi,
+        /\b((?:authorization|proxy[-_ ]?authorization|cookie|set[-_ ]?cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state)|api[-_ ]?key|auth[-_ ]?token|password|passwd|secret|token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)["']?\s*[:=]\s*)'[^'\r\n]*'/gi,
         "$1'<redacted>'",
       )
       .replace(
@@ -63,7 +64,7 @@ export namespace ProviderError {
         "$1<redacted>",
       )
       .replace(
-        /\b((?:x[-_]?api[-_ ]?key|api[-_ ]?key|password|passwd|secret|token|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|credential)["']?\s*[:=]\s*["']?)[^,;\s"'}]+/gi,
+        /\b((?:x[-_]?api[-_ ]?key|auth[-_ ]?token|api[-_ ]?key|auth[-_ ]?token|password|passwd|secret|token|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|credential)["']?\s*[:=]\s*["']?)[^,;\s"'}]+/gi,
         "$1<redacted>",
       )
       .replace(/\b(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1<redacted>")

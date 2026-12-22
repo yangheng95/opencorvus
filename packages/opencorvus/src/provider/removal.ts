@@ -3,7 +3,7 @@ import path from "path"
 import { acquireProcessLock } from "@/util/process-lock"
 import fs from "fs/promises"
 import z from "zod"
-import { Auth } from "@/auth"
+import { ProviderAuth } from "./auth"
 import { Config } from "@/config/config"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { Global } from "@/global"
@@ -72,15 +72,14 @@ export async function removeProvider(input: {
       else await Config.updateProjectPatchAtomic(resolve)
 
       try {
-        const credential = await Auth.get(input.providerID)
-        await Auth.remove(input.providerID)
+        const credential = await ProviderAuth.disconnect(input.providerID, input.scope)
         return ProviderRemovalReceipt.parse({
           providerID: input.providerID,
           scope: input.scope,
           status: "committed",
           config: "committed",
           removedReferences,
-          credential: credential ? "removed" : "absent",
+          credential,
           residue: [],
         })
       } catch (error) {

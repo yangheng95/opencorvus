@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { VERSION } from "../../installation/version"
 import { Sandbox } from "../../sandbox"
-import { loadNativeDriverSdk } from "@/computer-use/backend"
+import { loadNativeDriverSdk, NativeCuaComputerBackend } from "@/computer-use/backend"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { attach } from "../cmd/attach"
 import { runRequest } from "../cmd/run-client"
@@ -103,21 +103,34 @@ export namespace Capability {
       )
     }
   }
-  async function screenCapture() {
+  async function screenCapture(): Promise<Item[]> {
+    const moduleTitle = local("Computer Use module", "桌面操作模块")
+    const windowsTitle = local("Window enumeration", "窗口枚举")
+    const captureTitle = local("Screen capture capability", "屏幕捕获能力")
+    const unavailable = local("Unavailable", "不可用")
+    const backend = new NativeCuaComputerBackend()
     try {
       await loadNativeDriverSdk()
-      return line("screen_capture", local("Screen capture module", "屏幕捕获模块"), "ok", "@trycua/cua-driver")
+      // Diagnostics inspect the native capability without recording user pixels.
+      const [windows, health] = await Promise.allSettled([backend.listWindows(), backend.healthReport()])
+      const checks = health.status === "fulfilled" ? health.value.checks : undefined
+      const capture = Array.isArray(checks) ? checks.find(check => check.name === "screen_capture_capability") : undefined
+      return [
+        line("computer_driver", moduleTitle, "ok", "@trycua/cua-driver"),
+        windows.status === "fulfilled"
+          ? line("computer_windows", windowsTitle, "ok", String(windows.value.length))
+          : line("computer_windows", windowsTitle, "warn", text(windows.reason)),
+        line("screen_capture", captureTitle, capture?.status === "pass" ? "ok" : "warn",
+          health.status === "rejected" ? text(health.reason) : capture?.message ?? local("Unknown", "未知")),
+      ]
     } catch (err) {
-      return line(
-        "screen_capture",
-        local("Screen capture module", "屏幕捕获模块"),
-        "warn",
-        "@trycua/cua-driver" + local(" unavailable · ", " 不可用 · ") + text(err),
-        local(
-          "Desktop screen capture and Computer Use will be unavailable on this platform.",
-          "请安装适合当前平台的桌面截屏驱动。",
-        ),
-      )
+      return [
+        line("computer_driver", moduleTitle, "warn", text(err)),
+        line("computer_windows", windowsTitle, "warn", unavailable),
+        line("screen_capture", captureTitle, "warn", unavailable),
+      ]
+    } finally {
+      await backend.dispose()
     }
   }
 
@@ -165,7 +178,7 @@ export namespace Capability {
   async function collectFresh() {
     const checks = [winFfi, screenCapture, gitBash, watcher, osSandbox]
     const nested = await Promise.allSettled(checks.map(async (check) => check()))
-    const items = nested.map((item, i) =>
+    const items = nested.flatMap((item, i) =>
       item.status === "fulfilled"
         ? item.value
         : line(checks[i]!.name, checks[i]!.name, "fail", failureText(item.reason)),

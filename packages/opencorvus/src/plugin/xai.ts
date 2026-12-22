@@ -1,3 +1,4 @@
+import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/xai.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import { OAUTH_DUMMY_KEY } from "../auth"
@@ -47,10 +48,6 @@ const OAUTH_HOST = "127.0.0.1"
 const OAUTH_PORT = 56121
 const OAUTH_REDIRECT_PATH = "/callback"
 const REDIRECT_URI = `http://${OAUTH_HOST}:${OAUTH_PORT}${OAUTH_REDIRECT_PATH}`
-
-// Refresh the access token a little before it actually expires so a single
-// long-running tool call doesn't have to recover from a mid-flight 401.
-const ACCESS_TOKEN_REFRESH_SKEW_MS = 120_000
 
 interface XaiAuthPluginOptions {
   authorizeUrl?: string
@@ -110,7 +107,7 @@ function authHeaders() {
 // refresh and lets the 401-on-call path drive the refresh instead.
 function accessTokenIsExpiring(
   token: string | undefined,
-  skewMs: number = ACCESS_TOKEN_REFRESH_SKEW_MS,
+  skewMs: number = ProviderCredentialExchange.REFRESH_WINDOW_MS,
 ): boolean {
   if (!token || typeof token !== "string") return false
   const parts = token.split(".")
@@ -188,10 +185,7 @@ async function refreshAccessToken(refreshToken: string, options: XaiAuthPluginOp
       client_id: CLIENT_ID,
     }).toString(),
   })
-  if (!response.ok) {
-    const detail = await response.text()
-    throw new Error(`xAI token refresh failed (${response.status})${detail ? `: ${detail}` : ""}`)
-  }
+  if (!response.ok) return ProviderCredentialExchange.rejectRefresh(response)
   return response.json() as Promise<TokenResponse>
 }
 
@@ -409,12 +403,6 @@ function waitForOAuthCallback(pkce: PkceCodes, state: string, lease: object): OA
   )
 }
 
-interface RefreshResult {
-  access: string
-  refresh: string
-  expires: number
-}
-
 export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOptions = {}): Promise<Hooks> {
   return {
     auth: {
@@ -437,10 +425,6 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
         const auth = await getAuth()
         if (auth.type !== "oauth") return {}
 
-        // Single-flight refresh: collapse concurrent fetches from this loaded
-        // provider onto one HTTP call so we don't replay a rotating refresh_token.
-        let refreshPromise: Promise<RefreshResult> | undefined
-
         return {
           // Dummy bearer keeps the AI SDK from bailing on "missing apiKey"; the
           // real OAuth token is injected by the fetch override below.
@@ -450,10 +434,6 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
           apiKey: OAUTH_DUMMY_KEY,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
             let currentAuth = await getAuth()
-            // Auth can flip from oauth to api mid-session (user re-runs
-            // /connect with a pasted key). When that happens, pass the
-            // request through untouched so the AI SDK's own apiKey-based
-            // Authorization header reaches xAI unmodified.
             if (currentAuth.type !== "oauth") throw new Error("xAI OAuth credential was removed during a request")
 
             // Refresh either when the stored expires timestamp is within the
@@ -461,36 +441,21 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
             // claim itself is. The stored expires field is best-effort
             // (xAI doesn't always return expires_in) so the JWT check is the
             // load-bearing one for tokens that lack a fresh stored deadline.
-            const expiresSoon =
-              !currentAuth.expires ||
-              currentAuth.expires - Date.now() <= ACCESS_TOKEN_REFRESH_SKEW_MS ||
-              accessTokenIsExpiring(currentAuth.access)
-            if (expiresSoon) {
-              if (!refreshPromise) {
-                const refreshToken = currentAuth.refresh
-                refreshPromise = input.credentials
-                  .refresh({
-                    providerID: "xai",
-                    current: currentAuth,
-                    exchange: async () => {
-                      const tokens = await refreshAccessToken(refreshToken, options)
-                      return {
-                        type: "oauth",
-                        access: tokens.access_token,
-                        refresh: tokens.refresh_token || refreshToken,
-                        expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-                      }
-                    },
-                  })
-                  .then((credential) => {
-                    return { access: credential.access, refresh: credential.refresh, expires: credential.expires }
-                  })
-                  .finally(() => {
-                    refreshPromise = undefined
-                  })
-              }
-              const refreshed = await refreshPromise
-              currentAuth = { ...currentAuth, ...refreshed }
+            if (ProviderCredentialExchange.needsRefresh(currentAuth) || accessTokenIsExpiring(currentAuth.access)) {
+              const refreshToken = currentAuth.refresh
+              currentAuth = await input.credentials.refresh({
+                providerID: "xai",
+                current: currentAuth,
+                exchange: async () => {
+                  const tokens = await refreshAccessToken(refreshToken, options)
+                  return {
+                    type: "oauth",
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token || refreshToken,
+                    expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+                  }
+                },
+              })
             }
 
             // Copy the caller's headers into a fresh Headers (case-insensitive)

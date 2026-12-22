@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { createToolExecutionSurface, type ToolExecutionSurface } from "./execution-surface"
 import { PermissionAuthority } from "@/permission/authority"
+import type { ComputerSafetyCheck } from "@/provider/computer-tool"
 import type { ToolInvocationProviderKind } from "@/permission/invocation"
 
 export type TaskToolInvocationIdentity = Readonly<{
@@ -36,7 +37,7 @@ const activeInvocation = new AsyncLocalStorage<ActiveInvocation>()
 export async function withTaskToolInvocation<T>(
   identity: TaskToolInvocationIdentity,
   executionSurface: ToolExecutionSurface,
-  execute: (authority: TaskToolInvocationAuthority) => Promise<T>,
+  execute: (authority: TaskToolInvocationAuthority, approved: ComputerSafetyCheck[]) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
   const authority = Object.freeze({}) as TaskToolInvocationAuthority
@@ -69,7 +70,7 @@ export async function withTaskToolInvocation<T>(
         toolName: identity.providerName,
         args: identity.args,
       },
-      () => activeInvocation.run(invocation, () => execute(authority)),
+      approved => activeInvocation.run(invocation, () => execute(authority, approved)),
       signal,
     )
   } finally {

@@ -1,3 +1,4 @@
+import { LanguageProtocol } from "./protocol"
 import { Global } from "../global"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { Log } from "../util/log"
@@ -87,7 +88,7 @@ export namespace ModelsDev {
       status: z.enum(["alpha", "beta", "deprecated"]).optional(),
       options: z.record(z.string(), z.any()).default({}),
       headers: z.record(z.string(), z.string()).optional(),
-      provider: z.object({ npm: z.string().optional(), api: z.string().optional() }).optional(),
+      provider: z.object({ protocol: LanguageProtocol.optional(), npm: z.string().optional(), api: z.string().optional() }).optional(),
       variants: z.record(z.string(), z.record(z.string(), z.any())).optional(),
     })
     .passthrough()
@@ -119,6 +120,7 @@ export namespace ModelsDev {
       name: z.string(),
       env: z.array(z.string()),
       id: z.string(),
+      protocol: LanguageProtocol.optional(),
       npm: z.string().optional(),
       models: ModelMap,
     })

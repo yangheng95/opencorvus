@@ -1,4 +1,6 @@
+import { ProviderError } from "./error"
 import z from "zod"
+import { resolveProtocol, ProviderProtocolError } from "./protocol-resolver"
 import { Config } from "../config/config"
 import { mapValues } from "remeda"
 import { type LanguageModel } from "ai"
@@ -7,7 +9,7 @@ import { ModelsDev } from "./models"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type ProviderModel } from "./model-schema"
 import { ProviderTransform } from "./transform"
-import { type CredentialSource, type CustomModelLoader } from "./vendor"
+import { type CredentialSource, type CustomModelID } from "./vendor"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError } from "./model-ref"
 import { CanonicalCache } from "@/util/canonical-cache"
 
@@ -27,12 +29,28 @@ function sourceModelStatus(provider: ModelsDev.ProviderSnapshot, model: ModelsDe
   return model.status ?? "active"
 }
 
+/** Only the connection-presence fact crosses the public catalog boundary. */
+export function publicProvider(info: ProviderInfo): ProviderInfo {
+  const { key: _key, options, ...publicInfo } = info
+  const publicOptions = Object.fromEntries(
+    Object.entries(options).filter(
+      ([key, value]) =>
+        typeof value !== "function" && !ProviderError.isStructuredCredentialField(key) && key !== "credentialProvider",
+    ),
+  )
+  return {
+    ...publicInfo,
+    options: ProviderError.redactSensitiveProviderValue(publicOptions) as ProviderInfo["options"],
+  }
+}
+
 export const Info = ProviderInfoSchema
 export type Info = ProviderInfo
 
 export const LoadIssue = z
   .object({
     phase: z.string(),
+    code: z.enum(["PROVIDER_PROTOCOL_UNSUPPORTED", "PROVIDER_PROTOCOL_AUTH_CONFLICT"]).optional(),
     providerID: z.string().optional(),
     modelID: z.string().optional(),
     message: z.string(),
@@ -45,7 +63,8 @@ export function loadIssue(phase: string, error: unknown, providerID?: string, mo
     phase,
     ...(providerID ? { providerID } : {}),
     ...(modelID ? { modelID } : {}),
-    message: error instanceof Error ? error.message : String(error),
+    ...(error instanceof ProviderProtocolError ? { code: error.code } : {}),
+    message: ProviderError.redactSensitiveProviderText(error instanceof Error ? error.message : String(error)),
   }
   log.error("provider load phase failed", issue)
   return issue
@@ -97,7 +116,12 @@ function fromModelsDevModel(provider: ModelsDev.ProviderSnapshot, model: ModelsD
     api: {
       id: model.id,
       url: model.provider?.api ?? provider.api,
-      npm: model.provider?.npm ?? provider.npm ?? "@ai-sdk/openai-compatible",
+      ...resolveProtocol({
+        providerID: provider.id,
+        modelID: model.id,
+        npm: model.provider?.npm ?? provider.npm,
+        catalogProtocol: model.provider?.protocol ?? provider.protocol,
+      }),
     },
     status: sourceModelStatus(provider, model),
     headers: { ...model.headers },
@@ -188,8 +212,8 @@ export type ProviderState = {
   database: { [providerID: string]: Info }
   issues: LoadIssue[]
   sdk: CanonicalCache<LanguageModelProvider>
-  modelLoaders: {
-    [providerID: string]: CustomModelLoader
+  modelIDs: {
+    [providerID: string]: CustomModelID
   }
 }
 

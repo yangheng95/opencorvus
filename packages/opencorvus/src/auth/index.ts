@@ -331,7 +331,7 @@ export namespace Auth {
   }
 
   /**
-   * Replace only the metadata of the exact API credential a caller observed.
+   * Replace only the metadata of the exact API or OAuth credential a caller observed.
    * A concurrent credential replacement wins; stale metadata must never
    * restore its old key or overwrite a newly authorized OAuth credential.
    */
@@ -341,17 +341,19 @@ export namespace Auth {
     patch: Record<string, string>,
   ): Promise<"updated" | "generation_conflict"> {
     const observed = await inspect(key)
-    if (observed?.info?.type !== "api" || observed.generation !== generation) return "generation_conflict"
+    if ((observed?.info?.type !== "api" && observed?.info?.type !== "oauth") || observed.generation !== generation) return "generation_conflict"
     const updated = { ...observed.info, metadata: { ...observed.info.metadata, ...patch } }
     return await setIfGeneration(key, generation, updated, crypto.randomUUID()) ? "updated" : "generation_conflict"
   }
 
-  export async function remove(key: string) {
+  export async function remove(key: string, expectedGeneration?: string) {
     assertSafeProviderKey(key)
-    await mutate(async () => {
+    return mutate(async () => {
       const entries = await readEntries({ bypassCache: true })
+      if (expectedGeneration !== undefined && entries[key]?.generation !== expectedGeneration) return false
       entries[key] = { generation: crypto.randomUUID() }
       await writeEntries(entries)
+      return true
     })
   }
 }

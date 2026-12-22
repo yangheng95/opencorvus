@@ -51,11 +51,14 @@ export async function readBrowserObservation<Image, Data>(input: {
   checkCurrent: () => void
 }) {
   const screenshot = await input.capture()
-  const title = await input.title()
   input.checkCurrent()
-  const data = await input.read()
+  // Both reads see the post-capture revision. Drain both before releasing
+  // the tab permit, even if navigation invalidates one of them.
+  const [heading, content] = await Promise.allSettled([input.title(), input.read()])
   input.checkCurrent()
-  return { screenshot, title, data }
+  if (heading.status === "rejected") throw heading.reason
+  if (content.status === "rejected") throw content.reason
+  return { screenshot, title: heading.value, data: content.value }
 }
 
 export function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } {

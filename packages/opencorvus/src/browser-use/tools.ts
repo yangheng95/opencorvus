@@ -45,7 +45,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   "browser_observe",
   {
     description:
-      "Inspect a live tab (snapshot, text, diagnostics, perf, webmcp). Snapshot returns ARIA refs and snapshot_id. Full/diff describes output within snapshot_scope. A scoped snapshot replaces the tab's ref set. Use scope_ref from the latest snapshot or a verified selector (first match), optionally in a frame. For selector snapshots and text, selector_probe reports the pre-read match count and first_visible (layout, not viewport). Hidden first matches can yield empty snapshots. Text reads preserve refs. Depth limits can hide nested controls even with interactive_only. Check snapshot_status (captured, target_missing) or text_status (read, target_missing, attribute_missing) and truncated. browser_act wait handles future content. screenshot: true adds the viewport even on a miss.",
+      "Inspect a live tab (snapshot, text, diagnostics, perf, webmcp). Snapshot returns ARIA refs and snapshot_id. Full/diff describes output within snapshot_scope. A scoped snapshot replaces the tab's ref set. Use scope_ref from the latest snapshot or a verified selector (first match), optionally in a frame. For selector snapshots and text, selector_probe reports the pre-read match count and first_visible (layout, not viewport). Hidden first matches can yield empty snapshots. Text reads preserve refs. Depth limits can hide nested controls even with interactive_only. Check snapshot_status (captured, target_missing) or text_status (read, target_missing, attribute_missing) and truncated. browser_act wait handles future content. screenshot: true adds one viewport image in CSS pixels even on a miss. Its captureId identifies the image, while snapshot_id binds actionable refs.",
     parameters: BrowserObserveParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
@@ -61,7 +61,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
   "browser_act",
   {
     description:
-      "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Stops on the first failure and reports the completed prefix. Even with return_snapshot=none, check url and has_snapshot. If has_snapshot is false, observe again before using refs.",
+      "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Stops on the first failure and reports the completed prefix. return_screenshot adds one viewport image in CSS pixels. Even with return_snapshot=none, check url and has_snapshot. If has_snapshot is false, observe again before using refs.",
     parameters: BrowserActParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

@@ -199,7 +199,7 @@ export async function collectClients(context: DiscoveryInputs) {
         ...(customBaseURL ? { detail: customBaseURL } : {}),
         materialDigest: sha256Text(
           "opencorvus.discovery.secret.v1",
-          `claude:${claudeKeyCandidate.key}:${customBaseURL ?? ""}`,
+          `claude:${claudeKeyCandidate.envVarName}:${claudeKeyCandidate.key}:${customBaseURL ?? ""}`,
         ),
         action: {
           kind: "activate",
@@ -218,6 +218,7 @@ export async function collectClients(context: DiscoveryInputs) {
           auth: {
             type: "api",
             key: claudeKeyCandidate.key,
+            metadata: { authMethod: claudeKeyCandidate.envVarName === "ANTHROPIC_AUTH_TOKEN" ? "bearer" : "x-api-key" },
           },
           ...(customBaseURL
             ? {
@@ -296,10 +297,11 @@ export async function collectClients(context: DiscoveryInputs) {
       (await pathExists(path.join(geminiDir, "oauth_creds.json"))) ||
       (await pathExists(path.join(geminiDir, "settings.json")))
     ) {
-      const method = pickAuthMethod(authMethods?.["google"], googleOAuthConfigured ? "oauth" : "api")
+      const providerID = googleOAuthConfigured ? "google-ai-plan" : "google"
+      const method = pickAuthMethod(authMethods?.[providerID], googleOAuthConfigured ? "oauth" : "api")
       candidates.push({
-        providerID: "google",
-        providerName: database["google"].name,
+        providerID,
+        providerName: database[providerID].name,
         status: "auth_required",
         sourceKind: "external_cli",
         sourceName: "Gemini CLI",

@@ -1,4 +1,6 @@
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
+import { isDeepStrictEqual } from "node:util"
+import { computerOutput, computerSafetyChecks, type ComputerCall } from "@/provider/computer-tool"
 import { createHash } from "node:crypto"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { cancellableBatch } from "@/util/queue"
@@ -125,6 +127,7 @@ type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
 async function prepareToolImage(
   attachment: ResolvedToolResultAttachment,
   preserveFrame: boolean,
+  interactive: boolean,
   signal: AbortSignal,
   needsImage?: (url: string) => boolean,
 ): Promise<PreparedImages> {
@@ -132,6 +135,7 @@ async function prepareToolImage(
   // reaching this point. The canonical URL includes both project and digest.
   return prepareModelToolImage({
     preserveFrame,
+    interactive,
     needsImage,
     mime: attachment.mime,
     bytes: attachment.bytes,
@@ -155,6 +159,7 @@ export async function projectToolResult(
   tool: string | undefined,
   replay?: ReturnType<typeof createImageProjection>,
   partID?: string,
+  computer?: ComputerCall,
 ) {
   const output = unwrapToolModelOutputArgs(args)
   if (typeof output === "string") return toolText(output)
@@ -175,6 +180,15 @@ export async function projectToolResult(
     ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
     : {}
   const rawAttachments = outputObject.attachments ?? []
+  if (computer) {
+    const meta = outputObject.metadata as Record<string, unknown>
+    const desktop = meta.computer as { sessionId?: string; screenshot?: { attachmentUrl?: string } } | undefined
+    const attachment = rawAttachments[0]
+    if (meta.ok !== true || !attachment || rawAttachments.length !== 1 || !attachmentNameFromUrl(attachment.url) ||
+        desktop?.screenshot?.attachmentUrl !== attachment.url || desktop.sessionId !== computer.target?.desktopSessionId) {
+      throw new Error("Computer output requires the original observation attachment")
+    }
+  }
   // All occurrences register their read before the first physical load.
   // Only repeat images spanning a replay need to outlive that read.
   const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(0) : undefined
@@ -205,12 +219,13 @@ export async function projectToolResult(
   type EncodedImage = {
     parts: ToolResultAttachmentContentPart[]
     geometry?: string
+    presented?: { width: number; height: number }
     failure?: ModelImagePreparationError
   }
   const images = new Map<string, { frame: boolean; output: Promise<EncodedImage> }>()
-  async function encodeImage(attachment: ResolvedToolResultAttachment, frame: boolean): Promise<EncodedImage> {
+  async function encodeImage(attachment: ResolvedToolResultAttachment, frame: boolean, interactive: boolean): Promise<EncodedImage> {
     try {
-      const prepared = await prepareToolImage(attachment, frame, batch.signal, replay?.needsImage)
+      const prepared = await prepareToolImage(attachment, frame, interactive, batch.signal, replay?.needsImage)
       batch.signal.throwIfAborted()
       return {
         parts: prepared.map(image => ({
@@ -218,7 +233,10 @@ export async function projectToolResult(
           mediaType: image.mime,
           data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
         })),
-        geometry: prepared[0]?.note,
+        presented: interactive ? prepared[0]!.dimensions : undefined,
+        geometry: interactive ? JSON.stringify({
+          presentedWidth: prepared[0]!.dimensions!.width, presentedHeight: prepared[0]!.dimensions!.height,
+        }) : prepared[0]?.note,
       }
     } catch (error) {
       if (!(error instanceof ModelImagePreparationError)) throw error
@@ -229,6 +247,13 @@ export async function projectToolResult(
   // Finish each input while it owns the byte budget. Keep only the final
   // payload and its position, never the batch of verified original buffers.
   const verified = await projectInputs(batch, rawAttachments, async (value, index, admit) => {
+    const shot = bindings?.interactive.get(index)
+    if (shot && partID && replay?.omitted.get(partID)?.has(index)) {
+      return { omitted: JSON.stringify({ screenshot: {
+        ...shot, delivery: "reference_only", reason: "historical_screenshot_budget",
+        attachmentUrl: value.url, locator: bindings?.locations[index]?.locator,
+      } }) }
+    }
     const attachment = await resolveToolResultAttachment(value, readOriginal, batch.signal, admit)
     batch.signal.throwIfAborted()
     const { mime, filename, safeReference, sha256, byteLength, bytes } = attachment
@@ -263,14 +288,18 @@ export async function projectToolResult(
     // Distinct addresses (including inline data) can verify as the same
     // original. A diagnostic always supplies its full canvas, even if an
     // ordinary read at another address was prepared first.
-    const key = JSON.stringify([mime, sha256])
+    const key = JSON.stringify([mime, sha256, Boolean(shot)])
     const frame = frameURLs.has(value.url)
     let job = images.get(key)
     if (!job || (frame && !job.frame)) {
-      job = { frame, output: encodeImage(attachment, frame) }
+      job = { frame, output: encodeImage(attachment, frame, Boolean(shot)) }
       images.set(key, job)
     }
-    await job.output
+    const encoded = await job.output
+    if (shot?.geometry && encoded.presented && (shot.geometry.presentedWidth !== encoded.presented.width ||
+        shot.geometry.presentedHeight !== encoded.presented.height)) {
+      throw new Error("Observation geometry disagrees with the verified screenshot dimensions.")
+    }
     return { image: { key, mime, filename, safeReference, index } }
   })
   batch.signal.throwIfAborted()
@@ -287,7 +316,7 @@ export async function projectToolResult(
   // Only input order assigns transport positions. A failed image contributes
   // zero pixels and a long one can contribute several panels.
   const attachmentParts: ToolResultAttachmentContentPart[] = []
-  const imageNotes: string[] = []
+  const imageNotes: string[] = verified.flatMap(item => item.omitted ? [item.omitted] : [])
   const ranges = new Map<string, string>()
   let nextImage = 1
   for (const item of verified) {
@@ -315,6 +344,13 @@ export async function projectToolResult(
       const source = attachment.filename ?? attachment.safeReference
       imageNotes.push(new ModelImagePreparationError(source, attachment.mime, image.failure.cause).message)
     }
+  }
+  if (computer) {
+    const image = attachmentParts[0]
+    if (image?.type !== "image-data" || attachmentParts.length !== 1) throw new Error("Invalid verified computer image")
+    const approved = computerSafetyChecks.parse((outputObject.metadata as Record<string, unknown>).acknowledgedSafetyChecks)
+    if (!isDeepStrictEqual(approved, computer.pendingSafetyChecks)) throw new Error("Computer safety receipt mismatch")
+    return computerOutput(`data:${image.mediaType};base64,${image.data}`, approved)
   }
   const baseText =
     typeof outputObject.text === "string"

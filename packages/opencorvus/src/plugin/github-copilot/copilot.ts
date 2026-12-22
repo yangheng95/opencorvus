@@ -2,9 +2,9 @@
 // OpenCorvus adaptation: package/client names and explicit fail-fast behavior replace upstream discovery/request fallbacks.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
-import type { Model } from "@opencorvus-ai/sdk"
+import { OAUTH_DUMMY_KEY } from "../../auth"
 import { Installation } from "../../installation"
-import { providerRequestOrigin } from "@/util/provider-response-observation"
+import { providerRequestContext, providerRequestOrigin } from "@/util/provider-response-observation"
 import { ManagedOAuthDeviceAuthorization, OAUTH_AUTHORIZATION_TIMEOUT_MS } from "../oauth-lifecycle"
 import { CopilotModels } from "./models"
 
@@ -23,14 +23,25 @@ export function isCopilotVisionRequest(url: string, body: unknown): boolean {
   }
   if (!record(body)) return false
   if (url.includes("completions")) {
-    return some(body.messages, message => some(message.content, part => part.type === "image_url"))
+    return some(body.messages, (message) => some(message.content, (part) => part.type === "image_url"))
   }
   if ("input" in body) {
-    return some(body.input, item => item.type === "input_image" || some(item.content, part => part.type === "input_image"))
+    return some(
+      body.input,
+      (item) =>
+        item.type === "input_image" ||
+        some(item.content, (part) => part.type === "input_image") ||
+        some(item.output, (part) => part.type === "input_image"),
+    )
   }
-  return some(body.messages, message => some(message.content, part =>
-    part.type === "image" || (part.type === "tool_result" && some(part.content, nested => nested.type === "image")),
-  ))
+  return some(body.messages, (message) =>
+    some(
+      message.content,
+      (part) =>
+        part.type === "image" ||
+        (part.type === "tool_result" && some(part.content, (nested) => nested.type === "image")),
+    ),
+  )
 }
 
 function normalizeDomain(url: string) {
@@ -65,24 +76,14 @@ function base(enterpriseUrl?: string, metadata?: Record<string, unknown>) {
   return enterpriseUrl ? `https://copilot-api.${normalizeDomain(enterpriseUrl)}` : "https://api.githubcopilot.com"
 }
 
-function fix(model: Model, url: string): Model {
-  return {
-    ...model,
-    api: {
-      ...model.api,
-      url,
-      npm: "@ai-sdk/github-copilot",
-    },
-  }
-}
-
 export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & PhysicalProviderHooks> {
   return {
     provider: {
       id: "github-copilot",
+      remoteModels: true,
       async models(provider, ctx) {
         if (ctx.auth?.type !== "oauth") {
-          return Object.fromEntries(Object.entries(provider.models).map(([id, model]) => [id, fix(model, base())]))
+          return provider.models
         }
 
         const auth = ctx.auth as typeof ctx.auth & { enterpriseUrl?: string; metadata?: Record<string, unknown> }
@@ -108,34 +109,23 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
       provider: "github-copilot",
       async loader(getAuth) {
         const info = await getAuth()
-        const token =
-          info?.type === "oauth"
-            ? info.refresh
-            : info?.type === "api"
-              ? info.key
-              : process.env.COPILOT_GITHUB_TOKEN?.trim()
-        if (!token) return {}
-
-        const meta =
-          info?.type === "oauth"
-            ? (info as typeof info & { enterpriseUrl?: string; metadata?: Record<string, unknown> })
-            : undefined
-        const resolvedBaseURL = base(meta?.enterpriseUrl, meta?.metadata)
-
+        if (info.type !== "oauth" && info.type !== "api") throw new Error("Copilot requires an API key or OAuth grant")
+        const endpoint = info.type === "oauth" ? base(info.enterpriseUrl, info.metadata) : undefined
         return {
-          apiKey: "",
-          baseURL: resolvedBaseURL,
+          apiKey: OAUTH_DUMMY_KEY,
           async fetch(request: RequestInfo | URL, init?: RequestInit) {
             const latest = await getAuth()
             const activeToken =
-              latest?.type === "oauth"
-                ? latest.refresh
-                : latest?.type === "api"
-                  ? latest.key
-                  : process.env.COPILOT_GITHUB_TOKEN?.trim()
+              latest?.type === "oauth" ? latest.refresh : latest?.type === "api" ? latest.key : undefined
             if (!activeToken) throw new Error("GitHub Copilot OAuth credential was removed during a request")
 
             const url = request instanceof URL ? request.href : typeof request === "string" ? request : request.url
+            if (
+              endpoint &&
+              !["/responses", "/chat/completions", "/v1/messages", "/models"].some((path) => url === endpoint + path)
+            ) {
+              throw new Error("Copilot request endpoint does not match the authorized account")
+            }
             const origin = providerRequestOrigin(init)
             if (!origin) throw new Error("Copilot request requires a physical request origin")
             const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
@@ -144,6 +134,12 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
             const headers = new Headers(init?.headers)
             headers.delete("x-api-key")
             headers.set("X-Initiator", origin)
+            const caller = providerRequestContext(init)
+            headers.set(
+              "X-Interaction-Type",
+              caller?.interaction ?? (caller ? "conversation-agent" : "conversation-background"),
+            )
+            if (caller) headers.set("X-Interaction-Id", caller.affinity ?? caller.sessionID)
             headers.set("User-Agent", `opencorvus/${Installation.VERSION}`)
             headers.set("Authorization", `Bearer ${activeToken}`)
             headers.set("Openai-Intent", "conversation-edits")
@@ -350,29 +346,22 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
       ],
     },
     "provider.chat.params": async (incoming, output) => {
-      if (!incoming.model.providerID.includes("github-copilot")) return
+      if (incoming.model.providerID !== "github-copilot") return
 
       // Match github copilot cli, omit maxOutputTokens for gpt models
       if (incoming.model.api.id.includes("gpt")) {
         output.maxOutputTokens = undefined
       }
-
-      // GitHub Copilot's /v1/messages shim rejects the GA `eager_input_streaming`
-      // field on tool definitions ("Extra inputs are not permitted"). Opt out of
-      // the @ai-sdk/anthropic default so it stops injecting the field.
-      if (incoming.model.api.npm === "@ai-sdk/anthropic") {
-        output.options.toolStreaming = false
-      }
     },
     "provider.chat.headers": async (incoming, output) => {
-      if (!incoming.model.providerID.includes("github-copilot")) return
+      if (incoming.model.providerID !== "github-copilot") return
 
       output.headers["X-GitHub-Api-Version"] = API_VERSION
-      if (incoming.agent === "title") {
-        output.headers["X-Interaction-Type"] = "agent-session-name-generation"
-      }
-
-      if (incoming.model.api.npm === "@ai-sdk/anthropic") {
+      if (
+        "protocol" in incoming.model.api &&
+        incoming.model.api.protocol === "anthropic-messages" &&
+        incoming.model.capabilities.reasoning
+      ) {
         output.headers["anthropic-beta"] = "interleaved-thinking-2025-05-14"
       }
     },

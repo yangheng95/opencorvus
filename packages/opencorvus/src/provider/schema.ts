@@ -2,7 +2,6 @@ import { jsonSchema, type Schema } from "ai"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { Provider } from "./provider"
 import { ProviderTransform } from "./transform"
-import { requiresOpenAIStrictToolSchema } from "./strict-tool-schema"
 import { canonicalToolInputSchema, materializeToolExecutionInput } from "./tool-execution-input"
 
 const STRICT_ROOT_UNION_ENVELOPE_KEY = "operation"
@@ -45,7 +44,7 @@ export namespace ProviderSchema {
    * the original schema remains the sole branch validator and runtime ABI.
    */
   export function materializeInput(model: Provider.Model, inputSchema: unknown, value: unknown): unknown {
-    return materialize(canonicalToolInputSchema(inputSchema), requiresOpenAIStrictToolSchema(model), value)
+    return materialize(canonicalToolInputSchema(inputSchema), ProviderTransform.schemaMode(model).isOpenAIStrict, value)
   }
 
   function materialize(canonical: Schema<unknown>, strict: boolean, value: unknown) {

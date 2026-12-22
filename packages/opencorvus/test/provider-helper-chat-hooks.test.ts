@@ -1,9 +1,13 @@
-import { expect, test } from "bun:test"
+import { Auth } from "@/auth"
+import { expect, test, spyOn } from "bun:test"
 import { CodexAuthPlugin } from "../src/plugin/openai/codex"
 import { LLM } from "../src/session/llm"
 import { Plugin } from "../src/plugin"
 
 test("OpenAI Codex OAuth owns the physical output-token request rule", async () => {
+  using auth = spyOn(Auth, "get").mockResolvedValue({
+    type: "oauth", access: "unit", refresh: "unit", expires: Date.now() + 600000,
+  })
   const hooks = await CodexAuthPlugin({} as never)
   const output = {
     temperature: undefined,

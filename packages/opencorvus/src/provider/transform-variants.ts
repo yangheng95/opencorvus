@@ -1,5 +1,5 @@
+import { isResponses, protocolCapabilities } from "./protocol-resolver"
 import type { ProviderModel } from "./model-schema"
-import { iife } from "@/util/iife"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
 
 export function temperature(model: ProviderModel) {
@@ -54,9 +54,37 @@ const OPENAI_EFFORTS = ["none", "minimal", ...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
 export function variants(model: ProviderModel): Record<string, Record<string, unknown>> {
   if (!model.capabilities.reasoning) return {}
 
-  const id = model.id.toLowerCase()
-  const isAnthropicAdaptive = ["opus-4-6", "opus-4.6", "sonnet-4-6", "sonnet-4.6"].some((v) => model.api.id.includes(v))
-  const adaptiveEfforts = ["low", "medium", "high", "max"]
+  const id = model.api.id.toLowerCase()
+  const { adaptive: isAnthropicAdaptive, supportedEfforts } = protocolCapabilities(model).reasoning
+  const protocol = model.api.protocol
+  if (model.api.npm === "@ai-sdk/xai") {
+    return Object.fromEntries(supportedEfforts.map((reasoningEffort) => [reasoningEffort, { reasoningEffort }]))
+  }
+  if (protocol === "google-interactions") {
+    return Object.fromEntries(
+      ["low", "medium", "high"].map((thinkingLevel) => [thinkingLevel, { thinkingLevel, thinkingSummaries: "auto" }]),
+    )
+  }
+  if (protocol === "openai-chat" && model.api.npm === "@ai-sdk/openai-compatible") {
+    if (model.providerID === "deepseek" || model.providerID.startsWith("moonshotai")) {
+      return { none: { thinking: { type: "disabled" } }, high: { thinking: { type: "enabled" } } }
+    }
+    if (id.startsWith("qwen3")) return { none: { enable_thinking: false }, high: { enable_thinking: true } }
+  }
+  if (["@ai-sdk/openai", "@ai-sdk/azure"].includes(model.api.npm)) {
+    return Object.fromEntries(
+      supportedEfforts.map((reasoningEffort) => [
+        reasoningEffort,
+        {
+          reasoningEffort,
+          ...(isResponses(protocol) && reasoningEffort !== "none"
+            ? { reasoningSummary: "auto", include: ["reasoning.encrypted_content"] }
+            : {}),
+        },
+      ]),
+    )
+  }
+  const adaptiveEfforts = supportedEfforts.length ? supportedEfforts : ["low", "medium", "high", "max"]
   if (
     id.includes("deepseek") ||
     id.includes("minimax") ||
@@ -154,62 +182,12 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
     // https://v5.ai-sdk.dev/providers/ai-sdk-providers/cerebras
     case "@ai-sdk/togetherai":
     // https://v5.ai-sdk.dev/providers/ai-sdk-providers/togetherai
-    case "@ai-sdk/xai":
-    // https://v5.ai-sdk.dev/providers/ai-sdk-providers/xai
     case "@ai-sdk/deepinfra":
     // https://v5.ai-sdk.dev/providers/ai-sdk-providers/deepinfra
     case "venice-ai-sdk-provider":
     // https://docs.venice.ai/overview/guides/reasoning-models#reasoning-effort
     case "@ai-sdk/openai-compatible":
       return Object.fromEntries(WIDELY_SUPPORTED_EFFORTS.map((effort) => [effort, { reasoningEffort: effort }]))
-
-    case "@ai-sdk/azure":
-      // https://v5.ai-sdk.dev/providers/ai-sdk-providers/azure
-      if (id === "o1-mini") return {}
-      const azureEfforts = ["low", "medium", "high"]
-      if (id.includes("gpt-5-") || id === "gpt-5") {
-        azureEfforts.unshift("minimal")
-      }
-      return Object.fromEntries(
-        azureEfforts.map((effort) => [
-          effort,
-          {
-            reasoningEffort: effort,
-            reasoningSummary: "auto",
-            include: ["reasoning.encrypted_content"],
-          },
-        ]),
-      )
-    case "@ai-sdk/openai":
-      // https://v5.ai-sdk.dev/providers/ai-sdk-providers/openai
-      if (id === "gpt-5-pro") return {}
-      const openaiEfforts = iife(() => {
-        if (id.includes("codex")) {
-          if (id.includes("5.2") || id.includes("5.3")) return [...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
-          return WIDELY_SUPPORTED_EFFORTS
-        }
-        const arr = [...WIDELY_SUPPORTED_EFFORTS]
-        if (id.includes("gpt-5-") || id === "gpt-5") {
-          arr.unshift("minimal")
-        }
-        if (model.release_date >= "2025-11-13") {
-          arr.unshift("none")
-        }
-        if (model.release_date >= "2025-12-04") {
-          arr.push("xhigh")
-        }
-        return arr
-      })
-      return Object.fromEntries(
-        openaiEfforts.map((effort) => [
-          effort,
-          {
-            reasoningEffort: effort,
-            reasoningSummary: "auto",
-            include: ["reasoning.encrypted_content"],
-          },
-        ]),
-      )
 
     case "@ai-sdk/anthropic":
     // https://v5.ai-sdk.dev/providers/ai-sdk-providers/anthropic
@@ -311,11 +289,7 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
           },
         }
       }
-      let levels = ["low", "high"]
-      if (id.includes("3.1")) {
-        levels = ["low", "medium", "high"]
-      }
-
+      const levels = supportedEfforts.length ? supportedEfforts : ["low", "high"]
       return Object.fromEntries(
         levels.map((effort) => [
           effort,

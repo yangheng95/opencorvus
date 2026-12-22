@@ -59,9 +59,7 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
   const isAllowed = (providerID: string) => (enabled ? enabled.has(providerID) : true) && !disabled.has(providerID)
 
   const [loaded, authMethods] = await Promise.all([
-    scope === "global"
-      ? Provider.catalogGlobal(config, configAvailable)
-      : Provider.catalog({ config, configAvailable }),
+    Provider.localCatalog(config, scope, configAvailable),
     ProviderAuth.methods(scope).catch((error) => {
       configIssues.push({ phase: "auth.methods", message: error instanceof Error ? error.message : String(error) })
       return undefined

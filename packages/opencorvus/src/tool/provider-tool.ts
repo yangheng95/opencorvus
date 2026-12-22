@@ -1,6 +1,8 @@
 import { InvalidToolInputError, type Tool as AITool, type ToolExecutionOptions } from "ai"
 import { copyMcpAppToolBinding } from "@/mcp/app-binding"
 import type { Provider } from "@/provider/provider"
+import { COMPUTER_TOOL, computerDeclaration, isComputerDeclaration, type ComputerTarget } from "@/provider/computer-tool"
+import { bindComputerExecutor } from "@/runtime/tool-pipeline"
 import { ProviderSchema } from "@/provider/schema"
 import { Message } from "@/session/message"
 import { RequestBudget } from "@/session/request-budget"
@@ -61,9 +63,18 @@ export function prepareProviderTool(input: {
   source: ProviderToolSource
   model: Provider.Model
   tool: AITool
+  computerTarget?: ComputerTarget | null
 }): AITool {
   const raw = input.tool
   const execute = raw.execute
+  if (input.computerTarget !== undefined) {
+    if (!execute || input.name !== COMPUTER_TOOL || input.source !== "registry") {
+      throw new ToolInputSchemaError("Missing canonical computer executor")
+    }
+    return bindComputerExecutor(computerDeclaration(), execute, input.computerTarget)
+  }
+  if (isComputerDeclaration(raw)) throw new ToolInputSchemaError("Computer tools require the registry executor")
+  if (raw.type === "provider") return raw
   const inputSchema = providerBoundInputSchema({
     name: input.name,
     source: input.source,

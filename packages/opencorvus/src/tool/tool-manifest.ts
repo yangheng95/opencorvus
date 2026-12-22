@@ -181,6 +181,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
   computer_act: {
     observationOnly: false,
     effectClass: "external_effect",
+    workspaceSerialized: true,
     workspaceReadOnly: false,
     ptcAccess: "mutation_only",
   },

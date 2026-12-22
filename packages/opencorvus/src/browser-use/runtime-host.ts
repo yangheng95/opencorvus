@@ -34,6 +34,7 @@ type PendingCall = {
 export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["payload"]) => void
 
 interface SessionScreencast {
+  occurrence: string
   stop: () => Promise<void>
   started: Promise<Record<string, unknown>>
   closed: AbortController
@@ -229,7 +230,7 @@ export class BrowserRuntimeHost {
     if (parsed.type === "event") {
       if (parsed.event === "screencast.frame") {
         const stream = this.screencasts.get(parsed.payload.sessionId)
-        if (stream) {
+        if (stream && stream.occurrence === parsed.occurrence) {
           stream.latest = parsed.payload
           for (const consumer of stream.consumers) {
             try {
@@ -238,7 +239,7 @@ export class BrowserRuntimeHost {
           }
         }
       } else if (parsed.event === "screencast.closed") {
-        this.finishScreencast(parsed.payload.sessionId)
+        if (this.screencasts.get(parsed.payload.sessionId)?.occurrence === parsed.occurrence) this.finishScreencast(parsed.payload.sessionId)
       } else if (parsed.event === "session.active_tab") {
         const { sessionId, ownerKey, url, title, revision } = parsed.payload
         if (this.ownership.get(sessionId)?.ownerKey === ownerKey) this.updateSessionMetadata(sessionId, { url, title }, revision)
@@ -531,6 +532,7 @@ export class BrowserRuntimeHost {
         if (this.child && !this.disposed) await this.request(ownerKey, "stop_screencast", params)
       }
       stream = {
+        occurrence: params.occurrence,
         consumers: new Set(),
         closed,
         stop,

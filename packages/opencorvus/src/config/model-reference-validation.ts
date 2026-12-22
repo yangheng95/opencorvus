@@ -9,8 +9,16 @@ export async function validateConfigModelReferences(
   providerScope: "project" | "global" = "project",
 ) {
   const refs = activeModelReferences(input)
-  if (refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return
+  const protocols = Object.values(input.provider ?? {}).some(
+    (p) => p.protocol || Object.values(p.models ?? {}).some((m) => m.provider?.protocol),
+  )
+  if (!protocols && refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return
   const catalog = await Provider.validationCatalog(input, providerScope)
+  const conflict = catalog.issues.find((issue) => issue.code && issue.providerID && input.provider?.[issue.providerID])
+  if (conflict)
+    throw new ConfigCandidateValidationError({
+      message: `${root}.provider.${conflict.providerID}: ${conflict.message}`,
+    })
   const pluginFailures = catalog.issues.filter((issue) => issue.phase === "plugin.catalog")
   if (pluginFailures.length) {
     throw new ConfigCandidateValidationError({

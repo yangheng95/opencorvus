@@ -6,6 +6,9 @@ import type { AttachmentStore } from "@/storage/attachment-store"
 import type { AsyncLruCache } from "@/util/lru-cache"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import { cancellableBatch, FifoPermitPool } from "@/util/queue"
+import { RequestBudget } from "./request-budget"
+import { interactionScreenshots } from "./attachment-index"
+import type { Message } from "./message"
 import { MODEL_IMAGE_BATCH_CONCURRENCY } from "./model-image-input"
 
 type FileReference = { url: string; mime: string }
@@ -45,13 +48,46 @@ export function projectInputs<T, R>(
 
 // Register the actual file occurrences before starting any reads. Only repeated
 // originals need request-local retention, never their occurrence-specific names.
-export function createImageProjection(signal?: AbortSignal) {
+export function createImageProjection(signal?: AbortSignal, history: readonly Message.WithParts[] = []) {
+  // Plan from newest to oldest before concurrent reads. Attachment identity
+  // alone cannot distinguish repeated observations of an unchanged screen.
+  const keep = RequestBudget.historicalScreenshotBudget()
+  const omitted = new Map<string, Set<number>>()
+  const closed = new Set<string>()
+  for (let i = history.length - 1; i >= 0; i--) {
+    const parts = history[i]!.parts
+    for (let j = parts.length - 1; j >= 0; j--) {
+      const part = parts[j]!
+      if (part.type !== "tool" || part.state.status !== "completed" || part.metadata?.origin === "mcp-app") continue
+      if (part.tool === "browser_session" || part.tool === "computer_session") {
+        const control = part.state.metadata?.[part.tool === "browser_session" ? "browser" : "computer"]
+        if (control && typeof control === "object" && "sessionId" in control && typeof control.sessionId === "string") {
+          if (("closed" in control && control.closed === true) || ("destroyed" in control && control.destroyed === true)) {
+            closed.add(control.sessionId)
+          }
+          if ("closedTabId" in control) closed.add(JSON.stringify([control.sessionId, control.closedTabId]))
+        }
+      }
+      if (!part.state.attachments?.length) continue
+      const shots = interactionScreenshots(part.tool, part.state.attachments, part.state.metadata)
+      for (const shot of shots.reverse()) {
+        const active = !shot.sessionId || (!closed.has(shot.sessionId) && !closed.has(JSON.stringify([shot.sessionId, shot.tabId])))
+        // A conversation can have only one active desktop, even across restarts.
+        const owner = shot.surface === "computer" ? part.sessionID : shot.sessionId
+        if (keep(shot.surface, owner, shot.tabId, active)) continue
+        const indexes = omitted.get(part.id) ?? new Set<number>()
+        indexes.add(shot.attachmentIndex)
+        omitted.set(part.id, indexes)
+      }
+    }
+  }
   const batch = cancellableBatch(signal)
   const images = new Map<string, { total: number; remaining: number }>()
   const load = createPreparedImageCache<VerifiedOriginal>("tool", original => original.bytes.length)
   const encoded = new WeakMap<Buffer, string>()
   return {
     batch,
+    omitted,
     observe({ url, mime }: FileReference) {
       if (mediaInputModality(mime) === "image" && attachmentNameFromUrl(url)) {
         const image = images.get(url)

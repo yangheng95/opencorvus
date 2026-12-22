@@ -1,4 +1,5 @@
 import { permissionRequestIdentity as requestIdentity } from "./ledger-facts"
+import { COMPUTER_TOOL, computerSafetyChecks } from "@/provider/computer-tool"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createHash } from "node:crypto"
@@ -130,7 +131,14 @@ export function isWorkspaceAutoAdmitted(
   return false
 }
 
+export function pendingComputerChecks(input: Pick<Request, "providerKind" | "toolName" | "scope">) {
+  if (input.providerKind !== "builtin" || input.toolName !== COMPUTER_TOOL) return []
+  const resource = input.scope.resource as Record<string, unknown>
+  return computerSafetyChecks.parse(resource.pendingSafetyChecks ?? [])
+}
+
 export type InvocationPolicy = {
+  computerApproval?: boolean
   rule: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
   escalationRequiresApproval: boolean
   workspaceAutoAdmitted: boolean
@@ -142,6 +150,7 @@ export function automaticDecision(mode: Mode, policy: InvocationPolicy) {
   if (rule.decision === "deny") return {
     event_type: "denied", actor_id: "permission-rule-policy", decision_scope: "invocation", reason: rule.reason,
   } as const
+  if (policy.computerApproval) return
   if (policy.escalationRequiresApproval) {
     if (Sandbox.replayRoot()) return {
       event_type: "denied", actor_id: "replay-sandbox-policy", decision_scope: "invocation",

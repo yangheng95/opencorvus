@@ -10,9 +10,7 @@ import {
   ComputerUseConfigSchema,
   ComputerUseError,
   type ComputerAction,
-  type ComputerCaptureScope,
   type DiscoveredWindow,
-  type EscalateDesktopReason,
 } from "../../src/computer-use/protocol"
 import {
   assertDesktopPointAllowed,
@@ -28,7 +26,6 @@ import {
   type RawDesktopState,
   type RawWindowRecord,
   type RawWindowState,
-  type RawZoomResult,
 } from "../../src/computer-use/backend"
 import { ComputerUseService } from "../../src/computer-use/service"
 import { Truncate } from "../../src/tool/truncation"
@@ -55,25 +52,17 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
     "  - Button 'Export' [token=el_export]",
     "  - StatusBar 'Ready' [token=el_status]",
   ]
+  const snapshots = new Map<string, string>()
   const executedActions: Array<{ sessionId: string; action: ComputerAction }> = []
-  let escalatedCount = 0
 
   const backend: ComputerBackend = {
-    async startSession(input: { sessionId: string; captureScope: ComputerCaptureScope; agentCursor: boolean }) {
-      const desktopUnlocked = input.captureScope === "desktop"
-      return {
-        driverVersion: "0.12.2-mock",
-        effectiveScope: desktopUnlocked ? "desktop" : "window",
-        desktopUnlocked,
-      }
+    async startSession() {
+      return { driverVersion: "0.84.1" }
     },
-    async escalateSession(_input: { sessionId: string; reason: EscalateDesktopReason; detail?: string }) {
-      escalatedCount += 1
-      return { effectiveScope: "desktop", desktopUnlocked: true }
-    },
+    async getSession() {},
     async endSession() {},
     async healthReport() {
-      return { available: true, driver_version: "0.12.2-mock", platform: process.platform }
+      return { available: true, driver_version: "0.84.1", platform: process.platform }
     },
     async listWindows(input) {
       return windows.filter((w) => {
@@ -88,42 +77,36 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
         { pid: process.pid, app_name: "OpenCorvus" },
       ]
     },
-    async getDesktopAccessibilityTree() {
-      return { windows: windows.length, nodes: 12 }
-    },
     async getWindowState(input): Promise<RawWindowState> {
       const win = windows.find((w) => w.window_id === input.windowId) ?? windows[0]!
       const filtered = input.query
         ? treeLines.filter((line) => line.toLowerCase().includes(input.query!.toLowerCase()))
         : treeLines
+      const nativeSnapshotId = crypto.randomUUID()
+      const tree = filtered.join("\n")
+      snapshots.set(nativeSnapshotId, tree)
+      const diff = input.since && computeAccessibilityDiff(snapshots.get(input.since), tree)
       return {
+        nativeSnapshotId,
+        ...(diff && diff.kind === "diff" ? {
+          sinceStatus: diff.addedLines + diff.removedLines ? "diff" : "no_change", treeDiff: diff.content,
+        } : {}),
         pid: win.pid,
         window_id: win.window_id,
         app_name: win.app_name,
         title: win.title,
-        tree_markdown: filtered.join("\n"),
+        tree_markdown: tree,
         elementCount: 2,
         elements: [
           { element_index: 0, element_token: "el_editor", role: "Edit" },
           { element_index: 1, element_token: "el_save", role: "Button" },
         ],
-        ...(input.includeScreenshot ? { screenshotBase64: TINY_PNG_BASE64, width: 1, height: 1 } : {}),
-      }
-    },
-    async zoom(): Promise<RawZoomResult> {
-      return {
-        screenshotBase64: TINY_PNG_BASE64,
-        width: 1,
-        height: 1,
-        structured: { region: { x1: 0, y1: 0, x2: 100, y2: 100 } },
+        ...(input.includeScreenshot ? { screenshotBase64: TINY_PNG_BASE64 } : {}),
       }
     },
     async getDesktopState(): Promise<RawDesktopState> {
       return {
         display_id: "display:0",
-        platform: process.platform,
-        width: 1920,
-        height: 1080,
         screenshotBase64: TINY_PNG_BASE64,
       }
     },
@@ -142,7 +125,6 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
   return {
     backend,
     executedActions,
-    getEscalatedCount: () => escalatedCount,
     setWindows(next: RawWindowRecord[]) {
       windows = [...next]
     },
@@ -150,7 +132,7 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
 }
 
 describe("Desktop execution lifetime", () => {
-  const target = { pid: 45191, window_id: 403 }
+  const target = { pid: 45191, window_id: "403" }
   const owner = "control-owner"
   const options = { config: {} }
   const action = { kind: "set_value", ...target, element_token: "el_editor", value: "one" } as const
@@ -369,10 +351,10 @@ describe("Desktop execution lifetime", () => {
     await service.disposeAll()
   })
 
-  test("an accepted escalation reports the driver scope without reclaiming human control", async () => {
+  test("takeover during native session verification preserves window authorization", async () => {
     const { service, backend, request } = await attached()
-    const pause = holdNext(backend.escalateSession)
-    backend.escalateSession = pause.run
+    const pause = holdNext(backend.getSession)
+    backend.getSession = pause.run
     const pending = service.session(owner, {
       action: "escalate_desktop", session_id: request.session_id, reason: "no_window_target",
     }, options)
@@ -381,36 +363,34 @@ describe("Desktop execution lifetime", () => {
     pause.release()
     await expect(pending).rejects.toMatchObject({ code: "COMPUTER_RUN_REVOKED" })
     expect(service.statusForConversation(owner)).toMatchObject({
-      ownership: "human", effectiveScope: "desktop", desktopUnlocked: true,
+      ownership: "human", effectiveScope: "window", desktopUnlocked: false,
     })
     await service.disposeAll()
   })
 
-  test("zoom preserves JPEG bytes, actual pixel dimensions and the native attachment type", async () => {
+  test("zoom crops the selected source pixels and retains the original JPEG for inspection", async () => {
     await using fixture = await tmpdir({ git: true })
     await Instance.provide({
       directory: fixture.path,
       fn: async () => {
         const { service, backend, request } = await attached()
         const bytes = await sharp({ create: { width: 73, height: 25, channels: 3, background: "#1256ab" } }).jpeg().toBuffer()
-        backend.zoom = async () => ({ screenshotBase64: bytes.toString("base64"), structured: {} })
-        const input = {
-          ...target, session_id: request.session_id, mode: "zoom" as const,
-          region: { x1: 2, y1: 3, x2: 62, y2: 23 }, include_screenshot: true, diff: false,
-        }
-        const receipt = await service.observe(owner, input, options)
+        const read = backend.getWindowState
+        backend.getWindowState = async input => ({ ...await read(input), screenshotBase64: bytes.toString("base64") })
+        const input = { ...target, session_id: request.session_id, include_screenshot: true, diff: false }
+        const full = await service.observe(owner, { ...input, mode: "window" }, options)
+        const snapshot_id = JSON.parse(full.output.split("\n\n")[0]!).snapshot_id
+        const receipt = await service.observe(owner, {
+          ...input, snapshot_id, mode: "zoom", region: { x1: 2, y1: 3, x2: 62, y2: 23 },
+        }, options)
         const file = receipt.attachments![0]!
-        expect(file).toMatchObject({
-          type: "file", mime: "image/jpeg", filename: expect.stringMatching(/^computer-[a-f0-9]{8}\.jpg$/),
+        expect(JSON.parse(receipt.output)).toMatchObject({
+          width: 60, height: 20, parent_snapshot_id: snapshot_id, screenshot: { attachmentUrl: file.url },
         })
-        expect(JSON.parse(receipt.output)).toMatchObject({ width: 73, height: 25, screenshot: { attachmentUrl: file.url } })
-        const name = file.url.split("/").at(-1)!
-        expect(await AttachmentStore.read(Instance.project.id, name)).toEqual(bytes)
-        expect(await AttachmentStore.readReference(Instance.project.id, name)).toMatchObject({
-          mime: "image/jpeg", filename: file.filename, size: bytes.length,
-        })
-        backend.zoom = async () => ({ screenshotBase64: "YWJj", structured: {} })
-        await expect(service.observe(owner, input, options)).rejects.toMatchObject({ code: "COMPUTER_BACKEND_ERROR" })
+        const source = full.attachments![0]!
+        expect(await AttachmentStore.read(Instance.project.id, source.url.split("/").at(-1)!)).toEqual(bytes)
+        const crop = await AttachmentStore.read(Instance.project.id, file.url.split("/").at(-1)!)
+        expect(await sharp(crop).metadata()).toMatchObject({ format: "png", width: 60, height: 20 })
         await service.disposeAll()
       },
     })
@@ -589,7 +569,7 @@ describe("Desktop execution lifetime", () => {
 
   test("an independent window remains usable after a background action", async () => {
     const first = await attached()
-    const other = await attached({ ...target, window_id: 404 })
+    const other = await attached({ ...target, window_id: "404" })
     const peerWindows = other.backend.listWindows
     other.backend.listWindows = async () => [...await peerWindows(), ...await first.backend.listWindows()]
     await other.service.act(owner, other.request, options)
@@ -599,7 +579,7 @@ describe("Desktop execution lifetime", () => {
 
   test("closing a process retires a peer's observation of its other window", async () => {
     const first = await attached()
-    const other = await attached({ ...target, window_id: 404 })
+    const other = await attached({ ...target, window_id: "404" })
     const ownWindows = first.backend.listWindows
     first.backend.listWindows = async () => [...await ownWindows(), ...await other.backend.listWindows()]
     const closed = await first.service.act(owner, {
@@ -627,7 +607,7 @@ describe("Desktop execution lifetime", () => {
     const [win] = await backend.listWindows()
     const others = [
       { ...win!, pid: target.pid + 1 },
-      { ...win!, window_id: target.window_id + 1 },
+      { ...win!, window_id: "404" },
     ]
     backend.listWindows = async () => [win!, ...others]
     for (const other of others) {
@@ -646,16 +626,12 @@ describe("Desktop execution lifetime", () => {
     await service.disposeAll()
   })
 
-  test("implicit window coordinates reach the driver with the observed target and expire on dispatch", async () => {
-    const { service, request, backend } = await attached()
-    const sent: ComputerAction[] = []
-    backend.executeAction = async ({ action }) => { sent.push(action); return { ok: true } }
+  test("pixel input on a tree-only observation requests screenshot evidence", async () => {
+    const { service, request } = await attached()
     const click = { kind: "click", button: "left", scope: "window", x: 5, y: 5 } as const
-    const batch = { ...request, actions: [click] }
-    await service.act(owner, batch, options)
-    expect(sent).toEqual([{ ...click, ...target, delivery_mode: "background" }])
-    expect(service.statusForConversation(owner)).toMatchObject({ freshObservationRequired: true })
-    await expect(service.act(owner, batch, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    await expect(service.act(owner, { ...request, actions: [click] }, options)).rejects.toMatchObject({
+      code: "STALE_OBSERVATION", details: { observationRequired: true, targetExists: true },
+    })
     await service.disposeAll()
   })
 
@@ -886,7 +862,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
 
     const windows: DiscoveredWindow[] = [
       {
-        window_id: 1,
+        window_id: "1",
         pid: process.pid,
         app_name: "OpenCorvus",
         title: "OpenCorvus Overlay",
@@ -897,7 +873,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
         minimized: false,
       },
       {
-        window_id: 2,
+        window_id: "2",
         pid: 4001,
         app_name: "Notepad",
         title: "Notes",
@@ -910,9 +886,9 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
     ]
 
     const order = (w: DiscoveredWindow) => w.z_index
-    expect(frontmostCandidates(windows, order).map((w) => w.window_id)).toEqual([1])
+    expect(frontmostCandidates(windows, order).map((w) => w.window_id)).toEqual(["1"])
     const mixed = [{ ...windows[0]!, z_index: null }, windows[1]!]
-    expect(frontmostCandidates(mixed, order).map((w) => w.window_id)).toEqual([1, 2])
+    expect(frontmostCandidates(mixed, order).map((w) => w.window_id)).toEqual(["1", "2"])
     expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, mixed, config)).toThrow(ComputerUseError)
     expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, windows, config)).toThrow(ComputerUseError)
     expect(evaluateWindowPolicy({ pid: 4001, appName: "Notepad", title: "Notes" }, config)).toEqual({ allowed: true })
@@ -920,7 +896,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
 
   test("computes Z-order occlusion, incremental AX diffs, and untrusted desktop fencing", () => {
     const target: DiscoveredWindow = {
-      window_id: 10,
+      window_id: "10",
       pid: 4001,
       app_name: "Notepad",
       title: "Notes",
@@ -931,7 +907,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       minimized: false,
     }
     const partialCover: DiscoveredWindow = {
-      window_id: 11,
+      window_id: "11",
       pid: 4002,
       app_name: "Calc",
       title: "Calc",
@@ -943,7 +919,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
     }
     const fullCover: DiscoveredWindow = {
       ...partialCover,
-      window_id: 12,
+      window_id: "12",
       bounds: { x: 0, y: 0, width: 200, height: 200 },
       z_index: 3,
     }
@@ -963,11 +939,11 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
     expect(computeWindowOcclusion(fullCover, [target, fullCover])).toMatchObject({ state: "clear", covered_ratio: 0 })
     expect(computeWindowOcclusion(target, [target])).toMatchObject({ state: "clear", covered_ratio: 0 })
     expect(computeWindowOcclusion(target, [target, partialCover])).toMatchObject({ state: "partial", covered_ratio: 0.5 })
-    const overlapping = { ...partialCover, window_id: 13, bounds: { x: 50, y: -50, width: 100, height: 200 } }
+    const overlapping = { ...partialCover, window_id: "13", bounds: { x: 50, y: -50, width: 100, height: 200 } }
     expect(computeWindowOcclusion(target, [target, partialCover, overlapping])).toMatchObject({
-      state: "partial", covered_ratio: 0.688, covering_windows: [{ window_id: 11 }, { window_id: 13 }],
+      state: "partial", covered_ratio: 0.688, covering_windows: [{ window_id: "11" }, { window_id: "13" }],
     })
-    expect(computeWindowOcclusion(target, [partialCover, { ...partialCover, window_id: 14 }]))
+    expect(computeWindowOcclusion(target, [partialCover, { ...partialCover, window_id: "14" }]))
       .toMatchObject({ state: "partial", covered_ratio: 0.5 })
     expect(computeWindowOcclusion(target, [target, fullCover])).toMatchObject({ state: "occluded", covered_ratio: 1 })
 
@@ -981,7 +957,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
     const fenced = wrapUntrustedDesktopContent({
       appName: "Notepad",
       pid: 4001,
-      windowId: 10,
+      windowId: "10",
       kind: "window_ax_tree",
       body: "- Button 'Save'",
     })
@@ -1088,7 +1064,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
       fn: async () => {
         const mock = createMockBackend([
           {
-            window_id: 101,
+            window_id: "101",
             pid: 4001,
             app_name: "Notepad",
             title: "Notes",
@@ -1098,7 +1074,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
             minimized: false,
           },
           {
-            window_id: 102,
+            window_id: "102",
             pid: process.pid,
             app_name: "OpenCorvus",
             title: "OpenCorvus Studio",
@@ -1115,8 +1091,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         const disc = await service.discover(owner, { action: "list_windows", on_screen_only: false })
         const discJson = JSON.parse(disc.output)
         expect(discJson.windows).toHaveLength(2)
-        const selfWin = discJson.windows.find((w: any) => w.window_id === 102)
-        const notepadWin = discJson.windows.find((w: any) => w.window_id === 101)
+        const selfWin = discJson.windows.find((w: any) => w.window_id === "102")
+        const notepadWin = discJson.windows.find((w: any) => w.window_id === "101")
         expect(selfWin.blocked_reason).toBe("self_control_protected")
         expect(notepadWin.blocked_reason).toBeUndefined()
 
@@ -1129,7 +1105,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
 
         // 3. Observing self window is refused by host self-control fence
         await expect(
-          service.observe(owner, { session_id: sid, mode: "window", pid: process.pid, window_id: 102, include_screenshot: false, diff: false }),
+          service.observe(owner, { session_id: sid, mode: "window", pid: process.pid, window_id: "102", include_screenshot: false, diff: false }),
         ).rejects.toMatchObject({
           code: "COMPUTER_SELF_CONTROL_FORBIDDEN",
         })
@@ -1146,7 +1122,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           session_id: sid,
           mode: "window",
           pid: 4001,
-          window_id: 101,
+          window_id: "101",
           include_screenshot: true,
           diff: false,
         })
@@ -1184,7 +1160,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           session_id: sid,
           mode: "window",
           pid: 4001,
-          window_id: 101,
+          window_id: "101",
           include_screenshot: false,
           diff: true,
         })
@@ -1198,7 +1174,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           reason: "no_window_target",
         })
         expect(JSON.parse(esc.output).desktopUnlocked).toBe(true)
-        expect(mock.getEscalatedCount()).toBe(1)
+        expect(service.statusForConversation(owner).sessionId).toBe(sid)
 
         const desktopObs = await service.observe(owner, {
           session_id: sid,
@@ -1239,11 +1215,11 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         const peer = new ComputerUseService(mock.backend)
         const peerID = JSON.parse((await peer.session("second", { action: "attach" })).output).sessionId
         const peerObserve = async () => peer.observe("second", {
-          session_id: peerID, mode: "window", pid: 4001, window_id: 101, include_screenshot: false, diff: false,
+          session_id: peerID, mode: "window", pid: 4001, window_id: "101", include_screenshot: false, diff: false,
         })
         const peerRequest = {
           session_id: peerID, return_observe: "none" as const,
-          actions: [{ kind: "set_value" as const, pid: 4001, window_id: 101, element_token: "el_editor", value: "update" }],
+          actions: [{ kind: "set_value" as const, pid: 4001, window_id: "101", element_token: "el_editor", value: "update" }],
         }
         await peerObserve()
         await peer.act("second", peerRequest)
@@ -1264,13 +1240,13 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           session_id: sid, observation_digest: latestHeader.observation_digest,
           actions: [screenAction], return_observe: "none" as const,
         }
-        const windowAction = { kind: "set_value", pid: 4001, window_id: 101, element_token: "el_editor", value: "next" } as const
+        const windowAction = { kind: "set_value", pid: 4001, window_id: "101", element_token: "el_editor", value: "next" } as const
         await expect(service.act(owner, { ...screenRequest, actions: [screenAction, windowAction] }))
           .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
         await expect(service.act(owner, { ...screenRequest, actions: [windowAction], snapshot_id: latestHeader.snapshot_id }))
           .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
         await service.observe(owner, {
-          session_id: sid, mode: "window", pid: 4001, window_id: 101, include_screenshot: false, diff: false,
+          session_id: sid, mode: "window", pid: 4001, window_id: "101", include_screenshot: false, diff: false,
         })
         await expect(service.act(owner, screenRequest)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
 

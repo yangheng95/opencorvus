@@ -143,6 +143,16 @@ export type AssistantMessage = {
     cwd: string
     root: string
   }
+  protocol?:
+    | "openai-responses"
+    | "open-responses"
+    | "openai-chat"
+    | "anthropic-messages"
+    | "google-gemini"
+    | "google-interactions"
+    | "bedrock-converse"
+    | "gitlab-agentic"
+    | "gitlab-workflow"
   providerID: string
   role: "assistant"
   sessionID: string
@@ -5022,6 +5032,16 @@ export type Model = {
   api: {
     id: string
     npm: string
+    protocol:
+      | "openai-responses"
+      | "open-responses"
+      | "openai-chat"
+      | "anthropic-messages"
+      | "google-gemini"
+      | "google-interactions"
+      | "bedrock-converse"
+      | "gitlab-agentic"
+      | "gitlab-workflow"
     /**
      * Explicit API base URL, when declared; otherwise the SDK resolves its endpoint.
      */
@@ -5797,6 +5817,16 @@ export type ProviderConfig = {
       provider?: {
         api?: string
         npm?: string
+        protocol?:
+          | "openai-responses"
+          | "open-responses"
+          | "openai-chat"
+          | "anthropic-messages"
+          | "google-gemini"
+          | "google-interactions"
+          | "bedrock-converse"
+          | "gitlab-agentic"
+          | "gitlab-workflow"
       }
       reasoning?: boolean
       release_date?: string
@@ -5823,22 +5853,41 @@ export type ProviderConfig = {
   options?: {
     apiKey?: string
     baseURL?: string
+    body?: {
+      [key: string]: unknown
+    }
+    chunkTimeout?: number | false
+    encoding?: "none" | "gzip" | "zstd"
+    headerTimeout?: number | false
+    headers?: {
+      [key: string]: string
+    }
     /**
      * Enable promptCacheKey for this provider (default false)
      */
     setCacheKey?: boolean
-    /**
-     * Provider inactivity timeout in milliseconds. Minimum and default 300000 (5 minutes), subject to provider-specific ceilings. Set false to disable.
-     */
+    supportsMultiPartToolContent?: boolean
     timeout?: number | false
     [key: string]: unknown
   }
+  protocol?:
+    | "openai-responses"
+    | "open-responses"
+    | "openai-chat"
+    | "anthropic-messages"
+    | "google-gemini"
+    | "google-interactions"
+    | "bedrock-converse"
+    | "gitlab-agentic"
+    | "gitlab-workflow"
   whitelist?: Array<string>
 }
 
 export type ProviderConnectionTestResult = {
   code:
     | "connected"
+    | "PROVIDER_PROTOCOL_UNSUPPORTED"
+    | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
     | "provider_unavailable"
     | "catalog_unreadable"
     | "provider_disabled"
@@ -5897,6 +5946,7 @@ export type ProviderDiscoveryActivationResult = {
   defaultModelID?: string
   defaultModelName?: string
   issues: Array<{
+    code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
     message: string
     modelID?: string
     phase: string
@@ -5932,6 +5982,7 @@ export type ProviderDiscoveryItem = {
 export type ProviderDiscoveryReport = {
   interruptedActivations: Array<ProviderDiscoveryActivationReceipt>
   issues: Array<{
+    code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
     message: string
     modelID?: string
     phase: string
@@ -8491,6 +8542,16 @@ export type VisibleMessage =
         cwd: string
         root: string
       }
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
       providerID: string
       role: "assistant"
       sessionID: string
@@ -9273,6 +9334,7 @@ export type AuthRemoveResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -9312,6 +9374,7 @@ export type AuthSetResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -11966,7 +12029,10 @@ export type ComputerReturnResponses = {
       appName: string
       pid: number
       title: string
-      windowId: number
+      /**
+       * Exact decimal window_id string from computer_discover
+       */
+      windowId: string
     }
     desktopPreserved?: true
     desktopUnlocked: boolean
@@ -12019,7 +12085,10 @@ export type ComputerStatusResponses = {
       appName: string
       pid: number
       title: string
-      windowId: number
+      /**
+       * Exact decimal window_id string from computer_discover
+       */
+      windowId: string
     }
     desktopPreserved?: true
     desktopUnlocked: boolean
@@ -12072,7 +12141,10 @@ export type ComputerTakeoverResponses = {
       appName: string
       pid: number
       title: string
-      windowId: number
+      /**
+       * Exact decimal window_id string from computer_discover
+       */
+      windowId: string
     }
     desktopPreserved?: true
     desktopUnlocked: boolean
@@ -21169,6 +21241,7 @@ export type GlobalProvidersListResponses = {
         [key: string]: string
       }
       issues: Array<{
+        code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
         message: string
         modelID?: string
         phase: string
@@ -21203,6 +21276,16 @@ export type GlobalProvidersDiscoverModelsData = {
     api: string
     apiKey?: string
     npm?: string
+    protocol?:
+      | "openai-responses"
+      | "open-responses"
+      | "openai-chat"
+      | "anthropic-messages"
+      | "google-gemini"
+      | "google-interactions"
+      | "bedrock-converse"
+      | "gitlab-agentic"
+      | "gitlab-workflow"
     providerID?: string
   }
   path?: never
@@ -21372,6 +21455,7 @@ export type GlobalProvidersModelsRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -21404,6 +21488,7 @@ export type GlobalProvidersRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -21508,6 +21593,7 @@ export type GlobalProvidersAuthExecuteResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -21683,6 +21769,7 @@ export type GlobalProvidersOauthCallbackResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -21744,6 +21831,17 @@ export type GlobalProvidersOauthCancelResponse =
 export type GlobalProvidersTestData = {
   body?: {
     modelID?: string
+    npm?: string
+    protocol?:
+      | "openai-responses"
+      | "open-responses"
+      | "openai-chat"
+      | "anthropic-messages"
+      | "google-gemini"
+      | "google-interactions"
+      | "bedrock-converse"
+      | "gitlab-agentic"
+      | "gitlab-workflow"
   }
   path: {
     providerID: string
@@ -28903,6 +29001,7 @@ export type ProviderListResponses = {
       [key: string]: string
     }
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -28950,6 +29049,16 @@ export type ProviderDiscoverModelsData = {
      * Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)
      */
     npm?: string
+    protocol?:
+      | "openai-responses"
+      | "open-responses"
+      | "openai-chat"
+      | "anthropic-messages"
+      | "google-gemini"
+      | "google-interactions"
+      | "bedrock-converse"
+      | "gitlab-agentic"
+      | "gitlab-workflow"
     /**
      * Optional provider ID whose saved auth key may be used
      */
@@ -29139,6 +29248,7 @@ export type ProviderModelsRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -29175,6 +29285,7 @@ export type ProviderRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -29301,6 +29412,7 @@ export type ProviderAuthExecuteResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -29516,6 +29628,7 @@ export type ProviderOauthCallbackResponses = {
    */
   200: {
     issues: Array<{
+      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
       message: string
       modelID?: string
       phase: string
@@ -29580,6 +29693,17 @@ export type ProviderOauthCancelResponse = ProviderOauthCancelResponses[keyof Pro
 export type ProviderTestData = {
   body?: {
     modelID?: string
+    npm?: string
+    protocol?:
+      | "openai-responses"
+      | "open-responses"
+      | "openai-chat"
+      | "anthropic-messages"
+      | "google-gemini"
+      | "google-interactions"
+      | "bedrock-converse"
+      | "gitlab-agentic"
+      | "gitlab-workflow"
   }
   path: {
     /**
@@ -30743,6 +30867,16 @@ export type SessionCommandResponses = {
         cwd: string
         root: string
       }
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
       providerID: string
       role: "assistant"
       sessionID: string
@@ -33486,6 +33620,16 @@ export type SessionPromptResponses = {
         cwd: string
         root: string
       }
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
       providerID: string
       resolvedRole: string
       role: "assistant"

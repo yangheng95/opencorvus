@@ -1,3 +1,4 @@
+import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { resolveAgentModel } from "@/agent/model"
 import { Auth } from "@/auth"
@@ -118,7 +119,7 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
     "Generate exactly one concise Git commit subject for the supplied repository changes. Match the repository's recent subject style when it is consistent. Describe the actual change, use imperative wording, output no quotes, Markdown, body, explanation, or blank line."
   const prompt = ProviderTransform.instructionOptions(model, {
     text: instructions,
-    oauth: auth?.type === "oauth",
+    oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
     options: mergeDeep(
       mergeDeep(ProviderTransform.options({ model, sessionID, providerOptions: provider.options }), model.options),
       helper.options,
@@ -130,6 +131,8 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
     const external = input.signal ?? new AbortController().signal
     const raw = await collectLLMText({
       context: {
+        transport: provider.options,
+        protocol: model.api.protocol,
         sessionID,
         provider: model.providerID,
         model: model.id,

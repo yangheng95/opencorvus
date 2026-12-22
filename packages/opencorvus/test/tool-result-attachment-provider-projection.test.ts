@@ -28,7 +28,7 @@ const openAIModel = {
   api: {
     id: "gpt-5",
     url: "https://api.openai.com/v1",
-    npm: "@ai-sdk/openai",
+    npm: "@ai-sdk/openai", protocol: "openai-responses",
   },
   name: "GPT-5",
   family: "gpt-5",
@@ -628,7 +628,7 @@ describe("tool-result attachment provider projection", () => {
         },
       }))
       const capabilities = { ...openAIModel.capabilities, input: { ...openAIModel.capabilities.input, image: false } }
-      const api = { ...openAIModel.api, npm: "@ai-sdk/openai-compatible" }
+      const api = { ...openAIModel.api, npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" as const }
       for (const [model, reason] of [
         [{ ...openAIModel, capabilities }, "model gpt-5 does not declare image input capability"],
         [{ ...openAIModel, api }, "provider adapter @ai-sdk/openai-compatible has no verified typed image tool-result transport"],
@@ -1408,7 +1408,7 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
     api: {
       id: "deepseek-flash",
       url: "https://api.deepseek.com",
-      npm: "@ai-sdk/openai-compatible",
+      npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" as const,
     },
     name: "DeepSeek V4.1 Flash",
     family: "deepseek",
@@ -1486,7 +1486,7 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
           provider: {
             deepseek: {
               api: "https://api.deepseek.com",
-              npm: "@ai-sdk/openai-compatible",
+              npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" as const,
               options: {
                 apiKey: "test-deepseek-key",
                 fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {

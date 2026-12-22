@@ -1,24 +1,17 @@
-import { Config } from "../config/config"
-import { Env } from "../env"
+import type { Config } from "../config/config"
+import { gzipSync } from "node:zlib"
+import { mergeDeep } from "remeda"
+import { transportTimeouts, type ProviderTransportOptions } from "./protocol"
+import { isResponses, ProviderProtocolError } from "./protocol-resolver"
 import { resolveGoogleVertex } from "./vendor"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
 import { bindProviderRequestContext, type PhysicalRequestContext } from "@/util/provider-response-observation"
-import type { Model } from "./provider-declarations"
-
-const PROVIDER_INACTIVITY_TIMEOUT_MS: Record<string, number> = {
-  "alibaba-coding-plan-cn": 60_000,
-}
+import type { Model, Info } from "./provider-declarations"
 
 export function resolveFetchInactivityMs(providerID: string, configuredTimeout: unknown): number {
-  const providerTimeout = PROVIDER_INACTIVITY_TIMEOUT_MS[providerID]
-  const selectedTimeout =
-    configuredTimeout !== undefined && configuredTimeout !== null
-      ? configuredTimeout
-      : (providerTimeout ?? Config.MIN_PROVIDER_TIMEOUT_MS)
-
-  if (selectedTimeout === false || typeof selectedTimeout !== "number" || selectedTimeout <= 0) return 0
-  const timeout = Math.max(selectedTimeout, Config.MIN_PROVIDER_TIMEOUT_MS)
-  return providerTimeout === undefined ? timeout : Math.min(timeout, providerTimeout)
+  return transportTimeouts(providerID, {
+    timeout: typeof configuredTimeout === "number" || configuredTimeout === false ? configuredTimeout : undefined,
+  }).headerMs
 }
 
 export function resolveFetchProxy(config: Config.Info): string | undefined {
@@ -41,6 +34,11 @@ export function normalizeOpenAIReplayBody(encoded: string, providerID: string): 
   if (!Array.isArray(body.input) || (providerID.includes("azure") && body.store === true)) return encoded
   let changed = false
   for (const item of body.input) {
+    // Stateless computer calls require both the response item and invocation IDs.
+    if (item.type === "computer_call" && item.call_id != null && body.store === false &&
+        (typeof item.id !== "string" || !item.id || typeof item.call_id !== "string" || !item.call_id)) {
+      throw new Error("Missing stateless computer_call identity")
+    }
     if (!replayItemTypes.has(item.type) || !Object.hasOwn(item, "id")) continue
     delete item.id
     changed = true
@@ -62,23 +60,120 @@ export function providerFetchInit(
   return init
 }
 
-function googleVertexVars(options: Record<string, unknown>) {
-  const { project, location } = resolveGoogleVertex(options, "us-central1")
-  const endpoint = location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`
-
-  return {
+export function loadBaseURL(raw: unknown, options: Record<string, unknown>, env: Record<string, string | undefined>) {
+  if (typeof raw !== "string") return undefined
+  const { project, location } = resolveGoogleVertex(options, "global", undefined, env)
+  const vars: Record<string, string | undefined> = {
     GOOGLE_VERTEX_PROJECT: project,
     GOOGLE_VERTEX_LOCATION: location,
-    GOOGLE_VERTEX_ENDPOINT: endpoint,
+    GOOGLE_VERTEX_ENDPOINT:
+      location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`,
   }
+  return raw.replace(/\$\{([^}]+)\}/g, (match, key) => vars[key] ?? env[key] ?? match)
 }
 
-export function loadBaseURL(model: Model, options: Record<string, unknown>) {
-  const raw = options["baseURL"] ?? model.api.url
-  if (typeof raw !== "string") return raw
-  const vars = model.providerID === "google-vertex" ? googleVertexVars(options) : undefined
-  return raw.replace(/\$\{([^}]+)\}/g, (match, key) => {
-    const val = vars?.[String(key) as keyof typeof vars] ?? Env.get(String(key))
-    return val ?? match
-  })
+const protectedHeaders = new Set([
+  "authorization",
+  "proxy-authorization",
+  "api-key",
+  "x-api-key",
+  "x-goog-api-key",
+  "cf-aig-authorization",
+  "cookie",
+  "x-codex-turn-state",
+  "content-length",
+  "content-encoding",
+  "host",
+])
+export function mergeProviderHeaders(...sources: (Record<string, string> | undefined)[]) {
+  const headers = new Headers()
+  for (const source of sources) {
+    for (const [name, value] of Object.entries(source ?? {})) {
+      if (!protectedHeaders.has(name.trim().toLowerCase())) headers.set(name, value)
+    }
+  }
+  return Object.fromEntries(headers)
+}
+
+const protectedFields = new Set([
+  "model",
+  "modelId",
+  "messages",
+  "input",
+  "contents",
+  "instructions",
+  "system",
+  "systemInstruction",
+  "system_instruction",
+  "previous_response_id",
+  "conversation",
+  "stream",
+  "tools",
+  "tool_choice",
+  "toolConfig",
+  "stream_options",
+  "__proto__",
+  "constructor",
+  "prototype",
+])
+
+export function prepareProviderRequest(model: Model, init: BunFetchRequestInit, options: ProviderTransportOptions) {
+  if (init.method !== "POST" || typeof init.body !== "string") return
+  let encoded = init.body
+  if (isResponses(model.api.protocol)) encoded = normalizeOpenAIReplayBody(encoded, model.providerID)
+  if (options.body || model.api.protocol === "open-responses" || model.providerID === "snowflake-cortex") {
+    let body = JSON.parse(encoded)
+    if (options.body) {
+      const overlay = Object.fromEntries(Object.entries(options.body).filter(([key]) => !protectedFields.has(key)))
+      body = mergeDeep(body, overlay)
+    }
+    if (model.api.protocol === "open-responses") {
+      body.store = false
+      body.include = [...new Set([...(Array.isArray(body.include) ? body.include : []), "reasoning.encrypted_content"])]
+    }
+    if (model.providerID === "snowflake-cortex" && "max_tokens" in body) {
+      body.max_completion_tokens = body.max_tokens
+      delete body.max_tokens
+    }
+    encoded = JSON.stringify(body)
+  }
+  const encoding = options.encoding ?? "none"
+  if (encoding === "none") {
+    init.body = encoded
+    return
+  }
+  if (encoding === "gzip") init.body = gzipSync(encoded)
+  else if (encoding === "zstd" && typeof Bun.zstdCompressSync === "function") init.body = Bun.zstdCompressSync(encoded)
+  else throw Object.assign(new Error("unsupported_request_encoding"), { code: "unsupported_request_encoding" })
+  const headers = new Headers(init.headers)
+  headers.delete("content-length")
+  headers.set("content-encoding", encoding)
+  init.headers = headers
+}
+
+export function customOpenAIEndpoint(route: Pick<Model["api"], "protocol" | "url">) {
+  return (
+    route.protocol === "open-responses" ||
+    (route.url !== undefined && (!URL.canParse(route.url) || new URL(route.url).origin !== "https://api.openai.com"))
+  )
+}
+
+/** Discovery and inference select the same configured credential. */
+export function providerCredential(
+  provider?: Pick<Info, "options" | "key">,
+  explicitKey?: string,
+  source?: { kind: string; envVar?: string },
+  route?: Pick<Model["api"], "protocol" | "url">,
+) {
+  if (explicitKey) return { apiKey: explicitKey }
+  const token = provider?.options.authToken
+  if (typeof token === "string" && token) {
+    if (provider?.options.apiKey)
+      throw new ProviderProtocolError("PROVIDER_PROTOCOL_AUTH_CONFLICT", "Select one authentication method")
+    return { authToken: token }
+  }
+  const anonymous =
+    route && customOpenAIEndpoint(route) && source?.kind === "process_env" && source.envVar === "OPENAI_API_KEY"
+  const key = provider?.options.apiKey ?? (anonymous ? undefined : provider?.key)
+  return typeof key === "string" ? { apiKey: key } : {}
 }

@@ -83,8 +83,7 @@ export const AuthRoutes = lazy(() =>
       ),
       async (c) => {
         const providerID = c.req.valid("param").providerID
-        await ProviderAuth.revoke(providerID)
-        await Auth.remove(providerID)
+        await ProviderAuth.disconnect(providerID)
         const issues = await settleProviderRefreshInvalidation([
           { phase: "cache.provider", run: Provider.resetAll },
           { phase: "cache.native-agents", run: NativeAgentRegistryLifecycle.resetAll },

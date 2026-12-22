@@ -4,15 +4,11 @@ import Ajv2019 from "ajv/dist/2019"
 import Ajv2020 from "ajv/dist/2020"
 import { asSchema, jsonSchema, tool, InvalidToolInputError, type ToolExecutionOptions } from "ai"
 import z from "zod"
-import type { Provider } from "../src/provider/provider"
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { SessionLoop } from "../src/session/loop"
 import { Message } from "../src/session/message"
 
-const model = {
-  id: "gpt-6.1-sol",
-  providerID: "openai",
-  api: { id: "gpt-6.1-sol", npm: "@ai-sdk/openai" },
-} as Provider.Model
+const model = toolSchemaModel("gpt-6.1-sol")
 const options = {
   toolCallId: "call_null_value_contract",
   messages: [],

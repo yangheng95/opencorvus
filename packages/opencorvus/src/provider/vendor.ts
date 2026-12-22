@@ -1,51 +1,32 @@
-import { Config } from "../config/config"
+import type { Config } from "../config/config"
 import { Auth } from "../auth"
 import { Env } from "../env"
 import { Installation } from "../installation"
 import os from "os"
-import { GoogleAuth } from "google-auth-library"
 import type { AmazonBedrockProviderSettings } from "@ai-sdk/amazon-bedrock"
-import { createGitLab, VERSION as GITLAB_PROVIDER_VERSION } from "gitlab-ai-provider"
+import { VERSION as GITLAB_PROVIDER_VERSION } from "gitlab-ai-provider"
 import type { ProviderInfo } from "./model-schema"
 
-// Provider loader semantics synchronized from anomalyco/opencode
-// packages/opencode/src/provider/provider.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
-
-import type { LanguageModel } from "ai"
-import type { LanguageModelProvider } from "./provider-declarations"
-export type CustomModelLoader = (sdk: LanguageModelProvider, modelID: string, options?: Record<string, unknown>) => Promise<LanguageModel>
-function callableProvider(value: LanguageModelProvider): value is LanguageModelProvider & ((modelID: string) => LanguageModel) {
-  return typeof value === "function"
-}
-
-function gitLabProvider(value: LanguageModelProvider): value is LanguageModelProvider & Pick<ReturnType<typeof createGitLab>, "agenticChat"> {
-  return "agenticChat" in value && typeof value.agenticChat === "function"
-}
-
-function endpoint(sdk: LanguageModelProvider, method: "chat" | "responses", modelID: string) {
-  const provider: LanguageModelProvider & Partial<Record<typeof method, (id: string) => LanguageModel>> = sdk
-  const load = provider[method]
-  if (!load) throw new TypeError(`Provider is missing ${method}`)
-  return load.call(sdk, modelID)
-}
+export type CustomModelID = (modelID: string, options: Record<string, unknown>) => string
+type Environment = Record<string, string | undefined>
 export type CredentialSource =
   | { kind: "process_env"; envVar: string }
   | { kind: "saved_auth" | "provider_config" | "provider_loader" | "embedded" }
 
-function environmentCredential(...names: string[]) {
+function environmentCredential(env: Environment, ...names: string[]) {
   for (const envVar of names) {
-    const value = Env.get(envVar)
+    const value = env[envVar]
     if (value) return { value, source: { kind: "process_env" as const, envVar } }
   }
 }
 
 export type CustomLoader = (
   provider: ProviderInfo,
-  context?: { config: Config.Info },
+  context: { config: Config.Info; env: Environment },
 ) => Promise<{
   autoload: boolean
   credentialSource?: CredentialSource
-  getModel?: CustomModelLoader
+  modelID?: CustomModelID
   options?: Record<string, unknown>
 }>
 
@@ -53,11 +34,22 @@ export function resolveGoogleVertex(
   options: Record<string, unknown>,
   defaultLocation: "global" | "us-central1",
   metadata?: Record<string, string>,
+  env: Environment = Env.all(),
 ) {
-  const project = (typeof options.project === "string" ? options.project : undefined) ?? metadata?.project ??
-    Env.get("GOOGLE_VERTEX_PROJECT") ?? Env.get("GOOGLE_CLOUD_PROJECT") ?? Env.get("GCP_PROJECT") ?? Env.get("GCLOUD_PROJECT")
-  const location = (typeof options.location === "string" ? options.location : undefined) ?? metadata?.location ??
-    Env.get("GOOGLE_VERTEX_LOCATION") ?? Env.get("GOOGLE_CLOUD_LOCATION") ?? Env.get("VERTEX_LOCATION") ?? defaultLocation
+  const project =
+    (typeof options.project === "string" ? options.project : undefined) ??
+    metadata?.project ??
+    env["GOOGLE_VERTEX_PROJECT"] ??
+    env["GOOGLE_CLOUD_PROJECT"] ??
+    env["GCP_PROJECT"] ??
+    env["GCLOUD_PROJECT"]
+  const location =
+    (typeof options.location === "string" ? options.location : undefined) ??
+    metadata?.location ??
+    env["GOOGLE_VERTEX_LOCATION"] ??
+    env["GOOGLE_CLOUD_LOCATION"] ??
+    env["VERTEX_LOCATION"] ??
+    defaultLocation
   return { project, location }
 }
 
@@ -67,103 +59,84 @@ function googleVertexAnthropicBaseURL(project: string | undefined, location: str
 }
 
 export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
-  async anthropic() {
+  async anthropic(provider, { env }) {
+    const auth = await Auth.get(provider.id)
+    const authToken =
+      auth?.type === "api"
+        ? auth.metadata?.authMethod === "bearer"
+          ? auth.key
+          : undefined
+        : !env.ANTHROPIC_API_KEY
+          ? env.ANTHROPIC_AUTH_TOKEN
+          : undefined
     return {
-      autoload: false,
-      options: {
-        headers: {
-          "anthropic-beta":
-            "claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
-        },
-      },
+      autoload: Boolean(authToken),
+      ...(authToken
+        ? {
+            credentialSource: auth
+              ? { kind: "saved_auth" as const }
+              : { kind: "process_env" as const, envVar: "ANTHROPIC_AUTH_TOKEN" },
+            options: { authToken },
+          }
+        : {}),
     }
   },
-  openai: async () => {
-    return {
-      autoload: false,
-      async getModel(sdk, modelID: string, _options?: Record<string, unknown>) {
-        return endpoint(sdk, "responses", modelID)
-      },
-      options: {},
-    }
-  },
-  azure: async (provider) => {
+  azure: async (provider, { env }) => {
     const auth = await Auth.get(provider.id)
     const resourceName = [
       provider.options?.resourceName,
       auth?.type === "api" || auth?.type === "external" ? auth.metadata?.resourceName : undefined,
-      Env.get("AZURE_RESOURCE_NAME"),
-      Env.get("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME"),
+      env["AZURE_RESOURCE_NAME"],
+      env["AZURE_COGNITIVE_SERVICES_RESOURCE_NAME"],
     ].find((value) => typeof value === "string" && value.trim() !== "")
-    const fallbackEnvKey = !auth && !provider.key ? Env.get("AZURE_COGNITIVE_SERVICES_API_KEY") : undefined
-    if (!resourceName && !provider.options?.baseURL) {
-      return {
-        autoload: false,
-        async getModel() {
-          throw new Error(
-            "AZURE_RESOURCE_NAME is missing; set it with the environment or reconnect Azure with a resource name",
-          )
-        },
-      }
+    const fallbackEnvKey = !auth && !provider.key ? env["AZURE_COGNITIVE_SERVICES_API_KEY"] : undefined
+    if (!resourceName && !provider.options?.baseURL && (auth || provider.key)) {
+      throw new Error("Azure requires a resource name or base URL")
     }
     return {
       autoload: Boolean(fallbackEnvKey),
-      credentialSource: fallbackEnvKey ? { kind: "process_env", envVar: "AZURE_COGNITIVE_SERVICES_API_KEY" } : undefined,
-      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
-        if (options?.["useCompletionUrls"]) {
-          return endpoint(sdk, "chat", modelID)
-        } else {
-          return endpoint(sdk, "responses", modelID)
-        }
-      },
+      credentialSource: fallbackEnvKey
+        ? { kind: "process_env", envVar: "AZURE_COGNITIVE_SERVICES_API_KEY" }
+        : undefined,
       options: {
         resourceName,
         ...(fallbackEnvKey ? { apiKey: fallbackEnvKey } : {}),
       },
     }
   },
-  "azure-cognitive-services": async () => {
-    const resourceName = Env.get("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME")
+  "azure-cognitive-services": async (_, { env }) => {
+    const resourceName = env["AZURE_COGNITIVE_SERVICES_RESOURCE_NAME"]
     return {
       autoload: false,
-      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
-        if (options?.["useCompletionUrls"]) {
-          return endpoint(sdk, "chat", modelID)
-        } else {
-          return endpoint(sdk, "responses", modelID)
-        }
-      },
       options: {
         baseURL: resourceName ? `https://${resourceName}.cognitiveservices.azure.com/openai` : undefined,
       },
     }
   },
   "amazon-bedrock": async (_input, context) => {
-    const config = context?.config ?? (await Config.get())
+    const { config, env } = context
     const providerConfig = config.provider?.["amazon-bedrock"]
 
     const auth = await Auth.get("amazon-bedrock")
 
     const configRegion = providerConfig?.options?.region
     const authRegion = auth?.type === "external" || auth?.type === "api" ? auth.metadata?.region : undefined
-    const envRegion = Env.get("AWS_REGION") ?? Env.get("AWS_DEFAULT_REGION")
+    const envRegion = env["AWS_REGION"] ?? env["AWS_DEFAULT_REGION"]
     const defaultRegion = configRegion ?? authRegion ?? envRegion ?? "us-east-1"
 
     const configProfile = providerConfig?.options?.profile
-    const authProfile = auth?.type === "external" ? auth.metadata?.profile : undefined
-    const envProfile = Env.get("AWS_PROFILE")
+    const authProfile = auth?.type === "external" || auth?.type === "api" ? auth.metadata?.profile : undefined
+    const envProfile = env["AWS_PROFILE"]
     const profile = configProfile ?? authProfile ?? envProfile
 
-    const awsAccessKeyId = Env.get("AWS_ACCESS_KEY_ID")
+    const awsAccessKeyId = env["AWS_ACCESS_KEY_ID"]
 
-    const envToken = process.env.AWS_BEARER_TOKEN_BEDROCK
+    const envToken = env.AWS_BEARER_TOKEN_BEDROCK
     const awsBearerToken = envToken || (auth?.type === "api" ? auth.key : undefined)
 
-    const awsWebIdentityTokenFile = Env.get("AWS_WEB_IDENTITY_TOKEN_FILE")
+    const awsWebIdentityTokenFile = env["AWS_WEB_IDENTITY_TOKEN_FILE"]
 
-    const containerCreds = Boolean(
-      process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI || process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI,
-    )
+    const containerCreds = Boolean(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI || env.AWS_CONTAINER_CREDENTIALS_FULL_URI)
 
     if (!profile && !awsAccessKeyId && !awsBearerToken && !awsWebIdentityTokenFile && !containerCreds)
       return { autoload: false }
@@ -190,13 +163,16 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       autoload: true,
       credentialSource: envToken
         ? { kind: "process_env", envVar: "AWS_BEARER_TOKEN_BEDROCK" }
-        : awsBearerToken || (!configProfile && authProfile) ? { kind: "saved_auth" }
-        : configProfile ? { kind: "provider_config" } : { kind: "provider_loader" },
+        : awsBearerToken || (!configProfile && authProfile)
+          ? { kind: "saved_auth" }
+          : configProfile
+            ? { kind: "provider_config" }
+            : { kind: "provider_loader" },
       options: { ...providerOptions },
-      async getModel(sdk, modelID: string, options?: Record<string, unknown>) {
+      modelID(modelID: string, options) {
         const crossRegionPrefixes = ["global.", "us.", "eu.", "jp.", "apac.", "au."]
         if (crossRegionPrefixes.some((prefix) => modelID.startsWith(prefix))) {
-          return sdk.languageModel(modelID)
+          return modelID
         }
 
         const region = typeof options?.region === "string" ? options.region : defaultRegion
@@ -268,7 +244,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           }
         }
 
-        return sdk.languageModel(modelID)
+        return modelID
       },
     }
   },
@@ -295,8 +271,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       },
     }
   },
-  nvidia: async (_provider, context) => {
-    const config = context?.config ?? (await Config.get())
+  nvidia: async (_provider, { config }) => {
     return {
       autoload: Boolean(config.provider?.nvidia),
       options: {
@@ -319,26 +294,22 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       },
     }
   },
-  "google-vertex": async (provider) => {
+  "google-vertex": async (provider, { env }) => {
     const auth = await Auth.get(provider.id)
-    const authMeta = auth?.type === "external" ? auth.metadata : undefined
-    const expressApiKey =
-      (auth?.type === "api" ? auth.key : undefined) ?? Env.get("GOOGLE_VERTEX_API_KEY")
+    const authMeta = auth?.type === "external" || auth?.type === "api" ? auth.metadata : undefined
+    const expressApiKey = (auth?.type === "api" ? auth.key : undefined) ?? env["GOOGLE_VERTEX_API_KEY"]
 
-    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta)
+    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta, env)
 
     if (expressApiKey) {
       return {
         autoload: true,
-        credentialSource: auth?.type === "api" ? { kind: "saved_auth" } : { kind: "process_env", envVar: "GOOGLE_VERTEX_API_KEY" },
+        credentialSource:
+          auth?.type === "api" ? { kind: "saved_auth" } : { kind: "process_env", envVar: "GOOGLE_VERTEX_API_KEY" },
         options: {
           apiKey: expressApiKey,
           ...(project ? { project } : {}),
           location,
-        },
-        async getModel(sdk, modelID: string) {
-          const id = String(modelID).trim()
-          return sdk.languageModel(id)
         },
       }
     }
@@ -350,27 +321,13 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       options: {
         project,
         location,
-        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-          const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] })
-          const client = await auth.getClient()
-          const token = await client.getAccessToken()
-
-          const headers = new Headers(init?.headers)
-          headers.set("Authorization", `Bearer ${token.token}`)
-
-          return fetch(input, { ...init, headers })
-        },
-      },
-      async getModel(sdk, modelID: string) {
-        const id = String(modelID).trim()
-        return sdk.languageModel(id)
       },
     }
   },
-  "google-vertex-anthropic": async (provider) => {
+  "google-vertex-anthropic": async (provider, { env }) => {
     const auth = (await Auth.get(provider.id)) ?? (await Auth.get("google-vertex"))
-    const authMeta = auth?.type === "external" ? auth.metadata : undefined
-    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta)
+    const authMeta = auth?.type === "external" || auth?.type === "api" ? auth.metadata : undefined
+    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta, env)
     const autoload = Boolean(project)
     if (!autoload) return { autoload: false }
     return {
@@ -380,27 +337,23 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
         location,
         baseURL: googleVertexAnthropicBaseURL(project, location),
       },
-      async getModel(sdk, modelID) {
-        const id = String(modelID).trim()
-        return sdk.languageModel(id)
-      },
     }
   },
-  "sap-ai-core": async () => {
+  "sap-ai-core": async (_, { env }) => {
     const auth = await Auth.get("sap-ai-core")
-    const envKey = process.env.AICORE_SERVICE_KEY
+    const envKey = env.AICORE_SERVICE_KEY
     const envServiceKey = envKey || (auth?.type === "api" ? auth.key : undefined)
-    const deploymentId = process.env.AICORE_DEPLOYMENT_ID
-    const resourceGroup = process.env.AICORE_RESOURCE_GROUP
+    const deploymentId = env.AICORE_DEPLOYMENT_ID
+    const resourceGroup = env.AICORE_RESOURCE_GROUP
 
     return {
       autoload: !!envServiceKey,
-      credentialSource: envKey ? { kind: "process_env", envVar: "AICORE_SERVICE_KEY" } : envServiceKey ? { kind: "saved_auth" } : undefined,
+      credentialSource: envKey
+        ? { kind: "process_env", envVar: "AICORE_SERVICE_KEY" }
+        : envServiceKey
+          ? { kind: "saved_auth" }
+          : undefined,
       options: envServiceKey ? { apiKey: envServiceKey, deploymentId, resourceGroup } : {},
-      async getModel(sdk, modelID: string) {
-        if (!callableProvider(sdk)) throw new TypeError("SAP AI Core requires a callable provider")
-        return sdk(modelID)
-      },
     }
   },
   zenmux: async () => {
@@ -414,16 +367,15 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       },
     }
   },
-  gitlab: async (input, context) => {
+  gitlab: async (input, { config, env }) => {
     const auth = await Auth.get(input.id)
     const instanceUrl =
       (auth?.type === "oauth" ? auth.enterpriseUrl : auth?.type === "api" ? auth.metadata?.instanceUrl : undefined) ||
-      Env.get("GITLAB_INSTANCE_URL") ||
+      env["GITLAB_INSTANCE_URL"] ||
       "https://gitlab.com"
-    const savedKey = auth?.type === "oauth" ? auth.access : auth?.type === "api" ? auth.key : undefined
-    const apiKey = savedKey ?? Env.get("GITLAB_TOKEN")
+    const savedKey = auth?.type === "api" ? auth.key : undefined
+    const apiKey = auth?.type === "oauth" ? undefined : (savedKey ?? env["GITLAB_TOKEN"])
 
-    const config = context?.config ?? (await Config.get())
     const providerConfig = config.provider?.["gitlab"]
 
     const aiGatewayHeaders = {
@@ -433,10 +385,15 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     return {
       autoload: !!apiKey,
-      credentialSource: savedKey !== undefined ? { kind: "saved_auth" } : apiKey ? { kind: "process_env", envVar: "GITLAB_TOKEN" } : undefined,
+      credentialSource:
+        savedKey !== undefined
+          ? { kind: "saved_auth" }
+          : apiKey
+            ? { kind: "process_env", envVar: "GITLAB_TOKEN" }
+            : undefined,
       options: {
         instanceUrl,
-        apiKey,
+        ...(apiKey ? { apiKey } : {}),
         aiGatewayHeaders,
         featureFlags: {
           duo_agent_platform_agentic_chat: true,
@@ -444,36 +401,24 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           ...(providerConfig?.options?.featureFlags || {}),
         },
       },
-      async getModel(sdk, modelID: string) {
-        if (!gitLabProvider(sdk)) throw new TypeError("GitLab agenticChat is required")
-        return sdk.agenticChat(modelID, {
-          aiGatewayHeaders,
-          featureFlags: {
-            duo_agent_platform_agentic_chat: true,
-            duo_agent_platform: true,
-            ...(providerConfig?.options?.featureFlags || {}),
-          },
-        })
-      },
     }
   },
-  "cloudflare-workers-ai": async (input) => {
+  "cloudflare-workers-ai": async (input, { env }) => {
     if (input.options?.baseURL) return { autoload: false }
 
     const auth = await Auth.get(input.id)
-    const accountId = Env.get("CLOUDFLARE_ACCOUNT_ID") || (auth?.type === "api" ? auth.metadata?.accountId : undefined)
+    const accountId = env["CLOUDFLARE_ACCOUNT_ID"] || (auth?.type === "api" ? auth.metadata?.accountId : undefined)
     if (!accountId) {
-      return {
-        autoload: false,
-        async getModel() {
-          throw new Error(
-            "CLOUDFLARE_ACCOUNT_ID is missing. Set it in the environment or reconnect Cloudflare Workers AI.",
-          )
-        },
-      }
+      if (auth) throw new Error("Cloudflare Workers AI requires an account ID")
+      return { autoload: false }
     }
 
-    const environment = environmentCredential("CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN")
+    const environment = environmentCredential(
+      env,
+      "CLOUDFLARE_API_KEY",
+      "CLOUDFLARE_WORKERS_AI_TOKEN",
+      "CLOUDFLARE_API_TOKEN",
+    )
     const apiKey = environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
     return {
       autoload: !!apiKey,
@@ -484,78 +429,60 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           "User-Agent": `opencorvus/${Installation.VERSION} cloudflare-workers-ai (${os.platform()} ${os.release()}; ${os.arch()})`,
         },
       },
-      async getModel(sdk, modelID: string) {
-        return sdk.languageModel(modelID)
-      },
     }
   },
-  "cloudflare-ai-gateway": async (input) => {
-    if (input.options?.baseURL) return { autoload: false }
-
+  "cloudflare-ai-gateway": async (input, { env }) => {
     const auth = await Auth.get(input.id)
-    const accountId = Env.get("CLOUDFLARE_ACCOUNT_ID") || (auth?.type === "api" ? auth.metadata?.accountId : undefined)
-    const gateway = Env.get("CLOUDFLARE_GATEWAY_ID") || (auth?.type === "api" ? auth.metadata?.gatewayId : undefined)
+    const accountId =
+      input.options.accountId ??
+      env["CLOUDFLARE_ACCOUNT_ID"] ??
+      (auth?.type === "api" ? auth.metadata?.accountId : undefined)
+    const gateway =
+      input.options.gatewayId ??
+      env["CLOUDFLARE_GATEWAY_ID"] ??
+      (auth?.type === "api" ? auth.metadata?.gatewayId : undefined)
 
-    if (!accountId || !gateway) {
-      const missing = [!accountId ? "CLOUDFLARE_ACCOUNT_ID" : undefined, !gateway ? "CLOUDFLARE_GATEWAY_ID" : undefined]
-        .filter((value): value is string => Boolean(value))
-        .join(" and ")
-      return {
-        autoload: false,
-        async getModel() {
-          throw new Error(`${missing} missing. Set them in the environment or reconnect Cloudflare AI Gateway.`)
-        },
-      }
-    }
-
-    const environment = environmentCredential("CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN")
-    const apiToken = environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
-    if (!apiToken) {
+    const environment = environmentCredential(env, "CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN")
+    const apiKey = input.options.apiKey ?? environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
+    if (!apiKey && accountId && gateway) {
       throw new Error(
         "CLOUDFLARE_API_TOKEN (or CF_AIG_TOKEN) is required for Cloudflare AI Gateway. " +
           "Set it via environment variable or run `opencorvus auth cloudflare-ai-gateway`.",
       )
     }
-
-    const { createAiGateway } = await import("ai-gateway-provider")
-    const { createUnified } = await import("ai-gateway-provider/providers/unified")
-
-    const metadata = input.options?.metadata
-    const options = {
-      metadata,
-      cacheTtl: input.options?.cacheTtl,
-      cacheKey: input.options?.cacheKey,
-      skipCache: input.options?.skipCache,
-      collectLog: input.options?.collectLog,
-      headers: {
-        "User-Agent": `opencorvus/${Installation.VERSION} cloudflare-ai-gateway (${os.platform()} ${os.release()}; ${os.arch()})`,
-      },
+    if (!apiKey) return { autoload: false }
+    if (!input.options.baseURL && (!accountId || !gateway))
+      throw new Error("Cloudflare AI Gateway requires account and gateway IDs")
+    const headers: Record<string, string> = gateway ? { "cf-aig-gateway-id": gateway } : {}
+    for (const [name, value] of Object.entries({
+      "cf-aig-metadata": input.options.metadata,
+      "cf-aig-cache-ttl": input.options.cacheTtl,
+      "cf-aig-cache-key": input.options.cacheKey,
+      "cf-aig-skip-cache": input.options.skipCache,
+      "cf-aig-collect-log": input.options.collectLog,
+    })) {
+      if (value !== undefined) headers[name] = typeof value === "string" ? value : JSON.stringify(value)
     }
-    const aigateway = createAiGateway({
-      accountId,
-      gateway,
-      apiKey: apiToken,
-      ...(Object.values(options).some((value) => value !== undefined) ? { options } : {}),
-    })
-    const unified = createUnified({ apiKey: apiToken })
-
     return {
       autoload: true,
       credentialSource: environment?.source ?? { kind: "saved_auth" },
-      async getModel(_sdk: unknown, modelID: string, _options?: Record<string, unknown>) {
-        return aigateway(unified(modelID))
+      options: {
+        apiKey,
+        headers,
+        baseURL:
+          input.options.baseURL ??
+          `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(accountId)}/${encodeURIComponent(gateway)}/compat`,
       },
-      options: {},
     }
   },
-  "snowflake-cortex": async (input, context) => {
+  "snowflake-cortex": async (input, { config, env }) => {
     const auth = await Auth.get(input.id)
     const account =
-      Env.get("SNOWFLAKE_ACCOUNT") ??
+      env["SNOWFLAKE_ACCOUNT"] ??
       (auth?.type === "api" ? auth.metadata?.account : undefined) ??
       (auth?.type === "oauth" ? auth.accountId : undefined) ??
       input.options?.account
-    const environment = environmentCredential("SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT")
+    const environment = environmentCredential(env, "SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT")
     const environmentToken = environment?.value
     const apiKeyToken = auth?.type === "api" ? auth.key : undefined
     const oauthToken = auth?.type === "oauth" ? auth.access : undefined
@@ -563,72 +490,20 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const token = environmentToken ?? apiKeyToken ?? oauthToken ?? configToken
 
     if (!account || !token) {
-      const missing = [!account ? "SNOWFLAKE_ACCOUNT" : undefined, !token ? "SNOWFLAKE_CORTEX_TOKEN" : undefined]
-        .filter((value): value is string => Boolean(value))
-        .join(", ")
-      return {
-        autoload: false,
-        async getModel() {
-          throw new Error(`Snowflake Cortex is missing credentials: ${missing}`)
-        },
-      }
+      if (auth || token) throw new Error("Snowflake Cortex requires an account and credential")
+      return { autoload: false }
     }
 
-    const options: Record<string, unknown> = {
+    const options = {
       baseURL: `https://${account}.snowflakecomputing.com/api/v2/cortex/v1`,
-      apiKey: token,
-    }
-    const useOAuthHandler =
-      oauthToken !== undefined &&
-      environmentToken === undefined &&
-      apiKeyToken === undefined &&
-      configToken === undefined
-
-    if (!useOAuthHandler) {
-      options.fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
-        let request = init
-        if (init?.body && typeof init.body === "string") {
-          const body = JSON.parse(init.body)
-          if ("max_tokens" in body) {
-            body.max_completion_tokens = body.max_tokens
-            delete body.max_tokens
-            request = { ...init, body: JSON.stringify(body) }
-          }
-        }
-
-        const response = await fetch(url, request)
-        if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) return response
-
-        const reader = response.body.getReader()
-        const encoder = new TextEncoder()
-        const decoder = new TextDecoder()
-        const stream = new ReadableStream({
-          async pull(controller) {
-            const { done, value } = await reader.read()
-            if (done) {
-              controller.close()
-              return
-            }
-            const text = decoder.decode(value, { stream: true })
-            controller.enqueue(encoder.encode(text.replace(/"role"\s*:\s*""/g, '"role":"assistant"')))
-          },
-          cancel(reason) {
-            return reader.cancel(reason)
-          },
-        })
-        return new Response(stream, {
-          headers: response.headers,
-          status: response.status,
-          statusText: response.statusText,
-        })
-      }
+      ...(oauthToken ? {} : { apiKey: token }),
     }
 
-    const config = context?.config ?? (await Config.get())
     return {
       autoload: Boolean(config.provider?.["snowflake-cortex"]),
-      credentialSource: environment?.source ?? (apiKeyToken !== undefined || oauthToken !== undefined
-        ? { kind: "saved_auth" } : { kind: "provider_config" }),
+      credentialSource:
+        environment?.source ??
+        (apiKeyToken !== undefined || oauthToken !== undefined ? { kind: "saved_auth" } : { kind: "provider_config" }),
       options,
     }
   },

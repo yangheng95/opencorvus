@@ -1,3 +1,4 @@
+import { observationGeometry } from "@/computer-use/geometry"
 import path from "node:path"
 import { z } from "zod"
 import { Config } from "@/config/config"
@@ -105,6 +106,9 @@ export async function resolveBrowserConfig(override?: Config.Info): Promise<Brow
 }
 
 const WorkerScreenshot = z.object({
+  captureId: z.string().min(1).optional(),
+  navigation: z.number().int().nonnegative().optional(),
+  durationMs: z.number().nonnegative().optional(),
   dataBase64: z.string().min(1),
   mimeType: z.literal("image/png"),
   url: z.string().url(),
@@ -116,6 +120,8 @@ async function persistScreenshot(input: unknown, signal: AbortSignal, title: unk
   const dimensions = parsePngDimensions(bytes)
   const ref = await AttachmentStore.write(Instance.project.id, bytes, raw.mimeType, { generatedStem: "browser" }, signal)
   return BrowserScreenshotMaterialized.parse({
+    captureId: raw.captureId, navigation: raw.navigation, durationMs: raw.durationMs,
+    geometry: observationGeometry(dimensions.width, dimensions.height),
     attachmentUrl: ref.url,
     sha: ref.sha,
     mime: "image/png",
@@ -140,7 +146,7 @@ const TabsReceipt = HistoryReceipt.extend({
   session_id: z.string(), active_tab_id: z.string(), mode: z.string(), viewport: ViewportReceipt,
   tabs: z.array(z.object({ tab_id: z.string(), active: z.boolean(), url: z.string(), title: z.string() })),
 })
-const ScreenshotReceipt = PageReceipt.extend({ ...ViewportReceipt.shape, ...WorkerScreenshot.shape })
+const ScreenshotReceipt = PageReceipt.extend(WorkerScreenshot.shape)
 
 function pageInfo(page: z.infer<typeof PageReceipt>) {
   return { sessionId: page.session_id, tabId: page.tab_id, url: page.url, title: page.title }
@@ -330,6 +336,8 @@ export class BrowserUseService {
         browser: {
           sessionId: result.session_id ?? params.session_id,
           action: params.action,
+          ...(result.closed === true ? { closed: true } : {}),
+          ...(typeof result.closed_tab_id === "string" ? { closedTabId: result.closed_tab_id } : {}),
         },
       },
     }
@@ -544,6 +552,10 @@ export class BrowserUseService {
             screenshot: {
               attachmentUrl: materializedScreenshot.attachmentUrl,
               sha: materializedScreenshot.sha,
+              captureId: materializedScreenshot.captureId,
+              navigation: materializedScreenshot.navigation,
+              durationMs: materializedScreenshot.durationMs,
+              geometry: materializedScreenshot.geometry,
               width: materializedScreenshot.width,
               height: materializedScreenshot.height,
             },
@@ -691,6 +703,10 @@ export class BrowserUseService {
             screenshot: {
               attachmentUrl: materializedScreenshot.attachmentUrl,
               sha: materializedScreenshot.sha,
+              captureId: materializedScreenshot.captureId,
+              navigation: materializedScreenshot.navigation,
+              durationMs: materializedScreenshot.durationMs,
+              geometry: materializedScreenshot.geometry,
               width: materializedScreenshot.width,
               height: materializedScreenshot.height,
             },

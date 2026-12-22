@@ -39,7 +39,7 @@ function openAIModel(): Provider.Model {
       input: { text: true, image: false, audio: false, video: false },
       output: { text: true, image: false, audio: false, video: false },
     },
-    api: { id: "openai", npm: "@ai-sdk/openai" },
+    api: { id: "openai", npm: "@ai-sdk/openai", protocol: "openai-responses" },
     options: {},
   } as Provider.Model
 }
@@ -62,7 +62,7 @@ function azureModel(): Provider.Model {
   return {
     ...openAIModel(),
     providerID: "azure",
-    api: { id: "azure-openai", npm: "@ai-sdk/azure" },
+    api: { id: "azure-openai", npm: "@ai-sdk/azure", protocol: "openai-responses" },
   } as Provider.Model
 }
 
@@ -193,7 +193,8 @@ describe("SessionLoop provider Tool execution input", () => {
       const id = "gemini-2.5-flash"
       const baseURL = `http://127.0.0.1:${server.port}/v1beta`
       const google = createGoogleGenerativeAI({ baseURL, apiKey: "local-test-transport" })
-      const model = { ...openAIModel(), id, providerID: "google", api: { id, npm: "@ai-sdk/google", url: baseURL } }
+      const model = { ...openAIModel(), id, providerID: "google",
+        api: { id, npm: "@ai-sdk/google", protocol: "google-gemini" as const, url: baseURL } }
       const choose = SessionLoop.prepareProviderTool({
         name: "choose", source: "extra", model,
         tool: tool({ inputSchema, execute: async value => { calls.push(value); return "selected" } }),

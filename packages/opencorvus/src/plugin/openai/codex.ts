@@ -1,3 +1,4 @@
+import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/openai/codex.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 // OpenCorvus adaptation: product headers, managed OAuth and model-family projection; HTTP transport only.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
@@ -119,7 +120,7 @@ function buildAuthorizeUrl(redirectUri: string, pkce: PkceCodes, state: string):
     id_token_add_organizations: "true",
     codex_cli_simplified_flow: "true",
     state,
-    originator: "opencode",
+    originator: "opencorvus",
   })
   return `${ISSUER}/oauth/authorize?${params.toString()}`
 }
@@ -142,8 +143,6 @@ interface ResolveOpenAICodexOAuthCredentialInput {
   }) => Promise<OpenAICodexOAuthCredential>
   issuer?: string
 }
-
-const refreshPromises = new Map<string, Promise<OpenAICodexOAuthCredential>>()
 
 interface CodexAuthPluginOptions {
   issuer?: string
@@ -209,18 +208,7 @@ async function refreshChatGptToken(input: {
       resource: input.resource,
     }).toString(),
   })
-  if (!response.ok) {
-    const text = await response.text().catch(() => "")
-    try {
-      const parsed = JSON.parse(text) as { error?: unknown }
-      if (parsed?.error === "invalid_grant") {
-        throw new Error("This ChatGPT sign-in has expired or was revoked. Connect again.")
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("ChatGPT sign-in")) throw error
-    }
-    throw new Error(`ChatGPT token refresh failed: ${response.status}`)
-  }
+  if (!response.ok) return ProviderCredentialExchange.rejectRefresh(response)
   return response.json() as Promise<TokenResponse>
 }
 
@@ -274,10 +262,7 @@ async function refreshAccessToken(refreshToken: string, issuer = ISSUER): Promis
       client_id: CLIENT_ID,
     }).toString(),
   })
-  if (!response.ok) {
-    await response.body?.cancel?.().catch(() => undefined)
-    throw new Error(`Token refresh failed: ${response.status}`)
-  }
+  if (!response.ok) return ProviderCredentialExchange.rejectRefresh(response)
   return response.json()
 }
 
@@ -290,63 +275,54 @@ export async function resolveOpenAICodexOAuthCredential(
       providerID: "openai",
       message: "OpenAI Codex OAuth credential is required",
     })
-  if (current.access && current.expires >= Date.now()) return current
+  if (!ProviderCredentialExchange.needsRefresh(current)) return current
 
   const issuer = input.issuer ?? ISSUER
-  const refreshKey = `${issuer}:${current.methodID ?? "codex"}`
-  const pending = refreshPromises.get(refreshKey)
-  if (pending) return await pending
-
-  const refresh = input
-    .refresh({
-      current,
-      exchange: async () => {
-        if (current.methodID === CHATGPT_TOKEN_SHARING_METHOD_ID) {
-          const clientID =
-            typeof current.metadata?.clientID === "string" && current.metadata.clientID.trim()
-              ? current.metadata.clientID
-              : undefined
-          if (!clientID) {
-            throw new Error("This ChatGPT connection has no registered client ID. Connect again.")
-          }
-          const tokens = await refreshChatGptToken({
-            issuer,
-            resource: CHATGPT_RESOURCE,
-            clientID,
-            refreshToken: current.refresh,
-          })
-          return {
-            type: "oauth",
-            methodID: CHATGPT_TOKEN_SHARING_METHOD_ID,
-            refresh: tokens.refresh_token,
-            access: tokens.access_token,
-            expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-            metadata: {
-              ...(current.metadata ?? {}),
-              clientID,
-              scopes: tokens.scope?.split(" ").filter(Boolean) ?? (current.metadata?.scopes as string[] | undefined) ?? [],
-            },
-          }
+  return input.refresh({
+    current,
+    exchange: async () => {
+      if (current.methodID === CHATGPT_TOKEN_SHARING_METHOD_ID) {
+        const clientID =
+          typeof current.metadata?.clientID === "string" && current.metadata.clientID.trim()
+            ? current.metadata.clientID
+            : undefined
+        if (!clientID) {
+          throw new Error("This ChatGPT connection has no registered client ID. Connect again.")
         }
-        const tokens = await refreshAccessToken(current.refresh, issuer)
-        const accountId = extractAccountId(tokens) || current.accountId
+        const tokens = await refreshChatGptToken({
+          issuer,
+          resource: CHATGPT_RESOURCE,
+          clientID,
+          refreshToken: current.refresh,
+        })
         return {
           type: "oauth",
-          ...(current.methodID ? { methodID: current.methodID } : {}),
+          methodID: CHATGPT_TOKEN_SHARING_METHOD_ID,
           refresh: tokens.refresh_token,
           access: tokens.access_token,
           expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-          ...(accountId ? { accountId } : {}),
-          ...(current.enterpriseUrl ? { enterpriseUrl: current.enterpriseUrl } : {}),
-          ...(current.metadata ? { metadata: current.metadata } : {}),
+          metadata: {
+            ...(current.metadata ?? {}),
+            clientID,
+            scopes:
+              tokens.scope?.split(" ").filter(Boolean) ?? (current.metadata?.scopes as string[] | undefined) ?? [],
+          },
         }
-      },
-    })
-    .finally(() => {
-      if (refreshPromises.get(refreshKey) === refresh) refreshPromises.delete(refreshKey)
-    })
-  refreshPromises.set(refreshKey, refresh)
-  return await refresh
+      }
+      const tokens = await refreshAccessToken(current.refresh, issuer)
+      const accountId = extractAccountId(tokens) || current.accountId
+      return {
+        type: "oauth",
+        ...(current.methodID ? { methodID: current.methodID } : {}),
+        refresh: tokens.refresh_token,
+        access: tokens.access_token,
+        expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+        ...(accountId ? { accountId } : {}),
+        ...(current.enterpriseUrl ? { enterpriseUrl: current.enterpriseUrl } : {}),
+        ...(current.metadata ? { metadata: current.metadata } : {}),
+      }
+    },
+  })
 }
 
 const HTML_SUCCESS = OauthCallbackPage.success({ provider: "ChatGPT" })
@@ -361,7 +337,12 @@ const pendingOAuth = new ManagedOAuthCallbackOwner<
 let activeOAuthPort = OAUTH_PORT
 
 function isAddressInUse(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "EADDRINUSE"
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "EADDRINUSE"
+  )
 }
 
 async function bindPortWithRetry(
@@ -510,12 +491,30 @@ export async function CodexAuthPlugin(
   const issuer = options.issuer ?? ISSUER
   const codexApiEndpoint = options.codexApiEndpoint ?? CODEX_API_ENDPOINT
   const chatgptResource = options.chatgptResource ?? CHATGPT_RESOURCE
+  const oauthBase = (auth: Auth.Info) =>
+    isChatGptTokenSharingCredential(auth)
+      ? chatgptResource.replace(/\/+$/, "")
+      : codexApiEndpoint.replace(/\/responses\/?$/, "")
   const jwksUrl = options.jwksUrl ?? `${issuer}/.well-known/jwks.json`
   return {
     provider: {
       id: "openai",
       async models(provider, ctx) {
-        if (ctx.auth?.type !== "oauth") return provider.models
+        const auth = ctx.auth
+        if (auth?.type !== "oauth" || isChatGptTokenSharingCredential(auth)) {
+          const shared = auth?.type === "oauth"
+          return Object.fromEntries(
+            Object.entries(provider.models).map(([id, model]) => [
+              id,
+              {
+                ...model,
+                api: shared
+                  ? { ...model.api, npm: "@ai-sdk/openai", protocol: "openai-responses", url: oauthBase(auth) }
+                  : { ...model.api, url: model.api.url ?? CHATGPT_RESOURCE },
+              },
+            ]),
+          )
+        }
 
         return Object.fromEntries(
           Object.entries(provider.models)
@@ -524,6 +523,7 @@ export async function CodexAuthPlugin(
               modelID,
               {
                 ...model,
+                api: { ...model.api, protocol: "openai-responses", npm: "@ai-sdk/openai", url: oauthBase(auth) },
                 cost: {
                   available: true,
                   input: 0,
@@ -577,19 +577,9 @@ export async function CodexAuthPlugin(
 
         return {
           apiKey: OAUTH_DUMMY_KEY,
+          authProtocol: "openai-responses",
+          baseURL: oauthBase(auth),
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
-            if (init?.headers) {
-              if (init.headers instanceof Headers) {
-                init.headers.delete("authorization")
-                init.headers.delete("Authorization")
-              } else if (Array.isArray(init.headers)) {
-                init.headers = init.headers.filter(([key]) => key.toLowerCase() !== "authorization")
-              } else {
-                delete init.headers["authorization"]
-                delete init.headers["Authorization"]
-              }
-            }
-
             const currentAuth = await resolveOpenAICodexOAuthCredential({
               getAuth,
               refresh: async ({ current, exchange }) =>
@@ -597,39 +587,21 @@ export async function CodexAuthPlugin(
               issuer,
             })
 
-            const headers = new Headers()
-            if (init?.headers) {
-              if (init.headers instanceof Headers) {
-                init.headers.forEach((value, key) => headers.set(key, value))
-              } else if (Array.isArray(init.headers)) {
-                for (const [key, value] of init.headers) {
-                  if (value !== undefined) headers.set(key, String(value))
-                }
-              } else {
-                for (const [key, value] of Object.entries(init.headers)) {
-                  if (value !== undefined) headers.set(key, String(value))
-                }
-              }
-            }
+            const headers = new Headers(init?.headers)
             headers.set("authorization", `Bearer ${currentAuth.access}`)
             if (currentAuth.accountId) {
               headers.set("ChatGPT-Account-Id", currentAuth.accountId)
             }
 
-            const parsed =
-              requestInput instanceof URL
-                ? requestInput
-                : new URL(typeof requestInput === "string" ? requestInput : requestInput.url)
-            const isTokenSharing = currentAuth.methodID === CHATGPT_TOKEN_SHARING_METHOD_ID
-            const isCodexResponses =
-              !isTokenSharing &&
-              (parsed.pathname.includes("/v1/responses") || parsed.pathname.includes("/chat/completions"))
-            const url = isCodexResponses ? new URL(codexApiEndpoint) : parsed
-
-            const sessionId = headers.get("session_id") ?? headers.get("session-id") ?? ""
+            const url = new URL(requestInput instanceof Request ? requestInput.url : requestInput)
+            if (url.href !== oauthBase(currentAuth) + "/responses") {
+              throw new Error("OpenAI OAuth endpoint does not match the active authorization method")
+            }
             const caller = providerRequestContext(init)
+            const sessionId = caller?.affinity ?? caller?.sessionID
+            if (sessionId) setAffinity(headers, sessionId)
             const turnStateBucket =
-              isCodexResponses && currentAuth.accountId && sessionId && caller?.sessionID === sessionId
+              !isChatGptTokenSharingCredential(currentAuth) && currentAuth.accountId && caller
                 ? JSON.stringify([
                     currentAuth.accountId,
                     caller.streamRequest.apiModelID,
@@ -909,17 +881,20 @@ export async function CodexAuthPlugin(
       output.headers.originator = "opencorvus"
       output.headers["User-Agent"] =
         `opencorvus/${Installation.VERSION} (${os.platform()} ${os.release()}; ${os.arch()})`
-      output.headers["session_id"] = input.sessionID
-      output.headers["session-id"] = input.sessionID
-      output.headers["thread-id"] = input.sessionID
-      output.headers["x-client-request-id"] = input.sessionID
+      const headers = new Headers()
+      setAffinity(headers, input.affinity ?? input.sessionID)
+      Object.assign(output.headers, Object.fromEntries(headers))
     },
     "provider.chat.params": async (input, output) => {
       if (input.model.providerID !== "openai") return
       const auth = await Auth.get("openai").catch(() => undefined)
-      if (isChatGptTokenSharingCredential(auth)) return
+      if (auth?.type !== "oauth" || isChatGptTokenSharingCredential(auth)) return
       // Match codex cli
       output.maxOutputTokens = undefined
     },
   }
+}
+
+function setAffinity(headers: Headers, affinity: string) {
+  for (const name of ["session-id", "thread-id", "x-client-request-id"]) headers.set(name, affinity)
 }

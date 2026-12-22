@@ -2,14 +2,15 @@ import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { formatNumber, t, tc } from "../../../utils/i18n"
 import { appStore } from "../../../store/app"
-import { DEFAULT_CUSTOM_PROVIDER_PROTOCOL, validateProviderFormApi } from "../../../services/provider-form"
+import { PROVIDER_ENCODINGS, validateProviderFormApi } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
 import { workLedgerProject } from "../../../services/work-ledger"
-import { providerApiKeyConfigured, providerConnected } from "../../../services/llm"
+import { GOOGLE_AI_PLAN, providerApiKeyConfigured, providerConnected, providerLabel } from "../../../services/llm"
 import { Icon } from "../../ui/Icon"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
+import { Checkbox } from "../../ui/Checkbox"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { DropdownMenu } from "../../ui/DropdownMenu"
 import { Disclosure } from "../../ui/Disclosure"
@@ -30,15 +31,96 @@ import {
   useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  providerStatusTone, connectionResult, connectionSummary, connectionDetails, type ProvidersController,
+  providerStatusTone, type ProvidersController,
   discoveryBadgeTone, discoveryStatusText, discoveryModelCountText,
 } from "./model"
-import { createProviderViewModel, RefreshTimestamp, ProviderMessages } from "./provider-view-model"
+import { createProviderViewModel, RefreshTimestamp, ProviderMessages, ProviderMark, ConnectionFeedback } from "./provider-view-model"
+
+function TransportFields(props: { controller: ProvidersController }) {
+  const { saving, transport, transportError, edit } = props.controller
+  const automatic = () => ({ value: "auto", label: t("provider.form.transport.auto") })
+  return (
+    <>
+      <div class="provider-transport-grid">
+        <For each={["headerTimeout", "chunkTimeout"] as const}>
+          {(key) => {
+            const label = () => t(`provider.form.transport.${key}`)
+            const disabled = () => transport()[key] === false
+            return (
+              <div class="provider-timeout-field">
+                <TextField.Root as="label" invalid={transportError() === key}>
+                  <TextField.Label>{label()}</TextField.Label>
+                  <TextField.Input
+                    disabled={saving() || disabled()}
+                    inputmode="numeric"
+                    placeholder={t(disabled() ? "provider.form.transport.off" : "provider.form.transport.auto")}
+                    value={transport()[key] || ""}
+                    onInput={(event) => edit.transport(key, event.currentTarget.value)}
+                  />
+                </TextField.Root>
+                <Checkbox
+                  disabled={saving()}
+                  checked={disabled()}
+                  aria-label={t("provider.form.transport.disable_named", { name: label() })}
+                  onChange={(checked) => edit.transport(key, checked ? false : "")}
+                >
+                  {t("provider.form.transport.disable")}
+                </Checkbox>
+              </div>
+            )
+          }}
+        </For>
+        <TextField.Root>
+          <TextField.Label>{t("provider.form.transport.encoding")}</TextField.Label>
+          <SelectField
+            disabled={saving()}
+            ariaLabel={t("provider.form.transport.encoding")}
+            value={transport().encoding || "auto"}
+            options={[automatic(), ...PROVIDER_ENCODINGS.map((value) => ({ value, label: t(`provider.form.encoding.${value}`) }))]}
+            onChange={(value) => edit.transport("encoding", PROVIDER_ENCODINGS.find((item) => item === value) ?? "")}
+          />
+        </TextField.Root>
+        <TextField.Root>
+          <TextField.Label>{t("provider.form.transport.multipart")}</TextField.Label>
+          <SelectField
+            disabled={saving()}
+            ariaLabel={t("provider.form.transport.multipart")}
+            value={transport().supportsMultiPartToolContent || "auto"}
+            options={[
+              automatic(),
+              { value: "true", label: t("provider.form.transport.on") },
+              { value: "false", label: t("provider.form.transport.off") },
+            ]}
+            onChange={(value) => edit.transport("supportsMultiPartToolContent",
+              value === "true" || value === "false" ? value : "")}
+          />
+        </TextField.Root>
+      </div>
+      <For each={["headers", "body"] as const}>
+        {(key) => (
+          <TextField.Root as="label" invalid={transportError() === key}>
+            <TextField.Label>{t(`provider.form.transport.${key}`)}</TextField.Label>
+            <AutoGrowTextarea
+              class="provider-models-textarea"
+              disabled={saving()}
+              spellcheck={false}
+              autocomplete="off"
+              rows={2}
+              placeholder={t(`provider.form.transport.${key}_placeholder`)}
+              value={transport()[key]}
+              onInput={(event) => edit.transport(key, event.currentTarget.value)}
+            />
+          </TextField.Root>
+        )}
+      </For>
+    </>
+  )
+}
 
 export function ProvidersView(props: { controller: ProvidersController }) {
   const controller = props.controller
   const {
-    elements, modelsLabelID, protocolOptions, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
+    elements, modelsLabelID, ProtocolSelect, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
     providerNavigation,
   } = createProviderViewModel(controller)
   const {
@@ -47,12 +129,15 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID, setExpandedCatalogProviderID,
     discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
     providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog, retryProviderInfo,
-    handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formNpm, formEnvKey,
-    formApiKey, formModels, edit, formApiValidation, apiInvalid, startAdd, startEdit, formProviderId,
+    handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formEnvKey,
+    formApiKey, formModels, modelIDs, edit, formApiValidation, apiInvalid, transportError, startAdd, startEdit, formProviderId,
     handleDiscoverModels, handleSave, apiKeyPlaceholder, handleDelete, closeProviderForm, providerEntries,
     catalogEntries, filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch,
     configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
   } = controller
+  const authLabel = (id: string) => id === GOOGLE_AI_PLAN
+    ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
+    : t("llm.auth_connect")
 
   return (
     <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
@@ -337,16 +422,12 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                       interactive
                     >
                       <div class="provider-row-main">
-                        <span
-                          class="provider-row-mark"
-                          data-tone={discoveryBadgeTone(item.status)}
-                          aria-hidden="true"
-                        >
-                          {(item.providerName || item.providerID).slice(0, 1).toUpperCase()}
-                        </span>
+                        <ProviderMark id={item.providerID} name={item.providerName} tone={discoveryBadgeTone(item.status)} />
                         <div class="provider-row-copy">
                           <div class="provider-row-title-line">
-                            <strong class="provider-row-title">{item.providerName}</strong>
+                            <strong class="provider-row-title">
+                              {item.providerID === GOOGLE_AI_PLAN ? providerLabel(item.providerID) : item.providerName}
+                            </strong>
                             <span class="provider-row-id">{item.providerID}</span>
                             <Badge class="provider-auth-status" size="sm" tone={discoveryBadgeTone(item.status)}>
                               {discoveryStatusText(item.status)}
@@ -371,7 +452,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               )}
                             </Show>
                             <Show when={item.action.kind === "provider_auth" ? item.action.methodLabel : ""}>
-                              {(method) => <span>{method()}</span>}
+                              {(method) => <span>{item.providerID === GOOGLE_AI_PLAN ? t("provider.google_ai_plan.hint") : method()}</span>}
                             </Show>
                             <Show when={modelCountLabel()}>
                               {(label) => <span class="provider-model-count">{label()}</span>}
@@ -406,7 +487,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             data-ui="provider-discovery-settings-auth"
                             onClick={() => void authenticateDiscoveredProvider(item)}
                           >
-                            {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                            {busy() ? t("discovery.action.authenticating")
+                              : item.providerID === GOOGLE_AI_PLAN ? authLabel(item.providerID) : t("discovery.action.authenticate")}
                           </Button>
                         ) : item.action.kind === "use_model" ? (
                           <Button
@@ -455,13 +537,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <span
-                            class="provider-row-mark"
-                            data-tone={providerStatusTone(row().status?.tone)}
-                            aria-hidden="true"
-                          >
-                            {(row().name || providerID).slice(0, 1).toUpperCase()}
-                          </span>
+                          <ProviderMark id={providerID} name={row().name} tone={providerStatusTone(row().status?.tone)} />
                           <div class="provider-row-copy">
                             <div class="provider-row-title-line">
                               <strong class="provider-row-title">{row().name}</strong>
@@ -498,11 +574,11 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               size="md"
                               tone="neutral"
                               onClick={() => void handleAuth(providerID)}
-                              disabled={authing().has(providerID)}
+                              disabled={authing().has(providerID) || disconnecting().has(providerID)}
                               title={t("llm.auth_connect_title")}
                               data-testid={`provider-auth-${providerID}`}
                             >
-                              {authing().has(providerID) ? t("common.loading") : t("llm.auth_connect")}
+                              {authing().has(providerID) ? t("common.loading") : authLabel(providerID)}
                             </Button>
                           </Show>
                           <Show when={row().canDisconnect}>
@@ -514,7 +590,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               label={t("llm.auth_disconnect_title")}
                               armedDescription={t("llm.auth_disconnect_armed", { name: row().name })}
                               onConfirm={() => void handleDisconnect(providerID)}
-                              disabled={disconnecting().has(providerID)}
+                              disabled={disconnecting().has(providerID) || authing().has(providerID)}
                               data-testid={`provider-disconnect-${providerID}`}
                               confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
                             >
@@ -565,20 +641,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         <div class="provider-row-key">
                           <ApiKeyEditor providerId={providerID} />
                         </div>
-                        <Show when={testResults().get(providerID)}>
-                          {(result) => (
-                            <Feedback
-                              class="provider-connection-feedback"
-                              tone={connectionResult(result())?.ok ? "success" : "error"}
-                              details={connectionDetails(result())}
-                            >
-                              {t(connectionSummary(result()))}
-                              <Show when={connectionResult(result())?.modelID}>
-                                {" · "}
-                                {connectionResult(result())?.modelID}
-                              </Show>
-                            </Feedback>
-                          )}
+                        <Show when={!testResults().get(providerID)?.targetModelID && testResults().get(providerID)}>
+                          {(result) => <ConnectionFeedback observation={result()} />}
                         </Show>
                         <Show when={row().modelSummaryText}>
                           {(summary) => (
@@ -624,28 +688,24 @@ export function ProvidersView(props: { controller: ProvidersController }) {
 
             <TextField.Root>
               <TextField.Label>{t("provider.form.protocol_label")}</TextField.Label>
-              <SelectField
-                disabled={saving()}
-                value={formNpm() || DEFAULT_CUSTOM_PROVIDER_PROTOCOL}
-                options={protocolOptions()}
-                ariaLabel={t("provider.form.protocol_label")}
-                testid="provider-form-protocol"
-                onChange={edit.npm}
-                optionData={(option) => ({ "data-value": option.value })}
-              />
+              <ProtocolSelect />
             </TextField.Root>
 
-            <TextField.Root as="label">
-              <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
-              <TextField.Input
-                disabled={saving()}
-                type="password"
-                autocomplete="off"
-                placeholder={apiKeyPlaceholder(editing() ?? undefined)}
-                value={formApiKey()}
-                onInput={(e) => edit.apiKey(e.currentTarget.value)}
-              />
-            </TextField.Root>
+            <Show when={formProviderId() !== GOOGLE_AI_PLAN} fallback={
+              <TextField.Description>{t("provider.google_ai_plan.hint")}</TextField.Description>
+            }>
+              <TextField.Root as="label">
+                <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
+                <TextField.Input
+                  disabled={saving()}
+                  type="password"
+                  autocomplete="off"
+                  placeholder={apiKeyPlaceholder(editing() ?? undefined)}
+                  value={formApiKey()}
+                  onInput={(e) => edit.apiKey(e.currentTarget.value)}
+                />
+              </TextField.Root>
+            </Show>
 
             <Disclosure.Root class="provider-advanced-fields" variant="surface">
               <Disclosure.Trigger class="provider-advanced-summary">
@@ -690,8 +750,12 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                     onInput={(e) => edit.envKey(e.currentTarget.value)}
                   />
                 </TextField.Root>
+                <TransportFields controller={controller} />
               </Disclosure.Content>
             </Disclosure.Root>
+            <Show when={transportError()}>
+              {(field) => <Feedback tone="error">{t(`provider.form.transport.invalid.${field()}`)}</Feedback>}
+            </Show>
 
             <TextField.Root>
               <div class="provider-model-field-head">
@@ -714,8 +778,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 disabled={saving()}
                 class="provider-models-textarea"
                 aria-labelledby={modelsLabelID}
-                rows={4}
-                placeholder={"gpt-5.4-mini\nqwen3-next:80b"}
+                rows={2}
+                placeholder={t("provider.form.models_placeholder")}
                 value={formModels()}
                 onInput={(e) => edit.models(e.currentTarget.value)}
               />
@@ -723,6 +787,47 @@ export function ProvidersView(props: { controller: ProvidersController }) {
 
             <Show when={discoveredModelCount() !== null}>
               <Feedback tone="success">{tc("provider.form.discover.success", discoveredModelCount()!)}</Feedback>
+            </Show>
+
+            <Show when={modelIDs().length}>
+              <p class="provider-form-hint">{t("provider.form.model_test_hint")}</p>
+              <div class="provider-model-list" role="group" aria-label={t("provider.form.model_protocols")}>
+                <For each={modelIDs()}>
+                  {(id) => (
+                    <div class="provider-model-row">
+                      <span class="provider-model-id" title={id}>{id}</span>
+                      <ProtocolSelect modelID={id} />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
+                        title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
+                        aria-label={t("provider.form.model_test", { id })}
+                        onClick={() => void handleTest(editing(), id)}
+                      >
+                        {t(testing().get(editing()) === id ? "provider.test.testing" : "provider.test.button")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        disabled={saving()}
+                        aria-label={t("provider.form.model_remove", { id })}
+                        title={t("provider.form.model_remove", { id })}
+                        onClick={() => edit.models(modelIDs().filter((item) => item !== id).join("\n"))}
+                      >
+                        <Icon name="close" size="compact" />
+                      </Button>
+                      <Show when={testResults().get(editing())?.targetModelID === id && testResults().get(editing())}>
+                        {(result) => <ConnectionFeedback observation={result()} />}
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </div>
             </Show>
 
             <Show when={formError()}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
@@ -737,7 +842,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 size="md"
                 tone="accent"
                 onClick={handleSave}
-                disabled={saving() || !formProviderId() || !formApiValidation().ok}
+                disabled={saving() || !formProviderId() || !formApiValidation().ok || !!transportError()}
               >
                 {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
               </Button>
@@ -762,13 +867,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <span
-                            class="provider-row-mark"
-                            data-tone={providerStatusTone(provider().status?.tone)}
-                            aria-hidden="true"
-                          >
-                            {(provider().name || providerID).slice(0, 1).toUpperCase()}
-                          </span>
+                          <ProviderMark id={providerID} name={provider().name} tone={providerStatusTone(provider().status?.tone)} />
                           <div class="provider-row-copy">
                             <div class="provider-row-title-line">
                               <strong class="provider-row-title">{provider().name}</strong>
@@ -835,11 +934,11 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     size="md"
                                     tone="neutral"
                                     onClick={() => void handleAuth(providerID)}
-                                    disabled={authing().has(providerID)}
+                                    disabled={authing().has(providerID) || disconnecting().has(providerID)}
                                     title={t("llm.auth_connect_title")}
                                     data-testid={`provider-auth-${providerID}`}
                                   >
-                                    {authing().has(providerID) ? t("common.loading") : t("llm.auth_connect")}
+                                    {authing().has(providerID) ? t("common.loading") : authLabel(providerID)}
                                   </Button>
                                 </Show>
                                 <Show
@@ -855,7 +954,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     label={t("llm.auth_disconnect_title")}
                                     armedDescription={t("llm.auth_disconnect_armed", { name: provider().name })}
                                     onConfirm={() => void handleDisconnect(providerID)}
-                                    disabled={disconnecting().has(providerID)}
+                                    disabled={disconnecting().has(providerID) || authing().has(providerID)}
                                     data-testid={`provider-disconnect-${providerID}`}
                                     confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
                                   >

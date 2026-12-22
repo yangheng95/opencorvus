@@ -30,7 +30,7 @@ export type PluginCredentials = {
     current: OAuthCredential
     exchange(): Promise<OAuthCredential>
   }): Promise<OAuthCredential>
-  /** Update non-secret API credential metadata without exposing auth.set. */
+  /** Update non-secret API or OAuth credential metadata without exposing auth.set. */
   updateApiMetadata(input: {
     providerID: string
     generation: string
@@ -225,11 +225,16 @@ export type AuthOAuthResult = {
 )
 
 export type ProviderHookContext = {
+  sourceModels?: Record<string, Model>
   auth?: Auth
   credentialGeneration?: string
 }
 
 export type ProviderHook = {
+  /** Catalog input for a derived provider. */
+  sourceProvider?: string
+  /** Remote model projections are excluded from local credential scans. */
+  remoteModels?: boolean
   id: string
   /** Optional base Provider declaration when the provider is not present in the bundled catalog snapshot. */
   register?: () => Omit<Provider, "models"> & { models?: Record<string, Model> }

@@ -1,3 +1,4 @@
+import { DEFAULT_HEADER_TIMEOUT_MS, ProviderTransportOptions } from "../provider/protocol"
 import { SandboxModeSchema as SandboxMode } from "@/sandbox/mode"
 import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
@@ -366,7 +367,7 @@ export const Channel = z.object(ChannelShape).strict().meta({
   ref: "ChannelConfig",
 })
 
-export const MIN_PROVIDER_TIMEOUT_MS = 300_000
+export const MIN_PROVIDER_TIMEOUT_MS = DEFAULT_HEADER_TIMEOUT_MS
 
 export const Provider = ModelsDev.Provider.partial()
   .extend({
@@ -396,15 +397,8 @@ export const Provider = ModelsDev.Provider.partial()
         apiKey: z.string().optional(),
         baseURL: z.string().optional(),
         setCacheKey: z.boolean().optional().describe("Enable promptCacheKey for this provider (default false)"),
-        timeout: z
-          .union([
-            z.number().int().min(MIN_PROVIDER_TIMEOUT_MS),
-            z.literal(false).describe("Disable timeout for this provider entirely."),
-          ])
-          .optional()
-          .describe(
-            `Provider inactivity timeout in milliseconds. Minimum and default ${MIN_PROVIDER_TIMEOUT_MS} (5 minutes), subject to provider-specific ceilings. Set false to disable.`,
-          ),
+        ...ProviderTransportOptions.shape,
+        supportsMultiPartToolContent: z.boolean().optional(),
       })
       .catchall(z.any())
       .optional(),

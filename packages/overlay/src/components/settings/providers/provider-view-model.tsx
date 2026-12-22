@@ -1,15 +1,44 @@
 import { Feedback } from "../../ui/Feedback"
-import { createMemo, createUniqueId, For } from "solid-js"
+import { createMemo, createUniqueId, For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { preciseStamp } from "../../../utils/time"
 import { useNowTick } from "../../../services/clock"
-import { CUSTOM_PROVIDER_PROTOCOLS } from "../../../services/provider-form"
+import { CUSTOM_PROVIDER_PROTOCOLS, type LanguageProtocol } from "../../../services/provider-form"
+import { GOOGLE_AI_PLAN, providerAuthMethods } from "../../../services/llm"
 import { Button } from "../../ui/Button"
+import { Icon } from "../../ui/Icon"
 import { createSearchResultNavigation } from "../../ui/SearchField"
-import type { SelectFieldOption } from "../../ui/SelectField"
+import { SelectField, type SelectFieldOption } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
 import { Tooltip } from "../../ui/Tooltip"
-import { type ProviderFeedback, formatRelative, protocolDisplayLabel, type ProvidersController } from "./model"
+import {
+  type ProviderFeedback, formatRelative, protocolDisplayLabel, type ProvidersController,
+  connectionDetails, connectionResult, connectionSummary, type ProviderTestObservation,
+} from "./model"
+
+export function ProviderMark(props: { id: string; name: string; tone: string }) {
+  return (
+    <span class="provider-row-mark" data-tone={props.tone} aria-hidden="true">
+      <Show when={props.id === GOOGLE_AI_PLAN} fallback={(props.name || props.id).slice(0, 1).toUpperCase()}>
+        <Icon name="avatar-assistant" />
+      </Show>
+    </span>
+  )
+}
+
+export function ConnectionFeedback(props: { observation: ProviderTestObservation }) {
+  const result = () => connectionResult(props.observation)
+  return (
+    <Feedback
+      class="provider-connection-feedback"
+      tone={result()?.ok ? "success" : "error"}
+      details={connectionDetails(props.observation)}
+    >
+      {t(connectionSummary(props.observation))}
+      <Show when={result()?.modelID || props.observation.targetModelID}>{(id) => <> · {id()}</>}</Show>
+    </Feedback>
+  )
+}
 
 export function RefreshTimestamp(props: {
   value: number
@@ -45,27 +74,55 @@ export function ProviderMessages(props: { messages: ProviderFeedback[]; testID?:
 
 export function createProviderViewModel(controller: ProvidersController) {
   const {
-    refs, savingKey, formNpm, apiKeyPlaceholder, apiKeyInput, setApiKeyInput, handleSaveApiKey, visibleProviderCount,
+    refs, savingKey, formProtocol, modelProtocols, edit, saving, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
+    handleSaveApiKey, visibleProviderCount,
   } = controller
   const modelsLabelID = createUniqueId()
   const elements: {
     panel?: HTMLDivElement
   } = {}
-  const protocolOptions = createMemo<SelectFieldOption[]>(() => {
-    const options: SelectFieldOption[] = CUSTOM_PROVIDER_PROTOCOLS.map((value) => ({
-      value,
-      label: protocolDisplayLabel(value),
-      description: value,
-    }))
-    const current = formNpm().trim()
-    if (current && !options.some((option) => option.value === current)) {
-      options.push({ value: current, label: current })
-    }
-    return options
-  })
+  const protocolOption = (value: LanguageProtocol) => ({ value, label: protocolDisplayLabel(value), description: value })
+  const protocolOptions = createMemo(() => CUSTOM_PROVIDER_PROTOCOLS.map(protocolOption))
+  const modelOptions = createMemo<SelectFieldOption[]>(() => [
+    { value: "inherit", label: t("provider.form.protocol.inherit"), description: protocolDisplayLabel(formProtocol()) },
+    ...protocolOptions(),
+  ])
+
+  function ProtocolSelect(props: { modelID?: string }) {
+    const current = () => props.modelID ? modelProtocols().get(props.modelID) : formProtocol()
+    const options = createMemo(() => {
+      const list = props.modelID ? modelOptions() : protocolOptions()
+      const value = current()
+      return value && !list.some((option) => option.value === value) ? [...list, protocolOption(value)] : list
+    })
+    return (
+      <SelectField
+        disabled={saving()}
+        value={current() ?? "inherit"}
+        options={options()}
+        ariaLabel={props.modelID
+          ? t("provider.form.model_protocol", { id: props.modelID })
+          : t("provider.form.protocol_label")}
+        testid={props.modelID ? undefined : "provider-form-protocol"}
+        onChange={(value) => {
+          const protocol = CUSTOM_PROVIDER_PROTOCOLS.find((item) => item === value)
+          if (props.modelID) edit.modelProtocol(props.modelID, protocol)
+          else if (protocol) edit.protocol(protocol)
+        }}
+        optionData={(option) => ({ "data-value": option.value })}
+      />
+    )
+  }
 
   function ApiKeyEditor(props: { providerId: string }) {
     const id = () => props.providerId
+    if (id() === GOOGLE_AI_PLAN) {
+      return (
+        <p class="provider-form-hint">
+          {t(providerAuthMethods(id()).length ? "provider.google_ai_plan.hint" : "provider.google_ai_plan.unavailable")}
+        </p>
+      )
+    }
     return (
       <div class="provider-api-key-row">
         <TextField.Root as="label" class="provider-api-key-field">
@@ -106,7 +163,7 @@ export function createProviderViewModel(controller: ProvidersController) {
   })
 
   return {
-    elements, modelsLabelID, protocolOptions, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
+    elements, modelsLabelID, ProtocolSelect, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
     providerNavigation,
   }
 }

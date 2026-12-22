@@ -1,16 +1,12 @@
 import { expect, test } from "bun:test"
 import Ajv from "ajv"
 import { asSchema, type ToolExecutionOptions } from "ai"
-import type { Provider } from "../src/provider/provider"
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { SessionLoop } from "../src/session/loop"
 import { ProviderSchema } from "../src/provider/schema"
 import { Message } from "../src/session/message"
 
-const model = {
-  id: "gpt-6.1-sol",
-  providerID: "openai",
-  api: { id: "gpt-6.1-sol", npm: "@ai-sdk/openai" },
-} as Provider.Model
+const model = toolSchemaModel("gpt-6.1-sol")
 const options = {
   toolCallId: "call_literal_schema_contract",
   messages: [],

@@ -269,19 +269,15 @@ test("P1-07 a borrowed context retains its browser and releases the client's tra
 test("P1-08 metadata failure compensates startup, destroy retains a failed native end for retry", async () => {
   const backend = new NativeCuaComputerBackend()
   const ended: string[] = []
-  const identity = { new: (x: unknown) => x }
   let phase = 0
   Object.assign(backend, {
     driverPromise: Promise.resolve({
-      sdk: {
-        StartSessionInput: identity,
-        EndSessionInput: identity,
-        CaptureScope: {},
-        EffectiveScope: { Desktop: "desktop" },
-      },
       driver: {
-        async startSession() {
-          return { state: { effectiveScope: "window", desktopUnlocked: false } }
+        async setAgentCursorEnabled({ enabled }: { enabled: boolean }) {
+          return { isError: false, text: String(enabled) }
+        },
+        async startSession({ session }: { session: string }) {
+          return { active: true, revived: false, state: { session } }
         },
         async metadata() {
           if (!phase++) throw new Error("metadata unavailable")
@@ -295,7 +291,7 @@ test("P1-08 metadata failure compensates startup, destroy retains a failed nativ
     }),
   })
   await expect(
-    backend.startSession({ sessionId: "partial", agentCursor: false, captureScope: "window" }),
+    backend.startSession({ sessionId: "partial", agentCursor: false }),
   ).rejects.toThrow("metadata unavailable")
   const service = new ComputerUseService(backend)
   const options = { config: {} }

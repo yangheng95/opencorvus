@@ -149,7 +149,7 @@ describe("Metric scorer exact evidence runtime", () => {
         name: "getModel",
         input: { providerID: "exact-provider", modelID: "exact-model", options: { config } },
       },
-      { name: "getLanguage", input: { model, options: { config } } },
+      { name: "getLanguage", input: { model, options: { config, requestContext: { origin: "agent" } } } },
       { name: "getProvider", input: { providerID: "exact-provider", options: { config } } },
       { name: "getAuth", input: "exact-provider" },
       { name: "wrapModel", input: { language, model } },
@@ -267,6 +267,8 @@ describe("Metric scorer exact evidence runtime", () => {
       expect(language.doStreamCalls[0]!.providerOptions).toEqual({
         openai: {
           store: false,
+          include: ["reasoning.encrypted_content"],
+          reasoningSummary: "auto",
           promptCacheKey: "session-production-judge",
           reasoningEffort: "low",
           ...(oauth ? { instructions: ProviderTransform.OPENAI_OAUTH_BASE_INSTRUCTIONS } : {}),

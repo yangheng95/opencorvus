@@ -130,7 +130,7 @@ export namespace ProviderAccountUsage {
       const credential = await resolveOpenAICodexOAuthCredential({
         getAuth: () => Auth.get("openai"),
         refresh: ({ current, exchange }) =>
-          ProviderCredentialExchange.refresh({ providerID: "openai", current, exchange }),
+          ProviderCredentialExchange.refreshCredential({ providerID: "openai", current, exchange }),
       })
       signal?.throwIfAborted()
       const headers = new Headers({

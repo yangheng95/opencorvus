@@ -1,9 +1,14 @@
+import { ObservationGeometrySchema } from "@/computer-use/geometry"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { z } from "zod"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { parsePngDimensions } from "./execution"
 
 export const BrowserScreenshotMaterialized = z.object({
+  captureId: z.string().min(1).optional(),
+  navigation: z.number().int().nonnegative().optional(),
+  durationMs: z.number().nonnegative().optional(),
+  geometry: ObservationGeometrySchema.optional(),
   attachmentUrl: z.string().refine(url => !!AttachmentStore.nameFromUrl(url)),
   mime: z.literal("image/png"),
   bytes: z.number().int().positive(),

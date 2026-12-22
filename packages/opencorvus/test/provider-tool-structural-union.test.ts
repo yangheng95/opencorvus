@@ -4,7 +4,7 @@ import Ajv from "ajv"
 import { asSchema, jsonSchema } from "ai"
 import { materializeToolExecutionInput } from "../src/provider/tool-execution-input"
 import { ProviderSchema } from "../src/provider/schema"
-import type { Provider } from "../src/provider/provider"
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { MemoryTool } from "../src/tool/memory"
 import { ReadTool } from "../src/tool/read"
 import { WorkArtifactAuthorTool, WorkArtifactInspectTool, WorkArtifactValidateTool } from "../src/tool/work-artifact"
@@ -18,8 +18,8 @@ const target = z
 const input = z.union([target.extend({ content: z.string() }), target.extend({ attachmentUrl: z.string() })])
 
 test("one original schema serves repeated strict inputs while each invocation validates its own value", async () => {
-  const strict = { id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } as Provider.Model
-  const loose = { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } } as Provider.Model
+  const strict = toolSchemaModel("gpt-6.2-sol")
+  const loose = toolSchemaModel("other", "other", "@ai-sdk/openai-compatible")
   const conversions: string[] = []
   const declaration = (kind: string) => ({
     "~standard": {
@@ -50,9 +50,7 @@ test("one original schema serves repeated strict inputs while each invocation va
 })
 
 test("a lazy tool uses the current declaration at each binding and retains its own validation rules", async () => {
-  const model = {
-    id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
-  } as Provider.Model
+  const model = toolSchemaModel("gpt-6.2-sol")
   const optional = z.object({ note: z.string().optional() })
   const nullable = z.object({ note: z.string().nullable() })
   let allowNull = false
@@ -119,11 +117,7 @@ test("preserves a real nullable value in a nested discriminated object branch", 
 })
 
 test("strict workspace reads retain ordered media paths, an image region and a paged text entry", async () => {
-  const model = {
-    id: "gpt-6.2-sol",
-    providerID: "openai",
-    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
-  } as Provider.Model
+  const model = toolSchemaModel("gpt-6.2-sol")
   const { parameters } = await ReadTool.init()
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
@@ -154,7 +148,7 @@ test("strict workspace reads retain ordered media paths, an image region and a p
 })
 
 test("flat workspace reads accept both shapes and report the batch window correction", async () => {
-  const model = { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } } as Provider.Model
+  const model = toolSchemaModel("other", "other", "@ai-sdk/openai-compatible")
   const { parameters } = await ReadTool.init()
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
@@ -174,9 +168,9 @@ test("flat workspace reads accept both shapes and report the batch window correc
 test("shared memory input shapes keep exact actions on strict and flat provider calls", async () => {
   const { parameters } = await MemoryTool.init()
   for (const model of [
-    { id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } },
-    { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } },
-  ] as Provider.Model[]) {
+    toolSchemaModel("gpt-6.2-sol"),
+    toolSchemaModel("other", "other", "@ai-sdk/openai-compatible"),
+  ]) {
     const prepared = asSchema(ProviderSchema.input(model, parameters))
     const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
     for (const action of ["session_read", "project_organize", "global_read", "list", "get", "delete"]) {
@@ -189,11 +183,7 @@ test("shared memory input shapes keep exact actions on strict and flat provider 
 })
 
 test("strict history requests distinguish project citations from exact session filters", async () => {
-  const model = {
-    id: "gpt-6.2-sol",
-    providerID: "openai",
-    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
-  } as Provider.Model
+  const model = toolSchemaModel("gpt-6.2-sol")
   const { parameters } = await MemoryTool.init()
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
@@ -238,11 +228,7 @@ test("strict history requests distinguish project citations from exact session f
 })
 
 test("Office source tools materialize named and unnamed flat inputs from the strict provider schema", async () => {
-  const model = {
-    id: "gpt-6.2-sol",
-    providerID: "openai",
-    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
-  } as Provider.Model
+  const model = toolSchemaModel("gpt-6.2-sol")
   for (const tool of [WorkArtifactInspectTool, WorkArtifactValidateTool]) {
     const { parameters } = await tool.init()
     const prepared = asSchema(ProviderSchema.input(model, parameters))
@@ -265,11 +251,7 @@ test("Office source tools materialize named and unnamed flat inputs from the str
 
 test("materializes the production Office author default locale and literal blank cells", async () => {
   const parameters = (await WorkArtifactAuthorTool.init()).parameters
-  const model = {
-    id: "gpt-6.1-sol",
-    providerID: "openai",
-    api: { id: "gpt-6.1-sol", npm: "@ai-sdk/openai" },
-  } as Provider.Model
+  const model = toolSchemaModel("gpt-6.1-sol")
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const providerInput = {
     operation: {

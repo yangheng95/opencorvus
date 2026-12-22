@@ -1,3 +1,4 @@
+import { LanguageProtocol } from "../../provider/protocol"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -481,11 +482,13 @@ export const GlobalProviderRoutes = lazy(() =>
           api: z.string().min(1),
           apiKey: z.string().optional(),
           providerID: z.string().optional(),
+          protocol: LanguageProtocol.optional(),
           npm: z.string().optional(),
         }),
       ),
       async (c) => {
         const result = await discoverProviderModels(c.req.valid("json"), {
+          signal: c.req.raw.signal,
           config: Config.getGlobal,
           global: true,
         })
@@ -519,9 +522,12 @@ export const GlobalProviderRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ providerID: z.string() })),
-      validator("json", z.object({ modelID: z.string().optional() }).optional()),
+      validator("json", z.object({ protocol: LanguageProtocol.optional(), npm: z.string().optional(), modelID: z.string().optional() }).optional()),
       async (c) => {
         const result = await testProviderConnection(c.req.valid("param").providerID, c.req.valid("json")?.modelID, {
+          protocol: c.req.valid("json")?.protocol,
+          npm: c.req.valid("json")?.npm,
+          signal: c.req.raw.signal,
           config: Config.getGlobal,
           global: true,
         })

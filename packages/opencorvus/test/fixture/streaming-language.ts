@@ -6,7 +6,7 @@ import type { ProviderModel } from "../../src/provider/model-schema"
 export const streamingModelMetadata = {
   id: "gpt-6.1-sol",
   providerID: "openai",
-  api: { id: "gpt-6.1-sol", npm: "@ai-sdk/openai", url: "https://api.openai.com/v1" },
+  api: { id: "gpt-6.1-sol", npm: "@ai-sdk/openai", protocol: "openai-responses", url: "https://api.openai.com/v1" },
   name: "Streaming contract model",
   capabilities: {
     temperature: false,

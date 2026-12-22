@@ -498,8 +498,7 @@ export const AuthLogoutCommand = cmd({
       })),
     })
     if (prompts.isCancel(providerID)) throw new UI.CancelledError()
-    await ProviderAuth.revoke(providerID)
-    await Auth.remove(providerID)
+    await ProviderAuth.disconnect(providerID)
     prompts.outro(local("Logout successful", "已退出登录"))
   },
 })

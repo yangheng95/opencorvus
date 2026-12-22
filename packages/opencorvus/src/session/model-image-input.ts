@@ -146,7 +146,19 @@ export async function prepareModelImageInput(input: ModelImageInput, signal?: Ab
   return parts[0]!
 }
 
-export function prepareModelToolImage(input: ModelImageInput & { preserveFrame?: boolean }, signal?: AbortSignal): Promise<PreparedModelImageInput[]> {
+export async function prepareModelToolImage(
+  input: ModelImageInput & { preserveFrame?: boolean; interactive?: boolean }, signal?: AbortSignal,
+): Promise<PreparedModelImageInput[]> {
+  // These bytes are already the single canvas issued by the observation.
+  // The active control and replay must use precisely the same pixel space.
+  if (input.interactive) {
+    signal?.throwIfAborted()
+    const dimensions = readModelImageDimensions(input.bytes)
+    if (!dimensions || input.mime !== `image/${dimensions.format}`) {
+      throw new ModelImagePreparationError(input.source, input.mime, new Error("Invalid observation screenshot"))
+    }
+    return [{ mime: input.mime, bytes: input.bytes, dimensions }]
+  }
   return prepareImageParts(input, input.preserveFrame ? "frame" : "tool", signal)
 }
 

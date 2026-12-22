@@ -1,4 +1,5 @@
 import { asSchema, type ModelMessage, type Tool as AITool } from "ai"
+import { COMPUTER_TOOL, isComputerOutput } from "@/provider/computer-tool"
 import { Token } from "@/util/token"
 
 /** One deterministic estimate for ordinary, compaction and final transformed requests. */
@@ -82,6 +83,25 @@ export namespace RequestBudget {
     video: 1_600,
   }
 
+  // Current screenshots are working state. Share a further two image slots
+  // across all historical browser and desktop results in the request.
+  export const HISTORICAL_SCREENSHOT_TOKENS = 2 * MEDIA_TOKENS_PER_PART.image
+
+  export function historicalScreenshotBudget() {
+    const latest = new Set<string>()
+    let remaining = HISTORICAL_SCREENSHOT_TOKENS
+    return (surface: string, sessionId?: string, tabId?: string, active = true) => {
+      const key = JSON.stringify([surface, sessionId, tabId])
+      if (active && !latest.has(key)) {
+        latest.add(key)
+        return true
+      }
+      if (remaining < MEDIA_TOKENS_PER_PART.image) return false
+      remaining -= MEDIA_TOKENS_PER_PART.image
+      return true
+    }
+  }
+
   function mediaKindFromMime(mime: unknown): MediaKind | undefined {
     if (typeof mime !== "string") return undefined
     const normalized = mime.toLowerCase()
@@ -113,8 +133,8 @@ export namespace RequestBudget {
     )
   }
 
-  /** Only native content parts carry media. Tool inputs and JSON outputs
-   * can contain the same object, including literal data URLs, as source text. */
+  /** Ordinary JSON, including literal data URLs, stays text. The native
+   * computer result has one additional, protocol-defined image slot. */
   function contentMediaKind(part: Record<string, unknown>): MediaKind | undefined {
     switch (part.type) {
       case "image":
@@ -265,7 +285,12 @@ export namespace RequestBudget {
           addJsonEscapedString(key, counts)
           addAscii(1)
           if (position === "message" && key === "content") visit(child, "part")
-          else if (position === "part" && record.type === "tool-result" && key === "output") visit(child, "tool-output")
+          else if (position === "part" && record.type === "tool-result" && key === "output") {
+            if (media && record.toolName === COMPUTER_TOOL && isComputerOutput(child)) {
+              media.counts.image++
+              visit({ ...child, value: { ...child.value, output: { ...child.value.output, imageUrl: "[image]" } } })
+            } else visit(child, "tool-output")
+          }
           else if (position === "tool-output" && record.type === "content" && key === "value") visit(child, "part")
           else visit(child)
           emitted += 1

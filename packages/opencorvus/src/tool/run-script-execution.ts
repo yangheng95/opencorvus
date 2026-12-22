@@ -6,6 +6,7 @@ import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
 import { CapabilityRules } from "@/capability/rules"
+import { interactionScreenshots, type InteractionScreenshot } from "@/session/attachment-index"
 import type { Message } from "@/session/message"
 import { inspectedImagePaths, readInputPaths, returnedReadPaths } from "@/session/tool-input-norm"
 import { PermissionAuthority } from "@/permission/authority"
@@ -424,7 +425,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       const stderrLogs = createBoundedLogBuffer()
       const pendingHostRpcs = new Set<Promise<void>>()
       let mutationRpcQueue: Promise<void> = Promise.resolve()
-      const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles" | "read">[] = []
+      const evidence: (Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles" | "read"> & { screenshots: InteractionScreenshot[] })[] = []
       const edits: unknown[][] = []
       const restoreCallerContext = AsyncLocalStorage.snapshot()
       const scriptAbortController = new AbortController()
@@ -586,6 +587,8 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
               // A text-only call can carry citations. Index by invocation, not completion.
               if (attachments?.length || read || sources?.length) {
                 evidence[rpcIndex - 1] = {
+                  screenshots: isRegistryBinding(binding) && binding.source === "builtin"
+                    ? interactionScreenshots(message.tool, attachments ?? [], metadata) : [],
                   attachments,
                   sources,
                   observedFiles: read ? result.observedFiles : undefined,
@@ -663,6 +666,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
       const attachments: NonNullable<BridgedInvocationOutcome["attachments"]> = []
       const visionAttachmentIndexes: number[] = []
+      const screenshots: InteractionScreenshot[] = []
       const snapshots: (ReadSnapshot & { tool: string; filePath?: string })[] = []
       const readPages: { index: number; filePath: string }[] = []
       let readOffset = 0
@@ -689,6 +693,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
           }
           readOffset += item.read.paths.length
         }
+        for (const shot of item.screenshots) screenshots.push({ ...shot, attachmentIndex: attachments.length + shot.attachmentIndex })
         // Grids and heatmaps are new outputs, separate from the inspected inputs.
         for (const attachment of item.attachments ?? []) {
           if (item.read?.tool === "vision_inspect") visionAttachmentIndexes.push(attachments.length)
@@ -710,6 +715,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
           ...(structuredResult !== undefined ? { structuredResult } : {}),
           ...(readPages.length ? { readPages } : {}),
           ...(snapshots.length ? { snapshots } : {}),
+          ...(screenshots.length ? { interactionScreenshots: screenshots } : {}),
           ...(visionAttachmentIndexes.length ? { visionAttachmentIndexes } : {}),
           ...(files.length ? { files } : {}),
         },

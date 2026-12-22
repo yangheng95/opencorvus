@@ -26,6 +26,7 @@
  * owned "one LLM call, end to end, with bounded retries and one terminal".
  */
 
+import { transportTimeouts, type ProviderTransportOptions, type LanguageProtocol } from "@/provider/protocol"
 import { Identifier } from "@/id/id"
 import { sleepAbortable } from "@/util/abort"
 import { transportErrorFacts, withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
@@ -191,6 +192,8 @@ export type LLMActivityEvent =
     }
 
 export interface LLMActivityContext {
+  transport?: ProviderTransportOptions
+  protocol?: LanguageProtocol
   sessionID: string
   provider: string
   model: string
@@ -498,9 +501,9 @@ function backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number, r
 
 export const DefaultLLMActivityPolicy: LLMActivityPolicy = {
   totalMs: 60 * 60_000,
-  idleMs: 180_000,
+  idleMs: transportTimeouts("").chunkMs,
   maxPauseMs: 15 * 60_000,
-  firstByteMs: 90_000,
+  firstByteMs: transportTimeouts("").headerMs,
   // Semantic mid-stream idle uses the shared transient budget. First-byte and
   // transport-only idle both keep the one-retry request-start boundary.
   maxRetries: { default: 5, rate_limit: 15, first_byte: 1 },
@@ -560,6 +563,14 @@ export async function withLLMActivity<T>(
   sink: (event: LLMActivityEvent) => void,
   options: LLMActivityOptions = {},
 ): Promise<T> {
+  // SDK stream-start events can precede the physical response headers.
+  // Keep both activity clocks above the configured transport phase.
+  if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
+    const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
+    const firstByteMs = headerMs || policy.totalMs
+    const idleMs = Math.max(policy.idleMs, firstByteMs, chunkMs || policy.totalMs)
+    policy = { ...policy, firstByteMs, idleMs, totalMs: Math.max(policy.totalMs, firstByteMs + idleMs) }
+  }
   // Surface bad numeric config loudly. firstByteMs and idleMs intentionally
   // have no ordering constraint: first-byte runs before the first upstream
   // event, while idle starts only after that event.

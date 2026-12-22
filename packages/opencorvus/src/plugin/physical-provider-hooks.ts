@@ -6,6 +6,7 @@ type ChatMessageInput = Parameters<Required<Hooks>["chat.params"]>[0]
 
 type PhysicalProviderRequest = Omit<ChatMessageInput, "message"> & {
   requestID: string
+  affinity?: string
   message?: ChatMessageInput["message"]
 }
 

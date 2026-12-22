@@ -1,0 +1,238 @@
+import { anthropicModelCapabilities } from "@ai-sdk/anthropic"
+import { googleModelCapabilities } from "@ai-sdk/google"
+import { openaiModelCapabilities } from "@ai-sdk/openai"
+import { xaiModelCapabilities } from "@ai-sdk/xai"
+import { isWorkflowModel } from "gitlab-ai-provider"
+import { LanguageProtocol, type ResolvedProtocolCapabilities } from "./protocol"
+import type { ProviderModel } from "./model-schema"
+
+export class ProviderProtocolError extends Error {
+  override readonly name = "ProviderProtocolError"
+  constructor(
+    readonly code: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+    detail: string,
+  ) {
+    super(detail.startsWith(code) ? detail : `${code}: ${detail}`)
+  }
+}
+
+const sdkByProtocol: Record<LanguageProtocol, string> = {
+  "openai-responses": "@ai-sdk/openai",
+  "open-responses": "@ai-sdk/openai",
+  "openai-chat": "@ai-sdk/openai-compatible",
+  "anthropic-messages": "@ai-sdk/anthropic",
+  "google-gemini": "@ai-sdk/google",
+  "google-interactions": "@ai-sdk/google",
+  "bedrock-converse": "@ai-sdk/amazon-bedrock",
+  "gitlab-agentic": "gitlab-ai-provider",
+  "gitlab-workflow": "gitlab-ai-provider",
+}
+
+const supported: Record<string, readonly LanguageProtocol[]> = {
+  "@ai-sdk/openai": ["openai-responses", "openai-chat", "open-responses"],
+  "@ai-sdk/openai-compatible": ["openai-chat", "open-responses", "openai-responses"],
+  "@ai-sdk/azure": ["openai-responses", "openai-chat"],
+  "@ai-sdk/xai": ["openai-responses"],
+  "@ai-sdk/amazon-bedrock/mantle": ["openai-responses", "openai-chat"],
+  "@ai-sdk/anthropic": ["anthropic-messages"],
+  "@ai-sdk/google-vertex/anthropic": ["anthropic-messages"],
+  "@ai-sdk/google": ["google-gemini", "google-interactions"],
+  "@ai-sdk/google-vertex": ["google-gemini", "google-interactions"],
+  "@ai-sdk/amazon-bedrock": ["bedrock-converse"],
+  "gitlab-ai-provider": ["gitlab-agentic", "gitlab-workflow"],
+}
+
+const builtins: Record<string, string> = {
+  openai: "@ai-sdk/openai",
+  anthropic: "@ai-sdk/anthropic",
+  azure: "@ai-sdk/azure",
+  "azure-cognitive-services": "@ai-sdk/azure",
+  xai: "@ai-sdk/xai",
+  google: "@ai-sdk/google",
+  "google-ai-plan": "@ai-sdk/google",
+  "google-vertex": "@ai-sdk/google-vertex",
+  "google-vertex-anthropic": "@ai-sdk/google-vertex/anthropic",
+  "amazon-bedrock": "@ai-sdk/amazon-bedrock",
+  gitlab: "gitlab-ai-provider",
+}
+
+export type ProtocolInput = {
+  providerID: string
+  modelID?: string
+  modelProtocol?: LanguageProtocol
+  protocol?: LanguageProtocol
+  catalogProtocol?: LanguageProtocol
+  endpoints?: readonly string[]
+  npm?: string
+  useCompletionUrls?: boolean
+  authProtocol?: LanguageProtocol
+}
+
+export function advertisedProtocols(endpoints: readonly string[]): LanguageProtocol[] {
+  const protocols: LanguageProtocol[] = []
+  if (endpoints.includes("/v1/messages")) protocols.push("anthropic-messages")
+  if (endpoints.includes("/responses")) protocols.push("open-responses")
+  if (endpoints.includes("/chat/completions")) protocols.push("openai-chat")
+  return protocols
+}
+
+export function resolveProtocol(input: ProtocolInput) {
+  const npm =
+    input.npm === "@gitlab/gitlab-ai-provider"
+      ? "gitlab-ai-provider"
+      : (input.npm ?? (Object.hasOwn(builtins, input.providerID) ? builtins[input.providerID] : undefined))
+  const methods = npm && Object.hasOwn(supported, npm) ? supported[npm] : undefined
+  const endpoints = input.endpoints
+  const advertised = endpoints ? advertisedProtocols(endpoints) : []
+  const explicit = input.modelProtocol ?? input.protocol
+  const protocol =
+    explicit ??
+    input.authProtocol ??
+    (input.useCompletionUrls && methods?.includes("openai-chat") ? "openai-chat" : undefined) ??
+    input.catalogProtocol ??
+    advertised[0] ??
+    (input.providerID === "google-ai-plan" ? "google-interactions" : undefined) ??
+    (npm === "gitlab-ai-provider" && input.modelID && isWorkflowModel(input.modelID)
+      ? "gitlab-workflow"
+      : methods?.[0]) ??
+    "openai-chat"
+  if (input.authProtocol && protocol !== input.authProtocol) {
+    throw new ProviderProtocolError(
+      "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+      `${input.providerID} requires ${input.authProtocol}`,
+    )
+  }
+  if (
+    !LanguageProtocol.safeParse(protocol).success ||
+    (endpoints && !advertised.includes(protocol)) ||
+    (npm && !(methods ?? ["openai-chat"]).includes(protocol))
+  ) {
+    throw new ProviderProtocolError("PROVIDER_PROTOCOL_UNSUPPORTED", `${input.providerID} cannot use ${protocol}`)
+  }
+  return {
+    protocol,
+    npm: !npm || (npm === "@ai-sdk/openai-compatible" && protocol !== "openai-chat") ? sdkByProtocol[protocol] : npm,
+  }
+}
+
+export function isResponses(protocol: LanguageProtocol) {
+  return protocol === "openai-responses" || protocol === "open-responses"
+}
+
+export function supportsOpenAICompatibleMultiPartToolImages(
+  model: Pick<ProviderModel, "providerID" | "api"> & Partial<Pick<ProviderModel, "options">>,
+  resolvedBaseURL?: unknown,
+): boolean {
+  if (model.api.protocol !== "openai-chat" || model.api.npm !== "@ai-sdk/openai-compatible") return false
+  const configured = model.options?.supportsMultiPartToolContent
+  if (typeof configured === "boolean") return configured
+  const raw = resolvedBaseURL ?? model.api.url
+  if (model.providerID !== "deepseek" || typeof raw !== "string" || !URL.canParse(raw)) return false
+  const url = new URL(raw)
+  return ["https:", "http:"].includes(url.protocol) && url.hostname === "api.deepseek.com"
+}
+
+function imageTransport(model: ProviderModel): ResolvedProtocolCapabilities["toolResults"]["imageTransport"] {
+  switch (model.api.protocol) {
+    case "openai-responses":
+    case "open-responses":
+      return "openai-responses"
+    case "anthropic-messages":
+      return "anthropic-content"
+    case "google-gemini":
+      return "gemini-function-response"
+    case "google-interactions":
+      return "gemini-inline-media"
+    case "bedrock-converse":
+      return "bedrock-content"
+    case "openai-chat":
+      if (supportsOpenAICompatibleMultiPartToolImages(model)) return "chat-multipart"
+      if (["@ai-sdk/gateway", "@openrouter/ai-sdk-provider"].includes(model.api.npm)) return "native"
+      return "reference-only"
+    case "gitlab-agentic":
+    case "gitlab-workflow":
+      return "reference-only"
+  }
+}
+
+// The SDK exposes general tool use and vision, but not the Responses model
+// catalog's Computer use column. Only include verified model IDs and snapshots.
+const computerModels = new Set([
+  "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-pro", "gpt-5.5", "gpt-5.6-terra",
+  "gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
+])
+
+export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapabilities {
+  const { protocol, npm, id, url } = model.api
+  const responses = isResponses(protocol)
+  const chat = protocol === "openai-chat"
+  const anthropic = protocol === "anthropic-messages"
+  const google = protocol === "google-gemini" || protocol === "google-interactions"
+  const compatible = npm === "@ai-sdk/openai-compatible"
+  const openai = npm === "@ai-sdk/openai" || npm === "@ai-sdk/azure"
+  const { interleaved, reasoning } = model.capabilities
+  const claude =
+    reasoning && (anthropic || protocol === "bedrock-converse" || npm === "@ai-sdk/gateway")
+      ? anthropicModelCapabilities(
+          id.replace(/^(?:anthropic\/|(?:[a-z]+\.)?anthropic\.)/, "").replace(/-4\.(\d+)/, "-4-$1"),
+        )?.endpoints.messages?.capabilities.reasoning
+      : undefined
+  const adaptive = reasoning && Boolean(model.options?.adaptiveThinking ?? claude?.adaptive)
+  const native = !reasoning
+    ? undefined
+    : openai
+      ? openaiModelCapabilities(id)?.endpoints[chat ? "chat" : "responses"]?.capabilities.reasoning
+      : npm === "@ai-sdk/xai"
+        ? xaiModelCapabilities(id)?.endpoints.responses?.capabilities.reasoning
+        : google
+          ? googleModelCapabilities(id)?.endpoints.generateContent?.capabilities.reasoning
+          : claude
+  const supportedEfforts = native?.efforts ?? []
+  const reasoningContent =
+    compatible &&
+    (interleaved ||
+      (reasoning &&
+        (model.providerID === "deepseek" || model.providerID.startsWith("moonshotai") || id.startsWith("qwen3"))))
+  const field = typeof interleaved === "object" ? interleaved.field : reasoningContent ? "reasoning_content" : undefined
+  return {
+    toolResults: {
+      imageTransport: imageTransport(model),
+      fileTransport: responses && openai ? "openai-responses" : "reference-only",
+    },
+    tools: {
+      strictSchema:
+        model.options?.strictSchema ??
+        (openai ||
+          (chat &&
+            compatible &&
+            /(^|[\/\s])(?:chatgpt-[\w.-]+|gpt-[\w.-]+|o\d(?:[-.\s]|$))/.test(`${model.id} ${id}`.toLowerCase()))),
+      nativeComputer: protocol === "openai-responses" && npm === "@ai-sdk/openai" && model.providerID === "openai" &&
+        model.capabilities.toolcall === true && model.capabilities.input.image === true &&
+        computerModels.has(id.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
+      streamingInput: anthropic && model.providerID !== "github-copilot",
+    },
+    reasoning: {
+      adaptive,
+      supportedEfforts,
+      representation:
+        chat && field
+          ? field === "reasoning_details"
+            ? "reasoning-details"
+            : "reasoning-content"
+          : !reasoning
+            ? "none"
+            : responses
+              ? "encrypted"
+              : google
+                ? "thought-signature"
+                : "native",
+    },
+    usage: { includeStreamUsage: chat && model.options?.includeUsage !== false },
+    supportsTrailingSystemMessage:
+      openai ||
+      (anthropic &&
+        model.providerID === "anthropic" &&
+        (!url || (URL.canParse(url) && new URL(url).hostname === "api.anthropic.com"))),
+    supportsPromptCacheKey: openai || model.providerID.startsWith("opencorvus"),
+  }
+}

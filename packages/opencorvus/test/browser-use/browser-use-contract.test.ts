@@ -41,6 +41,17 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(result).toEqual({ screenshot: 2, title: "2", data: 2 })
   })
 
+  test("the title and content reads overlap at the post-capture revision", async () => {
+    const ready = Promise.withResolvers<string>()
+    const result = await readBrowserObservation({
+      capture: async () => "image",
+      title: () => ready.promise,
+      read: async () => { ready.resolve("page"); return "refs" },
+      checkCurrent: () => {},
+    })
+    expect(result).toEqual({ screenshot: "image", title: "page", data: "refs" })
+  })
+
   test("observation receipts propagate cancellation during the last read", async () => {
     const controller = new AbortController()
     const reason = new Error("owner cancelled readback")
@@ -245,6 +256,7 @@ describe("Next-Gen Native Browser Use contract", () => {
               text: "Loaded",
               truncated: false,
               screenshot: {
+                captureId: "shot-page", navigation: 7, durationMs: 18,
                 dataBase64: pngBytes.toString("base64"),
                 width: 1280,
                 height: 800,
@@ -263,7 +275,10 @@ describe("Next-Gen Native Browser Use contract", () => {
             { config: {}, sourceToolPartID: "prt_1" },
           )
           const header = JSON.parse(result.output.split("\n\n")[0]!)
-          expect(header.screenshot).toMatchObject({ width: 1440, height: 900 })
+          expect(header.screenshot).toMatchObject({ width: 1440, height: 900,
+            captureId: "shot-page", navigation: 7, durationMs: 18,
+            geometry: { presentedWidth: 1440, presentedHeight: 900 },
+          })
           expect(header.browser_screenshot_source.screenshot).toMatchObject({ width: 1440, height: 900 })
           expect((result.metadata.browser as { screenshot?: { width: number; height: number } }).screenshot).toMatchObject({
             width: 1440,

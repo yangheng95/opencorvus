@@ -774,6 +774,22 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
   })
 
+  test("a rejected grant settles as a definite failure and an interrupted exchange stays uncertain", async () => {
+    const current = { type: "oauth" as const, access: "fixture", refresh: "fixture", expires: Date.now() + 299_000 }
+    expect(ProviderCredentialExchange.needsRefresh(current)).toBe(true)
+    await Auth.set(PROVIDER, current)
+    const denied = await ProviderCredentialExchange.refresh({
+      providerID: PROVIDER, current,
+      exchange: () => ProviderCredentialExchange.rejectRefresh(Response.json({ error: "invalid_grant" }, { status: 400 })),
+    })
+    expect(denied).toEqual({ status: "reauthorization_required" })
+    await Auth.set(PROVIDER, current)
+    const interrupted = await ProviderCredentialExchange.refresh({
+      providerID: PROVIDER, current, exchange: async () => { throw new TypeError("network interrupted") },
+    })
+    expect(interrupted.status).toBe("exchange_uncertain")
+  })
+
   test("a runtime refresh uses the same durable phases and returns the committed OAuth credential", async () => {
     const current: Extract<Auth.Info, { type: "oauth" }> = {
       type: "oauth",
@@ -793,7 +809,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       phases.push((await ProviderOAuthFlowStore.get(flowID))!.state)
     }
 
-    const refreshed = await ProviderCredentialExchange.refresh({
+    const refreshed = await ProviderCredentialExchange.refreshCredential({
       providerID: PROVIDER,
       current,
       exchange: async () => ({
@@ -834,7 +850,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
     const hook = await GitlabAuthPlugin({
       credentials: {
-        refresh: ProviderCredentialExchange.refresh,
+        refresh: ProviderCredentialExchange.refreshCredential,
         updateApiMetadata: async () => undefined,
       },
     } as never)
@@ -874,7 +890,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
     const hook = await GitlabAuthPlugin({
       credentials: {
-        refresh: ProviderCredentialExchange.refresh,
+        refresh: ProviderCredentialExchange.refreshCredential,
         updateApiMetadata: async () => undefined,
       },
     } as never)
@@ -937,7 +953,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     GitlabAuthTestHooks.openBrowser = async () => undefined
     const hook = await GitlabAuthPlugin({
       credentials: {
-        refresh: ProviderCredentialExchange.refresh,
+        refresh: ProviderCredentialExchange.refreshCredential,
         updateApiMetadata: async () => undefined,
       },
     } as never)
@@ -969,7 +985,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     })
     const hook = await GitlabAuthPlugin({
       credentials: {
-        refresh: ProviderCredentialExchange.refresh,
+        refresh: ProviderCredentialExchange.refreshCredential,
         updateApiMetadata: async () => undefined,
       },
     } as never)
@@ -1020,7 +1036,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     GitlabAuthTestHooks.openBrowser = async () => undefined
     const hook = await GitlabAuthPlugin({
       credentials: {
-        refresh: ProviderCredentialExchange.refresh,
+        refresh: ProviderCredentialExchange.refreshCredential,
         updateApiMetadata: async () => undefined,
       },
     } as never)
@@ -1052,7 +1068,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
     await Auth.set(PROVIDER, current)
 
-    const refreshed = await ProviderCredentialExchange.refresh({
+    const refreshed = await ProviderCredentialExchange.refreshCredential({
       providerID: PROVIDER,
       current,
       exchange: async () => {
@@ -1179,7 +1195,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
 
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => ({
@@ -1215,7 +1231,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       throw new Error("shared credential lock release was compromised")
     }
 
-    const result = await ProviderCredentialExchange.refresh({
+    const result = await ProviderCredentialExchange.refreshCredential({
       providerID: PROVIDER,
       current,
       exchange: async () => committed,
@@ -1276,7 +1292,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       started = resolve
     })
     const refresh = () =>
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => {
@@ -1327,7 +1343,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     await ProviderOAuthFlowStore.TestHooks.expireExchange(interrupted.id)
 
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => ({ type: "oauth", access: "unsafe", refresh: "unsafe", expires: 999 }),
@@ -1349,7 +1365,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }
     await Auth.set(PROVIDER, current)
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => {
@@ -1382,7 +1398,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
       ownerID: "unrelated-writer",
     })
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => ({ type: "oauth", access: "unsafe", refresh: "unsafe", expires: 999 }),
@@ -1465,7 +1481,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     )
     const authorization = await ProviderAuth.authorize({ providerID: PROVIDER, method: 0, scope: "global" })
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => ({ type: "oauth", access: "new-access", refresh: "new-refresh", expires: 123 }),
@@ -1509,7 +1525,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
 
     await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
     await expect(
-      ProviderCredentialExchange.refresh({
+      ProviderCredentialExchange.refreshCredential({
         providerID: PROVIDER,
         current,
         exchange: async () => ({ type: "oauth", access: "unsafe", refresh: "unsafe", expires: 999 }),
@@ -1555,7 +1571,7 @@ describe.serial("Provider OAuth flow occurrence", () => {
     })
 
     await ProviderOAuthFlowStore.TestHooks.expireExchange(flowID)
-    const recovered = await ProviderCredentialExchange.refresh({
+    const recovered = await ProviderCredentialExchange.refreshCredential({
       providerID: PROVIDER,
       current,
       exchange: async () => ({ type: "oauth", access: "unused", refresh: "unused", expires: 1_000 }),

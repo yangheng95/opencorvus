@@ -1,4 +1,3 @@
-import { directoryScopedPath } from "../../../services/task-path"
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { appStore, dismissProviderAuth, type ProviderLoadIssue } from "../../../store/app"
@@ -25,7 +24,8 @@ import {
 } from "../../../services/provider-mutation"
 import {
   applyProviderForm,
-  DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
+  mergeDiscoveredProviderModels,
+  modelTestTarget,
   ProviderFormApiError,
   providerFormID,
   providerFormValues,
@@ -35,7 +35,9 @@ import { matchesSearchTerms } from "../../../services/text-search"
 import { activeDirectory } from "../../../services/workspace"
 import {
   authenticateSelectedProvider,
+  discoverProviderModels,
   disconnectProviderAuth,
+  GOOGLE_AI_PLAN,
   providerAuthMethods,
   providerApiKeyConfigured,
   testProviderConnection,
@@ -48,7 +50,7 @@ import { formatErrorDetails } from "../../../utils/error-details"
 import { currentDiscoveryReport, scanLocalProviders } from "../../../services/provider-discovery"
 import {
   type ProviderFeedback, feedback, describeProviderIssue, type AuthMutationResult, type ProviderTestObservation,
-  type ProvidersController, configProviders,
+  type ProvidersController, configProviders, providerDefaultProtocol,
 } from "./model"
 import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
 import { createProviderFields } from "./fields"
@@ -62,7 +64,7 @@ export function createProviderConnections() {
   // provider id so the operator can run several tests in parallel and
   // see each result tagged to its row. Accepted provider mutations retire
   // the affected observation; scope changes retire the whole panel.
-  const [testing, setTesting] = createSignal<Set<string>>(new Set())
+  const [testing, setTesting] = createSignal<Map<string, string | undefined>>(new Map())
   const [testResults, setTestResults] = createSignal<Map<string, ProviderTestObservation>>(new Map())
   const [authing, setAuthing] = createSignal<Set<string>>(new Set())
   const [disconnecting, setDisconnecting] = createSignal<Set<string>>(new Set())
@@ -150,7 +152,7 @@ export function createProviderConnections() {
   function retireProviderTest(providerID: string) {
     providerTestGenerations.set(providerID, (providerTestGenerations.get(providerID) ?? 0) + 1)
     setTesting((previous) => {
-      const next = new Set(previous)
+      const next = new Map(previous)
       next.delete(providerID)
       return next
     })
@@ -298,7 +300,7 @@ export function createProviderConnections() {
         setFormError(null)
         providerEdits.clear()
         setApiKeyInputs(new Map<string, string>())
-        setTesting(new Set<string>())
+        setTesting(new Map())
         setTestResults(new Map<string, ProviderTestObservation>())
         setLastProvidersRefreshedAt(null)
         setLastModelsRefreshedAt(null)
@@ -321,7 +323,9 @@ export function createProviderConnections() {
     if (options.isCurrentDirectory(directory)) await reloadProviderInfo(options)
   }
 
-  async function handleTest(providerId: string) {
+  async function handleTest(providerId: string, modelID?: string) {
+    if (modelID && editing() !== providerId) return
+    const target = modelID ? modelTestTarget(currentFormValues(), modelID) : undefined
     const directory = activeDirectory().trim()
     const scopeGeneration = providerTestScopeGeneration
     const options = providerLoadOptions(directory)
@@ -331,26 +335,26 @@ export function createProviderConnections() {
       scopeGeneration === providerTestScopeGeneration &&
       generation === providerTestGenerations.get(providerId) &&
       options.isCurrentDirectory(directory)
-    setTesting((prev) => new Set(prev).add(providerId))
+    setTesting((prev) => new Map(prev).set(providerId, modelID))
     try {
-      const result = await testProviderConnection(providerId, undefined, options)
+      const result = await testProviderConnection(providerId, target?.modelID, { ...options, protocol: target?.protocol })
       if (!ownsResult()) return
       setTestResults((prev) => {
         const next = new Map(prev)
-        next.set(providerId, { kind: "result", result })
+        next.set(providerId, { kind: "result", result, targetModelID: modelID })
         return next
       })
     } catch (err) {
       if (!ownsResult()) return
       setTestResults((prev) => {
         const next = new Map(prev)
-        next.set(providerId, { kind: "error", error: err })
+        next.set(providerId, { kind: "error", error: err, targetModelID: modelID })
         return next
       })
     } finally {
       if (!ownsResult()) return
       setTesting((prev) => {
-        const next = new Set(prev)
+        const next = new Map(prev)
         next.delete(providerId)
         return next
       })
@@ -470,13 +474,15 @@ export function createProviderConnections() {
   const {
     formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels, fields,
   } = createProviderFields(invalidateDiscovery)
-  const { formId, formName, formApi, formNpm, formApiKey, formApiValidation } = fields
+  const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, transportError } = fields
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
   let discoveryRequest: AbortController | undefined
 
   function invalidateDiscovery() {
+    const id = editing()
+    if (id && (testing().get(id) || testResults().get(id)?.targetModelID)) retireProviderTest(id)
     discoveryRequest?.abort()
     discoveryRevision += 1
     setDiscoveringModels(false)
@@ -540,7 +546,7 @@ export function createProviderConnections() {
     const p = configProviders()[id]
     if (!p) return
     resetForm()
-    const values = providerFormValues(p)
+    const values = providerFormValues(p, providerDefaultProtocol(id, p))
     setFormDirectory(activeDirectory().trim())
     loadFields(id, values)
     setEditing(id)
@@ -549,6 +555,10 @@ export function createProviderConnections() {
 
   function formProviderId(): string {
     return providerFormID({ existing: editing(), id: formId(), name: formName(), api: formApi() })
+  }
+
+  function enteredApiKey() {
+    return formProviderId() === GOOGLE_AI_PLAN ? "" : formApiKey().trim()
   }
 
   async function handleDiscoverModels() {
@@ -582,27 +592,21 @@ export function createProviderConnections() {
       occurrence === formOccurrence && revision === discoveryRevision && options.isCurrentDirectory(directory)
     setDiscoveringModels(true)
     try {
-      const path = directory
-        ? directoryScopedPath("provider/discover-models", directory)
-        : "global/providers/discover-models"
-      const result = (await apiJson(path, {
-        signal: controller.signal,
-        authority: options.authority,
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          api,
-          apiKey: formApiKey().trim() || undefined,
+      const result = await discoverProviderModels(
+        {
+          api: validation.value,
+          apiKey: enteredApiKey() || undefined,
           providerID: formProviderId() || undefined,
-          npm: formNpm().trim() || DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
-        }),
-      })) as { ok: boolean; models: string[]; count: number; error?: string }
+          protocol: formProtocol(),
+        },
+        { ...options, signal: controller.signal },
+      )
       if (!ownsResponse()) return
       if (!result.ok) {
         setFormError(feedback("provider.form.discover.failed", result.error))
         return
       }
-      setFormModels(result.models.join("\n"))
+      setFormModels((existing) => mergeDiscoveredProviderModels(existing, result.models))
       setDiscoveredModelCount(result.count)
     } catch (e) {
       if (ownsResponse()) setFormError(feedback("provider.form.discover.failed", formatErrorDetails(e)))
@@ -613,7 +617,7 @@ export function createProviderConnections() {
   }
 
   async function handleSave() {
-    if (saving()) return
+    if (saving() || transportError()) return
     setFormError(null)
     setDiscoveredModelCount(null)
     const directory = formDirectory()
@@ -640,7 +644,7 @@ export function createProviderConnections() {
       return
     }
     const values = currentFormValues()
-    const apiKey = formApiKey().trim()
+    const apiKey = enteredApiKey()
     const occurrence = formOccurrence
     const options = providerLoadOptions(directory)
     const ownsForm = () => occurrence === formOccurrence && options.isCurrentDirectory(directory)

@@ -1,6 +1,10 @@
+import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
+import { mergeProviderHeaders } from "@/provider/provider-fetch"
 import { isOriginalUserMessage } from "@opencorvus-ai/util/conversation-history"
 import { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
+import { COMPUTER_TOOL, isComputerDeclaration } from "@/provider/computer-tool"
+import { protocolCapabilities } from "@/provider/protocol-resolver"
 import { Log } from "@/util/log"
 import type { ModelMessage, PrepareStepFunction, StopCondition, Tool, ToolSet } from "ai"
 import { streamText, type TextHooks } from "@/llm/api"
@@ -106,6 +110,7 @@ export namespace LLM {
     input: {
       sessionID: string
       requestID: string
+      affinity?: string
       agentID: string
       model: Provider.Model
       provider: Provider.Info
@@ -120,6 +125,7 @@ export namespace LLM {
     const physicalInput = {
       sessionID: input.sessionID,
       requestID: input.requestID,
+      affinity: input.affinity,
       agent: input.agentID,
       model: input.model,
       provider: input.provider,
@@ -206,7 +212,14 @@ export namespace LLM {
       .tag("sessionID", input.sessionID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
+    const current = input.globalScope ? undefined : await Session.get(input.sessionID).catch(() => undefined)
+    const parent = current?.parentID ? await Session.get(current.parentID).catch(() => undefined) : undefined
+    const cacheSessionID = current ? Session.cacheAffinityKey(current, parent) : input.sessionID
     const requestContext: ProviderRequestContext = {
+      affinity: cacheSessionID,
+      interaction: input.agentID === "compaction" ? "conversation-compaction" :
+        input.small || !input.user || HelperAgentRegistry.isID(input.agentID) ? "conversation-background" :
+        current?.parentID ? "conversation-subagent" : "conversation-agent",
       sessionID: input.sessionID,
       origin: input.origin ?? requestOrigin(),
       streamRequest,
@@ -223,6 +236,10 @@ export namespace LLM {
     ])
 
     const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
+    const nativeComputer = isComputerDeclaration(tools[COMPUTER_TOOL])
+    if (nativeComputer && !protocolCapabilities(input.model).tools.nativeComputer) {
+      throw new Error("Native computer declaration does not match the resolved protocol")
+    }
     const toolKeys = Object.keys(tools)
     const { system, headerChanged } = input.systemPrecomposed
       ? { system: input.system, headerChanged: false }
@@ -233,17 +250,6 @@ export namespace LLM {
 
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
-    const cacheSessionID = input.small
-      ? input.sessionID
-      : await (async () => {
-          try {
-            const current = await Session.get(input.sessionID)
-            const parent = current.parentID ? await Session.get(current.parentID).catch(() => undefined) : undefined
-            return Session.cacheAffinityKey(current, parent)
-          } catch {
-            return input.sessionID
-          }
-        })()
     const base = input.small
       ? ProviderTransform.smallOptions(input.model)
       : ProviderTransform.options({
@@ -255,7 +261,7 @@ export namespace LLM {
     const { instructions, options } = ProviderTransform.instructionOptions(input.model, {
       text: systemText,
       parts: system,
-      oauth: auth?.type === "oauth",
+      oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
       options: pipe(base, mergeDeep(input.model.options), mergeDeep(agent.options), mergeDeep(variant)),
     })
 
@@ -275,6 +281,7 @@ export namespace LLM {
           {
             sessionID: input.sessionID,
             requestID,
+            affinity: cacheSessionID,
             agentID: input.agentID,
             model: input.model,
             provider,
@@ -286,11 +293,11 @@ export namespace LLM {
     const toolChoice = input.toolChoice
     const providerOptions = ProviderTransform.providerOptions(
       input.model,
-      ProviderTransform.optionsForToolRequest(input.model, params.options, {
+      ProviderTransform.optionsForToolRequest(input.model, nativeComputer ? { ...params.options, store: false } : params.options, {
         toolChoice,
       }),
     )
-    const requestHeaders = {
+    const requestHeaders = mergeProviderHeaders({
       ...(input.model.providerID.startsWith("opencorvus")
         ? {
             "x-opencorvus-project": input.globalScope ? "global" : Instance.project.id,
@@ -298,9 +305,8 @@ export namespace LLM {
             "x-opencorvus-request": requestID,
             "x-opencorvus-client": Flag.OPENCORVUS_CLIENT,
           }
-        : ProviderLLM.baseHeaders(input.model, input.sessionID)),
-      ...headers,
-    }
+        : ProviderLLM.baseHeaders(input.model, cacheSessionID)),
+    }, headers)
     const contextBudget = ContextBudget.forRequest({
       config,
       model: input.model,

@@ -524,6 +524,20 @@
             ],
             "type": "object"
           },
+          "protocol": {
+            "enum": [
+              "openai-responses",
+              "open-responses",
+              "openai-chat",
+              "anthropic-messages",
+              "google-gemini",
+              "google-interactions",
+              "bedrock-converse",
+              "gitlab-agentic",
+              "gitlab-workflow"
+            ],
+            "type": "string"
+          },
           "providerID": {
             "type": "string"
           },
@@ -18271,6 +18285,20 @@
               "npm": {
                 "type": "string"
               },
+              "protocol": {
+                "enum": [
+                  "openai-responses",
+                  "open-responses",
+                  "openai-chat",
+                  "anthropic-messages",
+                  "google-gemini",
+                  "google-interactions",
+                  "bedrock-converse",
+                  "gitlab-agentic",
+                  "gitlab-workflow"
+                ],
+                "type": "string"
+              },
               "url": {
                 "description": "Explicit API base URL, when declared; otherwise the SDK resolves its endpoint.",
                 "type": "string"
@@ -18278,7 +18306,8 @@
             },
             "required": [
               "id",
-              "npm"
+              "npm",
+              "protocol"
             ],
             "type": "object"
           },
@@ -20984,6 +21013,20 @@
                     },
                     "npm": {
                       "type": "string"
+                    },
+                    "protocol": {
+                      "enum": [
+                        "openai-responses",
+                        "open-responses",
+                        "openai-chat",
+                        "anthropic-messages",
+                        "google-gemini",
+                        "google-interactions",
+                        "bedrock-converse",
+                        "gitlab-agentic",
+                        "gitlab-workflow"
+                      ],
+                      "type": "string"
                     }
                   },
                   "type": "object"
@@ -21048,8 +21091,61 @@
               "baseURL": {
                 "type": "string"
               },
+              "body": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "chunkTimeout": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "const": false,
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "encoding": {
+                "enum": [
+                  "none",
+                  "gzip",
+                  "zstd"
+                ],
+                "type": "string"
+              },
+              "headerTimeout": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "const": false,
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "setCacheKey": {
                 "description": "Enable promptCacheKey for this provider (default false)",
+                "type": "boolean"
+              },
+              "supportsMultiPartToolContent": {
                 "type": "boolean"
               },
               "timeout": {
@@ -21061,14 +21157,26 @@
                   },
                   {
                     "const": false,
-                    "description": "Disable timeout for this provider entirely.",
                     "type": "boolean"
                   }
-                ],
-                "description": "Provider inactivity timeout in milliseconds. Minimum and default 300000 (5 minutes), subject to provider-specific ceilings. Set false to disable."
+                ]
               }
             },
             "type": "object"
+          },
+          "protocol": {
+            "enum": [
+              "openai-responses",
+              "open-responses",
+              "openai-chat",
+              "anthropic-messages",
+              "google-gemini",
+              "google-interactions",
+              "bedrock-converse",
+              "gitlab-agentic",
+              "gitlab-workflow"
+            ],
+            "type": "string"
           },
           "whitelist": {
             "items": {
@@ -21084,6 +21192,8 @@
           "code": {
             "enum": [
               "connected",
+              "PROVIDER_PROTOCOL_UNSUPPORTED",
+              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
               "provider_unavailable",
               "catalog_unreadable",
               "provider_disabled",
@@ -21321,6 +21431,13 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "code": {
+                  "enum": [
+                    "PROVIDER_PROTOCOL_UNSUPPORTED",
+                    "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                  ],
+                  "type": "string"
+                },
                 "message": {
                   "type": "string"
                 },
@@ -21460,6 +21577,13 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "code": {
+                  "enum": [
+                    "PROVIDER_PROTOCOL_UNSUPPORTED",
+                    "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                  ],
+                  "type": "string"
+                },
                 "message": {
                   "type": "string"
                 },
@@ -30688,6 +30812,20 @@
                 ],
                 "type": "object"
               },
+              "protocol": {
+                "enum": [
+                  "openai-responses",
+                  "open-responses",
+                  "openai-chat",
+                  "anthropic-messages",
+                  "google-gemini",
+                  "google-interactions",
+                  "bedrock-converse",
+                  "gitlab-agentic",
+                  "gitlab-workflow"
+                ],
+                "type": "string"
+              },
               "providerID": {
                 "type": "string"
               },
@@ -33029,6 +33167,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -33128,6 +33273,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -40352,7 +40504,9 @@
                           "type": "string"
                         },
                         "windowId": {
-                          "type": "number"
+                          "description": "Exact decimal window_id string from computer_discover",
+                          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -40504,7 +40658,9 @@
                           "type": "string"
                         },
                         "windowId": {
-                          "type": "number"
+                          "description": "Exact decimal window_id string from computer_discover",
+                          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -40656,7 +40812,9 @@
                           "type": "string"
                         },
                         "windowId": {
-                          "type": "number"
+                          "description": "Exact decimal window_id string from computer_discover",
+                          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -68242,6 +68400,13 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "code": {
+                                "enum": [
+                                  "PROVIDER_PROTOCOL_UNSUPPORTED",
+                                  "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                                ],
+                                "type": "string"
+                              },
                               "message": {
                                 "type": "string"
                               },
@@ -68344,6 +68509,20 @@
                     "type": "string"
                   },
                   "npm": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "enum": [
+                      "openai-responses",
+                      "open-responses",
+                      "openai-chat",
+                      "anthropic-messages",
+                      "google-gemini",
+                      "google-interactions",
+                      "bedrock-converse",
+                      "gitlab-agentic",
+                      "gitlab-workflow"
+                    ],
                     "type": "string"
                   },
                   "providerID": {
@@ -68665,6 +68844,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -68764,6 +68950,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -68962,6 +69155,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -69334,6 +69534,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -69626,6 +69833,23 @@
               "schema": {
                 "properties": {
                   "modelID": {
+                    "type": "string"
+                  },
+                  "npm": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "enum": [
+                      "openai-responses",
+                      "open-responses",
+                      "openai-chat",
+                      "anthropic-messages",
+                      "google-gemini",
+                      "google-interactions",
+                      "bedrock-converse",
+                      "gitlab-agentic",
+                      "gitlab-workflow"
+                    ],
                     "type": "string"
                   }
                 },
@@ -91068,6 +91292,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -91189,6 +91420,20 @@
                   },
                   "npm": {
                     "description": "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)",
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "enum": [
+                      "openai-responses",
+                      "open-responses",
+                      "openai-chat",
+                      "anthropic-messages",
+                      "google-gemini",
+                      "google-interactions",
+                      "bedrock-converse",
+                      "gitlab-agentic",
+                      "gitlab-workflow"
+                    ],
                     "type": "string"
                   },
                   "providerID": {
@@ -91553,6 +91798,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -91663,6 +91915,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -91891,6 +92150,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -92300,6 +92566,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "code": {
+                            "enum": [
+                              "PROVIDER_PROTOCOL_UNSUPPORTED",
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                            ],
+                            "type": "string"
+                          },
                           "message": {
                             "type": "string"
                           },
@@ -92611,6 +92884,23 @@
               "schema": {
                 "properties": {
                   "modelID": {
+                    "type": "string"
+                  },
+                  "npm": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "enum": [
+                      "openai-responses",
+                      "open-responses",
+                      "openai-chat",
+                      "anthropic-messages",
+                      "google-gemini",
+                      "google-interactions",
+                      "bedrock-converse",
+                      "gitlab-agentic",
+                      "gitlab-workflow"
+                    ],
                     "type": "string"
                   }
                 },
@@ -95224,6 +95514,20 @@
                             "root"
                           ],
                           "type": "object"
+                        },
+                        "protocol": {
+                          "enum": [
+                            "openai-responses",
+                            "open-responses",
+                            "openai-chat",
+                            "anthropic-messages",
+                            "google-gemini",
+                            "google-interactions",
+                            "bedrock-converse",
+                            "gitlab-agentic",
+                            "gitlab-workflow"
+                          ],
+                          "type": "string"
                         },
                         "providerID": {
                           "type": "string"
@@ -105246,6 +105550,20 @@
                             "root"
                           ],
                           "type": "object"
+                        },
+                        "protocol": {
+                          "enum": [
+                            "openai-responses",
+                            "open-responses",
+                            "openai-chat",
+                            "anthropic-messages",
+                            "google-gemini",
+                            "google-interactions",
+                            "bedrock-converse",
+                            "gitlab-agentic",
+                            "gitlab-workflow"
+                          ],
+                          "type": "string"
                         },
                         "providerID": {
                           "type": "string"

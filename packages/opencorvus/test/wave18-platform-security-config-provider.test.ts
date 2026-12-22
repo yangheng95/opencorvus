@@ -57,21 +57,20 @@ afterEach(async () => {
 describe.serial("Wave 18 platform contracts", () => {
   test("Panel rejects foreign processes, including a matching product title and an unrelated overlay", () => {
     const window = {
-      windowId: 40,
+      windowId: "40",
       pid: 8,
       title: "OpenCorvus",
       appName: "notes.exe",
       width: 800,
       height: 600,
       minimized: false,
-      focused: true,
       onScreen: true,
       zIndex: 12,
     }
     expect(() =>
       selectScreenshotWindow([window, { ...window, pid: 9, appName: "OpenCorvus" }], 8, "OpenCorvus"),
     ).toThrow(ManagedWindowUnavailable)
-    expect(selectScreenshotWindow([{ ...window, appName: "opencorvus-overlay.exe" }], 8).windowId).toBe(40)
+    expect(selectScreenshotWindow([{ ...window, appName: "opencorvus-overlay.exe" }], 8).windowId).toBe("40")
   })
 
   test("inspection and execution agree on complete, inherited and shorthand disabled MCP servers", async () => {

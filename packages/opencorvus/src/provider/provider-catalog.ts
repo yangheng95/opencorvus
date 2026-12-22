@@ -1,3 +1,4 @@
+import { ProviderProtocolError } from "./protocol-resolver"
 import z from "zod"
 import fuzzysort from "fuzzysort"
 import { Config } from "../config/config"
@@ -160,6 +161,13 @@ export async function operationProjection(
   if (!provider && !declaration) {
     return { code: "provider_unavailable", message: "Provider is unavailable in the current configuration." } as const
   }
+  const conflict = state.issues.find(
+    (issue) =>
+      issue.code &&
+      issue.providerID === providerID &&
+      (issue.modelID === modelID || !provider || Object.keys(provider.models).length === 0),
+  )
+  if (conflict) return { code: conflict.code!, message: conflict.message } as const
   if (
     modelID &&
     (!Object.hasOwn((provider ?? declaration).models, modelID) ||
@@ -177,7 +185,7 @@ export async function operationProjection(
     const name = providerID === "opencorvus" ? "OpenCorvus" : providerID
     return { code: "credentials_missing", message: `${name} Provider credentials are not configured` } as const
   }
-  return { provider } as const
+  return { provider, credentialSource: state.credentialSources[providerID] } as const
 }
 
 /** Explicit discovery reads the same configured facts before model availability is established. */
@@ -206,6 +214,15 @@ function catalogFromState(state: ProviderState) {
     credentialSources: state.credentialSources,
     issues: state.issues,
   }
+}
+
+export async function localCatalog(config: Config.Info, scope: "project" | "global", configAvailable: boolean) {
+  return catalogFromState(
+    await buildState(config, {
+      ...(scope === "global" ? globalBuildOptions(configAvailable) : { configAvailable }),
+      localOnly: true,
+    }),
+  )
 }
 
 export async function catalog(opts?: { config?: Config.Info; configAvailable?: boolean }) {
@@ -241,7 +258,13 @@ export async function getProviderGlobal(providerID: string, config: Config.Info)
 }
 
 /** Resolve a model from one retained catalog read, including its original suggestions. */
-export function getModelFromCatalog(s: Pick<ProviderState, "providers">, providerID: string, modelID: string): Model {
+export function getModelFromCatalog(
+  s: Pick<ProviderState, "providers"> & Partial<Pick<ProviderState, "issues">>,
+  providerID: string,
+  modelID: string,
+): Model {
+  const conflict = s.issues?.find((issue) => issue.code && issue.providerID === providerID && issue.modelID === modelID)
+  if (conflict?.code) throw new ProviderProtocolError(conflict.code, conflict.message)
   const provider = runnableProvider(s, providerID)
   if (!provider) {
     const availableProviders = Object.keys(runnableProviders(s))
@@ -269,7 +292,7 @@ export async function getModelGlobal(providerID: string, modelID: string, config
 }
 
 const priority = ["gpt-5", "claude-sonnet-4", "gemini-3-pro"]
-export function sort(models: Model[]) {
+export function sort<T extends Pick<Model, "id">>(models: T[]) {
   return sortBy(
     models,
     [

@@ -1,3 +1,4 @@
+import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/snowflake-cortex.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import { OAUTH_DUMMY_KEY } from "../auth"
@@ -17,7 +18,6 @@ const OAUTH_CLIENT_ID = "LOCAL_APPLICATION"
 const OAUTH_CALLBACK_HOST = "127.0.0.1"
 const OAUTH_CALLBACK_PATH = "/"
 const OAUTH_TIMEOUT_MS = 5 * 60 * 1000
-const ACCESS_TOKEN_REFRESH_SKEW_MS = 120_000
 
 interface PkceCodes {
   verifier: string
@@ -149,10 +149,7 @@ async function refreshAccessToken(account: string, refreshToken: string) {
     }).toString(),
   })
 
-  if (!response.ok) {
-    const detail = await response.text()
-    throw new Error(`Snowflake token refresh failed (${response.status})${detail ? `: ${detail}` : ""}`)
-  }
+  if (!response.ok) return ProviderCredentialExchange.rejectRefresh(response)
 
   const token = (await response.json()) as TokenResponse
   if (!token.access_token) throw new Error("Snowflake refresh response did not include access_token")
@@ -286,33 +283,6 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
         const auth = await getAuth()
         if (auth.type !== "oauth") return {}
 
-        let refreshPromise:
-          | Promise<{
-              access: string
-              refresh: string
-              expires: number
-            }>
-          | undefined
-
-        const oauth = auth as typeof auth & { refresh: string; access: string; expires: number; accountId?: string }
-
-        if (oauth.accountId && oauth.refresh && oauth.expires && oauth.expires <= Date.now()) {
-          await _input.credentials.refresh({
-            providerID: "snowflake-cortex",
-            current: oauth,
-            exchange: async () => {
-              const tokens = await refreshAccessToken(oauth.accountId!, oauth.refresh)
-              return {
-                type: "oauth",
-                access: tokens.access_token,
-                refresh: tokens.refresh_token || oauth.refresh,
-                expires: Date.now() + (tokens.expires_in ?? 600) * 1000,
-                accountId: oauth.accountId,
-              }
-            },
-          })
-        }
-
         return {
           apiKey: OAUTH_DUMMY_KEY,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
@@ -328,38 +298,22 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
             if (!currentOauth.accountId) throw new Error("Snowflake OAuth auth is missing accountId")
             const accountId = currentOauth.accountId
 
-            const refresh = async () => {
-              if (!refreshPromise) {
-                const refreshToken = currentOauth.refresh
-                refreshPromise = _input.credentials
-                  .refresh({
-                    providerID: "snowflake-cortex",
-                    current: currentOauth,
-                    exchange: async () => {
-                      const tokens = await refreshAccessToken(accountId, refreshToken)
-                      return {
-                        type: "oauth",
-                        access: tokens.access_token,
-                        refresh: tokens.refresh_token || refreshToken,
-                        expires: Date.now() + (tokens.expires_in ?? 600) * 1000,
-                        ...(accountId && { accountId }),
-                      }
-                    },
-                  })
-                  .then(async (credential) => {
-                    return {
-                      access: credential.access,
-                      refresh: credential.refresh,
-                      expires: credential.expires,
-                    }
-                  })
-                  .finally(() => {
-                    refreshPromise = undefined
-                  })
-              }
-
-              const refreshed = await refreshPromise
-              currentOauth = { ...currentOauth, ...refreshed }
+            if (ProviderCredentialExchange.needsRefresh(currentOauth)) {
+              const refreshToken = currentOauth.refresh
+              currentOauth = await _input.credentials.refresh({
+                providerID: "snowflake-cortex",
+                current: currentOauth,
+                exchange: async () => {
+                  const tokens = await refreshAccessToken(accountId, refreshToken)
+                  return {
+                    type: "oauth",
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token || refreshToken,
+                    expires: Date.now() + (tokens.expires_in ?? 600) * 1000,
+                    ...(accountId && { accountId }),
+                  }
+                },
+              })
             }
 
             const prepareRequest = () => {
@@ -378,54 +332,10 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
               headers.set("authorization", `Bearer ${currentOauth.access}`)
               headers.set("User-Agent", `opencorvus/${Installation.VERSION}`)
 
-              let body = init?.body
-              if (body && typeof body === "string") {
-                const parsed = JSON.parse(body)
-                if ("max_tokens" in parsed) {
-                  parsed.max_completion_tokens = parsed.max_tokens
-                  delete parsed.max_tokens
-                  body = JSON.stringify(parsed)
-                }
-              }
-
-              return { ...init, headers, body }
+              return { ...init, headers }
             }
 
-            const transformResponse = async (response: Response) => {
-              if (response.body && response.headers.get("content-type")?.includes("text/event-stream")) {
-                const reader = response.body.getReader()
-                const encoder = new TextEncoder()
-                const decoder = new TextDecoder()
-                const stream = new ReadableStream({
-                  async pull(ctrl) {
-                    const { done, value } = await reader.read()
-                    if (done) {
-                      ctrl.close()
-                      return
-                    }
-                    const text = decoder.decode(value, { stream: true })
-                    ctrl.enqueue(encoder.encode(text.replace(/"role"\s*:\s*""/g, '"role":"assistant"')))
-                  },
-                  cancel() {
-                    reader.cancel()
-                  },
-                })
-                return new Response(stream, { headers: response.headers, status: response.status })
-              }
-
-              return response
-            }
-
-            const expiresSoon =
-              !currentOauth.expires ||
-              !currentOauth.access ||
-              currentOauth.expires - Date.now() <= ACCESS_TOKEN_REFRESH_SKEW_MS
-
-            if (expiresSoon) await refresh()
-
-            const response = await fetch(requestInput, prepareRequest())
-
-            return transformResponse(response)
+            return fetch(requestInput, prepareRequest())
           },
         }
       },

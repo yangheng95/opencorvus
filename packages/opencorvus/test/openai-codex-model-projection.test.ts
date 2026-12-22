@@ -84,11 +84,32 @@ test("global and Project Provider resolution preserve exact gpt-6-luna under OAu
       expect(model).toMatchObject({
         id: "gpt-6-luna",
         providerID: "openai",
-        api: { id: "gpt-6-luna" },
+        api: { id: "gpt-6-luna", protocol: "openai-responses", url: "https://chatgpt.com/backend-api/codex" },
         limit: limits,
       })
   } finally {
     await fs.writeFile(ModelsDev.catalogPath(), original)
     ModelsDev.Data.reset()
   }
+})
+
+test("API keys, Codex and ChatGPT token sharing select their own endpoint and account catalog", async () => {
+  const provider = Provider.fromModelsDevProvider({
+    id: "openai",
+    name: "OpenAI",
+    env: [],
+    npm: "@ai-sdk/openai",
+    models: { "gpt-4o": declaration("gpt-4o"), "gpt-5.4": declaration("gpt-5.4") },
+  })
+  const hooks = await CodexAuthPlugin({} as never)
+  const project = hooks.provider!.models!
+  const api = await project(provider, { auth: { type: "api", key: "unit" } })
+  const shared = await project(provider, { auth: { ...credential, methodID: "chatgpt-token-sharing" } })
+  const codex = await project(provider, { auth: credential })
+  expect(api["gpt-4o"].api).toMatchObject({ url: "https://api.openai.com/v1", protocol: "openai-responses" })
+  expect(shared["gpt-4o"].api).toMatchObject({ url: "https://api.openai.com/v1", protocol: "openai-responses" })
+  expect(codex["gpt-5.4"].api).toMatchObject({
+    url: "https://chatgpt.com/backend-api/codex",
+    protocol: "openai-responses",
+  })
 })

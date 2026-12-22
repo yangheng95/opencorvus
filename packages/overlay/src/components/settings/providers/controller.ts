@@ -171,7 +171,7 @@ export function createProvidersController(): ProvidersController {
         row.id,
         row.name,
         row.provider.api,
-        row.provider.npm,
+        row.provider.protocol,
         row.protocolLabel,
         row.envText,
         row.modelCountText,

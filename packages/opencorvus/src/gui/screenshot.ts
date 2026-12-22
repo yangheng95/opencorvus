@@ -1,21 +1,21 @@
 import { currentProcessPhysicalEvidence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { ManagedServerLifecycle } from "@/server/managed-server-lifecycle"
 import { Buffer } from "node:buffer"
-import type { CuaDriverLike } from "@trycua/cua-driver"
-import { createNativeDriver, disposeNativeDriver, requireScreenCapture } from "../computer-use/backend"
-import { frontmostCandidates, windowZIndex } from "../computer-use/window-order"
+import { NativeCuaComputerBackend } from "../computer-use/backend"
+import { WindowIdSchema, type WindowId } from "../computer-use/protocol"
+import { frontmostCandidates } from "../computer-use/window-order"
+import { readModelImageDimensions } from "@/session/model-image-input"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
 
 export interface GuiScreenshotWindow {
-  windowId: number
-  pid: number
+  windowId: WindowId
+  pid?: number
   title: string
   appName: string
   width: number
   height: number
-  zIndex: number | null
-  focused: boolean
+  zIndex: number | string | null
   minimized: boolean
   onScreen: boolean
 }
@@ -77,12 +77,12 @@ export function selectScreenshotWindow(
       (win) =>
         visible(win) &&
         win.pid === managedPid &&
-        Number.isSafeInteger(win.windowId) &&
-        win.windowId > 0 &&
+        WindowIdSchema.safeParse(win.windowId).success &&
+        win.windowId !== "0" &&
         /^opencorvus(?:-overlay)?(?:\.exe)?$/i.test(win.appName),
     )
     .filter((win) => win.title.toLowerCase().includes(query))
-    .map((win) => ({ win, score: (win.title.toLowerCase() === (query || "opencorvus") ? 2 : 0) + Number(win.focused) }))
+    .map((win) => ({ win, score: (win.title.toLowerCase() === (query || "opencorvus") ? 2 : 0) }))
   if (!matches.length) throw new ManagedWindowUnavailable()
   const best = Math.max(...matches.map((item) => item.score))
   const candidates = frontmostCandidates(
@@ -95,105 +95,27 @@ export function selectScreenshotWindow(
   return candidates[0]!.win
 }
 
-function parseStructured(structuredJson?: string): Record<string, unknown> {
-  if (!structuredJson) return {}
-  try {
-    const parsed = JSON.parse(structuredJson)
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
-}
-
-function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
-  return rawList
-    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-    .map((entry) => {
-      const bounds = entry.bounds && typeof entry.bounds === "object" ? (entry.bounds as Record<string, unknown>) : {}
-      return {
-        windowId: Number(entry.window_id ?? entry.id ?? 0),
-        pid: Number(entry.pid ?? 0),
-        title: text(entry.title),
-        appName: text(entry.app_name ?? entry.appName),
-        width: Number(bounds.width ?? entry.width ?? 0),
-        height: Number(bounds.height ?? entry.height ?? 0),
-        zIndex: windowZIndex(entry.z_index),
-        focused: Boolean(entry.is_focused ?? entry.focused),
-        minimized: Boolean(entry.minimized),
-        onScreen: entry.is_on_screen !== false,
-      }
-    })
-}
-
 export async function captureWindowScreenshot(match?: string) {
   managedOverlayPid()
-  let driver: CuaDriverLike
+  const backend = new NativeCuaComputerBackend()
   try {
-    driver = (await createNativeDriver()).driver
-  } catch (error) {
-    throw new Error(`Desktop screenshot capture unavailable: ${error instanceof Error ? error.message : String(error)}`)
-  }
-
-  try {
-    return await captureWithDriver(driver, match)
+    const windows = await backend.listWindows({ onScreenOnly: true })
+    const managedPid = managedOverlayPid()
+    const target = selectScreenshotWindow(windows.map(win => ({
+      windowId: win.window_id, pid: win.pid, appName: text(win.app_name), title: text(win.title),
+      width: win.bounds.width, height: win.bounds.height, onScreen: win.is_on_screen,
+      minimized: win.minimized, zIndex: win.z_index,
+    })), managedPid, match)
+    const state = await backend.getWindowState({
+      pid: managedPid, windowId: target.windowId, includeScreenshot: true, maxElements: 1, maxDepth: 1,
+    })
+    const bytes = Buffer.from(state.screenshotBase64 ?? "", "base64")
+    const image = readModelImageDimensions(bytes)
+    if (!image) throw new Error("Desktop screenshot capture returned no valid image.")
+    const title = target.title || target.appName || "OpenCorvus"
+    const ref = await AttachmentStore.write(Instance.project.id, bytes, `image/${image.format}`, { generatedStem: safeFilename(title) })
+    return { mime: ref.mime, filename: ref.filename, url: ref.url, title, app: target.appName, width: image.width, height: image.height }
   } finally {
-    await disposeNativeDriver(driver)
-  }
-}
-
-async function captureWithDriver(driver: CuaDriverLike, match?: string) {
-  let wins: GuiScreenshotWindow[]
-  try {
-    const listResult = await driver.callTool("list_windows", JSON.stringify({ on_screen_only: true }))
-    if (listResult.isError) {
-      throw new Error(listResult.text || "list_windows failed")
-    }
-    const parsed = parseStructured(listResult.structuredJson)
-    const rawList = Array.isArray(parsed.windows) ? parsed.windows : Array.isArray(parsed) ? parsed : []
-    wins = normalizeWindows(rawList).filter(visible)
-  } catch (error) {
-    throw new Error(`Desktop screenshot capture unavailable: ${error instanceof Error ? error.message : String(error)}`)
-  }
-
-  await requireScreenCapture(driver, "get_window_state")
-  const target = selectScreenshotWindow(wins, managedOverlayPid(), match)
-  const stateResult = await driver.callTool(
-    "get_window_state",
-    JSON.stringify({
-      pid: target.pid,
-      window_id: target.windowId,
-      include_screenshot: true,
-      max_elements: 1,
-      max_depth: 1,
-    }),
-  )
-  if (stateResult.isError) {
-    throw new Error(`Desktop screenshot capture failed: ${stateResult.text || "get_window_state failed"}`)
-  }
-  const image = stateResult.images.find((candidate) => candidate.mimeType === "image/png")
-  if (!image) {
-    throw new Error(`Desktop screenshot capture returned no PNG image for window "${target.title || target.appName}".`)
-  }
-
-  const stateMeta = parseStructured(stateResult.structuredJson)
-  const png = Buffer.from(image.dataBase64, "base64")
-  const title = target.title || target.appName || "OpenCorvus"
-  const width =
-    typeof stateMeta.screenshot_width === "number" && stateMeta.screenshot_width > 0
-      ? stateMeta.screenshot_width
-      : target.width
-  const height =
-    typeof stateMeta.screenshot_height === "number" && stateMeta.screenshot_height > 0
-      ? stateMeta.screenshot_height
-      : target.height
-  const ref = await AttachmentStore.write(Instance.project.id, png, "image/png", { generatedStem: safeFilename(title) })
-  return {
-    mime: ref.mime,
-    filename: ref.filename,
-    url: ref.url,
-    title,
-    app: target.appName,
-    width,
-    height,
+    await backend.dispose()
   }
 }

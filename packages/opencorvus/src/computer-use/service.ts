@@ -1,4 +1,8 @@
 import crypto, { randomUUID } from "node:crypto"
+import type { ComputerTarget } from "@/provider/computer-tool"
+import { sleepAbortable } from "@/util/abort"
+import { requireRuntimePackage } from "@/runtime/package-require"
+import { mapActionCoordinates, observationGeometry, zoomRegion, type ComputerObservation } from "./geometry"
 import { readModelImageDimensions } from "@/session/model-image-input"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
@@ -7,8 +11,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { SessionEventLog } from "@/session/event-log"
 import { builtinGuidance } from "@/skill/builtin-guidance"
 import { withKeyedLock } from "@/util/lock"
-import { computeAccessibilityDiff } from "@/util/accessibility-diff"
-import { windowKey, withPhysicalDesktop } from "./desktop-coordination"
+import { windowKey, withPhysicalDesktop, type DesktopVersions } from "./desktop-coordination"
 import {
   ComputerActParamsSchema,
   ComputerDiscoverParamsSchema,
@@ -21,6 +24,8 @@ import {
   type ComputerActParams,
   type ComputerAction,
   type ComputerCaptureScope,
+  type WindowId,
+  validateDelivery,
   type ComputerDiscoverParams,
   type ComputerObserveParams,
   type ComputerSessionParams,
@@ -44,18 +49,12 @@ export interface ComputerOwnershipStatus {
   effectiveScope: "window" | "desktop"
   desktopUnlocked: boolean
   driverVersion: string
-  activeTarget?: { pid: number; windowId: number; appName: string; title: string }
+  activeTarget?: { pid: number; windowId: WindowId; appName: string; title: string }
   desktopPreserved?: true
   freshObservationRequired?: true
 }
 
-interface WindowObservation {
-  version: string
-  kind: "window"
-  snapshotId: string
-  target: NonNullable<ComputerOwnershipStatus["activeTarget"]>
-  elements: RawWindowState["elements"]
-}
+type WindowObservation = Extract<ComputerObservation, { kind: "window" }>
 
 const WINDOW_CONTROL_SAMPLE_LIMIT = 120
 
@@ -77,7 +76,7 @@ function observationCoverage(state: RawWindowState, request?: ComputerObservePar
 }
 
 function bindWindowAction(action: ComputerAction, index: number, observation: WindowObservation): ComputerAction {
-  if (action.kind === "launch_app") return action
+  if (action.kind === "launch_app" || ("scope" in action && action.scope === "desktop")) return action
   const observed = { pid: observation.target.pid, window_id: observation.target.windowId }
   const requested = {
     pid: action.pid ?? observed.pid,
@@ -109,28 +108,21 @@ function bindWindowAction(action: ComputerAction, index: number, observation: Wi
   return { ...action, ...requested }
 }
 
-interface DesktopObservationRecord {
-  version: string
-  kind: "desktop"
-  snapshotId: string
-  observationDigest: string
-  displayId: string
-  width: number
-  height: number
-  at: number
+// A screenshot-only first call has no snapshot yet. Its permission still
+// belongs to exactly one lifetime of agent control, including across handoff.
+class ComputerControl extends AbortController {
+  readonly id = randomUUID()
 }
 
 interface ComputerSessionEntry {
   sessionId: string
   ownerSessionID: string
-  captureScope: ComputerCaptureScope
-  effectiveScope: "window" | "desktop"
-  desktopUnlocked: boolean
+  scope: ComputerCaptureScope | "desktop"
   driverVersion: string
   ownership: "agent" | "human"
-  abortController: AbortController
-  windowTrees: Map<string, string>
-  observation?: WindowObservation | DesktopObservationRecord
+  abortController: ComputerControl
+  treeBaselines: Map<string, string>
+  observation?: ComputerObservation
 }
 
 export interface ComputerToolResult {
@@ -145,7 +137,36 @@ export interface ComputerToolResult {
   }>
 }
 
-let snapshotSeq = 0
+function findWindow(windows: RawWindowRecord[], target: WindowObservation["target"]) {
+  return windows.find(w => w.pid === target.pid && w.window_id === target.windowId)
+}
+
+function sameFrame(observation: WindowObservation, window: RawWindowRecord) {
+  return observation.bounds.width === window.bounds.width && observation.bounds.height === window.bounds.height &&
+    observation.target.appName === window.app_name
+}
+
+function staleObservation(
+  entry: ComputerSessionEntry, expected: ComputerObservation | undefined, supplied: string | undefined,
+  versions: DesktopVersions, windows: RawWindowRecord[], message: string, details: Record<string, unknown> = {},
+) {
+  const current = entry.observation
+  const key = (obs: ComputerObservation) => obs.kind === "desktop" ? "desktop" : windowKey(obs.target.pid, obs.target.windowId)
+  const target = expected?.kind === "window" ? findWindow(windows, expected.target) : undefined
+  const live = current?.kind === "window" ? findWindow(windows, current.target) : undefined
+  const valid = current && current.sessionId === entry.sessionId && versions.current(key(current)) === current.version &&
+    (current.kind === "desktop" || (live && sameFrame(current, live)))
+  return new ComputerUseError("STALE_OBSERVATION", message, {
+    ...details, sessionId: entry.sessionId, suppliedSnapshotId: supplied, expectedSnapshotId: expected?.snapshotId,
+    expectedVersion: expected?.version ?? null, currentVersion: expected ? versions.current(key(expected)) ?? null : null,
+    target: expected?.target, targetExists: expected?.kind === "window" ? Boolean(target) : null,
+    expectedBounds: expected?.kind === "window" ? expected.bounds : undefined,
+    currentBounds: target?.bounds, observationRequired: true,
+    ...(valid ? { currentObservation: { snapshotId: current.snapshotId, version: current.version, target: current.target } } : {}),
+    hint: expected?.kind === "window" && !target ? "Discover the target again, then observe it." :
+      "Observe the intended target and check its state before submitting new actions.",
+  })
+}
 
 async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUseConfig> {
   const cfg = override ?? (await Config.get())
@@ -154,8 +175,7 @@ async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUs
   return ComputerUseConfigSchema.parse(raw)
 }
 
-async function persistScreenshot(base64: string, signal: AbortSignal) {
-  const bytes = Buffer.from(base64, "base64")
+async function persistScreenshot(bytes: Buffer, signal: AbortSignal) {
   const image = readModelImageDimensions(bytes)
   if (!image) throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Driver returned an unrecognized screenshot format.")
   const mime = `image/${image.format}`
@@ -278,7 +298,7 @@ export class ComputerUseService {
 
   private invalidateObservations(entry: ComputerSessionEntry): void {
     entry.observation = undefined
-    entry.windowTrees.clear()
+    entry.treeBaselines.clear()
   }
 
   private validateWindowObservation(
@@ -308,8 +328,8 @@ export class ComputerUseService {
           control: "computer_ownership_changed",
           computerSessionId: entry.sessionId,
           ownership: entry.ownership,
-          effectiveScope: entry.effectiveScope,
-          desktopUnlocked: entry.desktopUnlocked,
+          effectiveScope: entry.scope === "desktop" ? "desktop" : "window",
+          desktopUnlocked: entry.scope === "desktop",
           freshObservationRequired: !entry.observation,
           ...(entry.observation?.kind === "window" ? { activeTarget: entry.observation.target } : {}),
         },
@@ -322,8 +342,8 @@ export class ComputerUseService {
       sessionId: entry.sessionId,
       ownerSessionID: entry.ownerSessionID,
       ownership: entry.ownership,
-      effectiveScope: entry.effectiveScope,
-      desktopUnlocked: entry.desktopUnlocked,
+      effectiveScope: entry.scope === "desktop" ? "desktop" : "window",
+      desktopUnlocked: entry.scope === "desktop",
       driverVersion: entry.driverVersion,
       ...(entry.observation?.kind === "window" ? { activeTarget: entry.observation.target } : {}),
       ...(extras?.desktopPreserved ? { desktopPreserved: true as const } : {}),
@@ -364,12 +384,23 @@ export class ComputerUseService {
         }
         if (params.action === "attach") {
           let entry = owner.session
+          if (entry) {
+            this.assertAgentOwned(entry)
+            const control = this.operationSignal(entry, signal)
+            try {
+              await this.backend.getSession(entry.sessionId)
+            } catch (error) {
+              control.throwIfAborted()
+              if (!(error instanceof ComputerUseError) || error.code !== "COMPUTER_SESSION_NOT_FOUND") throw error
+              this.revoke(entry, "Native session ended.")
+              owner.session = entry = undefined
+            }
+            if (entry) control.throwIfAborted()
+          }
           if (!entry) {
-            const captureScope = params.capture_scope ?? config.default_capture_scope
-            const sessionId = `cs_${randomUUID().slice(0, 10)}`
+            const sessionId = `cs_${randomUUID()}`
             const started = await this.backend.startSession({
               sessionId,
-              captureScope,
               agentCursor: params.agent_cursor ?? config.agent_cursor,
             }).catch(error => {
               if (error instanceof NativeSessionCleanupError) owner.cleanupID = error.sessionId
@@ -383,13 +414,11 @@ export class ComputerUseService {
             entry = {
               sessionId,
               ownerSessionID,
-              captureScope,
-              effectiveScope: started.effectiveScope,
-              desktopUnlocked: started.desktopUnlocked,
+              scope: params.capture_scope ?? config.default_capture_scope,
               driverVersion: started.driverVersion,
               ownership: "agent",
-              abortController: new AbortController(),
-              windowTrees: new Map(),
+              abortController: new ComputerControl(),
+              treeBaselines: new Map(),
             }
             owner.session = entry
             this.recordOwnershipEvent(entry)
@@ -397,7 +426,7 @@ export class ComputerUseService {
           this.assertAgentOwned(entry)
           const status = this.toStatus(entry)
           return {
-            title: `Computer session attached (${entry.effectiveScope})`,
+            title: `Computer session attached (${status.effectiveScope})`,
             output: JSON.stringify({ ...status, instructions: builtinGuidance("computer-use") }, null, 2),
             metadata: { computer: status },
           }
@@ -432,19 +461,15 @@ export class ComputerUseService {
           if (!params.reason) {
             throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "escalate_desktop requires an explicit `reason`.")
           }
-          const escalated = await this.backend.escalateSession({
-            sessionId: entry.sessionId,
-            reason: params.reason,
-            detail: params.detail,
-          })
-          // An escalation already accepted by the driver changes its actual
-          // scope even if control was handed off while the request was in flight.
-          if (owner.session === entry) {
-            entry.effectiveScope = escalated.effectiveScope
-            entry.desktopUnlocked = escalated.desktopUnlocked
-            this.recordOwnershipEvent(entry)
+          if (entry.scope === "window") {
+            throw new ComputerUseError("COMPUTER_DESKTOP_NOT_ESCALATED", "This session was attached with window-only capture scope.")
           }
+          // PermissionAuthority has approved this invocation. Check the same
+          // native lifetime under the owner lock before committing the scope.
+          await this.backend.getSession(entry.sessionId)
           control.throwIfAborted()
+          entry.scope = "desktop"
+          this.recordOwnershipEvent(entry)
           const status = this.toStatus(entry)
           return {
             title: "Computer session escalated to desktop scope",
@@ -469,13 +494,13 @@ export class ComputerUseService {
       const config = await resolveComputerConfig(options?.config)
       this.assertEnabled(config)
       signal.throwIfAborted()
-      const result = await this.discoverTargets(params, config)
+      const result = await this.discoverTargets(params, config, signal)
       signal.throwIfAborted()
       return result
     })
   }
 
-  private async discoverTargets(params: ComputerDiscoverParams, config: ComputerUseConfig): Promise<ComputerToolResult> {
+  private async discoverTargets(params: ComputerDiscoverParams, config: ComputerUseConfig, signal: AbortSignal): Promise<ComputerToolResult> {
 
     if (params.action === "list_windows") {
       const rawWindows = await this.backend.listWindows({
@@ -513,7 +538,27 @@ export class ComputerUseService {
       }
     }
 
-    const tree = await this.backend.getDesktopAccessibilityTree()
+    // The native window API exposes a tree per target. Inspect only allowed
+    // roots and keep this discovery read separate from actionable snapshots.
+    const tree = await withPhysicalDesktop(signal, async () => {
+      const roots = await this.backend.listWindows({ pid: params.pid, onScreenOnly: params.on_screen_only })
+      const entries: Array<{ pid: number; window_id: WindowId; tree?: string; coverage?: RawWindowState["walk"]; error?: string }> = []
+      for (const win of roots) {
+        signal.throwIfAborted()
+        if (!win.pid || !evaluateWindowPolicy({ pid: win.pid, appName: win.app_name, title: win.title }, config).allowed) continue
+        const target = { pid: win.pid, window_id: win.window_id }
+        try {
+          const state = await this.backend.getWindowState({
+            pid: win.pid, windowId: win.window_id, includeScreenshot: false, maxDepth: 1,
+          })
+          assertWindowAllowed({ pid: win.pid, appName: state.app_name || win.app_name, title: state.title || win.title }, config)
+          entries.push({ ...target, tree: state.tree_markdown, coverage: state.walk })
+        } catch (error) {
+          entries.push({ ...target, error: normalizeComputerError(error).code })
+        }
+      }
+      return entries
+    })
     return {
       title: "Desktop accessibility overview",
       output: wrapUntrustedDesktopContent({
@@ -523,6 +568,129 @@ export class ComputerUseService {
       }),
       metadata: { computer: { mode: "desktop_tree" } },
     }
+  }
+
+  private async readObservation(
+    entry: ComputerSessionEntry, params: ComputerObserveParams, config: ComputerUseConfig,
+    versions: DesktopVersions, signal: AbortSignal,
+  ) {
+    const sessionId = entry.sessionId
+    const started = performance.now()
+    const publish = (
+      observation: ComputerObservation, title: string, fields: Record<string, unknown>,
+      stored?: Awaited<ReturnType<typeof persistScreenshot>>, body = "",
+    ) => {
+      signal.throwIfAborted()
+      const screenshot = stored && {
+        attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height,
+        geometry: observation.geometry, captureId: observation.captureId, durationMs: Math.round(performance.now() - started),
+      }
+      const header = {
+        session_id: sessionId, mode: params.mode, snapshot_id: observation.snapshotId, version: observation.version,
+        ...fields, ...(screenshot ? { screenshot } : {}),
+      }
+      entry.observation = observation
+      return { header, body, title, attachment: stored?.attachment, screenshot }
+    }
+
+    if (params.mode === "desktop") {
+      if (entry.scope !== "desktop") throw new ComputerUseError(
+        "COMPUTER_DESKTOP_NOT_ESCALATED", "Desktop observation requires explicit escalate_desktop.", { sessionId })
+      const desktop = await this.backend.getDesktopState(sessionId)
+      signal.throwIfAborted()
+      const stored = await persistScreenshot(Buffer.from(desktop.screenshotBase64, "base64"), signal)
+      const { width, height, sha } = stored
+      const snapshotId = `csnap_${randomUUID()}`
+      const observationDigest = crypto.createHash("sha256")
+        .update(JSON.stringify([sessionId, desktop.display_id, snapshotId, width, height, sha])).digest("hex")
+      const version = await versions.observe("desktop")
+      return publish({
+        sessionId, snapshotId, version, observationDigest, kind: "desktop", target: { displayId: desktop.display_id },
+        geometry: observationGeometry(width, height), captureId: desktop.captureId,
+      }, `Computer desktop observed (${width}x${height})`, {
+        display_id: desktop.display_id, observation_digest: observationDigest, width, height,
+      }, stored)
+    }
+
+    const { pid, window_id: windowId } = params
+    if (!pid || windowId === undefined) throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Window observation requires pid and window_id.")
+    const windows = await this.backend.listWindows()
+    signal.throwIfAborted()
+    const discovered = windows.map(w => ({ ...w, window_kind: classifyWindowKind(w.app_name) }))
+    const target = discovered.find(w => w.pid === pid && w.window_id === windowId)
+    const prior = entry.observation
+    const stale = (message: string) => staleObservation(entry, prior, params.snapshot_id, versions, windows, message)
+    if (!target) {
+      const error = stale("Window is no longer available.")
+      if (prior?.kind === "window" && prior.target.pid === pid && prior.target.windowId === windowId) this.invalidateObservations(entry)
+      throw error
+    }
+    assertWindowAllowed({ pid, appName: target.app_name, title: target.title }, config)
+    const key = windowKey(pid, windowId)
+    if (params.mode === "zoom") {
+      if (!params.region) throw new ComputerUseError("COMPUTER_INPUT_OUT_OF_BOUNDS", "Zoom requires region.")
+      if (prior?.kind !== "window" || prior.sessionId !== sessionId || prior.snapshotId !== params.snapshot_id ||
+          !prior.geometry || !prior.original || prior.target.pid !== pid || prior.target.windowId !== windowId ||
+          versions.current(key) !== prior.version || !sameFrame(prior, target)) {
+        throw stale("Zoom requires the current screenshot snapshot_id for this window.")
+      }
+      const region = zoomRegion(prior.geometry, params.region)
+      const { bytes } = await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, ...prior.original, signal })
+      const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+      const cropped = await sharp(bytes).extract({ left: region.x, top: region.y, width: region.width, height: region.height }).png().toBuffer()
+      const stored = await persistScreenshot(cropped, signal)
+      const geometry = observationGeometry(prior.geometry.sourceWidth, prior.geometry.sourceHeight, region, stored)
+      return publish({ ...prior, parentSnapshotId: prior.snapshotId, snapshotId: `zsnap_${randomUUID()}`, geometry },
+        `Computer zoom (${stored.width}x${stored.height})`, {
+          pid, window_id: windowId, parent_snapshot_id: prior.snapshotId, width: stored.width, height: stored.height,
+        }, stored)
+    }
+
+    const since = params.diff && !params.query && !params.max_elements && !params.max_depth
+      ? entry.treeBaselines.get(key) : undefined
+    const state = await this.backend.getWindowState({
+      sessionId, pid, windowId, since, includeScreenshot: params.include_screenshot,
+      query: params.query, maxElements: params.max_elements, maxDepth: params.max_depth, timeoutMs: params.timeout_ms,
+    }).catch(error => {
+      if (!(error instanceof ComputerUseError) || error.code !== "STALE_OBSERVATION") throw error
+      this.invalidateObservations(entry)
+      throw stale(error.message)
+    })
+    signal.throwIfAborted()
+    if (state.window_id !== windowId || state.pid !== pid) {
+      this.invalidateObservations(entry)
+      throw stale("The observed target changed.")
+    }
+    const appName = state.app_name || target.app_name
+    const title = state.title || target.title
+    assertWindowAllowed({ pid, appName, title }, config)
+    this.validateWindowObservation(entry, target, state)
+    if (params.include_screenshot && !state.screenshotBase64) {
+      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Window observation omitted the requested screenshot.")
+    }
+    const coverage = observationCoverage(state, params)
+    const unchanged = Boolean(since && !coverage && state.sinceStatus === "no_change")
+    const incremental = Boolean(since && !coverage && state.sinceStatus === "diff")
+    const kind = unchanged || incremental ? "diff" : "full"
+    const content = unchanged ? "(no structural accessibility changes)" : incremental ? state.treeDiff : state.tree_markdown
+    if (content === undefined) throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Missing native tree diff.")
+    const stored = state.screenshotBase64
+      ? await persistScreenshot(Buffer.from(state.screenshotBase64, "base64"), signal) : undefined
+    const version = await versions.observe(key)
+    signal.throwIfAborted()
+    if (coverage || !state.nativeSnapshotId) entry.treeBaselines.delete(key)
+    else entry.treeBaselines.set(key, state.nativeSnapshotId)
+    const elements = unchanged ? [] : state.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT)
+    return publish({
+      kind: "window", version, sessionId, snapshotId: `wsnap_${randomUUID()}`,
+      target: { pid, windowId, appName, title }, bounds: target.bounds, elements: state.elements,
+      ...(stored ? { geometry: observationGeometry(stored.width, stored.height),
+        original: { url: stored.attachment.url, mime: stored.attachment.mime } } : {}),
+    }, `Observed window ${appName} (${state.elements.length} controls)`, {
+      snapshot_kind: kind, since_status: state.sinceStatus, pid, window_id: windowId, app_name: appName, title, window_kind: classifyWindowKind(appName),
+      occlusion: computeWindowOcclusion(target, discovered), ...(coverage ? { coverage } : {}),
+      element_count: state.elementCount, elements_sample: elements,
+    }, stored, wrapUntrustedDesktopContent({ appName, pid, windowId, kind: `ax_${kind}`, body: content }))
   }
 
   async observe(
@@ -535,197 +703,41 @@ export class ComputerUseService {
     const control = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
-
-    return this.run(ownerSessionID, control, (_, signal) => withPhysicalDesktop(signal, async (versions) => {
-      if (params.mode === "desktop") {
-        if (!entry.desktopUnlocked) {
-          throw new ComputerUseError(
-            "COMPUTER_DESKTOP_NOT_ESCALATED",
-            "Full-desktop observation requires explicit computer_session(action='escalate_desktop') first. Use window mode by default.",
-            { sessionId: entry.sessionId },
-          )
-        }
-        const desktop = await this.backend.getDesktopState(entry.sessionId)
-        signal.throwIfAborted()
-        const stored = await persistScreenshot(desktop.screenshotBase64, signal)
-        signal.throwIfAborted()
-        const snapshotId = `csnap_${++snapshotSeq}_${stored.sha.slice(0, 8)}`
-        const digest = crypto
-          .createHash("sha256")
-          .update(entry.sessionId)
-          .update("\0")
-          .update(desktop.display_id)
-          .update("\0")
-          .update(snapshotId)
-          .update("\0")
-          .update(`${stored.width}x${stored.height}`)
-          .update("\0")
-          .update(stored.sha)
-          .digest("hex")
-        const version = await versions.observe("desktop")
-        signal.throwIfAborted()
-        entry.observation = {
-          kind: "desktop",
-          version,
-          snapshotId,
-          observationDigest: digest,
-          displayId: desktop.display_id,
-          width: stored.width,
-          height: stored.height,
-          at: Date.now(),
-        }
-
-        const payload = {
-          session_id: entry.sessionId,
-          mode: "desktop",
-          display_id: desktop.display_id,
-          snapshot_id: snapshotId,
-          observation_digest: digest,
-          width: stored.width,
-          height: stored.height,
-          screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha },
-        }
-        return {
-          title: `Computer desktop observed (${stored.width}x${stored.height})`,
-          output: JSON.stringify(payload, null, 2),
-          attachments: [stored.attachment],
-          metadata: { computer: { ...this.toStatus(entry), ...payload } },
-        }
-      }
-
-      if (typeof params.pid !== "number" || typeof params.window_id !== "number") {
-        throw new ComputerUseError(
-          "COMPUTER_BACKEND_ERROR",
-          `mode=${params.mode} requires both pid and window_id from computer_discover.`,
-        )
-      }
-
-      const rawWindows = await this.backend.listWindows()
+    return this.run(ownerSessionID, control, (_, signal) => withPhysicalDesktop(signal, async versions => {
+      const { title, header, body, attachment, screenshot } = await this.readObservation(entry, params, config, versions, signal)
       signal.throwIfAborted()
-      const discovered: DiscoveredWindow[] = rawWindows.map((w) => ({
-        ...w,
-        window_kind: classifyWindowKind(w.app_name),
-      }))
-      const targetWindow = discovered.find((w) => w.pid === params.pid && w.window_id === params.window_id)
-      assertWindowAllowed(
-        { pid: params.pid, appName: targetWindow?.app_name, title: targetWindow?.title },
-        config,
-      )
-
-      if (params.mode === "zoom") {
-        if (!params.region) {
-          throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "zoom mode requires `region: { x1, y1, x2, y2 }`.")
-        }
-        const zoomed = await this.backend.zoom({
-          sessionId: entry.sessionId,
-          pid: params.pid,
-          windowId: params.window_id,
-          ...params.region,
-        })
-        signal.throwIfAborted()
-        const stored = await persistScreenshot(zoomed.screenshotBase64, signal)
-        signal.throwIfAborted()
-        const payload = {
-          session_id: entry.sessionId,
-          mode: "zoom",
-          pid: params.pid,
-          window_id: params.window_id,
-          width: stored.width,
-          height: stored.height,
-          from_zoom_hint: "Pass from_zoom: true to click, double_click or right_click to translate zoom coordinates.",
-          screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha },
-        }
-        return {
-          title: `Computer zoom (${stored.width}x${stored.height})`,
-          output: JSON.stringify(payload, null, 2),
-          attachments: [stored.attachment],
-          metadata: { computer: { ...this.toStatus(entry), ...payload } },
-        }
-      }
-
-      // Window mode (UIA / AX / AT-SPI2 + optional screenshot + Z-Order occlusion + incremental diff)
-      const state = await this.backend.getWindowState({
-        sessionId: entry.sessionId,
-        pid: params.pid,
-        windowId: params.window_id,
-        includeScreenshot: params.include_screenshot,
-        query: params.query,
-        maxElements: params.max_elements,
-        maxDepth: params.max_depth,
-        timeoutMs: params.timeout_ms,
-      })
-      signal.throwIfAborted()
-      const appName = state.app_name || targetWindow?.app_name || "unknown"
-      const title = state.title || targetWindow?.title || ""
-      assertWindowAllowed({ pid: params.pid, appName, title }, config)
-      this.validateWindowObservation(entry, targetWindow, state)
-
-      const occlusion = computeWindowOcclusion(targetWindow, discovered)
-
-      const key = windowKey(params.pid, params.window_id)
-      const previous = entry.windowTrees.get(key)
-      const coverage = observationCoverage(state, params)
-      const diffResult = computeAccessibilityDiff(previous, state.tree_markdown, {
-        forceFull: !params.diff || Boolean(coverage),
-      })
-
-      const snapshotId = `wsnap_${++snapshotSeq}_${crypto
-        .createHash("sha256")
-        .update(key)
-        .update("\0")
-        .update(state.tree_markdown)
-        .digest("hex")
-        .slice(0, 8)}`
-
-      const stored = state.screenshotBase64
-        ? await persistScreenshot(state.screenshotBase64, signal)
-        : undefined
-      const version = await versions.observe(key)
-      signal.throwIfAborted()
-      if (coverage) entry.windowTrees.delete(key)
-      else entry.windowTrees.set(key, state.tree_markdown)
-      entry.observation = {
-        kind: "window",
-        version,
-        snapshotId,
-        target: { pid: params.pid, windowId: params.window_id, appName, title },
-        elements: state.elements,
-      }
-
-      const header = {
-        session_id: entry.sessionId,
-        mode: "window",
-        snapshot_id: snapshotId,
-        snapshot_kind: diffResult.kind,
-        pid: params.pid,
-        window_id: params.window_id,
-        app_name: appName,
-        title,
-        window_kind: classifyWindowKind(appName),
-        occlusion,
-        ...(coverage ? { coverage } : {}),
-        element_count: state.elementCount,
-        elements_sample: state.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT),
-        ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
-      }
-
-      const fencedTree = wrapUntrustedDesktopContent({
-        appName,
-        pid: params.pid,
-        windowId: params.window_id,
-        kind: `ax_${diffResult.kind}`,
-        body: diffResult.content,
-      })
-
       return {
-        title: `Observed window ${appName} (${state.elements.length} controls)`,
-        output: `${JSON.stringify(header)}\n\n${fencedTree}`,
-        ...(stored
-          ? { attachments: [stored.attachment] }
-          : {}),
-        metadata: { computer: { ...this.toStatus(entry), snapshotId, occlusion } },
+        title, output: JSON.stringify(header) + (body ? "\n\n" + body : ""),
+        ...(attachment ? { attachments: [attachment] } : {}),
+        metadata: { computer: { ...this.toStatus(entry), snapshotId: header.snapshot_id, version: header.version,
+          ...(screenshot ? { screenshot } : {}), ...("occlusion" in header ? { occlusion: header.occlusion } : {}) } },
       }
     }), entry.sessionId)
+  }
+
+  /** Freeze the current target before the model request. Never rebind on approval or recovery. */
+  nativeTarget(ownerSessionID: string): ComputerTarget | null {
+    const entry = this.owners.get(ownerSessionID)?.session
+    if (!entry || entry.ownership !== "agent") return null
+    const observation = entry.observation
+    if (!observation && entry.scope !== "desktop") return null
+    return {
+      desktopSessionId: entry.sessionId, controlId: entry.abortController.id, observationId: observation?.snapshotId ?? null,
+      scope: observation?.kind ?? "desktop",
+      ...(observation?.kind === "window" ? { pid: observation.target.pid, windowId: observation.target.windowId } : {}),
+    }
+  }
+
+  nativeOperationSignal(ownerSessionID: string, target: ComputerTarget, caller: AbortSignal) {
+    const entry = this.requireSession(ownerSessionID, target.desktopSessionId)
+    if (entry.abortController.id !== target.controlId) {
+      throw new ComputerUseError("COMPUTER_RUN_REVOKED", "Desktop control changed during approval.")
+    }
+    const signal = this.operationSignal(entry, caller)
+    if ((entry.observation?.snapshotId ?? null) !== target.observationId) {
+      throw new ComputerUseError("STALE_OBSERVATION", "Approved computer observation changed before dispatch.")
+    }
+    return signal
   }
 
   async act(
@@ -744,96 +756,64 @@ export class ComputerUseService {
       const isDesktop = (action: ComputerAction) => "scope" in action && action.scope === "desktop"
       const hasDesktopAction = params.actions.some(isDesktop)
       const hasWindowAction = params.actions.some((action) => action.kind !== "launch_app" && !isDesktop(action))
-      if (hasWindowAction && hasDesktopAction) {
-        throw new ComputerUseError("STALE_OBSERVATION", "Window and desktop actions require separate observations.")
+      for (const action of params.actions) validateDelivery(action)
+      if (hasDesktopAction && entry.scope !== "desktop") {
+        throw new ComputerUseError("COMPUTER_DESKTOP_NOT_ESCALATED", "Desktop actions require explicit escalate_desktop.")
       }
-      if ((hasWindowAction || hasDesktopAction) && observation !== entry.observation) {
-        throw new ComputerUseError("STALE_OBSERVATION", "The observation changed while this group was queued. Observe again.")
-      }
-      if (params.snapshot_id && params.snapshot_id !== observation?.snapshotId) {
-        throw new ComputerUseError("STALE_OBSERVATION", "The supplied snapshot is stale. Observe again.")
-      }
-      if (params.observation_digest && (observation?.kind !== "desktop" || params.observation_digest !== observation.observationDigest)) {
-        throw new ComputerUseError("STALE_OBSERVATION", "The supplied desktop observation is stale. Observe again.")
-      }
-
-      let actions = params.actions
-      let target: WindowObservation["target"] | undefined
-      if (hasDesktopAction) {
-        if (!entry.desktopUnlocked) {
-          throw new ComputerUseError(
-            "COMPUTER_DESKTOP_NOT_ESCALATED",
-            "Desktop-scope actions require computer_session(action='escalate_desktop') first.",
-          )
-        }
-        if (observation?.kind !== "desktop") {
-          throw new ComputerUseError("STALE_OBSERVATION", "Observe the desktop before sending desktop input.")
-        }
-        const desktopObs = observation
-        // Validate pixel bounds before dispatching any input
-        for (const action of params.actions) {
-          if (("element_token" in action && action.element_token !== undefined) ||
-              ("element_index" in action && action.element_index !== undefined)) {
-            throw new ComputerUseError("STALE_OBSERVATION", "Window controls require a current window observation.")
-          }
-          if ("x" in action && typeof action.x === "number" && typeof action.y === "number" && action.scope === "desktop") {
-            if (action.x >= desktopObs.width || action.y >= desktopObs.height) {
-              throw new ComputerUseError("COMPUTER_INPUT_OUT_OF_BOUNDS", "Desktop coordinate is outside observed bounds.", {
-                point: { x: action.x, y: action.y },
-                width: desktopObs.width,
-                height: desktopObs.height,
-              })
-            }
-          }
-          if (action.kind === "drag" && action.scope === "desktop") {
-            for (const pt of [action.from, action.to]) {
-              if (pt.x >= desktopObs.width || pt.y >= desktopObs.height) {
-                throw new ComputerUseError("COMPUTER_INPUT_OUT_OF_BOUNDS", "Desktop drag coordinate is outside bounds.", {
-                  point: pt,
-                  width: desktopObs.width,
-                  height: desktopObs.height,
-                })
-              }
-            }
-          }
-        }
-      } else if (hasWindowAction) {
-        if (observation?.kind !== "window") {
-          throw new ComputerUseError("STALE_OBSERVATION", "Observe the target window before acting on it.")
-        }
-        target = observation.target
-        actions = params.actions.map((action, index) => bindWindowAction(action, index, observation))
-      }
-
-      const targetKey = target ? windowKey(target.pid, target.windowId) : undefined
-      if ((targetKey || hasDesktopAction) && observation && !versions.current(targetKey ?? "desktop", observation.version)) {
-        this.invalidateObservations(entry)
-        throw new ComputerUseError("STALE_OBSERVATION", "Another operation changed this target. Observe again before acting.")
-      }
-
-      // Enforce Self-Control Prevention + Sensitive App Denylist across ALL actions in the group BEFORE execution
-      const rawWindows = await this.backend.listWindows({ onScreenOnly: false })
+      let windows = await this.backend.listWindows({ onScreenOnly: false })
       signal.throwIfAborted()
-      const discovered: DiscoveredWindow[] = rawWindows.map((w) => ({
-        ...w,
-        window_kind: classifyWindowKind(w.app_name),
-      }))
-      if (target && !discovered.some((win) => win.pid === target.pid && win.window_id === target.windowId)) {
-        this.invalidateObservations(entry)
-        throw new ComputerUseError("STALE_OBSERVATION", "The observed window is no longer available. Discover it again.")
+      const stale = (message: string, details?: Record<string, unknown>) =>
+        staleObservation(entry, observation, params.snapshot_id, versions, windows, message, details)
+      const target = hasWindowAction && observation?.kind === "window" ? observation.target : undefined
+      const targetKey = target ? windowKey(target.pid, target.windowId) : undefined
+      if (hasWindowAction && hasDesktopAction) throw stale("Window and desktop actions require separate observations.")
+      const initialCapture = !observation && hasDesktopAction && params.actions.length === 1 &&
+        params.actions[0]!.kind === "screenshot" && params.return_observe === "screenshot"
+      if ((hasWindowAction || hasDesktopAction) && !initialCapture) {
+        if (!observation || observation !== entry.observation || observation.sessionId !== entry.sessionId ||
+            observation.kind !== (hasDesktopAction ? "desktop" : "window")) {
+          throw stale("The current observation does not match this action group.")
+        }
+        if (versions.current(targetKey ?? "desktop") !== observation.version) {
+          this.invalidateObservations(entry)
+          throw stale("Another operation changed this target.")
+        }
       }
-      for (const action of actions) {
-        if ("pid" in action && typeof action.pid === "number") {
-          const match = discovered.find(
-            (w) => w.pid === action.pid && (!("window_id" in action) || action.window_id === undefined || w.window_id === action.window_id),
-          )
-          assertWindowAllowed({ pid: action.pid, appName: match?.app_name, title: match?.title }, config)
+      if (hasWindowAction && observation?.kind === "window" && observation.parentSnapshotId && !params.snapshot_id) {
+        throw stale("Supply the zoom snapshot_id for coordinates in a crop.")
+      }
+      if (params.snapshot_id && params.snapshot_id !== observation?.snapshotId) throw stale("The supplied snapshot is stale.")
+      if (params.observation_digest && (observation?.kind !== "desktop" || params.observation_digest !== observation.observationDigest)) {
+        throw stale("The supplied desktop observation is stale.")
+      }
+      const actions = params.actions.map((action, index) => {
+        if (action.kind === "launch_app" || !observation) return action
+        try {
+          if (observation.kind === "desktop" && ("pid" in action && action.pid !== undefined ||
+              "window_id" in action && action.window_id !== undefined ||
+              "element_index" in action && action.element_index !== undefined ||
+              "element_token" in action && action.element_token !== undefined)) {
+            throw new ComputerUseError("STALE_OBSERVATION", "Window controls require a window observation.", { index })
+          }
+          const bound = observation.kind === "window" ? bindWindowAction(action, index, observation) : action
+          return mapActionCoordinates(bound, observation)
+        } catch (error) {
+          if (error instanceof ComputerUseError && error.code === "STALE_OBSERVATION") throw stale(error.message, error.details)
+          throw error
         }
-        if (action.kind === "launch_app") {
-          assertWindowAllowed({ appName: action.app }, config)
-        }
-        if ("scope" in action && action.scope === "desktop") {
-          if ("x" in action && typeof action.x === "number" && typeof action.y === "number") {
+      })
+      const validateTarget = (action: ComputerAction) => {
+        if (action.kind === "launch_app") return assertWindowAllowed({ appName: action.app }, config)
+        if (observation?.kind === "window") {
+          const match = findWindow(windows, observation.target)
+          if (!match || !sameFrame(observation, match)) {
+            this.invalidateObservations(entry)
+            throw stale("The observed window is no longer available or changed size.")
+          }
+          assertWindowAllowed({ pid: match.pid, appName: match.app_name, title: match.title }, config)
+        } else if (isDesktop(action)) {
+          const discovered = windows.map(w => ({ ...w, window_kind: classifyWindowKind(w.app_name) }))
+          if ("x" in action && action.x !== undefined && action.y !== undefined) {
             assertDesktopPointAllowed({ x: action.x, y: action.y }, discovered, config)
           }
           if (action.kind === "drag") {
@@ -842,114 +822,82 @@ export class ComputerUseService {
           }
         }
       }
-
+      for (const action of actions) validateTarget(action)
       const completed: Array<{ index: number; kind: ComputerAction["kind"]; detail: Record<string, unknown> }> = []
-      let failed: { index: number; kind: ComputerAction["kind"]; code: string; message: string } | undefined
-
-      // Only a successful readback can issue a new handle. Keep the old
-      // tree for a diff, but never reuse its controls after dispatch.
-      await versions.dispatch({
-        windows: rawWindows,
-        desktop: hasDesktopAction,
-        target: targetKey,
-        closingPid: actions.some((action) => action.kind === "close_app") ? target?.pid : undefined,
+      let failed: { index: number; kind: ComputerAction["kind"]; code: string; message: string; details?: Record<string, unknown> } | undefined
+      if (actions.some(action => action.kind !== "wait" && action.kind !== "screenshot")) await versions.dispatch({
+        windows, desktop: hasDesktopAction, target: targetKey,
+        closingPid: actions.some(action => action.kind === "close_app") ? target?.pid : undefined,
       })
       signal.throwIfAborted()
       entry.observation = undefined
       for (const [index, action] of actions.entries()) {
-        if (signal.aborted) {
-          failed = { index, kind: action.kind, code: "COMPUTER_RUN_REVOKED", message: "Control ended before dispatch." }
-          break
-        }
         try {
-          const detail = await this.backend.executeAction({ sessionId: entry.sessionId, action })
+          if (index && !signal.aborted && action.kind !== "launch_app") {
+            windows = await this.backend.listWindows({ onScreenOnly: false })
+            signal.throwIfAborted()
+            validateTarget(action)
+          }
+          signal.throwIfAborted()
+          if (action.kind === "wait") {
+            await sleepAbortable(1000, signal)
+            signal.throwIfAborted()
+            completed.push({ index, kind: action.kind, detail: { durationMs: 1000 } })
+            continue
+          }
+          if (action.kind === "screenshot") {
+            // The last capture is also the mandatory post-action observation.
+            if (index === actions.length - 1 && params.return_observe === "screenshot") break
+            const capture = await this.readObservation(entry, {
+              session_id: entry.sessionId, mode: hasDesktopAction ? "desktop" : "window",
+              pid: target?.pid, window_id: target?.windowId, include_screenshot: true, diff: false,
+            }, config, versions, signal)
+            entry.observation = undefined
+            completed.push({ index, kind: action.kind, detail: { snapshotId: capture.header.snapshot_id } })
+            continue
+          }
+          const detail = await this.backend.executeAction({
+            sessionId: entry.sessionId, action,
+            ...(observation?.kind === "desktop" && isDesktop(action)
+              ? { displayId: observation.target.displayId, captureId: observation.captureId } : {}),
+          })
           completed.push({ index, kind: action.kind, detail })
         } catch (error) {
-          const normalized = normalizeComputerError(error)
-          failed = { index, kind: action.kind, code: normalized.code, message: normalized.message }
+          const failure = signal.aborted && error === signal.reason
+            ? new ComputerUseError("COMPUTER_RUN_REVOKED", "Control ended before dispatch.")
+            : normalizeComputerError(error)
+          const { code, message } = failure
+          const details = code === "STALE_OBSERVATION" ? stale(message, failure.details).details : failure.details
+          failed = { index, kind: action.kind, code, message, ...(Object.keys(details).length ? { details } : {}) }
           break
         }
       }
 
-      let postObserveHeader: Record<string, unknown> | undefined
+      let readback: Awaited<ReturnType<ComputerUseService["readObservation"]>> | undefined
       let postObserveError: { code: string; message: string } | undefined
-      let postObserveBody = ""
-      let postObserveAttachment:
-        | { type: "file"; mime: string; filename: string; url: string }
-        | undefined
-
-      if (!signal.aborted && params.return_observe !== "none" && target) {
+      if (!signal.aborted && params.return_observe !== "none" && (target || hasDesktopAction)) {
         try {
-          const postState = await this.backend.getWindowState({
-            sessionId: entry.sessionId,
-            pid: target.pid,
-            windowId: target.windowId,
-            includeScreenshot: params.return_observe === "screenshot",
-          })
+          const result = await this.readObservation(entry, {
+            session_id: entry.sessionId, mode: hasDesktopAction ? "desktop" : "window",
+            pid: target?.pid, window_id: target?.windowId, include_screenshot: params.return_observe === "screenshot",
+            diff: params.return_observe === "diff",
+          }, config, versions, signal)
           signal.throwIfAborted()
-          if (!postState.elements.length && !postState.screenshotBase64) {
-            const windows = await this.backend.listWindows({ pid: target.pid })
-            signal.throwIfAborted()
-            const current = windows.find((win) => win.pid === target.pid && win.window_id === target.windowId)
-            this.validateWindowObservation(entry, current, postState)
-          }
-          const key = windowKey(target.pid, target.windowId)
-          const previous = entry.windowTrees.get(key)
-          const coverage = observationCoverage(postState)
-          const diffResult = computeAccessibilityDiff(previous, postState.tree_markdown, {
-            forceFull: params.return_observe === "tree" || Boolean(coverage),
-          })
-          const nextSnapshotId = `wsnap_${++snapshotSeq}_${crypto
-            .createHash("sha256")
-            .update(key)
-            .update("\0")
-            .update(postState.tree_markdown)
-            .digest("hex")
-            .slice(0, 8)}`
-          const stored = postState.screenshotBase64
-            ? await persistScreenshot(postState.screenshotBase64, signal)
-            : undefined
-          const version = await versions.observe(key)
-          signal.throwIfAborted()
-          if (coverage) entry.windowTrees.delete(key)
-          else entry.windowTrees.set(key, postState.tree_markdown)
-          entry.observation = {
-            kind: "window",
-            version,
-            snapshotId: nextSnapshotId,
-            target: { ...target, appName: postState.app_name || target.appName, title: postState.title || target.title },
-            elements: postState.elements,
-          }
-
-          postObserveAttachment = stored?.attachment
-
-          postObserveHeader = {
-            pid: target.pid,
-            window_id: target.windowId,
-            snapshot_id: nextSnapshotId,
-            snapshot_kind: diffResult.kind,
-            ...(coverage ? { coverage } : {}),
-            element_count: postState.elementCount,
-            elements_sample: postState.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT),
-            ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
-          }
-          postObserveBody = wrapUntrustedDesktopContent({
-            appName: postState.app_name || target.appName,
-            pid: target.pid,
-            windowId: target.windowId,
-            kind: `ax_${diffResult.kind}`,
-            body: diffResult.content,
-          })
+          readback = result
         } catch (error) {
           if (!signal.aborted) {
-            // A failed readback must not turn an already dispatched action into a retry.
             this.invalidateObservations(entry)
             const failure = normalizeComputerError(error)
             postObserveError = { code: failure.code, message: failure.message }
           }
         }
       }
-
+      const postObserveHeader = readback?.header
+      if (!failed && postObserveHeader && actions.at(-1)?.kind === "screenshot" && completed.length === actions.length - 1) {
+        completed.push({ index: completed.length, kind: "screenshot", detail: { snapshotId: postObserveHeader.snapshot_id } })
+      }
+      const postObserveBody = readback?.body
+      const postObserveAttachment = readback?.attachment
       const receipt = {
         ok: !failed,
         session_id: entry.sessionId,
@@ -973,7 +921,9 @@ export class ComputerUseService {
           computer: {
             ...this.toStatus(entry),
             completedCount: completed.length,
-            ...(postObserveHeader ? { snapshotId: postObserveHeader.snapshot_id } : {}),
+            completed_actions: completed,
+            ...(postObserveHeader ? { snapshotId: postObserveHeader.snapshot_id, version: postObserveHeader.version } : {}),
+            ...(readback?.screenshot ? { screenshot: readback.screenshot } : {}),
             ...(postObserveError ? { observeError: postObserveError } : {}),
             ...(failed ? { failed } : {}),
           },
@@ -1019,7 +969,7 @@ export class ComputerUseService {
       throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Computer automation already owns the session.")
     }
     entry.ownership = "agent"
-    entry.abortController = new AbortController()
+    entry.abortController = new ComputerControl()
     this.recordOwnershipEvent(entry)
     return this.toStatus(entry)
   }

@@ -1,4 +1,6 @@
 import { sessionExecution } from "@/application/execution"
+import { isDeepStrictEqual } from "node:util"
+import { COMPUTER_PROTOCOL, computerSafetyChecks, type ComputerSafetyCheck } from "@/provider/computer-tool"
 import { hasAutomaticReplyPublication, permissionAttemptIdentity as attemptID, permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError, type PermissionRequestFacts } from "./ledger-facts"
 import { Bus } from "@/bus"
 import { EffectiveConfig } from "@/config/effective"
@@ -30,7 +32,7 @@ import type { SessionLoop } from "@/session/loop"
 import { assertSessionDeletionAdmissionInTransaction, SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
 import { Request, type Waiter, Event, PermissionPausedError, type InvocationIdentity, Mode, log, Decision, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
 import { decisionFor, settlePendingTerminationInTransaction, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts, activeGrantRequest } from "./authority-ledger"
-import { policyRevision, type InvocationPolicy, automaticDecision, requiresExplicitSandboxEscalationApproval, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
+import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { assertSessionDeletionDeadline, awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution, readEffectLease } from "./authority-effects"
 
 
@@ -298,7 +300,7 @@ async function authorize(
 
     const automatic = automaticDecision(request.mode, policy)
     const hookDenial = !facts && checked?.denial
-    const grant = !automatic && !hookDenial && policy.rule.decision !== "ask" ? activeGrant(db, request) : undefined
+    const grant = !automatic && !hookDenial && !policy.computerApproval && policy.rule.decision !== "ask" ? activeGrant(db, request) : undefined
     if (!facts) {
       // A requested row is immediately actionable by other processes. Publish
       // it only after the synchronous hooks have finished, or with a decision.
@@ -353,12 +355,13 @@ async function authorize(
 }
 
 export async function authorizeAndExecute<T>(
-  input: InvocationIdentity, execute: () => Promise<T>, signal?: AbortSignal,
+  input: InvocationIdentity, execute: (approved: ComputerSafetyCheck[]) => Promise<T>, signal?: AbortSignal,
 ): Promise<T> {
   signal?.throwIfAborted()
+  let approved: ComputerSafetyCheck[] = []
   const run = () => {
     signal?.throwIfAborted()
-    return execute()
+    return execute(approved)
   }
   if (input.projectID !== Instance.project.id) {
     throw new Error(
@@ -412,7 +415,8 @@ export async function authorizeAndExecute<T>(
       })
     : { decision: "none" as const }
   const escalationRequiresApproval = requiresExplicitSandboxEscalationApproval(descriptor, policy.mode, currentConfig, ruleOutcome)
-  const effectiveMode: Mode = escalationRequiresApproval ? "ask" : policy.mode
+  const pending = pendingComputerChecks(descriptor)
+  const effectiveMode: Mode = escalationRequiresApproval || pending.length ? "ask" : policy.mode
   const effectiveRevision =
     effectiveMode === policy.mode
       ? policy.revision
@@ -458,6 +462,7 @@ export async function authorizeAndExecute<T>(
     throw new StaleContinuationError(expectedRequestID, "The Tool identity or input changed after restart")
   }
   const invocationPolicy: InvocationPolicy = {
+    computerApproval: pending.length > 0,
     rule: ruleOutcome,
     escalationRequiresApproval,
     workspaceAutoAdmitted: ruleOutcome.decision === "none" &&
@@ -470,6 +475,7 @@ export async function authorizeAndExecute<T>(
   if (
     automatic &&
     !expectedRequestID &&
+    (request.scope.resource as Record<string, unknown>).protocol !== COMPUTER_PROTOCOL &&
     !input.requiresMcpExecutionContext &&
     request.providerKind !== "mcp" &&
     request.providerKind !== "mcp_app"
@@ -527,6 +533,14 @@ export async function authorizeAndExecute<T>(
   assertAttemptIdentity(request, attempt)
   const { request: owner, authority } = await authorize(request, invocationPolicy, signal)
   request = owner
+  if (pending.length) {
+    const receipt = computerSafetyChecks.safeParse(authority.metadata?.acknowledgedSafetyChecks)
+    if (authority.event_type !== "allowed_once" || authority.decision_scope !== "invocation" ||
+        authority.request_id !== request.id || !receipt.success || !isDeepStrictEqual(receipt.data, pending)) {
+      throw new RejectedError(request.id, "Missing exact user approval for computer safety checks", "automatic")
+    }
+    approved = receipt.data
+  }
   await afterAuthorizationBeforeExecutionStartForTest?.(request)
   const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
   try {
@@ -620,11 +634,16 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
   }
   const eventType =
     input.decision === "deny" ? "denied" : input.decision === "allow_once" ? "allowed_once" : "grant_created"
+  const pending = pendingComputerChecks(request)
+  if (pending.length && input.decision !== "deny" && (!input.userInput || input.autoReply || input.decision !== "allow_once")) {
+    throw new RejectedError(request.id, "Computer safety checks require a direct user reply", "automatic")
+  }
   let publication: Bus.Publication | undefined
   const { settled, won, decision } = Database.immediateTransaction(db => {
     const result = settleDecisionInTransaction(db, request, eventType, {
       decision_scope: input.decision === "allow_task" ? "task" : input.decision === "allow_project" ? "project" : "invocation",
       actor_id: input.actorID, reason: input.message,
+      ...(pending.length && eventType === "allowed_once" ? { metadata: { acknowledgedSafetyChecks: pending } } : {}),
     })
     if (result.won) {
       publication = Bus.publishOwnedInTransaction(Event.Replied, {

@@ -1,3 +1,4 @@
+import { protocolCapabilities } from "./protocol-resolver"
 /**
  * Vendor-specific message normalization registry.
  *
@@ -201,11 +202,12 @@ const interleavedReasoning: NormalizeMessages = (msgs, model) => {
   // For models that carry reasoning inline in the assistant message via a
   // provider-specific field (DeepSeek/Qwen/Kimi: reasoning_content, etc.),
   // extract reasoning parts into that field and strip them from the content array.
+  const representation = protocolCapabilities(model).reasoning.representation
   const field =
-    typeof model.capabilities.interleaved === "object"
-      ? model.capabilities.interleaved.field
-      : model.capabilities.interleaved === true && model.api.npm === "@ai-sdk/openai-compatible"
-        ? "reasoning_content"
+    representation === "reasoning-content"
+      ? "reasoning_content"
+      : representation === "reasoning-details"
+        ? "reasoning_details"
         : undefined
   if (!field) return msgs
   return msgs.map((msg) => {
@@ -241,7 +243,7 @@ const interleavedReasoning: NormalizeMessages = (msgs, model) => {
 const PRE_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "anthropic-filter-empty",
-    match: (m) => m.api.npm === "@ai-sdk/anthropic",
+    match: (m) => m.api.protocol === "anthropic-messages",
     normalize: anthropicFilterEmpty,
   },
 ]
@@ -249,7 +251,8 @@ const PRE_NORMALIZERS: NormalizerEntry[] = [
 const TOOL_ID_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "claude-tool-ids",
-    match: (m) => m.api.id.includes("claude"),
+    match: (m) =>
+      m.api.protocol === "anthropic-messages" || (m.api.protocol === "bedrock-converse" && m.api.id.includes("claude")),
     normalize: claudeNormalize,
   },
   {
@@ -265,10 +268,7 @@ const TOOL_ID_NORMALIZERS: NormalizerEntry[] = [
 const REASONING_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "interleaved-reasoning",
-    match: (m) =>
-      m.api.npm !== "@openrouter/ai-sdk-provider" &&
-      ((typeof m.capabilities.interleaved === "object" && !!m.capabilities.interleaved.field) ||
-        (m.capabilities.interleaved === true && m.api.npm === "@ai-sdk/openai-compatible")),
+    match: (m) => m.api.protocol === "openai-chat" && m.api.npm !== "@openrouter/ai-sdk-provider",
     normalize: interleavedReasoning,
   },
 ]

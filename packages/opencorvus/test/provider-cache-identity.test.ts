@@ -202,7 +202,7 @@ describe.serial("Provider cache identity", () => {
           const providerInstance = Symbol("provider-instance")
           providerInstances.push(providerInstance)
           return {
-            languageModel: (modelId: string) => ({ modelId, providerInstance }) as never,
+            chatModel: (modelId: string) => ({ modelId, providerInstance }) as never,
           }
         }
         try {
@@ -330,7 +330,7 @@ describe.serial("Provider cache identity", () => {
         let factoryCalls = 0
         BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = () => {
           const factoryCall = ++factoryCalls
-          return { languageModel: (modelId: string) => ({ modelId, factoryCall }) as never }
+          return { chatModel: (modelId: string) => ({ modelId, factoryCall }) as never }
         }
         const customFetch = () => Promise.resolve(new Response("fixture"))
         const config = Config.Info.parse({
@@ -419,7 +419,7 @@ describe.serial("Provider cache identity", () => {
       }
       BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = (options: Record<string, unknown>) => {
         providerFetch = options.fetch as typeof providerFetch
-        return { languageModel: (modelId: string) => ({ modelId }) as never }
+        return { chatModel: (modelId: string) => ({ modelId }) as never }
       }
       using _capacity = ExecutionCapacityTestHooks.install({ provider: 1 })
       const config = Config.Info.parse({

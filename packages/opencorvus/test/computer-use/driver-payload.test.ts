@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test"
-import Ajv from "ajv"
 import path from "node:path"
 import pkg from "../../package.json"
 import { artifactExternalModules, artifactRuntimeNodeModules } from "../../script/build-artifact"
 import { copyRuntimeNodeModules, writePackagedRuntimePackageJson } from "../../script/build-runtime-node-modules"
 import { tmpdir } from "../fixture/fixture"
-import { createDriverHealth, createNativeDriver, disposeNativeDriver, nativeActionRequest } from "@/computer-use/backend"
+import { createDriverHealth, createNativeDriver, disposeNativeDriver, executeNativeAction, loadNativeDriverSdk, nativeLaunchArguments } from "@/computer-use/backend"
 import { Capability } from "@/cli/execution/diagnostics"
 import { ComputerActionSchema } from "@/computer-use/protocol"
 
@@ -63,10 +62,7 @@ test("Linux health refreshes after a transient capture failure on a working comp
 })
 
 const session = "cs_example"
-const target = { pid: 238, window_id: 100 }
-function request(action: unknown, platform: NodeJS.Platform = "win32") {
-  return nativeActionRequest(session, ComputerActionSchema.parse(action), platform)
-}
+const target = { pid: 238, window_id: "18446744073709551614" }
 
 test.skipIf(process.platform !== "win32")("the compiled host loads its own native driver outside the install directory", async () => {
   await using directory = await tmpdir()
@@ -95,92 +91,92 @@ test.skipIf(process.platform !== "win32")("the compiled host loads its own nativ
 }, 60_000)
 
 test("launch maps the target and preserves each argument as a distinct value", () => {
-  const kind = "launch_app"
-  expect(request({ kind, app: "calc.exe" })).toEqual({ name: kind, args: { name: "calc.exe" } })
-  const path = "C:\\Program Files\\Example!\\Editor.exe"
   const args = ["C:\\Documents\\two words.txt", "--mode", "read"]
-  expect(request({ kind, app: path, args }).args).toEqual({ path, additional_arguments: args })
-  const aumid = "Example.Package_abcdef1234567!Editor"
-  expect(request({ kind, app: aumid, args: [] }).args).toEqual({ aumid })
-  expect(request({ kind, app: "Example" }, "darwin").args).toEqual({ name: "Example" })
-  expect(request({ kind, app: "editor" }, "linux").args).toEqual({ name: "editor" })
+  const launch = (app: string) => nativeLaunchArguments({ kind: "launch_app", app, args }, "win32")
+  expect(launch("calc.exe")).toEqual({ name: "calc.exe", additional_arguments: args })
+  const path = "C:\\Program Files\\Example!\\Editor.exe"
+  expect(launch(path)).toEqual({ path, additional_arguments: args })
+  expect(launch("Example.Package_abcdef1234567!Editor")).toMatchObject({ aumid: "Example.Package_abcdef1234567!Editor" })
 })
 
-test("native click preserves scope, target, button, click count and modifier names", () => {
-  const point = { ...target, scope: "window", element_token: "s00000001:0", delivery_mode: "foreground" }
-  expect(request({ kind: "double_click", ...point })).toEqual({
-    name: "click", args: { session, ...point, button: "left", count: 2 },
+test("typed driver receives exact targets, click variants, drag direction, keys and cursor coordinates", async () => {
+  const sdk = await loadNativeDriverSdk()
+  const calls: Array<{ name: string; input: any }> = []
+  const driver = Object.fromEntries(["click","drag","scroll","typeText","moveCursor","hotkey","pressKey",
+    "clipboardRead","clipboardWrite","getScreenSize","getCursorPosition","setWindowFrame"].map(name => [name, async (input: unknown) => {
+      calls.push({ name, input })
+      return name === "click" ? { effect: sdk.ActionEffect.Confirmed, route: sdk.ActionRoute.Accessibility }
+        : { isError: false, text: name, structuredJson: '{"ok":true}' }
+    }]))
+  const send = (action: unknown) => executeNativeAction(driver as never, sdk, {
+    sessionId: session, action: ComputerActionSchema.parse(action),
   })
-  expect(request({ kind: "click", ...point, button: "middle", modifiers: ["ctrl"] }).args).toEqual({
-    session, ...point, button: "middle", modifier: ["ctrl"],
-  })
-  expect(request({ kind: "right_click", scope: "desktop", x: 4, y: 15 }).args).toEqual({
-    session, scope: "desktop", x: 4, y: 15, button: "right", count: 1, delivery_mode: "background",
-  })
+  expect(await send({ kind: "double_click", ...target, element_token: "el_1" })).toMatchObject({ effect: "Confirmed" })
+  await send({ kind: "right_click", ...target, x: 4, y: 15, delivery_mode: "foreground" })
+  await send({ kind: "drag", ...target, from: { x: 0, y: 4 }, to: { x: 16, y: 9 } })
+  await send({ kind: "scroll", ...target, x: 19, y: 32, direction: "down" })
+  await send({ kind: "type_text", ...target, text: "中文" })
+  await send({ kind: "press_key", ...target, key: "a", modifiers: ["ctrl"] })
+  await send({ kind: "hotkey", ...target, keys: ["ctrl", "a"] })
+  await send({ kind: "move", scope: "desktop", x: 2, y: 5 })
+  await send({ kind: "set_window_frame", ...target, frame: { x: 0, y: 2, width: 300, height: 400 } })
+  for (const kind of ["clipboard_read","get_screen_size","get_cursor_position"]) await send({ kind, scope: "desktop" })
+  await send({ kind: "clipboard_write", scope: "desktop", text: "sample" })
+  const window = { tag: "Window", inner: { pid: target.pid, windowId: 18446744073709551614n } }
+  expect(calls).toMatchObject([
+    { name: "click", input: { session, target: window, position: { tag: "Element", inner: { elementToken: "el_1" } },
+      button: sdk.ClickButton.Left, count: 2, deliveryMode: sdk.InputDeliveryMode.Background } },
+    { name: "click", input: { target: window, position: { tag: "Coordinates", inner: { x: 4, y: 15 } },
+      button: sdk.ClickButton.Right, count: 1, deliveryMode: sdk.InputDeliveryMode.Foreground } },
+    { name: "drag", input: { target: window, fromX: 0, fromY: 4, toX: 16, toY: 9, durationMs: 500n } },
+    { name: "scroll", input: { target: window, x: 19, y: 32, direction: sdk.ScrollDirection.Down, amount: 3n } },
+    { name: "typeText", input: { target: window, text: "中文" } },
+    { name: "pressKey", input: { target: window, key: "a", modifiers: ["ctrl"] } },
+    { name: "hotkey", input: { target: window, keys: ["ctrl", "a"] } },
+    { name: "moveCursor", input: { target: { tag: "Desktop", inner: { displayId: "primary" } }, x: 2, y: 5 } },
+    { name: "setWindowFrame", input: { ...window.inner, width: 300, height: 400 } },
+    { name: "clipboardRead", input: { session, includeText: true } },
+    { name: "getScreenSize", input: { session } },
+    { name: "getCursorPosition", input: { session } },
+    { name: "clipboardWrite", input: { session, text: "sample" } },
+  ])
 })
 
-test("native drag preserves coordinate direction and scope", () => {
-  expect(request({ kind: "drag", ...target, from: { x: 0, y: 4 }, to: { x: 16, y: 9 } })).toEqual({
-    name: "drag",
-    args: { session, ...target, scope: "window", from_x: 0, from_y: 4, to_x: 16, to_y: 9, duration_ms: 500 },
-  })
-})
-
-test("key actions distinguish a single press from a chord", () => {
-  expect(ComputerActionSchema.parse({ kind: "press_key", key: "Enter" })).toMatchObject({ key: "Enter" })
-  const chord = { kind: "hotkey", keys: ["ctrl", "a"] }
-  expect(ComputerActionSchema.parse(chord)).toMatchObject(chord)
-  const invalid = ComputerActionSchema.safeParse({ kind: "hotkey", keys: ["a"] })
-  expect(invalid.error?.issues).toMatchObject([{ code: "too_small", path: ["keys"], minimum: 2 }])
-})
-
-// Reads driver metadata only. Never dispatch any of these requests to the desktop.
-test("all action kinds satisfy the installed native driver schemas", async () => {
-  const report = await Capability.collect(true)
-  expect(report.items.find((entry) => entry.id === "screen_capture")).toMatchObject({
-    state: "ok", detail: "@trycua/cua-driver",
-  })
-  const { driver } = await createNativeDriver()
+test("installed driver exposes the typed session lifecycle and exact command-only operations", async () => {
+  const { driver, sdk } = await createNativeDriver()
   try {
+    expect((await driver.metadata()).driverVersion).toBe(pkg.dependencies["@trycua/cua-driver"])
+    expect(await driver.startSession({ session })).toMatchObject({ active: true, state: { session } })
+    expect(await driver.getSession({ session })).toMatchObject({ session, state: sdk.SessionLifecycleState.Active })
+    expect(await driver.endSession({ session })).toMatchObject({ session, active: false })
     const catalog = JSON.parse(await driver.listToolsJson())
-    const tools: Array<{ name: string; inputSchema: object }> = Array.isArray(catalog) ? catalog : catalog.tools
-    const ajv = new Ajv({ strict: false })
-    const actions = [
-      { kind: "launch_app", app: "Example.Package_abcdef1234567!Editor", args: ["a b"] },
-      { kind: "launch_app", app: "C:\\Example\\Editor.exe" },
-      { kind: "launch_app", app: "Editor" },
-      { kind: "click", ...target, element_token: "s00000001:0", button: "middle", modifiers: ["ctrl"], delivery_mode: "foreground" },
-      { kind: "double_click", ...target, x: 0, y: 15, from_zoom: true },
-      { kind: "right_click", scope: "desktop", x: 30, y: 40 },
-      { kind: "set_value", ...target, element_token: "s00000001:0", value: "abc" },
-      { kind: "type_text", ...target, text: "中文", delay_ms: 10, delivery_mode: "background" },
-      { kind: "press_key", ...target, key: "a", modifiers: ["ctrl"] },
-      { kind: "hotkey", ...target, keys: ["ctrl", "a"] },
-      { kind: "scroll", ...target, direction: "down" },
-      { kind: "drag", ...target, from: { x: 12, y: 3 }, to: { x: 4, y: 56 } },
-      { kind: "bring_to_front", ...target },
-      { kind: "close_app", pid: 238 },
-    ]
-    expect(new Set(actions.map((item) => item.kind))).toEqual(
-      new Set(ComputerActionSchema.options.map((item) => item.shape.kind.value)),
-    )
-    for (const action of actions) {
-      const { name, args } = request(action, process.platform)
-      const schema = tools.find((tool) => tool.name === name)?.inputSchema
-      if (!schema) throw new Error(`Missing driver tool: ${name}`)
-      const valid = ajv.validate(schema, args)
-      expect(valid, `${action.kind}: ${ajv.errorsText()}`).toBe(true)
-    }
-    expect(tools.find(tool => tool.name === "click")?.inputSchema).toMatchObject({
-      properties: { modifier: { type: "array", items: { type: "string" } } },
-    })
-    expect(tools.find(tool => tool.name === "get_window_state")?.inputSchema).toMatchObject({
-      properties: { full_output: { type: "boolean" } },
-    })
-    expect(tools.find(tool => tool.name === "zoom")?.inputSchema).toMatchObject({
-      properties: { session: { type: "string" } },
-    })
+    const names = (catalog.tools ?? catalog).map((tool: { name: string }) => tool.name)
+    expect(names).toEqual(expect.arrayContaining(["launch_app", "kill_app", "bring_to_front", "set_value", "health_report"]))
   } finally {
     await disposeNativeDriver(driver)
   }
+})
+
+test("diagnostics separate native loading, enumeration and the current screen capture check", async () => {
+  const { items } = await Capability.collect(true)
+  expect(items.find(entry => entry.id === "computer_driver")).toMatchObject({ state: "ok", detail: "@trycua/cua-driver" })
+  expect(items.find(entry => entry.id === "computer_windows")).toMatchObject({ state: "ok", detail: expect.stringMatching(/^\d+$/) })
+  expect(items.find(entry => entry.id === "screen_capture")).toMatchObject({ state: expect.stringMatching(/^(ok|warn)$/) })
+})
+
+test("the typed driver preserves explicit refusal, unavailable modifiers and unknown delivery outcomes", async () => {
+  const sdk = await loadNativeDriverSdk()
+  const input = { sessionId: session, action: ComputerActionSchema.parse({ kind: "click", ...target, x: 1, y: 2 }) }
+  const refusal = { click: async () => ({ effect: sdk.ActionEffect.Refused, error: { code: "background_unavailable" } }) }
+  await expect(executeNativeAction(refusal as never, sdk, input)).rejects.toMatchObject({
+    code: "COMPUTER_BACKGROUND_UNAVAILABLE", details: { driverErrorCode: "background_unavailable" },
+  })
+  const unavailable = ComputerActionSchema.parse({ ...input.action, modifiers: ["shift"], delivery_mode: "foreground" })
+  await expect(executeNativeAction(refusal as never, sdk, { ...input, action: unavailable })).rejects.toMatchObject({
+    code: "COMPUTER_UNSUPPORTED_ACTION", details: { operation: "click", modifiers: ["shift"] },
+  })
+  const broken = { click: async () => { throw new Error("lost response") } }
+  await expect(executeNativeAction(broken as never, sdk, input)).rejects.toMatchObject({
+    code: "COMPUTER_OUTCOME_UNKNOWN", details: { operation: "click" },
+  })
 })

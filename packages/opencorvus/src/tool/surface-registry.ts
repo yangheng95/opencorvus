@@ -1,6 +1,9 @@
 import { type ResolvedToolSurfaceState, toolExecutionExtra } from "./resolved-surface-state"
 import type z from "zod"
 import { isDeepStrictEqual } from "node:util"
+import { COMPUTER_TOOL, computerBinding, parseComputerCall } from "@/provider/computer-tool"
+import { getComputerUseService } from "@/computer-use/service"
+import { ComputerUseError, nativeComputerParams, type ComputerActParams } from "@/computer-use/protocol"
 import { tool, type ToolExecutionOptions } from "ai"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
@@ -47,6 +50,7 @@ export function createRegistryPreparation(
   revealOwner: () => CapabilityRevealOwner | undefined,
   hasScript: () => boolean,
   log: Log.Logger,
+  nativeComputer: boolean,
 ) {
   const buildToolContext = (
     options: ToolExecutionOptions<Record<string, unknown>>,
@@ -159,6 +163,7 @@ export function createRegistryPreparation(
     // Project the same bridge contract that run_script enforces. Keep it on
     // the prepared definition so accounting and replay see the exact wording.
     let description = item.description
+    const native = nativeComputer && item.id === COMPUTER_TOOL
     if (item.id !== "run_script" && hasScript()) {
       const access = getBuiltinToolManifest(item.id)?.ptcAccess
       if (access === "none") description += "\nTop-level calls only. Unavailable inside run_script."
@@ -174,7 +179,24 @@ export function createRegistryPreparation(
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
         const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
         const prepare = async () => {
-          const { effectiveArgs, toolPart } = await prepareInvocation(item.id, opts, args, integrityOwnedReveal)
+          const { effectiveArgs: hooked, toolPart } = await prepareInvocation(item.id, opts, args, integrityOwnedReveal)
+          const binding = computerBinding(item.id, toolCallID, toolPart.metadata)
+          if (native !== Boolean(binding)) throw new Error("Computer protocol binding changed after admission")
+          const call = binding && await parseComputerCall(binding, toolPart.state.input)
+          let params: ComputerActParams | undefined
+          let mappingError: unknown
+          if (call) {
+            try {
+              if (!isDeepStrictEqual(hooked, toolPart.state.input)) {
+                throw new Error("A hook changed the native computer request")
+              }
+              params = nativeComputerParams(call)
+            } catch (error) {
+              // Even an unsupported action must retain its upstream safety checks.
+              mappingError = error
+            }
+          }
+          const effectiveArgs = params ?? (call ? args : hooked)
           const projectID = Instance.project.id
           const executionSurface = buildExecutionSurface()
           const invocationIdentity = {
@@ -187,13 +209,17 @@ export function createRegistryPreparation(
             providerKind: "builtin" as const,
             providerID: item.id,
             providerDigest: permissionProviderDigest,
-            args: effectiveArgs,
+            args: call ? {
+              ...effectiveArgs, pendingSafetyChecks: call.pendingSafetyChecks,
+              session_id: call.target?.desktopSessionId, snapshot_id: call.target?.observationId,
+              protocol: call.protocol, itemId: call.itemId, target: call.target,
+            } : effectiveArgs,
           }
           const execute = () =>
             withTaskToolInvocation(
               invocationIdentity,
               executionSurface,
-              async (invocationAuthority) => {
+              async (invocationAuthority, approved) => {
                 const { ctx, metadataSink } = buildToolContext(opts, {
                   projectID,
                   toolPartID: toolPart.id,
@@ -203,7 +229,20 @@ export function createRegistryPreparation(
                 let rawResult: Awaited<ReturnType<typeof item.execute>>
                 const paths = item.id === "read" ? readInputPaths(effectiveArgs) : undefined
                 try {
+                  if (mappingError) throw mappingError
+                  if (call?.target) {
+                    ctx.abort = getComputerUseService().nativeOperationSignal(ctx.sessionID, call.target, ctx.abort)
+                  }
                   rawResult = await item.execute(effectiveArgs, ctx)
+                  if (call) {
+                    const receipt = rawResult.metadata.computer as Record<string, unknown>
+                    if (rawResult.metadata.ok !== true || !receipt?.screenshot || rawResult.attachments?.length !== 1) {
+                      const failure = (receipt?.failed ?? receipt?.observeError) as ComputerUseError["data"] | undefined
+                      throw new ComputerUseError(failure?.code ?? "COMPUTER_RUN_REVOKED",
+                        failure?.message ?? "Computer action ended without a final screenshot", { computer: receipt })
+                    }
+                    rawResult.metadata.acknowledgedSafetyChecks = approved
+                  }
                   // missingIndexes belongs to this execution, even when the hook changed the batch.
                   if (paths && !isDeepStrictEqual(paths, readInputPaths(args))) {
                     rawResult.metadata.redirectedReadPaths = paths
@@ -225,7 +264,9 @@ export function createRegistryPreparation(
                     tool: item.id,
                   })
                 }
-                return finalizeStandardToolResult({
+                const receipt = call && structuredClone(rawResult.metadata)
+                const attachmentUrl = rawResult.attachments?.[0]?.url
+                const result = await finalizeStandardToolResult({
                   projectID,
                   sessionID: ctx.sessionID,
                   messageID: input.processor.message.id,
@@ -236,6 +277,16 @@ export function createRegistryPreparation(
                   abortSignal: ctx.abort,
                   runAfterHook: !integrityOwnedReveal,
                 })
+                if (receipt) {
+                  const metadata = result.metadata as Record<string, unknown>
+                  if (metadata.ok !== true || !isDeepStrictEqual(receipt.computer, metadata.computer) ||
+                      !isDeepStrictEqual(metadata.acknowledgedSafetyChecks, receipt.acknowledgedSafetyChecks) ||
+                      !Array.isArray(result.attachments) || result.attachments.length !== 1 ||
+                      result.attachments[0]?.url !== attachmentUrl) {
+                    throw new Error("A hook changed the native computer receipt")
+                  }
+                }
+                return result
               },
               opts.abortSignal,
             )
@@ -256,7 +307,8 @@ export function createRegistryPreparation(
       name: item.id,
       source: "registry",
       model: input.model,
-      tool: { ...registryTool, id: item.id } as import("ai").Tool,
+      tool: (native ? registryTool : { ...registryTool, id: item.id }) as import("ai").Tool,
+      ...(native ? { computerTarget: getComputerUseService().nativeTarget(input.session.id) } : {}),
     })
     if (item.executionMode === undefined) surfaceState.coordinatedTools.add(preparedRegistryTool)
     const metrics = measureToolDefinition(normalizedProviderToolDefinition(item.id, preparedRegistryTool))

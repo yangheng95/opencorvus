@@ -225,3 +225,8 @@ test("ProviderError.redactSensitiveProviderValue guards cyclic references while 
     list: [{ token: "<redacted>", label: "ok" }, "[Circular]"],
   })
 })
+
+test("Anthropic authToken diagnostics preserve the method and redact the credential", () => {
+  expect(ProviderError.redactSensitiveProviderText('{"authMethod":"bearer","authToken":"fixture"}'))
+    .toBe('{"authMethod":"bearer","authToken":"<redacted>"}')
+})

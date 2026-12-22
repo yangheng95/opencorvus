@@ -11,7 +11,7 @@ export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchem
   "computer_session",
   {
     description:
-      "Manage native host Computer Use sessions (`attach`, `status`, `escalate_desktop`, `destroy`, `health`). Use status without session_id to list this conversation's sessions (zero or one), or with session_id to inspect that exact session. Starts in non-intrusive window-first mode (`capture_scope: 'auto'`) with floating agent cursor. Call `escalate_desktop` only after verifying window/UIA paths are insufficient.",
+      "Manage native host Computer Use sessions (`attach`, `status`, `escalate_desktop`, `destroy`, `health`). Use status without session_id to list this conversation's sessions (zero or one), or with session_id to inspect that exact session. Starts in non-intrusive window-first mode (`capture_scope: 'auto'`) with floating agent cursor. Explicit window capture scope pins a window-only session. Call `escalate_desktop` only after verifying window/UIA paths are insufficient.",
     parameters: ComputerSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
@@ -24,7 +24,7 @@ export const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSch
   "computer_discover",
   {
     description:
-      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (`window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index` (higher is in front, null if unknown), `window_kind`, and policy `blocked_reason`) without stealing focus.",
+      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (exact decimal string `window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index` (higher is in front, null if unknown), `window_kind`, and policy `blocked_reason`) without stealing focus.",
     parameters: ComputerDiscoverParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
@@ -37,7 +37,7 @@ export const ComputerObserveTool = Tool.define<typeof ComputerObserveParamsSchem
   "computer_observe",
   {
     description:
-      "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + occlusion (`unknown` if overlap order is unavailable) + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
+      "Window mode returns a lightweight accessibility tree/diff, control indices and tokens, and occlusion. Request include_screenshot: true for a single image (extra media cost). Zoom requires the current screenshot snapshot_id, pid, window_id and half-open region in presented image pixels. It issues a new snapshot_id with local pixel coordinates. Desktop mode captures the whole screen after explicit escalation.",
     parameters: ComputerObserveParamsSchema,
     previewDirection: "both",
     previewSamplePath: ["elements_sample"],
@@ -51,7 +51,7 @@ export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Recor
   "computer_act",
   {
     description:
-      "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer observed window controls and background delivery where supported. For set_value pass pid, the observed control and value directly. On STALE_OBSERVATION, observe again and check the new state before acting.",
+      "Execute ordered actions on one observation. Supply its snapshot_id. Use current element indices/tokens or pixel coordinates of that exact screenshot, including zoom. For type_text focus the control first. Windows modifier clicks require explicit foreground delivery. The installed typed click API cannot hold modifiers and reports COMPUTER_UNSUPPORTED_ACTION. Desktop clicks and scroll require foreground delivery. Desktop clipboard, screen size and cursor position require desktop scope. Check completed_actions, failed_action and observe_error. For STALE_OBSERVATION inspect fresh state. Never replay uncertain input.",
     parameters: ComputerActParamsSchema,
     previewDirection: "both",
     previewSamplePath: ["observe", "elements_sample"],

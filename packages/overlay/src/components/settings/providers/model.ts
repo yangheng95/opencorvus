@@ -4,14 +4,18 @@ import { formatNumber, t, tc } from "../../../utils/i18n"
 import { appStore, type ProviderLoadIssue } from "../../../store/app"
 import { ApiError } from "../../../services/api"
 import type { ProviderSaveIssue } from "../../../services/provider-save"
-import type { validateProviderFormApi } from "../../../services/provider-form"
+import { DEFAULT_CUSTOM_PROVIDER_PROTOCOL, type LanguageProtocol } from "../../../services/provider-form"
+import type { createProviderFields } from "./fields"
 import {
+  GOOGLE_AI_PLAN,
   modelsForProvider,
   providerAuthMethods,
   providerApiKeyConfigured,
   providerConnected,
   providerEntry,
+  providerLabel,
   providerState,
+  providerTestMessages,
   readProviderTestResult,
   type ProviderTestResult,
 } from "../../../services/llm"
@@ -52,13 +56,19 @@ export function providerStatusTone(tone: string | undefined): BadgeTone {
 
 type CustomProvider = ProviderConfig & (Required<Pick<ProviderConfig, "api">> | Required<Pick<ProviderConfig, "models">>)
 
-export function protocolDisplayLabel(npm: string | undefined): string {
-  const value = typeof npm === "string" ? npm.trim() : ""
-  if (!value || value === "@ai-sdk/openai-compatible") return t("provider.form.protocol.openai_compatible")
-  if (value === "@ai-sdk/anthropic") return t("provider.form.protocol.anthropic")
-  if (value === "@ai-sdk/openai") return t("provider.form.protocol.openai")
-  if (value === "@ai-sdk/google") return t("provider.form.protocol.google")
-  return value
+export function protocolDisplayLabel(protocol: LanguageProtocol): string {
+  return t(`provider.form.protocol.${protocol}`)
+}
+
+/** Use the server's resolved protocol for an implicit declaration, excluding explicit model overrides. */
+export function providerDefaultProtocol(id: string, provider: ProviderConfig): LanguageProtocol {
+  if (provider.protocol) return provider.protocol
+  const protocols = new Set(
+    Object.entries(providerEntry(id)?.models ?? {})
+      .filter(([modelID]) => !provider.models?.[modelID]?.provider?.protocol)
+      .map(([, model]) => model.api.protocol),
+  )
+  return protocols.size === 1 ? [...protocols][0] : DEFAULT_CUSTOM_PROVIDER_PROTOCOL
 }
 
 export interface AuthMutationResult {
@@ -66,7 +76,9 @@ export interface AuthMutationResult {
   issues: Array<{ phase?: string; providerID?: string; message: string }>
 }
 
-export type ProviderTestObservation = { kind: "result"; result: ProviderTestResult } | { kind: "error"; error: unknown }
+export type ProviderTestObservation = { targetModelID?: string } & (
+  { kind: "result"; result: ProviderTestResult } | { kind: "error"; error: unknown }
+)
 
 export function connectionResult(observation: ProviderTestObservation): ProviderTestResult | undefined {
   return observation.kind === "result"
@@ -78,11 +90,7 @@ export function connectionResult(observation: ProviderTestObservation): Provider
 
 export function connectionSummary(observation: ProviderTestObservation): string {
   const result = connectionResult(observation)
-  return result?.ok
-    ? "provider.test.success"
-    : result?.code === "no_models"
-      ? "provider.test.no_models"
-      : "provider.test.failed"
+  return providerTestMessages[result?.code] ?? "provider.test.failed"
 }
 
 export function connectionDetails(observation: ProviderTestObservation): string {
@@ -94,7 +102,9 @@ export function connectionDetails(observation: ProviderTestObservation): string 
 
 const VISIBLE_MODEL_SUMMARY_LIMIT = 8
 
-export interface ProvidersController {
+type ProviderFields = ReturnType<typeof createProviderFields>["fields"]
+
+export interface ProvidersController extends ProviderFields {
   refs: {
     providerSearchInput?: HTMLInputElement
     providerForm?: HTMLDivElement
@@ -103,7 +113,7 @@ export interface ProvidersController {
   saving: Accessor<boolean>
   editing: Accessor<string | null>
   showAdd: Accessor<boolean>
-  testing: Accessor<ReadonlySet<string>>
+  testing: Accessor<ReadonlyMap<string, string | undefined>>
   testResults: Accessor<ReadonlyMap<string, ProviderTestObservation>>
   authing: Accessor<ReadonlySet<string>>
   disconnecting: Accessor<ReadonlySet<string>>
@@ -131,28 +141,10 @@ export interface ProvidersController {
   handleRefreshCatalog: () => Promise<void>
   retryProviderInfo: (trigger: HTMLButtonElement) => Promise<void>
   handleRefreshModels: () => Promise<void>
-  handleTest: (providerId: string) => Promise<void>
+  handleTest: (providerId: string, modelID?: string) => Promise<void>
   handleAuth: (providerId: string) => Promise<void>
   handleDisconnect: (providerId: string) => Promise<void>
 
-  formId: Accessor<string>
-  formName: Accessor<string>
-  formApi: Accessor<string>
-  formNpm: Accessor<string>
-  formEnvKey: Accessor<string>
-  formApiKey: Accessor<string>
-  formModels: Accessor<string>
-  edit: {
-    id: (value: string) => void
-    name: (value: string) => void
-    api: (value: string) => void
-    npm: (value: string) => void
-    envKey: (value: string) => void
-    apiKey: (value: string) => void
-    models: (value: string) => void
-  }
-  formApiValidation: Accessor<ReturnType<typeof validateProviderFormApi>>
-  apiInvalid: Accessor<boolean>
   startAdd: (trigger: HTMLButtonElement) => void
   startEdit: (id: string, trigger: HTMLButtonElement) => void
   formProviderId: () => string
@@ -229,21 +221,22 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
     const modelsKnown = Boolean(providerEntry(id)) && !modelIssue
     const modelIds = modelsKnown ? modelsForProvider(id) : []
     const canAuthenticate = providerAuthMethods(id).length > 0
-    const canDisconnect = canAuthenticate && (providerConnected(id) || providerApiKeyConfigured(id) === true)
+    const canDisconnect = (canAuthenticate || id === GOOGLE_AI_PLAN) &&
+      (providerConnected(id) || providerApiKeyConfigured(id) === true)
     const status = providerState(id)
     const statusText = status
       ? status.label === status.detail
         ? status.label
         : `${status.label}: ${status.detail}`
       : ""
-    const protocolLabel = protocolDisplayLabel(typeof provider.npm === "string" ? provider.npm : undefined)
+    const protocolLabel = protocolDisplayLabel(providerDefaultProtocol(id, provider))
     const modelOverflowText = modelIds.length > VISIBLE_MODEL_SUMMARY_LIMIT
       ? t("provider.models.more", { count: formatNumber(modelIds.length - VISIBLE_MODEL_SUMMARY_LIMIT) })
       : ""
     return {
       id,
       provider,
-      name: provider.name || id,
+      name: provider.name || (id === GOOGLE_AI_PLAN ? providerLabel(id) : id),
       protocolLabel,
       envText: provider.env?.join(", ") || "",
       modelIds,
@@ -279,7 +272,7 @@ export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string
           : null
       return {
         id: p.id,
-        name: p.name || p.id,
+        name: p.id === GOOGLE_AI_PLAN ? providerLabel(p.id) : p.name || p.id,
         modelCountText: modelsKnown ? tc("provider.models.count", modelCount) : "—",
         authMethods: providerAuthMethods(p.id).length,
         configured,

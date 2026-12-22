@@ -1,3 +1,4 @@
+import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 // OAuth exchange behavior is adapted from opencode-gitlab-auth 2.1.0 (MIT).
 // Credential ownership, persistence and refresh are OpenCorvus engine concerns.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
@@ -20,7 +21,6 @@ const CLIENT_ID = process.env.GITLAB_OAUTH_CLIENT_ID ?? BUNDLED_CLIENT_ID
 const DEFAULT_INSTANCE_URL = "https://gitlab.com"
 const OAUTH_SCOPES = "api"
 const OAUTH_CALLBACK_PATH = "/callback"
-const OAUTH_EXPIRY_BUFFER_MS = 5 * 60 * 1000
 
 const TokenResponse = z.object({
   access_token: z.string().min(1),
@@ -88,7 +88,7 @@ async function exchangeToken(
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({ client_id: clientId, ...input }).toString(),
   })
-  if (!response.ok) throw new Error(`GitLab token exchange failed with HTTP ${response.status}`)
+  if (!response.ok) return ProviderCredentialExchange.rejectRefresh(response)
   return TokenResponse.parse(await response.json())
 }
 
@@ -182,32 +182,31 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
             typeof typed.metadata?.clientID === "string" && typed.metadata.clientID.trim()
               ? typed.metadata.clientID
               : (process.env.GITLAB_OAUTH_CLIENT_ID ?? LEGACY_CLIENT_ID)
-          const credential =
-            current.expires > Date.now() + OAUTH_EXPIRY_BUFFER_MS
-              ? current
-              : await input.credentials.refresh({
-                  providerID: "gitlab",
-                  current,
-                  exchange: async () => {
-                    const tokens = await exchangeToken(
-                      instanceUrl,
-                      {
-                        refresh_token: current.refresh,
-                        grant_type: "refresh_token",
-                      },
-                      AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
-                      refreshClientId,
-                    )
-                    return {
-                      type: "oauth",
-                      access: tokens.access_token,
-                      refresh: tokens.refresh_token,
-                      expires: Date.now() + tokens.expires_in * 1000,
-                      enterpriseUrl: instanceUrl,
-                      ...(typed.metadata ? { metadata: typed.metadata } : {}),
-                    }
-                  },
-                })
+          const credential = !ProviderCredentialExchange.needsRefresh(current)
+            ? current
+            : await input.credentials.refresh({
+                providerID: "gitlab",
+                current,
+                exchange: async () => {
+                  const tokens = await exchangeToken(
+                    instanceUrl,
+                    {
+                      refresh_token: current.refresh,
+                      grant_type: "refresh_token",
+                    },
+                    AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
+                    refreshClientId,
+                  )
+                  return {
+                    type: "oauth",
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token,
+                    expires: Date.now() + tokens.expires_in * 1000,
+                    enterpriseUrl: instanceUrl,
+                    ...(typed.metadata ? { metadata: typed.metadata } : {}),
+                  }
+                },
+              })
           return { apiKey: credential.access, instanceUrl, clientId: refreshClientId }
         }
         if (current.type !== "api") return {}

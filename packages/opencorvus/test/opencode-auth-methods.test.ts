@@ -331,8 +331,10 @@ describe("built-in provider auth plugins", () => {
       { id: "api-key", type: "api", preferred: undefined },
     ])
     expect(all.google!.map((m) => ({ id: m.id, type: m.type, preferred: m.preferred }))).toEqual([
-      { id: "google-ai-plan", type: "oauth", preferred: true },
       { id: "gemini-api-key", type: "api", preferred: undefined },
+    ])
+    expect(all["google-ai-plan"]!.map((m) => ({ id: m.id, type: m.type, preferred: m.preferred }))).toEqual([
+      { id: "google-ai-plan", type: "oauth", preferred: true },
     ])
     expect(all["amazon-bedrock"]!.map((m) => m.type)).toEqual(["external", "api"])
     expect(all["google-vertex"]!.map((m) => m.type)).toEqual(["external", "api"])
@@ -507,7 +509,7 @@ describe("built-in provider auth plugins", () => {
         res.writeHead(200).end()
         return
       }
-      if (req.url === "/v1beta/models") {
+      if (req.url === "/v1beta/interactions:createPerUserQuota") {
         apiAuthHeaders.push(String(req.headers.authorization ?? ""))
         res.writeHead(200, { "Content-Type": "application/json" })
         res.end(JSON.stringify({ models: [] }))
@@ -559,7 +561,7 @@ describe("built-in provider auth plugins", () => {
         {} as never,
       )
       const customFetch = loaded.fetch as typeof fetch
-      await customFetch(`${url}/v1beta/models`, { headers: { "x-goog-api-key": "dummy" } })
+      await customFetch(`${url}/v1beta/interactions`, { headers: { "x-goog-api-key": "dummy" } })
       expect(apiAuthHeaders).toEqual(["Bearer google-access-verified"])
 
       await hooks.auth!.revoke?.({

@@ -1,3 +1,5 @@
+import { resolveProtocol, ProviderProtocolError } from "./protocol-resolver"
+import { LanguageProtocol } from "./protocol"
 import { Config } from "../config/config"
 import { mapValues, mergeDeep, omit, pickBy } from "remeda"
 import { type LanguageModel } from "ai"
@@ -9,7 +11,7 @@ import { Flag } from "../flag/flag"
 import { iife } from "@/util/iife"
 import { entries } from "@/util/object"
 import { ProviderTransform } from "./transform"
-import { CUSTOM_LOADERS, type CredentialSource, type CustomModelLoader } from "./vendor"
+import { CUSTOM_LOADERS, type CredentialSource, type CustomModelID } from "./vendor"
 import { loadBaseURL } from "./provider-fetch"
 import { Plugin } from "../plugin"
 import { dashscopeKey } from "./dashscope"
@@ -28,12 +30,24 @@ import {
   type LanguageModelProvider,
 } from "./provider-declarations"
 
+function projectPluginAPI(providerID: string, api: { id: string; npm: string; url?: string }) {
+  return {
+    ...api,
+    ...resolveProtocol({
+      providerID,
+      modelID: api.id,
+      npm: api.npm,
+      catalogProtocol: LanguageProtocol.optional().parse("protocol" in api ? api.protocol : undefined),
+    }),
+  }
+}
+
 export async function buildState(
   config: Config.Info,
   options: {
     environment?: Record<string, string | undefined>
     pluginHooks?: () => Promise<Awaited<ReturnType<typeof Plugin.list>>>
-    includeCustomLoaders?: boolean
+    localOnly?: boolean
     configAvailable?: boolean
   } = {},
 ): Promise<ProviderState> {
@@ -81,7 +95,15 @@ export async function buildState(
           source: registered.source,
           env: [...(registered.env ?? [])],
           options: { ...(registered.options ?? {}) },
-          models: { ...((registered.models as Info["models"] | undefined) ?? {}) },
+          models: Object.fromEntries(
+            Object.entries(registered.models ?? {}).map(([id, model]) => [
+              id,
+              Model.parse({
+                ...model,
+                api: projectPluginAPI(projection.id, model.api),
+              }),
+            ]),
+          ),
         }
       } catch (error) {
         failedProviderIDs.add(projection.id)
@@ -89,13 +111,15 @@ export async function buildState(
         continue
       }
     }
-    if (!projection.models) continue
+    if (!projection.models || (projection.remoteModels && (options.localOnly || !isProviderAllowed(projection.id))))
+      continue
     const provider = database[projection.id]
     if (!provider) continue
     try {
       const observed = await Auth.inspect(projection.id)
       const models = await projection.models(provider, {
         auth: observed?.info,
+        sourceModels: projection.sourceProvider ? database[projection.sourceProvider]?.models : undefined,
         credentialGeneration: observed?.generation,
       })
       provider.models = Object.fromEntries(
@@ -103,6 +127,7 @@ export async function buildState(
           modelID,
           {
             ...model,
+            api: projectPluginAPI(projection.id, model.api),
             id: modelID,
             providerID: projection.id,
             cost: {
@@ -127,8 +152,8 @@ export async function buildState(
 
   const providers: { [providerID: string]: Info } = {}
   const languages = new Map<string, LanguageModel>()
-  const modelLoaders: {
-    [providerID: string]: CustomModelLoader
+  const modelIDs: {
+    [providerID: string]: CustomModelID
   } = {}
   const sdk = new CanonicalCache<LanguageModelProvider>()
 
@@ -158,6 +183,19 @@ export async function buildState(
       for (const [modelID, model] of entries((provider.models ?? {}) as NonNullable<Config.Provider["models"]>)) {
         try {
           const existingModel = parsed.models[model.id ?? modelID]
+          if (
+            providerID === "github-copilot" &&
+            savedAuth[providerID]?.type === "oauth" &&
+            !options.localOnly &&
+            (!existingModel ||
+              (model.provider?.protocol ?? provider.protocol ?? existingModel.api.protocol) !==
+                existingModel.api.protocol)
+          ) {
+            throw new ProviderProtocolError(
+              "PROVIDER_PROTOCOL_UNSUPPORTED",
+              "Copilot account does not advertise this model endpoint",
+            )
+          }
           const name = iife(() => {
             if (model.name) return model.name
             if (model.id && model.id !== modelID) return modelID
@@ -167,13 +205,22 @@ export async function buildState(
             id: modelID,
             api: {
               id: model.id ?? existingModel?.api.id ?? modelID,
-              npm:
-                model.provider?.npm ??
-                provider.npm ??
-                existingModel?.api.npm ??
-                modelsDev[providerID]?.npm ??
-                "@ai-sdk/openai-compatible",
-              url: model.provider?.api ?? provider?.api ?? existingModel?.api.url ?? modelsDev[providerID]?.api,
+              ...resolveProtocol({
+                providerID,
+                modelID: model.id ?? modelID,
+                modelProtocol: model.provider?.protocol,
+                protocol: provider.protocol,
+                npm: model.provider?.npm ?? provider.npm ?? existingModel?.api.npm ?? modelsDev[providerID]?.npm,
+                catalogProtocol:
+                  model.provider?.npm || provider.npm
+                    ? undefined
+                    : (existingModel?.api.protocol ?? modelsDev[providerID]?.protocol),
+                useCompletionUrls: provider.options?.useCompletionUrls,
+              }),
+              url:
+                providerID === "github-copilot" && savedAuth[providerID]?.type === "oauth"
+                  ? existingModel?.api.url
+                  : (model.provider?.api ?? provider?.api ?? existingModel?.api.url ?? modelsDev[providerID]?.api),
             },
             status: model.status ?? existingModel?.status ?? "active",
             name,
@@ -211,10 +258,12 @@ export async function buildState(
             release_date: model.release_date ?? existingModel?.release_date ?? "",
             variants: {},
           }
-          const merged = mergeDeep(ProviderTransform.variants(parsedModel), model.variants ?? {}) as Record<
-            string,
-            Record<string, unknown> & { disabled?: boolean }
-          >
+          const merged = mergeDeep(
+            providerID === "github-copilot" && existingModel?.variants
+              ? existingModel.variants
+              : ProviderTransform.variants(parsedModel),
+            model.variants ?? {},
+          ) as Record<string, Record<string, unknown> & { disabled?: boolean }>
           parsedModel.variants = mapValues(
             pickBy(merged, (v) => !v.disabled),
             (v) => omit(v, ["disabled"]),
@@ -288,6 +337,10 @@ export async function buildState(
   // load apikeys
   for (const [providerID, provider] of Object.entries(savedAuth)) {
     if (disabled.has(providerID)) continue
+    if (options.localOnly && (provider.type === "oauth" || provider.type === "external")) {
+      credentialSources[providerID] = { kind: "saved_auth" }
+      mergeProvider(providerID, { source: "custom" })
+    }
     if (provider.type === "api") {
       credentialSources[providerID] = { kind: "saved_auth" }
       mergeProvider(providerID, {
@@ -298,9 +351,9 @@ export async function buildState(
   }
 
   for (const plugin of plugins) {
-    if (!plugin.auth) continue
+    if (!plugin.auth || options.localOnly) continue
     const providerID = plugin.auth.provider
-    if (disabled.has(providerID)) continue
+    if (!isProviderAllowed(providerID)) continue
 
     try {
       const auth = await Auth.get(providerID)
@@ -308,10 +361,10 @@ export async function buildState(
       if (!plugin.auth.loader) continue
 
       const pluginOptions = await plugin.auth.loader(async () => {
-          const auth = await Auth.get(providerID)
-          if (!auth) throw new Error(`Provider ${providerID} credential is unavailable`)
-          return auth
-        }, database[plugin.auth.provider])
+        const auth = await Auth.get(providerID)
+        if (!auth) throw new Error(`Provider ${providerID} credential is unavailable`)
+        return auth
+      }, database[plugin.auth.provider])
       const opts = pluginOptions ?? {}
       if (typeof opts.apiKey === "string" || !credentialSources[providerID])
         credentialSources[providerID] = { kind: "saved_auth" }
@@ -320,23 +373,23 @@ export async function buildState(
     } catch (error) {
       failedProviderIDs.add(providerID)
       delete providers[providerID]
-      delete modelLoaders[providerID]
+      delete modelIDs[providerID]
       if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.auth", error, providerID))
     }
   }
 
-  if (options.includeCustomLoaders !== false) {
+  if (!options.localOnly) {
     for (const [providerID, fn] of Object.entries(CUSTOM_LOADERS)) {
-      if (disabled.has(providerID)) continue
+      if (!isProviderAllowed(providerID)) continue
       const data = database[providerID]
       if (!data) {
         log.error("Provider does not exist in model list " + providerID)
         continue
       }
       try {
-        const result = await fn(data, { config })
-        if (result && (result.autoload || providers[providerID])) {
-          if (result.getModel) modelLoaders[providerID] = result.getModel
+        const result = await fn(data, { config, env })
+        if (result && (result.autoload || providers[providerID] || config.provider?.[providerID])) {
+          if (result.modelID) modelIDs[providerID] = result.modelID
           const opts = result.options ?? {}
           if (result.credentialSource) credentialSources[providerID] = result.credentialSource
           const patch: Partial<Info> = providers[providerID] ? { options: opts } : { source: "custom", options: opts }
@@ -345,7 +398,7 @@ export async function buildState(
       } catch (error) {
         failedProviderIDs.add(providerID)
         delete providers[providerID]
-        delete modelLoaders[providerID]
+        delete modelIDs[providerID]
         if (!Auth.findReadError(error)) issues.push(loadIssue("provider.loader", error, providerID))
       }
     }
@@ -359,8 +412,16 @@ export async function buildState(
     }
     if (provider.env) partial.env = provider.env
     if (provider.name) partial.name = provider.name
-    if (provider.options) partial.options = provider.options
-    if (typeof provider.options?.apiKey === "string" || !credentialSources[providerID]) {
+    if (provider.options) {
+      const options = { ...provider.options }
+      delete options.authProtocol
+      if (providers[providerID]?.options.authProtocol) {
+        delete options.baseURL
+        delete options.apiKey
+      }
+      partial.options = options
+    }
+    if (typeof partial.options?.apiKey === "string" || !credentialSources[providerID]) {
       credentialSources[providerID] = { kind: "provider_config" }
     }
     mergeProvider(providerID, partial)
@@ -378,13 +439,53 @@ export async function buildState(
     for (const [modelID, model] of Object.entries(provider.models)) {
       try {
         model.api.id = model.api.id ?? model.id ?? modelID
+        const override = configProvider?.models?.[modelID]?.provider
+        if (providerID === "google-ai-plan" && savedAuth[providerID]?.type !== "oauth") {
+          throw new ProviderProtocolError("PROVIDER_PROTOCOL_AUTH_CONFLICT", "Google AI Ultra requires a plan grant")
+        }
+        const binding =
+          savedAuth[providerID]?.type === "oauth"
+            ? LanguageProtocol.optional().parse(provider.options.authProtocol)
+            : undefined
+        const configured = override?.protocol ?? configProvider?.protocol
         if (
-          providerID === "deepseek" &&
-          typeof provider.options?.baseURL === "string" &&
-          provider.options.baseURL.trim() !== ""
+          providerID === "github-copilot" &&
+          savedAuth[providerID]?.type === "oauth" &&
+          configured &&
+          configured !== model.api.protocol
         ) {
-          const resolvedURL = loadBaseURL(model, provider.options)
-          if (typeof resolvedURL === "string" && resolvedURL.trim() !== "") model.api.url = resolvedURL
+          throw new ProviderProtocolError(
+            "PROVIDER_PROTOCOL_UNSUPPORTED",
+            "Copilot endpoint does not match the requested protocol",
+          )
+        }
+        Object.assign(
+          model.api,
+          resolveProtocol({
+            providerID,
+            modelID: model.api.id,
+            modelProtocol: override?.protocol,
+            protocol: configProvider?.protocol,
+            npm: override?.npm ?? configProvider?.npm ?? model.api.npm,
+            authProtocol: binding,
+            useCompletionUrls: configProvider?.options?.useCompletionUrls,
+            catalogProtocol: override?.npm || configProvider?.npm ? undefined : model.api.protocol,
+          }),
+        )
+        const baseURL = binding
+          ? provider.options.baseURL
+          : providerID === "github-copilot" && savedAuth[providerID]?.type === "oauth"
+            ? model.api.url
+            : (override?.api ?? provider.options.baseURL ?? configProvider?.api ?? model.api.url)
+        model.api.url = loadBaseURL(baseURL, provider.options, env)
+        if (model.api.protocol === "open-responses" && !model.api.url) {
+          throw new ProviderProtocolError(
+            "PROVIDER_PROTOCOL_UNSUPPORTED",
+            "Open Responses requires an explicit base URL",
+          )
+        }
+        for (const key of ["supportsMultiPartToolContent", "includeUsage"] as const) {
+          if (typeof provider.options[key] === "boolean") model.options[key] ??= provider.options[key]
         }
         if (modelID === "gpt-5-chat-latest" || (providerID === "openrouter" && modelID === "openai/gpt-5-chat"))
           delete provider.models[modelID]
@@ -395,7 +496,8 @@ export async function buildState(
         )
           delete provider.models[modelID]
 
-        model.variants = mapValues(ProviderTransform.variants(model), (v) => v)
+        if (providerID !== "github-copilot" || !model.variants || !Object.keys(model.variants).length)
+          model.variants = ProviderTransform.variants(model)
 
         // Filter out disabled variants from config
         const configVariants = configProvider?.models?.[modelID]?.variants
@@ -415,6 +517,8 @@ export async function buildState(
       }
     }
 
+    delete provider.options.useCompletionUrls
+    delete provider.options.authProtocol
     log.info("found", { providerID })
   }
 
@@ -449,7 +553,7 @@ export async function buildState(
     database,
     issues: dedupeLoadIssues(issues),
     sdk,
-    modelLoaders,
+    modelIDs,
   }
 }
 
@@ -520,7 +624,8 @@ async function cachedState(
   if (existing) return existing
   const next = init()
     .then((state) => {
-      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog")) states.delete(source, next)
+      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog"))
+        states.delete(source, next)
       return state
     })
     .catch((error) => {
@@ -549,7 +654,6 @@ export function globalBuildOptions(configAvailable = true) {
   return {
     environment: { ...process.env },
     pluginHooks: Plugin.listGlobalProviderHooks,
-    includeCustomLoaders: false,
     configAvailable,
   }
 }

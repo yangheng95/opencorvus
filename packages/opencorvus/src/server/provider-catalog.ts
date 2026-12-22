@@ -28,7 +28,7 @@ export async function publicProviderCatalog(scope: "project" | "global") {
     ),
   )
   return {
-    all: Object.values(providers),
+    all: Object.values(providers).map(Provider.publicProvider),
     default: Object.fromEntries(
       Object.entries(providers).flatMap(([id, provider]) => {
         const first = Provider.sort(Object.values(provider.models))[0]

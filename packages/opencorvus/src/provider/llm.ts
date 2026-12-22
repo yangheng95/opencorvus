@@ -7,6 +7,7 @@ import type {
 import { Provider } from "./provider"
 import { ProviderTransform } from "./transform"
 import { applyVendorHeaders } from "./vendor-headers"
+import { COMPUTER_TOOL, isComputerDeclaration } from "./computer-tool"
 
 export namespace ProviderLLM {
   const modelMetadata = new WeakMap<object, Provider.Model>()
@@ -73,7 +74,9 @@ export namespace ProviderLLM {
     const toolsDisabled = params.toolChoice?.type === "none"
     const localTools = new Set<string>()
     if (!toolsDisabled) {
-      for (const tool of params.tools ?? []) if (tool.type === "function") localTools.add(tool.name)
+      for (const tool of params.tools ?? []) {
+        if (tool.type === "function" || (tool.name === COMPUTER_TOOL && isComputerDeclaration(tool))) localTools.add(tool.name)
+      }
     }
     if (!toolsDisabled && localTools.size === 0) return stream
     return stream.pipeThrough(
@@ -127,7 +130,7 @@ export namespace ProviderLLM {
    * @param stickyKey optional stable identifier reserved for provider header rules.
    */
   export function baseHeaders(model: Provider.Model, stickyKey?: string): Record<string, string> {
-    const headers: Record<string, string> = { ...model.headers }
+    const headers: Record<string, string> = {}
     applyVendorHeaders(headers, model, stickyKey)
     return headers
   }

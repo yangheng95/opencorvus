@@ -8,7 +8,7 @@ export type ComputerIdentity = {
 
 export type ComputerActiveTarget = {
   pid: number
-  windowId: number
+  windowId: string
   appName: string
   title: string
 }

@@ -1,3 +1,4 @@
+import { LanguageProtocol } from "../provider/protocol"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
@@ -242,6 +243,7 @@ export const Assistant = Base.extend({
   acceptedInputMessageIDs: z.array(z.string().min(1)).min(1).optional(),
   modelID: z.string(),
   providerID: z.string(),
+  protocol: LanguageProtocol.optional(),
   agent: z.string(),
   path: z.object({
     cwd: z.string(),

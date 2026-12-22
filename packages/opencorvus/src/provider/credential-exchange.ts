@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 import { Auth } from "@/auth"
 import {
+  ProviderAuthRequiredError,
   ProviderCredentialExchangeFailedError,
   ProviderCredentialExchangeReplacedError,
 } from "@/provider/auth-required-error"
@@ -9,6 +10,29 @@ import { ProviderOAuthFlowStore } from "@/provider/oauth-flow-store"
 
 /** One owner for every remote Provider credential exchange and local commit. */
 export namespace ProviderCredentialExchange {
+  export const REFRESH_WINDOW_MS = 5 * 60_000
+  export function needsRefresh(current: { access: string; expires: number }) {
+    return !current.access || current.expires <= Date.now() + REFRESH_WINDOW_MS
+  }
+
+  export class GrantRejected extends Error {
+    readonly code = "reauthorization_required"
+    constructor() {
+      super("The authorization grant is invalid. Sign in again.")
+    }
+  }
+
+  export function checkGrant(error: unknown) {
+    if (error === "invalid_grant" || error === "unauthorized_client" || error === "invalid_token")
+      throw new GrantRejected()
+  }
+
+  export async function rejectRefresh(response: Response): Promise<never> {
+    const payload = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined
+    checkGrant(payload?.error)
+    throw new Error(`Credential refresh failed (HTTP ${response.status})`)
+  }
+
   export const FailedError = ProviderCredentialExchangeFailedError
 
   export const ReplacedError = ProviderCredentialExchangeReplacedError
@@ -83,9 +107,10 @@ export namespace ProviderCredentialExchange {
         const exchanged = await input.exchange()
         credential = Auth.Info.parse(exchanged.credential)
         credentialProviderID = exchanged.credentialProviderID
-      } catch {
+      } catch (error) {
+        const rejected = input.exchangeFailure === "uncertain" && error instanceof GrantRejected
         const settled =
-          input.exchangeFailure === "uncertain"
+          !rejected && input.exchangeFailure === "uncertain"
             ? await ProviderOAuthFlowStore.uncertainExchange({
                 id: input.flowID,
                 ownerID: input.ownerID,
@@ -94,9 +119,12 @@ export namespace ProviderCredentialExchange {
             : await ProviderOAuthFlowStore.failExchange({
                 id: input.flowID,
                 ownerID: input.ownerID,
-                error: "Provider credential exchange failed before producing a credential",
+                error: rejected
+                  ? "reauthorization_required"
+                  : "Provider credential exchange failed before producing a credential",
               })
         if (!settled) throw await settlementError(input.providerID, input.flowID)
+        if (rejected) throw error
         if (input.exchangeFailure === "uncertain") {
           throw new ProviderOAuthFlowStore.ExchangeUncertainError({
             providerID: input.providerID,
@@ -297,6 +325,7 @@ export namespace ProviderCredentialExchange {
         if (current?.type !== "oauth") throw new ReplacedError({ providerID, flowID: flow.id })
         return current
       }
+      if (flow.state === "failed" && flow.error === "reauthorization_required") throw new GrantRejected()
       if (flow.state === "failed") throw new FailedError({ providerID, flowID: flow.id })
       if (flow.state === "exchange_uncertain") {
         throw new ProviderOAuthFlowStore.ExchangeUncertainError({ providerID, flowID: flow.id })
@@ -317,11 +346,44 @@ export namespace ProviderCredentialExchange {
     }
   }
 
-  export async function refresh(input: {
+  type RefreshInput = {
     providerID: string
     current: Extract<Auth.Info, { type: "oauth" }>
     exchange(): Promise<Extract<Auth.Info, { type: "oauth" }>>
-  }): Promise<Extract<Auth.Info, { type: "oauth" }>> {
+  }
+  export type RefreshResult =
+    | { status: "refreshed"; credential: RefreshInput["current"] }
+    | { status: "reauthorization_required" }
+    | { status: "exchange_uncertain"; error: InstanceType<typeof ProviderOAuthFlowStore.ExchangeUncertainError> }
+
+  export async function refresh(input: RefreshInput): Promise<RefreshResult> {
+    try {
+      return { status: "refreshed", credential: await exchangeRefresh(input) }
+    } catch (error) {
+      if (error instanceof GrantRejected) return { status: "reauthorization_required" }
+      if (ProviderOAuthFlowStore.ExchangeUncertainError.isInstance(error))
+        return { status: "exchange_uncertain", error }
+      throw error
+    }
+  }
+
+  /** Plugins need a usable credential or a typed terminal error. */
+  export async function refreshCredential(input: RefreshInput) {
+    const result = await refresh(input)
+    switch (result.status) {
+      case "refreshed":
+        return result.credential
+      case "exchange_uncertain":
+        throw result.error
+      case "reauthorization_required":
+        throw new ProviderAuthRequiredError({
+          providerID: input.providerID,
+          message: "Authorization expired or was revoked. Sign in again.",
+        })
+    }
+  }
+
+  async function exchangeRefresh(input: RefreshInput): Promise<RefreshInput["current"]> {
     await ProviderOAuthFlowStore.settleExpiredForProvider(input.providerID)
     const currentDigest = ProviderOAuthFlowStore.digestCredential(Auth.Info.parse(input.current))
     const observed = await Auth.observe(input.providerID)

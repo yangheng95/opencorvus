@@ -1,35 +1,57 @@
 import { createMemo, createSignal } from "solid-js"
 import {
   DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
+  parseProviderTransport,
+  providerFormValues,
+  providerModelIDs,
+  ProviderTransportError,
   validateProviderFormApi,
+  type LanguageProtocol,
   type ProviderFormValues,
+  type ProviderTransportFields,
 } from "../../../services/provider-form"
 
 export function createProviderFields(invalidateDiscovery: () => void) {
   const [formId, setFormId] = createSignal("")
   const [formName, setFormName] = createSignal("")
   const [formApi, setFormApi] = createSignal("")
-  const [formNpm, setFormNpm] = createSignal<string>(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
+  const [formProtocol, setFormProtocol] = createSignal<LanguageProtocol>(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
   const [formEnvKey, setFormEnvKey] = createSignal("")
   const [formApiKey, setFormApiKey] = createSignal("")
   const [formModels, setFormModels] = createSignal("")
+  const modelIDs = createMemo(() => providerModelIDs(formModels()))
+  const [modelProtocols, setModelProtocols] = createSignal<ProviderFormValues["modelProtocols"]>(new Map())
+  const [transport, setTransport] = createSignal(providerFormValues({}).transport)
+  const transportError = createMemo(() => {
+    try {
+      parseProviderTransport(transport())
+    } catch (error) {
+      if (error instanceof ProviderTransportError) return error.field
+      throw error
+    }
+  })
   const [formDirectory, setFormDirectory] = createSignal<string | null>(null)
   const [formInitialValues, setFormInitialValues] = createSignal<ProviderFormValues | null>(null)
   const formApiValidation = createMemo(() => validateProviderFormApi(formApi(), formInitialValues()?.api))
   const apiInvalid = () => Boolean(formApi().trim()) && !formApiValidation().ok
+  const savedModels = createMemo(() => new Set(providerModelIDs(formInitialValues()?.models ?? "")))
+  const savedConnection = createMemo(() => {
+    const initial = formInitialValues()
+    return initial && !formApiValidation().changed && !formApiKey().trim() && formEnvKey() === initial.env &&
+      JSON.stringify(transport()) === JSON.stringify(initial.transport)
+  })
+  const canTestModel = (id: string) => Boolean(savedConnection() && savedModels().has(id))
 
   function currentFormValues(): ProviderFormValues {
-    return { name: formName(), api: formApi(), npm: formNpm(), env: formEnvKey(), models: formModels() }
+    return {
+      name: formName(), api: formApi(), protocol: formProtocol(), env: formEnvKey(), models: formModels(),
+      modelProtocols: modelProtocols(), transport: transport(),
+    }
   }
 
   function resetFields() {
-    setFormId("")
-    setFormName("")
-    setFormApi("")
-    setFormNpm(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
-    setFormEnvKey("")
+    loadFields("", providerFormValues({}))
     setFormApiKey("")
-    setFormModels("")
     setFormDirectory(null)
     setFormInitialValues(null)
   }
@@ -39,12 +61,14 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     setFormId(id)
     setFormName(values.name)
     setFormApi(values.api)
-    setFormNpm(values.npm ?? "")
+    setFormProtocol(values.protocol)
     setFormEnvKey(values.env)
     setFormModels(values.models)
+    setModelProtocols(values.modelProtocols)
+    setTransport(values.transport)
   }
 
-  const editField = (set: (value: string) => void) => (value: string) => {
+  const editField = <T>(set: (value: T) => void) => (value: T) => {
     invalidateDiscovery()
     set(value)
   }
@@ -52,7 +76,18 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     id: editField(setFormId),
     name: editField(setFormName),
     api: editField(setFormApi),
-    npm: editField(setFormNpm),
+    protocol: editField<LanguageProtocol>(setFormProtocol),
+    modelProtocol(id: string, protocol?: LanguageProtocol) {
+      invalidateDiscovery()
+      const next = new Map(modelProtocols())
+      if (protocol) next.set(id, protocol)
+      else next.delete(id)
+      setModelProtocols(next)
+    },
+    transport<K extends keyof ProviderTransportFields>(field: K, value: ProviderTransportFields[K]) {
+      invalidateDiscovery()
+      setTransport((previous) => ({ ...previous, [field]: value }))
+    },
     envKey: editField(setFormEnvKey),
     apiKey: editField(setFormApiKey),
     models: editField(setFormModels),
@@ -60,6 +95,9 @@ export function createProviderFields(invalidateDiscovery: () => void) {
 
   return {
     formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
-    fields: { formId, formName, formApi, formNpm, formEnvKey, formApiKey, formModels, edit, formApiValidation, apiInvalid },
+    fields: {
+      formId, formName, formApi, formProtocol, formEnvKey, formApiKey, formModels, modelIDs, modelProtocols,
+      transport, transportError, edit, formApiValidation, apiInvalid, canTestModel,
+    },
   }
 }

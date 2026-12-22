@@ -51,7 +51,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | 列出新建全局任务可用的模型服务商 | `global.providers.list` |
 | GET | `/global/providers/auth` | 获取全局服务商认证方式 | `global.providers.auth` |
-| POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `providerID`; 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
+| POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | 在全局启用发现的本地凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | 按指纹忽略全局服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `global.providers.discovery.dismiss` |
@@ -64,7 +64,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/oauth/authorize` | 发起全局服务商订阅授权 请求体: `inputs`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `global.providers.oauth.authorize` |
 | POST | `/global/providers/{providerID}/oauth/callback` | 完成全局服务商订阅授权 请求体: `code`, `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `global.providers.oauth.callback` |
 | POST | `/global/providers/{providerID}/oauth/cancel` | 取消待处理的服务商授权 请求体: `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `global.providers.oauth.cancel` |
-| POST | `/global/providers/{providerID}/test` | 测试全局服务商连接 请求体: `modelID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
+| POST | `/global/providers/{providerID}/test` | 测试全局服务商连接 请求体: `modelID`, `npm`, `protocol`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | 列出持久化发布记录 错误: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | 读取持久化发布证据 错误: `BadRequestError`, `NotFoundError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | 读取指定作用域内的基因组资产 错误: `RsiDomainError`. | `global.rsi.asset` |
@@ -543,7 +543,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/provider` | 列出服务商 | `provider.list` |
 | GET | `/provider/auth` | 获取服务商认证方式 | `provider.auth` |
-| POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `providerID`; 错误: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
+| POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | 启用发现的本地服务商凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | 按指纹忽略服务商发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`. | `provider.discovery.dismiss` |
@@ -556,7 +556,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/provider/{providerID}/oauth/authorize` | 发起 OAuth 授权 请求体: `inputs`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `provider.oauth.authorize` |
 | POST | `/provider/{providerID}/oauth/callback` | 处理 OAuth 授权回调 请求体: `code`, `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `provider.oauth.callback` |
 | POST | `/provider/{providerID}/oauth/cancel` | 取消待处理的服务商授权 请求体: `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `provider.oauth.cancel` |
-| POST | `/provider/{providerID}/test` | 测试服务商连接 请求体: `modelID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `provider.test` |
+| POST | `/provider/{providerID}/test` | 测试服务商连接 请求体: `modelID`, `npm`, `protocol`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `provider.test` |
 
 ### 提问
 

@@ -55,6 +55,7 @@ interface ManagedTab {
   dialogs: DialogRecord[]
   downloads: DownloadRecord[]
   navigation: number
+  heading?: { navigation: number; title: string }
   latestSnapshotId?: string
   previousView?: { url: string; tree: string; interactiveOnly: boolean; boxes: boolean; depth?: number }
   operations: FifoPermitPool

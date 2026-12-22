@@ -51,7 +51,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects Errors: `BadRequestError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | List providers for a new global task | `global.providers.list` |
 | GET | `/global/providers/auth` | Get global Provider auth methods | `global.providers.auth` |
-| POST | `/global/providers/discover-models` | Discover global Provider models Body: `api`, `apiKey`, `npm`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
+| POST | `/global/providers/discover-models` | Discover global Provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | Scan global Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | Activate a discovered local Provider credential or runtime globally Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | Dismiss global discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `global.providers.discovery.dismiss` |
@@ -64,7 +64,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/global/providers/{providerID}/oauth/authorize` | Authorize a global Provider subscription Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `global.providers.oauth.authorize` |
 | POST | `/global/providers/{providerID}/oauth/callback` | Complete global Provider subscription authorization Body: `code`, `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `global.providers.oauth.callback` |
 | POST | `/global/providers/{providerID}/oauth/cancel` | Cancel pending Provider authorization Body: `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `global.providers.oauth.cancel` |
-| POST | `/global/providers/{providerID}/test` | Test a global Provider connection Body: `modelID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
+| POST | `/global/providers/{providerID}/test` | Test a global Provider connection Body: `modelID`, `npm`, `protocol`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history Errors: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence Errors: `BadRequestError`, `NotFoundError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `global.rsi.asset` |
@@ -543,7 +543,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/provider` | List providers | `provider.list` |
 | GET | `/provider/auth` | Get provider auth methods | `provider.auth` |
-| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
+| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `provider.discovery.dismiss` |
@@ -556,7 +556,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/provider/{providerID}/oauth/authorize` | OAuth authorize Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `provider.oauth.authorize` |
 | POST | `/provider/{providerID}/oauth/callback` | OAuth callback Body: `code`, `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `provider.oauth.callback` |
 | POST | `/provider/{providerID}/oauth/cancel` | Cancel pending Provider authorization Body: `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `provider.oauth.cancel` |
-| POST | `/provider/{providerID}/test` | Test provider connection Body: `modelID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `provider.test` |
+| POST | `/provider/{providerID}/test` | Test provider connection Body: `modelID`, `npm`, `protocol`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `provider.test` |
 
 ### Question
 

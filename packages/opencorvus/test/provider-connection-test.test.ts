@@ -11,7 +11,7 @@ import { Provider } from "@/provider/provider"
 import { ProviderConnectionTestResult } from "@/provider/operations"
 import { BAD_REQUEST_SCHEMA } from "@/server/error"
 import { Server } from "@/server/server"
-import { memoryProject } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 type Scope = "global" | "project"
 const scopes: Scope[] = ["global", "project"]
@@ -26,7 +26,7 @@ const savedKey = "fictional-connection-test-key"
 const authPath = path.join(Global.Path.data, "auth.json")
 const globalPath = path.join(Global.Path.config, "opencorvus.jsonc")
 const requests: Array<{ path: string; model: string; streaming: boolean; credentialMatched: boolean }> = []
-let participantMode: "stream" | "refuse" | "partial-error" = "stream"
+let participantMode: "stream" | "refuse" | "partial-error" | "empty" | "length" = "stream"
 let project: Awaited<ReturnType<typeof memoryProject>>
 let projectPath: string
 let originalConfig: Config.Info
@@ -95,11 +95,11 @@ beforeAll(async () => {
         object: "chat.completion.chunk",
         created: 1,
         model: body.model,
-        choices: [{ index: 0, delta: { content: "OK" }, finish_reason: null }],
+        choices: [{ index: 0, delta: { content: participantMode === "empty" ? "  " : "OK" }, finish_reason: null }],
       }
       const finish = {
         ...chunk,
-        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        choices: [{ index: 0, delta: {}, finish_reason: participantMode === "length" ? "length" : "stop" }],
         usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
       }
       response.writeHead(200, { "content-type": "text/event-stream" })
@@ -174,6 +174,7 @@ afterAll(async () => {
     failures.push(error)
   } finally {
     try {
+      await resetMemoryDatabase()
       await project[Symbol.asyncDispose]()
     } catch (error) {
       failures.push(error)
@@ -330,6 +331,18 @@ describe.each(scopes)("%s Provider connection Test", (scope) => {
     expect(requests).toEqual([
       { path: `/${scope}/v1/chat/completions`, model: explicitModelID, streaming: true, credentialMatched: true },
     ])
+  })
+
+  test.each(["empty", "length"] as const)("a %s stream gives a precise failed receipt", async mode => {
+    participantMode = mode
+    expect(await requestTest(scope, providerID, { modelID: explicitModelID })).toMatchObject({
+      status: 200,
+      body: {
+        status: "error", code: "request_failed", output: mode === "empty" ? "  " : "OK",
+        message: mode === "empty" ? "Provider returned an empty response." :
+          "Text generation ended with length. A complete stop is required.",
+      },
+    })
   })
 
   test("an invalid modelID type retains the public validator BadRequest result", async () => {

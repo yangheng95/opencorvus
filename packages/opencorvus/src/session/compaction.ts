@@ -1575,6 +1575,7 @@ export namespace SessionCompaction {
         cache: { read: 0, write: 0 },
       },
       modelID: model.id,
+      protocol: model.api.protocol,
       providerID: model.providerID,
       time: {
         created: Date.now(),

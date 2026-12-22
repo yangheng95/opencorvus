@@ -1,80 +1,43 @@
-// Upstream source: anomalyco/opencode packages/opencode/src/plugin/github-copilot/models.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 import type { Model } from "@opencorvus-ai/sdk"
-import { Option, Schema } from "effect"
+import z from "zod"
+import { advertisedProtocols, resolveProtocol } from "@/provider/protocol-resolver"
 
-const item = Schema.Struct({
-  model_picker_enabled: Schema.Boolean,
-  id: Schema.String,
-  name: Schema.String,
-  // every version looks like: `{model.id}-YYYY-MM-DD`
-  version: Schema.String,
-  supported_endpoints: Schema.optional(Schema.Array(Schema.String)),
-  policy: Schema.optional(
-    Schema.Struct({
-      state: Schema.optional(Schema.String),
+const price = z.number().nonnegative()
+const tokenPrices = z.object({
+  batch_size: z.number().positive(),
+  default: z.object({ cache_read_price: price, input_price: price, output_price: price }),
+})
+
+const item = z.object({
+  model_picker_enabled: z.boolean(),
+  id: z.string(),
+  name: z.string(),
+  version: z.string(),
+  supported_endpoints: z.array(z.string()).optional(),
+  policy: z.object({ state: z.string().optional() }).optional(),
+  // Pricing evolves independently of endpoint availability.
+  billing: z.unknown().optional(),
+  capabilities: z.object({
+    family: z.string(),
+    limits: z.object({
+      max_context_window_tokens: z.number().optional(),
+      max_output_tokens: z.number(),
+      max_prompt_tokens: z.number(),
+      vision: z.object({ supported_media_types: z.array(z.string()).optional() }).optional(),
     }),
-  ),
-  billing: Schema.optional(
-    Schema.Struct({
-      token_prices: Schema.optional(
-        Schema.Struct({
-          batch_size: Schema.Number,
-          default: Schema.Struct({
-            cache_price: Schema.Number,
-            input_price: Schema.Number,
-            output_price: Schema.Number,
-          }),
-        }),
-      ),
-    }),
-  ),
-  capabilities: Schema.Struct({
-    family: Schema.String,
-    limits: Schema.optional(
-      Schema.Struct({
-        max_context_window_tokens: Schema.optional(Schema.Number),
-        max_output_tokens: Schema.optional(Schema.Number),
-        max_prompt_tokens: Schema.optional(Schema.Number),
-        vision: Schema.optional(
-          Schema.Struct({
-            max_prompt_image_size: Schema.Number,
-            max_prompt_images: Schema.Number,
-            supported_media_types: Schema.Array(Schema.String),
-          }),
-        ),
-      }),
-    ),
-    supports: Schema.Struct({
-      adaptive_thinking: Schema.optional(Schema.Boolean),
-      max_thinking_budget: Schema.optional(Schema.Number),
-      min_thinking_budget: Schema.optional(Schema.Number),
-      reasoning_effort: Schema.optional(Schema.Array(Schema.String)),
-      streaming: Schema.optional(Schema.Boolean),
-      structured_outputs: Schema.optional(Schema.Boolean),
-      tool_calls: Schema.optional(Schema.Boolean),
-      vision: Schema.optional(Schema.Boolean),
+    supports: z.object({
+      adaptive_thinking: z.boolean().optional(),
+      max_thinking_budget: z.number().optional(),
+      min_thinking_budget: z.number().optional(),
+      reasoning_effort: z.array(z.string()).optional(),
+      streaming: z.boolean().optional(),
+      tool_calls: z.boolean(),
+      vision: z.boolean().optional(),
     }),
   }),
 })
-
-export const schema = Schema.Struct({
-  data: Schema.Array(Schema.Unknown),
-})
-
-type Item = Schema.Schema.Type<typeof item>
-type SelectableItem = Item & {
-  capabilities: Item["capabilities"] & {
-    limits: NonNullable<Item["capabilities"]["limits"]> & {
-      max_output_tokens: number
-      max_prompt_tokens: number
-    }
-    supports: Item["capabilities"]["supports"] & {
-      tool_calls: boolean
-    }
-  }
-}
-const decodeModels = Schema.decodeUnknownSync(schema)
-const decodeItem = Schema.decodeUnknownOption(item)
+export const schema = z.object({ data: z.array(z.unknown()) })
+type SelectableItem = z.infer<typeof item>
 
 function build(key: string, remote: SelectableItem, url: string, prev?: Model): Model {
   const reasoning =
@@ -86,8 +49,9 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
     (remote.capabilities.supports.vision ?? false) ||
     (remote.capabilities.limits.vision?.supported_media_types ?? []).some((item) => item.startsWith("image/"))
 
-  const isMsgApi = remote.supported_endpoints?.includes("/v1/messages")
-  const prices = remote.billing?.token_prices
+  const route = resolveProtocol({ providerID: "github-copilot", endpoints: remote.supported_endpoints })
+  const isMsgApi = route.protocol === "anthropic-messages"
+  const prices = z.object({ token_prices: tokenPrices }).safeParse(remote.billing).data?.token_prices
   // Copilot prices are AIC per billing batch; OpenCode stores USD per million tokens.
   const usdPerMillion = prices ? 10_000 / prices.batch_size : 0
   const cost = prices
@@ -96,7 +60,7 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
         input: prices.default.input_price * usdPerMillion,
         output: prices.default.output_price * usdPerMillion,
         cache: {
-          read: prices.default.cache_price * usdPerMillion,
+          read: prices.default.cache_read_price * usdPerMillion,
           // `/models` exposes cached-input reads only; per-request billing accounts for cache writes.
           write: 0,
         },
@@ -109,13 +73,13 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
         cache: { read: 0, write: 0 },
       })
 
-  const model: Model = {
+  const model: Model & { api: Model["api"] & typeof route } = {
     id: key,
     providerID: "github-copilot",
     api: {
       id: remote.id,
       url: isMsgApi ? `${url}/v1` : url,
-      npm: isMsgApi ? "@ai-sdk/anthropic" : "@ai-sdk/github-copilot",
+      ...route,
     },
     // API response wins
     status: "active",
@@ -126,7 +90,7 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
     },
     capabilities: {
       temperature: prev?.capabilities.temperature ?? true,
-      reasoning: prev?.capabilities.reasoning ?? reasoning,
+      reasoning: reasoning || !!prev?.capabilities.reasoning,
       attachment: prev?.capabilities.attachment ?? true,
       toolcall: remote.capabilities.supports.tool_calls,
       input: {
@@ -149,7 +113,7 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
     family: prev?.family ?? remote.capabilities.family,
     name: prev?.name ?? remote.name,
     cost,
-    options: prev?.options ?? {},
+    options: { ...prev?.options, adaptiveThinking: remote.capabilities.supports.adaptive_thinking },
     headers: prev?.headers ?? {},
     release_date:
       prev?.release_date ??
@@ -162,8 +126,9 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
     efforts.forEach((effort) => {
       variants[effort] = {
         reasoningEffort: effort,
-        reasoningSummary: "auto",
-        include: ["reasoning.encrypted_content"],
+        ...(route.protocol === "open-responses"
+          ? { reasoningSummary: "auto", include: ["reasoning.encrypted_content"] }
+          : {}),
       }
     })
   } else {
@@ -200,35 +165,29 @@ function build(key: string, remote: SelectableItem, url: string, prev?: Model): 
   return model
 }
 
-function usable(item: Item): item is SelectableItem {
-  return (
-    item.policy?.state !== "disabled" &&
-    item.capabilities.limits?.max_output_tokens !== undefined &&
-    item.capabilities.limits.max_prompt_tokens !== undefined &&
-    item.capabilities.supports.tool_calls !== undefined
-  )
-}
-
 async function get(
   baseURL: string,
   headers: HeadersInit = {},
   existing: Record<string, Model> = {},
+  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<{ models: Record<string, Model>; pickerEnabled: Set<string> }> {
-  const data = await fetch(`${baseURL}/models`, {
+  const data = await request(`${baseURL}/models`, {
     headers,
     signal: AbortSignal.timeout(5_000),
   }).then(async (res) => {
     if (!res.ok) {
       throw new Error(`Failed to fetch models: ${res.status}`)
     }
-    return decodeModels(await res.json())
+    return schema.parse(await res.json())
   })
 
   const result = { ...existing }
   const remote = new Map(
     data.data.flatMap((raw) => {
-      const item = Option.getOrUndefined(decodeItem(raw))
-      return item && usable(item) ? ([[item.id, item]] as const) : []
+      const remote = item.safeParse(raw).data
+      if (!remote || remote.policy?.state === "disabled" || remote.capabilities.supports.streaming === false) return []
+      if (remote.supported_endpoints && !advertisedProtocols(remote.supported_endpoints).length) return []
+      return [[remote.id, remote] as const]
     }),
   )
 

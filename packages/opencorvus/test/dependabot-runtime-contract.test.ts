@@ -30,7 +30,7 @@ afterEach(async () => {
 // This contract does not claim external Provider credentials or UI acceptance.
 test.each([
   { npm: "@ai-sdk/togetherai", modelID: "exact-upgraded-model", apiModelID: "exact-upgraded-model" },
-  { npm: "@ai-sdk/github-copilot", modelID: "exact-upgraded-model", apiModelID: "exact-upgraded-model" },
+  { npm: "@ai-sdk/openai-compatible", modelID: "exact-upgraded-model", apiModelID: "exact-upgraded-model" },
   { npm: "venice-ai-sdk-provider", modelID: "exact-upgraded-model", apiModelID: "exact-upgraded-model" },
   { npm: "gitlab-ai-provider", modelID: "duo-chat-gpt-5-1", apiModelID: "gpt-5.1-2025-11-13" },
   {

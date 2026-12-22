@@ -1,3 +1,4 @@
+import { isResponses, protocolCapabilities } from "./protocol-resolver"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { JSONSchema } from "zod/v4/core"
 import type { ProviderModel } from "./model-schema"
@@ -43,7 +44,8 @@ export function optionKeys(model: ProviderModel) {
 
 /** A completed summary helper is an intermediate handoff in the consuming conversation. */
 export function compactionContinuationMetadata(model: ProviderModel) {
-  if (sdkKey(model.api.npm) === "openai") return providerOptions(model, { phase: "commentary" })
+  if (isResponses(model.api.protocol) && sdkKey(model.api.npm) === "openai")
+    return providerOptions(model, { phase: "commentary" })
   return undefined
 }
 
@@ -61,9 +63,16 @@ export function options(input: {
 }): Record<string, unknown> {
   const result: Record<string, unknown> = { ...(input.model.transform?.options ?? {}) }
 
-  // openai and providers using openai package should set store to false by default.
-  if (input.model.providerID === "openai" || input.model.api.npm === "@ai-sdk/openai") {
-    result["store"] = false
+  const protocol = input.model.api.protocol
+  const capabilities = protocolCapabilities(input.model)
+  if (isResponses(protocol) && input.model.api.npm !== "@ai-sdk/xai") {
+    result.store = false
+    if (protocol === "open-responses" || capabilities.reasoning.representation === "encrypted")
+      result.include = ["reasoning.encrypted_content"]
+  }
+  if (protocol === "anthropic-messages") {
+    result.toolStreaming = capabilities.tools.streamingInput
+    if (capabilities.reasoning.adaptive) result.thinking = { type: "adaptive" }
   }
 
   if (input.model.api.npm === "@openrouter/ai-sdk-provider") {
@@ -91,15 +100,13 @@ export function options(input: {
 
   if (
     input.providerOptions?.setCacheKey !== false &&
-    (input.model.providerID === "openai" ||
-      input.model.providerID.startsWith("opencorvus") ||
-      input.model.api.npm === "@ai-sdk/azure" ||
-      input.providerOptions?.setCacheKey)
+    (capabilities.supportsPromptCacheKey || input.providerOptions?.setCacheKey)
   ) {
     result["promptCacheKey"] = input.sessionID
   }
 
-  if (input.model.api.npm === "@ai-sdk/google" || input.model.api.npm === "@ai-sdk/google-vertex") {
+  if (protocol === "google-interactions") result.thinkingSummaries = "auto"
+  if (protocol === "google-gemini" && input.model.capabilities.reasoning) {
     result["thinkingConfig"] = {
       includeThoughts: true,
       ...(input.model.api.id.includes("gemini-3") ? { thinkingLevel: "high" } : {}),
@@ -109,7 +116,7 @@ export function options(input: {
   // Enable thinking by default for kimi-k2.5/k2p5 models using anthropic SDK
   const modelId = input.model.api.id.toLowerCase()
   if (
-    (input.model.api.npm === "@ai-sdk/anthropic" || input.model.api.npm === "@ai-sdk/google-vertex/anthropic") &&
+    protocol === "anthropic-messages" &&
     (modelId.includes("k2p5") || modelId.includes("kimi-k2.5") || modelId.includes("kimi-k2p5"))
   ) {
     result["thinking"] = {
@@ -122,7 +129,7 @@ export function options(input: {
   // to return reasoning_content. Without it, reasoning models never output thinking tokens.
   // Detect DashScope by API URL rather than hardcoding providerIDs.
   if (
-    input.model.api.url?.includes("dashscope") &&
+    (input.model.api.url?.includes("dashscope") || modelId.startsWith("qwen3")) &&
     input.model.capabilities.reasoning &&
     input.model.api.npm === "@ai-sdk/openai-compatible" &&
     !modelId.includes("kimi-k2-thinking")
@@ -130,17 +137,17 @@ export function options(input: {
     result["enable_thinking"] = true
   }
 
-  // GPT-5 reasoning params: only for SDKs that natively support them.
+  // GPT reasoning params: only for SDKs that natively support them.
   // Generic @ai-sdk/openai-compatible providers (e.g. litellm proxies) pass
   // these as raw body fields — backends that don't recognise them return 400.
   if (
-    input.model.api.id.includes("gpt-5") &&
+    /^gpt-[56](?:[.-]|$)/.test(modelId) &&
     !input.model.api.id.includes("gpt-5-chat") &&
     (GPT5_NATIVE_SDKS.has(input.model.api.npm) || input.model.providerID.startsWith("opencorvus"))
   ) {
-    if (!input.model.api.id.includes("gpt-5-pro")) {
+    if (input.model.capabilities.reasoning && capabilities.reasoning.supportedEfforts.includes("medium")) {
       result["reasoningEffort"] = "medium"
-      result["reasoningSummary"] = "auto"
+      if (isResponses(protocol)) result["reasoningSummary"] = "auto"
     }
 
     // Only set textVerbosity for non-chat gpt-5.x models
@@ -153,15 +160,16 @@ export function options(input: {
     ) {
       result["textVerbosity"] = "low"
     }
+  }
 
-    if (input.model.providerID.startsWith("opencorvus") || input.model.api.npm === "@ai-sdk/azure") {
-      result["promptCacheKey"] = input.sessionID
-    }
-
-    if (input.model.providerID.startsWith("opencorvus")) {
-      result["include"] = ["reasoning.encrypted_content"]
-      result["reasoningSummary"] = "auto"
-    }
+  if (
+    protocol === "openai-chat" &&
+    input.model.capabilities.reasoning &&
+    input.model.api.npm === "@ai-sdk/openai-compatible"
+  ) {
+    if (["deepseek", "moonshotai", "moonshotai-cn"].includes(input.model.providerID))
+      result.thinking = { type: "enabled" }
+    if (input.model.providerID === "minimax") result.reasoning_split = true
   }
 
   if (input.model.providerID === "venice") {
@@ -181,21 +189,18 @@ export function options(input: {
 }
 
 export function smallOptions(model: ProviderModel) {
-  if (model.providerID === "openai" || model.api.npm === "@ai-sdk/openai") {
-    if (model.api.id.includes("gpt-5")) {
-      if (model.api.id.includes("5.")) {
-        return { store: false, reasoningEffort: "low" }
-      }
-      return { store: false, reasoningEffort: "minimal" }
-    }
-    return { store: false }
+  if (isResponses(model.api.protocol) && model.api.npm !== "@ai-sdk/xai") {
+    const { supportedEfforts } = protocolCapabilities(model).reasoning
+    const effort = supportedEfforts.find((value) => value === "minimal" || value === "low")
+    return { store: false, ...(effort ? { reasoningEffort: effort } : {}) }
   }
-  if (model.providerID === "google") {
+  if (model.api.protocol === "google-interactions") return { thinkingLevel: "low" }
+  if (model.api.protocol === "google-gemini") {
     // gemini-3 uses thinkingLevel, gemini-2.5 uses thinkingBudget
     if (model.api.id.includes("gemini-3")) {
       return { thinkingConfig: { thinkingLevel: "minimal" } }
     }
-    return { thinkingConfig: { thinkingBudget: 0 } }
+    return { thinkingConfig: { thinkingBudget: model.api.id.includes("2.5-pro") ? 128 : 0 } }
   }
   if (model.providerID === "openrouter") {
     if (model.api.id.includes("google")) {
@@ -227,7 +232,14 @@ export function instructionOptions(
   instructions: string | Array<{ role: "system"; content: string }> | undefined
   options: Record<string, unknown>
 } {
-  const { preferred_edit_tool: _editor, ...options } = input.options
+  const {
+    preferred_edit_tool: _editor,
+    supportsMultiPartToolContent: _multipart,
+    adaptiveThinking: _adaptive,
+    strictSchema: _strict,
+    includeUsage: _usage,
+    ...options
+  } = input.options
   const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
   const projectedInstructions: string | Array<{ role: "system"; content: string }> | undefined =
     nonEmptyParts && nonEmptyParts.length >= 2
@@ -238,7 +250,7 @@ export function instructionOptions(
           ? input.text
           : undefined
 
-  if (model.providerID === "openai" && input.oauth) {
+  if (model.providerID === "openai" && input.oauth && model.api.protocol === "openai-responses") {
     return {
       instructions: projectedInstructions,
       options: { ...options, instructions: OPENAI_OAUTH_BASE_INSTRUCTIONS },
@@ -358,7 +370,7 @@ export function maxOutputTokens(model: ProviderModel): number {
 }
 
 export function schemaMode(model: ProviderModel): SchemaMode {
-  const isGemini = model.providerID === "google" || model.api.id.includes("gemini")
+  const isGemini = model.api.protocol === "google-gemini" || model.api.protocol === "google-interactions"
   const isOpenAIStrict = requiresOpenAIStrictToolSchema(model)
   const modeKey = `${isGemini ? "g" : ""}|${isOpenAIStrict ? "s" : ""}`
   return { isGemini, isOpenAIStrict, modeKey }

@@ -176,7 +176,7 @@ function routerModel(router: RouterEntry, providerID: string): Model {
     providerID,
     name: router.name,
     family: "digitalocean-inference-routers",
-    api: { id, url: DO_INFERENCE_BASE, npm: "@ai-sdk/openai-compatible" },
+    api: { id, url: DO_INFERENCE_BASE, npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" },
     status: "active",
     headers: {},
     options: {},
@@ -210,6 +210,7 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
   return {
     provider: {
       id: "digitalocean",
+      remoteModels: true,
       register: () => ({
         id: "digitalocean",
         name: "DigitalOcean",
@@ -219,11 +220,12 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
       }),
       async models(provider, ctx) {
         const baseModels = provider.models
-        if (ctx.auth?.type !== "api") return baseModels
+        if (ctx.auth?.type !== "api" && ctx.auth?.type !== "oauth") return baseModels
 
         const metadata = (ctx.auth as typeof ctx.auth & { metadata?: Record<string, string> }).metadata ?? {}
-        const oauthAccess = metadata["oauth_access"]
-        const oauthExpires = parseInt(metadata["oauth_expires"] || "0", 10)
+        const oauthAccess = ctx.auth.type === "oauth" ? ctx.auth.access : metadata["oauth_access"]
+        const oauthExpires =
+          ctx.auth.type === "oauth" ? ctx.auth.expires : parseInt(metadata["oauth_expires"] || "0", 10)
         const fetchedAt = parseInt(metadata["routers_fetched_at"] || "0", 10)
         const cached = parseRoutersJSON(metadata["routers"])
 
@@ -256,6 +258,24 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
     },
     auth: {
       provider: "digitalocean",
+      async loader(getAuth) {
+        const auth = await getAuth()
+        if (auth.type !== "oauth") return {}
+        if (auth.expires <= Date.now()) throw new Error("DigitalOcean authorization expired. Sign in again.")
+        return { apiKey: auth.access }
+      },
+      async revoke(auth) {
+        const token =
+          auth.type === "oauth" ? auth.access : auth.type === "api" ? auth.metadata?.oauth_access : undefined
+        if (!token) return
+        const response = await fetch("https://cloud.digitalocean.com/v1/oauth/revoke", {
+          method: "POST",
+          signal: AbortSignal.timeout(5_000),
+          headers: { Authorization: `Bearer ${token}` },
+          body: new URLSearchParams({ token }),
+        })
+        if (!response.ok) throw new Error(`DigitalOcean revocation failed (HTTP ${response.status})`)
+      },
       methods: [
         {
           type: "oauth",
@@ -291,10 +311,10 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
                   callback.signal.throwIfAborted()
                   return {
                     type: "success" as const,
-                    key: tokens.access_token,
+                    access: tokens.access_token,
+                    refresh: "",
+                    expires: Date.now() + tokens.expires_in * 1000,
                     metadata: {
-                      oauth_access: tokens.access_token,
-                      oauth_expires: String(Date.now() + tokens.expires_in * 1000),
                       oauth_scopes: OAUTH_SCOPES,
                       routers: JSON.stringify(
                         routers.map((r) => ({ name: r.name, uuid: r.uuid, description: r.description })),

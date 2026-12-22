@@ -135,6 +135,8 @@ for (const oauth of [false, true])
     expect(language.doStreamCalls[0]!.providerOptions).toEqual({
       openai: {
         store: false,
+        include: ["reasoning.encrypted_content"],
+        reasoningSummary: "auto",
         promptCacheKey: "session-vcs-activity",
         textVerbosity: "low",
         reasoningEffort: "low",

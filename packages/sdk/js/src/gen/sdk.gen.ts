@@ -8846,6 +8846,16 @@ export class Discover extends HeyApiClient {
       api: string
       apiKey?: string
       npm?: string
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
       providerID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -8858,6 +8868,7 @@ export class Discover extends HeyApiClient {
             { in: "body", key: "api" },
             { in: "body", key: "apiKey" },
             { in: "body", key: "npm" },
+            { in: "body", key: "protocol" },
             { in: "body", key: "providerID" },
           ],
         },
@@ -9309,6 +9320,17 @@ export class Providers extends HeyApiClient {
     parameters: {
       providerID: string
       modelID?: string
+      npm?: string
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -9319,6 +9341,8 @@ export class Providers extends HeyApiClient {
           args: [
             { in: "path", key: "providerID" },
             { in: "body", key: "modelID" },
+            { in: "body", key: "npm" },
+            { in: "body", key: "protocol" },
           ],
         },
       ],
@@ -15056,6 +15080,16 @@ export class Discover2 extends HeyApiClient {
       api: string
       apiKey?: string
       npm?: string
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
       providerID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -15069,6 +15103,7 @@ export class Discover2 extends HeyApiClient {
             { in: "body", key: "api" },
             { in: "body", key: "apiKey" },
             { in: "body", key: "npm" },
+            { in: "body", key: "protocol" },
             { in: "body", key: "providerID" },
           ],
         },
@@ -15589,6 +15624,17 @@ export class Provider extends HeyApiClient {
       providerID: string
       directory?: string
       modelID?: string
+      npm?: string
+      protocol?:
+        | "openai-responses"
+        | "open-responses"
+        | "openai-chat"
+        | "anthropic-messages"
+        | "google-gemini"
+        | "google-interactions"
+        | "bedrock-converse"
+        | "gitlab-agentic"
+        | "gitlab-workflow"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -15600,6 +15646,8 @@ export class Provider extends HeyApiClient {
             { in: "path", key: "providerID" },
             { in: "query", key: "directory" },
             { in: "body", key: "modelID" },
+            { in: "body", key: "npm" },
+            { in: "body", key: "protocol" },
           ],
         },
       ],

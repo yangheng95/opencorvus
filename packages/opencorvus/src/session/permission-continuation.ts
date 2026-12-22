@@ -9,6 +9,8 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { partitionPendingDelivery } from "@/runtime/agent-loop"
+import { executeCollectedToolCalls, localComputer, localExecutor } from "@/runtime/tool-pipeline"
+import { computerBinding } from "@/provider/computer-tool"
 import { Message } from "@/session/message"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { MessageStore } from "@/session/message-store"
@@ -186,7 +188,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       reservedProviderTools: recoveredStructuredOutput ? [recoveredStructuredOutput] : undefined,
     })
     const recoveredTool = tools[request.toolName]
-    if (!recoveredTool?.execute) {
+    const execute = localExecutor(recoveredTool)
+    const native = computerBinding(toolPart.tool, toolPart.callID, toolPart.metadata)
+    if (!execute || Boolean(native) !== Boolean(localComputer(recoveredTool))) {
       return await staleRecoveredSurface(
         new PermissionAuthority.StaleContinuationError(
           request.id,
@@ -194,11 +198,20 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         ),
       )
     }
-    await using call = await processor.beginRecoveredToolCall(request.toolCallID)
+    await using call = await processor.beginRecoveredToolCall(request.toolCallID, Boolean(native))
     let raw: unknown
     try {
       call.signal.throwIfAborted()
-      raw = await recoveredTool.execute(toolPart.state.input, {
+      if (native) {
+        const result = await executeCollectedToolCalls({
+          calls: [{ toolCallId: request.toolCallID, toolName: request.toolName, input: toolPart.state.input,
+            providerMetadata: toolPart.metadata }],
+          tools, messages: [], monitor: call.monitor,
+          onCompleted: (_, output) => { raw = output },
+          onError: () => ({ fatal: true }),
+        })
+        if (result.fatalError !== undefined) throw result.fatalError
+      } else raw = await execute(toolPart.state.input, {
         toolCallId: request.toolCallID,
         messages: [],
         context: {},

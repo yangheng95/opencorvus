@@ -15,6 +15,8 @@ import { ToolContextPruning } from "./tool-context-pruning"
 import type { ToolResultPart } from "@ai-sdk/provider-utils"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { toolText, projectToolResult } from "./tool-result-projection"
+import { COMPUTER_TOOL, computerBinding, parseComputerCall } from "@/provider/computer-tool"
+import { protocolCapabilities } from "@/provider/protocol-resolver"
 import * as schema from "./message-schema"
 import * as history from "./message-history"
 import { projectCompactionAnchor } from "./compaction-context"
@@ -147,6 +149,8 @@ export namespace Message {
 
   export interface ToModelMessagesOptions {
     signal?: AbortSignal
+    /** A resolved turn can have a narrower tool surface than its model. */
+    nativeComputer?: boolean
     stripMedia?: boolean
     omitAssistantReasoning?: boolean
   }
@@ -184,7 +188,7 @@ export namespace Message {
     const toolSources = new Map<string, ToolPart[]>()
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
-    const replay = createImageProjection(signal)
+    const replay = createImageProjection(signal, options.stripMedia ? [] : input)
 
     // Persisted file parts have one source: a canonical AttachmentStore URL.
     // Bytes are read on demand and converted to the AI SDK (Artificial
@@ -308,7 +312,8 @@ export namespace Message {
       }
 
       if (msg.info.role === "assistant") {
-        const differentModel = `${model.providerID}/${model.id}` !== `${msg.info.providerID}/${msg.info.modelID}`
+        const differentModel = model.providerID !== msg.info.providerID || model.id !== msg.info.modelID ||
+          !msg.info.protocol || model.api.protocol !== msg.info.protocol
         const assistantMessage: UIMessage = {
           id: msg.info.id,
           role: "assistant",
@@ -375,6 +380,25 @@ export namespace Message {
             // provider-authored tool calls. Replaying them to the model would
             // manufacture an unmatched provider tool_call_id.
             if (part.metadata?.origin === "mcp-app") continue
+            const binding = computerBinding(part.tool, part.callID, part.metadata)
+            const nativeRoute = part.tool === COMPUTER_TOOL && options.nativeComputer !== false &&
+              protocolCapabilities(model).tools.nativeComputer
+            // The SDK selects the history codec by the active tool name alone.
+            // A failed or archived pair has no legal computer_call_output. Keep
+            // the actual request and receipt together in its assistant turn.
+            const archived = replay.omitted.get(part.id)?.has(0)
+            if ((part.state.status === "completed" || part.state.status === "error") &&
+                (binding ? !nativeRoute || options.stripMedia || archived || part.state.status === "error" : nativeRoute)) {
+              assistantMessage.parts.push({ type: "text", text: JSON.stringify({
+                tool: part.tool, callID: part.callID, binding, input: part.state.input, status: part.state.status,
+                ...(part.state.status === "error" ? { failure: part.state.failure } : {
+                  output: part.state.output, attachments: part.state.attachments?.map(file => file.url),
+                  delivery: "reference_only", reason: archived ? "historical_screenshot_budget" :
+                    options.stripMedia ? "media_stripped" : "protocol_change",
+                }),
+              }) })
+              continue
+            }
             toolNames.add(part.tool)
             if (part.state.status === "completed" || part.state.status === "error") {
               const key = sourceKey(part.tool, part.callID)
@@ -394,10 +418,13 @@ export namespace Message {
                 toolCallId: part.callID,
                 input: replayToolInput(part.state.input),
                 output: toolText(outputText),
-                ...(differentModel ? {} : { callProviderMetadata: part.metadata }),
+                ...(binding ? { callProviderMetadata: { openai: { itemId: binding.itemId } } } :
+                  differentModel ? {} : { callProviderMetadata: part.metadata }),
               }
-              if (attachments.length || mcpToolResultMetadata(metadata)) {
-                for (const attachment of attachments) replay.observe(attachment)
+              if (binding || attachments.length || mcpToolResultMetadata(metadata)) {
+                attachments.forEach((file, index) => {
+                  if (!replay.omitted.get(part.id)?.has(index)) replay.observe(file)
+                })
                 pending.push({
                   width: Math.max(1, attachments.length),
                   async prepare() {
@@ -405,7 +432,7 @@ export namespace Message {
                       text: outputText,
                       attachments,
                       metadata,
-                    }, model, part.tool, replay, part.id)
+                    }, model, part.tool, replay, part.id, binding ? await parseComputerCall(binding, part.state.input) : undefined)
                   },
                 })
               }

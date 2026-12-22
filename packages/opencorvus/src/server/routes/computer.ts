@@ -3,7 +3,7 @@ import { nativeControlPeer } from "../native-control-peer"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { z } from "zod"
-import { ComputerUseError } from "@/computer-use/protocol"
+import { ComputerUseError, WindowIdSchema } from "@/computer-use/protocol"
 import { getComputerUseService } from "@/computer-use/service"
 import { badRequestBody, errors } from "../error"
 
@@ -44,7 +44,7 @@ const ComputerOwnershipResponse = z
     activeTarget: z
       .object({
         pid: z.number(),
-        windowId: z.number(),
+        windowId: WindowIdSchema,
         appName: z.string(),
         title: z.string(),
       })

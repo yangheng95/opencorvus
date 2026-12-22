@@ -3,6 +3,8 @@ import type { StreamRequestIdentity } from "../session/stream-request"
 
 export type ProviderRequestContext = Readonly<{
   sessionID: string
+  affinity?: string
+  interaction?: "conversation-agent" | "conversation-subagent" | "conversation-background" | "conversation-compaction"
   origin: "user" | "agent"
   streamRequest: Readonly<StreamRequestIdentity>
   activity?: Readonly<{ id: string; attempt: number; assistantMessageID?: string }>

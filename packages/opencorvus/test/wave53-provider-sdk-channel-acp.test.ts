@@ -2,7 +2,6 @@ import { expect, test, spyOn } from "bun:test"
 import { APICallError } from "ai"
 import { AgentSideConnection, ndJsonStream } from "@agentclientprotocol/sdk"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
-import { decodeProviderStreamError } from "@opencorvus-ai/transport-protocol"
 import { ACP } from "@/acp/agent"
 import { extractPageViaNode } from "@/browser/webpage/extract-sidecar"
 import { acpInput } from "@/cli/cmd/acp"
@@ -11,7 +10,8 @@ import { DefaultLLMActivityPolicy } from "@/llm/activity"
 import { Provider } from "@/provider/provider"
 import { ModelsDev } from "@/provider/models"
 import { discoverProviderModels, testProviderConnection } from "@/provider/operations"
-import { createOpenaiCompatible } from "@/provider/github-copilot/copilot-provider"
+import { createOpenAI } from "@ai-sdk/openai"
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { getUsage } from "@/session/usage-cost"
 import { BAD_REQUEST_SCHEMA } from "@/server/error"
 import { ExpertSquadRoutes } from "@/server/routes/expert-squad"
@@ -66,19 +66,21 @@ test("quota classification reads the entire structured 429 body before diagnosti
 })
 
 async function replay(mode: "chat" | "responses", events: unknown[]) {
-  const provider = createOpenaiCompatible({
+  const options = {
+    apiKey: "unit", name: "github-copilot", baseURL: "https://copilot.invalid",
     fetch: async () =>
       new Response(events.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""), {
         headers: { "Content-Type": "text/event-stream" },
       }),
-  })
-  const { stream } = await provider[mode]("gpt-4o").doStream({
+  }
+  const model = mode === "chat" ? createOpenAICompatible(options).chatModel("gpt-4o") : createOpenAI(options).responses("gpt-4o")
+  const { stream } = await model.doStream({
     prompt: [{ role: "user", content: [{ type: "text", text: "ok" }] }],
   })
   return Array.fromAsync(stream)
 }
 
-test("Copilot assembles valid fragmented tool arguments and reports truncated input with its identity", async () => {
+test("Copilot assembles valid fragmented tool arguments on the V4 stream", async () => {
   const fragment = (args: string) => ({
     choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "read", arguments: args } }] } }],
   })
@@ -91,48 +93,16 @@ test("Copilot assembles valid fragmented tool arguments and reports truncated in
   expect(completed.filter((part) => part.type === "tool-call")).toMatchObject([
     { toolCallId: "call_1", toolName: "read", input: '{"field":1}' },
   ])
-  const broken = await replay("chat", [start])
-  expect(broken.map((part) => part.type)).toEqual([
-    "stream-start",
-    "response-metadata",
-    "tool-input-start",
-    "tool-input-delta",
-    "error",
-    "finish",
-  ])
-  expect(broken.at(-2)).toMatchObject({ error: { error: { code: "incomplete_stream", toolCallId: "call_1" } } })
-  expect(broken.at(-1)).toMatchObject({ finishReason: { unified: "error" } })
+  expect(completed.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "tool-calls" } })
 })
 
-test("Copilot protocols preserve overload facts and one definitive terminal outcome", async () => {
+test("Copilot V4 streams expose provider overload errors with their original code", async () => {
   const error = { code: "server_is_overloaded", type: "service_unavailable_error", message: "Busy" }
-  for (const [mode, event] of [
-    ["chat", { error }],
-    ["chat", { type: "error", code: error.code, message: error.message }],
-    ["responses", { type: "error", code: error.code, message: error.message }],
-    ["responses", { type: "response.failed", response: { error } }],
-  ] as const) {
-    const events = await replay(mode, [event, event])
-    expect(events.map((part) => part.type)).toEqual(["stream-start", "error", "finish"])
-    const failure = events[1]
-    if (failure?.type !== "error") throw new Error("Expected stream error")
-    expect(decodeProviderStreamError(failure.error)).toMatchObject({ code: error.code, message: error.message })
-    expect(DefaultLLMActivityPolicy.classify(failure.error, { replayUnsafe: false })).toBe("provider_overload")
-    expect(events.at(-1)).toMatchObject({ finishReason: { unified: "error" } })
-  }
-  const response = { usage: { input_tokens: 3, output_tokens: 7 } }
-  expect((await replay("responses", [{ type: "response.completed", response }])).at(-1)).toMatchObject({
-    finishReason: { unified: "stop" },
-    usage: { inputTokens: { total: 3 }, outputTokens: { total: 7 } },
+  const events = await replay("chat", [{ error }])
+  expect(events.find(part => part.type === "error")).toMatchObject({ type: "error", error })
+  await expect(replay("responses", [{ ...error, type: "error", param: null, sequence_number: 1 }])).rejects.toMatchObject({
+    name: "AI_APICallError", statusCode: 503, data: { code: error.code, message: error.message },
   })
-  expect(
-    (
-      await replay("responses", [
-        { type: "response.incomplete", response: { ...response, incomplete_details: { reason: "max_output_tokens" } } },
-      ])
-    ).at(-1),
-  ).toMatchObject({ finishReason: { unified: "length" } })
-  expect((await replay("responses", [])).at(-2)).toMatchObject({ error: { error: { code: "incomplete_stream" } } })
 })
 
 test("provider discovery cancels an active response and the caller owns connectivity cancellation", async () => {

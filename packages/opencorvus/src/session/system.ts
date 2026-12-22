@@ -1,4 +1,5 @@
 import { canonicalWireSha256 } from "@/util/canonical-digest"
+import { COMPUTER_TOOL, COMPUTER_PROVIDER_ID, isComputerDeclaration, computerDeclaration } from "@/provider/computer-tool"
 import { createHash } from "node:crypto"
 import os from "os"
 import { asSchema, jsonSchema, type Instructions, type SystemModelMessage, type Tool as AITool } from "ai"
@@ -117,6 +118,7 @@ export namespace SystemPrompt {
 
   type PersistedWireToolDefinition = {
     readonly name: string
+    readonly providerToolId?: typeof COMPUTER_PROVIDER_ID
     readonly description?: string
     readonly inputSchema: Record<string, unknown>
     readonly strict?: boolean
@@ -135,6 +137,7 @@ export namespace SystemPrompt {
           : { type: "object", properties: {} }
       serialized.push({
         name,
+        ...(isComputerDeclaration(tool) ? { providerToolId: COMPUTER_PROVIDER_ID } : {}),
         ...(typeof tool.description === "string" ? { description: tool.description } : {}),
         inputSchema,
         ...(typeof tool.strict === "boolean" ? { strict: tool.strict } : {}),
@@ -150,6 +153,10 @@ export namespace SystemPrompt {
       if (!entry || typeof entry !== "object") continue
       const record = entry as Record<string, unknown>
       if (typeof record.name !== "string" || !record.name) continue
+      if (record.name === COMPUTER_TOOL && record.providerToolId === COMPUTER_PROVIDER_ID) {
+        tools[record.name] = computerDeclaration()
+        continue
+      }
       const rawSchema =
         record.inputSchema && typeof record.inputSchema === "object" && !Array.isArray(record.inputSchema)
           ? (record.inputSchema as Record<string, unknown>)

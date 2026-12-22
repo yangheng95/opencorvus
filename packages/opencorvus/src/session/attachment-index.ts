@@ -1,3 +1,4 @@
+import { ObservationGeometrySchema } from "@/computer-use/geometry"
 import {
   ATTACHMENT_WRITE_URL_PATTERN,
   attachmentNameFromUrl,
@@ -212,6 +213,39 @@ export function reusableReadPaths(
   return bound
 }
 
+const interaction = z.object({
+  surface: z.enum(["browser", "computer"]),
+  sessionId: z.string().optional(),
+  tabId: z.string().optional(),
+  snapshotId: z.string().optional(),
+  attachmentIndex: z.number().int().nonnegative(),
+  captureId: z.string().optional(),
+  geometry: ObservationGeometrySchema.optional(),
+})
+export type InteractionScreenshot = z.infer<typeof interaction>
+
+export function interactionScreenshots(tool: string, files: readonly { mime: string; url: string }[], metadata: unknown) {
+  const record = metadata && typeof metadata === "object" ? metadata as Record<string, unknown> : {}
+  if (tool === "run_script") {
+    const entries = interaction.array().safeParse(record.interactionScreenshots).data ?? []
+    return entries.filter(item => files[item.attachmentIndex]?.mime.startsWith("image/"))
+  }
+  const surface = tool === "computer_observe" || tool === "computer_act" ? "computer" :
+    tool === "browser_observe" || tool === "browser_act" ? "browser" : undefined
+  if (!surface) return []
+  const facts = record[surface] as Record<string, unknown> | undefined
+  const screenshot = facts?.screenshot as Record<string, unknown> | undefined
+  // Older receipts can contain just the tool and its original file. They
+  // still carry pixels, but cannot issue an actionable snapshot.
+  return files.flatMap((file, attachmentIndex) => {
+    if (mediaInputModality(file.mime) !== "image") return []
+    return [interaction.parse({
+      surface, attachmentIndex, sessionId: facts?.sessionId, tabId: facts?.tabId,
+      snapshotId: facts?.snapshotId, captureId: screenshot?.captureId, geometry: screenshot?.geometry,
+    })]
+  })
+}
+
 /** Selections and diagnostic images carry coordinates even in a live result.
  * Only committed tool parts can additionally supply read/write occurrences. */
 export function toolImageBindings(
@@ -242,7 +276,8 @@ export function toolImageBindings(
     const originalLocator = evidence.detail && attachmentLocator(partID, evidence.source.url, "original", fileIndex)
     if (locator) locations[attachmentIndex] = { locator, originalLocator }
   }
-  return { locations, fullFrames }
+  const interactive = new Map(interactionScreenshots(tool, files, metadata).map(shot => [shot.attachmentIndex, shot]))
+  return { locations, fullFrames, interactive }
 }
 
 /** The saved report names the input at execution time. Bind the executable

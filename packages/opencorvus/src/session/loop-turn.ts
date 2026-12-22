@@ -7,6 +7,7 @@ import type { Provider } from "../provider/provider"
 import { SessionCompaction } from "./compaction"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { controlPromptProjection, controlToolContext } from "@/control/prompt"
+import { COMPUTER_TOOL, isComputerDeclaration } from "@/provider/computer-tool"
 import { Instance } from "../project/instance"
 import { ProjectReplayContext } from "../project/instance-context"
 import { Bus } from "../bus"
@@ -258,6 +259,7 @@ export async function processTurn(
               cache: { read: 0, write: 0 },
             },
             modelID: input.model.id,
+            protocol: input.model.api.protocol,
             providerID: input.model.providerID,
             ...(taskRootPrepared.taskRootActivation ? { activationID: taskRootPrepared.taskRootActivation } : {}),
             time: {
@@ -606,7 +608,9 @@ export async function processTurn(
               system: initialSystem,
               systemLabels: initialSystemLabels,
               capabilitySurface,
-              modelMessages: await Message.toModelMessages(projectedMessages, input.model, { signal: stepInput.abort }),
+              modelMessages: await Message.toModelMessages(projectedMessages, input.model, {
+                signal: stepInput.abort, nativeComputer: isComputerDeclaration(tools[COMPUTER_TOOL]),
+              }),
             }
           },
           async executeProviderStep({

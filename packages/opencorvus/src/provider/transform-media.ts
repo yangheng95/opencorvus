@@ -1,3 +1,4 @@
+import { protocolCapabilities } from "./protocol-resolver"
 import type { ProviderModel } from "./model-schema"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 
@@ -15,42 +16,7 @@ export type ToolResultAttachmentTransport =
       reason: string
     }
 
-const NATIVE_TOOL_RESULT_MEDIA_ADAPTERS = new Set([
-  "@ai-sdk/amazon-bedrock",
-  "@ai-sdk/anthropic",
-  "@ai-sdk/gateway",
-  "@ai-sdk/google",
-  "@ai-sdk/google-vertex",
-  "@ai-sdk/google-vertex/anthropic",
-  "@ai-sdk/openai",
-  "@openrouter/ai-sdk-provider",
-])
-
-const VERIFIED_OPENAI_COMPATIBLE_TOOL_IMAGE_HOSTS = new Set(["api.deepseek.com"])
-
-function isVerifiedOpenAICompatibleToolImageEndpoint(url: unknown): boolean {
-  if (typeof url !== "string") return false
-  const trimmed = url.trim()
-  if (!trimmed) return false
-  try {
-    const parsed = new URL(trimmed)
-    return (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      VERIFIED_OPENAI_COMPATIBLE_TOOL_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
-    )
-  } catch {
-    return false
-  }
-}
-
-export function supportsOpenAICompatibleMultiPartToolImages(
-  model: Pick<ProviderModel, "providerID" | "api">,
-  resolvedBaseURL?: unknown,
-): boolean {
-  if (model.api.npm !== "@ai-sdk/openai-compatible") return false
-  if (model.providerID !== "deepseek") return false
-  return isVerifiedOpenAICompatibleToolImageEndpoint(resolvedBaseURL ?? model.api.url)
-}
+export { supportsOpenAICompatibleMultiPartToolImages } from "./protocol-resolver"
 
 const OPENAI_RESPONSES_FILE_MIMES = new Set([
   "application/pdf",
@@ -193,6 +159,7 @@ const OPENAI_RESPONSES_FILE_MIMES = new Set([
  * from package or model names.
  */
 export function toolResultAttachmentTransport(model: ProviderModel, mime: string): ToolResultAttachmentTransport {
+  const { toolResults } = protocolCapabilities(model)
   const modality = mediaInputModality(mime)
   if (modality === "image") {
     if (!model.capabilities.input.image) {
@@ -202,10 +169,7 @@ export function toolResultAttachmentTransport(model: ProviderModel, mime: string
       }
     }
 
-    if (
-      NATIVE_TOOL_RESULT_MEDIA_ADAPTERS.has(model.api.npm) ||
-      supportsOpenAICompatibleMultiPartToolImages(model)
-    ) {
+    if (toolResults.imageTransport !== "reference-only") {
       return {
         contentType: "image-data",
         adapter: "native",
@@ -219,11 +183,7 @@ export function toolResultAttachmentTransport(model: ProviderModel, mime: string
   }
 
   const normalizedMime = baseMediaType(mime)
-  if (
-    model.providerID === "openai" &&
-    model.api.npm === "@ai-sdk/openai" &&
-    OPENAI_RESPONSES_FILE_MIMES.has(normalizedMime)
-  ) {
+  if (toolResults.fileTransport === "openai-responses" && OPENAI_RESPONSES_FILE_MIMES.has(normalizedMime)) {
     return {
       contentType: "file-data",
       adapter: "openai-responses",

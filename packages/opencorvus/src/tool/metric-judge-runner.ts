@@ -1,3 +1,4 @@
+import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
 import { streamText } from "@/llm/api"
 import { Auth } from "@/auth"
 import { EffectiveConfig } from "@/config/effective"
@@ -111,13 +112,13 @@ export function createMetricJudgeRunnerWithDependencies(
     const config = await dependencies.effectiveConfig({ taskID: scope.taskID, sessionID: scope.sessionID })
     const model = await dependencies.getModel(runtime.provider_id, runtime.model_id, { config })
     const [baseLanguage, provider, auth] = await Promise.all([
-      dependencies.getLanguage(model, { config }),
+      dependencies.getLanguage(model, { config, requestContext: { origin: "agent" } }),
       dependencies.getProvider(model.providerID, { config }),
       dependencies.getAuth(model.providerID),
     ])
     const prompt = ProviderTransform.instructionOptions(model, {
       text: JUDGE_SYSTEM_PROTOCOL,
-      oauth: auth?.type === "oauth",
+      oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
       options: mergeDeep(
         ProviderTransform.options({ model, sessionID: scope.sessionID, providerOptions: provider.options }),
         model.options,

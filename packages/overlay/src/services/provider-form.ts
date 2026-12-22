@@ -1,19 +1,38 @@
-export const DEFAULT_CUSTOM_PROVIDER_PROTOCOL = "@ai-sdk/openai-compatible"
+import type { ProviderConfig } from "@opencorvus-ai/sdk"
+
+export type LanguageProtocol = NonNullable<ProviderConfig["protocol"]>
+type ProviderOptions = NonNullable<ProviderConfig["options"]>
+
+export const DEFAULT_CUSTOM_PROVIDER_PROTOCOL: LanguageProtocol = "openai-chat"
 
 export const CUSTOM_PROVIDER_PROTOCOLS = [
-  "@ai-sdk/openai-compatible",
-  "@ai-sdk/anthropic",
-  "@ai-sdk/openai",
-  "@ai-sdk/google",
-] as const
+  "openai-chat",
+  "open-responses",
+  "openai-responses",
+  "anthropic-messages",
+  "google-gemini",
+  "google-interactions",
+] as const satisfies readonly LanguageProtocol[]
 
+export const PROVIDER_ENCODINGS = ["none", "gzip", "zstd"] as const satisfies readonly ProviderOptions["encoding"][]
+
+export interface ProviderTransportFields {
+  headerTimeout: string | false
+  chunkTimeout: string | false
+  encoding: "" | ProviderOptions["encoding"]
+  supportsMultiPartToolContent: "" | "true" | "false"
+  headers: string
+  body: string
+}
 
 export interface ProviderFormValues {
   name: string
   api: string
-  npm?: string
+  protocol: LanguageProtocol
   env: string
   models: string
+  modelProtocols: ReadonlyMap<string, LanguageProtocol>
+  transport: ProviderTransportFields
 }
 
 function sanitizeProviderId(value: string): string {
@@ -46,8 +65,6 @@ export function providerFormID(input: { existing?: string | null; id: string; na
     return ""
   }
 }
-
-type ProviderDefinition = Record<string, unknown>
 
 type ProviderFormApiCode = "PROVIDER_API_REQUIRED" | "PROVIDER_API_INVALID"
 
@@ -99,6 +116,14 @@ export function providerModelIDs(text: string): string[] {
   ]
 }
 
+export function mergeDiscoveredProviderModels(existing: string, discovered: readonly string[]): string {
+  return providerModelIDs([existing, ...discovered].join("\n")).join("\n")
+}
+
+export function modelTestTarget(values: ProviderFormValues, modelID: string) {
+  return { modelID, protocol: values.modelProtocols.get(modelID) ?? values.protocol }
+}
+
 function environmentNames(text: string): string[] {
   return [
     ...new Set(
@@ -110,13 +135,109 @@ function environmentNames(text: string): string[] {
   ]
 }
 
-export function providerFormValues(config: ProviderDefinition): ProviderFormValues {
+function timeoutField(value: number | false | undefined) {
+  return value === false ? false : String(value ?? "")
+}
+
+export function providerFormValues(
+  config: ProviderConfig,
+  defaultProtocol: LanguageProtocol = DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
+): ProviderFormValues {
+  const options = config.options ?? {}
+  const modelProtocols = new Map<string, LanguageProtocol>()
+  for (const [id, model] of Object.entries(config.models ?? {})) {
+    if (model?.provider?.protocol) modelProtocols.set(id, model.provider.protocol)
+  }
   return {
     name: typeof config.name === "string" ? config.name : "",
     api: typeof config.api === "string" ? config.api : "",
-    npm: typeof config.npm === "string" ? config.npm : "",
+    protocol: config.protocol ?? defaultProtocol,
     env: Array.isArray(config.env) ? config.env.filter((value) => typeof value === "string").join(", ") : "",
     models: record(config.models) ? Object.keys(config.models).join("\n") : "",
+    modelProtocols,
+    transport: {
+      headerTimeout: timeoutField(options.headerTimeout),
+      chunkTimeout: timeoutField(options.chunkTimeout),
+      encoding: options.encoding ?? "",
+      supportsMultiPartToolContent: options.supportsMultiPartToolContent === undefined
+        ? "" : options.supportsMultiPartToolContent ? "true" : "false",
+      headers: options.headers ? JSON.stringify(options.headers, null, 2) : "",
+      body: options.body ? JSON.stringify(options.body, null, 2) : "",
+    },
+  }
+}
+
+export class ProviderTransportError extends Error {
+  constructor(readonly field: keyof ProviderTransportFields) {
+    super(field)
+    this.name = "ProviderTransportError"
+  }
+}
+
+/** Blank fields inherit the server policy. A disabled timeout is distinct from an inherited one. */
+export function parseProviderTransport(fields: ProviderTransportFields): ProviderOptions {
+  const options: ProviderOptions = {}
+  for (const key of ["headerTimeout", "chunkTimeout"] as const) {
+    const raw = fields[key]
+    if (raw === false) {
+      options[key] = false
+      continue
+    }
+    const text = raw.trim()
+    if (!text) continue
+    const ms = Number(text)
+    if (!/^\d+$/.test(text) || !Number.isSafeInteger(ms) || ms < 1) throw new ProviderTransportError(key)
+    options[key] = ms
+  }
+  if (fields.encoding !== "") {
+    if (!PROVIDER_ENCODINGS.includes(fields.encoding)) throw new ProviderTransportError("encoding")
+    options.encoding = fields.encoding
+  }
+  if (fields.supportsMultiPartToolContent !== "") {
+    if (fields.supportsMultiPartToolContent !== "true" && fields.supportsMultiPartToolContent !== "false") {
+      throw new ProviderTransportError("supportsMultiPartToolContent")
+    }
+    options.supportsMultiPartToolContent = fields.supportsMultiPartToolContent === "true"
+  }
+  for (const key of ["headers", "body"] as const) {
+    const text = fields[key].trim()
+    if (!text) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      throw new ProviderTransportError(key)
+    }
+    if (!record(parsed)) throw new ProviderTransportError(key)
+    if (key === "headers") {
+      if (Object.values(parsed).some((value) => typeof value !== "string")) throw new ProviderTransportError(key)
+      options.headers = parsed as Record<string, string>
+    } else {
+      options.body = parsed
+    }
+  }
+  return options
+}
+
+/** Merge only submitted changes, including individual keys in request headers and nested body extensions. */
+function applyTransportEdits(
+  current: Record<string, unknown>,
+  initial: Record<string, unknown>,
+  submitted: Record<string, unknown>,
+) {
+  for (const key of Object.keys(initial)) {
+    if (!Object.hasOwn(submitted, key)) delete current[key]
+  }
+  for (const [key, value] of Object.entries(submitted)) {
+    const before = Object.hasOwn(initial, key) ? initial[key] : undefined
+    if (JSON.stringify(before) === JSON.stringify(value)) continue
+    let next = value
+    if (record(value)) {
+      const nested = Object.hasOwn(current, key) && record(current[key]) ? current[key] : {}
+      applyTransportEdits(nested, record(before) ? before : {}, value)
+      next = nested
+    }
+    Object.defineProperty(current, key, { value: next, enumerable: true, configurable: true, writable: true })
   }
 }
 
@@ -137,24 +258,25 @@ export function applyProviderForm(input: {
   current: unknown
   initial: ProviderFormValues | null
   values: ProviderFormValues
-}): ProviderDefinition {
+}): ProviderConfig {
   const { id, initial, values } = input
   const current = record(input.current) ? input.current : undefined
   if (!initial && current) throw new ProviderFormConflictError("PROVIDER_ALREADY_EXISTS")
   if (initial && !current) throw new ProviderFormConflictError("PROVIDER_REMOVED")
-  const next: ProviderDefinition = structuredClone(current ?? {})
+  const next: ProviderConfig = structuredClone(current ?? {})
   const name = (value: string) => value.trim() || id
   if (!initial || name(values.name) !== name(initial.name)) next.name = name(values.name)
   const api = validateProviderFormApi(values.api, initial?.api)
   if (api.ok === false) throw new ProviderFormApiError(api.code)
   if (api.changed) next.api = api.value
-  const npm = (values.npm ?? "").trim()
-  const initialNpm = (initial?.npm ?? "").trim()
-  if (!initial) {
-    if (npm) next.npm = npm
-  } else if (npm !== initialNpm) {
-    if (npm) next.npm = npm
-    else delete next.npm
+  if (values.protocol !== initial?.protocol) next.protocol = values.protocol
+  const options = next.options ?? {}
+  const previous = initial ? parseProviderTransport(initial.transport) : {}
+  const submitted = parseProviderTransport(values.transport)
+  if (JSON.stringify(previous) !== JSON.stringify(submitted)) {
+    applyTransportEdits(options, previous, submitted)
+    if (Object.keys(options).length) next.options = options
+    else delete next.options
   }
   const env = environmentNames(values.env)
   if (!initial || JSON.stringify(env) !== JSON.stringify(environmentNames(initial.env))) next.env = env
@@ -162,9 +284,10 @@ export function applyProviderForm(input: {
   const initialIDs = new Set(initial ? providerModelIDs(initial.models) : [])
   const selectedIDs = new Set(providerModelIDs(values.models))
   const changedModels =
-    !initial || initialIDs.size !== selectedIDs.size || [...initialIDs].some((modelID) => !selectedIDs.has(modelID))
+    !initial || initialIDs.size !== selectedIDs.size || [...selectedIDs].some((modelID) =>
+      !initialIDs.has(modelID) || initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID))
   if (changedModels) {
-    const models: Record<string, unknown> = record(next.models) ? next.models : {}
+    const models = next.models ?? {}
     for (const modelID of initialIDs) {
       if (!selectedIDs.has(modelID)) delete models[modelID]
     }
@@ -178,6 +301,14 @@ export function applyProviderForm(input: {
           writable: true,
         })
       }
+      const protocol = values.modelProtocols.get(modelID)
+      if (protocol === initial?.modelProtocols.get(modelID) || !Object.hasOwn(models, modelID)) continue
+      const model = models[modelID]
+      const provider = model.provider ?? {}
+      if (protocol) provider.protocol = protocol
+      else delete provider.protocol
+      if (Object.keys(provider).length) model.provider = provider
+      else delete model.provider
     }
     next.models = models
   }

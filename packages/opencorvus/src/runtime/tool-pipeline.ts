@@ -1,7 +1,26 @@
 import type { ModelMessage, Tool, ToolSet } from "ai"
+import { isComputerDeclaration, type ComputerTarget } from "@/provider/computer-tool"
 import { copyToolCoordinationBindings, requiresSettledSiblings, toolExecutionModeOf, ToolResultDelivery } from "@/tool/execution-mode"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
+
+// Only the execution surface owns this binding. The SDK receives a fresh
+// declaration with neither a callback nor access to the local desktop target.
+const localComputers = new WeakMap<object, { execute: NonNullable<Tool["execute"]>; target: ComputerTarget | null }>()
+
+export function bindComputerExecutor(tool: Tool, execute: NonNullable<Tool["execute"]>, target: ComputerTarget | null) {
+  if (!isComputerDeclaration(tool)) throw new Error("Expected OpenAI computer declaration")
+  localComputers.set(tool, { execute, target })
+  return tool
+}
+
+export function localComputer(tool?: Tool) {
+  return tool && localComputers.get(tool)
+}
+
+export function localExecutor(tool?: Tool) {
+  return isComputerDeclaration(tool) ? localComputer(tool)?.execute : tool?.execute
+}
 
 /**
  * Strip local `.execute` callbacks before passing tools to the AI SDK stream.
@@ -273,7 +292,7 @@ export async function executeCollectedToolCalls(input: {
       const definition = Object.prototype.hasOwnProperty.call(input.tools, call.toolName)
         ? input.tools[call.toolName]
         : undefined
-      const execute = definition?.execute
+      const execute = localExecutor(definition)
       const isAfterSiblings = Boolean(definition && execute && requiresSettledSiblings(definition))
       const mode = definition && execute ? toolExecutionModeOf(definition as object, call.input) : "serialized"
       const planned: PlannedCall = {

@@ -16,6 +16,7 @@ import { loadProviderInfo } from "./config-load"
 import { getHostTransport } from "./host-transport-runtime"
 import {
   authenticateSelectedProvider,
+  GOOGLE_AI_PLAN,
   providerAuthMethods,
   providerEntry,
   runProviderAuthMethod,
@@ -469,20 +470,16 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
     const methods = providerAuthMethods(item.providerID)
     let authenticated = false
 
+    if (item.providerID === GOOGLE_AI_PLAN && !methods.some((method) => method.type === "oauth")) {
+      setDiscoveryError(t("provider.google_ai_plan.unavailable"))
+      return false
+    }
     if (methods.length > 0) {
       const callbacks = buildDiscoveryAuthCallbacks(owns)
       const explicitIndex = item.action.kind === "provider_auth" ? item.action.methodIndex : undefined
       const targetMethod =
         explicitIndex !== undefined ? methods.find((m) => m.index === explicitIndex) : undefined
       if (targetMethod && methods.length === 1) {
-        authenticated = await runProviderAuthMethod(
-          item.providerID,
-          targetMethod,
-          callbacks,
-          { directory, authority },
-        )
-      } else if (targetMethod && item.action.kind === "provider_auth" && item.action.methodType === "api" && item.providerID === "google") {
-        // When Google OAuth client env vars are unconfigured, go directly to the Gemini API key prompt.
         authenticated = await runProviderAuthMethod(
           item.providerID,
           targetMethod,

@@ -49,7 +49,7 @@ const result = await Instance.provide({
     let providerFetch: ((input: string, init?: RequestInit) => Promise<Response>) | undefined
     BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = (options: Record<string, unknown>) => {
       providerFetch = options.fetch as typeof providerFetch
-      return { languageModel: (id: string) => ({ modelId: id }) as never }
+      return { chatModel: (id: string) => ({ modelId: id }) as never }
     }
     try {
       const config = await Config.get()

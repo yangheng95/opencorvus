@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test"
+import { readProviderTestResult } from "../src/services/llm"
 import {
   applyProviderForm,
+  CUSTOM_PROVIDER_PROTOCOLS,
+  mergeDiscoveredProviderModels,
+  modelTestTarget,
+  parseProviderTransport,
   providerFormID,
   providerFormValues,
   providerModelIDs,
   validateProviderFormApi,
 } from "../src/services/provider-form"
+
+const blank = providerFormValues({})
 
 describe("provider declaration identity", () => {
   test.each([
@@ -52,13 +59,13 @@ describe("provider declaration identity", () => {
         const id = providerFormID({ id: "", name: "", api })
         return [
           id,
-          applyProviderForm({ id, current: undefined, initial: null, values: { name: "", api, env: "", models: "" } }),
+          applyProviderForm({ id, current: undefined, initial: null, values: { ...blank, api } }),
         ]
       }),
     )
     expect(declarations).toEqual({
-      "127-0-0-1-18645": { name: "127-0-0-1-18645", api: "http://127.0.0.1:18645/v1", env: [], models: {} },
-      "127-0-0-1-18647": { name: "127-0-0-1-18647", api: "http://127.0.0.1:18647/v1", env: [], models: {} },
+      "127-0-0-1-18645": { name: "127-0-0-1-18645", api: "http://127.0.0.1:18645/v1", protocol: "openai-chat", env: [], models: {} },
+      "127-0-0-1-18647": { name: "127-0-0-1-18647", api: "http://127.0.0.1:18647/v1", protocol: "openai-chat", env: [], models: {} },
     })
   })
 
@@ -68,7 +75,7 @@ describe("provider declaration identity", () => {
         const id = providerFormID({ id: "", name: "", api })
         return [
           id,
-          applyProviderForm({ id, current: undefined, initial: null, values: { name: "", api, env: "", models: "" } }),
+          applyProviderForm({ id, current: undefined, initial: null, values: { ...blank, api } }),
         ]
       }),
     )
@@ -76,12 +83,14 @@ describe("provider declaration identity", () => {
       "ipv6-2001_db8_1__1-18651": {
         name: "ipv6-2001_db8_1__1-18651",
         api: "http://[2001:db8:1::1]:18651/v1",
+        protocol: "openai-chat",
         env: [],
         models: {},
       },
       "ipv6-2001_db8__1_1-18651": {
         name: "ipv6-2001_db8__1_1-18651",
         api: "http://[2001:db8::1:1]:18651/v1",
+        protocol: "openai-chat",
         env: [],
         models: {},
       },
@@ -92,7 +101,7 @@ describe("provider declaration identity", () => {
 const original = {
   name: "Local catalog",
   api: "http://127.0.0.1:17879/v1",
-  npm: "@ai-sdk/openai-compatible",
+  protocol: "openai-chat" as const,
   env: ["LOCAL_MODEL_KEY", "ALTERNATE_MODEL_KEY"],
   whitelist: ["qwen3-next:80b"],
   options: { timeout: 42000, headers: { "x-local-route": "audit" } },
@@ -107,6 +116,184 @@ const original = {
   },
 }
 
+describe("custom endpoint protocols", () => {
+  test("uses Chat for a new endpoint and the projected default for an implicit declaration", () => {
+    expect(blank.protocol).toBe("openai-chat")
+    expect(providerFormValues({ api: original.api }, "google-gemini").protocol).toBe("google-gemini")
+    expect(CUSTOM_PROVIDER_PROTOCOLS).toEqual([
+      "openai-chat", "open-responses", "openai-responses", "anthropic-messages", "google-gemini", "google-interactions",
+    ])
+  })
+
+  test("round-trips explicit overrides, including a pinned default, and resolves test targets", () => {
+    const definition = applyProviderForm({
+      id: "local",
+      initial: null,
+      current: undefined,
+      values: {
+        ...blank,
+        api: original.api,
+        models: "chat\nreasoning\npinned",
+        modelProtocols: new Map([["reasoning", "open-responses"], ["pinned", "openai-chat"]]),
+      },
+    })
+    expect(definition.models).toEqual({
+      chat: { name: "chat", tool_call: true },
+      reasoning: { name: "reasoning", tool_call: true, provider: { protocol: "open-responses" } },
+      pinned: { name: "pinned", tool_call: true, provider: { protocol: "openai-chat" } },
+    })
+    const initial = providerFormValues(definition)
+    expect([...initial.modelProtocols]).toEqual([["reasoning", "open-responses"], ["pinned", "openai-chat"]])
+    const values = { ...initial, protocol: "google-interactions" as const }
+    expect(modelTestTarget(values, "chat")).toEqual({ modelID: "chat", protocol: "google-interactions" })
+    expect(modelTestTarget(values, "pinned")).toEqual({ modelID: "pinned", protocol: "openai-chat" })
+    expect(modelTestTarget(values, "reasoning")).toEqual({ modelID: "reasoning", protocol: "open-responses" })
+    expect(applyProviderForm({ id: "local", initial, current: definition, values })).toEqual({
+      ...definition, protocol: "google-interactions",
+    })
+  })
+
+  test("updates and clears an override independently from the model list and provider metadata", () => {
+    const gateway = { api: "https://gateway.example/v1", npm: "@ai-sdk/openai" }
+    const current = {
+      ...original,
+      models: {
+        alias: { id: "remote", name: "Alias", provider: gateway },
+        second: { name: "Second" },
+      },
+    }
+    const initial = providerFormValues(current)
+    const saved = applyProviderForm({
+      id: "local", initial, current,
+      values: { ...initial, modelProtocols: new Map([["alias", "openai-responses"], ["second", "google-gemini"]]) },
+    })
+    expect(saved.models).toEqual({
+      alias: { id: "remote", name: "Alias", provider: { ...gateway, protocol: "openai-responses" } },
+      second: { name: "Second", provider: { protocol: "google-gemini" } },
+    })
+    const reloaded = providerFormValues(saved)
+    expect(applyProviderForm({
+      id: "local", initial: reloaded, current: saved, values: { ...reloaded, modelProtocols: new Map() },
+    })).toEqual(current)
+  })
+
+  test("discovery appends unique IDs while keeping aliases, overrides, variants and peer edits", () => {
+    const alias = {
+      ...original.models["qwen3-next:80b"], id: "remote:80b",
+      provider: { protocol: "open-responses" as const, api: original.api },
+    }
+    const definition = { ...original, models: { alias, local: { attachment: true } } }
+    const initial = providerFormValues(definition)
+    const models = mergeDiscoveredProviderModels(initial.models + "\r\nmanual", ["alias", " remote/new ", "remote/new"])
+    expect(models).toBe("alias\nlocal\nmanual\nremote/new")
+    const current = { ...definition, models: { ...definition.models, alias: { ...alias, reasoning: true }, peer: { name: "Peer" } } }
+    const saved = applyProviderForm({
+      id: "local", initial, current, values: { ...initial, models },
+    })
+    expect(saved.models).toEqual({
+      ...current.models,
+      manual: { name: "manual", tool_call: true },
+      "remote/new": { name: "remote/new", tool_call: true },
+    })
+    expect(modelTestTarget(providerFormValues(saved), "alias")).toEqual({ modelID: "alias", protocol: "open-responses" })
+  })
+
+  test.each([
+    "PROVIDER_PROTOCOL_UNSUPPORTED", "PROVIDER_PROTOCOL_AUTH_CONFLICT", "model_not_projected",
+    "credentials_missing", "catalog_unreadable", "provider_disabled",
+  ])("decodes the complete connection receipt for %s", (code) => {
+    const result = {
+      ok: false, status: "error", code, providerID: "local", modelID: "alias", message: code, output: "",
+    }
+    expect(readProviderTestResult(result)).toEqual(result)
+  })
+})
+
+describe("custom endpoint transport", () => {
+  test.each(["none", "gzip", "zstd"] as const)("round-trips %s and both phase timeout policies", (encoding) => {
+    const options = {
+      headerTimeout: 1, chunkTimeout: false as const, encoding, supportsMultiPartToolContent: false,
+      headers: { "X-Region": "us-east" }, body: { metadata: { tags: ["a", "b"] }, temperature: 0.2 },
+    }
+    const fields = providerFormValues({ options }).transport
+    expect(fields).toMatchObject({ headerTimeout: "1", chunkTimeout: false, supportsMultiPartToolContent: "false" })
+    expect(parseProviderTransport(fields)).toEqual(options)
+    expect(applyProviderForm({
+      id: "local", initial: null, current: undefined, values: { ...blank, api: original.api, transport: fields },
+    }).options).toEqual(options)
+  })
+
+  test("distinguishes inherited, disabled and positive integer timeouts", () => {
+    expect(parseProviderTransport(blank.transport)).toEqual({})
+    expect(parseProviderTransport({
+      ...blank.transport, headerTimeout: false, chunkTimeout: " 3600000 ", supportsMultiPartToolContent: "true",
+    })).toEqual({ headerTimeout: false, chunkTimeout: 3600000, supportsMultiPartToolContent: true })
+  })
+
+  test.each([
+    ["headerTimeout", "0"], ["chunkTimeout", "-1"], ["headerTimeout", "0.5"],
+    ["chunkTimeout", "9007199254740992"], ["headerTimeout", "1e3"],
+    ["encoding", "br"], ["supportsMultiPartToolContent", "yes"],
+    ["headers", '{"X-Region":42}'], ["body", "[]"], ["body", "{"], ["headers", "null"],
+  ] as const)("reports a field-specific transport error for %s = %s", (field, value) => {
+    let outcome: unknown
+    try {
+      outcome = parseProviderTransport({ ...blank.transport, [field]: value })
+    } catch (error) {
+      outcome = error
+    }
+    expect(outcome).toMatchObject({ name: "ProviderTransportError", field })
+  })
+
+  test("applies targeted transport changes to the latest headers, body and options", () => {
+    const definition = {
+      ...original,
+      options: {
+        ...original.options, headerTimeout: 50, chunkTimeout: 20, encoding: "gzip" as const,
+        supportsMultiPartToolContent: true, body: { metadata: { source: "original", mode: "fast" } },
+      },
+    }
+    const initial = providerFormValues(definition)
+    const current = {
+      ...definition,
+      options: {
+        ...definition.options, chunkTimeout: 100, customSetting: true,
+        headers: { ...definition.options.headers, "X-Peer": "peer" },
+        body: { metadata: { source: "peer", mode: "fast" }, extra: [1] },
+      },
+    }
+    const saved = applyProviderForm({
+      id: "local", initial, current,
+      values: { ...initial, transport: {
+        ...initial.transport, headerTimeout: "", encoding: "", supportsMultiPartToolContent: "",
+        headers: '{"x-local-route":"changed"}', body: '{"metadata":{"source":"original","mode":"accurate"}}',
+      } },
+    })
+    expect(saved.options).toEqual({
+      timeout: 42000, chunkTimeout: 100, customSetting: true,
+      headers: { "x-local-route": "changed", "X-Peer": "peer" },
+      body: { metadata: { source: "peer", mode: "accurate" }, extra: [1] },
+    })
+  })
+
+  test("combines independent first edits to previously empty request options", () => {
+    const initial = providerFormValues({ api: original.api })
+    const current = {
+      api: original.api,
+      options: { headers: { "X-Peer": "one" }, body: { metadata: { source: "peer" } } },
+    }
+    const saved = applyProviderForm({
+      id: "local", initial, current,
+      values: { ...initial, transport: {
+        ...initial.transport, headers: '{"X-Local":"two"}', body: '{"metadata":{"mode":"fast"}}',
+      } },
+    })
+    expect(saved.options).toEqual({
+      headers: { "X-Peer": "one", "X-Local": "two" }, body: { metadata: { source: "peer", mode: "fast" } },
+    })
+  })
+})
+
 describe("provider declaration edits", () => {
   for (const [label, models] of [
     ["empty", ""],
@@ -118,9 +305,9 @@ describe("provider declaration edits", () => {
           id: "bootstrap",
           current: undefined,
           initial: null,
-          values: { name: "Bootstrap", api: "http://localhost:17879/v1/", env: "", models },
+          values: { ...blank, name: "Bootstrap", api: "http://localhost:17879/v1/", models },
         }),
-      ).toEqual({ name: "Bootstrap", api: "http://localhost:17879/v1", env: [], models: {} })
+      ).toEqual({ name: "Bootstrap", api: "http://localhost:17879/v1", protocol: "openai-chat", env: [], models: {} })
     })
   }
 
@@ -236,7 +423,7 @@ describe("provider declaration edits", () => {
           id: "local",
           current: undefined,
           initial: null,
-          values: { name: "Local", api, env: "", models: "local:latest" },
+          values: { ...blank, name: "Local", api, models: "local:latest" },
         })
       } catch (error) {
         outcome = error
@@ -296,9 +483,14 @@ describe("provider declaration edits", () => {
     expect(providerFormValues(original)).toEqual({
       name: "Local catalog",
       api: "http://127.0.0.1:17879/v1",
-      npm: "@ai-sdk/openai-compatible",
+      protocol: "openai-chat",
       env: "LOCAL_MODEL_KEY, ALTERNATE_MODEL_KEY",
       models: "qwen3-next:80b",
+      modelProtocols: new Map(),
+      transport: {
+        headerTimeout: "", chunkTimeout: "", encoding: "", supportsMultiPartToolContent: "",
+        headers: '{\n  "x-local-route": "audit"\n}', body: "",
+      },
     })
     expect(providerModelIDs(" qwen3-next:80b\r\nqwen3-next:80b\norg/model:tag\n")).toEqual([
       "qwen3-next:80b",
@@ -313,9 +505,10 @@ describe("provider declaration edits", () => {
         current: undefined,
         initial: null,
         values: {
+          ...blank,
           name: "Anthropic Proxy",
           api: "https://proxy.example/v1",
-          npm: "@ai-sdk/anthropic",
+          protocol: "anthropic-messages",
           env: "",
           models: "claude-sonnet-4-5",
         },
@@ -323,13 +516,13 @@ describe("provider declaration edits", () => {
     ).toEqual({
       name: "Anthropic Proxy",
       api: "https://proxy.example/v1",
-      npm: "@ai-sdk/anthropic",
+      protocol: "anthropic-messages",
       env: [],
       models: { "claude-sonnet-4-5": { name: "claude-sonnet-4-5", tool_call: true } },
     })
 
     const initial = providerFormValues(original)
-    const currentWithPeerProtocol = { ...original, npm: "@ai-sdk/google" }
+    const currentWithPeerProtocol = { ...original, protocol: "google-gemini" as const }
     expect(
       applyProviderForm({
         id: "local",
@@ -346,11 +539,11 @@ describe("provider declaration edits", () => {
         id: "local",
         current: currentWithPeerProtocol,
         initial,
-        values: { ...initial, npm: "@ai-sdk/anthropic" },
+        values: { ...initial, protocol: "anthropic-messages" },
       }),
     ).toEqual({
       ...currentWithPeerProtocol,
-      npm: "@ai-sdk/anthropic",
+      protocol: "anthropic-messages",
     })
   })
 
@@ -397,11 +590,12 @@ describe("provider declaration edits", () => {
         id: "local",
         current: undefined,
         initial: null,
-        values: { name: "", api: " http://127.0.0.1:17879/v1/// ", env: "FIRST, SECOND, FIRST", models: "qwen:80b" },
+        values: { ...blank, api: " http://127.0.0.1:17879/v1/// ", env: "FIRST, SECOND, FIRST", models: "qwen:80b" },
       }),
     ).toEqual({
       name: "local",
       api: "http://127.0.0.1:17879/v1",
+      protocol: "openai-chat",
       env: ["FIRST", "SECOND"],
       models: { "qwen:80b": { name: "qwen:80b", tool_call: true } },
     })

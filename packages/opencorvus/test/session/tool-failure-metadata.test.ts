@@ -26,7 +26,7 @@ test("native control failures retain their protocol codes and original messages 
     const failure = toolFailureCauseFromUnknown({ ...context, error, data: { toolName } })
     expect(failure).toEqual({
       ...context, kind: "tool-execution", name: error.name, message: expected.message,
-      data: { toolName, canonical_error_metadata: { code: expected.code } },
+      data: { toolName, canonical_error_metadata: { code: expected.code, ...(toolName === "computer_act" ? { details: { index: 0 } } : {}) } },
     })
     expect(error.cause).toBe(cause)
     expect(toolFailureCauseFromUnknown({ ...context, error: JSON.parse(JSON.stringify(failure)) })).toEqual(failure)
