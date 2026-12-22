@@ -149,3 +149,37 @@ test("stash selectors and physical files retain their reviewed identity across c
     }
   } })
 }, 90_000)
+
+test("branch diff resolves unambiguous local default branch and rejects ambiguous default branches", async () => {
+  await using repo = await tmpdir({ git: true })
+  const directory = repo.path
+  await hostGit(["branch", "-M", "main"], { cwd: directory, timeoutProfile: "fast" })
+  await fs.writeFile(path.join(directory, "pricing.ts"), "export const v = 1\n")
+  await hostGit(["add", "pricing.ts"], { cwd: directory, timeoutProfile: "fast" })
+  await hostGit(["commit", "-m", "initial"], { cwd: directory, timeoutProfile: "fast" })
+
+  await Instance.provideProjectIdentity({
+    directory,
+    fn: async () => {
+      await Vcs.createBranch({ name: "feat/local-branch-diff", startPoint: "HEAD" })
+      await fs.writeFile(path.join(directory, "pricing.ts"), "export const v = 2\n")
+      await Vcs.commit("update pricing", "feat/local-branch-diff", { stageAll: true })
+
+      const diffs = await Vcs.diff("branch")
+      expect(diffs).toHaveLength(1)
+      expect(diffs[0]).toMatchObject({ file: "pricing.ts", status: "modified", additions: 1, deletions: 1 })
+
+      // Ambiguous local main + master without origin/HEAD or local init.defaultBranch reports origin_head_missing.
+      await hostGit(["branch", "master", "main"], { cwd: directory, timeoutProfile: "fast" })
+      await expect(Vcs.diff("branch")).rejects.toMatchObject({
+        name: "VcsPrerequisiteError",
+        data: { reason: "origin_head_missing" },
+      })
+
+      // Explicit local init.defaultBranch resolves ambiguity cleanly.
+      await hostGit(["config", "--local", "init.defaultBranch", "main"], { cwd: directory, timeoutProfile: "fast" })
+      const resolved = await Vcs.diff("branch")
+      expect(resolved[0]).toMatchObject({ file: "pricing.ts", status: "modified" })
+    },
+  })
+}, 60_000)

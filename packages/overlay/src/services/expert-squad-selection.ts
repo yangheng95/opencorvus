@@ -31,6 +31,28 @@ export function squadSelectionKey(squad: Pick<ExpertSquadOption | ExpertSquadDet
 }
 
 /**
+ * Determine the next catalog refresh selection after uninstalling a package.
+ * When the uninstalled installation matches the currently selected detail key,
+ * switch selection to the effective active squad so catalog refresh does not
+ * inspect the just-removed package and hit HTTP 404.
+ */
+export function squadRefreshSelectionAfterUninstall(
+  selectedKey: string,
+  uninstalled: { id: string; installationScope: ExpertSquadInstallationScope },
+): SquadRefreshSelection | undefined {
+  if (!selectedKey) return undefined
+  try {
+    const parsed = parseSquadInstallationKey(selectedKey)
+    if (parsed.installationScope === uninstalled.installationScope && parsed.id === uninstalled.id) {
+      return { kind: "effective" }
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+/**
  * Resolve which Expert Squad IDs should query `/expert-squad/market/detail`.
  * Built-in squads never exist in the bundled package market and must be
  * skipped to avoid guaranteed HTTP 404 requests. When the bundled market index

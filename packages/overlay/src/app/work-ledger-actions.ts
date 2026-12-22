@@ -17,6 +17,7 @@ import {
   beginWorkspaceSelection, resolveGlobalComposerProject,
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { setMissionLauncherSubmitting, refreshWorkLedgerViews, setComposerIntent } from "./composer-runtime"
 import { wakeMission } from "../services/mission"
 import { closeConfigDialog, openConfigDialog } from "../services/config-dialog-control"
@@ -448,7 +449,7 @@ export async function forkWorkLedgerChat(
   refreshWorkLedgerViews()
   if (initialDraft) {
     queueMicrotask(() => {
-      if (document.querySelector(".dialog")) return
+      if (hasBlockingModalLayer()) return
       const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
       if (
         target?.isConnected &&

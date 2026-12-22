@@ -13,6 +13,20 @@ function closeWorkspaceOnFocusOut(event: FocusEvent): void {
   }
 }
 
+/** Selector covering mounted dialog and expanded modal menu/select overlays. */
+export const BLOCKING_MODAL_LAYER_SELECTOR =
+  '.dialog, [role="alertdialog"], .oc-menu[role="menu"][data-expanded], .oc-select-content[data-expanded]'
+
+/** Single source of truth for whether a modal dialog or Kobalte modal menu/select currently owns focus/pointer events. */
+export function hasBlockingModalLayer(
+  doc: Pick<Document, "querySelector"> & { body?: { style?: { pointerEvents?: string } } | null } = document,
+): boolean {
+  return Boolean(
+    doc.querySelector(BLOCKING_MODAL_LAYER_SELECTOR) ||
+    doc.body?.style?.pointerEvents === "none",
+  )
+}
+
 /** Keep floating controls in their nearest dialog or page-owned top layer. */
 export function topLayerPortalMount(anchor: Element | undefined): Element | undefined {
   const owner = anchor?.closest(

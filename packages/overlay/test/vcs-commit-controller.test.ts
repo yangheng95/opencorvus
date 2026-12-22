@@ -182,3 +182,36 @@ test("empty form refreshes commit scope after a completed staged commit while pr
     dispose()
   }
 })
+
+test("observedInfo preserves same-scope branch identity during transient vcsLoading while info gates commits", () => {
+  const owner = scope(false)
+  setAppStore("connected", true)
+  setBoardStore({
+    vcsDirectory: owner.directory,
+    metadataAuthorityRevision: owner.authority.revision,
+    vcs: { branch: "feat/r12", commit: "12345678", dirty: true, staged: 0, initialized: true },
+    vcsLoading: false,
+    vcsError: null,
+  })
+  const { git, dispose } = createRoot((dispose) => ({
+    git: createVcsCommitController({ directory: () => owner.directory, blocked: () => false }),
+    dispose,
+  }))
+  try {
+    expect(git.info()?.branch).toBe("feat/r12")
+    expect(git.observedInfo()?.branch).toBe("feat/r12")
+
+    // Transient same-scope metadata refresh keeps observedInfo alive for branch UI while withholding commit info.
+    setBoardStore("vcsLoading", true)
+    expect(git.info()).toBeNull()
+    expect(git.observedInfo()?.branch).toBe("feat/r12")
+
+    // Switching directory or recording a VCS error clears both views.
+    setBoardStore("vcsDirectory", "D:/other-repo")
+    expect(git.observedInfo()).toBeNull()
+    setBoardStore({ vcsDirectory: owner.directory, vcsError: { cause: new Error("failed") } })
+    expect(git.observedInfo()).toBeNull()
+  } finally {
+    dispose()
+  }
+})

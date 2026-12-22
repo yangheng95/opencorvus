@@ -20,6 +20,7 @@
 import { batch, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { applyLocalePreference } from "../services/locale-preference"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { applyThemePreference } from "../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
@@ -627,7 +628,7 @@ export function CommandPalette(props: {
 
   onMount(() => {
     const openFromChrome = () => {
-      if (palette.open() || document.querySelector(".dialog")) return
+      if (palette.open() || hasBlockingModalLayer()) return
       priorFocus = (document.activeElement as HTMLElement | null) ?? null
       palette.openIt()
     }
@@ -682,7 +683,7 @@ export function CommandPalette(props: {
     cmdOrCtrl: true,
     target: "window",
     capture: true,
-    when: () => palette.open() || !document.querySelector(".dialog"),
+    when: () => palette.open() || !hasBlockingModalLayer(),
     run: (e) => {
       e.preventDefault()
       e.stopPropagation()

@@ -5,7 +5,7 @@ import {
   parseSquadInstallationKey,
   type SquadRefreshSelection,
 } from "../../../services/expert-squad-selection"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { ApiError, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
@@ -509,13 +509,20 @@ export function createCatalogReads() {
           : { installationScope: revision.scope, namespace: revision.namespace, id: revision.id },
       )
       const desired = selection?.kind === "effective" ? activeKey : (selection?.key ?? selectedSquadID())
-      const exactRequests = [parseSquadInstallationKey(activeKey)]
-      if (desired && desired !== activeKey) exactRequests.push(parseSquadInstallationKey(desired))
-      for (const request of exactRequests) {
+      const exactRequests = [{ request: parseSquadInstallationKey(activeKey), required: true }]
+      if (desired && desired !== activeKey) {
+        exactRequests.push({ request: parseSquadInstallationKey(desired), required: false })
+      }
+      for (const { request, required } of exactRequests) {
         const present = installations.some((entry) => squadSelectionKey(entry) === squadInstallationKey(request))
         if (present) continue
-        const exact = await inspectExpertSquad({ directory: scope.directory, ...request, authority: scope.authority })
-        installations.unshift(exact)
+        try {
+          const exact = await inspectExpertSquad({ directory: scope.directory, ...request, authority: scope.authority })
+          installations.unshift(exact)
+        } catch (error) {
+          if (!required && error instanceof ApiError && error.status === 404) continue
+          throw error
+        }
       }
       if (
         sequence !== sequences.catalog ||
@@ -610,7 +617,7 @@ export function createCatalogReads() {
       isMarketActionBusy, currentScopeSessionID, scopedCatalog, squads, diagnosticCount, scopedMarket,
       marketFailures, recoveryUpdates, projectActiveID, sessionOverrideID, effectiveActiveID,
       isEffectiveInstallation, isProjectActiveInstallation, isSessionOverrideInstallation, activeAgentProjection,
-      filteredSquads, canContinueInstallations, filteredCatalogEmptyMessage, selectedDetailKey, currentDetailRead,
+      filteredSquads, canContinueInstallations, filteredCatalogEmptyMessage, selectedSquadID, selectedDetailKey, currentDetailRead,
       selectedDetailFailure, selectedDetailRetrying, currentSelectedSurface, currentSquad, isSelectableInstallation,
       fixedTaskID, canActivateProject, canActivateSession, canClearSessionOverride, loadSelectedDetail,
       setAgentExpanded, scopeStatus, refreshCatalog, refreshMarket,

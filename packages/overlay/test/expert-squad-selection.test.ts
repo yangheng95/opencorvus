@@ -3,6 +3,7 @@ import {
   expertSquadMarketDetailCandidateIDs,
   parseSquadInstallationKey,
   squadInstallationKey,
+  squadRefreshSelectionAfterUninstall,
   squadSelectionKey,
 } from "../src/services/expert-squad-selection"
 test("physical keys retain exact installed namespace across scopes and receipt/config inputs", () => {
@@ -150,4 +151,27 @@ test("market detail candidates include only eligible installed market packages a
       loadedDetailIDs: new Set(["market-pack"]),
     }),
   ).toEqual(["local-pack"])
+})
+
+test("squadRefreshSelectionAfterUninstall switches to effective squad when uninstalling the selected installation", () => {
+  expect(
+    squadRefreshSelectionAfterUninstall("global:builtin:browser-research-acceptance", {
+      id: "browser-research-acceptance",
+      installationScope: "global",
+    }),
+  ).toEqual({ kind: "effective" })
+
+  // Uninstalling a different scope or different squad preserves the current selection.
+  expect(
+    squadRefreshSelectionAfterUninstall("project:builtin:browser-research-acceptance", {
+      id: "browser-research-acceptance",
+      installationScope: "global",
+    }),
+  ).toBeUndefined()
+  expect(
+    squadRefreshSelectionAfterUninstall("built_in:dynamic", {
+      id: "browser-research-acceptance",
+      installationScope: "global",
+    }),
+  ).toBeUndefined()
 })

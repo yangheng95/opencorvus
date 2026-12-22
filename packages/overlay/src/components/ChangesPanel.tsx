@@ -283,7 +283,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   }
 
   const vcsBranchLabel = createMemo(() => {
-    const info = git.info()
+    const info = git.observedInfo()
     if (!info?.initialized) return ""
     return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
   })

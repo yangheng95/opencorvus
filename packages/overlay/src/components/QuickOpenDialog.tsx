@@ -12,6 +12,7 @@ import {
 import { activeDirectory } from "../services/workspace"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { fileIconName } from "../utils/file-icon"
 import { t } from "../utils/i18n"
@@ -211,7 +212,7 @@ export function QuickOpenDialog() {
   onCleanup(() => cancelPending())
 
   function open() {
-    if (!directory() || disclosure.open() || document.querySelector(".dialog")) return
+    if (!directory() || disclosure.open() || hasBlockingModalLayer()) return
     priorFocus = (document.activeElement as HTMLElement | null) ?? null
     disclosure.openIt()
   }
@@ -278,7 +279,7 @@ export function QuickOpenDialog() {
     shift: false,
     target: "window",
     capture: true,
-    when: () => Boolean(directory()) && (disclosure.open() || !document.querySelector(".dialog")),
+    when: () => Boolean(directory()) && (disclosure.open() || !hasBlockingModalLayer()),
     run: (event) => {
       event.preventDefault()
       event.stopPropagation()

@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`6f07fea4d`）第十二轮运行中排队与中止、富交互产物、Git 分支与暂存、编辑器冲突对比、PDF/浏览器预览及专家团市场中文化深色端到端验证方案](2026-12-22-v0-3-6-round12-queue-abort-rich-artifacts-git-branch-stash-editor-conflict-pdf-market-zh-dark-e2e.md)
 - [`v0.3.6`（`bfc3f8d13`）第十一轮安全边界实测、多模态附件、侧边对话与分屏、交互终端、Git 流式提交、引用/搜索/资源管理器增删改及遥测弹层端到端验证方案](2026-12-22-v0-3-6-round11-attachments-sidechat-terminal-git-vcs-mentions-hud-e2e.md)
 - [`v0.3.6`（`263393934`）第十轮多项目隔离、快速打开与富媒体文档预览、上下文压缩与会话回退、深色主题全设置页及窄屏响应式端到端验证方案](2026-12-22-v0-3-6-round10-dual-project-quickopen-rich-previews-compaction-revert-dark-responsive-e2e.md)
 - [`v0.3.6`（`16845636a`）第九轮多操作系统权限实测、交互式产物、并行子代理、分支导出、记忆用量及 RSI 与专家团端到端验证方案](2026-12-22-v0-3-6-round9-permission-hardening-artifacts-subagents-fork-memory-usage-rsi-squad-e2e.md)

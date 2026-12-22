@@ -17,6 +17,7 @@ import { conversationExport, type ConversationExportFormat } from "../services/c
 import { loadConversationSessionExport } from "../services/conversation-snapshot"
 import { ConversationSearchDialog } from "./ConversationSearchDialog"
 import { useHotkey } from "../solid/hotkey"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { debugCopyFailureMessage } from "../utils/debug-info"
 import { formatUsageStrip } from "../utils/format-usage"
 import { boardStore } from "../store/board"
@@ -132,7 +133,7 @@ export function ChatViewTitle(props: {
 
   useHotkey({
     key: "f", cmdOrCtrl: true, alt: false, shift: false, target: "window",
-    when: () => props.active && !!props.item() && (searchOpen() || !document.querySelector(".dialog")),
+    when: () => props.active && !!props.item() && (searchOpen() || !hasBlockingModalLayer()),
     run: (event) => {
       if (event.defaultPrevented) return
       event.preventDefault()

@@ -1,3 +1,5 @@
+import { EventBus, FindState, PDFFindController, PDFLinkService, pdfjs } from "../utils/pdfjs-viewer"
+import "./PdfPreview.worker"
 import { pageNumber, previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { reportError, formatErrorDetails } from "../services/diagnostics"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
@@ -11,9 +13,7 @@ import {
   batch,
   onCleanup,
 } from "solid-js"
-import { FindState, PDFFindController, EventBus, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
 import { localeTag, t } from "../utils/i18n"
-import * as pdfjs from "pdfjs-dist"
 import {
   pdfFitZoom,
   PDF_MIN_ZOOM,
@@ -28,7 +28,6 @@ import { type PaintedPage, observePdfSelection, PdfPage } from "./PdfPage"
 import { pdfRenderPool, pdfAnchor, pdfPageWindow } from "../utils/pdf-page-window"
 import { hasRunningLayoutAnimation, createAnimationFrameScheduler } from "../utils/animation-frame"
 import { pdfMatchRange } from "../utils/pdf-match-range"
-import "./PdfPreview.worker"
 import type { PdfOutlineNode } from "./PdfPreview.outline"
 
 export function createPdfPreview(props: {

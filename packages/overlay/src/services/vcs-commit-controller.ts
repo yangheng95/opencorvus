@@ -51,9 +51,10 @@ export function createVcsCommitController(options: {
   onCommitted?: () => void
 }) {
   const directory = () => options.directory().trim()
-  const info = () => appStore.connected && boardStore.vcsDirectory === directory() &&
-    boardStore.metadataAuthorityRevision === captureApiAuthority().revision && !boardStore.vcsError &&
-    !boardStore.vcsLoading ? boardStore.vcs as VcsInfo | null : null
+  const observedInfo = () => appStore.connected && boardStore.vcsDirectory === directory() &&
+    boardStore.metadataAuthorityRevision === captureApiAuthority().revision && !boardStore.vcsError
+    ? boardStore.vcs as VcsInfo | null : null
+  const info = () => !boardStore.vcsLoading ? observedInfo() : null
   const [confirmation, setConfirmation] = createSignal<Confirmation>()
   const [open, setOpen] = createSignal(false)
   const [message, setMessage] = createSignal("")
@@ -222,6 +223,6 @@ export function createVcsCommitController(options: {
       }
     }
   }
-  return { info, confirmation, branchChanged, confirm, open, show, close, message, draft, edit,
+  return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, message, draft, edit,
     generating, generate, stop, generationError, result, pushResult, ready, canCommit, scope, scopeChanged, busy, run }
 }

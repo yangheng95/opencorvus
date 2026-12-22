@@ -234,15 +234,49 @@ async function patchUntracked(cwd: string, file: string, options?: DiffOptions) 
   return patch
 }
 
+async function hasLocalBranch(cwd: string, name: string): Promise<boolean> {
+  const result = await git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], {
+    cwd,
+    timeoutProfile: "fast",
+  })
+  if (result.exitCode === 0) return true
+  if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) return false
+  const stderr = result.stderr.toString().trim()
+  throw new Error(`vcs resolve local branch ${name} failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
+}
+
+async function localDefaultBranchRef(cwd: string): Promise<string | undefined> {
+  const configured = await git(["config", "--local", "--get", "init.defaultBranch"], {
+    cwd,
+    timeoutProfile: "fast",
+  })
+  if (configured.exitCode === 0) {
+    const name = configured.text().trim()
+    if (name && (await hasLocalBranch(cwd, name))) return name
+  } else if (!(configured.exitCode === 1 && configured.stderr.length === 0 && configured.stdout.length === 0)) {
+    const stderr = configured.stderr.toString().trim()
+    throw new Error(`vcs read init.defaultBranch failed${stderr ? `: ${stderr}` : ` with exit code ${configured.exitCode}`}`)
+  }
+
+  const candidates = ["main", "master"] as const
+  const matches: string[] = []
+  for (const name of candidates) {
+    if (await hasLocalBranch(cwd, name)) matches.push(name)
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 export async function defaultBranchRef(cwd: string): Promise<string> {
   const result = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], {
     cwd,
     timeoutProfile: "fast",
   })
   if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) {
+    const localDefault = await localDefaultBranchRef(cwd)
+    if (localDefault) return localDefault
     throw new VcsPrerequisiteError({
       reason: "origin_head_missing",
-      message: "vcs branch diff requires refs/remotes/origin/HEAD",
+      message: "vcs branch diff requires refs/remotes/origin/HEAD or an unambiguous local default branch",
     })
   }
   const ref = (await gitText(Promise.resolve(result), "vcs resolve origin HEAD")).trim()

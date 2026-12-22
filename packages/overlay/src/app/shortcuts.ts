@@ -1,4 +1,5 @@
 import { isImeKeyboardEvent } from "../utils/keyboard"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { handleZoomHotkey, toggleDevtools } from "../services/theme"
 import { listenerOpts } from "./lifetime"
 import { sideChatSource } from "./composer-runtime"
@@ -37,7 +38,7 @@ export function installShortcuts() {
     "keydown",
     (e: KeyboardEvent) => {
       if (e.defaultPrevented || isImeKeyboardEvent(e)) return
-      const hasModal = Boolean(document.querySelector(".dialog"))
+      const hasModal = hasBlockingModalLayer()
       const mod = e.ctrlKey || e.metaKey
       const lowerKey = e.key.toLowerCase()
 

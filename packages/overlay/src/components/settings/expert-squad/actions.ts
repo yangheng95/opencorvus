@@ -1,4 +1,8 @@
-import { squadSelectionKey, squadInstallationKey } from "../../../services/expert-squad-selection"
+import {
+  squadSelectionKey,
+  squadInstallationKey,
+  squadRefreshSelectionAfterUninstall,
+} from "../../../services/expert-squad-selection"
 import { batch } from "solid-js"
 import { t } from "../../../utils/i18n"
 import {
@@ -44,7 +48,9 @@ export function createSquadActions(scope: SquadCatalog) {
     isMarketInstallationBusy,
     projectActiveID,
     sessionOverrideID,
+    selectedSquadID,
     selectedDetailKey,
+    returnToInstalledCatalog,
     currentSquad,
     canActivateProject,
     canActivateSession,
@@ -276,10 +282,15 @@ export function createSquadActions(scope: SquadCatalog) {
     })
     if (!dialog.confirmed || !captured.current()) return
     const action = async () => {
+      const nextSelection = squadRefreshSelectionAfterUninstall(selectedSquadID(), {
+        id,
+        installationScope: installedScope,
+      })
       await uninstallExpertSquadPackage(captured.scope.directory, id, installedScope, captured.scope.authority)
       if (!captured.current()) return
+      if (nextSelection) returnToInstalledCatalog()
       await Promise.all([
-        refreshCatalog(undefined, captured.scope, captured.identity),
+        refreshCatalog(nextSelection, captured.scope, captured.identity),
         refreshMarket(undefined, captured.scope, captured.identity),
       ])
     }
