@@ -22,7 +22,8 @@ import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import { composerMentionQueryKey, resolveComposerMentionDirectives } from "../services/composer-mention"
 import { quotedPrompt } from "../services/quotation"
 import {
-  planAcceptedComposerCleanup, sameAttachmentReferences, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY,
+  isComposerSubmissionActiveForScope, planAcceptedComposerCleanup, sameAttachmentReferences,
+  type ActiveComposerSubmission, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY,
   type ChatComposerProps,
 } from "./ChatComposer.contract"
 import { utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
@@ -79,7 +80,14 @@ export function createComposerSubmission(
       () => setSubmissionError(undefined),
     ),
   )
-  const [submitting, setSubmitting] = createSignal(false)
+  const [activeSubmission, setActiveSubmission] = createSignal<ActiveComposerSubmission | undefined>(undefined)
+  const submitting = createMemo(() =>
+    isComposerSubmissionActiveForScope(
+      activeSubmission(),
+      normalizeComposerDraftKey(props.draftKey),
+      boardStore.selectEpoch,
+    ),
+  )
   let submissionGeneration = 0
   onCleanup(() => { submissionGeneration += 1 })
   createEffect(
@@ -87,7 +95,7 @@ export function createComposerSubmission(
       () => captureApiAuthority().revision,
       () => {
         submissionGeneration += 1
-        setSubmitting(false)
+        setActiveSubmission(undefined)
         setSubmissionError(undefined)
       },
     ),
@@ -172,7 +180,15 @@ export function createComposerSubmission(
     let revision: ComposerDraftRevision | undefined
     const ownsScope = () => owns() && normalizeComposerDraftKey(props.draftKey) === scope.key && boardStore.selectEpoch === scope.epoch
     setSubmissionError(undefined)
-    setSubmitting(true)
+    setActiveSubmission({ generation, key: scope.key, epoch: scope.epoch })
+    const clearOwnActiveSubmission = () => {
+      setActiveSubmission((current) => (current?.generation === generation ? undefined : current))
+    }
+    const syncOwnActiveSubmission = () => {
+      setActiveSubmission((current) =>
+        current?.generation === generation ? { generation, key: scope.key, epoch: scope.epoch } : current,
+      )
+    }
     try {
       const command = localCommand()
       if (command?.kind === "goal" && props.onGoal) {
@@ -199,11 +215,13 @@ export function createComposerSubmission(
         onScope: (key, epoch) => {
           if (!owns()) throw new DOMException("Composer submission retired", "AbortError")
           scope = { key: normalizeComposerDraftKey(key), epoch }
+          syncOwnActiveSubmission()
         },
         onDispatch: () => {
           if (!owns() || normalizeComposerDraftKey(props.draftKey) !== scope.key)
             throw new DOMException("Composer submission source superseded", "AbortError")
           scope.epoch = boardStore.selectEpoch
+          syncOwnActiveSubmission()
           const currentQuotation = composerQuotation(scope.key)
           if (
             composerDraftText(scope.key) === authoredText &&
@@ -227,8 +245,8 @@ export function createComposerSubmission(
             currentAttachments: attachments(),
             sentAttachments,
           })
+          clearOwnActiveSubmission()
           if (current) {
-            setSubmitting(false)
             props.onAcceptedSubmit()
             if (cleanup.clearSentAttachments) clearAcceptedAttachments()
           }
@@ -271,7 +289,7 @@ export function createComposerSubmission(
         outcome: accepted ? "accepted" : dispatched ? "receipt_unconfirmed" : "preparation_failed",
       })
     } finally {
-      if (owns()) setSubmitting(false)
+      clearOwnActiveSubmission()
     }
   }
 

@@ -5,6 +5,7 @@ import {
   isApiAuthorityCurrent,
   assertApiAuthorityCurrent,
   captureApiAuthority,
+  serverSettledRequest,
   type ApiAuthority,
 } from "./api"
 
@@ -62,18 +63,21 @@ export async function refreshWelcomeSuggestions(options: {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const dir = options.directory?.trim()
-  return apiJson<WelcomeSuggestionsPayload>("global/welcome-suggestions/refresh", {
-    authority,
-    signal: options.signal,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...(dir ? { directory: dir } : {}),
-      locale: options.locale,
-      ...(options.launchMode ? { launchMode: options.launchMode } : {}),
-      ...(options.force ? { force: true } : {}),
+  return apiJson<WelcomeSuggestionsPayload>(
+    "global/welcome-suggestions/refresh",
+    serverSettledRequest({
+      authority,
+      signal: options.signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...(dir ? { directory: dir } : {}),
+        locale: options.locale,
+        ...(options.launchMode ? { launchMode: options.launchMode } : {}),
+        ...(options.force ? { force: true } : {}),
+      }),
     }),
-  })
+  )
 }
 
 interface SuggestionOwner {

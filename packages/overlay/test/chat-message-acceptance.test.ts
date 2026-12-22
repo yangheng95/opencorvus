@@ -1,4 +1,4 @@
-import { testMessageOrderKey } from "./fixtures/timeline-order"
+import { testMessageOrderKey, testPartOrderKey } from "./fixtures/timeline-order"
 import type { MissionWakeData, SessionInboxEnqueueData, SessionPromptData, TaskMessageData } from "@opencorvus-ai/sdk"
 import { isRecord } from "../src/services/tree/event-identity"
 import { useDraftRecord } from "./fixtures/draft-record"
@@ -14,6 +14,7 @@ import { wakeMission } from "../src/services/mission"
 import { retireWorkLedgerProjection, setWorkLedgerRuntimeRows } from "../src/services/work-ledger"
 import { setBoardStore } from "../src/store/board"
 import { acknowledgeChatRequestMessage, messageStore, setChatRequest } from "../src/store/messages"
+import { hydrateConversationView, resetWriter } from "../src/services/tree-writer"
 
 const seedDrafts = useDraftRecord()
 
@@ -374,4 +375,129 @@ test("confirmed Mission Stop retires the exact dispatched wake identity and reta
   expect(new Set([sent.requestID, next.messageID]).size).toBe(2)
   pending.resolve(response({ message: "request cancelled" }, 409))
   expect(await sending).toBe(undefined)
+})
+
+test("dispatched Session receipt survives navigation and clears draft when snapshot hydrates before stream finishes", async () => {
+  const prevRaf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { cb(0); return 0 }) as typeof requestAnimationFrame
+  try {
+  const pending = Promise.withResolvers<TransportResponse>()
+  const dispatched = Promise.withResolvers<void>()
+  let sent: CapturedPrompt
+  let source: ReturnType<typeof captureComposerDraftRevision>
+  let consumed: Promise<boolean> | undefined
+  transport((request) => {
+    sent = promptBody(request)
+    dispatched.resolve()
+    return pending.promise
+  })
+  const sending = promptSessionMessage({
+    sessionID: "ses_a",
+    directory,
+    text: "author input",
+    model,
+    composerDraftKey: "current",
+    onDispatch: () => { source = captureComposerDraftRevision("current") },
+    onAccepted: () => { consumed = clearComposerDraftRevision(source!) },
+  })
+  await dispatched.promise
+  // User switches to another session / New chat while ses_a is still streaming
+  retireChatRequestProjection()
+  expect(messageStore.chatRequest).toBe(null)
+  // User switches back to ses_a and conversation snapshot hydrates the persisted user message
+  resetWriter({ scrollIntent: "preserve", cause: "test-return-to-ses-a" })
+  const orderKey = testMessageOrderKey(sent!.messageID!, 200)
+  const userMsg = {
+    info: {
+      id: sent!.messageID!,
+      sessionID: "ses_a",
+      author: "user",
+      role: "user" as const,
+      agent: "work",
+      agentID: "user",
+      sessionAgentID: "work",
+      channel: "main",
+      resolvedRole: "user",
+      originSource: "work.user",
+      model,
+      time: { created: 200 },
+      orderKey,
+    },
+    parts: [{ id: "prt_u1", sessionID: "ses_a", messageID: sent!.messageID!, type: "text" as const, text: "author input", orderKey: testPartOrderKey("prt_u1", 200) }],
+  }
+  hydrateConversationView(
+    {
+      sessions: [{ sessionID: "ses_a", agentID: "work", messageIDs: [sent!.messageID!] }],
+      messages: [
+        {
+          messageID: sent!.messageID!,
+          inputMessageID: sent!.messageID!,
+          sessionID: "ses_a",
+          sessionAgentID: "work",
+          agentID: "user",
+          stage: "user",
+          time: 200,
+          orderKey,
+        },
+      ],
+    },
+    [userMsg],
+  )
+  expect(await consumed).toBe(true)
+  expect(composerDraftStore.drafts.current).toBeUndefined()
+  pending.resolve(response(userMsg))
+  await sending
+  } finally {
+    globalThis.requestAnimationFrame = prevRaf
+  }
+})
+
+test("two concurrent dispatched sessions retain independent receipts and acknowledge independently", async () => {
+  seedDrafts({
+    draftA: { text: "prompt A", updated: 100 },
+    draftB: { text: "prompt B", updated: 101 },
+  })
+  const pendingA = Promise.withResolvers<TransportResponse>()
+  const pendingB = Promise.withResolvers<TransportResponse>()
+  const dispatchedA = Promise.withResolvers<void>()
+  const dispatchedB = Promise.withResolvers<void>()
+  const accepted: string[] = []
+  let msgA = ""
+  let msgB = ""
+  transport((request) => {
+    const payload = promptBody(request)
+    if (request.path.includes("ses_a")) {
+      msgA = payload.messageID!
+      dispatchedA.resolve()
+      return pendingA.promise
+    }
+    msgB = payload.messageID!
+    dispatchedB.resolve()
+    return pendingB.promise
+  })
+  const runA = promptSessionMessage({
+    sessionID: "ses_a",
+    directory,
+    text: "prompt A",
+    model,
+    composerDraftKey: "draftA",
+    onAccepted: (input) => accepted.push(`A:${input?.messageID}`),
+  })
+  await dispatchedA.promise
+  retireChatRequestProjection()
+  const runB = promptSessionMessage({
+    sessionID: "ses_b",
+    directory,
+    text: "prompt B",
+    model,
+    composerDraftKey: "draftB",
+    onAccepted: (input) => accepted.push(`B:${input?.messageID}`),
+  })
+  await dispatchedB.promise
+  acknowledgeChatRequestMessage({ id: msgA, sessionID: "ses_a", role: "user" })
+  acknowledgeChatRequestMessage({ id: msgB, sessionID: "ses_b", role: "user" })
+  expect(accepted).toEqual([`A:${msgA}`, `B:${msgB}`])
+  pendingA.resolve(response({ message: "done" }, 502))
+  pendingB.resolve(response({ message: "done" }, 502))
+  await Promise.allSettled([runA, runB])
 })

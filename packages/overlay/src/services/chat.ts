@@ -18,6 +18,7 @@ import {
   type AcceptedSessionInput,
   type ChatRequestState,
   acknowledgeChatRequestMessage,
+  clearDispatchedSessionReceipt,
 } from "../store/messages"
 import { type TaskRow, boardStore, loadBoard, loadTasks, activeTaskID, activeSessionID } from "../store/board"
 import { appStore, setConnectionStatus } from "../store/app"
@@ -307,6 +308,7 @@ export async function promptSessionMessage(input: {
     if (controller.signal.aborted) return undefined
     throw error
   } finally {
+    clearDispatchedSessionReceipt(request.requestID)
     if (isApiAuthorityCurrent(authority) && messageStore.chatRequest?.requestID === request.requestID) {
       setChatRequest(null)
     }

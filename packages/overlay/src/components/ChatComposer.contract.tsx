@@ -26,6 +26,25 @@ export function sameAttachmentReferences(left: readonly ChatAttachment[], right:
   })
 }
 
+export interface ActiveComposerSubmission {
+  generation: number
+  key: string
+  epoch: number
+}
+
+/**
+ * Scope an in-flight submission lock strictly to the draft key and selection
+ * epoch that own it so switching to another session or launching a new chat
+ * while an earlier request streams never disables the newly selected composer.
+ */
+export function isComposerSubmissionActiveForScope(
+  active: ActiveComposerSubmission | undefined,
+  currentKey: string,
+  currentEpoch: number,
+): boolean {
+  return Boolean(active && active.key === currentKey && active.epoch === currentEpoch)
+}
+
 /**
  * Decides which composer inputs belong to an accepted submission and may be
  * cleared without clobbering newly authored text or newly staged attachments.

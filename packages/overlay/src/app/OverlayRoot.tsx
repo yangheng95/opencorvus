@@ -409,7 +409,7 @@ export function OverlayRoot() {
           availability={
             !canComposeChat() || selectionUnavailable() || selectedArchived()
               ? "unavailable"
-              : missionLauncherSubmitting() || expertSquadLauncherSubmitting()
+              : !activeTaskID() && !activeSessionID() && (missionLauncherSubmitting() || expertSquadLauncherSubmitting())
                 ? "submitting"
                 : "ready"
           }
