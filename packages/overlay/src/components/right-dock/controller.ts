@@ -43,10 +43,20 @@ export function createRightDockController(props: RightDockProps) {
     return props.tabs().find((item) => item.id === splitID) ?? null
   })
 
+  const SAVE_RESULT_DISMISS_MS = 4000
   const [saving, setSaving] = createSignal(false)
   const [progress, setProgress] = createSignal<SaveBatchProgress>()
+  let progressClearTimer: ReturnType<typeof setTimeout> | undefined
+  function clearProgressTimer() {
+    if (progressClearTimer !== undefined) {
+      clearTimeout(progressClearTimer)
+      progressClearTimer = undefined
+    }
+  }
+  onCleanup(clearProgressTimer)
   createEffect(() => {
     captureApiAuthority()
+    clearProgressTimer()
     setProgress(undefined)
     setSaving(false)
   })
@@ -54,13 +64,24 @@ export function createRightDockController(props: RightDockProps) {
     if (saving() || !props.onSaveAllDirty) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    clearProgressTimer()
     setSaving(true)
+    let latest: SaveBatchProgress | undefined
     try {
       await props.onSaveAllDirty((state) => {
+        latest = state
         if (owns()) setProgress(state)
       })
     } finally {
-      if (owns()) setSaving(false)
+      if (owns()) {
+        setSaving(false)
+        if (latest && latest.failed === 0) {
+          progressClearTimer = setTimeout(() => {
+            progressClearTimer = undefined
+            if (owns()) setProgress(undefined)
+          }, SAVE_RESULT_DISMISS_MS)
+        }
+      }
     }
   }
 

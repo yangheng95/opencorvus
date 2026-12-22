@@ -375,13 +375,17 @@
   min-width: 0;
 }
 
-@container terminal-pane (width < 340px) {
+@container terminal-pane (width < 480px) {
   .terminal-panel__search-bar {
     flex-wrap: wrap;
   }
 
   .terminal-panel__search-bar > :first-child {
     flex-basis: 100%;
+  }
+
+  .terminal-panel__search-bar > :last-child {
+    margin-inline-start: auto;
   }
 }
 
