@@ -1,4 +1,5 @@
 import type { VisibleMessageWithParts } from "@opencorvus-ai/sdk"
+import { acknowledgeChatRequestMessage } from "../../store/messages"
 import type { ConversationEvent, MessageFacts } from "./event-identity"
 import {
   projection,
@@ -419,6 +420,9 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
   }
   flushCardStats()
   markCardTreeVisibleChanged()
+  for (const message of transcriptByMessageID.values()) {
+    if (message?.info?.role === "user") acknowledgeChatRequestMessage(message.info)
+  }
 }
 
 export function applyConversationTurnArtifacts(

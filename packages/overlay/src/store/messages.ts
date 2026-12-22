@@ -27,6 +27,19 @@ const [store, setStore] = createStore({
   chatAttachments: [] as ChatAttachment[],
 })
 
+interface DispatchedSessionReceipt {
+  requestID: string
+  sessionID: string
+  messageID: string
+  onAccepted: (input: AcceptedSessionInput) => void
+}
+
+const dispatchedSessionReceipts = new Map<string, DispatchedSessionReceipt>()
+
+function sessionReceiptKey(sessionID: string, messageID: string): string {
+  return `${sessionID}\0${messageID}`
+}
+
 export { store as messageStore }
 
 export function setSseStatus(status: SseConnectionStatus): void {
@@ -35,18 +48,36 @@ export function setSseStatus(status: SseConnectionStatus): void {
 
 export function setChatRequest(req: ChatRequestState | null): void {
   setStore("chatRequest", req)
+  if (req?.target.kind === "session" && req.messageID && req.onAccepted) {
+    dispatchedSessionReceipts.set(sessionReceiptKey(req.target.sessionID, req.messageID), {
+      requestID: req.requestID,
+      sessionID: req.target.sessionID,
+      messageID: req.messageID,
+      onAccepted: req.onAccepted,
+    })
+  }
+}
+
+export function clearDispatchedSessionReceipt(requestID: string): void {
+  for (const [key, receipt] of dispatchedSessionReceipts) {
+    if (receipt.requestID === requestID) dispatchedSessionReceipts.delete(key)
+  }
 }
 
 /** Only an exact, real user Message can acknowledge the owning Session request. */
 export function acknowledgeChatRequestMessage(info: { id?: unknown; sessionID?: unknown; role?: unknown }): void {
-  const request = store.chatRequest
-  if (info.role !== "user" || !request?.messageID || request.target.kind !== "session" ||
-    request.messageID !== info.id || request.target.sessionID !== info.sessionID) return
-  request.onAccepted?.({ sessionID: request.target.sessionID, messageID: request.messageID })
+  if (info.role !== "user" || typeof info.id !== "string" || typeof info.sessionID !== "string") return
+  const key = sessionReceiptKey(info.sessionID, info.id)
+  const receipt = dispatchedSessionReceipts.get(key)
+  if (!receipt) return
+  dispatchedSessionReceipts.delete(key)
+  receipt.onAccepted({ sessionID: receipt.sessionID, messageID: receipt.messageID })
 }
 
 export function abortChatRequest(): void {
-  store.chatRequest?.controller.abort()
+  const request = store.chatRequest
+  if (request) clearDispatchedSessionReceipt(request.requestID)
+  request?.controller.abort()
   setStore("chatRequest", null)
 }
 

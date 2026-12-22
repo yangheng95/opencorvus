@@ -183,6 +183,7 @@ export function ingestPersistedConversationMessage(input: SessionPromptResponse 
       if (!conversationPartIsProjectable(part)) continue
       projectPersistedConversationPart(input.info, part)
     }
+    if (input.info?.role === "user") acknowledgeChatRequestMessage(input.info)
   })
 }
 

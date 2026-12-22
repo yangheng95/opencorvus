@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test"
-import { planAcceptedComposerCleanup, type ChatAttachment } from "../src/components/ChatComposer.contract"
+import {
+  isComposerSubmissionActiveForScope,
+  planAcceptedComposerCleanup,
+  type ChatAttachment,
+} from "../src/components/ChatComposer.contract"
 
 const csvAttachment: ChatAttachment = {
   kind: "file",
@@ -99,4 +103,19 @@ test("clears background draft revision without touching another conversation's s
     clearSentAttachments: false,
     clearDraftRevision: true,
   })
+})
+
+test("submission lock stays active only for the owning draft key and selection epoch", () => {
+  const active = { generation: 1, key: "session:ses_a", epoch: 10 }
+  expect(isComposerSubmissionActiveForScope(active, "session:ses_a", 10)).toBe(true)
+  expect(isComposerSubmissionActiveForScope(active, "launcher:new:%2Fws:p1", 11)).toBe(false)
+  expect(isComposerSubmissionActiveForScope(active, "session:ses_b", 11)).toBe(false)
+  expect(isComposerSubmissionActiveForScope(active, "session:ses_a", 12)).toBe(false)
+  expect(isComposerSubmissionActiveForScope(undefined, "session:ses_a", 10)).toBe(false)
+})
+
+test("submission lock follows launcher-to-session scope promotion on the same submission", () => {
+  const promoted = { generation: 2, key: "session:ses_new", epoch: 15 }
+  expect(isComposerSubmissionActiveForScope(promoted, "session:ses_new", 15)).toBe(true)
+  expect(isComposerSubmissionActiveForScope(promoted, "launcher:new:%2Fws:p1", 15)).toBe(false)
 })

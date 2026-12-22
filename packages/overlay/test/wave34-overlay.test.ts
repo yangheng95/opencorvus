@@ -13,7 +13,7 @@ import { appStore, setAppStore } from "../src/store/app"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
 import { formatNumber, formatPercent, setLocale } from "../src/utils/i18n"
 import { formatCostUSD, formatDetailedCostUSD } from "../src/utils/format-usage"
-import { createWelcomeSuggestionsController } from "../src/services/welcome-suggestions"
+import { createWelcomeSuggestionsController, refreshWelcomeSuggestions } from "../src/services/welcome-suggestions"
 import { performSseReconnect } from "../src/services/sse"
 import {
   __setConversationRecoveryDiagnosticsSinkForTest,
@@ -173,4 +173,34 @@ test("accepted, deferred and refreshing suggestions belong to a single selection
   await pending
   controller.flushDeferredSuggestions()
   expect(controller.suggestions()).toEqual({ owner, accepted: successor, loading: false })
+})
+
+test("refreshWelcomeSuggestions uses server-settled settlement instead of the 15s default transport timeout", async () => {
+  const captured: TransportRequest[] = []
+  const payload = {
+    scope: "project" as const,
+    locale: "en-US" as const,
+    source: "personalized" as const,
+    stale: false,
+    hasPersonalizationSignal: true,
+    updatedAt: 123,
+    items: [],
+  }
+  install((request) => {
+    captured.push(request)
+    return payload
+  })
+  const result = await refreshWelcomeSuggestions({
+    directory: "/workspace",
+    locale: "en-US",
+    launchMode: "work",
+    force: true,
+  })
+  expect(result).toEqual(payload)
+  expect(captured).toHaveLength(1)
+  expect(captured[0]).toMatchObject({
+    method: "POST",
+    path: "global/welcome-suggestions/refresh",
+    timeoutMilliseconds: null,
+  })
 })
