@@ -505,6 +505,64 @@ test("PPTX inspection recursively rejects executable content in a chart workbook
   )
 }, 45_000)
 
+test("concurrent runtime preparation publishes one verified download for every reader", async () => {
+  await using cache = await memoryDirectory()
+  const filename = "OfficeCLI-NOTICE"
+  const cached = path.join(cache.path, filename)
+  const notice = Buffer.from("Office runtime notice\r\n")
+  const transfers: string[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      transfers.push(new URL(request.url).pathname)
+      return new Response(notice)
+    },
+  })
+  try {
+    const input = {
+      cacheDir: cache.path, filename, maxBytes: 1024, sha256: createHash("sha256").update(notice).digest("hex"),
+      url: new URL(filename, server.url).href, fetcher: fetch,
+    }
+    const readers = await Promise.all(Array.from({ length: 4 }, async () => {
+      const source = await acquirePinnedRuntimeDownload(input)
+      return { source, bytes: await fs.readFile(source) }
+    }))
+    expect(readers).toEqual(Array.from({ length: 4 }, () => ({ source: cached, bytes: notice })))
+    expect(transfers).toEqual(["/OfficeCLI-NOTICE"])
+  } finally {
+    await server.stop(true)
+  }
+})
+
+test("a failed runtime refresh retains the previous file and releases the cache for a verified replacement", async () => {
+  await using cache = await memoryDirectory()
+  const filename = "runtime.bin"
+  const cached = path.join(cache.path, filename)
+  const previous = Buffer.from("previous revision")
+  const replacement = Buffer.from("pinned revision")
+  await fs.writeFile(cached, previous)
+  let available = false
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => available ? new Response(replacement) : new Response(null, { status: 503 }),
+  })
+  try {
+    const input = {
+      cacheDir: cache.path, filename, maxBytes: 1024, sha256: createHash("sha256").update(replacement).digest("hex"),
+      url: new URL(filename, server.url).href, fetcher: fetch,
+    }
+    await expect(acquirePinnedRuntimeDownload(input)).rejects.toThrow(`Failed to download ${input.url}: HTTP 503`)
+    expect(await fs.readFile(cached)).toEqual(previous)
+    available = true
+    const result = await acquirePinnedRuntimeDownload(input)
+    expect(await fs.readFile(result)).toEqual(replacement)
+  } finally {
+    await server.stop(true)
+  }
+})
+
 test("pinned runtime cache returns the exact verified bytes with an offline download source", async () => {
   const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "work-artifact-cache-"))
   const bytes = Buffer.from("Immutable runtime fixture\r\n")

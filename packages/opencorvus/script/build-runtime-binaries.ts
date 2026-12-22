@@ -18,6 +18,8 @@ import {
 } from "./work-artifact-runtime-lock"
 import { officeCliRuntime } from "../src/work-artifact/runtime/runtime-lock"
 import { projectIndexExecutableName } from "../src/runtime/project-index"
+import { Filesystem } from "../src/util/filesystem"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "../src/util/process-lock"
 import { prepareProjectIndex } from "./prepare-project-index"
 
 export { OFFICECLI_RUNTIME_VERSION, officeCliRuntimeAsset } from "./work-artifact-runtime-lock"
@@ -34,22 +36,31 @@ async function sha256File(filename: string): Promise<string> {
   return hash.digest("hex")
 }
 
-export async function acquirePinnedRuntimeDownload(input: {
+type PinnedRuntimeDownload = {
   cacheDir: string
   filename: string
   maxBytes: number
   sha256: string
   url: string
   fetcher: typeof fetch
-}): Promise<string> {
+}
+
+export async function acquirePinnedRuntimeDownload(input: PinnedRuntimeDownload): Promise<string> {
   await fs.promises.mkdir(input.cacheDir, { recursive: true })
   const cached = path.join(input.cacheDir, input.filename)
+  // The package staging directories are private, but the verified source is shared.
+  return withProcessLock(cached, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
+    await ensurePinnedRuntimeDownload(input, cached)
+    return cached
+  })
+}
+
+async function ensurePinnedRuntimeDownload(input: PinnedRuntimeDownload, cached: string): Promise<void> {
   const cachedSha = await sha256File(cached).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined
     throw error
   })
-  if (cachedSha === input.sha256) return cached
-  await fs.promises.rm(cached, { force: true })
+  if (cachedSha === input.sha256) return
 
   const response = await input.fetcher(input.url, { signal: AbortSignal.timeout(120_000) })
   if (!response.ok) throw new Error(`Failed to download ${input.url}: HTTP ${response.status}`)
@@ -84,9 +95,18 @@ export async function acquirePinnedRuntimeDownload(input: {
     throw new Error(`SHA-256 mismatch for ${input.filename}: expected ${input.sha256}, received ${actual}`)
   }
   const temporary = path.join(input.cacheDir, `.${input.filename}.${randomUUID()}.tmp`)
-  await fs.promises.writeFile(temporary, bytes, { flag: "wx" })
-  await fs.promises.rename(temporary, cached)
-  return cached
+  const file = await fs.promises.open(temporary, "wx")
+  try {
+    try {
+      await file.writeFile(bytes)
+    } finally {
+      await file.close()
+    }
+    await Filesystem.renameAfterTransientContention(temporary, cached)
+  } catch (error) {
+    await fs.promises.rm(temporary, { force: true }).catch(() => undefined)
+    throw error
+  }
 }
 
 export async function copyOfficeCliRuntime(input: {
