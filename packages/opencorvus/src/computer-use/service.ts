@@ -831,6 +831,7 @@ export class ComputerUseService {
       })
       signal.throwIfAborted()
       entry.observation = undefined
+      let remainingCaptureId = observation?.kind === "desktop" ? observation.captureId : undefined
       for (const [index, action] of actions.entries()) {
         try {
           if (index && !signal.aborted && action.kind !== "launch_app") {
@@ -852,14 +853,22 @@ export class ComputerUseService {
               session_id: entry.sessionId, mode: hasDesktopAction ? "desktop" : "window",
               pid: target?.pid, window_id: target?.windowId, include_screenshot: true, diff: false,
             }, config, versions, signal)
+            remainingCaptureId = hasDesktopAction ? capture.screenshot?.captureId : undefined
             entry.observation = undefined
             completed.push({ index, kind: action.kind, detail: { snapshotId: capture.header.snapshot_id } })
             continue
           }
+          const consumesCaptureId =
+            observation?.kind === "desktop" &&
+            isDesktop(action) &&
+            (action.kind === "click" || action.kind === "double_click" || action.kind === "right_click") &&
+            !action.element_token
+          const captureId = consumesCaptureId ? remainingCaptureId : undefined
+          if (captureId) remainingCaptureId = undefined
           const detail = await this.backend.executeAction({
             sessionId: entry.sessionId, action,
             ...(observation?.kind === "desktop" && isDesktop(action)
-              ? { displayId: observation.target.displayId, captureId: observation.captureId } : {}),
+              ? { displayId: observation.target.displayId, ...(captureId ? { captureId } : {}) } : {}),
           })
           completed.push({ index, kind: action.kind, detail })
         } catch (error) {

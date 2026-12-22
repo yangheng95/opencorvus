@@ -226,6 +226,9 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
     case "set_window_frame":
       return driver.setWindowFrame({ session, pid: action.pid, windowId: nativeWindowId(action.window_id!), ...action.frame })
   }
+  const toolTarget = action.scope === "desktop"
+    ? { kind: "desktop", display_id: input.displayId ?? "primary" }
+    : { kind: "window", pid: action.pid!, window_id: action.window_id! }
   const target = action.scope === "desktop"
     ? new sdk.ActionTarget.Desktop({ displayId: input.displayId ?? "primary" })
     : new sdk.ActionTarget.Window({ pid: action.pid!, windowId: nativeWindowId(action.window_id!) })
@@ -235,16 +238,30 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
     case "double_click":
     case "right_click":
     case "click": {
+      const button = action.kind === "click" ? action.button : action.kind === "right_click" ? "right" : "left"
+      const count = action.kind === "double_click" ? 2 : 1
+      if ("modifiers" in action && action.modifiers?.length) {
+        return driver.callTool("click", commandJSON({
+          session,
+          target: toolTarget,
+          ...(action.element_token
+            ? { element_token: action.element_token }
+            : { x: action.x!, y: action.y!, ...(input.captureId ? { capture_id: input.captureId } : {}) }),
+          button,
+          count,
+          modifier: action.modifiers,
+          delivery_mode: action.delivery_mode ?? "background",
+        }))
+      }
       const point = { x: action.x!, y: action.y! }
       const position = action.element_token
         ? new sdk.ClickPosition.Element({ elementToken: action.element_token })
         : input.captureId
           ? new sdk.ClickPosition.CapturedCoordinates({ ...point, captureId: input.captureId })
           : new sdk.ClickPosition.Coordinates(point)
-      const button = action.kind === "click" ? action.button : action.kind === "right_click" ? "right" : "left"
       return driver.click({ session, target, position, deliveryMode,
         button: { left: sdk.ClickButton.Left, right: sdk.ClickButton.Right, middle: sdk.ClickButton.Middle }[button],
-        count: action.kind === "double_click" ? 2 : 1 })
+        count })
     }
     case "move": return driver.moveCursor({ session, target, x: action.x, y: action.y })
     case "drag":
@@ -255,24 +272,35 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
       return driver.scroll({ session, target, deliveryMode, x: action.x!, y: action.y!, amount: BigInt(action.amount),
         direction: { up: Up, down: Down, left: Left, right: Right }[action.direction] })
     }
-    case "type_text": return driver.typeText({ session, target, text: action.text })
-    case "press_key": return driver.pressKey({ session, target, key: action.key, modifiers: action.modifiers })
-    case "hotkey": return driver.hotkey({ session, target, keys: action.keys })
+    case "type_text":
+      if (action.delivery_mode === "foreground") {
+        return driver.callTool("type_text", commandJSON({
+          session, target: toolTarget, text: action.text, literal: true, delivery_mode: "foreground",
+        }))
+      }
+      return driver.typeText({ session, target, text: action.text })
+    case "press_key":
+      if (action.delivery_mode === "foreground") {
+        return driver.callTool("press_key", commandJSON({
+          session, target: toolTarget, key: action.key,
+          ...(action.modifiers?.length ? { modifiers: action.modifiers } : {}),
+          delivery_mode: "foreground",
+        }))
+      }
+      return driver.pressKey({ session, target, key: action.key, modifiers: action.modifiers })
+    case "hotkey":
+      if (action.delivery_mode === "foreground") {
+        return driver.callTool("hotkey", commandJSON({
+          session, target: toolTarget, keys: action.keys, delivery_mode: "foreground",
+        }))
+      }
+      return driver.hotkey({ session, target, keys: action.keys })
   }
 }
 
 export async function executeNativeAction(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput) {
   const operation = input.action.kind
   validateDelivery(input.action)
-  // ClickInput has no modifier field in 0.84.1. Never drop a modifier or
-  // emulate it by holding global keys across an asynchronous operation.
-  if ((input.action.kind === "click" || input.action.kind === "double_click") && input.action.modifiers?.length) {
-    throw new ComputerUseError("COMPUTER_UNSUPPORTED_ACTION", "This native ClickInput has no modifier field.",
-      { operation, modifiers: input.action.modifiers })
-  }
-  if (["type_text", "hotkey", "press_key"].includes(operation) && "delivery_mode" in input.action && input.action.delivery_mode === "foreground") {
-    throw new ComputerUseError("COMPUTER_UNSUPPORTED_ACTION", "Native keyboard actions do not expose delivery mode.", { operation })
-  }
   let result: ToolResult | ActionResult
   try {
     result = await dispatch(driver, sdk, input)

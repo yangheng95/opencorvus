@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import type { ComputerBackend } from "@/computer-use/backend"
 import { ComputerUseService } from "@/computer-use/service"
-import { nativeComputerAction, nativeComputerParams, validateDelivery } from "@/computer-use/protocol"
+import { nativeComputerActions, nativeComputerParams, validateDelivery } from "@/computer-use/protocol"
 import { parseComputerCall } from "@/provider/computer-tool"
 import { Instance } from "@/project/instance"
 import { metadata, pixels, target } from "../fixture/openai-computer"
@@ -11,7 +11,7 @@ afterEach(resetMemoryDatabase)
 
 test("click, double click, move, type and keypress retain the target, button, modifiers and verbatim text", () => {
   const point = { x: 5, y: 8 }
-  const click = nativeComputerAction({ type: "click", ...point, keys: ["CTRL"], button: "wheel" }, target)
+  const [click] = nativeComputerActions({ type: "click", ...point, keys: ["CTRL"], button: "wheel" }, target)
   expect(click).toEqual({
     ...point,
     kind: "click",
@@ -22,46 +22,54 @@ test("click, double click, move, type and keypress retain the target, button, mo
     scope: "window",
     delivery_mode: "background",
   })
-  const double = nativeComputerAction({ type: "double_click", ...point, keys: ["Alt", "Shift"] }, target)
+  const [double] = nativeComputerActions({ type: "double_click", ...point, keys: ["Alt", "Shift"] }, target)
   expect(double).toMatchObject({ kind: "double_click", modifiers: ["alt", "shift"] })
-  expect(() => validateDelivery(double, "win32")).toThrow(
+  expect(() => validateDelivery(double!, "win32")).toThrow(
     expect.objectContaining({ code: "COMPUTER_BACKGROUND_UNAVAILABLE" }),
   )
-  expect(nativeComputerAction({ type: "move", ...point }, target)).toMatchObject({ kind: "move", ...point })
-  expect(nativeComputerAction({ type: "type", text: " a\t字\n" }, target)).toMatchObject({
+  expect(nativeComputerActions({ type: "move", ...point }, target)).toMatchObject([{ kind: "move", ...point }])
+  expect(nativeComputerActions({ type: "type", text: " a\t字\n" }, target)).toMatchObject([{
     kind: "type_text",
     text: " a\t字\n",
-  })
-  expect(nativeComputerAction({ type: "keypress", keys: ["Return"] }, target)).toMatchObject({
+  }])
+  expect(nativeComputerActions({ type: "keypress", keys: ["Return"] }, target)).toMatchObject([{
     kind: "press_key",
     key: "enter",
-  })
-  expect(nativeComputerAction({ type: "keypress", keys: ["CMD", "A"] }, target, "win32")).toMatchObject({
+  }])
+  expect(nativeComputerActions({ type: "keypress", keys: ["CMD", "A"] }, target, "win32")).toMatchObject([{
     kind: "hotkey",
     keys: ["ctrl", "a"],
-  })
-  expect(nativeComputerAction({ type: "keypress", keys: ["CMD", "A"] }, target, "darwin")).toMatchObject({
+  }])
+  expect(nativeComputerActions({ type: "keypress", keys: ["CMD", "A"] }, target, "darwin")).toMatchObject([{
     kind: "hotkey",
     keys: ["cmd", "a"],
-  })
+  }])
 })
 
-test("typed driver carries two-point drags and identifies unrepresentable paths and pixel deltas exactly", () => {
+test("native actions map two-point drags and wheel-tick scrolls while rejecting unsupported multi-point paths and scroll modifiers", () => {
   const path = [
     { x: 5, y: 8 },
     { x: 12, y: 22 },
   ]
-  expect(nativeComputerAction({ type: "drag", path, keys: ["Shift"] }, target)).toMatchObject({
+  expect(nativeComputerActions({ type: "drag", path, keys: ["Shift"] }, target)).toMatchObject([{
     kind: "drag",
     modifiers: ["shift"],
     from: path[0],
     to: path[1],
-  })
+  }])
+  expect(nativeComputerActions({ type: "scroll", x: 4, y: 5, scrollX: -192, scrollY: 480 }, target)).toEqual([
+    { kind: "scroll", scope: "window", pid: target.pid, window_id: target.windowId, x: 4, y: 5, delivery_mode: "background", direction: "down", amount: 12 },
+    { kind: "scroll", scope: "window", pid: target.pid, window_id: target.windowId, x: 4, y: 5, delivery_mode: "background", direction: "left", amount: 5 },
+  ])
+  expect(nativeComputerActions({ type: "scroll", x: 4, y: 5, scrollX: 0, scrollY: -5000 }, { ...target, scope: "desktop", pid: undefined, windowId: undefined })).toEqual([
+    { kind: "scroll", scope: "desktop", x: 4, y: 5, delivery_mode: "foreground", direction: "up", amount: 50 },
+  ])
   for (const action of [
     { type: "drag" as const, path: [...path, { x: 30, y: 21 }] },
-    { type: "scroll" as const, x: 4, y: 5, scrollX: -192, scrollY: 480 },
+    { type: "scroll" as const, x: 4, y: 5, scrollX: 0, scrollY: 0 },
+    { type: "scroll" as const, x: 4, y: 5, scrollX: 0, scrollY: 120, keys: ["ctrl"] },
   ]) {
-    expect(() => nativeComputerAction(action, target)).toThrow(
+    expect(() => nativeComputerActions(action, target)).toThrow(
       expect.objectContaining({
         code: "COMPUTER_UNSUPPORTED_ACTION",
         details: { action },

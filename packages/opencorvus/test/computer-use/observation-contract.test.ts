@@ -80,11 +80,19 @@ test("a crop binds a new snapshot and maps local points to the exact source wind
     await service.session(owner, { session_id, action: "escalate_desktop", reason: "no_window_target" }, options)
     const desktop = await service.observe(owner, ComputerObserveParamsSchema.parse({ session_id, mode: "desktop" }), options)
     const desktopAct = await service.act(owner, { session_id, snapshot_id: JSON.parse(desktop.output).snapshot_id,
-      actions: [ComputerActionSchema.parse({ kind: "click", scope: "desktop", x: 3, y: 4 })], return_observe: "screenshot" }, options)
-    expect(JSON.parse(desktopAct.output)).toMatchObject({
-      completed_actions: [{ detail: { displayId: "primary", captureId: "primary-1" } }],
+      actions: [
+        ComputerActionSchema.parse({ kind: "click", scope: "desktop", x: 3, y: 4 }),
+        ComputerActionSchema.parse({ kind: "click", scope: "desktop", x: 5, y: 6 }),
+      ], return_observe: "screenshot" }, options)
+    const parsedDesktopAct = JSON.parse(desktopAct.output)
+    expect(parsedDesktopAct).toMatchObject({
+      completed_actions: [
+        { detail: { displayId: "primary", captureId: "primary-1" } },
+        { detail: { displayId: "primary" } },
+      ],
       observe: { mode: "desktop", screenshot: { geometry: { presentedWidth: 200 } } },
     })
+    expect(parsedDesktopAct.completed_actions[1].detail.captureId).toBeUndefined()
     await service.disposeAll()
   } })
 })

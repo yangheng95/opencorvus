@@ -177,6 +177,42 @@ describe("custom endpoint protocols", () => {
     })).toEqual(current)
   })
 
+  test("clears incompatible legacy npm when switching default or model protocol while keeping compatible npm", () => {
+    const legacy = {
+      name: "Legacy Proxy",
+      api: "https://legacy.example/v1",
+      npm: "@ai-sdk/anthropic",
+      models: {
+        claude: { name: "Claude", provider: { api: "https://legacy.example/v1", npm: "@ai-sdk/anthropic" } },
+        azure: { name: "Azure", provider: { npm: "@ai-sdk/azure" } },
+      },
+    }
+    const initial = providerFormValues(legacy, "anthropic-messages")
+    const switched = applyProviderForm({
+      id: "legacy",
+      initial,
+      current: legacy,
+      values: {
+        ...initial,
+        protocol: "openai-chat",
+        modelProtocols: new Map([
+          ["claude", "google-gemini"],
+          ["azure", "openai-chat"],
+        ]),
+      },
+    })
+    expect(switched.protocol).toBe("openai-chat")
+    expect(switched.npm).toBeUndefined()
+    expect(switched.models?.claude?.provider).toEqual({
+      api: "https://legacy.example/v1",
+      protocol: "google-gemini",
+    })
+    expect(switched.models?.azure?.provider).toEqual({
+      npm: "@ai-sdk/azure",
+      protocol: "openai-chat",
+    })
+  })
+
   test("discovery appends unique IDs while keeping aliases, overrides, variants and peer edits", () => {
     const alias = {
       ...original.models["qwen3-next:80b"], id: "remote:80b",

@@ -1,6 +1,6 @@
 import { collectLLMText, NonReplayableLLMActivityPolicy } from "../llm/activity"
 import { LanguageProtocol } from "./protocol"
-import { resolveProtocol } from "./protocol-resolver"
+import { protocolSupportedBySdk, resolveProtocol } from "./protocol-resolver"
 import { mergeProviderHeaders, providerCredential, resolveFetchProxy, providerFetchInit } from "./provider-fetch"
 import { ProviderTransform } from "./transform"
 import { streamText } from "../llm/api"
@@ -152,10 +152,21 @@ export async function discoverProviderModels(
     const endpoint = Object.values(provider?.models ?? {}).find(
       (model) => normalizeApiBaseURL(model.api.url) === requestedApi,
     )
+    const candidateProtocol = input.protocol ?? settings?.protocol
+    const candidateNpm =
+      input.npm?.trim() ||
+      (input.protocol
+        ? settings?.npm && protocolSupportedBySdk(settings.npm, input.protocol)
+          ? settings.npm
+          : undefined
+        : (settings?.npm ??
+          (candidateProtocol && !protocolSupportedBySdk(endpoint?.api.npm, candidateProtocol)
+            ? undefined
+            : endpoint?.api.npm)))
     const { protocol, npm } = resolveProtocol({
       providerID: input.providerID ?? "custom",
-      protocol: input.protocol ?? settings?.protocol,
-      npm: input.npm?.trim() || settings?.npm || (input.protocol ? undefined : endpoint?.api.npm),
+      protocol: candidateProtocol,
+      npm: candidateNpm,
       catalogProtocol: input.npm ? undefined : endpoint?.api.protocol,
       authProtocol: saved?.type === "oauth" ? endpoint?.api.protocol : undefined,
       useCompletionUrls: settings?.options?.useCompletionUrls,
@@ -280,6 +291,15 @@ export async function testProviderConnection(
     ...(scope.protocol ? { protocol: scope.protocol } : {}),
     ...(scope.npm ? { npm: scope.npm } : {}),
   }
+  const omitIncompatibleNpm = <T extends { npm?: string } | undefined>(
+    target: T,
+  ): Omit<NonNullable<T>, "npm"> & { npm?: string } => {
+    const copy = { ...(target ?? {}) } as Omit<NonNullable<T>, "npm"> & { npm?: string }
+    if (scope.protocol && !scope.npm && copy.npm && !protocolSupportedBySdk(copy.npm, scope.protocol)) {
+      delete copy.npm
+    }
+    return copy
+  }
   const config =
     scope.protocol || scope.npm
       ? {
@@ -292,10 +312,10 @@ export async function testProviderConnection(
                     ...providerConfig,
                     models: {
                       ...providerConfig?.models,
-                      [modelID]: { ...selected, provider: { ...selected.provider, ...override } },
+                      [modelID]: { ...selected, provider: { ...omitIncompatibleNpm(selected.provider), ...override } },
                     },
                   }
-                : { ...providerConfig, ...override },
+                : { ...omitIncompatibleNpm(providerConfig), ...override },
           },
         }
       : snapshot

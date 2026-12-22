@@ -164,17 +164,53 @@ test("diagnostics separate native loading, enumeration and the current screen ca
   expect(items.find(entry => entry.id === "screen_capture")).toMatchObject({ state: expect.stringMatching(/^(ok|warn)$/) })
 })
 
-test("the typed driver preserves explicit refusal, unavailable modifiers and unknown delivery outcomes", async () => {
+test("the driver preserves explicit refusal, foreground modifiers, foreground keyboard delivery, and unknown outcomes", async () => {
   const sdk = await loadNativeDriverSdk()
   const input = { sessionId: session, action: ComputerActionSchema.parse({ kind: "click", ...target, x: 1, y: 2 }) }
   const refusal = { click: async () => ({ effect: sdk.ActionEffect.Refused, error: { code: "background_unavailable" } }) }
   await expect(executeNativeAction(refusal as never, sdk, input)).rejects.toMatchObject({
     code: "COMPUTER_BACKGROUND_UNAVAILABLE", details: { driverErrorCode: "background_unavailable" },
   })
-  const unavailable = ComputerActionSchema.parse({ ...input.action, modifiers: ["shift"], delivery_mode: "foreground" })
-  await expect(executeNativeAction(refusal as never, sdk, { ...input, action: unavailable })).rejects.toMatchObject({
-    code: "COMPUTER_UNSUPPORTED_ACTION", details: { operation: "click", modifiers: ["shift"] },
+  const toolCalls: Array<{ name: string; rawArgs: string }> = []
+  const callToolDriver = {
+    async callTool(name: string, rawArgs: string) {
+      toolCalls.push({ name, rawArgs })
+      return {
+        isError: false,
+        text: "ok",
+        structuredJson: '{"ok":true}',
+        action: { effect: sdk.ActionEffect.Confirmed, route: sdk.ActionRoute.Accessibility },
+      }
+    },
+  }
+  const modClick = ComputerActionSchema.parse({
+    kind: "double_click", ...target, x: 11, y: 22, modifiers: ["shift"], delivery_mode: "foreground",
   })
+  expect(await executeNativeAction(callToolDriver as never, sdk, { ...input, action: modClick })).toMatchObject({
+    ok: true, action: { effect: "Confirmed", route: "Accessibility" },
+  })
+  await executeNativeAction(callToolDriver as never, sdk, {
+    ...input, action: ComputerActionSchema.parse({ kind: "type_text", ...target, text: "hi", delivery_mode: "foreground" }),
+  })
+  await executeNativeAction(callToolDriver as never, sdk, {
+    ...input, action: ComputerActionSchema.parse({ kind: "press_key", ...target, key: "enter", modifiers: ["ctrl"], delivery_mode: "foreground" }),
+  })
+  await executeNativeAction(callToolDriver as never, sdk, {
+    ...input, action: ComputerActionSchema.parse({ kind: "hotkey", ...target, keys: ["ctrl", "a"], delivery_mode: "foreground" }),
+  })
+  expect(toolCalls.map((call) => call.name)).toEqual(["click", "type_text", "press_key", "hotkey"])
+  for (const call of toolCalls) {
+    expect(call.rawArgs).toContain(`"window_id":${target.window_id}`)
+    expect(call.rawArgs).toContain('"delivery_mode":"foreground"')
+  }
+  expect(JSON.parse(toolCalls[0]!.rawArgs)).toMatchObject({
+    session, x: 11, y: 22, button: "left", count: 2, modifier: ["shift"], delivery_mode: "foreground",
+  })
+  expect(JSON.parse(toolCalls[1]!.rawArgs)).toMatchObject({ session, text: "hi", literal: true, delivery_mode: "foreground" })
+  expect(JSON.parse(toolCalls[2]!.rawArgs)).toMatchObject({ session, key: "enter", modifiers: ["ctrl"], delivery_mode: "foreground" })
+  expect(JSON.parse(toolCalls[3]!.rawArgs)).toMatchObject({ session, keys: ["ctrl", "a"], delivery_mode: "foreground" })
+  expect(ComputerActionSchema.safeParse({ kind: "scroll", ...target, direction: "down", amount: 50 }).success).toBe(true)
+  expect(ComputerActionSchema.safeParse({ kind: "scroll", ...target, direction: "down", amount: 51 }).success).toBe(false)
   const broken = { click: async () => { throw new Error("lost response") } }
   await expect(executeNativeAction(broken as never, sdk, input)).rejects.toMatchObject({
     code: "COMPUTER_OUTCOME_UNKNOWN", details: { operation: "click" },

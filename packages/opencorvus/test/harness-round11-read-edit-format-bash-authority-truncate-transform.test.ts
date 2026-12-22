@@ -259,17 +259,17 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     const baseModel = {
       id: "test-model",
       providerID: "anthropic",
-      api: { id: "claude-sonnet", npm: "@ai-sdk/anthropic", url: "https://api.anthropic.com" },
+      api: { id: "claude-sonnet", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages", url: "https://api.anthropic.com" },
     } as unknown as ProviderModel
     const geminiModel = {
       id: "gemini-2.5-pro",
       providerID: "google",
-      api: { id: "gemini-2.5-pro", npm: "@ai-sdk/google", url: "https://generativelanguage.googleapis.com" },
+      api: { id: "gemini-2.5-pro", npm: "@ai-sdk/google", protocol: "google-gemini", url: "https://generativelanguage.googleapis.com" },
     } as unknown as ProviderModel
     const openaiModel = {
       id: "gpt-5",
       providerID: "openai",
-      api: { id: "gpt-5", npm: "@ai-sdk/openai", url: "https://api.openai.com" },
+      api: { id: "gpt-5", npm: "@ai-sdk/openai", protocol: "openai-responses", url: "https://api.openai.com" },
     } as unknown as ProviderModel
 
     const d1 = ProviderTransform.schema(baseModel, rawSchema)

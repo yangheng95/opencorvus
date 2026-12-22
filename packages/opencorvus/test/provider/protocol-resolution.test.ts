@@ -89,6 +89,36 @@ test("protocol mismatch and authorization conflicts are typed", () => {
   ).toThrow(expect.objectContaining({ code: "PROVIDER_PROTOCOL_AUTH_CONFLICT" }))
 })
 
+test("legacy custom providers with saved npm allow cross-protocol model overrides and keep compatible SDKs", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["legacy-anthropic", "legacy-azure"],
+    provider: {
+      "legacy-anthropic": {
+        api: "https://gateway.invalid/v1",
+        npm: "@ai-sdk/anthropic",
+        models: {
+          claude: {},
+          gpt: { provider: { protocol: "openai-responses" } },
+          gemini: { provider: { protocol: "google-gemini" } },
+        },
+      },
+      "legacy-azure": {
+        api: "https://azure-proxy.invalid/openai",
+        npm: "@ai-sdk/azure",
+        models: {
+          chat: { provider: { protocol: "openai-chat" } },
+        },
+      },
+    },
+  })
+  const legacyAnthropic = (await Provider.getProviderGlobal("legacy-anthropic", config)).models
+  expect(legacyAnthropic.claude.api).toMatchObject({ protocol: "anthropic-messages", npm: "@ai-sdk/anthropic" })
+  expect(legacyAnthropic.gpt.api).toMatchObject({ protocol: "openai-responses", npm: "@ai-sdk/openai" })
+  expect(legacyAnthropic.gemini.api).toMatchObject({ protocol: "google-gemini", npm: "@ai-sdk/google" })
+  const legacyAzure = (await Provider.getProviderGlobal("legacy-azure", config)).models
+  expect(legacyAzure.chat.api).toMatchObject({ protocol: "openai-chat", npm: "@ai-sdk/azure" })
+})
+
 test("phase deadlines use physical protocol and provider ceilings", () => {
   expect(transportTimeouts("custom")).toEqual({ headerMs: 300000, chunkMs: 900000 })
   expect(transportTimeouts("deepseek").headerMs).toBe(600000)

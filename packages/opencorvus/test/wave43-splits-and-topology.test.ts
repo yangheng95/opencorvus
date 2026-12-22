@@ -131,12 +131,12 @@ test("worker and graph errors retain their public class identities and projectio
 })
 
 test("public provider projection and strict normalization share a mode-specific cache", () => {
-  const model = { providerID: "openai", api: { id: "gpt-5", npm: "@ai-sdk/openai" } } as ProviderModel
+  const model = { providerID: "openai", api: { id: "gpt-5", npm: "@ai-sdk/openai", protocol: "openai-responses" } } as ProviderModel
   const schema = { type: "object" as const, properties: { count: { const: 3 } } }
   const projected = ProviderTransform.schema(model, schema)
   expect(projected).toMatchObject({ additionalProperties: false, required: ["count"] })
   expect(transformSchema(schema, ProviderTransform.schemaMode(model))).toBe(projected)
-  const gemini = { providerID: "google", api: { id: "gemini", npm: "@ai-sdk/google" } } as ProviderModel
+  const gemini = { providerID: "google", api: { id: "gemini", npm: "@ai-sdk/google", protocol: "google-gemini" } } as ProviderModel
   expect(ProviderTransform.schema(gemini, schema).properties?.count).toEqual({ const: 3, type: "number" })
 })
 

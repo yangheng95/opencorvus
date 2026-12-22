@@ -55,14 +55,18 @@ test("shared schema references preserve optional-null materialization and strict
   ).toEqual(["invalid_type", "invalid_type", "invalid_type", "invalid_type"])
 })
 
-for (const npm of ["@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/google"]) {
+for (const [npm, protocol] of [
+  ["@ai-sdk/openai", "openai-responses"],
+  ["@ai-sdk/anthropic", "anthropic-messages"],
+  ["@ai-sdk/google", "google-gemini"],
+] as const) {
   test(`${npm} preserves valid shared object arrays in its provider schema`, () => {
     const record = tool.schema.object({ name: tool.schema.string(), note: tool.schema.string().optional() }).strict()
     const schema = tool.schema.object({ first: record, others: tool.schema.array(record) }).strict()
     const model = {
       id: "gpt-contract",
       providerID: npm === "@ai-sdk/google" ? "google" : "test",
-      api: { id: "gpt-contract", npm },
+      api: { id: "gpt-contract", npm, protocol },
     } as Provider.Model
     const raw = tool.schema.toJSONSchema(schema, { reused: "ref" })
     const input = { first: { name: "first", note: "first note" }, others: [{ name: "second", note: "second note" }] }
@@ -76,7 +80,7 @@ test("strict root union envelopes keep shared definitions at the JSON Pointer ro
   const model = {
     id: "gpt-contract",
     providerID: "test",
-    api: { id: "gpt-contract", npm: "@ai-sdk/openai" },
+    api: { id: "gpt-contract", npm: "@ai-sdk/openai", protocol: "openai-responses" },
   } as Provider.Model
   const raw = {
     $defs: {

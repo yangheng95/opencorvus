@@ -35,18 +35,15 @@ type ResolvedToolResultAttachment = {
   filename?: string
 }
 
-type ToolResultAttachmentContentPart =
-  | {
-      type: "image-data"
-      mediaType: string
-      data: string
-    }
-  | {
-      type: "file-data"
-      mediaType: string
-      data: string
-      filename?: string
-    }
+type ToolResultAttachmentContentPart = {
+  type: "file"
+  mediaType: string
+  data: {
+    type: "data"
+    data: string
+  }
+  filename?: string
+}
 
 const attachmentDigest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 
@@ -229,9 +226,12 @@ export async function projectToolResult(
       batch.signal.throwIfAborted()
       return {
         parts: prepared.map(image => ({
-          type: "image-data",
+          type: "file",
           mediaType: image.mime,
-          data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
+          data: {
+            type: "data",
+            data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
+          },
         })),
         presented: interactive ? prepared[0]!.dimensions : undefined,
         geometry: interactive ? JSON.stringify({
@@ -278,9 +278,9 @@ export async function projectToolResult(
     }
     if (transport.contentType === "file-data") {
       return { file: {
-        type: "file-data" as const,
+        type: "file" as const,
         mediaType: baseMediaType(mime),
-        data: bytes.toString("base64"),
+        data: { type: "data" as const, data: bytes.toString("base64") },
         ...(filename ? { filename } : {}),
       } }
     }
@@ -347,10 +347,12 @@ export async function projectToolResult(
   }
   if (computer) {
     const image = attachmentParts[0]
-    if (image?.type !== "image-data" || attachmentParts.length !== 1) throw new Error("Invalid verified computer image")
+    if (image?.type !== "file" || !image.mediaType.startsWith("image/") || attachmentParts.length !== 1) {
+      throw new Error("Invalid verified computer image")
+    }
     const approved = computerSafetyChecks.parse((outputObject.metadata as Record<string, unknown>).acknowledgedSafetyChecks)
     if (!isDeepStrictEqual(approved, computer.pendingSafetyChecks)) throw new Error("Computer safety receipt mismatch")
-    return computerOutput(`data:${image.mediaType};base64,${image.data}`, approved)
+    return computerOutput(`data:${image.mediaType};base64,${image.data.data}`, approved)
   }
   const baseText =
     typeof outputObject.text === "string"

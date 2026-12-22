@@ -359,7 +359,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
     const model = {
       id: "claude-sonnet-4-5",
       providerID: "anthropic",
-      api: { id: "claude-sonnet-4-5", url: "https://api.anthropic.com", npm: "@ai-sdk/anthropic" },
+      api: { id: "claude-sonnet-4-5", url: "https://api.anthropic.com", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
       capabilities: {
         temperature: true,
         reasoning: false,

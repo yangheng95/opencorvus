@@ -38,7 +38,7 @@ function makeModel(id: string): Provider.Model {
     providerID: "test-provider",
     name: id,
     family: id,
-    api: { id, url: "https://api.example.invalid/v1", npm: "@ai-sdk/openai-compatible" },
+    api: { id, url: "https://api.example.invalid/v1", npm: "@ai-sdk/openai-compatible", protocol: "openai-chat" },
     status: "active",
     headers: {},
     options: {},

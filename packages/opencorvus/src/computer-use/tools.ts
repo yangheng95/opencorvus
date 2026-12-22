@@ -51,7 +51,7 @@ export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Recor
   "computer_act",
   {
     description:
-      "Execute ordered actions on one observation. Supply its snapshot_id. Use current element indices/tokens or pixel coordinates of that exact screenshot, including zoom. For type_text focus the control first. Windows modifier clicks require explicit foreground delivery. The installed typed click API cannot hold modifiers and reports COMPUTER_UNSUPPORTED_ACTION. Desktop clicks and scroll require foreground delivery. Desktop clipboard, screen size and cursor position require desktop scope. Check completed_actions, failed_action and observe_error. For STALE_OBSERVATION inspect fresh state. Never replay uncertain input.",
+      "Execute ordered actions on one observation. Supply its snapshot_id. Use current element indices/tokens or pixel coordinates of that exact screenshot, including zoom. For type_text focus the control first. Try background delivery first; when an action returns COMPUTER_BACKGROUND_UNAVAILABLE, retry explicitly with delivery_mode: 'foreground' (including Windows modifier clicks and foreground keyboard actions). Desktop clicks and scroll require foreground delivery. Desktop clipboard, screen size and cursor position require desktop scope. Check completed_actions, failed_action and observe_error. For STALE_OBSERVATION inspect fresh state. Never replay uncertain input.",
     parameters: ComputerActParamsSchema,
     previewDirection: "both",
     previewSamplePath: ["observe", "elements_sample"],

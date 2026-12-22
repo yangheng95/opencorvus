@@ -76,6 +76,12 @@ export function advertisedProtocols(endpoints: readonly string[]): LanguageProto
   return protocols
 }
 
+export function protocolSupportedBySdk(npm: string | undefined, protocol: LanguageProtocol): boolean {
+  if (!npm) return false
+  const normalized = npm === "@gitlab/gitlab-ai-provider" ? "gitlab-ai-provider" : npm
+  return (Object.hasOwn(supported, normalized) ? supported[normalized] : ["openai-chat"]).includes(protocol)
+}
+
 export function resolveProtocol(input: ProtocolInput) {
   const npm =
     input.npm === "@gitlab/gitlab-ai-provider"
@@ -170,7 +176,8 @@ export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapa
   const google = protocol === "google-gemini" || protocol === "google-interactions"
   const compatible = npm === "@ai-sdk/openai-compatible"
   const openai = npm === "@ai-sdk/openai" || npm === "@ai-sdk/azure"
-  const { interleaved, reasoning } = model.capabilities
+  const interleaved = model.capabilities?.interleaved ?? false
+  const reasoning = model.capabilities?.reasoning ?? false
   const claude =
     reasoning && (anthropic || protocol === "bedrock-converse" || npm === "@ai-sdk/gateway")
       ? anthropicModelCapabilities(
@@ -207,7 +214,7 @@ export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapa
             compatible &&
             /(^|[\/\s])(?:chatgpt-[\w.-]+|gpt-[\w.-]+|o\d(?:[-.\s]|$))/.test(`${model.id} ${id}`.toLowerCase()))),
       nativeComputer: protocol === "openai-responses" && npm === "@ai-sdk/openai" && model.providerID === "openai" &&
-        model.capabilities.toolcall === true && model.capabilities.input.image === true &&
+        model.capabilities?.toolcall === true && model.capabilities?.input?.image === true &&
         computerModels.has(id.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
       streamingInput: anthropic && model.providerID !== "github-copilot",
     },

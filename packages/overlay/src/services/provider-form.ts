@@ -16,6 +16,27 @@ export const CUSTOM_PROVIDER_PROTOCOLS = [
 
 export const PROVIDER_ENCODINGS = ["none", "gzip", "zstd"] as const satisfies readonly ProviderOptions["encoding"][]
 
+const SDK_PROTOCOLS: Record<string, readonly LanguageProtocol[]> = {
+  "@ai-sdk/openai": ["openai-responses", "openai-chat", "open-responses"],
+  "@ai-sdk/openai-compatible": ["openai-chat", "open-responses", "openai-responses"],
+  "@ai-sdk/azure": ["openai-responses", "openai-chat"],
+  "@ai-sdk/xai": ["openai-responses"],
+  "@ai-sdk/amazon-bedrock/mantle": ["openai-responses", "openai-chat"],
+  "@ai-sdk/anthropic": ["anthropic-messages"],
+  "@ai-sdk/google-vertex/anthropic": ["anthropic-messages"],
+  "@ai-sdk/google": ["google-gemini", "google-interactions"],
+  "@ai-sdk/google-vertex": ["google-gemini", "google-interactions"],
+  "@ai-sdk/amazon-bedrock": ["bedrock-converse"],
+  "gitlab-ai-provider": ["gitlab-agentic", "gitlab-workflow"],
+  "@gitlab/gitlab-ai-provider": ["gitlab-agentic", "gitlab-workflow"],
+}
+
+function npmSupportsProtocol(npm: unknown, protocol: LanguageProtocol): boolean {
+  if (typeof npm !== "string" || !npm.trim()) return true
+  const supported = Object.hasOwn(SDK_PROTOCOLS, npm) ? SDK_PROTOCOLS[npm]! : ["openai-chat"]
+  return supported.includes(protocol)
+}
+
 export interface ProviderTransportFields {
   headerTimeout: string | false
   chunkTimeout: string | false
@@ -269,7 +290,10 @@ export function applyProviderForm(input: {
   const api = validateProviderFormApi(values.api, initial?.api)
   if (api.ok === false) throw new ProviderFormApiError(api.code)
   if (api.changed) next.api = api.value
-  if (values.protocol !== initial?.protocol) next.protocol = values.protocol
+  if (values.protocol !== initial?.protocol) {
+    next.protocol = values.protocol
+    if (!npmSupportsProtocol(next.npm, values.protocol)) delete next.npm
+  }
   const options = next.options ?? {}
   const previous = initial ? parseProviderTransport(initial.transport) : {}
   const submitted = parseProviderTransport(values.transport)
@@ -305,8 +329,12 @@ export function applyProviderForm(input: {
       if (protocol === initial?.modelProtocols.get(modelID) || !Object.hasOwn(models, modelID)) continue
       const model = models[modelID]
       const provider = model.provider ?? {}
-      if (protocol) provider.protocol = protocol
-      else delete provider.protocol
+      if (protocol) {
+        provider.protocol = protocol
+        if (!npmSupportsProtocol(provider.npm, protocol)) delete provider.npm
+      } else {
+        delete provider.protocol
+      }
       if (Object.keys(provider).length) model.provider = provider
       else delete model.provider
     }

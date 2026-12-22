@@ -279,7 +279,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       y: z.number().nonnegative().optional(),
       delivery_mode: DeliveryModeSchema.optional(),
       direction: z.enum(["up", "down", "left", "right"]),
-      amount: z.number().int().min(1).max(100).default(3),
+      amount: z.number().int().min(1).max(50).default(3),
     })
     .strict(),
   z
@@ -370,7 +370,11 @@ function nativeKey(key: string, platform: NodeJS.Platform) {
   return keys.get(normalized) ?? normalized
 }
 
-export function nativeComputerAction(action: NativeComputerAction, target: ComputerTarget, platform = process.platform): ComputerAction {
+export function nativeComputerActions(
+  action: NativeComputerAction,
+  target: ComputerTarget,
+  platform = process.platform,
+): ComputerAction[] {
   const bound = target.scope === "desktop" ? { scope: target.scope } :
     { scope: target.scope, pid: target.pid, window_id: target.windowId }
   const keys = "keys" in action ? action.keys?.map(key => nativeKey(key, platform)) : undefined
@@ -383,26 +387,46 @@ export function nativeComputerAction(action: NativeComputerAction, target: Compu
     case "click":
     case "double_click": {
       const position = { ...bound, x: action.x, y: action.y, delivery_mode, ...modifiers } as const
-      if (action.type === "double_click") return { kind: "double_click", ...position }
+      if (action.type === "double_click") return [{ kind: "double_click", ...position }]
       if (action.button === "back" || action.button === "forward") return unsupported("Unsupported native mouse button")
-      return { kind: "click", ...position, button: action.button === "wheel" ? "middle" : action.button }
+      return [{ kind: "click", ...position, button: action.button === "wheel" ? "middle" : action.button }]
     }
     case "move":
       if (keys?.length) return unsupported("MoveCursorInput cannot hold keys")
-      return { kind: "move", ...bound, x: action.x, y: action.y }
+      return [{ kind: "move", ...bound, x: action.x, y: action.y }]
     case "drag":
       // Releasing and pressing at each vertex changes drag-and-drop semantics.
       if (action.path.length !== 2) return unsupported("DragInput requires exactly two path points")
-      return { kind: "drag", ...bound, ...modifiers, from: action.path[0]!, to: action.path[1]!, duration_ms: 500 }
-    case "scroll":
-      // ScrollBy exposes Line and Page. Neither has a known pixel size on the target.
-      return unsupported("ScrollInput cannot deliver exact horizontal and vertical pixel deltas")
-    case "type": return { kind: "type_text", ...bound, text: action.text }
+      return [{ kind: "drag", ...bound, ...modifiers, from: action.path[0]!, to: action.path[1]!, duration_ms: 500 }]
+    case "scroll": {
+      if (keys?.length) return unsupported("ScrollInput cannot hold modifier keys")
+      if (!Number.isFinite(action.scrollX) || !Number.isFinite(action.scrollY) ||
+          (action.scrollX === 0 && action.scrollY === 0)) {
+        return unsupported("Scroll requires a finite non-zero scrollX or scrollY delta")
+      }
+      // Map standard 40px line deltas (120px = 3 lines = 1 wheel notch) onto driver line ticks (1..50).
+      const ticks = (delta: number) => Math.min(50, Math.max(1, Math.round(Math.abs(delta) / 40)))
+      const scrolls: ComputerAction[] = []
+      if (action.scrollY !== 0) {
+        scrolls.push({
+          kind: "scroll", ...bound, x: action.x, y: action.y, delivery_mode,
+          direction: action.scrollY > 0 ? "down" : "up", amount: ticks(action.scrollY),
+        })
+      }
+      if (action.scrollX !== 0) {
+        scrolls.push({
+          kind: "scroll", ...bound, x: action.x, y: action.y, delivery_mode,
+          direction: action.scrollX > 0 ? "right" : "left", amount: ticks(action.scrollX),
+        })
+      }
+      return scrolls
+    }
+    case "type": return [{ kind: "type_text", ...bound, text: action.text }]
     case "keypress":
       if (!keys?.length) return unsupported("keypress requires a key")
-      return keys.length === 1 ? { kind: "press_key", ...bound, key: keys[0]! } : { kind: "hotkey", ...bound, keys }
+      return [keys.length === 1 ? { kind: "press_key", ...bound, key: keys[0]! } : { kind: "hotkey", ...bound, keys }]
     case "wait":
-    case "screenshot": return { kind: action.type, ...bound }
+    case "screenshot": return [{ kind: action.type, ...bound }]
   }
 }
 
@@ -415,7 +439,7 @@ export function nativeComputerParams(call: ComputerCall): ComputerActParams {
   }
   return ComputerActParamsSchema.parse({
     session_id: target.desktopSessionId, snapshot_id: target.observationId ?? undefined,
-    actions: call.actions.map(action => nativeComputerAction(action, target)), return_observe: "screenshot",
+    actions: call.actions.flatMap(action => nativeComputerActions(action, target)), return_observe: "screenshot",
   })
 }
 

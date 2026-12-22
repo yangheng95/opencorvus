@@ -11,7 +11,7 @@ Use Computer Use for desktop applications. Prefer file and shell tools for data 
 
 The session, discovery and observation tools share one desktop with the action tool. On supported OpenAI Responses models the action declaration is native `computer`. It operates on the current observed window or explicitly unlocked desktop. Attach and select a window with `computer_observe` first. A screenshot-only native call can capture that target or an already unlocked desktop. Send ordered native actions and inspect the returned screenshot. Pending safety checks require the user's approval for that invocation. Stop on denial or takeover.
 
-On the generic surface use `computer_act` with explicit target and snapshot fields as described below. Do not retry a failed native call by switching formats. The installed driver supports two-point drags. It reports unsupported continuous multi-point paths and pixel scroll deltas because its scroll units are lines and pages. Check the actual completed prefix before deciding how to continue.
+On the generic surface use `computer_act` with explicit target and snapshot fields as described below. Do not retry a failed native call by switching formats. The installed driver supports two-point drags and maps native `scroll` pixel deltas to OS wheel line ticks (40 px/line, clamped 1..50; vertical then horizontal for diagonal scroll). It reports `COMPUTER_UNSUPPORTED_ACTION` for continuous multi-point drag paths, zero-delta scrolls, or modifier-held scrolls. Check the actual completed prefix before deciding how to continue.
 
 ## Window-First, Accessibility-First Workflow
 
@@ -35,7 +35,7 @@ On the generic surface use `computer_act` with explicit target and snapshot fiel
    - Prefer the observed `element_token` for clicks and `set_value`. For `set_value` pass the target `pid`, control and `value` directly. Focus a field before `type_text`.
    - Use `delivery_mode: "background"` where supported. Desktop clicks and scroll require `foreground`.
    - Group predictable actions for one observed window. When switching windows, observe the new target and use a separate batch, including for `close_app`. Stop the group before dialogs, mode transitions, or uncertain outcomes.
-   - Windows modifier clicks require explicit `delivery_mode: "foreground"`. Driver 0.84.1 cannot hold keys during clicks or double clicks and reports `COMPUTER_UNSUPPORTED_ACTION`. Never drop a modifier or silently switch focus.
+   - Windows modifier clicks require explicit `delivery_mode: "foreground"` (never drop a modifier or silently switch focus). When background keyboard input (`type_text`, `press_key`, `hotkey`) returns `COMPUTER_BACKGROUND_UNAVAILABLE`, retry with explicit `delivery_mode: "foreground"`.
 
 ## Errors, Safety & Human Takeover
 

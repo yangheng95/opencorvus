@@ -147,14 +147,16 @@ const OPENAI_RESPONSES_FILE_MIMES = new Set([
 ])
 
 /**
- * Identifies the one typed AI SDK (Artificial Intelligence Software
- * Development Kit) content part that the configured provider adapter can
- * preserve for a tool-result attachment.
+ * Identifies whether the configured provider adapter can preserve a
+ * tool-result attachment as a typed AI SDK (Artificial Intelligence Software
+ * Development Kit) v7 `file` content part (`{ type: "file", mediaType,
+ * data: { type: "data", data } }`).
  *
- * Images keep their dedicated `image-data` semantics and model capability
- * check. Files use `file-data` only on the exact OpenAI Responses route and
- * for MIME (Multipurpose Internet Mail Extensions) types accepted by the
- * OpenAI file-input contract. Generic OpenAI-compatible, Anthropic,
+ * Image transport (`contentType: "image-data"`) checks model image input
+ * capability and protocol support. Document/file transport
+ * (`contentType: "file-data"`) applies only on the exact OpenAI Responses
+ * route and for MIME (Multipurpose Internet Mail Extensions) types accepted
+ * by the OpenAI file-input contract. Generic OpenAI-compatible, Anthropic,
  * Bedrock, Gateway, and OpenRouter adapters are deliberately not inferred
  * from package or model names.
  */

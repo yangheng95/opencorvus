@@ -102,8 +102,10 @@ for (const is_error of [false, true]) {
         const retained = pruned ? ToolContextPruning.marker(version, chars, chars) : body
         expect(actual.value[0]).toEqual({ type: "text", text: `MCP isError=${is_error}\n\n${retained}` })
         const image = actual.value[1]
-        if (image.type !== "image-data") throw Error("Expected the original prepared image")
-        expect(await sharp(Buffer.from(image.data, "base64")).removeAlpha().raw().toBuffer())
+        if (image.type !== "file" || image.data.type !== "data" || typeof image.data.data !== "string") {
+          throw Error("Expected the original prepared image")
+        }
+        expect(await sharp(Buffer.from(image.data.data, "base64")).removeAlpha().raw().toBuffer())
           .toEqual(Buffer.from([31, 97, 183]))
         expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime: reference.mime })).bytes)
           .toEqual(png)

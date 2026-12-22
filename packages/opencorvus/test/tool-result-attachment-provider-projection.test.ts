@@ -247,14 +247,18 @@ describe("tool-result attachment provider projection", () => {
       for (const attempt of ["initial", "replay"]) {
         const output = await Message.toolResultToModelOutput({ output: attempt, attachments }, openAIModel)
         if (output.type !== "content") throw new Error("Expected mixed image result")
-        expect(output.value.map((part) => part.type)).toEqual(["text", "image-data", "image-data"])
+        expect(output.value.map((part) => part.type)).toEqual(["text", "file", "file"])
         const text = output.value[0]
         if (text?.type !== "text") throw new Error("Expected the tool result with image diagnostics")
         expect(text.text).toContain(attempt)
         expect(text.text).toMatch(/Image unavailable.*export\.png/)
         expect(text.text).toMatch(/Image unavailable.*label\.png/)
         expect(text.text).toContain('Tool attachment 4 "map.jpg" -> image 2')
-        expect(output.value.flatMap((part) => part.type === "image-data" ? [[part.mediaType, Buffer.from(part.data, "base64")]] : []))
+        expect(output.value.flatMap((part) =>
+          part.type === "file" && part.data.type === "data" && typeof part.data.data === "string"
+            ? [[part.mediaType, Buffer.from(part.data.data, "base64")]]
+            : [],
+        ))
           .toEqual([["image/png", orange], ["image/png", blue]])
       }
       const [user] = await Message.toModelMessages([{ info: {
@@ -320,7 +324,7 @@ describe("tool-result attachment provider projection", () => {
       expect(text.text).toContain('Image unavailable: "failed.png" (image/png)')
       expect(text.text).toContain('Tool attachment 6 "ticket.png" -> image 1')
       expect(text.text).toContain('Tool attachment 7 "ticket.png" -> image 2')
-      expect(images.map((part) => part.type === "image-data" && part.data))
+      expect(images.map((part) => part.type === "file" && part.data.type === "data" && part.data.data))
         .toEqual([first, second].map((item) => item.url.split(",")[1]))
     }
   })
@@ -352,8 +356,10 @@ describe("tool-result attachment provider projection", () => {
     expect(note.text).toContain('Tool attachment 3 "report.png" -> image 5')
     expect(note.text).toContain('Tool attachment 4 "report.png" -> images 1-4')
     const colors = await Promise.all(images.map(async (image) => {
-      if (image.type !== "image-data") throw new Error("Expected image data")
-      const { data, info } = await sharp(Buffer.from(image.data, "base64")).raw().toBuffer({ resolveWithObject: true })
+      if (image.type !== "file" || image.data.type !== "data" || typeof image.data.data !== "string") {
+        throw new Error("Expected image data")
+      }
+      const { data, info } = await sharp(Buffer.from(image.data.data, "base64")).raw().toBuffer({ resolveWithObject: true })
       expect(info.width * info.height).toBeLessThanOrEqual(MODEL_IMAGE_INPUT_PIXEL_BUDGET)
       return [0, 0.5, 1].map((position) => {
         const x = Math.floor((info.width - 1) * (vertical ? 0.5 : position))
@@ -377,7 +383,7 @@ describe("tool-result attachment provider projection", () => {
           type: "content",
           value: [
             { type: "text", text: `Image read successfully\n\n[model-image-input] Tool attachment 1 "${filename}" -> image 1; ref=${ref.url}; upright 12x12 px` },
-            { type: "image-data", mediaType: "image/png", data: bytes.toString("base64") },
+            { type: "file", mediaType: "image/png", data: { type: "data", data: bytes.toString("base64") } },
           ],
         })
       }
@@ -405,7 +411,7 @@ describe("tool-result attachment provider projection", () => {
             expect(note.text).toContain(`Tool attachment ${index + 1} "${name}" -> image 1; ref=${ref.url}`)
           }
           expect(note.text).toContain('Tool attachment 3 "inline.png" -> image 1; upright 24x16 px')
-          expect(images).toEqual([{ type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") }])
+          expect(images).toEqual([{ type: "file", mediaType: ref.mime, data: { type: "data", data: bytes.toString("base64") } }])
         }
         const name = AttachmentStore.nameFromUrl(ref.url)!.name
         expect(checked).toEqual([name, name])
@@ -458,7 +464,11 @@ describe("tool-result attachment provider projection", () => {
       const prepare = async (metadata: unknown, attachments = [ref]) => {
         const out = await Message.toolResultToModelOutput({ attachments, metadata }, openAIModel, "read")
         if (out.type !== "content") throw new Error("Expected read content")
-        return out.value.flatMap(item => item.type === "image-data" ? [Buffer.from(item.data, "base64")] : [])
+        return out.value.flatMap(item =>
+          item.type === "file" && item.data.type === "data" && typeof item.data.data === "string"
+            ? [Buffer.from(item.data.data, "base64")]
+            : [],
+        )
       }
       const [ordinary] = await prepare({ source: ref })
       expect(await sharp(ordinary!).metadata()).toMatchObject({ width: 42, height: 19 })
@@ -474,8 +484,8 @@ describe("tool-result attachment provider projection", () => {
       const projected = await Message.toModelProjection(history, openAIModel)
       const out = projected.toolResults.get(part.id)!.result.output
       if (out.type !== "content") throw new Error("Expected projected content")
-      expect(out.value.map(item => item.type)).toEqual(["text", "image-data"])
-      expect(out.value[1]).toMatchObject({ data: bytes.toString("base64") })
+      expect(out.value.map(item => item.type)).toEqual(["text", "file"])
+      expect(out.value[1]).toMatchObject({ data: { type: "data", data: bytes.toString("base64") } })
     } })
   }, 30_000)
 
@@ -488,10 +498,14 @@ describe("tool-result attachment provider projection", () => {
       const raw = { attachments: [ref] }
       const normal = await Message.toolResultToModelOutput(raw, openAIModel, "read")
       if (normal.type !== "content") throw new Error("Expected ordinary image")
-      const mark = normal.value.find(part => part.type === "image-data")
-      expect(await sharp(Buffer.from(mark!.data, "base64")).metadata()).toMatchObject({ width: 1, height: 1 })
+      const mark = normal.value.find(part => part.type === "file")
+      if (mark?.type !== "file" || mark.data.type !== "data" || typeof mark.data.data !== "string") {
+        throw new Error("Expected prepared file image")
+      }
+      expect(await sharp(Buffer.from(mark.data.data, "base64")).metadata()).toMatchObject({ width: 1, height: 1 })
       const diagnostic = await Message.toolResultToModelOutput(raw, openAIModel, "vision_inspect")
-      const image = { type: "image-data", data: bytes.toString("base64") }
+      const b64 = bytes.toString("base64")
+      const image = { type: "file", data: { type: "data", data: b64 } }
       expect(diagnostic).toMatchObject({ type: "content", value: [{ type: "text" }, image] })
       const history = imageHistory([{ filename: "mark.png", ref }])
       const part = history[0]!.parts[0]!
@@ -504,7 +518,7 @@ describe("tool-result attachment provider projection", () => {
       expect(projected.toolResults.get(part.id)!.result.output).toMatchObject({
         type: "content", value: [{ type: "text", text: expect.stringContaining('2 "heatmap.png" -> image 1') }, image],
       })
-      const inline = { filename: "draft.png", url: `data:image/png;base64,${image.data}`, mime: ref.mime }
+      const inline = { filename: "draft.png", url: `data:image/png;base64,${b64}`, mime: ref.mime }
       const mixed = await Message.toolResultToModelOutput({
         attachments: [inline, ref], metadata: { visionAttachmentIndexes: [1] },
       }, openAIModel, "run_script")
@@ -539,7 +553,7 @@ describe("tool-result attachment provider projection", () => {
       if (output.type !== "content") throw new Error("Expected image content")
       const [note] = output.value
       if (note?.type !== "text") throw new Error("Expected image positions")
-      expect(output.value.map(item => item.type)).toEqual(["text", "image-data"])
+      expect(output.value.map(item => item.type)).toEqual(["text", "file"])
       for (const [i, name] of ["left.png", "right.png"].entries()) {
         const line = note.text.split("\n").find(row => row.includes(name))
         expect(line).toContain(`Tool attachment ${i + 1} "${name}" -> image 1`)
@@ -638,7 +652,7 @@ describe("tool-result attachment provider projection", () => {
         const replay = (await Message.toModelProjection(history, model)).toolResults.get(part.id)!.result.output
         for (const [output, persisted] of [[live, false], [replay, true]] as const) {
           expect(output.type).toBe(reason ? "text" : "content")
-          if (output.type === "content") expect(output.value.map(item => item.type)).toEqual(["text", "image-data"])
+          if (output.type === "content") expect(output.value.map(item => item.type)).toEqual(["text", "file"])
           const first = output.type === "content" ? output.value[0] : undefined
           const text = output.type === "text" ? output.value : first?.type === "text" ? first.text : undefined
           if (!text) throw new Error("Expected the script result and image positions")
@@ -707,7 +721,7 @@ describe("tool-result attachment provider projection", () => {
           expect(result.toolResults.get(id)?.result.output).toMatchObject({
             type: "content", value: [
               { type: "text", text: expect.stringContaining(`Tool attachment 1 "read.png" -> image 1; ref=${shared.url}`) },
-              { type: "image-data", mediaType: shared.mime },
+              { type: "file", mediaType: shared.mime },
             ],
           })
           expect(checks.toSorted()).toEqual([draft, shared].map(ref => AttachmentStore.nameFromUrl(ref.url)!.name).sort())
@@ -743,7 +757,7 @@ describe("tool-result attachment provider projection", () => {
             expect(output.value[0].text).toContain(`Tool attachment 1 "${names[index]}" -> image 1; ref=${ref.url}`)
             expect(output.value[0].text).toContain(`read/write: attachment:${id}/result/0`)
             expect(output.value[1]).toMatchObject({
-              type: "image-data", mediaType: ref.mime, data: bytes.toString("base64"),
+              type: "file", mediaType: ref.mime, data: { type: "data", data: bytes.toString("base64") },
             })
           }
         }
@@ -806,7 +820,7 @@ describe("tool-result attachment provider projection", () => {
                 type: "content",
                 value: [
                   { type: "text", text: expect.stringContaining(entry.filename) },
-                  { type: "image-data", data: entry.bytes.toString("base64") },
+                  { type: "file", data: { type: "data", data: entry.bytes.toString("base64") } },
                 ],
               })))
             }
@@ -913,7 +927,7 @@ describe("tool-result attachment provider projection", () => {
           expect(output[0]?.content).toMatchObject(expected.map(data => ({ type: "file", data })))
         } else {
           expect(output).toMatchObject({ type: "content", value: [
-            { type: "text" }, ...expected.map(data => ({ type: "image-data", data })),
+            { type: "text" }, ...expected.map(data => ({ type: "file", data: { type: "data", data } })),
           ] })
         }
       }
@@ -971,7 +985,7 @@ describe("tool-result attachment provider projection", () => {
       const { toolResults } = await replay()
       expect([...toolResults.values()].map(({ result }) => result.output)).toMatchObject(
         [bytes, original, bytes].map(image => ({ type: "content", value: [
-          { type: "text" }, { type: "image-data", data: image.toString("base64") },
+          { type: "text" }, { type: "file", data: { type: "data", data: image.toString("base64") } },
         ] })),
       )
     } })
@@ -1013,7 +1027,7 @@ describe("tool-result attachment provider projection", () => {
         type: "content",
         value: [
           { type: "text", text: expect.stringContaining(entry.filename) },
-          { type: "image-data", data: entry.bytes.toString("base64") },
+          { type: "file", data: { type: "data", data: entry.bytes.toString("base64") } },
         ],
       })))
     } })
@@ -1055,8 +1069,10 @@ describe("tool-result attachment provider projection", () => {
         expect(note.text).toContain(`Tool attachment 2 "ticket.png" -> image 2; ref=${second.ref.url}; upright 1800x900 px; sent 1448x724`)
         expect(note.text).toContain(`Tool attachment 3 "${filename}" -> image 1; ref=${first.ref.url}; upright 1800x900 px; sent 1448x724`)
         const pixels = await Promise.all(images.map(async (image) => {
-          if (image.type !== "image-data") throw new Error("Expected image-data")
-          const pixel = await sharp(Buffer.from(image.data, "base64")).resize(1, 1).removeAlpha().raw().toBuffer()
+          if (image.type !== "file" || image.data.type !== "data" || typeof image.data.data !== "string") {
+            throw new Error("Expected file image")
+          }
+          const pixel = await sharp(Buffer.from(image.data.data, "base64")).resize(1, 1).removeAlpha().raw().toBuffer()
           return [...pixel]
         }))
         expect(pixels).toHaveLength(2)
@@ -1118,10 +1134,12 @@ describe("tool-result attachment provider projection", () => {
         const output = await Message.toolResultToModelOutput({ attachments: [{ mime, filename, url: reference.url }] }, openAIModel)
         expect(output.type).toBe("content")
         if (output.type !== "content") throw new Error(`Expected typed tool content, received ${output.type}`)
-        const image = output.value.find((part) => part.type === "image-data")
-        expect(image).toMatchObject({ type: "image-data", mediaType: "image/png" })
-        if (image?.type !== "image-data") throw new Error("Expected prepared tool image")
-        expect(await sharp(Buffer.from(image.data, "base64")).removeAlpha().raw().toBuffer()).toEqual(Buffer.from([31,97,183,31,97,183,31,97,183,31,97,183]))
+        const image = output.value.find((part) => part.type === "file")
+        expect(image).toMatchObject({ type: "file", mediaType: "image/png" })
+        if (image?.type !== "file" || image.data.type !== "data" || typeof image.data.data !== "string") {
+          throw new Error("Expected prepared tool image")
+        }
+        expect(await sharp(Buffer.from(image.data.data, "base64")).removeAlpha().raw().toBuffer()).toEqual(Buffer.from([31,97,183,31,97,183,31,97,183,31,97,183]))
         expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime })).bytes).toEqual(bytes)
       }
       const input = await Message.toModelMessages([{ info: {
@@ -1294,9 +1312,9 @@ describe("tool-result attachment provider projection", () => {
       value: [
         { type: "text", text: "Report generated." },
         {
-          type: "file-data",
+          type: "file",
           mediaType: "application/pdf",
-          data: bytes.toString("base64"),
+          data: { type: "data", data: bytes.toString("base64") },
           filename: "report.pdf",
         },
       ],
@@ -1318,7 +1336,7 @@ describe("tool-result attachment provider projection", () => {
       attachments: [{ mime, filename, url: `data:${mime};base64,${data}` }],
     }, openAIModel)
     if (output.type !== "content") throw new Error("Expected typed document content")
-    const file = { type: "file-data", mediaType: mime, filename, data } as const
+    const file = { type: "file", mediaType: mime, filename, data: { type: "data", data } } as const
     expect(output.value[1]).toEqual(file)
     const budget = RequestBudget.estimate({ messages: [{
       role: "tool", content: [{ type: "tool-result", toolCallId: "delivered", toolName: "work_artifact_deliver", output }],
@@ -1438,11 +1456,13 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
         )
         expect(output.type).toBe("content")
         if (output.type !== "content") throw new Error(`Expected content output, received ${output.type}`)
-        expect(output.value.map((part) => part.type)).toEqual(["text", "image-data"])
+        expect(output.value.map((part) => part.type)).toEqual(["text", "file"])
         const img = output.value[1]
-        if (img?.type !== "image-data") throw new Error("Expected image-data part")
+        if (img?.type !== "file" || img.data.type !== "data" || typeof img.data.data !== "string") {
+          throw new Error("Expected file image part")
+        }
         expect(img.mediaType).toBe("image/png")
-        expect(img.data).toBe(png.toString("base64"))
+        expect(img.data.data).toBe(png.toString("base64"))
 
         const deepseekProModel = {
           ...deepseekFlashModel,
@@ -1543,7 +1563,7 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
                     type: "content",
                     value: [
                       { type: "text", text: "Snapshot captured." },
-                      { type: "image-data", mediaType: "image/png", data: b64 },
+                      { type: "file", mediaType: "image/png", data: { type: "data", data: b64 } },
                     ],
                   },
                 },

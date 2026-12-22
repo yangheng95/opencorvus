@@ -1,4 +1,4 @@
-import { resolveProtocol, ProviderProtocolError } from "./protocol-resolver"
+import { resolveProtocol, protocolSupportedBySdk, ProviderProtocolError } from "./protocol-resolver"
 import { LanguageProtocol } from "./protocol"
 import { Config } from "../config/config"
 import { mapValues, mergeDeep, omit, pickBy } from "remeda"
@@ -201,6 +201,18 @@ export async function buildState(
             if (model.id && model.id !== modelID) return modelID
             return existingModel?.name ?? modelID
           })
+          const inheritedNpm = model.provider?.protocol
+            ? provider.npm && protocolSupportedBySdk(provider.npm, model.provider.protocol)
+              ? provider.npm
+              : undefined
+            : (provider.npm ??
+              (provider.protocol
+                ? existingModel?.api.npm && protocolSupportedBySdk(existingModel.api.npm, provider.protocol)
+                  ? existingModel.api.npm
+                  : modelsDev[providerID]?.npm && protocolSupportedBySdk(modelsDev[providerID].npm, provider.protocol)
+                    ? modelsDev[providerID].npm
+                    : undefined
+                : (existingModel?.api.npm ?? modelsDev[providerID]?.npm)))
           const parsedModel: Model = {
             id: modelID,
             api: {
@@ -210,7 +222,7 @@ export async function buildState(
                 modelID: model.id ?? modelID,
                 modelProtocol: model.provider?.protocol,
                 protocol: provider.protocol,
-                npm: model.provider?.npm ?? provider.npm ?? existingModel?.api.npm ?? modelsDev[providerID]?.npm,
+                npm: model.provider?.npm ?? inheritedNpm,
                 catalogProtocol:
                   model.provider?.npm || provider.npm
                     ? undefined
@@ -459,6 +471,20 @@ export async function buildState(
             "Copilot endpoint does not match the requested protocol",
           )
         }
+        const effectiveNpm =
+          override?.npm ??
+          (override?.protocol
+            ? configProvider?.npm && protocolSupportedBySdk(configProvider.npm, override.protocol)
+              ? configProvider.npm
+              : protocolSupportedBySdk(model.api.npm, override.protocol)
+                ? model.api.npm
+                : undefined
+            : (configProvider?.npm ??
+              (configProvider?.protocol
+                ? protocolSupportedBySdk(model.api.npm, configProvider.protocol)
+                  ? model.api.npm
+                  : undefined
+                : model.api.npm)))
         Object.assign(
           model.api,
           resolveProtocol({
@@ -466,7 +492,7 @@ export async function buildState(
             modelID: model.api.id,
             modelProtocol: override?.protocol,
             protocol: configProvider?.protocol,
-            npm: override?.npm ?? configProvider?.npm ?? model.api.npm,
+            npm: effectiveNpm,
             authProtocol: binding,
             useCompletionUrls: configProvider?.options?.useCompletionUrls,
             catalogProtocol: override?.npm || configProvider?.npm ? undefined : model.api.protocol,

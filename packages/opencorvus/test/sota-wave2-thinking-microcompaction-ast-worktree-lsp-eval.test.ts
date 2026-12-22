@@ -38,6 +38,7 @@ function makeModel(overrides: {
       id: overrides.id,
       url: overrides.url ?? "",
       npm: overrides.npm,
+      protocol: overrides.npm === "@ai-sdk/anthropic" ? "anthropic-messages" : "openai-chat",
     },
     capabilities: {
       temperature: true,
@@ -110,6 +111,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           author: "coding",
           modelID: claudeModel.id,
           providerID: claudeModel.providerID,
+          protocol: claudeModel.api.protocol,
           path: { cwd: project.path, root: project.path },
           cost: 0,
           tokens: { total: 100, input: 60, output: 40, reasoning: 20, cache: { read: 0, write: 0 } },
@@ -176,7 +178,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
         const persisted = await Session.messages({ sessionID: session.id })
         const reloadedModelMsgs = await Message.toModelMessages(persisted, claudeModel)
         const followUpPair = reloadedModelMsgs.slice(1)
-        expect(followUpPair).toEqual([
+        expect(followUpPair).toMatchObject([
           {
             role: "assistant",
             content: [

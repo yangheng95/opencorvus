@@ -251,8 +251,7 @@ const PRE_NORMALIZERS: NormalizerEntry[] = [
 const TOOL_ID_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "claude-tool-ids",
-    match: (m) =>
-      m.api.protocol === "anthropic-messages" || (m.api.protocol === "bedrock-converse" && m.api.id.includes("claude")),
+    match: (m) => m.api.protocol === "anthropic-messages" || m.api.id.toLowerCase().includes("claude"),
     normalize: claudeNormalize,
   },
   {

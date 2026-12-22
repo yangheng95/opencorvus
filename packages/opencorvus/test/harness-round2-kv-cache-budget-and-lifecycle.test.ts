@@ -45,6 +45,7 @@ function makeProviderModel(overrides: {
       id: overrides.apiID ?? overrides.id,
       url: overrides.url ?? "",
       npm: overrides.npm,
+      protocol: overrides.npm === "@ai-sdk/anthropic" ? "anthropic-messages" : "openai-chat",
     },
     capabilities: {
       temperature: true,

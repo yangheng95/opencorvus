@@ -165,7 +165,7 @@ async function wire(
                   type: "content",
                   value: [
                     { type: "text", text: "snapshot" },
-                    { type: "image-data", data: image, mediaType: "image/png" },
+                    { type: "file", mediaType: "image/png", data: { type: "data", data: image } },
                   ],
                 }
               : { type: "text", value: "image reference" },
