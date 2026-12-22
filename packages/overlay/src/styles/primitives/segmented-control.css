@@ -8,13 +8,14 @@
   gap: var(--ui-gap-3xs);
   padding: var(--oc-segmented-gap);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-pill);
+  border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   box-shadow: none;
 }
 
 .oc-segmented[data-size="sm"] {
   --oc-segmented-height: var(--oc-density-chip-height);
+  border-radius: var(--oc-radius-soft);
 }
 
 .oc-segmented__item {
