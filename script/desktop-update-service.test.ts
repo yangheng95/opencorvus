@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { __setHostTransportForTest } from "../packages/overlay/src/services/host-transport-runtime"
 import {
   checkDesktopUpdate,
+  desktopUpdateCheck,
   desktopUpdateDownloading,
   desktopUpdateError,
   desktopUpdateInfo,
@@ -9,7 +10,7 @@ import {
   stopDesktopUpdateMonitor,
 } from "../packages/overlay/src/services/desktop-update"
 
-test("startup monitor checks and downloads an announced update and a later check retains its verified size", async () => {
+test("startup downloads an update and a successful retry confirms the prepared version and size after a failed check", async () => {
   const savedWindow = (globalThis as any).window
   ;(globalThis as any).window = { __TAURI__: { event: { listen: async () => () => undefined } } }
   const calls: string[] = []
@@ -53,10 +54,20 @@ test("startup monitor checks and downloads an announced update and a later check
     })
     failNextCheck = true
     await checkDesktopUpdate({ background: true })
-    expect({ error: desktopUpdateError(), downloadedBytes: desktopUpdateInfo()?.downloadedBytes }).toEqual({
-      error: "DESKTOP_UPDATE_CHECK_FAILED: Channel unreachable",
-      downloadedBytes: 256,
+    expect(desktopUpdateCheck()).toEqual({
+      status: "failed",
+      checkedAt: expect.any(Number),
+      error: { code: "DESKTOP_UPDATE_CHECK_FAILED", message: "Channel unreachable" },
     })
+    expect(desktopUpdateError()).toBe("DESKTOP_UPDATE_CHECK_FAILED: Channel unreachable")
+    failNextCheck = false
+    await checkDesktopUpdate({ background: true, download: true })
+    expect(desktopUpdateCheck()).toMatchObject({
+      status: "available",
+      checkedAt: expect.any(Number),
+      info: { currentVersion: "0.1.12", version: "0.1.13", available: true, downloadedBytes: 256 },
+    })
+    expect(calls.slice(3)).toEqual(["desktopUpdate.check", "desktopUpdate.check"])
   } finally {
     stopDesktopUpdateMonitor()
     __setHostTransportForTest(undefined)
