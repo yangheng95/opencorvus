@@ -869,10 +869,9 @@ pub(crate) mod tests {
             parse_overlay_settings_text(&text).expect("parse project preferences"),
             (settings.clone(), false)
         );
-        let path = std::env::temp_dir().join(format!(
-            "opencorvus-composer-settings-{}.jsonc",
-            std::process::id()
-        ));
+        // Saving settings applies private permissions to the parent directory.
+        let directory = tempfile::tempdir().expect("composer settings test directory");
+        let path = directory.path().join("composer-settings.jsonc");
         write_overlay_settings_text(&path, &text).expect("persist project preferences");
         let (restored, _) = parse_overlay_settings_text(
             &fs::read_to_string(&path).expect("read project preferences"),
@@ -882,7 +881,6 @@ pub(crate) mod tests {
             restored.project_composer_intents,
             settings.project_composer_intents
         );
-        fs::remove_file(path).expect("remove test preferences");
     }
 
     #[test]
