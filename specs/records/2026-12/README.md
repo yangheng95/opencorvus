@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [安装 OpenCorvus 后主动提示用户安装真实浏览器插件方案](2026-12-23-proactive-browser-extension-install-prompt.md)
 - [DeepSeek Flash（`deepseek/deepseek-flash`）工具结果多模态图片传输根因修复与 Browser / Desktop Use 端到端实测方案](2026-12-23-deepseek-flash-multimodal-tool-images.md)
 - [全界面冗余边线治理与右侧停靠栏（Right Dock）SOTA 功能区布局重构方案](2026-12-23-borderless-ui-and-sota-right-dock.md)
 - [`v0.3.6`（`fc2b39145`）第十九轮 `QueueDock` 驻留队列暂停/编辑锁/一键恢复、分屏双 PTY 终端与搜索、GUI 创建分支与 `Branch` 差异 `Ask AI`、编辑器大纲/多文件 `Save all`/脏标签离开确认、`QuotationChip` 划词引用与置顶及 `110%` 舒适深色 `1280×800` 端到端验证方案](2026-12-22-v0-3-6-round19-parked-queue-split-pty-branch-diff-outline-save-all-quotation-110-dark-e2e.md)

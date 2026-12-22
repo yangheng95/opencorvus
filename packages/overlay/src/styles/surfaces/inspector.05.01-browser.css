@@ -69,6 +69,10 @@
   padding: var(--ui-gap-lg);
 }
 
+.browser-extension[data-variant="prompt"] {
+  gap: var(--ui-gap-sm);
+}
+
 .browser-extension__row,
 .browser-extension__tabs li,
 .browser-extension__tab-btn {
@@ -89,6 +93,13 @@
   align-items: flex-start;
   gap: var(--ui-gap-xs);
   inline-size: 100%;
+}
+
+.browser-extension__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  flex-shrink: 0;
 }
 
 .browser-extension__header .browser-extension__row {
@@ -218,7 +229,8 @@
   margin-inline-start: auto;
 }
 
-.browser-extension[data-variant="settings"] .browser-extension__manage [data-tone="danger"] {
+.browser-extension[data-variant="settings"] .browser-extension__manage [data-tone="danger"],
+.browser-extension[data-variant="prompt"] .browser-extension__manage [data-tone="danger"] {
   order: 1;
 }
 

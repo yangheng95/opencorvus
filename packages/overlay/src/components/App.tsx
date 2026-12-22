@@ -7,6 +7,7 @@ import { ConfigDialogHost } from "./ConfigDialogHost"
 import { ConnectionBanner } from "./ConnectionBanner"
 import { FloatingStatusHud } from "./FloatingStatusHud"
 import { ProjectMemoryBanner } from "./ProjectMemoryBanner"
+import { BrowserExtensionInstallPrompt } from "./BrowserExtensionInstallPrompt"
 import { ProviderDiscoveryBanner } from "./ProviderDiscoveryBanner"
 import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
 import { ChatHeaderRsiDockToggle } from "./ChatHeaderRsiDockToggle"
@@ -659,8 +660,9 @@ export function App(props: AppProps) {
       <div id="connectionBannerHost">
         <ConnectionBanner />
       </div>
-      <div id="providerDiscoveryBubbleHost">
+      <div id="providerDiscoveryBubbleHost" class="discovery-bubble-stack">
         <Show when={!dialogStore.config.open}>
+          <BrowserExtensionInstallPrompt />
           <ProviderDiscoveryBanner />
         </Show>
       </div>

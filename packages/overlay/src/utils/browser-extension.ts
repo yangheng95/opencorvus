@@ -48,3 +48,63 @@ export function browserExtensionPage(browser: "chrome" | "edge") {
 export function browserExtensionPath(installDir: string) {
   return installDir.trim().replace(/^"(.+)"$/, "$1")
 }
+
+export const BROWSER_EXTENSION_PROMPT_DISMISSED_KEY = "opencorvus.browser_extension_prompt.dismissed.v1"
+
+type PromptStorage = Pick<Storage, "getItem" | "setItem">
+
+function defaultPromptStorage(): PromptStorage | undefined {
+  if (typeof window === "undefined") return undefined
+  try {
+    return window.localStorage
+  } catch {
+    return undefined
+  }
+}
+
+export function readBrowserExtensionPromptDismissed(
+  storage: PromptStorage | undefined = defaultPromptStorage(),
+): boolean {
+  if (!storage) return false
+  try {
+    return storage.getItem(BROWSER_EXTENSION_PROMPT_DISMISSED_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function dismissBrowserExtensionPrompt(
+  storage: PromptStorage | undefined = defaultPromptStorage(),
+): void {
+  if (!storage) return
+  try {
+    storage.setItem(BROWSER_EXTENSION_PROMPT_DISMISSED_KEY, "1")
+  } catch {
+    // Restricted storage contexts still hide the prompt for the current window.
+  }
+}
+
+export interface BrowserExtensionPromptMonitorInput {
+  connected: boolean
+  dismissed: boolean
+  popoverOpen: boolean
+  retiredAfterConnect: boolean
+  statusUnavailable: boolean
+}
+
+export function shouldMonitorBrowserExtensionPrompt(input: BrowserExtensionPromptMonitorInput): boolean {
+  if (!input.connected) return false
+  if (input.popoverOpen) return true
+  return !input.dismissed && !input.retiredAfterConnect && !input.statusUnavailable
+}
+
+export interface BrowserExtensionPromptVisibilityInput extends BrowserExtensionPromptMonitorInput {
+  state: BrowserExtensionState | undefined
+}
+
+export function shouldShowBrowserExtensionPrompt(input: BrowserExtensionPromptVisibilityInput): boolean {
+  if (!input.connected || input.dismissed) return false
+  if (input.popoverOpen) return true
+  if (input.retiredAfterConnect || input.statusUnavailable) return false
+  return input.state === "not_installed" || input.state === "waiting_connection"
+}

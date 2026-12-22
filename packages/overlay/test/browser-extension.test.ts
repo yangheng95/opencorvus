@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test"
 import {
-  browserExtensionPage, browserExtensionPath, browserExtensionTabs, deriveBrowserExtensionState,
+  BROWSER_EXTENSION_PROMPT_DISMISSED_KEY,
+  browserExtensionPage,
+  browserExtensionPath,
+  browserExtensionTabs,
+  deriveBrowserExtensionState,
+  dismissBrowserExtensionPrompt,
+  readBrowserExtensionPromptDismissed,
+  shouldMonitorBrowserExtensionPrompt,
+  shouldShowBrowserExtensionPrompt,
 } from "../src/utils/browser-extension"
 
 test("projects installation, waiting, paused and ready states including a paired ZIP", () => {
@@ -65,4 +73,67 @@ test("formats paste-ready extension addresses and paths with spaces", () => {
   expect(browserExtensionPage("edge")).toBe("edge://extensions")
   expect(browserExtensionPath('  "C:\\Local Data\\插件" \r\n')).toBe("C:\\Local Data\\插件")
   expect(browserExtensionPath("/home/alex/My Browser/extension")).toBe("/home/alex/My Browser/extension")
+})
+
+test("persists browser extension prompt dismissal and degrades safely when storage throws", () => {
+  const store = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value)
+    },
+  }
+  expect(readBrowserExtensionPromptDismissed(storage)).toBe(false)
+  dismissBrowserExtensionPrompt(storage)
+  expect(store.get(BROWSER_EXTENSION_PROMPT_DISMISSED_KEY)).toBe("1")
+  expect(readBrowserExtensionPromptDismissed(storage)).toBe(true)
+
+  const throwingStorage = {
+    getItem: () => {
+      throw new Error("blocked")
+    },
+    setItem: () => {
+      throw new Error("blocked")
+    },
+  }
+  expect(readBrowserExtensionPromptDismissed(throwingStorage)).toBe(false)
+  expect(() => dismissBrowserExtensionPrompt(throwingStorage)).not.toThrow()
+})
+
+test("computes proactive prompt monitoring and visibility across installation lifecycle states", () => {
+  const active = {
+    connected: true,
+    dismissed: false,
+    popoverOpen: false,
+    retiredAfterConnect: false,
+    statusUnavailable: false,
+  }
+  expect(shouldMonitorBrowserExtensionPrompt(active)).toBe(true)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: undefined })).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "not_installed" })).toBe(true)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "waiting_connection" })).toBe(true)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "connected" })).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "paused" })).toBe(false)
+
+  // Keeps the open popover visible when the extension connects mid-setup, then retires on close.
+  const connectedWhileOpen = { ...active, popoverOpen: true, retiredAfterConnect: true, state: "connected" as const }
+  expect(shouldMonitorBrowserExtensionPrompt(connectedWhileOpen)).toBe(true)
+  expect(shouldShowBrowserExtensionPrompt(connectedWhileOpen)).toBe(true)
+
+  const retiredClosed = { ...active, popoverOpen: false, retiredAfterConnect: true, state: "connected" as const }
+  expect(shouldMonitorBrowserExtensionPrompt(retiredClosed)).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt(retiredClosed)).toBe(false)
+
+  // Explicit dismissal and unavailable remote listeners stop background monitoring and hide the prompt.
+  const dismissed = { ...active, dismissed: true, state: "not_installed" as const }
+  expect(shouldMonitorBrowserExtensionPrompt(dismissed)).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt(dismissed)).toBe(false)
+
+  const unavailable = { ...active, statusUnavailable: true, state: undefined }
+  expect(shouldMonitorBrowserExtensionPrompt(unavailable)).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt(unavailable)).toBe(false)
+
+  const offline = { ...active, connected: false, state: "not_installed" as const }
+  expect(shouldMonitorBrowserExtensionPrompt(offline)).toBe(false)
+  expect(shouldShowBrowserExtensionPrompt(offline)).toBe(false)
 })

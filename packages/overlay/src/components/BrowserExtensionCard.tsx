@@ -12,7 +12,8 @@ import { patchGlobalConfig } from "../services/config"
 import { loadConfigInfo } from "../services/config-load"
 import { downloadZipArchive } from "../services/project-archive"
 import {
-  browserExtensionPage, browserExtensionPath, browserExtensionTabs, deriveBrowserExtensionState, type BrowserExtensionTabItem,
+  browserExtensionPage, browserExtensionPath, browserExtensionTabs, deriveBrowserExtensionState,
+  type BrowserExtensionState, type BrowserExtensionTabItem,
 } from "../utils/browser-extension"
 import { localeTag, t, tc } from "../utils/i18n"
 import { nativeConfirm, nativeOpen } from "../utils/native"
@@ -26,18 +27,34 @@ function extensionFeed(authority: ApiAuthority) {
   const [failed, setFailed] = createSignal(false)
   const [configFailed, setConfigFailed] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
-  const state = () => {
+  const [installNotice, setInstallNotice] = createSignal("")
+  const [installError, setInstallError] = createSignal("")
+  const state = (): BrowserExtensionState | undefined => {
     const current = status()
-    return current && deriveBrowserExtensionState(current)
+    return current ? deriveBrowserExtensionState(current) : undefined
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let revision = 0
   let reading = false
   const current = () => shared === feed && isApiAuthorityCurrent(authority)
 
+  function clearInstallFeedback() {
+    batch(() => {
+      setInstallNotice("")
+      setInstallError("")
+    })
+  }
+
   function schedule() {
     clearTimeout(timer)
-    timer = setTimeout(refresh, !failed() && state() === "connected" ? 5000 : 2000)
+    const currentState = state()
+    const delay =
+      !failed() && currentState === "connected"
+        ? 5000
+        : !failed() && currentState === "not_installed"
+          ? 10000
+          : 2000
+    timer = setTimeout(refresh, delay)
   }
 
   function publish(next: BrowserExtensionStatus) {
@@ -47,6 +64,10 @@ function extensionFeed(authority: ApiAuthority) {
     batch(() => {
       setFailed(false)
       setStatus(next)
+      if (deriveBrowserExtensionState(next) === "connected") {
+        setInstallNotice("")
+        setInstallError("")
+      }
     })
     if (current()) schedule()
   }
@@ -56,6 +77,35 @@ function extensionFeed(authority: ApiAuthority) {
     const failed = issues.some((issue) => issue.resource === "config")
     if (current()) setConfigFailed(failed)
     return !failed
+  }
+
+  async function install(enableMode: boolean, options?: { onModeChanged?: () => void }) {
+    if (busy() || !current()) return false
+    setBusy(true)
+    clearInstallFeedback()
+    try {
+      const next = await installBrowserExtension({ enableMode }, authority)
+      if (!current()) return false
+      publish(next)
+      if (enableMode) {
+        const [synced, copied] = await Promise.all([
+          syncMode(),
+          copyText(browserExtensionPath(next.installDir)).then(() => true, () => false),
+        ])
+        if (synced && current()) options?.onModeChanged?.()
+        if (current()) {
+          setInstallNotice(copied ? "browser_extension.installed_copied" : "browser_extension.installed_copy_failed")
+        }
+      } else if (current()) {
+        setInstallNotice("browser_extension.updated")
+      }
+      return true
+    } catch {
+      if (current()) setInstallError("browser_extension.action_failed")
+      return false
+    } finally {
+      if (current()) setBusy(false)
+    }
   }
 
   function refresh() {
@@ -83,7 +133,8 @@ function extensionFeed(authority: ApiAuthority) {
   }
 
   const feed = {
-    authority, status, state, failed, configFailed, syncMode, busy, setBusy, publish, refresh, current, subscribers: 0,
+    authority, status, state, failed, configFailed, syncMode, busy, setBusy, install,
+    installNotice, installError, clearInstallFeedback, publish, refresh, current, subscribers: 0,
     refreshAfterChange({ observeModeChange = false } = {}) {
       reading = false
       return readStatus(observeModeChange)
@@ -131,12 +182,13 @@ export function createBrowserExtensionMonitor(enabled: () => boolean = () => tru
 }
 
 interface CardProps {
-  variant?: "settings" | "dock"
+  variant?: "settings" | "dock" | "prompt"
   monitor?: ReturnType<typeof createBrowserExtensionMonitor>
   disabled?: boolean
   onModeChanged?: () => void
   onConnect?: () => void
   onConnectTab?: (browserTabId: number) => void
+  onOpenSettings?: () => void
 }
 
 export function BrowserExtensionTabContent(props: { tab: BrowserExtensionTabItem }) {
@@ -171,6 +223,8 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   const [token, setToken] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [error, setError] = createSignal("")
+  const visibleNotice = () => notice() || feed.installNotice()
+  const visibleError = () => error() || feed.installError()
   let mounted = true
   onCleanup(() => { mounted = false })
   const active = () => mounted && feed.current()
@@ -186,6 +240,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   async function run(action: () => Promise<unknown>) {
     if (disabled() || !active()) return
     feed.setBusy(true)
+    feed.clearInstallFeedback()
     setNotice("")
     setError("")
     try {
@@ -211,11 +266,10 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   }
 
   async function install(enableMode: boolean) {
-    const next = await installBrowserExtension({ enableMode }, authority)
-    feed.publish(next)
-    if (enableMode) {
-      await Promise.all([syncMode(), active() && copy(browserExtensionPath(next.installDir), true)])
-    } else if (active()) setNotice("browser_extension.updated")
+    if (disabled() || !active()) return
+    setNotice("")
+    setError("")
+    await feed.install(enableMode, { onModeChanged: () => { if (active()) props.onModeChanged?.() } })
   }
 
   async function switchMode() {
@@ -259,10 +313,26 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
             </Badge>}
           </Show>
         </div>
-        <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={disabled()}
-          aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
-          <Icon name="refresh" size="compact" />
-        </Button>
+        <div class="browser-extension__header-actions">
+          <Show when={props.onOpenSettings}>
+            {(openSettings) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="browser-extension-open-settings-btn"
+                onClick={() => openSettings()()}
+              >
+                {t("browser_extension.prompt.open_settings")}
+              </Button>
+            )}
+          </Show>
+          <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={disabled()}
+            aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
+            <Icon name="refresh" size="compact" />
+          </Button>
+        </div>
       </div>
       <span class="browser-extension__hint">{t("browser_extension.safety")}</span>
       <Show when={feed.failed()}><span role="alert">{t("browser_extension.read_failed")}</span></Show>
@@ -271,12 +341,12 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
         {(info) => <>
           <Show when={state() === "not_installed"}>
             <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
-              data-ui="browser-extension-install-btn" onClick={() => void run(() => install(true))}>
+              data-ui="browser-extension-install-btn" onClick={() => void install(true)}>
               <Icon name="download" size="compact" />{t("browser_extension.install")}
             </Button>
           </Show>
-          <Show when={notice()}>{(key) => <span class="browser-extension__success" role="status">{t(key())}</span>}</Show>
-          <Show when={error()}>{(key) => <span role="alert">{t(key())}</span>}</Show>
+          <Show when={visibleNotice()}>{(key) => <span class="browser-extension__success" role="status">{t(key())}</span>}</Show>
+          <Show when={visibleError()}>{(key) => <span role="alert">{t(key())}</span>}</Show>
           <Show when={state() === "paused"}>
             <span class="browser-extension__warning">{t("browser_extension.resume")}</span>
           </Show>
@@ -365,7 +435,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
             </Show>
             <div class="browser-extension__row browser-extension__manage">
               <Button type="button" size="sm" variant="ghost" tone="neutral" disabled={disabled()}
-                onClick={() => void run(() => install(false))}>{t("browser_extension.update")}</Button>
+                onClick={() => void install(false)}>{t("browser_extension.update")}</Button>
               <Button type="button" size="sm" variant="ghost" tone="danger" disabled={disabled()}
                 data-ui="browser-extension-uninstall-btn" onClick={() => void run(uninstall)}>
                 {t("browser_extension.uninstall")}

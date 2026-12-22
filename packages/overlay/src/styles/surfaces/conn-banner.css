@@ -125,39 +125,213 @@
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Provider Discovery Bottom-Left Notification Bubble
-   (.discovery-bubble-host / .discovery-bubble-pill / .discovery-popover)
-   Compact bottom-left floating bubble above the sidebar footer that
-   stays inside the left rail footprint and opens an upward Popover
-   for local Auth / API key / model & MCP items without obstructing
-   Home, Conversation, Composer, or Mission Board.
+   Bottom-Left Notification Stack
+   (.discovery-bubble-stack / .browser-ext-prompt-* / .discovery-bubble-*)
+   Stacks proactive browser-extension setup and local discovery
+   prompts inside the left rail footprint above the sidebar footer,
+   and compacts both into single-row pills side by side when the
+   sidebar is collapsed without obstructing Home, Conversation,
+   Composer, or Mission Board.
    ───────────────────────────────────────────────────────────── */
 
-.discovery-bubble-host {
+.discovery-bubble-stack {
   position: fixed;
-  inset-inline-start: var(--ui-left-rail-nav-icon-inset);
+  inset-inline-start: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
   bottom: calc(48px * var(--ui-scale));
   z-index: var(--ui-z-toast);
-  max-width: min(calc(232px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-xs);
+  width: min(calc(220px * var(--ui-scale)), calc(100vw - calc(36px * var(--ui-scale))));
+  max-width: calc(100vw - calc(36px * var(--ui-scale)));
   pointer-events: none;
   transition: bottom var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-body:has(#leftActivityShell[data-collapsed="true"]) .discovery-bubble-host {
-  bottom: var(--ui-gap-sm);
+.discovery-bubble-host {
+  max-width: 100%;
+  pointer-events: none;
 }
 
-/* Reserve bottom clearance for the collapsed bottom-left discovery bubble so
-   it never overlaps FloatingStatusHud or the global dock on narrow viewports. */
-body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
+.browser-ext-prompt-host {
+  width: 100%;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .discovery-bubble-stack {
+  bottom: var(--ui-gap-sm);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  width: auto;
+  max-width: calc(100vw - calc(36px * var(--ui-scale)));
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-host {
+  width: auto;
+}
+
+/* Reserve bottom clearance for collapsed bottom-left notification bubbles so
+   they never overlap FloatingStatusHud or the global dock on narrow viewports. */
+body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host, .browser-ext-prompt-host)
   .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
   #solidChatComposer {
   padding-block-end: calc(44px * var(--ui-scale));
 }
 
-body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
+body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host, .browser-ext-prompt-host)
   .oc-global-dock-layer {
   bottom: calc(52px * var(--ui-scale));
+}
+
+.browser-ext-prompt-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  width: 100%;
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: 0;
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-satin);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-md);
+  box-sizing: border-box;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.browser-ext-prompt-card:hover,
+.browser-ext-prompt-card:focus-within,
+.browser-ext-prompt-card[data-open="true"] {
+  box-shadow: var(--ui-focused-popup-shadow);
+}
+
+.browser-ext-prompt-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+  width: 100%;
+}
+
+.browser-ext-prompt-card__trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  flex: 1 1 auto;
+  height: calc(28px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
+  border: 0;
+  border-radius: var(--oc-radius-pill);
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-flat);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.browser-ext-prompt-card__trigger:hover,
+.browser-ext-prompt-card__trigger:focus-visible {
+  background: var(--hover-wash);
+}
+
+.browser-ext-prompt-card__trigger:focus-visible {
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
+}
+
+.browser-ext-prompt-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent-fg);
+}
+
+.browser-ext-prompt-card__dot {
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent-fg);
+}
+
+.browser-ext-prompt-card__trigger[data-tone="waiting"] .browser-ext-prompt-card__dot {
+  background: var(--warn);
+}
+
+.browser-ext-prompt-card__trigger[data-tone="ready"] .browser-ext-prompt-card__dot {
+  background: var(--good);
+}
+
+.browser-ext-prompt-card__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-ext-prompt-card__desc {
+  margin: 0;
+  padding-inline: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.browser-ext-prompt-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding-block-start: var(--ui-gap-3xs);
+}
+
+.browser-ext-prompt-card__primary.oc-button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card {
+  width: auto;
+  min-height: calc(34px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  justify-content: center;
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__trigger {
+  padding: 0 var(--ui-gap-xs) 0 var(--ui-gap-sm);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__desc,
+body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__actions {
+  display: none;
+}
+
+.oc-popover.browser-extension-popover {
+  z-index: var(--ui-z-toast);
+  display: flex;
+  flex-direction: column;
+  width: min(calc(420px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  max-height: min(calc(460px * var(--ui-scale)), 68vh);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  color: var(--text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: bottom left;
 }
 
 .discovery-bubble-pill {

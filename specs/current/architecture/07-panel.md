@@ -10331,3 +10331,25 @@ transitions, Overlay reads the scoped `/provider/discovery` or
 ownership. Dismissals persist by server-owned fingerprint; Providers Settings
 separately lists the complete discovered local inventory with an explicit
 rescan control.
+
+### Proactive real browser extension installation prompt
+
+`#providerDiscoveryBubbleHost` owns one shared bottom-left floating notification
+stack (`.discovery-bubble-stack`) that stacks `BrowserExtensionInstallPrompt`
+and `ProviderDiscoveryBanner` vertically inside the left sidebar rail above the
+footer when expanded, compacts both into single-row pills side by side in the
+bottom-left corner when the sidebar is collapsed, and hides both while Settings
+is open. When connected to a local OpenCorvus server and not previously
+dismissed, `BrowserExtensionInstallPrompt` subscribes to the shared
+reference-counted `createBrowserExtensionMonitor` feed and surfaces proactively
+whenever the Real Browser plugin state is `not_installed` or
+`waiting_connection`. One-click installation runs through the feed's single
+authoritative install path (`POST /global/browser-extension/install`, config
+mode sync, and folder path copy) and opens an upward non-modal Kobalte
+`Popover` (`placement="top-start"`) hosting `<BrowserExtensionCard variant="prompt" />`
+plus a shortcut to Settings → Browser & Computer (`openConfigDialog("browser-computer")`).
+Explicit dismissal persists in `localStorage` and immediately disposes the
+prompt's monitor subscription; once the extension connects and the popover is
+closed, or when initial status probing fails on a remote server where local
+extension management is unavailable, the prompt automatically retires with zero
+idle background polling.
