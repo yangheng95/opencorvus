@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`1ab71101b`）第十四轮权限拒绝/永久放行与撤销、交互提问与四大重型产物渲染器、Office 三件套预览、全局搜替、Git 块级暂存与真实 Mission 多代理编排端到端验证方案](2026-12-22-v0-3-6-round14-ask-reject-always-heavy-artifacts-office-search-hunk-mission-e2e.md)
 - [`v0.3.6`（`123465a7d`）第十三轮实时权限审批、表格/图表与全屏顶层展开、CSV/HTML/ZIP 预览与编辑、对话生命周期、定时任务与剩余设置面端到端验证方案](2026-12-22-v0-3-6-round13-permission-ask-table-chart-expand-csv-html-zip-lifecycle-scheduled-settings-e2e.md)
 - [`v0.3.6`（`6f07fea4d`）第十二轮运行中排队与中止、富交互产物、Git 分支与暂存、编辑器冲突对比、PDF/浏览器预览及专家团市场中文化深色端到端验证方案](2026-12-22-v0-3-6-round12-queue-abort-rich-artifacts-git-branch-stash-editor-conflict-pdf-market-zh-dark-e2e.md)
 - [`v0.3.6`（`bfc3f8d13`）第十一轮安全边界实测、多模态附件、侧边对话与分屏、交互终端、Git 流式提交、引用/搜索/资源管理器增删改及遥测弹层端到端验证方案](2026-12-22-v0-3-6-round11-attachments-sidechat-terminal-git-vcs-mentions-hud-e2e.md)
