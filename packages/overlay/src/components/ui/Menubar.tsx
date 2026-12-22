@@ -16,8 +16,14 @@ function MenubarItem(props: ComponentProps<typeof KobalteMenubar.Item>): JSX.Ele
 }
 
 function MenubarRadioItem(props: ComponentProps<typeof KobalteMenubar.RadioItem>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
-  return <KobalteMenubar.RadioItem {...rest} class={classes("oc-menu-item", local.class)} />
+  const [local, rest] = splitProps(props, ["class", "closeOnSelect"])
+  return (
+    <KobalteMenubar.RadioItem
+      {...rest}
+      closeOnSelect={local.closeOnSelect ?? true}
+      class={classes("oc-menu-item", local.class)}
+    />
+  )
 }
 
 function MenubarSeparator(props: ComponentProps<typeof KobalteMenubar.Separator>): JSX.Element {

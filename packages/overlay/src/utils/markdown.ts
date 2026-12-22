@@ -140,12 +140,26 @@ function tableInlineTokens(tokens: Token[], header: boolean): Token[] {
   })
 }
 
+export function resolveCodeFenceLanguage(lang?: string): {
+  displayLanguage: string
+  highlightLanguage: string | null
+} {
+  const displayLanguage = lang?.trim().split(/\s+/)[0] ?? ""
+  const highlightLanguage = displayLanguage && hljs.getLanguage(displayLanguage) ? displayLanguage : null
+  return { displayLanguage, highlightLanguage }
+}
+
 // Wrap a fenced code block with the language tag + copy affordance the
 // overlay places in its own header row. Raw source goes into a data-attribute so the
 // global click listener (installed in main.tsx) can write it to the
 // clipboard without needing to re-decode the highlighted HTML.
-function wrapCodeBlock(rawText: string, language: string, highlightedHtml: string): string {
-  const langAttr = language ? `language-${language}` : ""
+function wrapCodeBlock(
+  rawText: string,
+  language: string,
+  highlightedHtml: string,
+  highlighted = Boolean(language),
+): string {
+  const langAttr = highlighted && language ? `language-${language}` : ""
   const langLabel = language || t("markdown.code_block")
   const dataSource = escapeAttr(rawText)
   const copyLabel = escapeAttr(t("markdown.copy_code"))
@@ -157,7 +171,7 @@ function wrapCodeBlock(rawText: string, language: string, highlightedHtml: strin
     iconHtml("copy", "compact"),
     `</button>`,
     `</div>`,
-    `<pre><code class="${language ? `hljs ${langAttr}` : ""}">${highlightedHtml}</code></pre>`,
+    `<pre><code class="${highlighted && language ? `hljs ${langAttr}` : ""}">${highlightedHtml}</code></pre>`,
     `</div>`,
   ].join("")
 }
@@ -241,10 +255,10 @@ marked.use({
       return `<table tabindex="0">\n<thead>\n${head}</thead>\n${body ? `<tbody>${body}</tbody>` : ""}</table>\n`
     },
     code({ text, lang }: { text: string; lang?: string }) {
-      const language = lang && hljs.getLanguage(lang) ? lang : ""
-      if (!language) return wrapCodeBlock(text, "", escapeHtml(text))
-      const highlighted = hljs.highlight(text, { language }).value
-      return wrapCodeBlock(text, language, highlighted)
+      const { displayLanguage, highlightLanguage } = resolveCodeFenceLanguage(lang)
+      if (!highlightLanguage) return wrapCodeBlock(text, displayLanguage, escapeHtml(text), false)
+      const highlighted = hljs.highlight(text, { language: highlightLanguage }).value
+      return wrapCodeBlock(text, highlightLanguage, highlighted, true)
     },
     codespan({ text, inLink, inTableBody }: { text: string; inLink?: boolean; inTableBody?: boolean }) {
       // `text` is the raw codespan content (before HTML escaping). Always

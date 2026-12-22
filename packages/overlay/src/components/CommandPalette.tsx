@@ -64,6 +64,7 @@ import { Icon, type IconName } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { projectLedgerDisplayName } from "../utils/project-directory"
+import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
 interface Command {
   id: string
@@ -515,21 +516,16 @@ export function CommandPalette(props: {
 
   const visibleCommands = createMemo(() => {
     const term = query()
-    const visible = commands().filter((command) => term
-      ? command.id.startsWith("ledger:") || commandMatches(command, term)
-      : command.id.startsWith("ledger:") || command.visibleWhenEmpty)
-    let previousGroup = ""
-    let shortcutIndex = 0
-    return visible.map((command) => {
-      const presented = !term && command.id === "settings:general"
+    const visible = commands()
+      .filter((command) => term
+        ? command.id.startsWith("ledger:") || commandMatches(command, term)
+        : command.id.startsWith("ledger:") || command.visibleWhenEmpty)
+      .map((command) => !term && command.id === "settings:general"
         ? { ...command, label: t("cmdk.suggested.settings"), hint: undefined, group: t("cmdk.group.suggested") }
-        : command
-      const groupStart = presented.group !== previousGroup
-      previousGroup = presented.group
-      const shortcut = command.id.startsWith("ledger:")
-        ? (++shortcutIndex <= RECENT_COMMAND_LIMIT ? `Ctrl+${shortcutIndex}` : undefined)
-        : command.shortcut
-      return { ...presented, groupStart, shortcut }
+        : command)
+    return presentCommandPaletteEntries(visible, {
+      groupOrder: [t("cmdk.group.work"), t("cmdk.group.suggested"), t("cmdk.group.commands")],
+      recentLimit: RECENT_COMMAND_LIMIT,
     })
   })
 

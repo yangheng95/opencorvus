@@ -26,8 +26,14 @@ function MenuCheckboxItem(props: ComponentProps<typeof KobalteDropdownMenu.Check
 }
 
 function MenuRadioItem(props: ComponentProps<typeof KobalteDropdownMenu.RadioItem>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
-  return <KobalteDropdownMenu.RadioItem {...rest} class={classes("oc-menu-item", local.class)} />
+  const [local, rest] = splitProps(props, ["class", "closeOnSelect"])
+  return (
+    <KobalteDropdownMenu.RadioItem
+      {...rest}
+      closeOnSelect={local.closeOnSelect ?? true}
+      class={classes("oc-menu-item", local.class)}
+    />
+  )
 }
 
 function MenuSubTrigger(props: ComponentProps<typeof KobalteDropdownMenu.SubTrigger>): JSX.Element {
