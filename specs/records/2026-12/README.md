@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`263393934`）第十轮多项目隔离、快速打开与富媒体文档预览、上下文压缩与会话回退、深色主题全设置页及窄屏响应式端到端验证方案](2026-12-22-v0-3-6-round10-dual-project-quickopen-rich-previews-compaction-revert-dark-responsive-e2e.md)
 - [`v0.3.6`（`16845636a`）第九轮多操作系统权限实测、交互式产物、并行子代理、分支导出、记忆用量及 RSI 与专家团端到端验证方案](2026-12-22-v0-3-6-round9-permission-hardening-artifacts-subagents-fork-memory-usage-rsi-squad-e2e.md)
 - [`v0.3.6`（`20c9dbd84`）第八轮两级工具展开、多题多选与跳过提问、全局搜替与差异审阅、归档恢复删除及简体中文浅色主题端到端验证方案](2026-12-22-v0-3-6-round8-two-level-disclosure-multi-question-search-replace-archive-and-zh-light-e2e.md)
 - [对话流工具执行情况两级展开方案](2026-12-22-two-level-tool-execution-disclosure.md)

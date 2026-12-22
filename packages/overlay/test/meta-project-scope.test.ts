@@ -244,3 +244,54 @@ test("an empty current scope settles the canonical metadata projection", async (
   await loadMeta()
   expect({ path: boardStore.path, vcs: boardStore.vcs, directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({ path: null, vcs: null, directory: "", loading: false, error: null })
 })
+
+test("superseded awaitVcs:false metadata read resolves cleanly without leaking AbortError while current failures still reject", async () => {
+  const directory = "D:/projects/alpha"
+  setSettingsStore("directory", directory)
+  const firstPathStarted = Promise.withResolvers<void>()
+  let pathCalls = 0
+  transport((request) => {
+    if (request.path === "path") {
+      pathCalls += 1
+      if (pathCalls === 1) {
+        firstPathStarted.resolve()
+        return new Promise((_resolve, reject) => {
+          request.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"))
+          })
+        })
+      }
+      return { directory }
+    }
+    return { initialized: true, branch: "main" }
+  })
+
+  const superseded = loadMeta(directory, undefined, { awaitVcs: false })
+  await firstPathStarted.promise
+  const latest = loadMeta(directory)
+
+  const [supersededResult, latestResult] = await Promise.allSettled([superseded, latest])
+  expect(supersededResult.status).toBe("fulfilled")
+  expect(latestResult.status).toBe("fulfilled")
+  expect({
+    path: boardStore.path,
+    vcs: boardStore.vcs,
+    pathError: boardStore.pathError,
+    vcsError: boardStore.vcsError,
+  }).toEqual({
+    path: { directory },
+    vcs: { initialized: true, branch: "main" },
+    pathError: null,
+    vcsError: null,
+  })
+
+  // A real failure on the active awaitVcs:false path read still surfaces the original error.
+  const currentFailure = new Error("directory inaccessible")
+  transport((request) => {
+    if (request.path === "path") throw currentFailure
+    return { initialized: false, hasRemote: false }
+  })
+  const error = await loadMeta(directory, undefined, { awaitVcs: false }).catch((cause: unknown) => cause)
+  expect(error).toBe(currentFailure)
+  expect(boardStore.pathError?.cause).toBe(currentFailure)
+})

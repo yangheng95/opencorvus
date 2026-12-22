@@ -145,7 +145,20 @@
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]) .discovery-bubble-host {
-  bottom: var(--ui-gap-lg);
+  bottom: var(--ui-gap-sm);
+}
+
+/* Reserve bottom clearance for the collapsed bottom-left discovery bubble so
+   it never overlaps FloatingStatusHud or the global dock on narrow viewports. */
+body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
+  .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
+  #solidChatComposer {
+  padding-block-end: calc(44px * var(--ui-scale));
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
+  .oc-global-dock-layer {
+  bottom: calc(52px * var(--ui-scale));
 }
 
 .discovery-bubble-pill {
