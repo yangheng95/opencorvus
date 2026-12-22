@@ -1,8 +1,26 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
-import { apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { copyText } from "../../services/clipboard"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
+import { loadFileEntries } from "../../services/file-workbench"
 import { parsePackageScripts, type TerminalPanelProps } from "./model"
+
+export async function loadProjectPackageScripts(
+  directory: string,
+  authority: ApiAuthority,
+  signal: AbortSignal,
+): Promise<ReturnType<typeof parsePackageScripts> | undefined> {
+  const entries = await loadFileEntries(["package.json"], { directory, authority }, signal)
+  if (signal.aborted || !isApiAuthorityCurrent(authority)) return undefined
+  if (!entries.some((entry) => entry.path === "package.json" && entry.type === "file")) return undefined
+  const query = new URLSearchParams({ path: "package.json", directory, includeDiff: "false" })
+  const data = await apiJson<{ type?: string; content?: string }>(`file/content?${query.toString()}`, {
+    authority,
+    signal,
+  })
+  if (signal.aborted || !isApiAuthorityCurrent(authority)) return undefined
+  return data.type === "text" && typeof data.content === "string" ? parsePackageScripts(data.content) : undefined
+}
 
 export function createTerminalPanelController(props: TerminalPanelProps) {
   const [split, setSplit] = createSignal(false)
@@ -54,15 +72,13 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
         const authority = captureApiAuthority()
         const controller = new AbortController()
         onCleanup(() => controller.abort())
-        const query = new URLSearchParams({ path: "package.json", directory: dir, includeDiff: "false" })
-        void apiJson(`file/content?${query.toString()}`, { authority, signal: controller.signal })
-          .then((loaded) => {
+        void loadProjectPackageScripts(dir, authority, controller.signal)
+          .then((parsed) => {
             if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-            const data = loaded as { type?: string; content?: string }
-            if (data.type === "text" && typeof data.content === "string") setProject(parsePackageScripts(data.content))
+            if (parsed) setProject(parsed)
           })
           .catch(() => {
-            // Projects without a root package.json simply omit the scripts section.
+            // Transient I/O or aborted project switches omit the scripts section.
           })
       },
     ),

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Post-Wave 66（v0.3.5 / `e4b302346`）全链路算法与可见桌面端 GUI 端到端验证与缺陷修复方案](2026-12-22-post-wave66-v0-3-5-e2e-gui-and-algorithm-verification.md)
+
 - [共享工作区剩余 191 项复核与 0.3.4 发布](2026-12-21-remaining-changes-release-0.3.4.md)
 
 - [共享工作区的 Git 索引恢复与提交保护](2026-12-21-shared-git-index-recovery.md)
