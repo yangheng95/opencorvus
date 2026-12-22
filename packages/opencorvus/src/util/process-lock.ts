@@ -62,8 +62,9 @@ export async function acquireProcessLock(
       compromised ??= error
     },
   })
-  // The library retries every acquisition error. Only contention can be
-  // resolved by waiting for a holder, and a cancelled waiter must stop trying.
+  // A Windows directory may still be pending deletion as its last handle closes.
+  // Bound mkdir retries separately so a permanent denial reaches the caller.
+  let mkdirRetries = 0
   let interval: number = retries?.minTimeout ?? 0
   let release: Awaited<ReturnType<typeof attempt>>
   for (;;) {
@@ -73,7 +74,17 @@ export async function acquireProcessLock(
       break
     } catch (error) {
       signal?.throwIfAborted()
-      if (!retries || (error as NodeJS.ErrnoException)?.code !== "ELOCKED") throw error
+      if (!retries) throw error
+      const cause = error as NodeJS.ErrnoException
+      if (cause?.code !== "ELOCKED") {
+        if (
+          process.platform !== "win32" ||
+          cause?.code !== "EPERM" ||
+          cause.syscall !== "mkdir" ||
+          mkdirRetries >= retries.windowsMkdirRetries
+        ) throw error
+        mkdirRetries++
+      }
       const jitter = retries.randomize ? 1 + Math.random() : 1
       await sleepAbortable(Math.min(retries.maxTimeout, interval * jitter), ...(signal ? [signal] : []))
       interval = Math.min(retries.maxTimeout, interval * retries.factor)
@@ -140,6 +151,7 @@ export const SHARED_JSON_FACT_QUEUE_TIMEOUT_MS = 10 * 60 * 1000
  * error for something the caller can simply queue behind.
  */
 export const CROSS_PROCESS_LOCK_RETRY = {
+  windowsMkdirRetries: 4,
   factor: 1.2,
   minTimeout: 25,
   maxTimeout: 250,

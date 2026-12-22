@@ -10,6 +10,7 @@
  * file.
  */
 import { afterAll, describe, expect, test } from "bun:test"
+import nativeFs from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -60,6 +61,39 @@ test("cancellation during acquisition relinquishes the target to its next owner"
   expect(await withProcessLock(target, { realpath: false }, async () => "next owner")).toBe("next owner")
 })
 
+if (process.platform === "win32") {
+  test("a lock directory can be acquired after a transient Windows mkdir denial and reports persistent denial", async () => {
+    const target = await lockTarget("mkdir")
+    const denial = Object.assign(new Error("mkdir denied"), { code: "EPERM", syscall: "mkdir" })
+    let denied = 1
+    let attempts = 0
+    const options = {
+      realpath: false,
+      retries: CROSS_PROCESS_LOCK_RETRY,
+      fs: {
+        ...nativeFs,
+        mkdir(dir: string, callback: (error: NodeJS.ErrnoException | null) => void) {
+          attempts++
+          if (denied > 0) {
+            denied--
+            callback(denial)
+            return
+          }
+          nativeFs.mkdir(dir, callback)
+        },
+      },
+    }
+    const acquire = () => withProcessLock(target, options, async () => (await fs.stat(`${target}.lock`)).isDirectory())
+    expect(await acquire()).toBe(true)
+    expect(attempts).toBe(2)
+    attempts = 0
+    denied = CROSS_PROCESS_LOCK_RETRY.windowsMkdirRetries + 1
+    await expect(acquire()).rejects.toBe(denial)
+    expect(attempts).toBe(1 + CROSS_PROCESS_LOCK_RETRY.windowsMkdirRetries)
+    expect(await acquire()).toBe(true)
+  })
+}
+
 describe("process lock compromise", () => {
   test("reports a lost lock from release instead of throwing out of the renewal timer", async () => {
     const target = await lockTarget("release")
@@ -109,8 +143,7 @@ describe("process lock compromise", () => {
     })
     expect(result).toBe("done")
     expect(runs).toBe(1)
-    // The lockfile is gone, so the next acquisition does not have to wait it out.
-    await expect(fs.stat(`${target}.lock`)).rejects.toThrow()
+    expect(await withProcessLock(target, { realpath: false }, async () => "next owner")).toBe("next owner")
   })
 
   test("withProcessLock surfaces a compromise rather than returning the value", async () => {
@@ -131,6 +164,6 @@ describe("process lock compromise", () => {
         throw failure
       }),
     ).rejects.toBe(failure)
-    await expect(fs.stat(`${target}.lock`)).rejects.toThrow()
+    expect(await withProcessLock(target, { realpath: false }, async () => "next owner")).toBe("next owner")
   })
 })
