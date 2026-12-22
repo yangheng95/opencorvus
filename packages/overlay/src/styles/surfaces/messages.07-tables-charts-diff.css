@@ -152,11 +152,12 @@
   --diagram-natural-width: auto;
   --diagram-natural-height: auto;
   display: grid;
+  min-height: calc(140px * var(--ui-scale));
   max-height: calc(620px * var(--ui-scale));
   padding: var(--ui-gap-xl);
   overflow: auto;
   align-items: center;
-  justify-items: start;
+  justify-items: center;
   background: var(--surface);
 }
 
@@ -175,14 +176,15 @@
 }
 
 .msg-artifact-diagram svg {
-  width: auto;
-  max-width: 100%;
+  display: block;
+  width: min(100%, var(--diagram-natural-width, 100%));
+  max-width: 100% !important;
   height: auto;
-  min-height: calc(180px * var(--ui-scale));
 }
 
 .msg-artifact-diagram[data-natural-size="true"] {
   align-items: start;
+  justify-items: start;
 }
 
 .msg-artifact-code__details {
