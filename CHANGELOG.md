@@ -4,6 +4,58 @@
 
 ## 未发布
 
+## 0.3.6 - 2026-12-22
+
+### zh-CN
+
+#### 升级前请读
+
+- 升级前请等任务完成产物写入，再退出旧版。新版将写入锁移到了项目的专用锁目录。新旧版本同时向一个项目写入产物时，彼此可能无法识别对方持有的锁。
+- 工作簿预览改用了新的分页规则。已有文件会保留，重新验收时请按新版预览复核分页。
+- **从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。** 应用会将旧库归档到 `legacy-backups/` 并创建空库，历史会话不会自动导入。
+
+#### 新增
+
+- 批量放弃 Git 文件改动时，如果中途遇到冲突，调用方现在可以获得逐文件的处理结果，区分已完成、发生冲突和状态待确认的路径。请刷新 Git 状态后再重试。
+- 网页复刻项目现在会一并保留原页面的样式、脚本和长属性值，便于核对生成项目的来源。原始脚本作为参考材料保存。
+
+#### 调整
+
+- 工作簿打印使用实际捕获的页面尺寸，减少预览与导出结果在页边缘的偏差。多个进程准备同一份 Office 运行文件时，会复用已经校验的下载。
+- 命令行仅在执行有效命令时初始化运行环境。查看帮助或版本信息时，启动所需的准备工作更少。
+
+#### 修复
+
+- 修复只有待处理事件的项目在服务重启或空闲资源释放后可能无法继续运行的问题。合并同一项目的重复记录时，会保留渠道消息的投递历史。
+- 修复沙箱分段读取文件时中文等多字节字符可能损坏的问题。文件写入后校验失败时，应用会尝试恢复原内容，并报告需要手动检查的文件。
+- 修复切换服务连接后，旧收件箱的删除确认或已读操作可能作用于新连接的问题。
+- 修复 Windows 上短暂的文件占用可能中断项目删除或阻止旧运行文件回收的问题。修复 Linux 和 macOS 上深层项目目录可能导致 Office 命令启动失败的问题。
+
+### en-US
+
+#### Before upgrading
+
+- Let tasks finish writing artifacts, then quit the previous version before upgrading. Artifact locks now live in the project's dedicated lock directory. Old and new versions writing to the same project may miss each other's locks.
+- Workbook previews use new pagination rules. Existing files are preserved. Check page breaks in a fresh preview when reviewing a workbook again.
+- **If you use 0.1.63, 0.2.0beta or an earlier release, back up your data directory and keep the old app before upgrading.** OpenCorvus archives the legacy database in `legacy-backups/` and creates an empty database. Historical sessions are not imported automatically.
+
+#### Added
+
+- If a conflict interrupts a multi-file Git discard, callers now receive per-file results identifying completed paths, conflicts and paths whose state needs checking. Refresh Git status before retrying.
+- Webpage replication projects now retain the original styles, scripts and long attribute values alongside the generated project. Source scripts are kept as reference material.
+
+#### Changed
+
+- Workbook printing uses the actual captured page dimensions to reduce differences between preview and export at page edges. Processes preparing the same Office runtime file now share a verified download.
+- The command-line interface initializes the runtime only for valid commands, reducing the work needed to display help or version information.
+
+#### Fixed
+
+- Projects with only pending events can resume after a service restart or idle cleanup. Merging duplicate project records now preserves channel delivery history.
+- Fixed corruption of Chinese and other multibyte characters when the sandbox reads a file in chunks. If verification fails after a file write, OpenCorvus attempts to restore the original contents and reports files that need manual review.
+- Fixed an issue where confirming a mailbox deletion or marking messages as read after switching connections could affect the new connection.
+- Fixed cases where brief file contention on Windows could interrupt project deletion or prevent old runtime files from being reclaimed. Fixed Office command startup failures in deeply nested Linux and macOS project directories.
+
 ## 0.3.5 - 2026-12-21
 
 ### zh-CN
