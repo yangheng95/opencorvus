@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`20c9dbd84`）第八轮两级工具展开、多题多选与跳过提问、全局搜替与差异审阅、归档恢复删除及简体中文浅色主题端到端验证方案](2026-12-22-v0-3-6-round8-two-level-disclosure-multi-question-search-replace-archive-and-zh-light-e2e.md)
 - [对话流工具执行情况两级展开方案](2026-12-22-two-level-tool-execution-disclosure.md)
 - [`v0.3.6`（`f09624caa`）第七轮任务看板、定时自动化、交互提问与拒批恢复、编辑器对比及冷重启队列/目标恢复端到端验证方案](2026-12-22-v0-3-6-round7-mission-board-automations-questions-editor-compare-and-cold-recovery-e2e.md)
 - [`v0.3.6`（`3769f22bc`）第六轮流式中断、队列高阶编辑、引用与侧聊、实时终端、权限审批与双会话并发端到端验证方案](2026-12-22-v0-3-6-round6-abort-queue-sidechat-terminal-permissions-and-concurrency-e2e.md)
