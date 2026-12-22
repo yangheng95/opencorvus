@@ -53,7 +53,7 @@ The workflow does all of the following in one pipeline:
 5. Validate and stage GUI installers and CLI archives with `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `SHA256SUMS`
 6. Reverify both owners and upload the verified files to the draft GitHub Release
 7. Publish the draft only after every independent Release asset uploads successfully
-8. Dispatch the existing website deployment owner and await its exact returned workflow run ID
+8. Settle the applicable [desktop update channels](docs/packaging.md#signed-desktop-update-channels), dispatch the website deployment and await the exact returned workflow run ID
 9. Require native publication, updater settlement, website activation, public readback and the final aggregate result to complete within the original 60-minute run budget
 
 Early admission leaves an exact tag and empty draft if native compilation later
@@ -83,6 +83,16 @@ Native publication, the desktop update channel and website deployment are one au
 `script/release-automation.ts` owns a 60-minute deadline measured from the original native workflow `created_at`. Queue time, retries and delegated website time share that budget; reruns do not reset it. Both workflows have deadline watchers and explicit final-result jobs, and publication/deployment boundaries recheck remaining time. Deadline watchers and long native compile/package jobs have 61-minute infrastructure ceilings so the shared policy can cancel an expired run itself. An expired run is cancelled and remains failed, with completed artifacts retained where their jobs already uploaded them. Deadline enforcement is not proof of performance: an actual successful native-plus-website run must record its elapsed time below the limit.
 
 Once an observer has read the original deadline, GitHub HTTP 500, 502, 503 and 504 responses to status reads defer observation until the next poll within that deadline. Dispatch and cancellation writes retain their single-attempt behavior.
+
+### Desktop update delivery
+
+Stable releases can advance both desktop feeds. Beta releases can advance
+only the beta feed. Each feed retains the highest eligible semantic version.
+The existing workflow-wide publication queue covers both feeds, including
+the interval between uploads. Re-running a failed publication rechecks both
+manifests using the original versioned asset. The workflow derives the
+audience from the release version. Installing a stable build moves a beta
+user to stable-only updates.
 
 ### Unattended handoff
 

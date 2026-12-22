@@ -4,6 +4,18 @@
 
 ## 未发布
 
+### zh-CN
+
+#### 修复
+
+- 桌面测试版现在会收到版本号更高的测试版或正式版。0.3.1-beta 用户可以直接升级到 0.3.6。安装正式版后，后续自动更新只会提供正式版。
+
+### en-US
+
+#### Fixed
+
+- Desktop beta builds now receive newer beta or stable releases. Users on 0.3.1-beta can update directly to 0.3.6. After installing a stable build, automatic updates offer only stable releases.
+
 ## 0.3.6 - 2026-12-22
 
 ### zh-CN

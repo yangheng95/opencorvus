@@ -86,6 +86,14 @@ describe("desktop update publication contract", () => {
       })
       const repository = "yangheng95/opencorvus"
       expect(parseDesktopUpdateManifest(JSON.stringify(manifest), { repository })).toEqual(manifest)
+      const beta = JSON.stringify(manifest)
+      const stable = beta.replaceAll("0.0.36-beta", "0.0.36")
+      expect(parseDesktopUpdateManifest(beta, { repository, channel: "beta" })).toEqual(manifest)
+      expect(parseDesktopUpdateManifest(stable, { repository, channel: "beta" })).toEqual(JSON.parse(stable))
+      expect(parseDesktopUpdateManifest(stable, { repository, channel: "stable" })).toEqual(JSON.parse(stable))
+      expect(() => parseDesktopUpdateManifest(beta, { repository, channel: "stable" })).toThrow(
+        "Published version 0.0.36-beta contradicts the stable channel",
+      )
       const partial = { ...manifest, platforms: { "linux-x86_64": manifest.platforms["linux-x86_64"] } }
       expect(() => parseDesktopUpdateManifest(JSON.stringify(partial), { repository })).toThrow(
         "Desktop update manifest requires every platform asset",

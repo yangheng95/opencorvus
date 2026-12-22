@@ -1,4 +1,4 @@
-import { desktopUpdateChannel, type DesktopUpdateChannel } from "./desktop-update-channel"
+import { desktopUpdateAudiences, type DesktopUpdateChannel } from "./desktop-update-channel"
 import { releaseVersionMetadata } from "./release-version"
 import { overlayUpdaterContract } from "./release-asset-contract"
 import { nativeReleasePlatforms } from "./release-platform-contract"
@@ -149,7 +149,7 @@ export function parseDesktopUpdateManifest(
   }
 
   const version = canonicalDesktopUpdateManifestVersion(value.version)
-  if (input.channel !== undefined && desktopUpdateChannel(version) !== input.channel) {
+  if (input.channel !== undefined && !desktopUpdateAudiences(version).includes(input.channel)) {
     throw new DesktopUpdateManifestValidationError(
       `Published version ${version} contradicts the ${input.channel} channel`,
     )

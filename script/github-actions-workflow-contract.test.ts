@@ -920,7 +920,7 @@ describe("GitHub Actions workflow contract", () => {
       (step: { name?: string }) => step.name === "Download immutable update manifest",
     )
     const settleChannel = publicationSteps.find(
-      (step: { name?: string }) => step.name === "Settle monotonic desktop update channel",
+      (step: { name?: string }) => step.name === "Settle desktop update channels",
     )
     expect(publicationSteps.indexOf(verifyPublic!)).toBeLessThan(publicationSteps.indexOf(settlePublic!))
     expect(publicationSteps.indexOf(settlePublic!)).toBeLessThan(publicationSteps.indexOf(immutableManifest!))
@@ -1034,7 +1034,6 @@ describe("GitHub Actions workflow contract", () => {
     expect(jobs.prepare?.outputs).toEqual({
       version: "${{ steps.meta.outputs.version }}",
       prerelease: "${{ steps.meta.outputs.prerelease }}",
-      "update-channel": "${{ steps.meta.outputs.update-channel }}",
       "source-sha": "${{ steps.meta.outputs.source-sha }}",
       "native-matrix": "${{ steps.native.outputs.matrix }}",
     })
@@ -1131,20 +1130,13 @@ describe("GitHub Actions workflow contract", () => {
     expect(upload).toContain('check-release-notes.ts "$VERSION" --out "$NOTES_FILE"')
     expect(upload).toContain("generate-desktop-update-manifest.ts")
     expect(upload).toContain('--notes-file "$NOTES_FILE"')
-    expect(jobs["publish-release"]?.concurrency).toEqual({
-      group: "opencorvus-desktop-update-${{ needs.prepare.outputs.update-channel }}",
-      queue: "max",
-      "cancel-in-progress": false,
-    })
     expect(
-      jobs["publish-release"]?.steps?.find(({ name }) => name === "Settle monotonic desktop update channel"),
+      jobs["publish-release"]?.steps?.find(({ name }) => name === "Settle desktop update channels"),
     ).toEqual({
-      name: "Settle monotonic desktop update channel",
-      id: "update-channel",
+      name: "Settle desktop update channels",
       env: {
         GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}",
         VERSION: "${{ needs.prepare.outputs.version }}",
-        UPDATE_CHANNEL: "${{ needs.prepare.outputs.update-channel }}",
         CANDIDATE_MANIFEST: "/tmp/version-update-channel/latest.json",
       },
       run: "bun ./script/settle-desktop-update-channel.ts",
