@@ -186,6 +186,16 @@ export function executionDisclosureStorageKey(orderKey: string): string {
   return domain === "part" && id ? `execution:v2:part:${id}` : `execution:${orderKey}`
 }
 
+/** Stable conversation-scoped disclosure identity for an individual tool event
+ * inside an expanded multi-tool execution run. Distinct from the parent run's
+ * `executionDisclosureKey` so the first tool never collides with its group. */
+export function executionToolDisclosureKey(part: CardPart): string {
+  const id = String(part?.id || "")
+  const orderKey = requireTimelineOrderKey(part?.orderKey, `execution tool disclosure part ${id}`)
+  const [, , , , domain, canonicalID] = orderKey.split(":")
+  return domain === "part" && canonicalID ? `execution-tool:v1:part:${canonicalID}` : `execution-tool:${orderKey}`
+}
+
 /** Whether a non-execution part produces visible content in the collapsed
  * transcript. Tool-only message boundaries and empty display parts are
  * transparent so they cannot fragment one visually consecutive execution run. */

@@ -126,11 +126,13 @@
 }
 
 .msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-disclosure-chevron,
+.msg-work-details__event > .oc-button[data-ui="work-details-tool-toggle"]:is(:hover, :focus-visible) .msg-disclosure-chevron,
 .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:is(:hover, :focus-visible) .msg-disclosure-chevron {
   opacity: var(--ui-opacity-subtle);
 }
 
 .msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] .msg-disclosure-chevron,
+.msg-work-details__event[data-expanded="true"] > .oc-button[data-ui="work-details-tool-toggle"] .msg-disclosure-chevron,
 .msg-delegated-context[data-expanded="true"] > .oc-button[data-ui="delegated-context-toggle"] .msg-disclosure-chevron {
   opacity: var(--ui-opacity-full);
   transform: rotate(90deg);

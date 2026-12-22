@@ -8,12 +8,17 @@ import { describeToolPart, toolInputProgress, type ToolDisplayModel } from "../u
 import { selectedConversationDirectory } from "../store/board"
 import { localeTag, t, tc } from "../utils/i18n"
 import {
-  cardAttachmentFilename, executionDisclosureKey, partitionMessagePartRenderRuns, structuredResponseDisplayKey,
+  cardAttachmentFilename, executionDisclosureKey, executionToolDisclosureKey, partitionMessagePartRenderRuns, structuredResponseDisplayKey,
   type MessagePartRenderRun,
 } from "../utils/message-part"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
-import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
+import {
+  cardExpanded,
+  conversationDisclosureExpanded,
+  setCardExpanded,
+  setConversationDisclosureExpanded,
+} from "../store/conversation-ui"
 import { messageIDsForCardRuns } from "../utils/card-message-run"
 import { resolveTurnProcessFold, type CardDisplayGroup } from "../utils/turn-process-fold"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
@@ -22,7 +27,11 @@ import type { ContextKind } from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
 import { isProjectImageRead } from "../utils/read-source-images"
-import { conversationSourceIdentity, isConversationSourcePart } from "../utils/conversation-source"
+import {
+  conversationSourceIdentity,
+  isConversationSourcePart,
+  type ConversationSourcePart,
+} from "../utils/conversation-source"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { ToolPayload } from "./ToolPayload"
@@ -39,6 +48,86 @@ function toolIdentityDetail(tool: ToolDisplayModel): string {
 
 function toolIdentitySummary(tool: ToolDisplayModel): string {
   return [tool.label, toolIdentityDetail(tool)].filter(Boolean).join(t("card.meta_separator"))
+}
+
+function executionToolSummary(tool: ToolDisplayModel): string {
+  const detail = tool.command !== undefined ? tool.command.input : toolIdentityDetail(tool)
+  const status = toolInputProgress(tool.statusLabel, tool.pendingInputChars)
+  return [tool.label, detail, status].filter(Boolean).join(t("card.meta_separator"))
+}
+
+function ExecutionToolEvent(props: {
+  display: ToolDisplayModel & { part: ToolPart }
+  collapsible: boolean
+  contextSources: ConversationSourcePart[]
+}) {
+  let container!: HTMLDivElement
+  const toolKey = createMemo(() => executionToolDisclosureKey(props.display.part))
+  const expanded = () => !props.collapsible || conversationDisclosureExpanded(toolKey(), false)
+  const statusText = () => toolInputProgress(props.display.statusLabel, props.display.pendingInputChars)
+  const showCompletedCheck = () => props.display.status === "completed" && !props.display.command
+  const showStatusDot = () => {
+    if (showCompletedCheck() || !statusText()) return false
+    const status = props.display.status
+    return status !== "running" && status !== "pending" && status !== "error"
+  }
+  return (
+    <div
+      ref={container}
+      class="msg-work-details__event"
+      data-event-kind="tool"
+      data-collapsible={props.collapsible ? "true" : undefined}
+      data-expanded={expanded() ? "true" : "false"}
+      data-status={props.display.status}
+      data-message-id={props.display.part.messageID || undefined}
+    >
+      <Show when={props.collapsible}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="mini"
+          tone="neutral"
+          class="msg-work-details__event-header"
+          data-chrome="text-disclosure"
+          data-ui="work-details-tool-toggle"
+          aria-expanded={expanded()}
+          aria-label={executionToolSummary(props.display)}
+          onClick={(event) => {
+            const next = !expanded()
+            if (next) pauseAutoScrollForReading(event.currentTarget, container)
+            setConversationDisclosureExpanded(toolKey(), next)
+          }}
+        >
+          <ExecutionToolIdentity tool={props.display} commandCodeInStatus />
+          <Show when={showStatusDot()}>
+            <span class="msg-disclosure-dot" aria-hidden="true" />
+          </Show>
+          <span
+            class="msg-work-details__status"
+            data-status={props.display.status}
+            data-command-exit={props.display.command?.nonzeroProgramExit ? "nonzero" : undefined}
+          >
+            <Show when={showCompletedCheck()} fallback={statusText()}>
+              <Icon name="status-completed" class="msg-tool-complete" size="compact" />
+            </Show>
+          </span>
+          <span class="msg-disclosure-chevron" aria-hidden="true">
+            <Icon name="chevron" size="compact" />
+          </span>
+        </Button>
+      </Show>
+      <Show when={expanded()}>
+        <div class="msg-work-details__event-content">
+          <InlineToolPart
+            part={props.display.part}
+            sources={props.contextSources}
+            mode="body"
+            headerDetail={props.collapsible ? toolIdentityDetail(props.display) : undefined}
+          />
+        </div>
+      </Show>
+    </div>
+  )
 }
 
 function ExecutionToolIdentity(props: {
@@ -149,8 +238,13 @@ function ExecutionEventRun(props: PartCollectionProps) {
         aria-expanded={expanded()}
         aria-label={summary()}
         onClick={(event) => {
-          if (!expanded()) pauseAutoScrollForReading(event.currentTarget, section)
-          setCardExpanded(key(), !expanded())
+          const next = !expanded()
+          if (next) pauseAutoScrollForReading(event.currentTarget, section)
+          if (!multiple()) {
+            const singleToolPart = props.parts.find((part) => part.type === "tool")
+            if (singleToolPart) setConversationDisclosureExpanded(executionToolDisclosureKey(singleToolPart), next)
+          }
+          setCardExpanded(key(), next)
         }}
       >
         <span class="msg-disclosure-leading msg-work-details__tool-icon" aria-hidden="true">
@@ -180,69 +274,43 @@ function ExecutionEventRun(props: PartCollectionProps) {
                 return display && { ...display, part: value }
               })
               return (
-                <div
-                  class="msg-work-details__event"
-                  data-event-kind={workPartKind(part())}
-                  data-status={tool()?.status}
-                  data-message-id={part().messageID || undefined}
-                >
-                  <Show
-                    when={tool()}
-                    fallback={
-                      <Show when={isConversationSourcePart(part())} fallback={
-                        <RenderableCardPart
-                          part={part()}
-                          imageGroup={props.parts}
-                          attachmentLabel={props.attachmentLabel}
-                          depth={props.depth}
-                          streaming={props.streaming}
-                          filePresentation={props.filePresentation}
-                          fileMessageRole={props.fileMessageRole}
-                          userInput={props.userInput}
-                          renderNestedCard={props.renderNestedCard}
-                        />
-                      }>
+                <Show
+                  when={tool()}
+                  fallback={
+                    <div
+                      class="msg-work-details__event"
+                      data-event-kind={isConversationSourcePart(part()) ? "source" : workPartKind(part())}
+                      data-message-id={part().messageID || undefined}
+                    >
+                      <Show
+                        when={isConversationSourcePart(part())}
+                        fallback={
+                          <RenderableCardPart
+                            part={part()}
+                            imageGroup={props.parts}
+                            attachmentLabel={props.attachmentLabel}
+                            depth={props.depth}
+                            streaming={props.streaming}
+                            filePresentation={props.filePresentation}
+                            fileMessageRole={props.fileMessageRole}
+                            userInput={props.userInput}
+                            renderNestedCard={props.renderNestedCard}
+                          />
+                        }
+                      >
                         <SourceParts sources={sourceParts([part()])} contextSources={props.contextSources} sourceTools={props.sourceTools} />
                       </Show>
-                    }
-                  >
-                    {(display) => (
-                      <>
-                        <Show when={props.parts.length > 1}>
-                          <div class="msg-work-details__event-header">
-                            <ExecutionToolIdentity tool={display()} commandCodeInStatus />
-                            <span
-                              class="msg-work-details__status"
-                              data-status={display().status}
-                              data-command-exit={display().command?.nonzeroProgramExit ? "nonzero" : undefined}
-                            >
-                              <Show
-                                when={display().status === "completed" && !display().command}
-                                fallback={toolInputProgress(display().statusLabel, display().pendingInputChars)}
-                              >
-                                <Icon
-                                  name="status-completed"
-                                  class="msg-tool-complete"
-                                  size="compact"
-                                  ariaLabel={t("task.status.completed")}
-                                  decorative={false}
-                                />
-                              </Show>
-                            </span>
-                          </div>
-                        </Show>
-                        <div class="msg-work-details__event-content">
-                          <InlineToolPart
-                            part={display().part}
-                            sources={props.contextSources}
-                            mode="body"
-                            headerDetail={props.parts.length > 1 ? toolIdentityDetail(display()) : undefined}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </Show>
-                </div>
+                    </div>
+                  }
+                >
+                  {(display) => (
+                    <ExecutionToolEvent
+                      display={display()}
+                      collapsible={multiple()}
+                      contextSources={props.contextSources}
+                    />
+                  )}
+                </Show>
               )
             }}
           </Index>

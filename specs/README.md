@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [对话流工具执行情况两级展开方案](records/2026-12/2026-12-22-two-level-tool-execution-disclosure.md)
 - [OpenCorvus 0.3.6 正式版发布](records/2026-12/2026-12-22-release-0.3.6.md)
 
 - [共享工作区剩余 191 项复核与 0.3.4 发布](records/2026-12/2026-12-21-remaining-changes-release-0.3.4.md)
