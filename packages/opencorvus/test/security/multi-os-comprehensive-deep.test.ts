@@ -742,7 +742,6 @@ describe("Comprehensive cross-OS path escape, native OS sandbox execution, and C
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "oc-win-mic-"))
     const blockedFile = path.join(scratch, "should-not-exist.txt")
     const allowedFile = path.join(scratch, "restricted-token-ok.txt")
-    const cmdExe = process.env["ComSpec"] || "C:\\Windows\\System32\\cmd.exe"
 
     try {
       // 1. Low-Integrity Read-Only sandbox token: child process inherits Low Mandatory Level
@@ -758,14 +757,14 @@ describe("Comprehensive cross-OS path escape, native OS sandbox execution, and C
       lowIntegrityWrite.stderr?.on("data", (chunk: Buffer) => lowWriteStderr.push(chunk))
       const lowWriteCode = await lowIntegrityWrite.exited
       await lowIntegrityWrite.settled
-      expect(lowWriteCode).not.toBe(0)
+      expect(lowWriteCode).toBe(1)
       expect(Buffer.concat(lowWriteStderr).toString("utf8")).toMatch(/EACCES|EPERM|denied/i)
       await expect(fs.stat(blockedFile)).rejects.toMatchObject({ code: "ENOENT" })
 
-      // 2. Low-Integrity Read-Only child can still read & report its Low Mandatory Level token via whoami /groups
+      // Check the integrity level of the child launched directly by the supervisor.
       const lowIntegrityProbe = await ProcessSupervisor.spawnHostCommand({
-        executable: cmdExe,
-        args: ["/d", "/s", "/c", "whoami /groups"],
+        executable: path.join(process.env.SystemRoot!, "System32", "whoami.exe"),
+        args: ["/groups"],
         cwd: scratch,
         windowsSandboxProfile: "low_integrity_read_only",
         owner: "multi-os-deep-test",

@@ -253,6 +253,11 @@ describe("canonical Mission close and process reconciliation", () => {
         })
         if (!held.acquired) throw new Error("closing takeover fixture did not acquire its peer lease")
         try {
+          expect(await recoverMissionProcessSession(mission.id)).toEqual({
+            status: "owned",
+            sessionID: mission.id,
+            ownerExpiresAt: held.lease.expires_at,
+          })
           await expect(
             closeMissionExecutionOperation({
               missionID: mission.missionID,

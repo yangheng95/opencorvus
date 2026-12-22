@@ -164,6 +164,17 @@ async function run() {
           if (callerAbort) clearTimeout(callerAbort)
         }
       }
+      if (mode === "observe-owner") {
+        // A concurrent lifecycle scan can hold the lease before recovery gets
+        // to inspect the prompt owner. Keep one deadline for the whole probe.
+        const admissionDeadlineAt = Date.now() + Number(deadlineMilliseconds)
+        for (;;) {
+          const recovered = await recoverMissionProcessSession(mission.id, { admissionDeadlineAt })
+          if (recovered.status !== "owned") return { mode, recovered }
+          if (Date.now() >= admissionDeadlineAt) throw new Error("Mission owner observation exceeded its deadline")
+          await Bun.sleep(20)
+        }
+      }
       if (mode === "recovery-run") {
         const deadlineDelay = Number.parseInt(deadlineMilliseconds ?? "0", 10)
         const callerAbortDelay = Number.parseInt(callerAbortMilliseconds ?? "0", 10)

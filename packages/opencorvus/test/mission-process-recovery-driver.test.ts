@@ -10,6 +10,7 @@ import { controlledProviderDefinition, startControlledStreamingProvider } from "
 
 type WorkerMode =
   | "live-owner"
+  | "observe-owner"
   | "writeahead-blocked"
   | "recovery-run"
   | "close-route"
@@ -687,12 +688,12 @@ test("the live Project driver preserves a peer owner and takes over after that o
     owner = startWorker("live-owner", input)
     const ownerReady = await waitForStreamedOwner(input, owner)
 
-    peer = startWorker("recovery-run", input)
-    await expect(waitForProviderRequests(provider, 2, peer)).rejects.toThrow("Mission recovery settled before the expected stream: live")
-    expect(JSON.parse(await peer.stdout)).toEqual({
-      mode: "recovery-run",
+    peer = startWorker("observe-owner", input, { deadlineMilliseconds: 10_000 })
+    expect(JSON.parse(await finishWorker(peer, "observe-owner"))).toEqual({
+      mode: "observe-owner",
       recovered: { status: "live", sessionID: ownerReady.sessionID, ownerGeneration: ownerReady.generation },
     })
+    expect(provider.promptRequests()).toHaveLength(1)
 
     driver = startWorker("host-driver", input)
     await waitForFile(path.join(input.barrier, "driver-ready.json"), driver)
