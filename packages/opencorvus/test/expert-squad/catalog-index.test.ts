@@ -847,4 +847,21 @@ describe("Expert Squad catalog index", () => {
       await ExpertSquadRegistry.invalidateAvailable()
     }
   })
+
+  test("searchCatalog enforces word evidence like market search so name/prefix/typo queries match accurately without scattered-letter false positives", async () => {
+    await using project = await memoryProject()
+    const [prefixRes, typoRes, exactRes, unmatchedShort, unmatchedMulti] = await Promise.all([
+      PromptProfileResolver.searchCatalog({ projectDirectory: project.path, query: "res" }),
+      PromptProfileResolver.searchCatalog({ projectDirectory: project.path, query: "reserch" }),
+      PromptProfileResolver.searchCatalog({ projectDirectory: project.path, query: "advanced" }),
+      PromptProfileResolver.searchCatalog({ projectDirectory: project.path, query: "inv" }),
+      PromptProfileResolver.searchCatalog({ projectDirectory: project.path, query: "zzzz_no_match" }),
+    ])
+
+    expect(prefixRes.entries.map((entry) => entry.id)).toContain("research-studio")
+    expect(typoRes.entries.map((entry) => entry.id)).toContain("research-studio")
+    expect(exactRes.entries.map((entry) => entry.id)).toEqual(["advanced"])
+    expect(unmatchedShort.entries.map((entry) => entry.id)).toEqual([])
+    expect(unmatchedMulti.entries.map((entry) => entry.id)).toEqual([])
+  })
 })
