@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`4b4c1e6a9`）第十六轮收官六大未测交互产物（含 3D GLB）、斜杠命令 `/side` 与 `/fork` 谱系、双编辑器分屏、文件树增删改与 JSON 树、运行中排队编辑、更新日志与多主题缩放端到端验证方案](2026-12-22-v0-3-6-round16-final-6-artifacts-model3d-sidechat-fork-split-explorer-queue-release-notes-themes-e2e.md)
 - [`v0.3.6`（`2d8fe43e6`）第十五轮多步任务草稿与看板、持续目标、六大未测重型产物渲染器、Markdown 双栏编辑、Git 历史/储藏与收件箱深色回归端到端验证方案](2026-12-22-v0-3-6-round15-mission-draft-kanban-goal-heavy-artifacts-markdown-git-stash-mailbox-dark-e2e.md)
 - [`v0.3.6`（`1ab71101b`）第十四轮权限拒绝/永久放行与撤销、交互提问与四大重型产物渲染器、Office 三件套预览、全局搜替、Git 块级暂存与真实 Mission 多代理编排端到端验证方案](2026-12-22-v0-3-6-round14-ask-reject-always-heavy-artifacts-office-search-hunk-mission-e2e.md)
 - [`v0.3.6`（`123465a7d`）第十三轮实时权限审批、表格/图表与全屏顶层展开、CSV/HTML/ZIP 预览与编辑、对话生命周期、定时任务与剩余设置面端到端验证方案](2026-12-22-v0-3-6-round13-permission-ask-table-chart-expand-csv-html-zip-lifecycle-scheduled-settings-e2e.md)
