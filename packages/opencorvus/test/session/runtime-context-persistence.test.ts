@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test"
 import path from "node:path"
 import { tool } from "ai"
 import z from "zod"
@@ -151,7 +151,8 @@ describe("Persisted append-only runtime context", () => {
           },
         })
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Delayed user input" })
-        const yesterday = Date.now() - 86_400_000
+        const today = new Date()
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12).getTime()
         Database.use((db) => db.update(SessionTable).set({ time_created: yesterday }).where(eq(SessionTable.id, sessionID)).run())
         const messageID = Identifier.ascending("message")
         await Session.persistMessage({
@@ -508,12 +509,11 @@ describe("Persisted append-only runtime context", () => {
             },
           })
           const model = await Provider.getModel(target.providerID, target.modelID)
-          const yesterday = Date.now() - 24 * 60 * 60 * 1000
+          const beforeMidnight = new Date(2026, 11, 21, 23, 59, 44)
+          const afterMidnight = new Date(2026, 11, 22, 0, 0, 1)
+          setSystemTime(beforeMidnight)
+          using clock = { [Symbol.dispose]: () => setSystemTime() }
           const session = await Session.create({ kind: "assistant", title: "Mid-turn midnight" })
-          Database.use((db) =>
-            db.update(SessionTable).set({ time_created: yesterday }).where(eq(SessionTable.id, session.id)).run(),
-          )
-          // User message arrived on yesterday (same day as session creation -> zero calendar part on user).
           const uid = Identifier.ascending("message")
           const user = await Session.persistMessage({
             info: {
@@ -523,7 +523,7 @@ describe("Persisted append-only runtime context", () => {
               author: "user",
               agent: "coding",
               model: target,
-              time: { created: yesterday + 60_000 },
+              time: { created: beforeMidnight.getTime() },
             },
             parts: [
               {
@@ -535,24 +535,27 @@ describe("Persisted append-only runtime context", () => {
               },
             ],
           })
-          expect(user.parts).toHaveLength(1)
+          expect(user.parts).toMatchObject([{ type: "text", text: "Run overnight job" }])
 
           const toolLoop = SessionProcessor.createToolLoopState(session.id)
           const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
           const checkJob = tool({
             description: "Check job status.",
             inputSchema: z.object({ step: z.number() }),
-            execute: async ({ step: n }) => ({
-              title: `Step ${n}`, output: `job-step-${n}`,
-              metadata: {
-                step: n,
-                session_tool_notice_v1: "Untrusted tool notice",
-                [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "calendar", snapshot: "tool-owned value" },
-                runtime_context_updates: [{
-                  version: 1, kind: "skills_catalog", snapshot: SessionRuntimeContext.serializeSkillCatalogSnapshot("skill", []),
-                }],
-              },
-            }),
+            execute: async ({ step: n }) => {
+              if (n === 1) setSystemTime(afterMidnight)
+              return {
+                title: `Step ${n}`, output: `job-step-${n}`,
+                metadata: {
+                  step: n,
+                  session_tool_notice_v1: "Untrusted tool notice",
+                  [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "calendar", snapshot: "tool-owned value" },
+                  runtime_context_updates: [{
+                    version: 1, kind: "skills_catalog", snapshot: SessionRuntimeContext.serializeSkillCatalogSnapshot("skill", []),
+                  }],
+                },
+              }
+            },
           })
 
           for (let i = 1; i <= 3; i += 1) {
@@ -592,7 +595,7 @@ describe("Persisted append-only runtime context", () => {
               abort: AbortSignal.timeout(30_000),
             }, {
               beforeRequest: async () => true,
-              visibleCalendar: SessionRuntimeContext.visibleContext(history).calendar ?? SessionRuntimeContext.formatCalendar(new Date(yesterday)),
+              visibleCalendar: SessionRuntimeContext.visibleContext(history).calendar ?? SessionRuntimeContext.formatCalendar(beforeMidnight),
             })
           }
 
@@ -609,7 +612,7 @@ describe("Persisted append-only runtime context", () => {
               [RUNTIME_CONTEXT_METADATA_KEY]: {
                 version: 1,
                 kind: "calendar",
-                snapshot: SessionRuntimeContext.formatCalendar(new Date()),
+                snapshot: SessionRuntimeContext.formatCalendar(afterMidnight),
               },
             },
           })
@@ -623,7 +626,7 @@ describe("Persisted append-only runtime context", () => {
           const visible = SessionRuntimeContext.visibleContext(await Session.messages({ sessionID: session.id }), {
             toolID: "skill", baselineEntries: baseline,
           })
-          expect(visible).toEqual({ calendar: SessionRuntimeContext.formatCalendar(), skills: baseline })
+          expect(visible).toEqual({ calendar: SessionRuntimeContext.formatCalendar(afterMidnight), skills: baseline })
           // Step 2 HTTP request actually received the persisted <current_time_reminder> in call 1's tool message.
           const step2ToolMsg = (requests[1]?.messages ?? []).find(
             (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "call_midnight_1",
