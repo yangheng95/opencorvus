@@ -16,7 +16,7 @@ export async function deleteBuildObservationRefs(input: {
       const refName = buildObservationRefName(observationID, phase)
       const result = await runGit(["--git-dir", gitDir, "update-ref", "-d", refName], {
         cwd: input.worktreeDir,
-        timeoutProfile: "fast",
+        timeoutProfile: "default",
       })
       if (result.exitCode !== 0) {
         throw new Error(

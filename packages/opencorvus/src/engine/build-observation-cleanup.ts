@@ -139,29 +139,36 @@ export function renewBuildObservationCleanupActivation(
   })
 }
 
+async function* stdinBytes(bytes: Uint8Array): AsyncIterable<Uint8Array> {
+  yield bytes
+}
+
 async function deleteOwnedRefs(row: BuildObservationCleanupRow, signal: AbortSignal): Promise<void> {
   const prefix = `refs/opencorvus/build-observations/${row.observation_id}/`
   const gitDirArg = `--git-dir=${row.git_dir}`
   const list = await runGit([gitDirArg, "for-each-ref", "--format=%(refname)", prefix], {
     cwd: path.dirname(row.git_dir),
-    timeoutProfile: "fast",
+    timeoutProfile: "default",
     abort: signal,
   })
   if (list.exitCode !== 0) {
     throw new Error(`git for-each-ref ${prefix} failed with exit code ${list.exitCode}: ${list.stderr.toString().trim()}`)
   }
   const refs = list.text().split(/\r?\n/).map((value) => value.trim()).filter(Boolean)
-  for (const refName of refs) {
-    const result = await runGit([gitDirArg, "update-ref", "-d", refName], {
-      cwd: path.dirname(row.git_dir),
-      timeoutProfile: "fast",
-      abort: signal,
-    })
-    if (result.exitCode !== 0) throw new Error(`git update-ref -d ${refName} failed with exit code ${result.exitCode}: ${result.stderr.toString().trim()}`)
+  if (refs.length === 0) return
+  const payload = Buffer.from(refs.map((refName) => `delete ${refName}\0\0`).join(""))
+  const result = await runGit([gitDirArg, "update-ref", "--stdin", "-z"], {
+    cwd: path.dirname(row.git_dir),
+    timeoutProfile: "default",
+    abort: signal,
+    input: stdinBytes(payload),
+  })
+  if (result.exitCode !== 0) {
+    throw new Error(`git update-ref --stdin -z for ${prefix} failed with exit code ${result.exitCode}: ${result.stderr.toString().trim()}`)
   }
   const verify = await runGit([gitDirArg, "for-each-ref", "--format=%(refname)", prefix], {
     cwd: path.dirname(row.git_dir),
-    timeoutProfile: "fast",
+    timeoutProfile: "default",
     abort: signal,
   })
   if (verify.exitCode !== 0 || verify.text().trim()) {

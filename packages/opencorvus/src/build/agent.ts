@@ -909,7 +909,14 @@ export async function pinBuildObservationTree(input: { worktreeDir: string; refN
     await fs.writeFile(excludes, Buffer.concat([Buffer.from(taskCheckpointExcludes), rules]))
     await stageGitSourceEntries({
       cwd: input.worktreeDir, env, timeoutProfile: "default",
-      prefix: ["-c", `core.excludesFile=${excludes}`],
+      prefix: [
+        "-c",
+        `core.excludesFile=${excludes}`,
+        "-c",
+        "core.safecrlf=false",
+        "-c",
+        "advice.addIgnoredFile=false",
+      ],
     })
     for (const args of [
       [
@@ -948,7 +955,7 @@ export async function pinBuildObservationTree(input: { worktreeDir: string; refN
     const updateRef = await runGit(updateRefArgs, {
       cwd: input.worktreeDir,
       env: gitCeilingEnvForWorktree(input.worktreeDir),
-      timeoutProfile: "fast",
+      timeoutProfile: "default",
     })
     requireExecutionContributionGitSuccess(updateRef, updateRefArgs, input.worktreeDir)
     return tree
