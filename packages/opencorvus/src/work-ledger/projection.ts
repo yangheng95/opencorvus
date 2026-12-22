@@ -416,7 +416,7 @@ function workLedgerMissionFromRecord(
     outcome: record.outcome?.kind ?? null,
     productPillar: record.productPillar,
     taskStats: record.taskStats,
-    pendingInteractions: tasks.reduce((count, task) => count + task.pendingInteractions, 0),
+    pendingInteractions: record.pendingInteractions,
     tasks,
   })
 }

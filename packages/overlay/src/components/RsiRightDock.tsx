@@ -21,8 +21,8 @@ function loadRsiGenomePanel() {
 function shortGatewayStatus(connection: string): { label: string; tone: BadgeTone } {
   if (connection !== "online") return { label: t(`titlebar.connection.${connection}`), tone: "neutral" }
   const { reason, hasStagedApproval, hasRunningOperation, activeOpportunityCount, freshness, stale } = rsiDockLiveStatus()
-  if (freshness === "failed") return { label: t(stale ? "rsi.overview_stale" : "rsi.load_failed"), tone: "warn" }
-  if (freshness === "refreshing") return { label: t("rsi.loading"), tone: "neutral" }
+  if (freshness === "failed") return { label: t(stale ? "rsi.gateway.stale" : "rsi.gateway.failed"), tone: "warn" }
+  if (freshness === "refreshing") return { label: t("common.loading"), tone: "neutral" }
   if (hasStagedApproval || reason === "staged_approval_pending") return { label: t("rsi.gateway.review"), tone: "warn" }
   if (hasRunningOperation || reason === "operation_in_flight") return { label: t("rsi.operation.running"), tone: "accent" }
   switch (reason) {

@@ -200,7 +200,7 @@ export namespace Filesystem {
 
   export async function writeAtomic(p: string, content: string | Buffer | Uint8Array, mode?: number): Promise<void> {
     const dir = dirname(p)
-    await mkdir(dir, { recursive: true })
+    await mkdir(dir, { recursive: true, ...(mode === 0o600 ? { mode: 0o700 } : {}) })
     const tmp = temporaryPath(p, "replace")
     try {
       await writeFile(tmp, content, mode ? { mode } : undefined)
@@ -248,7 +248,7 @@ export namespace Filesystem {
     mode?: number,
   ): Promise<boolean> {
     const dir = dirname(p)
-    await mkdir(dir, { recursive: true })
+    await mkdir(dir, { recursive: true, ...(mode === 0o600 ? { mode: 0o700 } : {}) })
     const tmp = temporaryPath(p, "create")
     try {
       await writeFile(tmp, content, mode ? { mode } : undefined)
@@ -479,11 +479,17 @@ export namespace Filesystem {
   }
 
   export function expandHomePrefix(p: string, home?: string): string {
-    return p.startsWith("~/") || p.startsWith("~\\") ? join(home ?? homedir(), p.slice(2)) : p
+    const base = home ?? homedir()
+    if (p === "~") return base
+    if (p.startsWith("~/")) return join(base, p.slice(2))
+    if (p.startsWith("~\\")) {
+      return join(base, process.platform === "win32" ? p.slice(2) : p.slice(2).replaceAll("\\", "/"))
+    }
+    return p
   }
 
   export function resolve(p: string): string {
-    p = p === "~" ? homedir() : expandHomePrefix(p)
+    p = expandHomePrefix(p)
     if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(p)) {
       throw new InvalidDirectoryError({
         value: p,

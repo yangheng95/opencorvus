@@ -134,3 +134,63 @@ test("automatic answers use the same cardinality contract and resolve ordered se
     expect(await ask([["B"], ["B", "A"]])).toEqual([["B"], ["B", "A"]])
   } })
 })
+
+test("single-choice questions with custom answers allowed accept one option plus one custom note and reject conflicting cardinalities", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Single choice with custom note" })
+      let resolveRequest!: (request: Question.Request) => void
+      const requested = new Promise<Question.Request>((resolve) => {
+        resolveRequest = resolve
+      })
+      const stop = Bus.subscribe(Question.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === session.id) resolveRequest(properties)
+      })
+      const result = Question.askAndFormat({
+        sessionID: session.id,
+        questions: [
+          {
+            header: "Format",
+            question: "Which config format do you prefer?",
+            options: [
+              { value: "JSON", label: "JSON", description: "Standard JSON" },
+              { value: "YAML", label: "YAML", description: "Readable YAML" },
+            ],
+          },
+          {
+            header: "Notes",
+            question: "Any additional preference?",
+            options: [{ value: "default", label: "Default", description: "Use defaults" }],
+          },
+        ],
+      })
+      try {
+        const request = await requested
+        await expect(
+          Question.reply({ requestID: request.id, answers: [["JSON", "YAML"], ["default"]] }),
+        ).rejects.toThrow("User answer 1 must select at most one option")
+        await expect(
+          Question.reply({ requestID: request.id, answers: [["YAML", "note 1", "note 2"], ["default"]] }),
+        ).rejects.toThrow("User answer 1 may include at most one custom answer")
+        await expect(
+          Question.reply({ requestID: request.id, answers: [["YAML", "   "], ["default"]] }),
+        ).rejects.toThrow("User answer 1 must provide a non-empty custom answer")
+        await Question.reply({
+          requestID: request.id,
+          answers: [["YAML", "include strict schema comments"], ["custom text only"]],
+        })
+        expect(await result).toEqual({
+          status: "answered",
+          answers: [["YAML", "include strict schema comments"], ["custom text only"]],
+          output:
+            'User answered:\n"Which config format do you prefer?" -> YAML [YAML], "include strict schema comments"\n' +
+            '"Any additional preference?" -> "custom text only"',
+        })
+      } finally {
+        stop()
+      }
+    },
+  })
+}, 30_000)

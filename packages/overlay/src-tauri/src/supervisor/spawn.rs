@@ -46,7 +46,7 @@ fn next_server_port() -> Result<u16, String> {
         .map_err(|err| err.to_string())
 }
 pub(super) fn ensure_sidecar_cwd_dir(sidecar_cwd: &Path) -> Result<(), String> {
-    fs::create_dir_all(sidecar_cwd).map_err(|err| {
+    crate::paths::ensure_private_dir(sidecar_cwd).map_err(|err| {
         format!(
             "failed to create sidecar cwd {}: {err}",
             sidecar_cwd.to_string_lossy()
@@ -57,7 +57,7 @@ pub(super) fn ensure_sidecar_cwd_dir(sidecar_cwd: &Path) -> Result<(), String> {
 /// single per-launch file so startup failures remain observable in event order.
 pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<(Stdio, Stdio), String> {
     let log_dir = path.parent().ok_or("sidecar log path has no parent")?;
-    fs::create_dir_all(log_dir).map_err(|err| {
+    crate::paths::ensure_private_dir(log_dir).map_err(|err| {
         format!(
             "cannot create sidecar log directory {}: {err}",
             log_dir.to_string_lossy()
@@ -68,6 +68,12 @@ pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<(Stdio, Stdio), Strin
         .append(true)
         .open(path)
         .map_err(|err| format!("cannot open sidecar log {}: {err}", path.to_string_lossy()))?;
+    crate::paths::harden_private_file(path).map_err(|err| {
+        format!(
+            "cannot harden sidecar log {}: {err}",
+            path.to_string_lossy()
+        )
+    })?;
     let dup = file.try_clone().map_err(|err| {
         format!(
             "cannot clone sidecar log handle {}: {err}",

@@ -107,6 +107,11 @@ body .sidebar-header.oc-surface-header {
 
 .sidebar-evolution-state {
   grid-column: 3;
+  min-width: 0;
+  max-width: calc(96px * var(--ui-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  justify-self: end;
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   white-space: nowrap;

@@ -97,6 +97,7 @@ export function clearComposerModelProjection(): void {
   beginComposerModelProjection()
   batch(() => {
     setAppStore("composerModel", "")
+    setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
   })
 }
@@ -106,6 +107,7 @@ export function restoreDraftComposerModel(): void {
   beginComposerModelProjection()
   batch(() => {
     setAppStore("composerModel", settingsStore.lastSelectedModel)
+    setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
   })
 }
@@ -148,8 +150,11 @@ export async function projectComposerModelFromSession(
   const owns = () =>
     boardStore.selectEpoch === selectionEpoch && ownsResponse() && ownsComposerModelProjection(signal, target)
   if (!owns()) return { status: "retired" }
-  const issue = appStore.composerModelIssue
-  if (issue) setAppStore("composerModelIssue", { error: issue.error, retrying: true })
+  batch(() => {
+    setAppStore("composerModelLoading", true)
+    const issue = appStore.composerModelIssue
+    if (issue) setAppStore("composerModelIssue", { error: issue.error, retrying: true })
+  })
   let result: Exclude<ComposerModelProjectionResult, { status: "retired" }>
   try {
     // Keep the read alive for its owner, including while a busy server is still validating the project.
@@ -158,9 +163,13 @@ export async function projectComposerModelFromSession(
   } catch (error) {
     result = { status: "failed", error }
   }
-  if (!owns()) return { status: "retired" }
+  if (!owns()) {
+    if (modelProjection?.signal === signal) setAppStore("composerModelLoading", false)
+    return { status: "retired" }
+  }
   batch(() => {
     setAppStore("composerModel", result.status === "ready" ? result.model : "")
+    setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", result.status === "failed" ? { error: result.error, retrying: false } : null)
   })
   if (result.status === "failed") {
@@ -198,8 +207,11 @@ export async function selectComposerModel(model: string): Promise<void> {
   }
   const signal = beginComposerModelProjection()
   const selectionGeneration = ++composerModelSelectionGeneration
-  setAppStore("composerModel", selected)
-  setAppStore("composerModelIssue", previousIssue)
+  batch(() => {
+    setAppStore("composerModel", selected)
+    setAppStore("composerModelLoading", false)
+    setAppStore("composerModelIssue", previousIssue)
+  })
   if (!target) return rememberComposerModel(selected, selectionGeneration, authority)
 
   let savedModel: string

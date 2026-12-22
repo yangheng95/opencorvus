@@ -395,13 +395,35 @@ export namespace Question {
       if (selected.length === 0) {
         invalid(index + 1, "must select an enabled option")
       }
-      if (question.multiple !== true && selected.length !== 1) {
+      const allowCustom = !automatic && question.custom !== false
+      if (question.multiple !== true && !allowCustom && selected.length !== 1) {
         invalid(index + 1, "must select exactly one option")
       }
+      let selectedOptions = 0
+      let customAnswers = 0
       for (const value of selected) {
         const option = question.options.find((candidate) => candidate.value === value)
-        if (option?.disabled || (!option && (automatic || question.custom === false))) {
+        if (option) {
+          if (option.disabled) {
+            invalid(index + 1, `references unavailable option "${value}"`)
+          }
+          selectedOptions += 1
+          continue
+        }
+        if (!allowCustom) {
           invalid(index + 1, `references unavailable option "${value}"`)
+        }
+        if (!value.trim()) {
+          invalid(index + 1, "must provide a non-empty custom answer")
+        }
+        customAnswers += 1
+      }
+      if (question.multiple !== true && allowCustom) {
+        if (selectedOptions > 1) {
+          invalid(index + 1, "must select at most one option")
+        }
+        if (customAnswers > 1) {
+          invalid(index + 1, "may include at most one custom answer")
         }
       }
     })

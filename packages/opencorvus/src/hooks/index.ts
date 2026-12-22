@@ -69,7 +69,7 @@ function parseInlineHooks(hooks: Record<string, unknown> | undefined, source = "
 }
 
 function canonicalProjectKey(directory: string): string {
-  return Filesystem.normalizeForCompare(resolveCanonicalPathSync(directory))
+  return Filesystem.normalizeForCompare(resolveCanonicalPathSync(Filesystem.expandHomePrefix(directory, Global.Path.home)))
 }
 
 function isProjectTrusted(projectDir: string | undefined, trustedProjects?: readonly string[]): boolean {
@@ -370,10 +370,13 @@ async function executeHookCommand(input: {
   }
 
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
-  const cwd = input.entry.cwd
-    ? path.isAbsolute(input.entry.cwd)
-      ? input.entry.cwd
-      : path.resolve(input.projectDir ?? process.cwd(), input.entry.cwd)
+  const rawCwd = input.entry.cwd
+    ? Filesystem.windowsPath(Filesystem.expandHomePrefix(input.entry.cwd, Global.Path.home))
+    : undefined
+  const cwd = rawCwd
+    ? path.isAbsolute(rawCwd)
+      ? path.resolve(rawCwd)
+      : path.resolve(input.projectDir ?? process.cwd(), rawCwd)
     : (input.projectDir ?? process.cwd())
   const env = sanitizeShellEnvironment(process.env, input.entry.env ?? {}, {
     OPENCORVUS_HOOK_EVENT: input.event,

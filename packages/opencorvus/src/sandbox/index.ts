@@ -7,6 +7,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
+import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { disposeHttpResponseBody, fetchHttpResponseOwner, type HttpResponseOwner } from "@/util/http-response-body"
 import { isHttpWebpageUrl } from "@/util/web-url"
@@ -117,24 +118,66 @@ class SandboxNetworkDeniedError extends Error {
   }
 }
 
+function isSyntheticPosixPath(value: string): boolean {
+  return process.platform === "win32" && value.startsWith("/") && !value.startsWith("//")
+}
+
+function joinSandboxPath(base: string, relativePart: string, forcePosixSeparators = false): string {
+  if (isSyntheticPosixPath(base)) {
+    return path.posix.resolve(base, relativePart.replaceAll("\\", "/"))
+  }
+  const normalizedRelative =
+    forcePosixSeparators && process.platform !== "win32" ? relativePart.replaceAll("\\", "/") : relativePart
+  return Filesystem.normalizeWindowsPath(path.resolve(base, normalizedRelative))
+}
+
+function resolveSandboxConfiguredPath(rawPath: string, workspaceRoot: string, homeDir?: string): string {
+  const trimmed = rawPath.trim()
+  if (!trimmed) return ""
+  const effectiveHome = Filesystem.windowsPath(homeDir ?? Global.Path.home)
+  if (trimmed === "~") return effectiveHome
+  if (trimmed.startsWith("~/")) {
+    return joinSandboxPath(effectiveHome, trimmed.slice(2), false)
+  }
+  if (trimmed.startsWith("~\\")) {
+    return joinSandboxPath(effectiveHome, trimmed.slice(2), true)
+  }
+  const translated = Filesystem.windowsPath(trimmed)
+  if (isSyntheticPosixPath(translated)) {
+    return path.posix.normalize(translated)
+  }
+  if (path.isAbsolute(translated)) {
+    return Filesystem.normalizeWindowsPath(path.resolve(translated))
+  }
+  const anchor = Filesystem.windowsPath(workspaceRoot)
+  return joinSandboxPath(anchor, translated, false)
+}
+
+function resolveCanonicalConfiguredPath(rawPath: string, workspaceRoot: string, homeDir?: string): string {
+  const resolved = resolveSandboxConfiguredPath(rawPath, workspaceRoot, homeDir)
+  if (!resolved || isSyntheticPosixPath(resolved)) return resolved
+  return resolveCanonicalPathSync(resolved)
+}
+
 /**
  * Resolve a filesystem path through its nearest existing ancestor using native
  * realpath so symlinks inside the workspace cannot escape sandbox boundaries.
  */
 export function resolveCanonicalPathSync(targetPath: string): string {
-  let current = path.resolve(targetPath)
+  const translated = Filesystem.windowsPath(targetPath)
+  let current = Filesystem.normalizeWindowsPath(path.resolve(translated))
   const missingSegments: string[] = []
   while (true) {
     try {
       const real = fs.realpathSync.native(current)
-      return path.resolve(real, ...missingSegments)
+      return Filesystem.normalizeWindowsPath(path.resolve(real, ...missingSegments))
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined
       if (code !== "ENOENT" && code !== "ENOTDIR") {
         throw error
       }
       const parent = path.dirname(current)
-      if (parent === current) return path.resolve(targetPath)
+      if (parent === current) return Filesystem.normalizeWindowsPath(path.resolve(translated))
       missingSegments.unshift(path.basename(current))
       current = parent
     }
@@ -150,12 +193,19 @@ function isProtectedDotenvPath(targetPath: string): boolean {
   return base === ".env" || (base.startsWith(".env.") && base !== ".env.example" && base !== ".env.sample" && base !== ".env.template")
 }
 
-function collectSensitiveTargets(sensitive: readonly string[]): string[] {
+function collectSensitiveTargets(
+  sensitive: readonly string[],
+  workspaceRoot: string,
+  homeDir?: string,
+): string[] {
   const targets = new Set<string>()
-  for (const blocked of sensitive) {
+  for (const rawBlocked of sensitive) {
+    const blocked = resolveSandboxConfiguredPath(rawBlocked, workspaceRoot, homeDir)
+    if (!blocked) continue
     targets.add(blocked)
+    if (isSyntheticPosixPath(blocked)) continue
     try {
-      const canonicalBlocked = fs.realpathSync.native(blocked)
+      const canonicalBlocked = resolveCanonicalPathSync(blocked)
       if (canonicalBlocked && canonicalBlocked !== blocked) {
         targets.add(canonicalBlocked)
       }
@@ -169,15 +219,19 @@ function collectSensitiveTargets(sensitive: readonly string[]): string[] {
 function resolvedProtectedWorkspacePaths(
   workspaceRoot: string,
   configured?: readonly string[],
+  homeDir?: string,
 ): string[] {
-  const workspace = resolveCanonicalPathSync(workspaceRoot)
+  const translatedWorkspace = Filesystem.windowsPath(workspaceRoot)
+  const workspace = isSyntheticPosixPath(translatedWorkspace)
+    ? path.posix.normalize(translatedWorkspace)
+    : resolveCanonicalPathSync(workspaceRoot)
   const list = configured ?? DEFAULT_PROTECTED_WORKSPACE_SUBPATHS
   const unique = new Set<string>()
   for (const entry of list) {
     const trimmed = entry.trim()
     if (!trimmed) continue
-    const candidate = path.isAbsolute(trimmed) ? resolveCanonicalPathSync(trimmed) : resolveCanonicalPathSync(path.join(workspace, trimmed))
-    unique.add(candidate)
+    const candidate = resolveCanonicalConfiguredPath(trimmed, workspace, homeDir)
+    if (candidate) unique.add(candidate)
   }
   return [...unique]
 }
@@ -189,9 +243,10 @@ function assertFileWriteAllowed(
 ): void {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   if (policy.mode === "full-access") return
-  const anchoredTarget = path.isAbsolute(targetPath)
-    ? targetPath
-    : path.resolve(policy.cwd ?? policy.workspaceRoot, targetPath)
+  const translatedTarget = Filesystem.windowsPath(targetPath)
+  const anchoredTarget = path.isAbsolute(translatedTarget)
+    ? translatedTarget
+    : path.resolve(Filesystem.windowsPath(policy.cwd ?? policy.workspaceRoot), translatedTarget)
   let resolvedTarget: string
   try {
     resolvedTarget = resolveCanonicalPathSync(anchoredTarget)
@@ -199,7 +254,7 @@ function assertFileWriteAllowed(
     const detail = error instanceof Error ? error.message : String(error)
     throw new SandboxWriteDeniedError(
       policy.mode,
-      path.resolve(anchoredTarget),
+      Filesystem.normalizeWindowsPath(path.resolve(anchoredTarget)),
       `OS sandbox policy '${policy.mode}' denies write to unresolvable path ${anchoredTarget}: ${detail}`,
     )
   }
@@ -212,7 +267,8 @@ function assertFileWriteAllowed(
   }
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
   for (const blocked of sensitive) {
-    const resolvedBlocked = resolveCanonicalPathSync(blocked)
+    const resolvedBlocked = resolveCanonicalConfiguredPath(blocked, policy.workspaceRoot, options?.homeDir)
+    if (!resolvedBlocked) continue
     if (Filesystem.contains(resolvedBlocked, resolvedTarget)) {
       throw new SandboxWriteDeniedError(
         policy.mode,
@@ -222,7 +278,7 @@ function assertFileWriteAllowed(
     }
   }
   const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
-  const protectedPaths = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)
+  const protectedPaths = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths, options?.homeDir)
   for (const protectedPath of protectedPaths) {
     if (Filesystem.contains(protectedPath, resolvedTarget)) {
       throw new SandboxWriteDeniedError(
@@ -242,7 +298,9 @@ function assertFileWriteAllowed(
   const allowedRoots = [
     workspace,
     resolveCanonicalPathSync(options?.tmpDir ?? os.tmpdir()),
-    ...policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p)),
+    ...policy.extraWritablePaths
+      .map((p) => resolveCanonicalConfiguredPath(p, policy.workspaceRoot, options?.homeDir))
+      .filter(Boolean),
   ]
   if (allowedRoots.some((root) => Filesystem.contains(root, resolvedTarget))) return
   throw new SandboxWriteDeniedError(
@@ -442,9 +500,12 @@ function escapeSeatbeltString(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
 }
 
-function defaultSensitivePaths(homeDir = os.homedir()): string[] {
+function defaultSensitivePaths(homeDir = Global.Path.home): string[] {
   if (!homeDir) return []
-  return DEFAULT_SENSITIVE_HOME_SUBDIRS.map((sub) => path.join(homeDir, sub))
+  const effectiveHome = Filesystem.windowsPath(homeDir)
+  return DEFAULT_SENSITIVE_HOME_SUBDIRS.map((sub) =>
+    isSyntheticPosixPath(effectiveHome) ? path.posix.join(effectiveHome, sub) : path.join(effectiveHome, sub),
+  )
 }
 
 function detectLinuxLandlock(readFileSyncFn: (p: string, encoding: BufferEncoding) => string): boolean {
@@ -550,8 +611,8 @@ function buildSeatbeltProfile(
   options?: { homeDir?: string; tmpDir?: string; proxyPort?: number },
 ): string {
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
-  const tmpDir = resolveCanonicalPathSync(options?.tmpDir ?? os.tmpdir())
+  const workspace = resolveCanonicalConfiguredPath(policy.workspaceRoot, policy.workspaceRoot, options?.homeDir)
+  const tmpDir = resolveCanonicalConfiguredPath(options?.tmpDir ?? os.tmpdir(), workspace, options?.homeDir)
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
 
   const lines: string[] = [
@@ -562,7 +623,7 @@ function buildSeatbeltProfile(
   ]
 
   if (policy.mode === "workspace-write") {
-    const uniqueProtected = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)
+    const uniqueProtected = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths, options?.homeDir)
     if (uniqueProtected.length > 0) {
       const exclusions = uniqueProtected.map((p) => `(require-not (subpath "${escapeSeatbeltString(p)}"))`).join(" ")
       lines.push(`(allow file-write* (require-all (subpath "${escapeSeatbeltString(workspace)}") ${exclusions}))`)
@@ -572,14 +633,20 @@ function buildSeatbeltProfile(
     } else {
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(workspace)}"))`)
     }
-    const extraWritable = [tmpDir, "/private/tmp", ...policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p))]
+    const extraWritable = [
+      tmpDir,
+      "/private/tmp",
+      ...policy.extraWritablePaths
+        .map((p) => resolveCanonicalConfiguredPath(p, workspace, options?.homeDir))
+        .filter(Boolean),
+    ]
     for (const target of new Set(extraWritable)) {
       if (target === workspace) continue
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(target)}"))`)
     }
   }
 
-  for (const blocked of collectSensitiveTargets(sensitive)) {
+  for (const blocked of collectSensitiveTargets(sensitive, workspace, options?.homeDir)) {
     lines.push(`(deny file-read* (subpath "${escapeSeatbeltString(blocked)}"))`)
     lines.push(`(deny file-write* (subpath "${escapeSeatbeltString(blocked)}"))`)
   }
@@ -607,8 +674,8 @@ function buildBubblewrapArgs(
   },
 ): string[] {
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
-  const cwd = resolveCanonicalPathSync(policy.cwd ?? workspace)
+  const workspace = resolveCanonicalConfiguredPath(policy.workspaceRoot, policy.workspaceRoot, options?.homeDir)
+  const cwd = resolveCanonicalConfiguredPath(policy.cwd ?? workspace, workspace, options?.homeDir)
   const exists = options?.existsSync ?? fs.existsSync
   const isDir =
     options?.isDirectory ??
@@ -639,17 +706,18 @@ function buildBubblewrapArgs(
   if (policy.mode === "workspace-write") {
     args.push("--bind", workspace, workspace)
     for (const extra of policy.extraWritablePaths) {
-      const resolved = resolveCanonicalPathSync(extra)
+      const resolved = resolveCanonicalConfiguredPath(extra, workspace, options?.homeDir)
+      if (!resolved) continue
       args.push("--bind", resolved, resolved)
     }
-    for (const protectedTarget of resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths)) {
+    for (const protectedTarget of resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths, options?.homeDir)) {
       if (exists(protectedTarget)) {
         args.push("--ro-bind", protectedTarget, protectedTarget)
       }
     }
   }
 
-  for (const blocked of collectSensitiveTargets(sensitive)) {
+  for (const blocked of collectSensitiveTargets(sensitive, workspace, options?.homeDir)) {
     if (!exists(blocked)) continue
     if (isDir(blocked)) {
       args.push("--tmpfs", blocked)
@@ -984,14 +1052,24 @@ function policyFingerprint(
   options?: { executionCapsuleActive?: boolean; homeDir?: string },
 ): string {
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  const workspaceRoot = resolveCanonicalPathSync(policy.workspaceRoot)
+  const workspaceRoot = resolveCanonicalConfiguredPath(policy.workspaceRoot, policy.workspaceRoot, options?.homeDir)
   const allowedDomains = [...new Set(policy.allowedDomains.map((d) => normalizeHostname(d)).filter(Boolean))].sort()
-  const extraWritablePaths = [...new Set(policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p)))].sort()
+  const extraWritablePaths = [
+    ...new Set(
+      policy.extraWritablePaths
+        .map((p) => resolveCanonicalConfiguredPath(p, workspaceRoot, options?.homeDir))
+        .filter(Boolean),
+    ),
+  ].sort()
   const protectedWorkspacePaths = [
-    ...new Set(resolvedProtectedWorkspacePaths(workspaceRoot, policy.protectedWorkspaceSubpaths)),
+    ...new Set(resolvedProtectedWorkspacePaths(workspaceRoot, policy.protectedWorkspaceSubpaths, options?.homeDir)),
   ].sort()
   const deniedSensitivePaths = [
-    ...new Set((policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)).map(resolveCanonicalPathSync)),
+    ...new Set(
+      (policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir))
+        .map((p) => resolveCanonicalConfiguredPath(p, workspaceRoot, options?.homeDir))
+        .filter(Boolean),
+    ),
   ].sort()
   const canonical = {
     v: 1,

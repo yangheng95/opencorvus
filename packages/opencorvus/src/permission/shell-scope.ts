@@ -91,7 +91,8 @@ const ENV_VALUE_FLAGS = new Set([
 function unwrapCommandWrappers(tokens: string[]): { executable: string; arguments: string[] } {
   let current = tokens
   while (current.length > 0) {
-    if (current[0] === "env") {
+    const head = normalizeExecutableName(current[0]!)
+    if (head === "env") {
       let index = 1
       while (index < current.length) {
         const token = current[index]!
@@ -113,7 +114,7 @@ function unwrapCommandWrappers(tokens: string[]): { executable: string; argument
       current = current.slice(index)
       continue
     }
-    if (current[0] === "command") {
+    if (head === "command") {
       let index = 1
       let queryOnly = false
       while (index < current.length) {
@@ -143,7 +144,7 @@ function unwrapCommandWrappers(tokens: string[]): { executable: string; argument
 
 const WRITE_REDIRECT_OPERATORS = new Set([">", ">>", ">|", "&>", "&>>", "<>"])
 
-function normalizeExecutableName(executable: string): string {
+export function normalizeExecutableName(executable: string): string {
   const base = executable.replace(/^.*[\\/]/, "").toLowerCase()
   return base.replace(/\.(exe|cmd|bat|ps1)$/i, "")
 }
@@ -569,8 +570,12 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
           node.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))
         ) {
           hasFileWriteRedirect = true
-          const path = target && stripQuotes(target).trim()
-          if (path && path !== "/dev/null" && !path.startsWith("&")) fileWriteRedirectTargets.push(path)
+          const targetPath = target && stripQuotes(target).trim()
+          const isWindowsNullDevice =
+            process.platform === "win32" && Boolean(targetPath && /^(?:\\\\\.\\|\/\/\.\/)?nul$/i.test(targetPath))
+          if (targetPath && targetPath !== "/dev/null" && !isWindowsNullDevice && !targetPath.startsWith("&")) {
+            fileWriteRedirectTargets.push(targetPath)
+          }
         }
         return [
           {

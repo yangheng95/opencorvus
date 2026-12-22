@@ -272,6 +272,11 @@ export async function openMissionSession(
       return false
     }
     setComposerIntent({ productPillar: result.productPillar, conversationTarget: "mission" })
+    void projectComposerModelFromSession(
+      { sessionID: result.sessionID, directory: missionDirectory, authority },
+      () =>
+        owns() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID,
+    )
     await loadConversation(source, {
       scrollIntent: "bottom",
       resetCause: "mission-session-hydrate",
@@ -280,17 +285,13 @@ export async function openMissionSession(
     })
     if (!owns()) return false
     startSSE(source, 0, { directory: missionDirectory, authority, refreshComposerModelOnConnect: false })
-    void projectComposerModelFromSession(
-      { sessionID: result.sessionID, directory: missionDirectory, authority },
-      () =>
-        owns() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID,
-    )
     setPrimaryCenterPanel("mission")
     replaceWorkspaceLocation({ kind: "mission", sessionID: result.sessionID, directory: missionDirectory })
     return true
   } catch (error) {
     if (!owns()) return false
     if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID) {
+      clearComposerModelProjection()
       batch(() => {
         resetConversationProjection({ scrollIntent: "bottom", cause: "mission-session-switch-failed" })
         clearBoard()

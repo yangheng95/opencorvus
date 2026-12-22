@@ -46,7 +46,7 @@ const QuestionListCommand = cmd({
       lines.push([request.id, local("Session", "会话"), request.sessionID].join("  "))
       request.questions.forEach((info, index) => {
         const selection = info.multiple ? local("multiple", "多选") : local("single", "单选")
-        const custom = info.custom ? local(", custom answers allowed", "，可自定义答案") : ""
+        const custom = info.custom !== false ? local(", custom answers allowed", "，可自定义答案") : ""
         lines.push(`  [${index}] ${info.header}: ${info.question}  (${selection}${custom})`)
         for (const option of info.options) {
           const disabled = option.disabled ? local(" (disabled)", "（不可选）") : ""

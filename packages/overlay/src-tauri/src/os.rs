@@ -40,7 +40,11 @@ fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
         .or_else(|| trimmed.strip_prefix("~\\"))
     {
         if let Some(dir) = home {
-            return dir.join(rest).to_string_lossy().to_string();
+            let mut resolved = dir.to_path_buf();
+            for segment in rest.split(['/', '\\']).filter(|segment| !segment.is_empty()) {
+                resolved.push(segment);
+            }
+            return resolved.to_string_lossy().to_string();
         }
     }
     trimmed.to_string()
@@ -634,10 +638,20 @@ mod tests {
     #[test]
     fn expand_home_path_handles_tilde_prefixes() {
         let home = Path::new("/Users/tester");
+        let expected_report = home.join("Desktop").join("report.pdf");
         assert_eq!(expand_home_path("~", Some(home)), "/Users/tester");
+        assert_eq!(expand_home_path("~/", Some(home)), "/Users/tester");
         assert_eq!(
             expand_home_path("~/Desktop/report.pdf", Some(home)),
-            home.join("Desktop/report.pdf").to_string_lossy()
+            expected_report.to_string_lossy()
+        );
+        assert_eq!(
+            expand_home_path("~\\Desktop\\report.pdf", Some(home)),
+            expected_report.to_string_lossy()
+        );
+        assert_eq!(
+            expand_home_path("~//Desktop/report.pdf", Some(home)),
+            expected_report.to_string_lossy()
         );
         assert_eq!(
             expand_home_path("/tmp/report.pdf", Some(home)),

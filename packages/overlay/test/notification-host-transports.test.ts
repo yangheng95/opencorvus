@@ -136,8 +136,25 @@ describe("notification host transports", () => {
     )
   })
 
-  test("Tauri distinguishes denied permission and reports accepted native delivery", async () => {
-    const { HostNotification, invocations } = installNotificationHost("denied")
+  test("browser reports unsupported permission when the Notification Web API is unavailable", async () => {
+    installNotificationHost("default")
+    Reflect.deleteProperty(globalThis, "Notification")
+    Reflect.deleteProperty(globalThis.window as unknown as Record<string, unknown>, "Notification")
+    const browser = createTauriTransport("browser")
+
+    expect(await browser.native({ kind: "notification.permission" })).toBe("unsupported")
+    expect(await browser.native({ kind: "notification.requestPermission" })).toBe("unsupported")
+    expect(await browser.native({ kind: "notification.send", title: "Unsupported" })).toBe(false)
+  })
+
+  test("Tauri routes notification permission and delivery through native Rust commands independently of window.Notification", async () => {
+    let nativePermission: Permission = "denied"
+    const { invocations } = installNotificationHost("denied", async (command) => {
+      if (command === "overlay_notification_permission") return nativePermission
+      if (command === "overlay_notification_request_permission") return nativePermission
+      if (command === "overlay_notification_send") return true
+      throw new Error(`unexpected command: ${command}`)
+    })
     const transport = createTauriTransport("tauri")
 
     await expect(transport.native({ kind: "notification.send", title: "Tagged", tag: "mailbox-tauri" }))
@@ -145,8 +162,11 @@ describe("notification host transports", () => {
     expect(await transport.native({ kind: "notification.permission" })).toBe("denied")
     expect(await transport.native({ kind: "notification.send", title: "Denied" })).toBe(false)
 
-    HostNotification.permission = "granted"
+    // Simulate Windows tauri-plugin-notification init-iife.js poisoning window.Notification.permission = "denied"
+    // and macOS/Linux WebViews where window.Notification is absent: native Rust authority remains decisive.
+    nativePermission = "granted"
     expect(await transport.native({ kind: "notification.permission" })).toBe("granted")
+    Reflect.deleteProperty(globalThis.window as unknown as Record<string, unknown>, "Notification")
     expect(
       await transport.native({
         kind: "notification.send",
@@ -155,6 +175,10 @@ describe("notification host transports", () => {
       }),
     ).toBe(true)
     expect(invocations).toEqual([
+      { command: "overlay_notification_permission", args: undefined },
+      { command: "overlay_notification_permission", args: undefined },
+      { command: "overlay_notification_permission", args: undefined },
+      { command: "overlay_notification_permission", args: undefined },
       {
         command: "overlay_notification_send",
         args: { title: "Mailbox attention", body: "Tauri delivery" },
@@ -163,7 +187,8 @@ describe("notification host transports", () => {
   })
 
   test("Tauri propagates a rejected native toast instead of recording false delivery", async () => {
-    const { invocations } = installNotificationHost("granted", async () => {
+    const { invocations } = installNotificationHost("denied", async (command) => {
+      if (command === "overlay_notification_permission") return "granted"
       throw new Error("Windows toast submission failed")
     })
     const transport = createTauriTransport("tauri")
@@ -176,6 +201,7 @@ describe("notification host transports", () => {
       }),
     ).rejects.toThrow("Windows toast submission failed")
     expect(invocations).toEqual([
+      { command: "overlay_notification_permission", args: undefined },
       {
         command: "overlay_notification_send",
         args: { title: "Mailbox attention", body: "Native failure" },
@@ -184,12 +210,21 @@ describe("notification host transports", () => {
   })
 
   test("both browser and Tauri permission requests preserve the host result", async () => {
-    const { HostNotification } = installNotificationHost("default")
+    let nativeRequestResult: Permission = "granted"
+    const { invocations } = installNotificationHost("default", async (command) => {
+      if (command === "overlay_notification_request_permission") return nativeRequestResult
+      throw new Error(`unexpected command: ${command}`)
+    })
     const browser = createTauriTransport("browser")
     const tauri = createTauriTransport("tauri")
 
     expect(await browser.native({ kind: "notification.requestPermission" })).toBe("default")
-    HostNotification.permission = "granted"
     expect(await tauri.native({ kind: "notification.requestPermission" })).toBe("granted")
+    nativeRequestResult = "denied"
+    expect(await tauri.native({ kind: "notification.requestPermission" })).toBe("denied")
+    expect(invocations).toEqual([
+      { command: "overlay_notification_request_permission", args: undefined },
+      { command: "overlay_notification_request_permission", args: undefined },
+    ])
   })
 })

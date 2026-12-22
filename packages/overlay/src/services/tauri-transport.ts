@@ -1,8 +1,3 @@
-import {
-  isPermissionGranted as tauriIsNotificationPermissionGranted,
-  requestPermission as tauriRequestNotificationPermission,
-} from "@tauri-apps/plugin-notification"
-
 /**
  * tauri-transport — HostTransport implementation for the Tauri overlay
  * window and browser. HTTP requests, ticket-authenticated WebSocket streams
@@ -134,8 +129,8 @@ function webNotificationPermission(): "granted" | "denied" | "default" | "unsupp
   return Notification.permission
 }
 
-async function webRequestNotificationPermission(): Promise<"granted" | "denied" | "default"> {
-  if (!webNotificationApiAvailable()) return "denied"
+async function webRequestNotificationPermission(): Promise<"granted" | "denied" | "default" | "unsupported"> {
+  if (!webNotificationApiAvailable()) return "unsupported"
   return Notification.requestPermission()
 }
 
@@ -649,16 +644,14 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
         line: command.line,
         column: command.column,
       })
-    case "notification.permission": {
-      const granted = await tauriIsNotificationPermissionGranted()
-      if (granted) return "granted"
-      return webNotificationPermission() === "denied" ? "denied" : "default"
-    }
+    case "notification.permission":
+      return invokeTauri("overlay_notification_permission")
     case "notification.requestPermission":
-      return tauriRequestNotificationPermission()
-    case "notification.send":
-      if (!(await tauriIsNotificationPermissionGranted())) return false
+      return invokeTauri("overlay_notification_request_permission")
+    case "notification.send": {
+      if ((await invokeTauri("overlay_notification_permission")) !== "granted") return false
       return invokeTauri("overlay_notification_send", { title: command.title, body: command.body })
+    }
     default: {
       // Exhaustiveness — TypeScript narrows `command` to `never` here.
       // If a new NativeCommand kind is added without a case above, the

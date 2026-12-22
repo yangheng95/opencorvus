@@ -1,4 +1,6 @@
 use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
+#[cfg(any(not(windows), test))]
+use tauri_plugin_notification::PermissionState;
 #[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
 #[cfg(windows)]
@@ -17,8 +19,125 @@ fn windows_notification_identity<'a>(
     Ok((application_id, display_name))
 }
 
+#[cfg(any(windows, test))]
+fn evaluate_windows_notification_permission(
+    global_toast_enabled: Option<u32>,
+    app_enabled: Option<u32>,
+) -> &'static str {
+    if global_toast_enabled == Some(0) || app_enabled == Some(0) {
+        "denied"
+    } else {
+        "granted"
+    }
+}
+
+#[cfg(any(not(windows), test))]
+fn host_permission_from_state(state: PermissionState) -> &'static str {
+    match state {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        PermissionState::Prompt | PermissionState::PromptWithRationale => "default",
+    }
+}
+
 #[cfg(windows)]
-fn send_overlay_system_notification<R: Runtime>(
+fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    const HKEY_CURRENT_USER: *mut c_void = (-2147483647i32 as isize) as *mut c_void;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const ERROR_SUCCESS: u32 = 0;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: *mut c_void,
+            lpsubkey: *const u16,
+            lpvalue: *const u16,
+            dwflags: u32,
+            pdwtype: *mut u32,
+            pvdata: *mut c_void,
+            pcbdata: *mut u32,
+        ) -> u32;
+    }
+
+    let wide_subkey: Vec<u16> = OsStr::new(subkey).encode_wide().chain(Some(0)).collect();
+    let wide_value: Vec<u16> = OsStr::new(value_name)
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide_subkey.as_ptr(),
+            wide_value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Some(data)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn windows_notification_permission(application_id: &str) -> &'static str {
+    let global_toast_enabled = read_hkcu_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
+        "ToastEnabled",
+    );
+    let app_key = format!(
+        r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{application_id}"
+    );
+    let app_enabled = read_hkcu_dword(&app_key, "Enabled");
+    evaluate_windows_notification_permission(global_toast_enabled, app_enabled)
+}
+
+pub(crate) fn notification_permission<R: Runtime>(app: &AppHandle<R>) -> Result<&'static str, String> {
+    #[cfg(windows)]
+    {
+        Ok(windows_notification_permission(
+            app.config().identifier.as_str(),
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let state = app
+            .notification()
+            .permission_state()
+            .map_err(|error| format!("cannot check system notification permission: {error}"))?;
+        Ok(host_permission_from_state(state))
+    }
+}
+
+pub(crate) fn notification_request_permission<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<&'static str, String> {
+    #[cfg(windows)]
+    {
+        Ok(windows_notification_permission(
+            app.config().identifier.as_str(),
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let state = app
+            .notification()
+            .request_permission()
+            .map_err(|error| format!("cannot request system notification permission: {error}"))?;
+        Ok(host_permission_from_state(state))
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn send_overlay_system_notification<R: Runtime>(
     app: &AppHandle<R>,
     title: &str,
     body: Option<&str>,
@@ -42,7 +161,7 @@ fn send_overlay_system_notification<R: Runtime>(
 }
 
 #[cfg(not(windows))]
-fn send_overlay_system_notification<R: Runtime>(
+pub(crate) fn send_overlay_system_notification<R: Runtime>(
     app: &AppHandle<R>,
     title: &str,
     body: Option<&str>,
@@ -116,5 +235,57 @@ mod tests {
             effects.into_inner(),
             ["attention:Informational", "system-notification"]
         );
+    }
+
+    #[test]
+    fn windows_notification_permission_respects_global_and_app_settings() {
+        assert_eq!(evaluate_windows_notification_permission(None, None), "granted");
+        assert_eq!(
+            evaluate_windows_notification_permission(Some(1), None),
+            "granted"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(Some(1), Some(1)),
+            "granted"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(Some(0), None),
+            "denied"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(Some(1), Some(0)),
+            "denied"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(None, Some(0)),
+            "denied"
+        );
+    }
+
+    #[test]
+    fn host_permission_state_maps_every_plugin_permission_variant() {
+        assert_eq!(
+            host_permission_from_state(PermissionState::Granted),
+            "granted"
+        );
+        assert_eq!(
+            host_permission_from_state(PermissionState::Denied),
+            "denied"
+        );
+        assert_eq!(
+            host_permission_from_state(PermissionState::Prompt),
+            "default"
+        );
+        assert_eq!(
+            host_permission_from_state(PermissionState::PromptWithRationale),
+            "default"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_notification_permission_probe_returns_valid_host_state() {
+        let state = windows_notification_permission("ai.opencorvus.overlay");
+        assert!(matches!(state, "granted" | "denied"));
     }
 }

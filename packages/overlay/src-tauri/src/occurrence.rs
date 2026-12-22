@@ -98,7 +98,7 @@ pub(crate) fn prepare_managed_process_occurrence(
     let sequence = NEXT_LAUNCH.fetch_add(1, Ordering::Relaxed);
     let id = format!("process_{parent_pid}_{started_at_ms}_{port}_{sequence}");
     let directory = data_dir.join("process-occurrences");
-    fs::create_dir_all(&directory).map_err(|err| {
+    crate::paths::ensure_private_dir(&directory).map_err(|err| {
         format!(
             "cannot create process occurrence directory {}: {err}",
             directory.to_string_lossy()
@@ -226,6 +226,12 @@ pub(crate) fn write_managed_process_occurrence(
             temporary.to_string_lossy()
         )
     })?;
+    crate::paths::harden_private_file(&temporary).map_err(|err| {
+        format!(
+            "cannot harden process occurrence {}: {err}",
+            temporary.to_string_lossy()
+        )
+    })?;
     replace_file_atomically(&temporary, &occurrence.path)
 }
 
@@ -246,6 +252,8 @@ pub(crate) fn publish_managed_process_occurrence_locator(
     .map_err(|err| err.to_string())?;
     fs::write(&temporary, bytes)
         .map_err(|err| format!("cannot write supervisor locator: {err}"))?;
+    crate::paths::harden_private_file(&temporary)
+        .map_err(|err| format!("cannot harden supervisor locator: {err}"))?;
     replace_file_atomically(&temporary, &target)
 }
 

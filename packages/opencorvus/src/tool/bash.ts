@@ -7,6 +7,7 @@ import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
 
+import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
@@ -475,7 +476,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       if (degradedShellOnHost && parsedWriteRedirectTargets.length > 0) {
         for (const rawTarget of parsedWriteRedirectTargets) {
           if (!rawTarget || /[`$]/.test(rawTarget)) continue
-          const resolvedTarget = path.resolve(cwd, rawTarget)
+          const expandedTarget = Filesystem.windowsPath(Filesystem.expandHomePrefix(rawTarget, Global.Path.home))
+          const resolvedTarget = path.isAbsolute(expandedTarget)
+            ? path.resolve(expandedTarget)
+            : path.resolve(cwd, expandedTarget)
           Sandbox.assertFileWriteAllowed(sandboxPolicy, resolvedTarget)
         }
       }

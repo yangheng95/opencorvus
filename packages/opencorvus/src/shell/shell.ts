@@ -452,8 +452,8 @@ export namespace Shell {
   export function fromEnv(shell: string | undefined, platform: NodeJS.Platform): string | undefined {
     if (!shell) return undefined
     if (platform === "win32") {
-      const base = path.win32.basename(shell).toLowerCase()
-      if (base === "powershell.exe" || base === "pwsh.exe" || base === "cmd.exe") return undefined
+      const base = path.win32.basename(shell).replace(/\.exe$/i, "").toLowerCase()
+      if (base === "powershell" || base === "pwsh" || base === "cmd") return undefined
     }
     return shell
   }

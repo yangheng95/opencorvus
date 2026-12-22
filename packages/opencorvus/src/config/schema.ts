@@ -65,22 +65,27 @@ export function assertProjectOwnedConfigSource(data: unknown, source: string, lo
 
 // Managed settings directory for enterprise deployments (highest priority, admin-controlled)
 // These settings override all user and project settings
-function systemManagedConfigDir(): string {
-  switch (process.platform) {
+function systemManagedConfigDir(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  switch (platform) {
     case "darwin":
       return "/Library/Application Support/opencorvus"
     case "win32":
-      return path.join(process.env.ProgramData || "C:\\ProgramData", "opencorvus")
+      return path.win32.join(env.ProgramData || env.PROGRAMDATA || "C:\\ProgramData", "opencorvus")
     default:
       return "/etc/opencorvus"
   }
 }
 
-export function managedConfigDir() {
-  return process.env.OPENCORVUS_TEST_MANAGED_CONFIG_DIR || systemManagedConfigDir()
+export function managedConfigDir(options?: {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+}): string {
+  const env = options?.env ?? process.env
+  return env.OPENCORVUS_TEST_MANAGED_CONFIG_DIR || systemManagedConfigDir(options?.platform ?? process.platform, env)
 }
-
-export const managedDir = managedConfigDir()
 
 const SecurityPresetSchema = z.enum(["read-only", "auto", "full-access"])
 

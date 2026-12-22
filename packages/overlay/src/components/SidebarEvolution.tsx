@@ -18,8 +18,8 @@ export function SidebarEvolution() {
   const shortStatus = createMemo(() => {
     if (!online()) return t(`titlebar.connection.${connection()}`)
     const current = status()
-    if (current.freshness === "failed") return t(current.stale ? "rsi.overview_stale" : "rsi.load_failed")
-    if (current.freshness === "refreshing") return t("rsi.loading")
+    if (current.freshness === "failed") return t(current.stale ? "rsi.gateway.stale" : "rsi.gateway.failed")
+    if (current.freshness === "refreshing") return t("common.loading")
     if (current.hasStagedApproval || current.reason === "staged_approval_pending") return t("rsi.gateway.review")
     if (current.hasRunningOperation || current.reason === "operation_in_flight") return t("rsi.operation.running")
     switch (current.reason) {
@@ -38,6 +38,14 @@ export function SidebarEvolution() {
     }
   })
 
+  const fullStatus = createMemo(() => {
+    if (!online()) return t(`titlebar.connection.${connection()}`)
+    const current = status()
+    if (current.freshness === "failed") return t(current.stale ? "rsi.overview_stale" : "rsi.load_failed")
+    if (current.freshness === "refreshing") return t("rsi.loading")
+    return shortStatus()
+  })
+
   const statusAttr = createMemo(() => {
     const current = status()
     if (current.hasStagedApproval) return "staged_approval_pending"
@@ -47,7 +55,7 @@ export function SidebarEvolution() {
   })
 
   const description = createMemo(() =>
-    [t("rsi.nav_region_label"), shortStatus(), t(rsiDockOpen() ? "rsi.dock.close" : "rsi.dock.open_hint")].filter(Boolean).join(" · "),
+    [t("rsi.nav_region_label"), fullStatus(), t(rsiDockOpen() ? "rsi.dock.close" : "rsi.dock.open_hint")].filter(Boolean).join(" · "),
   )
 
   return (

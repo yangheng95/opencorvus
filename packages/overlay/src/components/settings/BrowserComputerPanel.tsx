@@ -3,7 +3,7 @@ import type { BrowserExtensionStatus, ConfigGetResponse } from "@opencorvus-ai/s
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
 import { captureApiAuthority } from "../../services/api"
-import { getComputerHealth } from "../../services/computer"
+import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
@@ -111,12 +111,17 @@ export default function BrowserComputerPanel() {
   const dirty = () => otherEdits() || browserMode() !== savedMode()
 
   const [health, { refetch: refetchHealth }] = createResource(
-    () => appStore.connected ? captureApiAuthority() : undefined,
-    async (connected) => {
-      if (!connected) return null
+    () => (appStore.connected && directory() ? { authority: captureApiAuthority(), directory: directory() } : undefined),
+    async (source) => {
+      if (!source) return null
       return await getComputerHealth()
     },
   )
+  const healthSummary = createMemo(() => {
+    if (health.loading || health.error) return null
+    const report = health()
+    return report ? summarizeComputerHealth(report) : null
+  })
 
   createEffect(() => {
     scope()
@@ -458,21 +463,29 @@ export default function BrowserComputerPanel() {
               ? t("automation.computer.driver_health_checking")
               : health.error
                 ? t("automation.computer.driver_health_error", { error: formatErrorSummary(health.error) })
-                : health()
-                  ? t("automation.computer.driver_health_ready", {
-                      version: String(health()?.driver_version ?? "0.12.2"),
-                      platform: String(health()?.platform ?? "native"),
-                    })
+                : healthSummary()
+                  ? healthSummary()!.status === "ok"
+                    ? t("automation.computer.driver_health_ready", {
+                        version: healthSummary()!.version,
+                        platform: healthSummary()!.platform,
+                      })
+                    : t("automation.computer.driver_health_degraded", {
+                        version: healthSummary()!.version,
+                        platform: healthSummary()!.platform,
+                        overall: healthSummary()!.overall,
+                      })
                   : t("automation.computer.driver_health_disconnected")
           }
           align="center"
           actions={
             <div class="automation-settings-panel__health-actions">
               <Show when={!health.loading}>
-                <Badge tone={health.error || !health() ? "warn" : "ok"}>
-                  {health.error || !health()
+                <Badge tone={health.error || !healthSummary() || healthSummary()!.status !== "ok" ? "warn" : "ok"}>
+                  {health.error || !healthSummary()
                     ? t("automation.computer.driver_health_unavailable")
-                    : t("automation.computer.driver_health_ok")}
+                    : healthSummary()!.status === "ok"
+                      ? t("automation.computer.driver_health_ok")
+                      : t("automation.computer.driver_health_attention")}
                 </Badge>
               </Show>
               <Button
@@ -480,7 +493,7 @@ export default function BrowserComputerPanel() {
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={health.loading || !appStore.connected}
+                disabled={health.loading || !appStore.connected || !directory()}
                 onClick={() => void refetchHealth()}
               >
                 {t("automation.computer.driver_health_recheck")}
@@ -488,6 +501,29 @@ export default function BrowserComputerPanel() {
             </div>
           }
         />
+        <Show when={!health.loading && !health.error && healthSummary()?.status === "degraded"}>
+          <Feedback
+            tone="warning"
+            data-ui="settings-computer-health-issues"
+            details={
+              healthSummary()!.issues.length > 0
+                ? healthSummary()!
+                    .issues.map((check) => `[${check.status}] ${check.name}: ${check.message}`)
+                    .join("\n")
+                : undefined
+            }
+          >
+            {healthSummary()!.issues.length > 0
+              ? `${t("automation.computer.driver_health_issues_heading")} ${healthSummary()!
+                  .issues.map((check) => `${check.name} — ${check.message.trim().replace(/[.\u3002]+$/, "")}`)
+                  .join("; ")}`
+              : t("automation.computer.driver_health_degraded", {
+                  version: healthSummary()!.version,
+                  platform: healthSummary()!.platform,
+                  overall: healthSummary()!.overall,
+                })}
+          </Feedback>
+        </Show>
       </SettingsGroup>
 
       <Show when={saveError()}>

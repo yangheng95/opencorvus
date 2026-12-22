@@ -733,7 +733,8 @@
   --transcript-tool-foreground-hover: var(--text-strong);
 }
 
-.subagent-conversation-panel__scroll .msg-work-details > .oc-button[data-ui="work-details-toggle"] {
+.subagent-conversation-panel__scroll .msg-work-details > .oc-button[data-ui="work-details-toggle"],
+.subagent-conversation-panel__scroll .msg-work-details__event > .oc-button[data-ui="work-details-tool-toggle"] {
   font-size: var(--ui-font-caption);
 }
 

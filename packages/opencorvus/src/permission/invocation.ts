@@ -192,11 +192,14 @@ function inputRecord(args: unknown): Record<string, unknown> {
 
 function canonicalPath(candidate: unknown): string | undefined {
   if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined
-  let current = path.isAbsolute(candidate) ? path.resolve(candidate) : path.resolve(Instance.directory, candidate)
+  const translated = Filesystem.windowsPath(candidate)
+  let current = Filesystem.normalizeWindowsPath(
+    path.isAbsolute(translated) ? path.resolve(translated) : path.resolve(Instance.directory, translated),
+  )
   const missingSegments: string[] = []
   while (true) {
     try {
-      return path.resolve(realpathSync.native(current), ...missingSegments)
+      return Filesystem.normalizeWindowsPath(path.resolve(realpathSync.native(current), ...missingSegments))
     } catch (error) {
       const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
       if (code !== "ENOENT" && code !== "ENOTDIR") throw error

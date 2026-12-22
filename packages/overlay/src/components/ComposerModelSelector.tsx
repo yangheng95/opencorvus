@@ -336,6 +336,9 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
   )
   const taskID = createMemo(() => activeTaskID().trim())
   const selectedModel = createMemo(() => appStore.composerModel)
+  const modelLoading = createMemo(
+    () => Boolean(boardStore.selectedSource) && !selectedModel() && (boardStore.taskSwitching || appStore.composerModelLoading),
+  )
   const groups = createMemo(mirrorProviderGroups)
   const modelLabel = createMemo(() => {
     const selected = selectedModel()
@@ -344,7 +347,10 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
         ? appStore.config.model.trim()
         : ""
     const effective = selected || configuredDefault
-    if (!effective) return t(boardStore.selectedSource ? "model_selector.model_choose" : "model_selector.model_inherit")
+    if (!effective) {
+      if (modelLoading()) return t("common.loading")
+      return t(boardStore.selectedSource ? "model_selector.model_choose" : "model_selector.model_inherit")
+    }
     const provider = splitModelID(effective).provider
     const option = groups().find((group) => group.providerID === provider)?.models.find((option) => option.id === effective)
     return option?.displayModelID ?? option?.label ?? effective
@@ -484,7 +490,8 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
         ref={setSlotRef}
         class="composer-model-selector"
         data-ui="composer-model-selector"
-        data-requires-selection={boardStore.selectedSource && !selectedModel() ? "true" : undefined}
+        data-loading={modelLoading() ? "true" : undefined}
+        data-requires-selection={boardStore.selectedSource && !selectedModel() && !modelLoading() ? "true" : undefined}
       >
         <Tooltip.Root disabled={disclosure.open() || !accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
           <Tooltip.Trigger as="div" class="composer-model-usage-trigger">

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>OpenCorvus needs access to your Desktop folder to open workspaces and files you select.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>OpenCorvus needs access to your Documents folder to read and edit project files you work with.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>OpenCorvus needs access to your Downloads folder to save downloaded attachments and open exported files.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>OpenCorvus connects to local or LAN OpenCorvus servers and Model Context Protocol services you configure.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>OpenCorvus uses Apple Events when you explicitly authorize desktop automation or open files in external editors.</string>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>OpenCorvus uses Accessibility permissions to inspect window controls and perform desktop automation actions you authorize.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>OpenCorvus uses Screen Recording permissions to capture window or desktop screenshots during authorized Computer Use sessions.</string>
+</dict>
+</plist>

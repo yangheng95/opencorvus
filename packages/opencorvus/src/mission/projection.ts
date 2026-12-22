@@ -1,6 +1,10 @@
 import { TaskActivityStatus } from "@/engine/model"
 import z from "zod"
 import { listMissionTasks, listTaskRows, pendingInteractionCounts } from "@/engine/store"
+import { isStandaloneInteractionSession } from "@/engine/task-session-lineage"
+import { PermissionLedgerTable } from "@/permission/permission.sql"
+import { Question } from "@/question"
+import { projectSessionTreeSql } from "@/session/tree-sql"
 import {
   MissionStatusSnapshot,
   missionStatusSnapshot,
@@ -10,7 +14,7 @@ import { readTaskStatusFacts } from "@/workbench/board"
 import { SessionStatus } from "@/session"
 import { MissionID, MissionPendingPrompt, ProductPillarSchema } from "./schema"
 import { missionPendingPrompt, type MissionSession } from "./session"
-import { Database } from "@/storage/db"
+import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
 import { currentMissionOutcome, MissionBoardLane, missionBoardProjection } from "./board"
 import { MissionOutcomeFact } from "./completion"
 
@@ -91,11 +95,49 @@ function projectMissionTasks(session: MissionSession): MissionTaskProjectionValu
   })
 }
 
+function pendingMissionSessionInteractionCount(session: Pick<MissionSession, "id" | "projectID">): number {
+  return Database.use((db) => {
+    const treeRows = db.all<{ id: string }>(sql`
+      ${projectSessionTreeSql(sql`SELECT ${session.id} AS id, ${session.projectID} AS project_id`)}
+      SELECT id FROM session_tree
+    `)
+    const standaloneSessionIDs = treeRows
+      .map((row) => row.id)
+      .filter((sessionID) => isStandaloneInteractionSession(sessionID, session.projectID))
+    if (standaloneSessionIDs.length === 0) return 0
+    const pendingPermissions =
+      db
+        .select({ count: sql<number>`COUNT(*)` })
+        .from(PermissionLedgerTable)
+        .where(
+          and(
+            eq(PermissionLedgerTable.event_type, "requested"),
+            eq(PermissionLedgerTable.project_id, session.projectID),
+            inArray(PermissionLedgerTable.session_id, standaloneSessionIDs),
+            isNull(PermissionLedgerTable.task_id),
+            sql`NOT EXISTS (
+              SELECT 1
+              FROM permission_ledger AS decision
+              WHERE decision.decision_slot = ${PermissionLedgerTable.request_id}
+            )`,
+          ),
+        )
+        .get()?.count ?? 0
+    const pendingQuestions = Question.publicationHistory({
+      projectID: session.projectID,
+      sessionIDs: standaloneSessionIDs,
+    }).filter((facts) => !facts.terminal).length
+    return pendingPermissions + pendingQuestions
+  })
+}
+
 export function missionRecord(session: MissionSession): MissionRecordValue {
   const tasks = projectMissionTasks(session)
   const interruptible = SessionStatus.isActive(session.id)
   const pendingByTask = pendingInteractionCounts(tasks.map((task) => task.id))
-  const pendingInteractions = tasks.reduce((total, task) => total + (pendingByTask.get(task.id) ?? 0), 0)
+  const pendingInteractions =
+    pendingMissionSessionInteractionCount(session) +
+    tasks.reduce((total, task) => total + (pendingByTask.get(task.id) ?? 0), 0)
   const board = missionBoardProjection(session, {
     interruptible,
     pendingInteractions,
