@@ -1,4 +1,8 @@
-export { type ToolResultAttachmentTransport, toolResultAttachmentTransport } from "./transform-media"
+export {
+  type ToolResultAttachmentTransport,
+  supportsOpenAICompatibleMultiPartToolImages,
+  toolResultAttachmentTransport,
+} from "./transform-media"
 export {
   OUTPUT_TOKEN_MAX,
   type ToolChoice,

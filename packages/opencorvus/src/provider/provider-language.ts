@@ -35,6 +35,7 @@ import {
   runnableProvider,
 } from "./provider-declarations"
 import { globalStateFor, stateFor } from "./provider-state"
+import { supportsOpenAICompatibleMultiPartToolImages } from "./transform-media"
 
 async function getSDK(
   model: Model,
@@ -61,6 +62,12 @@ async function getSDK(
 
     const baseURL = loadBaseURL(model, options)
     if (baseURL !== undefined) options["baseURL"] = baseURL
+    if (
+      options["supportsMultiPartToolContent"] === undefined &&
+      supportsOpenAICompatibleMultiPartToolImages(model, baseURL)
+    ) {
+      options["supportsMultiPartToolContent"] = true
+    }
     if (model.headers)
       options["headers"] = {
         ...options["headers"],

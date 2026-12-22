@@ -10,6 +10,7 @@ import { iife } from "@/util/iife"
 import { entries } from "@/util/object"
 import { ProviderTransform } from "./transform"
 import { CUSTOM_LOADERS, type CredentialSource, type CustomModelLoader } from "./vendor"
+import { loadBaseURL } from "./provider-fetch"
 import { Plugin } from "../plugin"
 import { dashscopeKey } from "./dashscope"
 import { canonicalDigestSource, containsRuntimeCapability } from "@/util/canonical-digest"
@@ -377,6 +378,14 @@ export async function buildState(
     for (const [modelID, model] of Object.entries(provider.models)) {
       try {
         model.api.id = model.api.id ?? model.id ?? modelID
+        if (
+          providerID === "deepseek" &&
+          typeof provider.options?.baseURL === "string" &&
+          provider.options.baseURL.trim() !== ""
+        ) {
+          const resolvedURL = loadBaseURL(model, provider.options)
+          if (typeof resolvedURL === "string" && resolvedURL.trim() !== "") model.api.url = resolvedURL
+        }
         if (modelID === "gpt-5-chat-latest" || (providerID === "openrouter" && modelID === "openai/gpt-5-chat"))
           delete provider.models[modelID]
         if (model.status === "alpha" && !Flag.OPENCORVUS_ENABLE_EXPERIMENTAL_MODELS) delete provider.models[modelID]

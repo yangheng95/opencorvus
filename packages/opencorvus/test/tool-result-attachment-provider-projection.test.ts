@@ -2,7 +2,8 @@ import { InteractiveArtifactFilePreview } from "../src/interactive-artifact/sche
 import fs from "node:fs/promises"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { describe, expect, test } from "bun:test"
-import type { Provider } from "../src/provider/provider"
+import { Provider } from "../src/provider/provider"
+import { streamText } from "../src/llm/api"
 import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
 import { RequestBudget } from "../src/session/request-budget"
@@ -1397,4 +1398,195 @@ test("generic TSV originals project as full tool text and an admitted text artif
     expect(InteractiveArtifactFilePreview.parse(artifact)).toEqual(artifact)
     expect(await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: source.url, mime })).toEqual({ reference: source, bytes })
   } })
+})
+
+describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () => {
+  const deepseekFlashModel = {
+    ...openAIModel,
+    id: "deepseek-flash",
+    providerID: "deepseek",
+    api: {
+      id: "deepseek-flash",
+      url: "https://api.deepseek.com",
+      npm: "@ai-sdk/openai-compatible",
+    },
+    name: "DeepSeek V4.1 Flash",
+    family: "deepseek",
+    capabilities: {
+      ...openAIModel.capabilities,
+      interleaved: true,
+      input: { text: true, image: true, audio: false, video: false, pdf: false },
+    },
+  } satisfies Provider.Model
+
+  test("projects PNG tool screenshots as image-data for official DeepSeek Flash and preserves unsupported contracts for text-only or custom-proxy routes", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        expect(ProviderTransform.toolResultAttachmentTransport(deepseekFlashModel, "image/png")).toEqual({
+          contentType: "image-data",
+          adapter: "native",
+        })
+
+        const png = await sharp({ create: { width: 12, height: 8, channels: 3, background: "#1e3a8a" } }).png().toBuffer()
+        const ref = await AttachmentStore.write(Instance.project.id, png, "image/png", "canvas.png")
+        const output = await Message.toolResultToModelOutput(
+          { text: "Viewport captured.", attachments: [ref] },
+          deepseekFlashModel,
+          "browser_observe",
+        )
+        expect(output.type).toBe("content")
+        if (output.type !== "content") throw new Error(`Expected content output, received ${output.type}`)
+        expect(output.value.map((part) => part.type)).toEqual(["text", "image-data"])
+        const img = output.value[1]
+        if (img?.type !== "image-data") throw new Error("Expected image-data part")
+        expect(img.mediaType).toBe("image/png")
+        expect(img.data).toBe(png.toString("base64"))
+
+        const deepseekProModel = {
+          ...deepseekFlashModel,
+          id: "deepseek-v4-pro",
+          api: { ...deepseekFlashModel.api, id: "deepseek-v4-pro" },
+          capabilities: {
+            ...deepseekFlashModel.capabilities,
+            input: { ...deepseekFlashModel.capabilities.input, image: false },
+          },
+        } satisfies Provider.Model
+        expect(ProviderTransform.toolResultAttachmentTransport(deepseekProModel, "image/png")).toEqual({
+          contentType: "unsupported",
+          reason: "model deepseek-v4-pro does not declare image input capability",
+        })
+
+        const customProxyModel = {
+          ...deepseekFlashModel,
+          api: { ...deepseekFlashModel.api, url: "https://proxy.example.invalid/v1" },
+        } satisfies Provider.Model
+        expect(ProviderTransform.toolResultAttachmentTransport(customProxyModel, "image/png")).toEqual({
+          contentType: "unsupported",
+          reason: "provider adapter @ai-sdk/openai-compatible has no verified typed image tool-result transport",
+        })
+      },
+    })
+  })
+
+  test("serializes role=tool image_url parts via @ai-sdk/openai-compatible supportsMultiPartToolContent for official DeepSeek Flash", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        let capturedBody = ""
+        const sse = [
+          `data: ${JSON.stringify({ id: "chatcmpl-test", object: "chat.completion.chunk", created: 1, model: "deepseek-flash", choices: [{ index: 0, delta: { role: "assistant", content: "DS-41F" }, finish_reason: "stop" }] })}`,
+          "data: [DONE]",
+          "",
+        ].join("\n\n")
+
+        const config = {
+          provider: {
+            deepseek: {
+              api: "https://api.deepseek.com",
+              npm: "@ai-sdk/openai-compatible",
+              options: {
+                apiKey: "test-deepseek-key",
+                fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+                  capturedBody = typeof init?.body === "string" ? init.body : ""
+                  return new Response(sse, {
+                    status: 200,
+                    headers: { "content-type": "text/event-stream" },
+                  })
+                },
+              },
+              models: {
+                "deepseek-flash": {
+                  id: "deepseek-flash",
+                  name: "DeepSeek V4.1 Flash",
+                  attachment: true,
+                  tool_call: true,
+                  reasoning: true,
+                  interleaved: true,
+                  modalities: { input: ["text", "image"], output: ["text"] },
+                  limit: { context: 1_000_000, output: 393_216 },
+                },
+              },
+            },
+          },
+        }
+
+        const model = await Provider.getModel("deepseek", "deepseek-flash", { config })
+        expect(ProviderTransform.toolResultAttachmentTransport(model, "image/png")).toEqual({
+          contentType: "image-data",
+          adapter: "native",
+        })
+
+        const language = await Provider.getLanguage(model, { config })
+        const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#2563eb" } }).png().toBuffer()
+        const b64 = png.toString("base64")
+        const stream = streamText({
+          model: language,
+          abortSignal: new AbortController().signal,
+          messages: [
+            { role: "user", content: "Read the code in the screenshot." },
+            {
+              role: "assistant",
+              content: [{ type: "tool-call", toolCallId: "call_1", toolName: "browser_observe", input: {} }],
+              providerOptions: { openaiCompatible: { reasoning_content: "Observing screenshot." } },
+            },
+            {
+              role: "tool",
+              content: [
+                {
+                  type: "tool-result",
+                  toolCallId: "call_1",
+                  toolName: "browser_observe",
+                  output: {
+                    type: "content",
+                    value: [
+                      { type: "text", text: "Snapshot captured." },
+                      { type: "image-data", mediaType: "image/png", data: b64 },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        })
+        let reply = ""
+        for await (const part of stream.fullStream) {
+          if (part.type === "text-delta") reply += part.text
+        }
+        expect(reply).toBe("DS-41F")
+
+        const wire = JSON.parse(capturedBody) as {
+          messages: Array<{ role: string; content: unknown }>
+        }
+        const toolMessage = wire.messages.find((msg) => msg.role === "tool")
+        expect(Array.isArray(toolMessage?.content)).toBe(true)
+        const parts = toolMessage?.content as Array<Record<string, unknown>>
+        expect(parts.map((part) => part.type)).toEqual(["text", "image_url"])
+        expect(parts[1]).toEqual({
+          type: "image_url",
+          image_url: { url: `data:image/png;base64,${b64}` },
+        })
+
+        const proxyConfig = {
+          provider: {
+            deepseek: {
+              ...config.provider.deepseek,
+              options: {
+                apiKey: "test-deepseek-key",
+                baseURL: "https://proxy.example.invalid/v1",
+              },
+            },
+          },
+        }
+        const proxyModel = await Provider.getModel("deepseek", "deepseek-flash", { config: proxyConfig })
+        expect(proxyModel.api.url).toBe("https://proxy.example.invalid/v1")
+        expect(ProviderTransform.toolResultAttachmentTransport(proxyModel, "image/png")).toEqual({
+          contentType: "unsupported",
+          reason: "provider adapter @ai-sdk/openai-compatible has no verified typed image tool-result transport",
+        })
+      },
+    })
+  })
 })

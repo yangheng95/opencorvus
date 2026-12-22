@@ -26,6 +26,32 @@ const NATIVE_TOOL_RESULT_MEDIA_ADAPTERS = new Set([
   "@openrouter/ai-sdk-provider",
 ])
 
+const VERIFIED_OPENAI_COMPATIBLE_TOOL_IMAGE_HOSTS = new Set(["api.deepseek.com"])
+
+function isVerifiedOpenAICompatibleToolImageEndpoint(url: unknown): boolean {
+  if (typeof url !== "string") return false
+  const trimmed = url.trim()
+  if (!trimmed) return false
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      VERIFIED_OPENAI_COMPATIBLE_TOOL_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    )
+  } catch {
+    return false
+  }
+}
+
+export function supportsOpenAICompatibleMultiPartToolImages(
+  model: Pick<ProviderModel, "providerID" | "api">,
+  resolvedBaseURL?: unknown,
+): boolean {
+  if (model.api.npm !== "@ai-sdk/openai-compatible") return false
+  if (model.providerID !== "deepseek") return false
+  return isVerifiedOpenAICompatibleToolImageEndpoint(resolvedBaseURL ?? model.api.url)
+}
+
 const OPENAI_RESPONSES_FILE_MIMES = new Set([
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -176,7 +202,10 @@ export function toolResultAttachmentTransport(model: ProviderModel, mime: string
       }
     }
 
-    if (NATIVE_TOOL_RESULT_MEDIA_ADAPTERS.has(model.api.npm)) {
+    if (
+      NATIVE_TOOL_RESULT_MEDIA_ADAPTERS.has(model.api.npm) ||
+      supportsOpenAICompatibleMultiPartToolImages(model)
+    ) {
       return {
         contentType: "image-data",
         adapter: "native",

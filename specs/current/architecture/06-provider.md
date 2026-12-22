@@ -367,7 +367,13 @@ delivery，也不得通过兼容输入、Host 重试或 prompt 顺序指令另�
 不暴露 parallel-call request option，不能伪装为已约束；其他 Provider 保留其显式配置的并行策略。
 该适配器的请求选项与工具签名使用同一个键。取服务名第一个点之前的部分，去掉首尾空白，
 将连字符或下划线紧接的英文小写字母转成大写并去掉对应分隔符。消息和工具部件在发送时
-映射原始服务元数据，保留存储的签名值和服务身份。
+映射原始服务元数据，保留存储的签名值和服务身份。对于 `@ai-sdk/openai-compatible`，
+仅对已验证支持 `role: "tool"` 多段图片内容的官方 DeepSeek 端点（`providerID === "deepseek"`
+且解析后的服务主机为 `api.deepseek.com`）由 `supportsOpenAICompatibleMultiPartToolImages`
+单一事实源同时放行 `toolResultAttachmentTransport` 的 `image-data` 投影并在 `getSDK` 注入
+`supportsMultiPartToolContent: true`；纯文本模型（`capabilities.input.image === false`）、
+泛用 OpenAI 兼容端点以及将 `deepseek` 重定向至自定义代理的路由仍保持显式 `unsupported` 契约，
+避免向未验证网关发送数组型工具结果。
 
 ## Provider 物理容量
 

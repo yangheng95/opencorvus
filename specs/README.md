@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [DeepSeek Flash（`deepseek/deepseek-flash`）工具结果多模态图片传输根因修复与 Browser / Desktop Use 端到端实测方案](records/2026-12/2026-12-23-deepseek-flash-multimodal-tool-images.md)
 - [全界面冗余边线治理与右侧停靠栏（Right Dock）SOTA 功能区布局重构方案](records/2026-12/2026-12-23-borderless-ui-and-sota-right-dock.md)
 - [多操作系统权限安全全链路深度审计、根因修复与全面测试方案](records/2026-12/2026-12-22-comprehensive-multi-os-permission-audit-and-deep-testing.md)
 - [多操作系统存储、通知与系统隐私权限审计及根因修复方案](records/2026-12/2026-12-22-multi-os-storage-notification-and-system-permissions.md)
