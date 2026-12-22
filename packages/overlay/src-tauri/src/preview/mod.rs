@@ -12,7 +12,9 @@ pub(crate) use selection::{
 };
 
 use guest_runtime::BROWSER_PREVIEW_SELECTION_RUNTIME;
-use navigation::parse_browser_preview_navigation_url;
+use navigation::{
+    is_allowed_browser_preview_navigation_url, parse_browser_preview_navigation_url,
+};
 use page_info::{clear_browser_preview_page_info_store, BROWSER_PREVIEW_PAGE_INFO};
 use scope::{
     browser_preview_scope_state, browser_preview_webview_label,
@@ -282,6 +284,7 @@ pub(crate) async fn sync<R: Runtime>(
         tauri::WebviewUrl::External(mount_url),
     )
     .initialization_script_for_all_frames(BROWSER_PREVIEW_SELECTION_RUNTIME)
+    .on_navigation(|url| is_allowed_browser_preview_navigation_url(url))
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     replace_browser_preview_scope(&surface_id, scope_key, true, |_, _| {
         let mutation = (|| -> Result<bool, String> {

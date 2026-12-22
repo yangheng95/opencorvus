@@ -481,9 +481,10 @@ export namespace Filesystem {
   export function expandHomePrefix(p: string, home?: string): string {
     const base = home ?? homedir()
     if (p === "~") return base
-    if (p.startsWith("~/")) return join(base, p.slice(2))
-    if (p.startsWith("~\\")) {
-      return join(base, process.platform === "win32" ? p.slice(2) : p.slice(2).replaceAll("\\", "/"))
+    if (p.startsWith("~/") || p.startsWith("~\\")) {
+      const relative = p.slice(2).replace(/^[\\/]+/, "")
+      if (!relative) return base
+      return join(base, process.platform === "win32" ? relative : relative.replaceAll("\\", "/"))
     }
     return p
   }

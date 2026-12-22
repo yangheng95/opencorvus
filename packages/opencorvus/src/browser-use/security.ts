@@ -1,41 +1,17 @@
+import {
+  isLoopbackHost as isCanonicalLoopbackHost,
+  isPrivateOrLoopbackHost as isCanonicalPrivateOrLoopbackHost,
+} from "@/sandbox/network-proxy"
 import { BrowserUseError, type BrowserUseConfig } from "./protocol"
 
 const ALLOWED_SCHEMES = new Set(["http:", "https:", "about:"])
 
-function stripBrackets(hostname: string): string {
-  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
-}
-
 export function isLoopbackHost(rawHostname: string): boolean {
-  const host = stripBrackets(rawHostname.trim().toLowerCase())
-  if (!host) return false
-  if (host === "localhost" || host.endsWith(".localhost")) return true
-  if (host === "::1" || host === "0:0:0:0:0:0:0:1") return true
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
-  if (!ipv4) return false
-  const octets = ipv4.slice(1).map((segment) => Number(segment))
-  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return false
-  return octets[0] === 127
+  return isCanonicalLoopbackHost(rawHostname)
 }
 
 export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
-  const host = stripBrackets(rawHostname.trim().toLowerCase())
-  if (!host) return true
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true
-  if (host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "::" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
-    return true
-  }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
-  if (!ipv4) return false
-  const octets = ipv4.slice(1).map((segment) => Number(segment))
-  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return true
-  const [a, b] = octets as [number, number, number, number]
-  if (a === 0 || a === 10 || a === 127) return true
-  if (a === 169 && b === 254) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  return false
+  return isCanonicalPrivateOrLoopbackHost(rawHostname)
 }
 
 export function normalizeOrigin(rawUrl: string): string {
@@ -47,16 +23,23 @@ export function normalizeOrigin(rawUrl: string): string {
 export type OriginPolicy = Pick<BrowserUseConfig, "allowed_origins" | "blocked_origins">
 
 // Also embedded in the extension to recheck a tab just before physical attachment.
+// Keep self-contained (no outer helper calls) because ExtensionBundle embeds `.toString()`.
 export function browserOriginDecision(url: URL, policy: OriginPolicy) {
   if (url.href === "about:blank") return "default"
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "")
   const originMatchesRule = (rule: string) => {
     const trimmed = rule.trim().toLowerCase()
     if (!trimmed) return false
     if (trimmed === "*") return true
-    if (trimmed.includes("://")) return URL.canParse(trimmed) && new URL(trimmed).origin === url.origin
-    if (!trimmed.startsWith("*.")) return host === trimmed
-    return host === trimmed.slice(2) || host.endsWith(trimmed.slice(1))
+    if (trimmed.includes("://")) {
+      if (!URL.canParse(trimmed)) return false
+      const parsedRule = new URL(trimmed)
+      const ruleHost = parsedRule.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "")
+      return parsedRule.protocol === url.protocol && parsedRule.port === url.port && ruleHost === host
+    }
+    const ruleHost = trimmed.replace(/^\[|\]$/g, "").replace(/\.+$/, "")
+    if (!ruleHost.startsWith("*.")) return host === ruleHost
+    return host === ruleHost.slice(2) || host.endsWith(ruleHost.slice(1))
   }
   if (policy.blocked_origins.some(originMatchesRule)) return "blocked"
   if (!policy.allowed_origins.length) return "default"

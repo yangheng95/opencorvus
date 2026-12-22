@@ -396,7 +396,8 @@ export namespace AttachmentStore {
     if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
     const { sha, mime } = reference
     const dir = storageDir(project.worktree)
-    await fs.mkdir(dir, { recursive: true })
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+    if (process.platform !== "win32") await fs.chmod(dir, 0o700)
     const abs = path.join(dir, name)
     const metadataAbs = metadataPath(abs)
     // Cancellation ends the wait for ownership. Once admitted, settle the
@@ -423,8 +424,8 @@ export namespace AttachmentStore {
         const failures = removals.flatMap(result => result.status === "rejected" ? [result.reason] : [])
         if (failures.length === 1) throw failures[0]
         if (failures.length) throw new AggregateError(failures, "Attachment pair removal failed")
-        await fs.writeFile(stagingBlob, data, { flag: "wx" })
-        await fs.writeFile(stagingMetadata, JSON.stringify(publication, null, 2), { flag: "wx" })
+        await fs.writeFile(stagingBlob, data, { flag: "wx", mode: 0o600 })
+        await fs.writeFile(stagingMetadata, JSON.stringify(publication, null, 2), { flag: "wx", mode: 0o600 })
         const staged = await inspectPublishedPair({
           projectID, name, abs: stagingBlob, metadataAbs: stagingMetadata, sha, size: data.byteLength,
         })

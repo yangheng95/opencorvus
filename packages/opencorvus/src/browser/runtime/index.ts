@@ -422,7 +422,8 @@ export namespace BrowserRuntime {
       if (reused) return reused
     }
     const executablePath = await findBrowserExecutable(input?.executablePath)
-    await fs.mkdir(userDataDir, { recursive: true })
+    await fs.mkdir(userDataDir, { recursive: true, mode: 0o700 })
+    if (process.platform !== "win32") await fs.chmod(userDataDir, 0o700)
     const child = await NodeProcess.spawn({
       command: { executable: executablePath, args: managedChromeLaunchArgs(userDataDir) },
       ownership: "detached",

@@ -547,7 +547,7 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
     case "expertSquadInstallHandoff.acknowledge":
       return invokeTauri("overlay_expert_squad_install_handoff_acknowledge", { raw: command.raw })
     case "open-url":
-      return invokeTauri("overlay_open_url", { url: command.url })
+      return invokeTauri("overlay_open_url", { url: externalUrl(command.url).href })
     case "open-path":
       return invokeTauri("overlay_open_path", { path: command.path })
     case "file.save":

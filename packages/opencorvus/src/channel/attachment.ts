@@ -3,14 +3,16 @@ import { Identifier } from "@/id/id"
 import { Global } from "@/global"
 import { Config } from "@/config/config"
 import { decodeRawBase64Payload } from "@/session/text-mime"
+import { isLoopbackHost } from "@/sandbox/network-proxy"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 
-const dir = path.join(Global.Path.data, "channel-attachments")
+function attachmentRoot() {
+  return path.join(Global.Path.data, "channel-attachments")
+}
 const lifetime = 1000 * 60 * 60 * 24
-const loopback = new Set(["127.0.0.1", "localhost", "::1"])
 
 function metadataSchema(id: string) {
   return z
@@ -101,10 +103,11 @@ export namespace ChannelAttachment {
     const owner = currentRuntimeProcessOccurrence()
     const identity = Buffer.from(owner.processInstanceID).toString("base64url")
     // Identity is part of the atomic mkdir, including crashes before the first write.
-    const staging = path.join(dir, "." + id + ".staging-" + randomUUID() + "." + owner.pid + "." + identity)
-    await fs.mkdir(staging, { recursive: false })
+    const root = attachmentRoot()
+    const staging = path.join(root, "." + id + ".staging-" + randomUUID() + "." + owner.pid + "." + identity)
+    await fs.mkdir(staging, { recursive: false, mode: 0o700 })
     try {
-      await fs.writeFile(path.join(staging, file), bytes)
+      await fs.writeFile(path.join(staging, file), bytes, { mode: 0o600 })
       await fs.writeFile(
         path.join(staging, "metadata.json"),
         JSON.stringify({
@@ -113,6 +116,7 @@ export namespace ChannelAttachment {
           file,
           expires_at: expires,
         }),
+        { mode: 0o600 },
       )
       await fs.rename(staging, target)
     } catch (cause) {
@@ -177,6 +181,7 @@ export namespace ChannelAttachment {
   // cursor avoids repeatedly inspecting the first live entries in a large store.
   const pageSize = 16
   let cursor: Awaited<ReturnType<typeof fs.opendir>> | undefined
+  let cursorRoot: string | undefined
   let sweep: Promise<number> | undefined
 
   function reconcile(now: number) {
@@ -186,8 +191,18 @@ export namespace ChannelAttachment {
   }
 
   async function reconcilePage(now: number) {
-    await fs.mkdir(dir, { recursive: true })
-    cursor ??= await fs.opendir(dir, { bufferSize: pageSize })
+    const root = attachmentRoot()
+    await fs.mkdir(root, { recursive: true, mode: 0o700 })
+    if (process.platform !== "win32") await fs.chmod(root, 0o700)
+    if (cursor && cursorRoot !== root) {
+      await cursor.close().catch(() => {})
+      cursor = undefined
+      cursorRoot = undefined
+    }
+    if (!cursor) {
+      cursor = await fs.opendir(root, { bufferSize: pageSize })
+      cursorRoot = root
+    }
     const entries: string[] = []
     try {
       for (let i = 0; i < pageSize; i++) {
@@ -195,6 +210,7 @@ export namespace ChannelAttachment {
         if (!item) {
           const completed = cursor
           cursor = undefined
+          cursorRoot = undefined
           await completed.close()
           break
         }
@@ -203,6 +219,7 @@ export namespace ChannelAttachment {
     } catch (error) {
       await cursor?.close().catch(() => {})
       cursor = undefined
+      cursorRoot = undefined
       throw error
     }
     const results = await Promise.allSettled(
@@ -210,7 +227,7 @@ export namespace ChannelAttachment {
         if (name.startsWith("att_") && AttachmentID.safeParse(name).success) return removeExpired(name, now)
         const match = /^\.(att_[\w-]+)\.staging-([a-f0-9-]{36})(?:\.(\d+)\.([\w-]+))?$/.exec(name)
         if (!match || !AttachmentID.safeParse(match[1]).success) return false
-        const target = path.join(dir, name)
+        const target = path.join(root, name)
         if (match[3] && match[4]) {
           const state = observeRuntimeProcessOccurrence({
             pid: Number(match[3]),
@@ -287,7 +304,7 @@ export namespace ChannelAttachment {
   }
 
   function attachmentDirectory(id: string) {
-    return path.join(dir, id)
+    return path.join(attachmentRoot(), id)
   }
 
   function isEnoent(cause: unknown): cause is NodeJS.ErrnoException {
@@ -305,7 +322,7 @@ async function publicUrl() {
   if (!current) return
   try {
     const url = new URL(current)
-    if (loopback.has(url.hostname)) return
+    if (isLoopbackHost(url.hostname)) return
     return trim(url.origin)
   } catch {
     return

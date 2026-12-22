@@ -14,6 +14,7 @@ import { isHttpWebpageUrl } from "@/util/web-url"
 import { which } from "@/util/which"
 import {
   isDomainAllowed,
+  isLoopbackHost,
   isPrivateOrLoopbackHost,
   normalizeHostname,
   startSandboxNetworkProxy,
@@ -136,11 +137,11 @@ function resolveSandboxConfiguredPath(rawPath: string, workspaceRoot: string, ho
   if (!trimmed) return ""
   const effectiveHome = Filesystem.windowsPath(homeDir ?? Global.Path.home)
   if (trimmed === "~") return effectiveHome
-  if (trimmed.startsWith("~/")) {
-    return joinSandboxPath(effectiveHome, trimmed.slice(2), false)
-  }
-  if (trimmed.startsWith("~\\")) {
-    return joinSandboxPath(effectiveHome, trimmed.slice(2), true)
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    const forcePosixSeparators = trimmed.startsWith("~\\")
+    const relativePart = trimmed.slice(2).replace(/^[\\/]+/, "")
+    if (!relativePart) return effectiveHome
+    return joinSandboxPath(effectiveHome, relativePart, forcePosixSeparators)
   }
   const translated = Filesystem.windowsPath(trimmed)
   if (isSyntheticPosixPath(translated)) {
@@ -1122,6 +1123,7 @@ export const Sandbox = {
   posixQuote,
   toPosixShellCommand,
   isDomainAllowed,
+  isLoopbackHost,
   isPrivateOrLoopbackHost,
   normalizeHostname,
   startSandboxNetworkProxy,

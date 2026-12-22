@@ -13,7 +13,7 @@ import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
 import { Vcs } from "../project/vcs"
 import { FileWatcher } from "./watcher"
 import { Event, FILE_INDEX_CACHE_TTL_MS, Info, ListingNode, log } from "./contracts"
-import { isPathAllowed, fileInvalidPath, isMissingPathError, fileNotFound, createIgnoreMatcher, nodeForEntry } from "./paths"
+import { assertAllowedFilePath, isPathAllowed, fileInvalidPath, isMissingPathError, fileNotFound, createIgnoreMatcher, nodeForEntry } from "./paths"
 
 
 const state = createInstanceState(
@@ -123,7 +123,9 @@ export async function list(dir?: string) {
   const exclude = [".git", ".DS_Store"]
   const resolved = dir ? path.join(Instance.directory, dir) : Instance.directory
 
-  if (!(await isPathAllowed(resolved))) {
+  if (dir) {
+    await assertAllowedFilePath({ file: dir, fullPath: resolved })
+  } else if (!(await isPathAllowed(resolved))) {
     throw fileInvalidPath({ path: dir ?? "", message: `Access denied: path escapes project directory` })
   }
 

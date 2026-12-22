@@ -1,4 +1,7 @@
-use super::navigation::{browser_preview_navigation_script, validate_browser_preview_zoom};
+use super::navigation::{
+    browser_preview_navigation_script, is_allowed_browser_preview_navigation_url,
+    validate_browser_preview_zoom,
+};
 use super::page_info::{browser_preview_page_info_store, decode_browser_preview_page_info};
 use super::scope::{
     browser_preview_callback_start_failed, with_browser_preview_scope,
@@ -76,7 +79,7 @@ fn browser_preview_navigation_actions_are_exact() {
 }
 
 #[test]
-fn browser_preview_url_navigation_accepts_only_http_and_https() {
+fn browser_preview_url_navigation_accepts_only_http_and_https_outside_tauri_internal_hosts() {
     assert_eq!(
         parse_browser_preview_navigation_url("https://example.com/path")
             .unwrap()
@@ -89,8 +92,47 @@ fn browser_preview_url_navigation_accepts_only_http_and_https() {
             .as_str(),
         "http://localhost:5173/"
     );
-    assert!(parse_browser_preview_navigation_url("file:///tmp/index.html").is_err());
-    assert!(parse_browser_preview_navigation_url("about:blank").is_err());
+    assert_eq!(
+        parse_browser_preview_navigation_url("http://[::1]:5173/")
+            .unwrap()
+            .as_str(),
+        "http://[::1]:5173/"
+    );
+    for rejected in [
+        "file:///tmp/index.html",
+        "about:blank",
+        "tauri://localhost/",
+        "http://tauri.localhost/",
+        "https://tauri.localhost./",
+        "http://ipc.localhost/invoke",
+        "javascript:alert(1)",
+        "ms-msdt:/id%20PCWDiagnostic",
+    ] {
+        assert!(
+            parse_browser_preview_navigation_url(rejected).is_err(),
+            "expected preview mount/navigate URL to be rejected: {rejected}"
+        );
+    }
+
+    assert!(is_allowed_browser_preview_navigation_url(
+        &tauri::Url::parse("https://example.com/").unwrap()
+    ));
+    assert!(is_allowed_browser_preview_navigation_url(
+        &tauri::Url::parse("about:blank").unwrap()
+    ));
+    for blocked in [
+        "tauri://localhost/",
+        "http://tauri.localhost/",
+        "https://sub.tauri.localhost/",
+        "http://ipc.localhost/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+    ] {
+        assert!(
+            !is_allowed_browser_preview_navigation_url(&tauri::Url::parse(blocked).unwrap()),
+            "expected child webview on_navigation to block: {blocked}"
+        );
+    }
 }
 
 #[test]
