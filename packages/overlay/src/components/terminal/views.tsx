@@ -339,6 +339,22 @@ function TerminalPane(props: TerminalPaneProps) {
               </Show>
             </div>
             <div class="terminal-panel__actions">
+              <Show when={props.onNewTerminal}>
+                {(onNew) => (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone="neutral"
+                    data-ui="terminal-new"
+                    title={t("terminal.new")}
+                    aria-label={t("terminal.new")}
+                    onClick={() => onNew()()}
+                  >
+                    <Icon name="plus" size="compact" />
+                  </Button>
+                )}
+              </Show>
               <Button
                 type="button"
                 variant="ghost"
@@ -352,6 +368,69 @@ function TerminalPane(props: TerminalPaneProps) {
               >
                 <Icon name="panel-right" size="compact" />
               </Button>
+              <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
+                <DropdownMenu.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="terminal-scripts-menu"
+                  disabled={status() === "starting"}
+                  title={t("terminal.run_menu")}
+                  aria-label={t("terminal.run_menu")}
+                >
+                  <Icon name="run" size="compact" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    class="right-dock-menu terminal-panel__scripts-menu"
+                    data-ui="terminal-scripts-list"
+                  >
+                    <TerminalSnippets onRun={runCommandInTerminal} />
+                    <DropdownMenu.Separator />
+                    <Show when={props.project?.scripts.length}>
+                      <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
+                      <For each={props.project?.scripts}>
+                        {(item) => (
+                          <DropdownMenu.Item
+                            as="button"
+                            type="button"
+                            class="right-dock-menu-item terminal-panel__script-item"
+                            data-ui="terminal-script-item"
+                            aria-label={t("terminal.run_script") + " · " + item.name}
+                            title={item.command}
+                            onSelect={() => runCommandInTerminal(`${props.project.runner} run ${item.name}`)}
+                          >
+                            <Icon name="run" size="compact" />
+                            <span class="terminal-panel__script-name">{item.name}</span>
+                            <span class="terminal-panel__script-cmd">{item.command}</span>
+                          </DropdownMenu.Item>
+                        )}
+                      </For>
+                      <DropdownMenu.Separator />
+                    </Show>
+                    <div class="right-dock-menu-heading">{t("terminal.quick_commands")}</div>
+                    <For each={TERMINAL_QUICK_COMMANDS}>
+                      {(item) => (
+                        <DropdownMenu.Item
+                          as="button"
+                          type="button"
+                          class="right-dock-menu-item terminal-panel__script-item"
+                          data-ui="terminal-quick-command"
+                          data-command-id={item.id}
+                          title={item.command}
+                          onSelect={() => runCommandInTerminal(item.command)}
+                        >
+                          <Icon name="terminal" size="compact" />
+                          <span class="terminal-panel__script-name">{t(item.labelKey)}</span>
+                          <span class="terminal-panel__script-cmd">{item.command}</span>
+                        </DropdownMenu.Item>
+                      )}
+                    </For>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
               <Popover.Root
                 open={historyOpen()}
                 onOpenChange={setHistoryOpen}
@@ -459,19 +538,27 @@ function TerminalPane(props: TerminalPaneProps) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                tone={copiedSelection() ? "accent" : "neutral"}
-                data-ui="terminal-copy"
-                data-mode={hasSelection() ? "selection" : "output"}
-                title={t(
-                  copiedSelection() ? "common.copied" : hasSelection() ? "common.copy" : "terminal.copy_recent_output",
-                )}
-                aria-label={t(
-                  copiedSelection() ? "common.copied" : hasSelection() ? "common.copy" : "terminal.copy_recent_output",
-                )}
-                disabled={!outputOwner()}
-                onClick={copyTerminalSelection}
+                tone="neutral"
+                data-ui="terminal-search-toggle"
+                aria-pressed={searchOpen()}
+                title={`${t("terminal.search")} (Ctrl/Cmd+F)`}
+                aria-label={t("terminal.search")}
+                onClick={toggleSearch}
               >
-                <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
+                <Icon name="search" size="compact" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="terminal-send-to-chat"
+                title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
+                aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
+                disabled={!outputOwner()}
+                onClick={sendTerminalToChat}
+              >
+                <Icon name="quotation" size="compact" />
               </Button>
               <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
                 <DropdownMenu.Trigger
@@ -480,77 +567,48 @@ function TerminalPane(props: TerminalPaneProps) {
                   variant="ghost"
                   size="icon"
                   tone="neutral"
-                  data-ui="terminal-scripts-menu"
-                  disabled={status() === "starting"}
-                  title={t("terminal.run_menu")}
-                  aria-label={t("terminal.run_menu")}
+                  data-ui="terminal-more-menu"
+                  title={t("common.more")}
+                  aria-label={t("common.more")}
                 >
-                  <Icon name="run" size="compact" />
+                  <Icon name="more-horizontal" size="compact" />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    class="right-dock-menu terminal-panel__scripts-menu"
-                    data-ui="terminal-scripts-list"
-                  >
-                    <TerminalSnippets onRun={runCommandInTerminal} />
-                    <DropdownMenu.Separator />
-                    <Show when={props.project?.scripts.length}>
-                      <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
-                      <For each={props.project?.scripts}>
-                        {(item) => (
-                          <DropdownMenu.Item
-                            as="button"
-                            type="button"
-                            class="right-dock-menu-item terminal-panel__script-item"
-                            data-ui="terminal-script-item"
-                            aria-label={t("terminal.run_script") + " · " + item.name}
-                            title={item.command}
-                            onSelect={() => runCommandInTerminal(`${props.project.runner} run ${item.name}`)}
-                          >
-                            <Icon name="run" size="compact" />
-                            <span class="terminal-panel__script-name">{item.name}</span>
-                            <span class="terminal-panel__script-cmd">{item.command}</span>
-                          </DropdownMenu.Item>
+                  <DropdownMenu.Content class="right-dock-menu" data-ui="terminal-more-list">
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="terminal-copy"
+                      data-mode={hasSelection() ? "selection" : "output"}
+                      disabled={!outputOwner()}
+                      onSelect={copyTerminalSelection}
+                    >
+                      <Icon name={copiedSelection() ? "check" : "copy"} size="compact" />
+                      <span>
+                        {t(
+                          copiedSelection()
+                            ? "common.copied"
+                            : hasSelection()
+                              ? "common.copy"
+                              : "terminal.copy_recent_output",
                         )}
-                      </For>
-                      <DropdownMenu.Separator />
-                    </Show>
-                    <div class="right-dock-menu-heading">{t("terminal.quick_commands")}</div>
-                    <For each={TERMINAL_QUICK_COMMANDS}>
-                      {(item) => (
-                        <DropdownMenu.Item
-                          as="button"
-                          type="button"
-                          class="right-dock-menu-item terminal-panel__script-item"
-                          data-ui="terminal-quick-command"
-                          data-command-id={item.id}
-                          title={item.command}
-                          onSelect={() => runCommandInTerminal(item.command)}
-                        >
-                          <Icon name="terminal" size="compact" />
-                          <span class="terminal-panel__script-name">{t(item.labelKey)}</span>
-                          <span class="terminal-panel__script-cmd">{item.command}</span>
-                        </DropdownMenu.Item>
-                      )}
-                    </For>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-              <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
-                <DropdownMenu.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  tone="neutral"
-                  data-ui="terminal-font-menu"
-                  title={t("terminal.font_size", { size: sharedTerminalFontSize() })}
-                  aria-label={t("terminal.font_size", { size: sharedTerminalFontSize() })}
-                >
-                  <Icon name="zoom-in" size="compact" />
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content class="right-dock-menu" data-ui="terminal-font-controls">
+                      </span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="terminal-rename"
+                      onSelect={openRename}
+                    >
+                      <Icon name="edit" size="compact" />
+                      <span>{t("terminal.rename")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <div class="right-dock-menu-heading">
+                      {t("terminal.font_size", { size: sharedTerminalFontSize() })}
+                    </div>
                     <DropdownMenu.Item
                       as="button"
                       type="button"
@@ -587,91 +645,34 @@ function TerminalPane(props: TerminalPaneProps) {
                       <span>{t("terminal.font_reset", { size: DEFAULT_TERMINAL_FONT_SIZE })}</span>
                       <kbd class="right-dock-menu-shortcut">Ctrl+0</kbd>
                     </DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="terminal-clear"
+                      onSelect={() => {
+                        bindings.terminal?.clear()
+                        setScrolledUp(false)
+                        bindings.terminal?.focus()
+                      }}
+                    >
+                      <Icon name="delete" size="compact" />
+                      <span>{t("terminal.clear")}</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="right-dock-menu-item"
+                      data-ui="terminal-restart"
+                      onSelect={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
+                    >
+                      <Icon name="refresh" size="compact" />
+                      <span>{t("terminal.restart")}</span>
+                    </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="terminal-send-to-chat"
-                title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
-                aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
-                disabled={!outputOwner()}
-                onClick={sendTerminalToChat}
-              >
-                <Icon name="quotation" size="compact" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="terminal-rename"
-                title={t("terminal.rename")}
-                aria-label={t("terminal.rename")}
-                onClick={openRename}
-              >
-                <Icon name="edit" size="compact" />
-              </Button>
-              <Show when={props.onNewTerminal}>
-                {(onNew) => (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    tone="neutral"
-                    data-ui="terminal-new"
-                    title={t("terminal.new")}
-                    aria-label={t("terminal.new")}
-                    onClick={() => onNew()()}
-                  >
-                    <Icon name="plus" size="compact" />
-                  </Button>
-                )}
-              </Show>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="terminal-search-toggle"
-                aria-pressed={searchOpen()}
-                title={`${t("terminal.search")} (Ctrl/Cmd+F)`}
-                aria-label={t("terminal.search")}
-                onClick={toggleSearch}
-              >
-                <Icon name="search" size="compact" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="terminal-clear"
-                title={t("terminal.clear")}
-                aria-label={t("terminal.clear")}
-                onClick={() => {
-                  bindings.terminal?.clear()
-                  setScrolledUp(false)
-                  bindings.terminal?.focus()
-                }}
-              >
-                <Icon name="delete" size="compact" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="terminal-restart"
-                title={t("terminal.restart")}
-                aria-label={t("terminal.restart")}
-                onClick={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
-              >
-                <Icon name="refresh" size="compact" />
-              </Button>
             </div>
           </header>
         </Portal>
@@ -725,9 +726,9 @@ function TerminalPane(props: TerminalPaneProps) {
           />
           <Button
             type="button"
-            variant={searchCaseSensitive() ? "outline" : "ghost"}
+            variant="ghost"
             size="sm"
-            tone={searchCaseSensitive() ? "accent" : "neutral"}
+            tone="neutral"
             class="terminal-panel__search-flag"
             data-ui="terminal-search-case"
             aria-pressed={searchCaseSensitive()}
@@ -742,9 +743,9 @@ function TerminalPane(props: TerminalPaneProps) {
           </Button>
           <Button
             type="button"
-            variant={searchRegex() ? "outline" : "ghost"}
+            variant="ghost"
             size="sm"
-            tone={searchRegex() ? "accent" : "neutral"}
+            tone="neutral"
             class="terminal-panel__search-flag"
             data-ui="terminal-search-regex"
             aria-pressed={searchRegex()}

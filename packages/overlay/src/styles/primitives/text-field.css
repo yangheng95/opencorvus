@@ -31,7 +31,7 @@
   -webkit-appearance: none;
   width: 100%;
   min-width: 0;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid transparent;
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   color: var(--text-strong);
@@ -48,7 +48,7 @@
 
 .oc-text-field__input:hover:not(:disabled):not(:focus-visible),
 .oc-text-field__textarea:hover:not(:disabled):not(:focus-visible) {
-  border-color: var(--border-hover);
+  border-color: var(--border);
 }
 
 .oc-text-field[data-variant="multiline"] {
@@ -119,7 +119,7 @@
 .oc-text-field__textarea:focus-visible,
 .oc-text-field[data-variant="group"]:focus-within {
   outline: none;
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  border-color: var(--border-hover);
   background: var(--surface-strong);
   box-shadow: var(--oc-control-focus-shadow);
 }
@@ -156,7 +156,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: 0 var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid transparent;
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   box-shadow: none;
@@ -168,11 +168,11 @@
 
 .oc-text-field[data-variant="search"]:hover:not(:focus-within),
 .oc-text-field[data-variant="group"]:hover:not(:focus-within) {
-  border-color: var(--border-hover);
+  border-color: var(--border);
 }
 
 .oc-text-field[data-variant="search"]:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  border-color: var(--border-hover);
   background: var(--surface-strong);
   box-shadow: var(--oc-control-focus-shadow);
 }

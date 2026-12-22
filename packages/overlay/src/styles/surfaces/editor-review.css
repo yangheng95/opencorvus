@@ -56,7 +56,7 @@
   flex: 1;
   min-width: calc(90px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid transparent;
   border-radius: var(--oc-radius-sm);
   background: var(--surface-inset);
   color: var(--text);
@@ -190,7 +190,8 @@
 
 .problem-row {
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: 0;
+  border-radius: var(--oc-radius-sm);
 }
 
 .problem-link {
@@ -257,7 +258,7 @@
 .git-drawers {
   flex: none;
   min-height: 0;
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .git-drawer-tabs,
@@ -274,7 +275,7 @@
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   font-size: var(--ui-font-body);
   color: var(--text);
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   overflow-wrap: anywhere;
 }
 

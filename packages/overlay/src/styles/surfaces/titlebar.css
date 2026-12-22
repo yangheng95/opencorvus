@@ -431,17 +431,17 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
 }
 
 .titlebar-menubar-item-meta {
-  color: var(--text-soft);
+  color: var(--text-muted);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
+  font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
   flex: 0 0 auto;
   max-width: 46%;
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

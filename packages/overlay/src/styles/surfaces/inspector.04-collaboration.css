@@ -770,10 +770,10 @@
   height: calc(44px * var(--ui-scale));
   margin-bottom: var(--ui-gap-xs);
   border-radius: var(--oc-radius-medium);
-  color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+  color: var(--text-soft);
+  background: var(--subtle-2);
+  border: 0;
+  box-shadow: none;
 }
 
 .right-dock-panel-empty strong {

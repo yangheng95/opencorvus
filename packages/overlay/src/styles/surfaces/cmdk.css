@@ -29,7 +29,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0 var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -69,8 +69,8 @@
 .conversation-search-dialog .dialog-form.cmdk-panel > .dialog-header {
   margin: 0;
   padding: var(--ui-gap-lg) var(--ui-gap-2xl);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: transparent;
 }
 
 .conversation-search-footer {
@@ -78,7 +78,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-2xl);
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   background: var(--surface-inset);
 }
 
@@ -179,7 +179,7 @@
   align-items: center;
   gap: var(--ui-gap-md);
   padding-inline: var(--ui-gap-2xl);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .cmdk-control > .oc-combobox-leading-icon {
@@ -195,7 +195,7 @@
 .cmdk-footer {
   flex-shrink: 0;
   padding: var(--ui-gap-md) var(--ui-gap-2xl);
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-muted);
   font-size: var(--ui-font-secondary);
 }
@@ -233,10 +233,10 @@
   justify-content: center;
   min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: 0;
   border-radius: var(--oc-radius-xs);
-  background: var(--surface);
-  color: var(--text-strong);
+  background: var(--subtle-2);
+  color: var(--text-soft);
   box-shadow: none;
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
@@ -309,9 +309,8 @@
 
 .cmdk-item[data-highlighted] .cmdk-item-icon,
 .cmdk-item[data-selected] .cmdk-item-icon {
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-pill-active));
-  color: var(--accent-fg);
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
 }
 
 .cmdk-item[data-group-start][data-highlighted],
@@ -367,15 +366,14 @@
   justify-content: center;
   width: calc(28px * var(--ui-scale));
   height: calc(28px * var(--ui-scale));
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
+  background: var(--subtle-2);
   color: var(--text-muted);
   position: relative;
   z-index: var(--ui-z-raised);
   transition:
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
     color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
@@ -423,16 +421,16 @@
 }
 
 .cmdk-item-shortcut {
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: 0;
   border-radius: var(--oc-radius-xs);
-  background: var(--surface);
-  color: var(--text-soft);
+  background: transparent;
+  color: var(--text-muted);
   box-shadow: none;
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
+  font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-flat);
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
   white-space: nowrap;
 }
 
@@ -515,11 +513,6 @@
   .cmdk-backdrop {
     animation: none;
   }
-}
-
-.cmdk-control:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 @media (forced-colors: active) {

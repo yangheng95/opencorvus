@@ -86,9 +86,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             />
             <Button
               type="button"
-              variant={caseSensitive() ? "solid" : "ghost"}
+              variant="ghost"
               size="icon"
-              tone={caseSensitive() ? "accent" : "neutral"}
+              tone="neutral"
               class="workspace-search-panel__option-btn"
               data-ui="workspace-search-case"
               aria-pressed={caseSensitive()}
@@ -100,9 +100,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
             <Button
               type="button"
-              variant={wholeWord() ? "solid" : "ghost"}
+              variant="ghost"
               size="icon"
-              tone={wholeWord() ? "accent" : "neutral"}
+              tone="neutral"
               class="workspace-search-panel__option-btn"
               data-ui="workspace-search-whole-word"
               aria-pressed={wholeWord()}
@@ -114,9 +114,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
             <Button
               type="button"
-              variant={regex() ? "solid" : "ghost"}
+              variant="ghost"
               size="icon"
-              tone={regex() ? "accent" : "neutral"}
+              tone="neutral"
               class="workspace-search-panel__option-btn"
               data-ui="workspace-search-regex"
               aria-pressed={regex()}
@@ -128,10 +128,12 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
             <Button
               type="button"
-              variant={filtersOpen() || hasFilters() ? "outline" : "ghost"}
+              variant="ghost"
               size="icon"
               tone="neutral"
+              class="workspace-search-panel__option-btn"
               data-ui="workspace-search-filter-toggle"
+              data-has-filters={hasFilters() ? "true" : undefined}
               aria-pressed={filtersOpen()}
               title={t("workspace_search.toggle_files_filter")}
               aria-label={t("workspace_search.toggle_files_filter")}
@@ -162,9 +164,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               </TextField.Root>
               <Button
                 type="button"
-                variant={preserveCase() ? "outline" : "ghost"}
+                variant="ghost"
                 size="icon"
-                tone={preserveCase() ? "accent" : "neutral"}
+                tone="neutral"
                 class="workspace-search-panel__option-btn"
                 data-ui="workspace-search-preserve-case"
                 aria-pressed={preserveCase()}
@@ -227,9 +229,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               </TextField.Root>
               <Button
                 type="button"
-                variant={openEditorsOnly() ? "outline" : "ghost"}
+                variant="ghost"
                 size="sm"
-                tone={openEditorsOnly() ? "accent" : "neutral"}
+                tone="neutral"
                 class="workspace-search-panel__open-editors-btn"
                 data-ui="workspace-search-open-editors"
                 aria-pressed={openEditorsOnly()}

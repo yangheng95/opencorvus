@@ -13,7 +13,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
   color: var(--text);
@@ -95,10 +95,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-3xs);
-  padding: var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  padding: 0;
+  border: 0;
   border-radius: var(--oc-radius-pill);
-  background: var(--chat-canvas);
+  background: transparent;
 }
 
 .right-dock-resizer:focus-visible {
@@ -112,18 +112,33 @@
 }
 
 .right-dock-tabs {
-  --right-dock-control-height: var(--ui-header-control-height);
+  --right-dock-control-height: var(--oc-density-button-height);
 
   flex: 0 0 auto;
-  height: calc(44px * var(--ui-scale));
-  min-height: calc(44px * var(--ui-scale));
-  max-height: calc(44px * var(--ui-scale));
+  height: calc(40px * var(--ui-scale));
+  min-height: calc(40px * var(--ui-scale));
+  max-height: calc(40px * var(--ui-scale));
   display: flex;
   align-items: center;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
+}
+
+.right-dock-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  flex: 0 0 auto;
+}
+
+.right-dock-header-sep {
+  width: var(--oc-border-width);
+  height: calc(14px * var(--ui-scale));
+  margin-inline: var(--ui-gap-3xs);
+  background: var(--divider-soft);
+  flex: 0 0 auto;
 }
 
 .right-dock-tab-strip.oc-tabs {

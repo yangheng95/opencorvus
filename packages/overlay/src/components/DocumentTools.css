@@ -53,7 +53,7 @@
   width: fit-content;
   max-width: calc(100% - 2 * var(--ui-gap-md));
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-md);
@@ -164,9 +164,9 @@
   max-width: 100%;
   max-height: calc(120px * var(--ui-scale));
   overflow: auto;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
-  background: var(--surface);
+  background: var(--surface-inset);
   white-space: normal;
 }
 

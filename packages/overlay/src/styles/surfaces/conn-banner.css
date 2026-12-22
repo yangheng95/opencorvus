@@ -21,7 +21,7 @@
   border-radius: var(--oc-radius-pill);
   background: var(--dialog-bg);
   color: var(--text-strong);
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: 0;
   box-shadow: var(--shadow-lg);
   font-size: var(--ui-font-body);
   pointer-events: auto;
@@ -29,7 +29,6 @@
 
 .conn-banner[data-status="connecting"] {
   background: var(--dialog-bg);
-  border-color: var(--border-strong);
 }
 
 .conn-banner__dot {
@@ -54,8 +53,8 @@
 
 .conn-banner .oc-button {
   flex-shrink: 0;
-  --oc-button-bg: var(--surface);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
 .memory-banner-host {
@@ -169,37 +168,19 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
   min-height: calc(34px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) var(--ui-gap-xs);
   gap: var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: var(--surface-satin);
   color: var(--text-strong);
   box-shadow: var(--shadow-md);
   transition:
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.discovery-bubble-pill[data-tone="ready"] {
-  border-color: color-mix(in srgb, var(--good) 40%, var(--border-strong));
-}
-
-.discovery-bubble-pill[data-tone="activatable"] {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
-}
-
-.discovery-bubble-pill[data-tone="auth"] {
-  border-color: color-mix(in srgb, var(--warn) 40%, var(--border-strong));
-}
-
-.discovery-bubble-pill[data-tone="error"] {
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--border-strong));
 }
 
 .discovery-bubble-pill:hover,
 .discovery-bubble-pill:focus-within,
 .discovery-bubble-pill[data-open="true"] {
-  border-color: var(--border-hover);
   box-shadow: var(--ui-focused-popup-shadow);
 }
 
@@ -363,17 +344,15 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host)
   gap: var(--ui-gap-sm) var(--ui-gap-md);
   flex-wrap: wrap;
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
-  background: var(--surface);
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+  background: var(--subtle-1);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .discovery-banner__row:hover,
 .discovery-banner__row:focus-within {
-  border-color: var(--border-hover);
+  background: var(--subtle-2);
 }
 
 .discovery-banner__row-main {

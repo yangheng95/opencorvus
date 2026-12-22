@@ -17,7 +17,7 @@
   min-height: 0;
   min-width: 0;
   height: 100%;
-  background: var(--surface);
+  background: var(--chat-canvas);
   color: var(--text);
 }
 
@@ -25,10 +25,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: var(--ui-gap-sm);
+  min-height: calc(36px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--chrome);
+  border-bottom: 0;
+  background: var(--chat-canvas);
   flex: 0 0 auto;
   min-width: 0;
 }
@@ -83,7 +85,20 @@
 .terminal-panel__profile-select {
   flex: 0 1 auto;
   max-width: calc(180px * var(--ui-scale, 1));
-  min-width: calc(96px * var(--ui-scale, 1));
+  min-width: calc(88px * var(--ui-scale, 1));
+}
+
+.terminal-panel__profile-select .oc-select-trigger {
+  height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-sm);
+  gap: var(--ui-gap-xs);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.terminal-panel__profile-select .oc-select-trigger:hover:not([data-disabled]):not(:disabled) {
+  background: var(--hover-wash);
 }
 
 @container terminal-panel (width < 480px) {
@@ -125,24 +140,20 @@
 .terminal-panel__actions {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--ui-gap-3xs);
   flex: 0 0 auto;
 }
 
-@container terminal-panel (width < 520px) {
-  .terminal-panel__toolbar {
-    flex-wrap: wrap;
-  }
+.terminal-panel__actions .oc-button[data-size="icon"] {
+  --oc-button-height: var(--oc-density-chip-height);
+  width: var(--oc-density-chip-height);
+  min-width: var(--oc-density-chip-height);
+  color: var(--text-soft);
+}
 
-  .terminal-panel__identity {
-    flex-basis: 9em;
-  }
-
-  .terminal-panel__actions {
-    flex-wrap: wrap;
-    max-width: 100%;
-    gap: 0;
-  }
+.terminal-panel__actions .oc-button[data-size="icon"]:hover:not(:disabled) {
+  color: var(--text-strong);
 }
 
 .terminal-panel__panes {
@@ -183,8 +194,8 @@
   min-height: var(--oc-density-chip-height);
   padding-inline: var(--ui-gap-md) var(--ui-gap-sm);
   color: var(--text-muted);
-  background: var(--chrome);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--chat-canvas);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .terminal-panel__pane-header > span:nth-child(2),
@@ -205,7 +216,7 @@
 
 .terminal-panel__divider {
   position: relative;
-  background: var(--border);
+  background: var(--divider-soft);
   touch-action: none;
   user-select: none;
 }
@@ -242,7 +253,7 @@
 
 .terminal-panel__ports {
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .terminal-panel__port {
@@ -250,7 +261,7 @@
   padding-inline: var(--ui-gap-xs);
   background: var(--surface-inset);
   color: var(--text-soft);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-pill);
 }
 
@@ -324,7 +335,7 @@
 .terminal-panel__command {
   margin-top: var(--ui-gap-xs);
   padding-top: var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .terminal-panel__command-code {
@@ -365,8 +376,8 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
   flex: 0 0 auto;
 }
 
@@ -407,7 +418,7 @@
 
 .terminal-panel__feedback {
   padding: var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   flex: 0 0 auto;
 }
 
@@ -445,15 +456,14 @@
   justify-content: space-between;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--border);
-  background: var(--chrome);
+  border-top: 0;
+  background: var(--chat-canvas);
   font-size: var(--ui-font-caption);
   color: var(--text-soft);
 }
 
 .terminal-panel__exit-banner[data-tone="error"] {
-  border-top-color: color-mix(in srgb, var(--bad) 36%, var(--border));
-  background: color-mix(in srgb, var(--bad) 10%, var(--chrome));
+  background: var(--bad-dim);
   color: var(--bad);
 }
 

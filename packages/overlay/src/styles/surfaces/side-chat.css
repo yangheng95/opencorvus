@@ -21,7 +21,7 @@
   background: var(--surface-inset);
   border-radius: var(--oc-radius-medium);
   color: var(--text-soft);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
 }
 .quotation-chip__content {
   flex: 1;
@@ -62,19 +62,19 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-xs);
-  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
+  background: var(--chat-canvas);
 }
 .side-chat-panel__header > :first-child {
   flex: 1;
   min-width: 0;
 }
 .side-chat-panel__header .oc-select-trigger {
-  border-color: var(--border);
+  border-color: transparent;
   background: var(--surface-inset);
   box-shadow: none;
 }
 .side-chat-panel__header .oc-select-trigger:hover:not([data-disabled]):not(:disabled) {
-  border-color: var(--border-hover);
+  border-color: transparent;
   background: var(--surface-hover);
 }
 .side-chat-panel__header .oc-select-trigger:is([data-expanded], :focus-visible) {
@@ -90,8 +90,8 @@
 .side-chat-panel__hint {
   margin: 0;
   padding: 0 var(--ui-gap-lg) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 50%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
 }
@@ -128,9 +128,9 @@
   height: calc(44px * var(--ui-scale));
   border-radius: var(--oc-radius-large);
   color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 20%, var(--border));
-  box-shadow: var(--shadow-canvas);
+  background: var(--subtle-2);
+  border: 0;
+  box-shadow: none;
 }
 .side-chat-panel__empty-icon .oc-icon {
   color: var(--accent-fg);
@@ -150,8 +150,8 @@
   max-width: calc(300px * var(--ui-scale));
 }
 .side-chat-suggestions > .side-chat-suggestion.oc-button {
-  --oc-button-bg: var(--surface-satin);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-bg: var(--subtle-1);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 
   height: auto;
   min-height: calc(38px * var(--ui-scale));
@@ -160,13 +160,11 @@
   border-radius: var(--oc-radius-medium);
   box-shadow: none;
   text-align: start;
-  transition:
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background-color var(--ui-duration-fast) var(--ui-timing-standard);
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 .side-chat-suggestions > .side-chat-suggestion.oc-button:is(:hover, :focus-visible) {
-  --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 
   box-shadow: none;
 }
@@ -199,7 +197,7 @@
   position: relative;
   margin: var(--ui-gap-lg);
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-2xl);
   background: var(--surface-satin);
   box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);

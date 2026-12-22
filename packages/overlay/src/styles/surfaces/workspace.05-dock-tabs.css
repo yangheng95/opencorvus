@@ -19,7 +19,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
   color: var(--text);
@@ -115,10 +115,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
-  min-height: calc(44px * var(--ui-scale));
+  min-height: calc(40px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-xs) var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
-  background: color-mix(in srgb, var(--surface-satin) 70%, var(--chat-canvas));
+  background: var(--chat-canvas);
 }
 
 .rsi-dock-header__title {
@@ -135,8 +135,8 @@
   width: calc(24px * var(--ui-scale));
   height: calc(24px * var(--ui-scale));
   border-radius: var(--oc-radius-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 30%, var(--border));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 0;
+  background: var(--subtle-2);
   color: var(--accent-fg);
   flex-shrink: 0;
 }
@@ -331,19 +331,19 @@
   --oc-tab-bg: var(--surface-pill-active);
   --oc-tab-color: var(--text-strong);
 
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
   background: var(--surface-pill-active);
-  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+  box-shadow: none;
   font-weight: var(--ui-font-weight-medium);
 }
 
 .right-dock-tab.oc-tab[data-selected] .oc-icon {
-  color: var(--accent-fg);
+  color: var(--text-strong);
 }
 
 .right-dock-tab.oc-tab[data-selected]:hover {
-  background: var(--surface-strong);
+  background: var(--surface-pill-active);
 }
 
 .right-dock-tab.oc-tab:not([data-selected]):is(:hover, :focus-visible) {
@@ -448,8 +448,10 @@
 }
 
 .right-dock-expand.oc-button[aria-pressed="true"] {
-  background: var(--selected-wash);
-  color: var(--accent-fg);
+  --oc-button-bg: var(--surface-pill-active);
+  --oc-button-color: var(--text-strong);
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
 }
 
 .right-dock-tab__close.oc-button {

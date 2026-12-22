@@ -309,7 +309,7 @@
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md);
   box-sizing: border-box;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border-strong) 82%, transparent);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-2xl);
   background: var(--surface);
   box-shadow: var(--shadow-composer);
@@ -320,7 +320,7 @@
 }
 
 .chat-input:hover:not(:focus-within) {
-  border-color: var(--border-hover);
+  border-color: var(--border);
 }
 
 .chat-input:focus-within {
@@ -422,8 +422,9 @@
 .chat-prediction kbd {
   display: inline-block;
   padding-inline: var(--ui-gap-xs);
-  border: 1px solid currentColor;
+  border: 0;
   border-radius: var(--ui-gap-xs);
+  background: var(--subtle-2);
   font: inherit;
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
@@ -451,7 +452,6 @@
   padding-block: var(--ui-gap-3xs);
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
-  box-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-fg);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;

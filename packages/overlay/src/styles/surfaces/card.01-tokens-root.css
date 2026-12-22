@@ -105,7 +105,7 @@ body {
   min-width: max(var(--card-min-inline-size), min(100%, var(--card-sticky-inline-size, calc(0px * var(--ui-scale)))));
   max-width: 100%;
   border-radius: var(--oc-radius-medium);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid transparent;
   background: var(--conversation-card-background);
   margin: var(--card-gap) 0;
   box-shadow: var(--surface-highlight-bevel);
@@ -128,7 +128,7 @@ body {
   gap: var(--ui-gap-lg);
   padding: calc(var(--card-pad-y) + var(--ui-gap-3xs)) calc(var(--card-pad-x) + var(--ui-gap-3xs));
   min-height: calc(42px * var(--ui-scale, 1));
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--card-line-dim) 84%, transparent);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
 }
 
@@ -144,18 +144,19 @@ body {
 }
 
 .card[data-depth="0"] {
-  border-color: var(--border);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  border-color: transparent;
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .card[data-depth="0"][data-kind="tool"] {
   width: var(--conversation-card-inline-size);
 }
 
-/* Corvus Satin flat hover — crisp border focus without heavy shadow transitions. */
+/* Corvus Satin flat hover — tonal surface lift without hard border outlines. */
 .card[data-depth="0"]:hover {
-  border-color: var(--border-hover);
+  border-color: transparent;
+  background: var(--subtle-2);
   transform: none;
 }
 

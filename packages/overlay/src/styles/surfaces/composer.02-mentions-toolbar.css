@@ -586,7 +586,7 @@
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);

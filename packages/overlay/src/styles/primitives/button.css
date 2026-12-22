@@ -115,7 +115,7 @@
  * remain the visible material underneath. */
 .oc-button[data-variant="outline"][data-chrome="context-disclosure"] {
   --oc-button-bg: var(--subtle-1);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-shadow: none;
 }
 
@@ -138,9 +138,17 @@
 }
 
 .oc-button[data-variant="outline"] {
-  --oc-button-bg: var(--surface-satin);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-shadow: none;
+}
+
+.oc-button[data-variant="outline"][data-tone="accent"] {
+  --oc-button-bg: var(--accent-dim);
+}
+
+.oc-button[data-variant="outline"][data-tone="danger"] {
+  --oc-button-bg: var(--bad-dim);
 }
 
 .oc-button[data-variant="ghost"] {
@@ -247,15 +255,15 @@
 
 .oc-button[data-variant="outline"]:not([data-tone="danger"]):hover,
 .oc-button[data-variant="outline"]:not([data-tone="danger"]):focus-visible {
-  --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-bg: var(--subtle-3);
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-shadow: none;
 }
 
 .oc-button[data-variant="outline"][data-chrome="context-disclosure"]:hover,
 .oc-button[data-variant="outline"][data-chrome="context-disclosure"]:focus-visible {
   --oc-button-bg: var(--subtle-3);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-shadow: none;
 }
 
@@ -278,7 +286,7 @@
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"][data-copied="true"] {
   --oc-button-bg: var(--good-dim);
   --oc-button-color: var(--good);
-  --oc-button-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--good) 50%, transparent);
+  --oc-button-shadow: none;
 }
 
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="window-control"]:hover,

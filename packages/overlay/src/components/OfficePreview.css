@@ -76,7 +76,7 @@
 .office-preview__toggle.oc-button[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
 .office-cell {
@@ -222,7 +222,7 @@
 .slide-overview__button[aria-current="page"] {
   background: var(--surface-pill-active);
   color: var(--text-strong);
-  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border-strong);
+  box-shadow: none;
 }
 
 .office-preview__notes {

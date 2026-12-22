@@ -119,7 +119,7 @@
 .file-editor-toolbar-toggle.oc-button[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
 .file-editor-table-preview {
@@ -455,7 +455,7 @@
 }
 
 .file-editor-status-toggle[aria-pressed="true"] {
-  border-color: var(--border);
+  border-color: transparent;
   background: var(--surface-pill-active);
   color: var(--text-strong);
 }
@@ -514,7 +514,7 @@
 .file-editor-code .cm-gutters {
   background: var(--chat-canvas);
   color: var(--text-muted);
-  border-right: var(--oc-border-width) solid var(--border);
+  border-right: 0;
 }
 
 /* Caret, selection, active line and the citation band are owned by the shared
@@ -597,7 +597,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
 }
 
 .file-editor-dialog-path,
@@ -621,7 +621,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
 }
 
 .file-editor-unsaved-dialog .oc-button[data-ui="file-editor-leave-cancel"] {
@@ -647,7 +647,7 @@
   min-height: calc(120px * var(--ui-scale));
   padding: var(--ui-gap-xl);
   border-radius: var(--oc-radius-large);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   background: var(--surface-inset);
   color: var(--text-muted);
   font-size: var(--ui-font-body);
@@ -740,7 +740,7 @@
   flex: 0 0 auto;
   min-height: calc(160px * var(--ui-scale));
   overflow: clip;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-large);
 }
 

@@ -17,7 +17,7 @@
   flex-wrap: wrap;
   gap: var(--ui-gap-sm) var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: var(--chat-canvas);
 }
 
@@ -36,7 +36,7 @@
   height: calc(28px * var(--ui-scale));
   padding: 0 var(--ui-gap-3xs);
   border-radius: var(--oc-radius-xs);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   background: var(--surface-inset);
 }
 
@@ -191,7 +191,7 @@ code .file-link:focus-visible {
   min-height: 0;
   display: flex;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
   box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);

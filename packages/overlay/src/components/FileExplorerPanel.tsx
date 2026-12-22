@@ -20,7 +20,6 @@ import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { SearchField } from "./ui/SearchField"
 import { FileRowContent } from "./ui/FileRow"
-import { SurfaceHeader } from "./ui/SurfaceHeader"
 import { Feedback } from "./ui/Feedback"
 import {
   type ExplorerSelection, type ExplorerRow, EXPLORER_ROW_KEY_SHORTCUTS, SEARCH_LIMIT, type FileExplorerPanelProps,
@@ -493,38 +492,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       />
       <Show when={directory()}>
         <div class="file-explorer-project">
-          <span class="file-explorer-project-label">{t("explorer.project_files")}</span>
-          <strong class="file-explorer-project-name">{projectName()}</strong>
-          <span class="file-explorer-project-directory" title={directory()}>{directory()}</span>
-        </div>
-      </Show>
-      <SurfaceHeader
-        variant="panel"
-        data-ui="file-explorer-toolbar"
-        actions={
-          <>
-            <SearchField
-              inputRef={(element) => { refs.searchInput = element }}
-              inputDataUI="file-explorer-search-input"
-              clearable
-              class="file-explorer-search"
-              value={query()}
-              placeholder={t("explorer.search_placeholder")}
-              ariaKeyShortcuts="Control+f Meta+f"
-              disabled={!directory()}
-              onValueChange={(value) => {
-                refs.pendingFocus = undefined
-                setQuery(value)
-              }}
-              onKeyDown={handleSearchKeyDown}
-              clearDataUI="file-explorer-search-clear"
-            />
+          <strong class="file-explorer-project-name" title={directory()}>{projectName()}</strong>
+          <div class="file-explorer-project-actions">
             <Show when={gitStatusIndex().totalChanged > 0 || changedOnly()}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                tone={changedOnly() ? "accent" : "neutral"}
+                tone="neutral"
                 data-ui="file-explorer-changed-only"
                 aria-pressed={changedOnly()}
                 disabled={!directory()}
@@ -538,7 +513,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             <Show when={activeProjectFilePath()}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
                 tone="neutral"
                 data-ui="file-explorer-locate-active"
@@ -553,7 +528,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             <Show when={hasExpandedSubfolders()}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
                 tone="neutral"
                 data-ui="file-explorer-collapse-all"
@@ -567,7 +542,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             </Show>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon"
               tone="neutral"
               data-ui="file-explorer-refresh"
@@ -584,7 +559,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 tone="neutral"
                 class="file-explorer-new"
@@ -612,9 +587,28 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-          </>
-        }
-      />
+          </div>
+        </div>
+      </Show>
+      <div class="file-explorer-search-bar" data-ui="file-explorer-toolbar">
+        <SearchField
+          inputRef={(element) => { refs.searchInput = element }}
+          inputDataUI="file-explorer-search-input"
+          clearable
+          size="sm"
+          class="file-explorer-search"
+          value={query()}
+          placeholder={t("explorer.search_placeholder")}
+          ariaKeyShortcuts="Control+f Meta+f"
+          disabled={!directory()}
+          onValueChange={(value) => {
+            refs.pendingFocus = undefined
+            setQuery(value)
+          }}
+          onKeyDown={handleSearchKeyDown}
+          clearDataUI="file-explorer-search-clear"
+        />
+      </div>
       <Show when={searchSelection()}>
         {(selection) => (
           <div class="file-explorer-search-selection">
@@ -791,13 +785,6 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         </ContextMenu.Trigger>
         {renderBackgroundContextMenu()}
       </ContextMenu.Root>
-      <Show when={directory()}>
-        <p class="file-explorer-keyboard-hint">
-          {t(deferredQuery() ? "explorer.search_keyboard_hint" : "explorer.keyboard_hint")}
-          <br />
-          {t("explorer.selection_keyboard_hint")}
-        </p>
-      </Show>
     </section>
   )
 }

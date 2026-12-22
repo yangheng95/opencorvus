@@ -184,7 +184,7 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   max-width: 100%;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: 0;
   padding: 0 var(--ui-gap-xs);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
@@ -193,13 +193,11 @@
   cursor: pointer;
   transition:
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
     color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .file-editor-breadcrumb-symbol:is(:hover, :focus-visible) {
   background: var(--surface-hover);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   color: var(--text-strong);
   outline: none;
 }
@@ -287,7 +285,7 @@
 }
 
 .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   overflow: auto;
 }
 
@@ -299,7 +297,7 @@
 
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
     border-top: 0;
-    border-inline-start: var(--oc-border-width) solid var(--border);
+    border-inline-start: var(--oc-border-width) solid var(--divider-soft);
   }
 }
 

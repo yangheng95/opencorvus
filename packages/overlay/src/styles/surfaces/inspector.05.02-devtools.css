@@ -245,8 +245,8 @@
   justify-content: space-between;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-satin);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 
 .browser-preview-viewport-bar__tools {
@@ -260,7 +260,7 @@
   flex: 0 0 auto;
   padding: var(--ui-gap-3xs) var(--ui-gap-xs);
   border-radius: var(--oc-radius-pill);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   background: var(--surface-inset);
   color: var(--text-soft);
   font-family: var(--mono);
@@ -274,7 +274,7 @@
   gap: var(--ui-gap-3xs);
   padding-inline: var(--ui-gap-3xs);
   border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   background: var(--surface-inset);
 }
 

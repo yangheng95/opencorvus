@@ -407,9 +407,9 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             <Show when={isLive() || resolvedSize().widthPx !== null}>
               <Button
                 type="button"
-                variant={viewportRotated() ? "outline" : "ghost"}
+                variant="ghost"
                 size="icon"
-                tone={viewportRotated() ? "accent" : "neutral"}
+                tone="neutral"
                 data-ui="browser-preview-rotate"
                 aria-pressed={viewportRotated()}
                 title={t("browser_preview.viewport.rotate")}

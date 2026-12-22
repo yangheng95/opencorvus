@@ -3,10 +3,10 @@
   min-width: 0;
   margin: var(--ui-gap-lg) 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-large);
   background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  box-shadow: none;
 }
 
 .msg-tool-complete circle {
@@ -25,7 +25,7 @@
   gap: var(--ui-gap-xs) var(--ui-gap-md);
   min-height: calc(48px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
 }
 
@@ -69,7 +69,7 @@
 .msg-artifact__kind {
   flex-shrink: 0;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -230,7 +230,7 @@
   width: 100%;
   margin: var(--ui-gap-md) 0;
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
   color: var(--text-soft);
   background: var(--surface-inset);
@@ -348,7 +348,7 @@
 .pdf-toolbar-toggle.oc-button[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
 .msg-artifact-file__preview-filename {

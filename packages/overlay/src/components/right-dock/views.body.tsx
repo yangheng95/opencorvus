@@ -54,14 +54,14 @@ export function renderDockBody(controller: DockController, props: RightDockProps
               {(quickOpen) => (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="md"
                   tone="neutral"
                   class="right-dock-empty__quick-open"
                   data-ui="right-dock-empty-quick-open"
                   onClick={() => quickOpen()()}
                 >
-                  <Icon name="file-code" size="compact" />
+                  <Icon name="search" size="compact" />
                   <span class="right-dock-empty__quick-open-label">{t("quick_open.title")}</span>
                   <kbd class="right-dock-empty__shortcut">Ctrl+P</kbd>
                 </Button>
@@ -69,9 +69,9 @@ export function renderDockBody(controller: DockController, props: RightDockProps
             </Show>
             <For each={toolGroups()}>
               {(group) => (
-                <section class="right-dock-empty__group">
+                <section class="right-dock-empty__group" data-group={group.id}>
                   <div class="right-dock-empty__group-title">{t(group.labelKey)}</div>
-                  <div class="right-dock-empty__list">
+                  <div class="right-dock-empty__list" data-group={group.id}>
                     <For each={group.items}>
                       {(meta) => (
                         <Button
@@ -100,7 +100,6 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                           <Show when={meta.shortcut}>
                             {(shortcut) => <kbd class="right-dock-empty__shortcut">{shortcut()}</kbd>}
                           </Show>
-                          <Icon class="right-dock-empty__chevron" name="chevron" size="compact" />
                         </Button>
                       )}
                     </For>
@@ -111,7 +110,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
             <Show when={props.canReopenClosedTab()}>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 tone="neutral"
                 class="right-dock-empty__reopen"

@@ -21,11 +21,11 @@
   min-width: 0;
   height: var(--oc-density-control-height);
   padding: 0 var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: var(--oc-border-width) solid transparent;
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-satin);
+  background: var(--surface-inset);
   color: var(--text-strong);
-  box-shadow: var(--shadow-pill);
+  box-shadow: none;
   font: inherit;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
@@ -53,7 +53,7 @@
 
 .oc-select-trigger:hover:not([data-disabled]):not(:disabled),
 .oc-combobox-control:hover:not([data-disabled]) {
-  border-color: var(--border-hover);
+  border-color: transparent;
   background: var(--surface-hover);
 }
 

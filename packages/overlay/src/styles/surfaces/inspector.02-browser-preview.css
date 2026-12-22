@@ -12,8 +12,8 @@
   flex: 0 0 auto;
   display: grid;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: transparent;
 }
 
@@ -23,7 +23,7 @@
   align-items: center;
   gap: var(--oc-border-width);
   padding: var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   box-shadow: none;
@@ -61,16 +61,16 @@
   align-content: start;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--good) 28%, var(--border));
+  border: 0;
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
   color: var(--text);
   font-size: var(--ui-font-body);
 }
 
 .browser-preview-evidence[data-status="failed"] {
-  border-color: color-mix(in srgb, var(--bad) 42%, var(--border));
+  background: var(--bad-dim);
 }
 
 .browser-preview-evidence-header {
@@ -86,7 +86,7 @@
 .browser-preview-evidence code {
   min-width: 0;
   overflow-wrap: anywhere;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-muted);
@@ -115,7 +115,7 @@
   display: flex;
   justify-content: center;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   cursor: zoom-in;
@@ -319,10 +319,10 @@
   justify-items: center;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-2xl);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
   color: var(--text-soft);
   text-align: center;
   font-size: var(--ui-font-body);
@@ -349,8 +349,9 @@
   max-width: 100%;
   display: block;
   overflow-wrap: anywhere;
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--surface);
+  border: 0;
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
   color: var(--text-muted);
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
   font-family: var(--mono);

@@ -19,7 +19,7 @@
 
 .permission-records,
 .permission-operation {
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .permission-records > .permission-records-trigger,
@@ -81,7 +81,7 @@
 
 .permission-records-body .s-empty {
   padding: var(--ui-gap-xl) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -92,7 +92,7 @@
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -121,7 +121,7 @@
 
 .permission-grants {
   padding: var(--ui-gap-md) 0;
-  border-bottom: var(--oc-border-width) solid var(--border);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .permission-record-hint {
@@ -207,10 +207,10 @@
 
 .s-group:has(> .s-section-head) > .s-group-body {
   padding-inline: var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .s-section-head {
@@ -219,8 +219,8 @@
   justify-content: space-between;
   gap: var(--ui-gap-lg);
   flex-wrap: wrap;
-  padding-bottom: var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding-bottom: var(--ui-gap-xs);
+  border-bottom: 0;
 }
 
 .s-section-copy {
@@ -328,7 +328,7 @@ button.s-row:focus-visible {
    * height and so it cleanly disappears under :hover wash. The
    * vertical offset routes through --ui-scale (per surface guard
    * convention) so the divider still reads as 1px on every density. */
-  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--border);
+  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--divider-soft);
 }
 
 .s-row-leading {

@@ -212,7 +212,7 @@
   overflow-y: auto;
   margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
   padding: var(--settings-content-inset);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
   box-shadow: var(--shadow-canvas), var(--surface-highlight-bevel);
@@ -346,7 +346,7 @@
   justify-content: space-between;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -391,10 +391,10 @@
 
 .config-tab-panel[data-config-panel="skill"] .skill-market-group > .s-group-body {
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .config-tab-panel[data-config-panel="skill"] .extension-settings-group[data-skill-drop-active] .extension-settings-body {
@@ -476,14 +476,14 @@
 
 .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface {
   padding-inline: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface:has(> #mcpList > .empty-hint:only-child) {
-  border-style: solid;
+  border: 0;
   background: var(--surface-inset);
   box-shadow: none;
 }

@@ -7,7 +7,7 @@
   gap: var(--ui-gap-lg);
   min-width: 0;
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-medium);
   background: var(--oc-feedback-fill);
   box-shadow: none;
@@ -64,7 +64,7 @@
 
 .oc-feedback__actions .oc-button[data-variant="outline"] {
   --oc-button-bg: var(--surface);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-border: var(--oc-border-width) solid transparent;
 }
 
 .oc-feedback__details > .oc-disclosure__trigger {
@@ -77,7 +77,7 @@
 .oc-feedback__diagnostic {
   margin-top: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--surface) 76%, transparent);
   color: var(--text-soft);
