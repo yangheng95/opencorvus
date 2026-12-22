@@ -15,6 +15,7 @@
 - [`v0.3.6`（`36efe9329`）深度全表面可见桌面端 GUI 与真实 OpenAI 算法端到端验证方案](2026-12-22-v0-3-6-deep-surface-and-algorithm-e2e-verification.md)
 - [Post-Wave 66（v0.3.5 / `e4b302346`）全链路算法与可见桌面端 GUI 端到端验证与缺陷修复方案](2026-12-22-post-wave66-v0-3-5-e2e-gui-and-algorithm-verification.md)
 - [OpenCorvus 0.3.6 正式版发布](2026-12-22-release-0.3.6.md)
+- [桌面端自动更新通道与 0.3.1-beta 在线升级](2026-12-22-desktop-update-channels.md)
 
 - [共享工作区剩余 191 项复核与 0.3.4 发布](2026-12-21-remaining-changes-release-0.3.4.md)
 

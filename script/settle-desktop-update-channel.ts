@@ -4,12 +4,8 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { tmpdir } from "node:os"
 import { compare } from "semver"
-import { desktopUpdateChannel, desktopUpdateChannelTag, type DesktopUpdateChannel } from "./desktop-update-channel"
-import {
-  DesktopUpdateManifestValidationError,
-  parseDesktopUpdateManifest,
-  type DesktopUpdateManifest,
-} from "./desktop-update-manifest"
+import { desktopUpdateAudiences, desktopUpdateChannelTag, type DesktopUpdateChannel } from "./desktop-update-channel"
+import { DesktopUpdateManifestValidationError, parseDesktopUpdateManifest } from "./desktop-update-manifest"
 import { releaseVersionMetadata } from "./release-version"
 
 export type DesktopChannelSettlement = {
@@ -27,7 +23,6 @@ export interface DesktopChannelAuthority {
 export class DesktopChannelSettlementError extends Error {
   constructor(
     readonly code:
-      | "desktop_channel_mismatch"
       | "desktop_channel_version_conflict"
       | "desktop_channel_api_failure"
       | "desktop_channel_invalid_manifest"
@@ -39,28 +34,24 @@ export class DesktopChannelSettlementError extends Error {
   }
 }
 
-function manifest(text: string, repository: string, channel: DesktopUpdateChannel): DesktopUpdateManifest {
+type PublishedManifest = { version: string; text: string }
+
+function manifest(text: string, repository: string, channel?: DesktopUpdateChannel): PublishedManifest {
   try {
-    return parseDesktopUpdateManifest(text, { repository, channel })
+    const { version } = parseDesktopUpdateManifest(text, { repository, channel })
+    return { version, text }
   } catch (error) {
     if (!(error instanceof DesktopUpdateManifestValidationError)) throw error
     throw new DesktopChannelSettlementError("desktop_channel_invalid_manifest", error.message)
   }
 }
 
-export async function settleDesktopUpdateChannel(
-  input: { version: string; channel: DesktopUpdateChannel; repository: string; candidate: string },
-  authority: DesktopChannelAuthority,
-): Promise<DesktopChannelSettlement> {
+export async function settleDesktopUpdateChannels(
+  input: { version: string; repository: string; candidate: string },
+  authorities: Record<DesktopUpdateChannel, DesktopChannelAuthority>,
+): Promise<DesktopChannelSettlement[]> {
   const version = releaseVersionMetadata(input.version).version
-  const channel = desktopUpdateChannel(version)
-  if (input.channel !== channel) {
-    throw new DesktopChannelSettlementError(
-      "desktop_channel_mismatch",
-      `Release ${version} belongs to ${channel}, received ${input.channel}`,
-    )
-  }
-  const candidate = manifest(input.candidate, input.repository, channel)
+  const candidate = manifest(input.candidate, input.repository)
   if (candidate.version !== version) {
     throw new DesktopChannelSettlementError(
       "desktop_channel_invalid_manifest",
@@ -68,39 +59,48 @@ export async function settleDesktopUpdateChannel(
     )
   }
 
-  const currentText = await authority.readManifest()
-  if (currentText !== undefined) {
-    const current = manifest(currentText, input.repository, channel)
-    if (compare(current.version, version) > 0) {
-      return { kind: "superseded", version: current.version, channel }
+  // The release workflow serializes publishers. Validate both pointers before the first write.
+  async function read(channel: DesktopUpdateChannel) {
+    const text = await authorities[channel].readManifest()
+    return text === undefined ? undefined : manifest(text, input.repository, channel)
+  }
+  const [stable, beta] = await Promise.all([read("stable"), read("beta")])
+  const current = { stable, beta }
+  const releases = new Map<string, string>()
+  for (const document of [candidate, stable, beta]) {
+    if (!document) continue
+    if (releases.has(document.version) && releases.get(document.version) !== document.text) {
+      throw new DesktopChannelSettlementError(
+        "desktop_channel_version_conflict",
+        `Desktop update ${document.version} already has a different immutable manifest`,
+      )
     }
-    if (current.version === version) {
-      if (currentText !== input.candidate)
-        throw new DesktopChannelSettlementError(
-          "desktop_channel_version_conflict",
-          `Desktop update ${version} already has a different immutable manifest`,
-        )
-      return { kind: "current", version, channel }
-    }
+    releases.set(document.version, document.text)
   }
 
-  await authority.ensureRelease()
-  await authority.uploadManifest(input.candidate)
-  const settledText = await authority.readManifest()
-  if (settledText === undefined) {
-    throw new DesktopChannelSettlementError(
-      "desktop_channel_unsettled",
-      `Desktop ${channel} channel did not settle on ${version}`,
-    )
+  const results: DesktopChannelSettlement[] = []
+  for (const channel of desktopUpdateAudiences(version)) {
+    // A delayed release can repair a stable publication interrupted before the beta upload.
+    let selected = candidate
+    for (const published of channel === "stable" ? [stable] : [stable, beta]) {
+      if (published && compare(published.version, selected.version) > 0) selected = published
+    }
+    if (current[channel]?.text === selected.text) {
+      results.push({ kind: selected.version === version ? "current" : "superseded", version: selected.version, channel })
+      continue
+    }
+    const authority = authorities[channel]
+    if (!current[channel]) await authority.ensureRelease()
+    await authority.uploadManifest(selected.text)
+    if ((await read(channel))?.text !== selected.text) {
+      throw new DesktopChannelSettlementError(
+        "desktop_channel_unsettled",
+        `Desktop ${channel} channel did not settle on ${selected.version}`,
+      )
+    }
+    results.push({ kind: "promoted", version: selected.version, channel })
   }
-  manifest(settledText, input.repository, channel)
-  if (settledText !== input.candidate) {
-    throw new DesktopChannelSettlementError(
-      "desktop_channel_unsettled",
-      `Desktop ${channel} channel did not settle on ${version}`,
-    )
-  }
-  return { kind: "promoted", version, channel }
+  return results
 }
 
 type CommandResult = { exitCode: number; stdout: string; stderr: string }
@@ -274,18 +274,19 @@ function requiredEnvironment(name: string): string {
 if (import.meta.main) {
   try {
     const version = requiredEnvironment("VERSION")
-    const channel = requiredEnvironment("UPDATE_CHANNEL")
-    if (channel !== "beta" && channel !== "stable") throw new Error(`Invalid UPDATE_CHANNEL ${channel}`)
     const candidatePath = requiredEnvironment("CANDIDATE_MANIFEST")
     const candidate = await fs.readFile(candidatePath, "utf8")
     const repository = requiredEnvironment("GITHUB_REPOSITORY")
-    const result = await settleDesktopUpdateChannel(
-      { version, channel, repository, candidate },
-      new GitHubDesktopChannelAuthority(repository, desktopUpdateChannel(version)),
+    const results = await settleDesktopUpdateChannels(
+      { version, repository, candidate },
+      {
+        stable: new GitHubDesktopChannelAuthority(repository, "stable"),
+        beta: new GitHubDesktopChannelAuthority(repository, "beta"),
+      },
     )
-    const promoted = result.kind !== "superseded"
-    await fs.appendFile(requiredEnvironment("GITHUB_OUTPUT"), `promoted=${String(promoted)}\n`)
-    console.log(`Desktop ${channel} channel ${result.kind} at ${result.version}`)
+    for (const { channel, kind, version: settled } of results) {
+      console.log(`Desktop ${channel} channel ${kind} at ${settled}`)
+    }
   } catch (error) {
     if (error instanceof DesktopChannelSettlementError) console.error(`${error.code}: ${error.message}`)
     else console.error(error instanceof Error ? error.message : String(error))

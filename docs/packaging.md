@@ -238,10 +238,18 @@ bare executable.
 
 ### Signed desktop update channels
 
-The desktop updater has one compiled trust root and two release channels:
+Each desktop build reads one endpoint using its compiled trust root. The
+installed version determines which releases the client can discover.
 
-- semantic versions with a prerelease component use `desktop-update-beta/latest.json`;
-- versions without a prerelease component use `desktop-update-stable/latest.json`.
+| Installed build | Endpoint | Offered release |
+| --- | --- | --- |
+| Stable | `desktop-update-stable/latest.json` | Highest published stable version |
+| Beta | `desktop-update-beta/latest.json` | Highest published beta or stable version |
+
+The updater offers an installation only when the advertised version is
+strictly higher than the installed version. [Semantic version ordering](https://semver.org/)
+places 0.3.6 above 0.3.6-beta, and 0.3.7-beta above both. A beta client
+that installs 0.3.6 will check the stable endpoint on subsequent launches.
 
 Installers remain immutable assets on `v<version>` releases. The mutable channel
 release contains metadata only. `publish-release` updates that metadata after the
@@ -266,6 +274,15 @@ requires an explicit restart
 confirmation. If native shutdown or installation fails before restart, the
 verified package remains available for another attempt. A draft version does
 not appear in the channel until `publish-release` promotes its manifest.
+
+The release workflow serializes publication across both audiences.
+`script/settle-desktop-update-channel.ts` receives the versioned release's
+original `latest.json`. It validates both published pointers, rejects
+different bytes for the same version, and reads back each upload. A stable
+publication updates the stable pointer first, then advances beta when
+appropriate. A beta publication writes only the beta pointer. A retry can
+repair a lagging beta pointer from a newer confirmed stable manifest.
+Repeating a completed publication leaves current or newer assets in place.
 
 Release packaging requires these protected GitHub Actions secrets:
 
