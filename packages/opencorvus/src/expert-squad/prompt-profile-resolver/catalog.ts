@@ -157,13 +157,17 @@ export async function searchCatalog(input: {
       .filter((row) => !input.productPillar || row.index.product_pillars.includes(input.productPillar))
       .flatMap((row) => {
         if (!query) return [{ index: row.index, score: null as number | null }]
-        const score = scoreDiscoveryFields(query, [
-          { text: row.index.id, weight: 1 },
-          { text: row.index.name, weight: 1 },
-          { text: row.index.display_label, weight: 0.96 },
-          { text: row.index.description ?? "", weight: 0.9 },
-          ...catalogLocalizedSearchFields(row.index),
-        ])
+        const score = scoreDiscoveryFields(
+          query,
+          [
+            { text: row.index.id, weight: 1, kind: "name" },
+            { text: row.index.name, weight: 1, kind: "name" },
+            { text: row.index.display_label, weight: 0.96, kind: "name" },
+            { text: row.index.description ?? "", weight: 0.9 },
+            ...catalogLocalizedSearchFields(row.index),
+          ],
+          { requireWordEvidence: true },
+        )
         return score === undefined ? [] : [{ index: row.index, score }]
       })
       .sort((left, right) => {
