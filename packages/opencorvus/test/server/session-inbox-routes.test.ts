@@ -192,9 +192,22 @@ describe("Session inbox HTTP and SSE routes", () => {
       for (const fact of await Promise.all(replays.map(replay => replay.activation))) {
         expect("owner" in fact && fact.owner).toBe(activeOwner)
       }
-      const otherID = await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })
-      const result = await Instance.converge({ maximumRetained: 1 })
-      expect(result.disposed).toEqual([directory])
+      // A reply can settle before its project lease closes. Keep the peer in use
+      // so the only possible eviction is the project whose loop is on standby.
+      const otherID = await Instance.withRetainedProjectIdentities({
+        directories: [other.path],
+        fn: async () => {
+          const id = await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })
+          const deadline = AbortSignal.timeout(5_000)
+          let result = await Instance.converge({ maximumRetained: 1 })
+          while (result.retained > 1 && !result.disposed.length && !result.failures?.length) {
+            await awaitWithAbort(Bun.sleep(10), deadline)
+            result = await Instance.converge({ maximumRetained: 1 })
+          }
+          expect(result).toEqual({ maximumRetained: 1, retained: 1, active: 1, disposed: [directory] })
+          return id
+        },
+      })
       expect(await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })).toBe(otherID)
       const label = `session-wake-loop:${sessionID}:${messageID}`
       expect(RuntimeExecutionSettlement.snapshot().filter(entry => entry.label === label))

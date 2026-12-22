@@ -25,6 +25,7 @@ import { configureCorsOrigins, isAllowedCorsOrigin, isAllowedRequestOrigin } fro
 import { Server } from "@/server/server"
 import { createStreamSocketTransport } from "@/server/stream-socket"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -339,7 +340,7 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
     }
   })
 
-  test("live Server.App() enforces Basic Auth, IPv6 loopback CORS, WebSocket ticket/origin checks, file traversal/symlink isolation, SVG attachment safety, and /computer/health", async () => {
+  test("live Server.App() enforces Basic Auth, IPv6 loopback CORS, WebSocket ticket/origin checks, file traversal/symlink isolation, and /computer/health", async () => {
     await using project = await memoryProject("multi-os-live-server")
     await using outside = await tmpdir()
 
@@ -512,7 +513,33 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
       expect((await listRes.json()).name).toBe("FileInvalidPathError")
     }
 
-    // 4. Real /attachment upload & SVG active-content downgrade + POSIX storage mode check
+    // 4. Real /computer/health live native probe
+    const healthRes = await Server.App().request(
+      `/computer/health?directory=${encodeURIComponent(project.path)}`,
+    )
+    expect(healthRes.status).toBe(200)
+    const health = (await healthRes.json()) as {
+      schema_version: string
+      driver_version: string
+      platform: string
+      overall: string
+      checks: Array<{ name: string; status: string; message: string }>
+    }
+    expect(health.platform).toBe(process.platform)
+    expect(typeof health.schema_version).toBe("string")
+    expect(health.driver_version.length).toBeGreaterThan(0)
+    expect(["ok", "pass", "degraded", "warn", "fail"]).toContain(health.overall)
+    expect(Array.isArray(health.checks)).toBe(true)
+    expect(health.checks.length).toBeGreaterThan(0)
+    for (const check of health.checks) {
+      expect(typeof check.name).toBe("string")
+      expect(typeof check.status).toBe("string")
+      expect(typeof check.message).toBe("string")
+    }
+  }, 60_000)
+
+  test("SVG attachment round-trip publishes a private blob and metadata in the project database directory", async () => {
+    await using project = await memoryProject("attachment-round-trip")
     const svgPayload = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
     const upload = await Server.App().request(
       `/attachment?filename=diagram.svg&directory=${encodeURIComponent(project.path)}`,
@@ -535,38 +562,23 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
     expect(fetched.headers.get("x-content-type-options")).toBe("nosniff")
     expect(await fetched.text()).toBe(svgPayload)
 
-    const blobRoot = ProjectRuntimePaths.attachmentBlobRoot(project.path)
-    if (process.platform !== "win32") {
-      expect((await fs.stat(blobRoot)).mode & 0o777).toBe(0o700)
-      const storedEntries = await fs.readdir(blobRoot)
-      expect(storedEntries.length).toBeGreaterThanOrEqual(2)
-      for (const entry of storedEntries) {
-        expect((await fs.stat(path.join(blobRoot, entry))).mode & 0o777).toBe(0o600)
-      }
+    const located = AttachmentStore.nameFromUrl(ref.url)!
+    const blob = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+    const metadata = `${blob}.metadata.json`
+    const directory = path.dirname(blob)
+    const root = ProjectRuntimePaths.attachmentBlobRoot(project.path)
+    expect(path.dirname(directory)).toBe(root)
+    expect(await fs.readFile(blob, "utf8")).toBe(svgPayload)
+    expect(await AttachmentStore.readReference(located.projectID, located.name)).toMatchObject({ url: ref.url, sha: ref.sha })
+    for (const dir of [root, directory]) {
+      const stat = await fs.stat(dir)
+      expect(stat.isDirectory()).toBe(true)
+      if (process.platform !== "win32") expect(stat.mode & 0o777).toBe(0o700)
     }
-
-    // 5. Real /computer/health live native probe
-    const healthRes = await Server.App().request(
-      `/computer/health?directory=${encodeURIComponent(project.path)}`,
-    )
-    expect(healthRes.status).toBe(200)
-    const health = (await healthRes.json()) as {
-      schema_version: string
-      driver_version: string
-      platform: string
-      overall: string
-      checks: Array<{ name: string; status: string; message: string }>
-    }
-    expect(health.platform).toBe(process.platform)
-    expect(typeof health.schema_version).toBe("string")
-    expect(health.driver_version.length).toBeGreaterThan(0)
-    expect(["ok", "pass", "degraded", "warn", "fail"]).toContain(health.overall)
-    expect(Array.isArray(health.checks)).toBe(true)
-    expect(health.checks.length).toBeGreaterThan(0)
-    for (const check of health.checks) {
-      expect(typeof check.name).toBe("string")
-      expect(typeof check.status).toBe("string")
-      expect(typeof check.message).toBe("string")
+    for (const file of [blob, metadata]) {
+      const stat = await fs.stat(file)
+      expect(stat.isFile()).toBe(true)
+      if (process.platform !== "win32") expect(stat.mode & 0o777).toBe(0o600)
     }
   }, 60_000)
 
@@ -651,7 +663,7 @@ describe("Comprehensive cross-OS path escape, native OS sandbox execution, and C
         deniedSensitiveSubpaths: ["~//secret-dir"],
         allowNetwork: false,
       },
-      { homeDir: "/Users/alice", tmpDir: "/tmp" },
+      { homeDir: "/Users/alice", tmpDir: "/repo/sandbox-tmp" },
     )
     expect(seatbelt).toContain('(allow file-write* (require-all (subpath "/repo/app")')
     expect(seatbelt).toContain('(allow file-write* (subpath "/Users/alice/etc/passwd"))')
@@ -661,29 +673,10 @@ describe("Comprehensive cross-OS path escape, native OS sandbox execution, and C
       .split("\n")
       .filter((line) => line.startsWith("(allow file-write* (subpath "))
     expect(seatbeltWriteAllows).toEqual([
-      '(allow file-write* (subpath "/tmp"))',
+      '(allow file-write* (subpath "/repo/sandbox-tmp"))',
       '(allow file-write* (subpath "/private/tmp"))',
       '(allow file-write* (subpath "/Users/alice/etc/passwd"))',
       '(allow file-write* (subpath "/Users/alice/var/tmp"))',
-    ])
-
-    const bwrap = Sandbox.buildBubblewrapArgs(
-      {
-        mode: "workspace-write",
-        workspaceRoot: "/repo/app",
-        extraWritablePaths: ["~//etc/passwd"],
-        allowNetwork: false,
-      },
-      ["/bin/sh", "-c", "true"],
-      { homeDir: "/home/dev", existsSync: () => false },
-    )
-    const bwrapBinds: Array<[string, string]> = []
-    for (let i = 0; i < bwrap.length; i += 1) {
-      if (bwrap[i] === "--bind") bwrapBinds.push([bwrap[i + 1]!, bwrap[i + 2]!])
-    }
-    expect(bwrapBinds).toEqual([
-      ["/repo/app", "/repo/app"],
-      ["/home/dev/etc/passwd", "/home/dev/etc/passwd"],
     ])
 
     // Real filesystem check: ~// escape in extraWritablePaths stays rooted inside homeDir, never grants system root
@@ -697,6 +690,27 @@ describe("Comprehensive cross-OS path escape, native OS sandbox execution, and C
       await fs.mkdir(fakeHome, { recursive: true })
       await fs.mkdir(sandboxTmp, { recursive: true })
       await fs.mkdir(path.dirname(outsideRootTarget), { recursive: true })
+
+      const bwrap = Sandbox.buildBubblewrapArgs(
+        {
+          mode: "workspace-write",
+          workspaceRoot: workspace,
+          extraWritablePaths: ["~//etc/passwd"],
+          allowNetwork: false,
+        },
+        ["/bin/sh", "-c", "true"],
+        { homeDir: fakeHome, existsSync: () => false },
+      )
+      const bwrapBinds: Array<[string, string]> = []
+      for (let i = 0; i < bwrap.length; i += 1) {
+        if (bwrap[i] === "--bind") bwrapBinds.push([bwrap[i + 1]!, bwrap[i + 2]!])
+      }
+      const canonicalWorkspace = await fs.realpath(workspace)
+      const writable = path.join(await fs.realpath(fakeHome), "etc", "passwd")
+      expect(bwrapBinds).toEqual([
+        [canonicalWorkspace, canonicalWorkspace],
+        [writable, writable],
+      ])
 
       const policy = {
         mode: "workspace-write" as const,

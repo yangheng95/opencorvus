@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Config } from "@/config/config"
@@ -107,7 +107,7 @@ describe("Multi-OS permission configuration contracts", () => {
   }, 60_000)
 
   test("Sandbox resolves ~, ~/, ~\\, workspace-relative paths, and symlinked non-existent ancestors consistently across Seatbelt, Bubblewrap, assertFileWriteAllowed, and policyFingerprint", async () => {
-    // 1. Cross-OS Seatbelt (macOS) & Bubblewrap (Linux) profile generation with ~/, ~\, and workspace-relative paths
+    // Seatbelt profile generation with home and workspace-relative paths
     const seatbelt = Sandbox.buildSeatbeltProfile(
       {
         mode: "workspace-write",
@@ -126,34 +126,7 @@ describe("Multi-OS permission configuration contracts", () => {
     expect(seatbelt).toContain('(deny file-read* (subpath "/Users/alice/.vault"))')
     expect(seatbelt).toContain('(deny file-write* (subpath "/Users/alice/.vault"))')
 
-    const bwrap = Sandbox.buildBubblewrapArgs(
-      {
-        mode: "workspace-write",
-        workspaceRoot: "/work/project",
-        extraWritablePaths: ["~/shared", "../sibling-out"],
-        deniedSensitiveSubpaths: ["~/.secrets", "~\\.npmrc"],
-        allowNetwork: false,
-      },
-      ["/bin/sh", "-c", "true"],
-      {
-        homeDir: "/home/dev",
-        existsSync: (p) => p === "/home/dev/.secrets" || p === "/home/dev/.npmrc",
-      },
-    )
-    expect(
-      bwrap.findIndex((arg, idx) => arg === "--bind" && bwrap[idx + 1] === "/home/dev/shared" && bwrap[idx + 2] === "/home/dev/shared"),
-    ).toBeGreaterThan(-1)
-    expect(
-      bwrap.findIndex((arg, idx) => arg === "--bind" && bwrap[idx + 1] === "/work/sibling-out" && bwrap[idx + 2] === "/work/sibling-out"),
-    ).toBeGreaterThan(-1)
-    expect(
-      bwrap.findIndex((arg, idx) => arg === "--tmpfs" && bwrap[idx + 1] === "/home/dev/.secrets"),
-    ).toBeGreaterThan(-1)
-    expect(
-      bwrap.findIndex((arg, idx) => arg === "--ro-bind" && bwrap[idx + 1] === "/dev/null" && bwrap[idx + 2] === "/home/dev/.npmrc"),
-    ).toBeGreaterThan(-1)
-
-    // 2. Real filesystem check with symlinked home, non-existent leaf, and workspaceRoot !== process.cwd()
+    // Real filesystem check with symlinked home, non-existent leaf, and workspaceRoot !== process.cwd()
     const baseDir = await mkdtemp(path.join(os.tmpdir(), "oc-multi-os-sandbox-"))
     try {
       const workspace = path.join(baseDir, "workspace")
@@ -172,6 +145,23 @@ describe("Multi-OS permission configuration contracts", () => {
         extraWritablePaths: ["~/shared", "../sibling-out"],
         deniedSensitiveSubpaths: ["~/.not-created-yet", ".workspace-secrets"],
       }
+
+      // Exercise the generated mount paths against the actual home link, even
+      // on hosts where standard system directories are themselves aliases.
+      await mkdir(path.join(realHome, ".secrets"))
+      await writeFile(path.join(realHome, ".npmrc"), "")
+      const bwrap = Sandbox.buildBubblewrapArgs(
+        { ...policy, deniedSensitiveSubpaths: ["~/.secrets", "~\\.npmrc"], allowNetwork: false },
+        ["/bin/sh", "-c", "true"],
+        { homeDir: linkHome },
+      )
+      const binds = bwrap.flatMap((arg, i) => arg === "--bind" ? [bwrap.slice(i + 1, i + 3)] : [])
+      const destinations = await Promise.all([workspace, sharedInHome, siblingOut].map((dir) => realpath(dir)))
+      expect(binds).toEqual(destinations.map((dir) => [dir, dir]))
+      const canonicalHome = await realpath(realHome)
+      const mounts = bwrap.map((_, i) => bwrap.slice(i, i + 3))
+      expect(mounts).toContainEqual(["--ro-bind", "/dev/null", path.join(canonicalHome, ".npmrc")])
+      expect(bwrap.flatMap((arg, i) => arg === "--tmpfs" ? [bwrap[i + 1]] : [])).toContain(path.join(canonicalHome, ".secrets"))
 
       // Allowed writes via expanded ~/shared and workspace-relative ../sibling-out
       Sandbox.assertFileWriteAllowed(policy, path.join(sharedInHome, "ok.txt"), { homeDir: linkHome })
