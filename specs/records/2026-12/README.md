@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [`v0.3.6`（`01a0af2c7`）第十八轮多模态图片上传与实机识图、`QueueDock` Steer 实时插队、PDF/ZIP/HTML/CSV 预览与表格行内编辑、指令面板与会话归档恢复、定时任务 CRUD、用量/记忆/自进化设置面及 `1280×720` 笔记本视口端到端验证方案](2026-12-22-v0-3-6-round18-multimodal-steer-pdf-zip-html-csv-palette-archive-scheduled-usage-1280x720-e2e.md)
 - [`v0.3.6`（`fa234c6ce`）第十七轮流式排队行内编辑/重排/中止恢复、实时 PTY 终端与内置浏览器预览、文件树 `+ New` 增删改与磁盘冲突对比、产物右栏停靠与 GUI 提交及冷重启持久化与 90% 紧凑深色端到端验证方案](2026-12-22-v0-3-6-round17-queue-edit-reorder-abort-pty-browser-explorer-conflict-commit-cold-restart-compact-dark-e2e.md)
 - [`v0.3.6`（`4b4c1e6a9`）第十六轮收官六大未测交互产物（含 3D GLB）、斜杠命令 `/side` 与 `/fork` 谱系、双编辑器分屏、文件树增删改与 JSON 树、运行中排队编辑、更新日志与多主题缩放端到端验证方案](2026-12-22-v0-3-6-round16-final-6-artifacts-model3d-sidechat-fork-split-explorer-queue-release-notes-themes-e2e.md)
 - [`v0.3.6`（`2d8fe43e6`）第十五轮多步任务草稿与看板、持续目标、六大未测重型产物渲染器、Markdown 双栏编辑、Git 历史/储藏与收件箱深色回归端到端验证方案](2026-12-22-v0-3-6-round15-mission-draft-kanban-goal-heavy-artifacts-markdown-git-stash-mailbox-dark-e2e.md)
