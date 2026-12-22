@@ -339,6 +339,20 @@ pub(crate) async fn overlay_pick_dir<R: Runtime>(
 }
 
 #[tauri::command]
+pub(crate) fn overlay_notification_permission<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<&'static str, String> {
+    crate::notification::notification_permission(&app)
+}
+
+#[tauri::command]
+pub(crate) fn overlay_notification_request_permission<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<&'static str, String> {
+    crate::notification::notification_request_permission(&app)
+}
+
+#[tauri::command]
 pub(crate) fn overlay_notification_send<R: Runtime>(
     app: AppHandle<R>,
     title: String,

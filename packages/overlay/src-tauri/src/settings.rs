@@ -223,9 +223,10 @@ where
     let parent = path
         .parent()
         .ok_or_else(|| "overlay settings path has no parent directory".to_string())?;
-    fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    crate::paths::ensure_private_dir(parent).map_err(|err| err.to_string())?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|err| err.to_string())?;
     write(temporary.as_file_mut(), text.as_bytes()).map_err(|err| err.to_string())?;
+    crate::paths::harden_private_file(temporary.path()).map_err(|err| err.to_string())?;
     temporary
         .as_file()
         .sync_all()

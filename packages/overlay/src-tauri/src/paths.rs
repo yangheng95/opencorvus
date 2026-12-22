@@ -1,5 +1,26 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Runtime};
+
+pub(crate) fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn harden_private_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OverlayRuntimePaths {
@@ -119,6 +140,28 @@ pub(crate) mod tests {
         assert_eq!(error, "OPENCORVUS_HOME must not be blank");
         assert_eq!(blank, "OPENCORVUS_HOME must not be blank");
         assert!(relative.contains("OPENCORVUS_HOME must be an absolute path"));
+    }
+
+    #[test]
+    fn private_storage_helpers_create_directory_and_harden_file() {
+        let dir = unique_sidecar_test_dir("private-storage");
+        ensure_private_dir(&dir).expect("private runtime dir should be created");
+        let file = dir.join("secret.json");
+        std::fs::write(&file, b"{}").expect("test file should be written");
+        harden_private_file(&file).expect("private runtime file should be hardened");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     pub(crate) fn unique_sidecar_test_dir(name: &str) -> PathBuf {

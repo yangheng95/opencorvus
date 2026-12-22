@@ -200,7 +200,7 @@ export namespace Filesystem {
 
   export async function writeAtomic(p: string, content: string | Buffer | Uint8Array, mode?: number): Promise<void> {
     const dir = dirname(p)
-    await mkdir(dir, { recursive: true })
+    await mkdir(dir, { recursive: true, ...(mode === 0o600 ? { mode: 0o700 } : {}) })
     const tmp = temporaryPath(p, "replace")
     try {
       await writeFile(tmp, content, mode ? { mode } : undefined)
@@ -248,7 +248,7 @@ export namespace Filesystem {
     mode?: number,
   ): Promise<boolean> {
     const dir = dirname(p)
-    await mkdir(dir, { recursive: true })
+    await mkdir(dir, { recursive: true, ...(mode === 0o600 ? { mode: 0o700 } : {}) })
     const tmp = temporaryPath(p, "create")
     try {
       await writeFile(tmp, content, mode ? { mode } : undefined)

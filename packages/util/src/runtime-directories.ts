@@ -49,20 +49,27 @@ export function currentOpenCorvusRuntimePaths(): OpenCorvusRuntimePaths {
   })
 }
 
+const PRIVATE_DIRECTORY_MODE = 0o700
+
 export async function initializeOpenCorvusRuntimeDirectories(paths = currentOpenCorvusRuntimePaths()) {
-  await Promise.all(OWNED_RUNTIME_DIRECTORIES.map((key) => fsPromises.mkdir(paths[key], { recursive: true })))
+  await Promise.all(
+    OWNED_RUNTIME_DIRECTORIES.map(async (key) => {
+      await fsPromises.mkdir(paths[key], { recursive: true, mode: PRIVATE_DIRECTORY_MODE })
+      if (process.platform !== "win32") await fsPromises.chmod(paths[key], PRIVATE_DIRECTORY_MODE)
+    }),
+  )
   return paths
 }
 
 export async function createManagedTemporaryDirectory(owner: string, prefix: string) {
   const root = path.resolve(owner)
-  await fsPromises.mkdir(root, { recursive: true })
+  await fsPromises.mkdir(root, { recursive: true, mode: PRIVATE_DIRECTORY_MODE })
   return fsPromises.mkdtemp(path.join(root, temporaryPrefix(prefix)))
 }
 
 export function createManagedTemporaryDirectorySync(owner: string, prefix: string) {
   const root = path.resolve(owner)
-  fs.mkdirSync(root, { recursive: true })
+  fs.mkdirSync(root, { recursive: true, mode: PRIVATE_DIRECTORY_MODE })
   return fs.mkdtempSync(path.join(root, temporaryPrefix(prefix)))
 }
 

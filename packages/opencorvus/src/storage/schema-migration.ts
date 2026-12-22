@@ -174,7 +174,8 @@ function saveSnapshotFile(
   tag: string,
 ): string {
   const directory = path.join(path.dirname(databasePath), subdir)
-  fs.mkdirSync(directory, { recursive: true })
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (process.platform !== "win32") fs.chmodSync(directory, 0o700)
   const name = `${path.basename(databasePath)}.${tag}.${Date.now()}.${randomUUID()}.sqlite`
   const destination = path.join(directory, name)
   const staging = fs.mkdtempSync(path.join(directory, ".snapshot-"))

@@ -212,6 +212,7 @@ export async function writeGlobalMutation(
     withConfigMutationAuthority(async () => {
       const written = await writeConfigFile(target, patch, {
         literalField,
+        mode: 0o600,
         resolve: resolveGlobalCandidate,
         async commit(merged, persist) {
           await commitGlobalCandidate(merged, persist)

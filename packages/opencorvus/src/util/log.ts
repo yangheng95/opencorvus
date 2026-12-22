@@ -129,12 +129,14 @@ export namespace Log {
       await using _lock = await Lock.write("log.lifecycle")
       const nextLevel = options.level ?? DEFAULT_LEVEL
       const logDirectory = directory()
-      await fs.mkdir(logDirectory, { recursive: true })
+      await fs.mkdir(logDirectory, { recursive: true, mode: 0o700 })
+      if (process.platform !== "win32") await fs.chmod(logDirectory, 0o700)
       await flushCurrent()
       const nextLogPath = path.join(logDirectory, options.dev ? "dev.log" : productionLogFileName(generation + 1))
 
-      if (nextLogPath === logpath) await fs.appendFile(nextLogPath, "")
-      else await fs.writeFile(nextLogPath, "")
+      if (nextLogPath === logpath) await fs.appendFile(nextLogPath, "", { mode: 0o600 })
+      else await fs.writeFile(nextLogPath, "", { mode: 0o600 })
+      if (process.platform !== "win32") await fs.chmod(nextLogPath, 0o600)
 
       // Every JSON record exceeds one byte and still starts writing immediately.
       // A positive threshold also makes SonicBoom's flush callback join writes
@@ -186,6 +188,7 @@ export namespace Log {
       destination.once("ready", onReady)
       destination.once("error", onError)
     })
+    if (process.platform !== "win32") await fs.chmod(filename, 0o600)
     return destination
   }
 

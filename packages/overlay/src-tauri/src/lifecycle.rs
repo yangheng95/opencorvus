@@ -27,7 +27,6 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-use tauri_plugin_notification::NotificationExt;
 
 fn append_overlay_startup_diagnostic<R: Runtime>(
     app: &AppHandle<R>,
@@ -35,7 +34,7 @@ fn append_overlay_startup_diagnostic<R: Runtime>(
 ) -> Result<PathBuf, String> {
     let paths = overlay_runtime_paths(app)?;
     let dir = paths.log_dir;
-    fs::create_dir_all(&dir).map_err(|err| {
+    crate::paths::ensure_private_dir(&dir).map_err(|err| {
         format!(
             "cannot create overlay startup diagnostic directory {}: {err}",
             dir.to_string_lossy()
@@ -57,6 +56,12 @@ fn append_overlay_startup_diagnostic<R: Runtime>(
                 path.to_string_lossy()
             )
         })?;
+    crate::paths::harden_private_file(&path).map_err(|err| {
+        format!(
+            "cannot harden overlay startup diagnostic log {}: {err}",
+            path.to_string_lossy()
+        )
+    })?;
     file.write_all(entry.as_bytes()).map_err(|err| {
         format!(
             "cannot write overlay startup diagnostic log {}: {err}",
@@ -108,17 +113,14 @@ fn surface_startup_failure<R: Runtime>(
         "OpenCorvus 后端启动失败",
     );
     eprintln!("overlay: {}: {details}", failure.execution_id);
-    if let Err(err) = app
-        .notification()
-        .builder()
-        .title(title)
-        .body(locale.text(
+    if let Err(err) = crate::notification::send_overlay_system_notification(
+        app,
+        title,
+        Some(locale.text(
             "Open the error dialog for backend diagnostics.",
             "请查看错误对话框中的后端诊断信息。",
-        ))
-        .large_body(details.clone())
-        .show()
-    {
+        )),
+    ) {
         let retry = format!("native notification failed: {err}\n\n{details}");
         if let Err(write_error) = append_overlay_startup_diagnostic(app, &retry) {
             eprintln!("overlay: cannot persist notification failure: {write_error}");

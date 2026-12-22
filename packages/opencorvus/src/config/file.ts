@@ -1,6 +1,7 @@
 import { withSharedJsonFactLock } from "@/util/process-lock"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
+import { Global } from "../global"
 import { ConfigPaths } from "./paths"
 import { Filesystem } from "@/util/filesystem"
 import {
@@ -34,18 +35,26 @@ export async function ensureCanonicalConfigMigration(filepath: string) {
   await withConfigFileLock(filepath, async () => undefined, "expanded")
 }
 
+function configFileMode(filepath: string, explicitMode?: number): number | undefined {
+  if (explicitMode !== undefined) return explicitMode
+  return Filesystem.contains(Global.Path.config, filepath) ? 0o600 : undefined
+}
+
 /** Every writer of a config file takes the same cross-process lock. */
 function withConfigFileLock<T>(
   filepath: string,
   run: () => Promise<T>,
   sourceSyntax: "literal" | "expanded" = "literal",
+  explicitMode?: number,
 ): Promise<T> {
   filepath = Filesystem.resolve(filepath)
+  const mode = configFileMode(filepath, explicitMode)
   return withSharedJsonFactLock({
     locks: writeConfigLocks,
     filepath,
     // Exactly what `loadFile` synthesizes for a missing file.
     empty: "{}",
+    mode,
     run: async () => {
       const owner: ConfigFileOwner = {
         key: Filesystem.normalizeForCompare(filepath),
@@ -65,7 +74,7 @@ function withConfigFileLock<T>(
             if (sourceSyntax === "literal") parseConfigData(current, filepath)
             const migrated = await migrateCanonicalConfigText(current, filepath)
             if (migrated.changed) {
-              await Filesystem.writeAtomic(filepath, migrated.text)
+              await Filesystem.writeAtomic(filepath, migrated.text, mode)
               log.info("stored configuration migrated", { source: filepath })
             }
           }
@@ -83,10 +92,12 @@ export async function writeConfigFile<T>(
   config: unknown | ((existing: Source) => unknown | Promise<unknown>),
   hooks: {
     literalField?: "mcp"
+    mode?: number
     resolve(source: Source): Promise<Info>
     commit(merged: Source, persist: () => Promise<void>): Promise<T>
   },
 ) {
+  const mode = configFileMode(Filesystem.resolve(filepath), hooks.mode)
   // The read has to happen inside the cross-process lock. Two backends over
   // one data root would otherwise read the same "before" snapshot, patch
   // different keys, and let the later atomic replacement discard the
@@ -135,6 +146,6 @@ export async function writeConfigFile<T>(
       candidate = await prepare(patchJsonc(candidate.text, CONFIG_SCHEMA_URL, ["$schema"]))
     }
     const { text: updated, merged } = candidate
-    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated))
-  })
+    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated, mode))
+  }, "literal", mode)
 }

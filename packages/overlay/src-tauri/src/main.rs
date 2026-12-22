@@ -33,7 +33,7 @@ use crate::{
     lifecycle::restart_from_tray,
     menus::build_tray,
     os::{resolve_unique_download_path, sanitize_download_filename},
-    paths::overlay_runtime_paths,
+    paths::{ensure_private_dir, overlay_runtime_paths},
     settings::{load_overlay_settings, overlay_settings_path},
     supervisor::{stop_server, Server},
     update::DesktopUpdateCoordinator,
@@ -120,6 +120,8 @@ fn main() {
         commands::overlay_browser_preview_selection_take,
         commands::overlay_browser_preview_set_zoom,
         commands::overlay_pick_dir,
+        commands::overlay_notification_permission,
+        commands::overlay_notification_request_permission,
         commands::overlay_notification_send,
         #[cfg(feature = "devtools")]
         commands::overlay_toggle_devtools,
@@ -156,13 +158,14 @@ fn main() {
                     }
                 }
                 #[cfg(any(windows, target_os = "linux"))]
-                app.deep_link()
-                    .register_all()
-                    .map_err(std::io::Error::other)?;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("overlay: [deep_link_register_failed] {error}");
+                }
             }
             let runtime_paths =
                 overlay_runtime_paths(app.handle()).map_err(std::io::Error::other)?;
-            fs::create_dir_all(&runtime_paths.webview_dir)?;
+            ensure_private_dir(&runtime_paths.root)?;
+            ensure_private_dir(&runtime_paths.webview_dir)?;
             let main_window_config = app
                 .config()
                 .app

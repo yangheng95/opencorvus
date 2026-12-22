@@ -419,6 +419,17 @@ export namespace Database {
     throw normalizeError(error, operation)
   }
 
+  function hardenDatabaseFileModes(dbPath: string) {
+    if (process.platform === "win32") return
+    for (const target of databaseFileTargets(dbPath)) {
+      try {
+        fsSync.chmodSync(target.path, 0o600)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error
+      }
+    }
+  }
+
   const client = lazy(() => {
     throwIfUnavailable()
     if (state.sqlite) {
@@ -429,7 +440,9 @@ export namespace Database {
     // Ensure data dir exists — benchmarks create OPENCORVUS_HOME at runtime,
     // so the data subdirectory may not have been created by global/index.ts
     // module-load ensureDirectory calls.
-    fsSync.mkdirSync(path.dirname(dbPath), { recursive: true })
+    const dbDir = path.dirname(dbPath)
+    fsSync.mkdirSync(dbDir, { recursive: true, mode: 0o700 })
+    if (process.platform !== "win32") fsSync.chmodSync(dbDir, 0o700)
 
     try {
       const existed = fsSync.existsSync(dbPath)
@@ -468,6 +481,7 @@ export namespace Database {
         )
       }
       if (existed) configureSqlite(sqlite)
+      hardenDatabaseFileModes(dbPath)
       log.info("database schema ready", {
         path: dbPath,
         ...migration,

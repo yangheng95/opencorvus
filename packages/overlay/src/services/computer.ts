@@ -25,13 +25,62 @@ export type ComputerOwnership = {
   freshObservationRequired?: true
 }
 
+export type ComputerHealthCheck = {
+  name: string
+  status: string
+  message: string
+  data?: unknown
+}
+
 export type ComputerHealthReport = {
-  available?: boolean
+  schema_version?: string
   driver_version?: string
   platform?: string
-  accessibility_granted?: boolean
-  screen_recording_granted?: boolean
+  overall?: string
+  checks?: ComputerHealthCheck[]
   [key: string]: unknown
+}
+
+export type ComputerHealthSummary = {
+  status: "ok" | "degraded"
+  overall: string
+  version: string
+  platform: string
+  issues: ComputerHealthCheck[]
+}
+
+export function summarizeComputerHealth(report: ComputerHealthReport): ComputerHealthSummary {
+  const checks = Array.isArray(report.checks)
+    ? report.checks.filter(
+        (check): check is ComputerHealthCheck =>
+          Boolean(check) &&
+          typeof check === "object" &&
+          typeof check.name === "string" &&
+          typeof check.status === "string" &&
+          typeof check.message === "string",
+      )
+    : []
+  const issues = checks.filter((check) => {
+    const normalized = check.status.trim().toLowerCase()
+    return normalized !== "pass" && normalized !== "skip" && normalized !== "ok"
+  })
+  const overall =
+    typeof report.overall === "string" && report.overall.trim()
+      ? report.overall.trim()
+      : issues.length > 0
+        ? "degraded"
+        : "ok"
+  const status = overall.toLowerCase() === "ok" && issues.length === 0 ? "ok" : "degraded"
+  return {
+    status,
+    overall,
+    version:
+      typeof report.driver_version === "string" && report.driver_version.trim()
+        ? report.driver_version.trim()
+        : "unknown",
+    platform: typeof report.platform === "string" && report.platform.trim() ? report.platform.trim() : "native",
+    issues,
+  }
 }
 
 async function request(path: string, identity: ComputerIdentity): Promise<ComputerOwnership | null> {
