@@ -4865,6 +4865,8 @@
   "rsi.gateway.ready": "可进化",
   "rsi.gateway.cooling": "观察中",
   "rsi.gateway.collecting": "积累中",
+  "rsi.gateway.stale": "已过期",
+  "rsi.gateway.failed": "暂不可用",
   "rsi.gateway.runs": "出现次数",
   "rsi.gateway.signals": "有效信号",
   "rsi.gateway.projects": "覆盖项目",

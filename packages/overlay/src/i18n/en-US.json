@@ -4865,6 +4865,8 @@
   "rsi.gateway.ready": "Ready",
   "rsi.gateway.cooling": "Observing",
   "rsi.gateway.collecting": "Collecting",
+  "rsi.gateway.stale": "Stale",
+  "rsi.gateway.failed": "Unavailable",
   "rsi.gateway.runs": "Occurrences",
   "rsi.gateway.signals": "Qualified signals",
   "rsi.gateway.projects": "Projects",

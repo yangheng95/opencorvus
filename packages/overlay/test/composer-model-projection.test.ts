@@ -248,5 +248,27 @@ test("passive saved configuration and pending explicit write settle to the canon
   release(ready("openai/confirmed"))
   await write
   expect(appStore.composerModel).toBe("openai/confirmed")
+  expect(appStore.composerModelLoading).toBe(false)
   expect(appStore.composerModelIssue).toBeNull()
+})
+
+test("passive session projection exposes composerModelLoading while in flight and clears it on settle or retirement", async () => {
+  const pending = pendingRead()
+  const first = project()
+  await pending.entered
+  expect(appStore.composerModelLoading).toBe(true)
+  expect(appStore.composerModel).toBe("")
+  pending.release(ready("openai/loaded"))
+  expect(await first).toEqual({ status: "ready", model: "openai/loaded" })
+  expect(appStore.composerModelLoading).toBe(false)
+  expect(appStore.composerModel).toBe("openai/loaded")
+
+  const retired = pendingRead()
+  const second = project()
+  await retired.entered
+  expect(appStore.composerModelLoading).toBe(true)
+  setBoardStore("selectEpoch", boardStore.selectEpoch + 1)
+  retired.release(ready("openai/stale"))
+  expect(await second).toEqual({ status: "retired" })
+  expect(appStore.composerModelLoading).toBe(false)
 })

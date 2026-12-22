@@ -340,6 +340,10 @@ export async function selectConversationSession(options: SelectConversationSessi
       experience: options.experience,
     }
     setSelectedSource(source)
+    void projectComposerModelFromSession(
+      { sessionID, directory, authority },
+      () => !stale() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === sessionID,
+    )
     try {
       await hydrateConversation(source, {
         authority,
@@ -352,10 +356,6 @@ export async function selectConversationSession(options: SelectConversationSessi
       if (!stale() && isConversationSource(source)) {
         startSSE(source, 0, { directory, authority, refreshComposerModelOnConnect: false })
         replaceWorkspaceLocation({ kind: "conversation", sessionID, directory, experience: options.experience })
-        void projectComposerModelFromSession(
-          { sessionID, directory, authority },
-          () => !stale() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === sessionID,
-        )
       }
       return sessionID
     } finally {
@@ -371,6 +371,7 @@ export async function selectConversationSession(options: SelectConversationSessi
       boardStore.selectedSource?.kind === "session" &&
       boardStore.selectedSource.id === requestedSessionID
     ) {
+      clearComposerModelProjection()
       batch(() => {
         clearBoard()
         resetConversationProjection({ scrollIntent: "bottom", cause: "conversation-session-switch-failed" })
