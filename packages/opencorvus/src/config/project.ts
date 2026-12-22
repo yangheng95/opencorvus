@@ -14,13 +14,17 @@ import { ConfigPaths } from "./paths"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { type LoadStateOptions, TestHooks, mergeConfigConcatArrays, log, managedSecurity } from "./core"
-import { type ConfigLoadOptions, Info, type Source, managedDir } from "./schema"
+import { type ConfigLoadOptions, Info, type Source, managedConfigDir } from "./schema"
 import { type SourceRevision, readSourceSnapshot, loadSourceSnapshot, sourceRevisionsAreCurrent } from "./generation"
 import { parseSourceLayer, load, parseEffectiveConfig } from "./parse"
 import { loadPackagedPlugins, loadPlugin, installDependencies, loadCommand, deduplicatePlugins } from "./plugins"
 import { assertGlobalConfigFile } from "./global"
 
 export type LoadedState = Awaited<ReturnType<typeof loadStateOnce>>
+
+function sameConfigPath(left: string, right: string): boolean {
+  return Filesystem.normalizeForCompare(Filesystem.resolve(left)) === Filesystem.normalizeForCompare(Filesystem.resolve(right))
+}
 
 async function loadStateOnce(options: LoadStateOptions = {}) {
   const loadOptions: ConfigLoadOptions = {
@@ -38,13 +42,13 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const loadStateFile = async (filepath: string, fileOptions?: ConfigLoadOptions) => {
     if (
       options.globalFileOverride &&
-      Filesystem.resolve(filepath) === Filesystem.resolve(options.globalFileOverride.filepath)
+      sameConfigPath(filepath, options.globalFileOverride.filepath)
     ) {
       return parseSourceLayer(options.globalFileOverride.config, filepath, fileOptions?.base)
     }
     if (
       options.projectFileOverride &&
-      Filesystem.resolve(filepath) === Filesystem.resolve(options.projectFileOverride.filepath)
+      sameConfigPath(filepath, options.projectFileOverride.filepath)
     ) {
       return parseSourceLayer(options.projectFileOverride.config, filepath, fileOptions?.base)
     }
@@ -127,16 +131,15 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const deps: Promise<DependencyOutcome>[] = []
 
   for (const dir of unique(directories)) {
-    const isProjectResourceDir = dir.endsWith(".opencorvus")
+    const isProjectResourceDir = path.basename(Filesystem.resolve(dir)) === ".opencorvus"
     const isExactProjectConfigDir =
       canonicalProjectFile !== undefined &&
-      Filesystem.resolve(dir) === Filesystem.resolve(path.dirname(canonicalProjectFile))
-    const isNonProjectConfigDir = dir === discovery.extra || dir === Global.Path.config
+      sameConfigPath(dir, path.dirname(canonicalProjectFile))
     // The global file was already merged before the custom-file layer.
     // Keep its directory for resources without promoting its values again.
-    const isGlobalConfigDir =
-      Filesystem.normalizeForCompare(Filesystem.resolve(dir)) ===
-      Filesystem.normalizeForCompare(Filesystem.resolve(Global.Path.config))
+    const isGlobalConfigDir = sameConfigPath(dir, Global.Path.config)
+    const isNonProjectConfigDir =
+      (discovery.extra !== undefined && sameConfigPath(dir, discovery.extra)) || isGlobalConfigDir
     const loadsConfig = isExactProjectConfigDir || (isNonProjectConfigDir && !isGlobalConfigDir)
     if (loadsConfig) {
       const filepath = await ConfigPaths.assertCanonicalDirectory(dir)
@@ -189,7 +192,8 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   // which would fail on system directories requiring elevated permissions
   // This way it only loads config file and not skills/plugins/commands
   const managedLoadOptions = { ...loadOptions, persistMigrations: false, base: result }
-  const managedFile = await ConfigPaths.assertCanonicalDirectory(managedDir)
+  const currentManagedDir = managedConfigDir()
+  const managedFile = await ConfigPaths.assertCanonicalDirectory(currentManagedDir)
   const managed = await loadStateFile(managedFile, managedLoadOptions)
   result = mergeConfigConcatArrays(result, managed)
 
@@ -226,6 +230,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     config: result,
     projectSource,
     discovery,
+    managedDir: currentManagedDir,
     deps,
     authGeneration,
     sourceRevisions: [...sourceRevisions.values()],
@@ -236,6 +241,7 @@ export async function projectSourcesAreCurrent(state: LoadedState): Promise<bool
   return (
     isDeepStrictEqual(state.authGeneration, await Auth.generations()) &&
     isDeepStrictEqual(state.discovery, ConfigPaths.discovery()) &&
+    state.managedDir === managedConfigDir() &&
     sourceRevisionsAreCurrent(state.sourceRevisions)
   )
 }

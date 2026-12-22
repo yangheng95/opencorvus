@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [多操作系统（OS）权限配置审计与根因修复方案](records/2026-12/2026-12-22-multi-os-permission-configuration-audit-and-fixes.md)
 - [对话流工具执行情况两级展开方案](records/2026-12/2026-12-22-two-level-tool-execution-disclosure.md)
 - [OpenCorvus 0.3.6 正式版发布](records/2026-12/2026-12-22-release-0.3.6.md)
 

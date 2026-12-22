@@ -1,5 +1,4 @@
 import path from "path"
-import os from "os"
 import z from "zod"
 import { type ParseError as JsoncParseError, parse as parseJsonc, printParseErrorCode } from "jsonc-parser"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -52,9 +51,9 @@ export namespace ConfigPaths {
       Filesystem.findUp(path.join(".opencorvus", "opencorvus.json"), directory, worktree),
       Filesystem.findUp(path.join(".opencorvus", CANONICAL_FILE_NAME), directory, worktree),
     ])
-    const resolvedCanonical = Filesystem.resolve(canonical)
+    const resolvedCanonical = Filesystem.normalizeForCompare(Filesystem.resolve(canonical))
     const conflicts = [...rootJson, ...rootJsonc, ...directoryJson, ...directoryJsonc].filter(
-      (candidate) => Filesystem.resolve(candidate) !== resolvedCanonical,
+      (candidate) => Filesystem.normalizeForCompare(Filesystem.resolve(candidate)) !== resolvedCanonical,
     )
     if (conflicts.length > 0) rejectNonCanonical(canonical, conflicts)
     await assertCanonicalDirectory(path.dirname(canonical))
@@ -173,10 +172,8 @@ export namespace ConfigPaths {
       }
 
       referenced = true
-      let filePath = token.replace(/^\{file:/, "").replace(/\}$/, "")
-      if (filePath.startsWith("~/")) {
-        filePath = path.join(os.homedir(), filePath.slice(2))
-      }
+      const rawFilePath = token.replace(/^\{file:/, "").replace(/\}$/, "")
+      const filePath = Filesystem.windowsPath(Filesystem.expandHomePrefix(rawFilePath, Global.Path.home))
 
       const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve(configDir, filePath)
       const fileContent = (

@@ -65,9 +65,10 @@ export function requiresExplicitSandboxEscalationApproval(
  * admission under `permission_mode: "workspace_auto"` (Codex `on-request`
  * semantics). Never auto-admits destructive, credential-release, external,
  * network, out-of-workspace, raw/unparsed shell, or escalated requests; and
- * on hosts where shell filesystem isolation is degraded (e.g. Windows
- * `windows-restricted-token` in `workspace-write`), keeps non-read-only shell commands under
- * explicit operator approval.
+ * whenever OS kernel shell filesystem isolation is inactive (e.g. Windows
+ * `windows-restricted-token` in `workspace-write`, Linux without `bubblewrap`,
+ * or explicit `sandbox.mode: "full-access"`), keeps non-read-only shell commands
+ * under explicit operator approval.
  */
 export function isWorkspaceAutoAdmitted(
   request: Pick<Request, "mode" | "providerKind" | "toolName" | "effectClass" | "scope">,
@@ -121,7 +122,7 @@ export function isWorkspaceAutoAdmitted(
         backend: options?.backend,
       })
       const enforcement = Sandbox.describeEnforcement(effectiveSandbox, options?.backend)
-      return !enforcement.degradedShellOnHost
+      return enforcement.shellFilesystemEnforcement !== "unconfined"
     }
     return false
   }

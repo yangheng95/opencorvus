@@ -1,9 +1,10 @@
-import os from "node:os"
 import path from "node:path"
 import z from "zod"
+import { Global } from "@/global"
 import { resolveCanonicalPathSync } from "@/sandbox"
+import { Filesystem } from "@/util/filesystem"
 import { safeStringify } from "@/util/log-safety"
-import { shellCommandAnalysis } from "./shell-scope"
+import { normalizeExecutableName, shellCommandAnalysis } from "./shell-scope"
 
 const PermissionRulesConfigSchema = z
   .object({
@@ -157,13 +158,17 @@ function resolveTargetPathCandidates(
   targetPaths: readonly string[],
   workspaceRoot?: string,
 ): ResolvedTargetPathCandidates[] {
-  const resolvedWorkspace = workspaceRoot ? path.resolve(workspaceRoot) : undefined
+  const resolvedWorkspace = workspaceRoot
+    ? Filesystem.normalizeWindowsPath(path.resolve(Filesystem.windowsPath(workspaceRoot)))
+    : undefined
   const canonicalWorkspace = resolvedWorkspace ? resolveCanonicalPathSync(resolvedWorkspace) : undefined
   return targetPaths.map((targetPath) => {
-    const resolvedTarget =
-      resolvedWorkspace && !path.isAbsolute(targetPath)
-        ? path.resolve(resolvedWorkspace, targetPath)
-        : path.resolve(targetPath)
+    const translatedTarget = Filesystem.windowsPath(targetPath)
+    const resolvedTarget = Filesystem.normalizeWindowsPath(
+      resolvedWorkspace && !path.isAbsolute(translatedTarget)
+        ? path.resolve(resolvedWorkspace, translatedTarget)
+        : path.resolve(translatedTarget),
+    )
     const canonicalTarget = resolveCanonicalPathSync(resolvedTarget)
     const pathCandidates = new Set<string>()
     const basenames = new Set<string>()
@@ -187,20 +192,34 @@ function resolveTargetPathCandidates(
   })
 }
 
+function expandRulePathSpecifiers(specifier: string): string[] {
+  const trimmed = specifier.trim()
+  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    const rawHome = Filesystem.normalizeWindowsPath(Filesystem.windowsPath(Global.Path.home))
+    const homes = [rawHome]
+    try {
+      const canonicalHome = resolveCanonicalPathSync(rawHome)
+      if (canonicalHome && canonicalHome !== rawHome) homes.push(canonicalHome)
+    } catch {}
+    return [
+      ...new Set(
+        homes.map((home) => toPosixPath(Filesystem.expandHomePrefix(trimmed, home)).replace(/^\.\//, "")),
+      ),
+    ]
+  }
+  return [toPosixPath(Filesystem.windowsPath(trimmed)).replace(/^\.\//, "")]
+}
+
 function matchesResolvedPathRule(specifier: string, resolved: ResolvedTargetPathCandidates): boolean {
-  let normalizedSpec = specifier.trim()
-  if (normalizedSpec.startsWith("~/")) {
-    normalizedSpec = toPosixPath(path.join(os.homedir(), normalizedSpec.slice(2)))
-  } else {
-    normalizedSpec = toPosixPath(normalizedSpec)
-  }
-  const regex = globToRegExp(normalizedSpec.replace(/^\.\//, ""), { pathMode: true })
-  for (const candidate of resolved.pathCandidates) {
-    if (regex.test(candidate)) return true
-  }
-  if (!normalizedSpec.includes("/")) {
-    for (const basename of resolved.basenames) {
-      if (regex.test(basename)) return true
+  for (const normalizedSpec of expandRulePathSpecifiers(specifier)) {
+    const regex = globToRegExp(normalizedSpec, { pathMode: true })
+    for (const candidate of resolved.pathCandidates) {
+      if (regex.test(candidate)) return true
+    }
+    if (!normalizedSpec.includes("/")) {
+      for (const basename of resolved.basenames) {
+        if (regex.test(basename)) return true
+      }
     }
   }
   return false
@@ -381,19 +400,32 @@ async function evaluateBashRules(
     return { decision: "none" }
   }
 
-  let subcommands: string[] = []
+  let subcommands: Array<{ raw: string; restrictiveCandidates: string[]; allowCandidates: string[] }> = []
   let astParsed = false
   let hasFileWriteRedirect = false
   try {
     const analysis = await shellCommandAnalysis(command, { shell })
-    subcommands = analysis.invocations.map((inv) => [inv.executable, ...inv.arguments].join(" ").trim()).filter(Boolean)
+    subcommands = analysis.invocations
+      .map((inv) => {
+        const raw = [inv.executable, ...inv.arguments].join(" ").trim()
+        const normalizedExe = normalizeExecutableName(inv.executable)
+        const normalized = [normalizedExe, ...inv.arguments].join(" ").trim()
+        const hasDirectoryPrefix = inv.executable.includes("/") || inv.executable.includes("\\")
+        const restrictiveCandidates = normalized && normalized !== raw ? [raw, normalized] : raw ? [raw] : []
+        const allowCandidates =
+          !hasDirectoryPrefix && normalized && normalized !== raw ? [raw, normalized] : raw ? [raw] : []
+        return { raw, restrictiveCandidates, allowCandidates }
+      })
+      .filter((entry) => entry.raw.length > 0)
     hasFileWriteRedirect = analysis.hasFileWriteRedirect
     astParsed = true
   } catch {
-    subcommands = [command.trim()]
+    const trimmed = command.trim()
+    subcommands = trimmed ? [{ raw: trimmed, restrictiveCandidates: [trimmed], allowCandidates: [trimmed] }] : []
   }
 
-  // 1. Deny always wins: match full command OR any individual AST sub-command.
+  // 1. Deny always wins: match full command OR any individual AST sub-command
+  //    (including executable-normalized forms so `/usr/bin/rm` or `git.exe` cannot bypass deny rules).
   for (const rule of bashDeny) {
     if (!rule.specifier) {
       return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
@@ -402,8 +434,8 @@ async function evaluateBashRules(
       return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
     }
     for (const sub of subcommands) {
-      if (matchesBashCommandText(rule.specifier, sub)) {
-        return { decision: "deny", rule: rule.raw, reason: `Denied sub-command '${sub}' by permission rule '${rule.raw}'` }
+      if (sub.restrictiveCandidates.some((candidate) => matchesBashCommandText(rule.specifier!, candidate))) {
+        return { decision: "deny", rule: rule.raw, reason: `Denied sub-command '${sub.raw}' by permission rule '${rule.raw}'` }
       }
     }
   }
@@ -417,8 +449,8 @@ async function evaluateBashRules(
       return { decision: "ask", rule: rule.raw, reason: `Confirmation required by permission rule '${rule.raw}'` }
     }
     for (const sub of subcommands) {
-      if (matchesBashCommandText(rule.specifier, sub)) {
-        return { decision: "ask", rule: rule.raw, reason: `Confirmation required for '${sub}' by permission rule '${rule.raw}'` }
+      if (sub.restrictiveCandidates.some((candidate) => matchesBashCommandText(rule.specifier!, candidate))) {
+        return { decision: "ask", rule: rule.raw, reason: `Confirmation required for '${sub.raw}' by permission rule '${rule.raw}'` }
       }
     }
   }
@@ -449,7 +481,10 @@ async function evaluateBashRules(
     const matchedRules: string[] = []
     let allAllowed = true
     for (const sub of subcommands) {
-      const matched = bashAllow.find((rule) => !rule.specifier || matchesBashCommandText(rule.specifier, sub))
+      const matched = bashAllow.find(
+        (rule) =>
+          !rule.specifier || sub.allowCandidates.some((candidate) => matchesBashCommandText(rule.specifier!, candidate)),
+      )
       if (!matched) {
         allAllowed = false
         break

@@ -32,11 +32,12 @@ function isMissingPathError(error: unknown): error is NodeJS.ErrnoException {
 }
 
 export async function resolveThroughExistingAncestor(target: string): Promise<string> {
-  let current = path.resolve(target)
+  const translated = Filesystem.windowsPath(target)
+  let current = Filesystem.normalizeWindowsPath(path.resolve(translated))
   const missingSegments: string[] = []
   while (true) {
     try {
-      return path.resolve(await realpath(current), ...missingSegments)
+      return Filesystem.normalizeWindowsPath(path.resolve(await realpath(current), ...missingSegments))
     } catch (error) {
       if (!isMissingPathError(error)) throw error
       const parent = path.dirname(current)

@@ -479,11 +479,17 @@ export namespace Filesystem {
   }
 
   export function expandHomePrefix(p: string, home?: string): string {
-    return p.startsWith("~/") || p.startsWith("~\\") ? join(home ?? homedir(), p.slice(2)) : p
+    const base = home ?? homedir()
+    if (p === "~") return base
+    if (p.startsWith("~/")) return join(base, p.slice(2))
+    if (p.startsWith("~\\")) {
+      return join(base, process.platform === "win32" ? p.slice(2) : p.slice(2).replaceAll("\\", "/"))
+    }
+    return p
   }
 
   export function resolve(p: string): string {
-    p = p === "~" ? homedir() : expandHomePrefix(p)
+    p = expandHomePrefix(p)
     if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(p)) {
       throw new InvalidDirectoryError({
         value: p,
