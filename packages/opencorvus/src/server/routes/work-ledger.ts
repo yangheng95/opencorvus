@@ -33,7 +33,11 @@ import { SessionWakeHub } from "@/session/wake-hub"
 import { EngineService } from "@/task-api"
 import { Event as EngineEvent } from "@/engine/model"
 import { isMailboxChangeEventType } from "@/engine/mailbox"
+import { sessionLineageIdentity } from "@/engine/task-session-lineage"
 import { ProjectMemory } from "@/memory/project-memory"
+import { PermissionAuthority } from "@/permission/authority"
+import { Question } from "@/question"
+import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
 import { errors, TaskProjectConflict } from "../error"
@@ -185,6 +189,18 @@ function workLedgerGlobalBusProjectEvent(input: {
   return { sourceType, info: parsed.data }
 }
 
+const WORK_LEDGER_SESSION_EVENT_TYPES = new Set<string>([
+  SessionStatus.Event.Status.type,
+  PermissionAuthority.Event.Asked.type,
+  PermissionAuthority.Event.Replied.type,
+  PermissionAuthority.Event.Terminated.type,
+  Question.Event.Asked.type,
+  Question.Event.Replied.type,
+  Question.Event.Rejected.type,
+  Question.Event.Expired.type,
+  Question.Event.Abandoned.type,
+])
+
 function workLedgerGlobalBusStatusEvent(input: {
   payload?: unknown
 }): { sourceType: string; sessionID: string; sequence: number } | null {
@@ -192,7 +208,7 @@ function workLedgerGlobalBusStatusEvent(input: {
   if (!payload || typeof payload !== "object") return null
   const envelope = payload as { type?: unknown; properties?: unknown }
   const sourceType = typeof envelope.type === "string" ? envelope.type : ""
-  if (sourceType !== SessionStatus.Event.Status.type) return null
+  if (!WORK_LEDGER_SESSION_EVENT_TYPES.has(sourceType)) return null
   const parsed = z.object({ sessionID: z.string().min(1) }).safeParse(envelope.properties)
   if (!parsed.success) return null
   return { sourceType, sessionID: parsed.data.sessionID, sequence: Date.now() }
@@ -491,12 +507,15 @@ export function WorkLedgerRoutes() {
             }
             const statusEvent = workLedgerGlobalBusStatusEvent(event)
             if (!statusEvent) return
-            void Session.get(statusEvent.sessionID)
+            const targetSessionID =
+              sessionLineageIdentity(statusEvent.sessionID)?.rootSessionID ?? statusEvent.sessionID
+            void Session.get(targetSessionID)
               .then((info) => {
                 const changed = workLedgerSessionChangedEvent(statusEvent.sourceType, info, { sequence: statusEvent.sequence })
                 if (changed) writeWorkLedgerEventData(writeData, changed)
               })
-              .catch(() => {
+              .catch((error) => {
+                if (error instanceof NotFoundError) return
                 cleanup({ closeStream: true })
               })
           })

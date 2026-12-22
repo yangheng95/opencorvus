@@ -1,9 +1,13 @@
 import { afterEach, expect, test } from "bun:test"
+import { Bus } from "@/bus"
+import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { missionRecord } from "@/mission/projection"
 import { ensureMissionSession } from "@/mission/session"
 import { panelLeafToolID } from "@/panel/action-ids"
+import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
+import { Question } from "@/question"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { Tool } from "@/tool/tool"
@@ -142,3 +146,104 @@ test("the public ledger projects current Mission acceptance and the next operato
     },
   })
 })
+
+test("Mission board and work ledger project pending Mission-session questions and permissions into the attention lane", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      await Config.update({ permission_mode: "ask" })
+      const mission = await ensureMissionSession({
+        missionID: "ledger-session-attention",
+        defaultCwd: project.path,
+        productPillar: "code",
+        heldExpertSquadIDs: ["base"],
+      })
+      const readLedgerRow = async () => {
+        const response = await Server.App().request("/work-ledger?" + new URLSearchParams({ directory: project.path }))
+        expect(response.status).toBe(200)
+        return WorkLedgerList.parse(await response.json()).rows.find(
+          (row) => row.kind === "mission" && row.missionID === mission.missionID,
+        )
+      }
+
+      let resolveQuestion!: (request: Question.Request) => void
+      const questionAsked = new Promise<Question.Request>((resolve) => {
+        resolveQuestion = resolve
+      })
+      const stopQuestion = Bus.subscribe(Question.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === mission.id) resolveQuestion(properties)
+      })
+      const pendingQuestion = Question.ask({
+        sessionID: mission.id,
+        questions: [
+          {
+            header: "Scope",
+            question: "Proceed with refactor?",
+            options: [{ value: "yes", label: "Yes", description: "Continue" }],
+          },
+        ],
+      })
+
+      let resolvePermission!: (request: PermissionAuthority.Request) => void
+      const permissionAsked = new Promise<PermissionAuthority.Request>((resolve) => {
+        resolvePermission = resolve
+      })
+      const stopPermission = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === mission.id) resolvePermission(properties)
+      })
+      const pendingPermission = PermissionAuthority.authorizeAndExecute(
+        {
+          projectID: mission.projectID,
+          sessionID: mission.id,
+          messageID: Identifier.ascending("message"),
+          toolCallID: "call_mission_perm_attention",
+          providerKind: "builtin",
+          providerID: "panel_create_task",
+          toolName: "panel_create_task",
+          args: { title: "Create child task" },
+        },
+        async () => "executed",
+      )
+
+      try {
+        const [questionReq, permissionReq] = await Promise.all([questionAsked, permissionAsked])
+        expect(missionRecord(mission)).toMatchObject({
+          boardLane: "attention",
+          pendingInteractions: 2,
+        })
+        expect(await readLedgerRow()).toMatchObject({
+          kind: "mission",
+          id: mission.missionID,
+          pendingInteractions: 2,
+        })
+
+        await Question.reply({ requestID: questionReq.id, answers: [["yes"]] })
+        await pendingQuestion
+        expect(missionRecord(mission)).toMatchObject({
+          boardLane: "attention",
+          pendingInteractions: 1,
+        })
+
+        await PermissionAuthority.reply({
+          requestID: permissionReq.id,
+          decision: "allow_once",
+          actorID: "operator",
+        })
+        expect(await pendingPermission).toBe("executed")
+        expect(missionRecord(mission)).toMatchObject({
+          boardLane: "backlog",
+          pendingInteractions: 0,
+        })
+        expect(await readLedgerRow()).toMatchObject({
+          kind: "mission",
+          id: mission.missionID,
+          pendingInteractions: 0,
+        })
+      } finally {
+        stopQuestion()
+        stopPermission()
+      }
+    },
+  })
+}, 30_000)
