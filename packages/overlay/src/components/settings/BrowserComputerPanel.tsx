@@ -26,10 +26,19 @@ const DEFAULT_SENSITIVE_APPS = [
   "Bitwarden",
   "KeePass",
   "KeePassXC",
+  "LastPass",
+  "Dashlane",
   "Keychain Access",
   "Credential Manager",
   "SecurityAgent",
+  "CoreServicesUIAgent",
   "UserAccountControl",
+  "consent",
+  "CredentialUIBroker",
+  "polkit-gnome-authentication-agent",
+  "polkit-kde-authentication-agent",
+  "gcr-prompter",
+  "seahorse",
 ]
 
 function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {

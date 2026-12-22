@@ -35,7 +35,12 @@ export function extensionTabAllowed(raw: string, serverUrl: string) {
   if (!URL.canParse(raw)) return false
   const url = new URL(raw)
   if (url.protocol !== "http:" && url.protocol !== "https:") return false
-  const local = /^(localhost|127(?:\.\d+){3}|\[::1\])$/i.test(url.hostname)
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "")
+  const local =
+    host === "localhost" ||
+    host === "::1" ||
+    /^127(?:\.\d+){3}$/.test(host) ||
+    /^::ffff:(?:127(?:\.\d+){3}|7f[0-9a-f]{2}:[0-9a-f]{1,4})$/.test(host)
   return !(local && url.port === new URL(serverUrl).port && /^\/ui(?:\/|$)/.test(url.pathname))
 }
 

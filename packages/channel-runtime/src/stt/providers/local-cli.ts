@@ -55,7 +55,7 @@ export class LocalCLIProvider implements STTProvider {
     let primaryError: unknown
     let hasPrimaryError = false
     try {
-      await writeFile(mediaPath, audio.data)
+      await writeFile(mediaPath, audio.data, { mode: 0o600 })
       // The template is split into arguments FIRST, honouring quotes, and the
       // placeholders are substituted inside each argument. Substituting first
       // and splitting on whitespace afterwards tore any value containing a

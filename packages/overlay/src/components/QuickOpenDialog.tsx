@@ -15,6 +15,7 @@ import { useHotkey } from "../solid/hotkey"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { fileIconName } from "../utils/file-icon"
 import { t } from "../utils/i18n"
+import { projectDirectoryKey } from "../utils/project-directory"
 import {
   parseQuickOpenQuery,
   rankQuickOpenCandidates,
@@ -55,10 +56,15 @@ export function QuickOpenDialog() {
   type Owner = ReturnType<typeof owner>
   const [accepted, setAccepted] = createSignal<{ owner: Owner; paths: string[] }>()
   const openTabsForProject = createMemo(() => {
-    const dir = directory()
-    if (!dir) return []
+    const dirKey = projectDirectoryKey(directory())
+    if (!dirKey) return []
     return openFileTabs()
-      .filter((tab) => !tab.target.attachment && !tab.target.sourceAbsolutePath && tab.target.directory === dir)
+      .filter(
+        (tab) =>
+          !tab.target.attachment &&
+          !tab.target.sourceAbsolutePath &&
+          projectDirectoryKey(tab.target.directory) === dirKey,
+      )
       .map((tab) => ({
         tabID: tab.id,
         path: tab.target.path,
@@ -68,12 +74,23 @@ export function QuickOpenDialog() {
 
   const activeTextFile = createMemo(() => {
     const current = activeFileTab()
-    if (!current || current.target.attachment || current.target.directory !== directory()) return null
+    const dirKey = projectDirectoryKey(directory())
+    if (
+      !current ||
+      current.target.attachment ||
+      !dirKey ||
+      projectDirectoryKey(current.target.directory) !== dirKey
+    ) {
+      return null
+    }
+    const draft = fileTabDraftText(current.id)
+    if (draft === undefined) return null
     return {
       tabID: current.id,
       path: current.target.path,
       directory: current.target.directory,
       fileName: current.target.path.replace(/\\/g, "/").split("/").at(-1) || current.target.path,
+      draft,
     }
   })
 
@@ -81,10 +98,8 @@ export function QuickOpenDialog() {
     const parsed = parsedQuery()
     if (parsed.mode !== "symbol") return []
     const current = activeTextFile()
-    if (!current) return []
-    const draft = fileTabDraftText(current.tabID)
-    if (!draft) return []
-    const all = extractDocumentSymbols(draft, current.path)
+    if (!current || !current.draft) return []
+    const all = extractDocumentSymbols(current.draft, current.path)
     return filterDocumentSymbols(all, parsed.symbolQuery ?? "")
   })
 

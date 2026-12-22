@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [多操作系统权限安全全链路深度审计、根因修复与全面测试方案](records/2026-12/2026-12-22-comprehensive-multi-os-permission-audit-and-deep-testing.md)
 - [多操作系统存储、通知与系统隐私权限审计及根因修复方案](records/2026-12/2026-12-22-multi-os-storage-notification-and-system-permissions.md)
 - [多操作系统（OS）权限配置审计与根因修复方案](records/2026-12/2026-12-22-multi-os-permission-configuration-audit-and-fixes.md)
 - [对话流工具执行情况两级展开方案](records/2026-12/2026-12-22-two-level-tool-execution-disclosure.md)

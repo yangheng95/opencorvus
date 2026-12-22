@@ -1,6 +1,6 @@
 import { createSignal, createMemo, createEffect, onCleanup, on, onMount, untrack } from "solid-js"
 import {
-  rightDockActiveTab, rightDockTabs, rightDockOpen, openRightDockTab, selectRightDockTab, openRightDockSplitTab,
+  rightDockTabs, rightDockOpen, openRightDockTab, selectRightDockTab, openRightDockSplitTab,
   setRightDockVisible, rightDockActiveTabID, rightDockAddMenuOpen, setRightDockAddMenuOpen,
   rightDockOverflowMenuOpen, setRightDockOverflowMenuOpen, clearClosedRightDockHistory, removeRightDockTabs,
 } from "../store/right-dock"
@@ -14,9 +14,10 @@ import {
 } from "./composer-runtime"
 import { showRightDockForExplicitAction, scheduleRightDockReveal, openRightDockPanel } from "./dock"
 import {
-  activeFileTabID, selectFileTab, openFileTabs, fileEditorSplitOpenRequest, fileEditorRevealRevision,
-  fileEditorNavigationBlockedTabID, fileExplorerFolderRequest, completeFileExplorerFolderRequest,
+  activeFileTabID, openFileTabs, fileEditorSplitOpenRequest,
+  fileExplorerFolderRequest, completeFileExplorerFolderRequest,
 } from "../services/file-workbench"
+import { bindRightDockFileTabSync } from "../services/right-dock-file-sync"
 import { boardStore } from "../store/board"
 import type { ChatComposerProps } from "../components/ChatComposer"
 import {
@@ -389,35 +390,18 @@ export function createOverlayState() {
     ),
   )
 
-  createEffect(
-    on(
-      fileEditorRevealRevision,
-      () => {
-        const activeID = activeFileTabID()
-        if (!activeID) return
-        showRightDockForExplicitAction()
-        openRightDockTab({ id: activeID, panel: "file" })
-        scheduleRightDockReveal(activeID)
-      },
-      { defer: true },
-    ),
-  )
-
-  createEffect(() => {
-    const active = rightDockActiveTab()
-    if (active?.panel === "file" && activeFileTabID() !== active.id) {
-      selectFileTab(active.id)
-    }
-  })
-
-  createEffect(
-    on(fileEditorNavigationBlockedTabID, (blockedID) => {
-      if (!blockedID) return
+  bindRightDockFileTabSync({
+    onRevealFileTab: (activeID) => {
+      showRightDockForExplicitAction()
+      openRightDockTab({ id: activeID, panel: "file" })
+      scheduleRightDockReveal(activeID)
+    },
+    onBlockedFileTab: (blockedID) => {
       showRightDockForExplicitAction()
       openRightDockTab({ id: blockedID, panel: "file" })
       scheduleRightDockReveal(blockedID)
-    }),
-  )
+    },
+  })
 
   createEffect(
     on(fileExplorerFolderRequest, (request) => {

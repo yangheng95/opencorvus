@@ -31,7 +31,20 @@ const TERMINAL_APP_PATTERNS = [
   /\bcmd\b/i,
 ]
 
-const SELF_APP_PATTERNS = [/\bopencorvus\b/i]
+const SELF_APP_PATTERNS = [/opencorvus/i]
+
+function normalizeAppIdentifier(value: string): string {
+  return value.trim().toLowerCase().replace(/\.(?:exe|app)$/i, "")
+}
+
+function matchesAppRule(haystack: string, rule: string): boolean {
+  const rawToken = rule.trim().toLowerCase()
+  if (!rawToken) return false
+  if (haystack.includes(rawToken)) return true
+  const strippedToken = normalizeAppIdentifier(rawToken)
+  if (!strippedToken) return false
+  return normalizeAppIdentifier(haystack).includes(strippedToken)
+}
 
 export function classifyWindowKind(appName: string): "browser" | "terminal" | "desktop" {
   if (BROWSER_APP_PATTERNS.some((pattern) => pattern.test(appName))) return "browser"
@@ -76,7 +89,7 @@ export function evaluateWindowPolicy(
   for (const denied of config.app_denylist) {
     const token = denied.trim().toLowerCase()
     if (!token) continue
-    if (haystacks.some((h) => h.includes(token))) {
+    if (haystacks.some((h) => matchesAppRule(h, token))) {
       return {
         allowed: false,
         code: "COMPUTER_SENSITIVE_APP_DENIED",
@@ -85,10 +98,24 @@ export function evaluateWindowPolicy(
     }
   }
 
-  if (config.app_allowlist.length > 0 && normalizedApp) {
+  if (config.app_allowlist.length > 0) {
+    if (!normalizedApp) {
+      return {
+        allowed: false,
+        code: "COMPUTER_SENSITIVE_APP_DENIED",
+        reason: "Target window has no identifiable application name and cannot satisfy computer.app_allowlist.",
+      }
+    }
+    const strippedApp = normalizeAppIdentifier(normalizedApp)
     const allowed = config.app_allowlist.some((entry) => {
       const token = entry.trim().toLowerCase()
-      return token.length > 0 && (normalizedApp === token || normalizedApp.includes(token))
+      if (!token) return false
+      const strippedToken = normalizeAppIdentifier(token)
+      return (
+        normalizedApp === token ||
+        normalizedApp.includes(token) ||
+        (strippedToken.length > 0 && (strippedApp === strippedToken || strippedApp.includes(strippedToken)))
+      )
     })
     if (!allowed) {
       return {

@@ -140,7 +140,10 @@ export async function loadMeta(
       throw cause
     },
   )
-  read.pathCompletion = pathRead
+  read.pathCompletion = pathRead.catch((cause: unknown) => {
+    if (!isCurrent()) return
+    throw cause
+  })
   read.completion = Promise.allSettled([pathRead, vcsRead]).then((results) => {
     if (!isCurrent()) {
       if (currentMetadataRead === read) setBoardStore({ pathLoading: false, vcsLoading: false })
@@ -160,6 +163,8 @@ export async function loadMeta(
     void read.completion.catch(() => undefined)
     return read.pathCompletion
   }
+  // Suppress unhandled rejection on the path-only view when callers await full completion.
+  void read.pathCompletion.catch(() => undefined)
   return read.completion
 }
 

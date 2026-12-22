@@ -21,10 +21,14 @@ fn windows_notification_identity<'a>(
 
 #[cfg(any(windows, test))]
 fn evaluate_windows_notification_permission(
+    policy_toast_disabled: Option<u32>,
     global_toast_enabled: Option<u32>,
     app_enabled: Option<u32>,
 ) -> &'static str {
-    if global_toast_enabled == Some(0) || app_enabled == Some(0) {
+    if policy_toast_disabled == Some(1)
+        || global_toast_enabled == Some(0)
+        || app_enabled == Some(0)
+    {
         "denied"
     } else {
         "granted"
@@ -41,11 +45,15 @@ fn host_permission_from_state(state: PermissionState) -> &'static str {
 }
 
 #[cfg(windows)]
-fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
+const HKEY_CURRENT_USER: isize = -2147483647i32 as isize;
+#[cfg(windows)]
+const HKEY_LOCAL_MACHINE: isize = -2147483646i32 as isize;
+
+#[cfg(windows)]
+fn read_windows_registry_dword(root_key: isize, subkey: &str, value_name: &str) -> Option<u32> {
     use std::ffi::{c_void, OsStr};
     use std::os::windows::ffi::OsStrExt;
 
-    const HKEY_CURRENT_USER: *mut c_void = (-2147483647i32 as isize) as *mut c_void;
     const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
     const ERROR_SUCCESS: u32 = 0;
 
@@ -71,7 +79,7 @@ fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
     let mut size: u32 = std::mem::size_of::<u32>() as u32;
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root_key as *mut c_void,
             wide_subkey.as_ptr(),
             wide_value.as_ptr(),
             RRF_RT_REG_DWORD,
@@ -89,15 +97,29 @@ fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
 
 #[cfg(windows)]
 fn windows_notification_permission(application_id: &str) -> &'static str {
-    let global_toast_enabled = read_hkcu_dword(
+    let policy_subkey = r"Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications";
+    let hkcu_policy =
+        read_windows_registry_dword(HKEY_CURRENT_USER, policy_subkey, "NoToastApplicationNotification");
+    let hklm_policy = read_windows_registry_dword(
+        HKEY_LOCAL_MACHINE,
+        policy_subkey,
+        "NoToastApplicationNotification",
+    );
+    let policy_toast_disabled = if hkcu_policy == Some(1) || hklm_policy == Some(1) {
+        Some(1)
+    } else {
+        hkcu_policy.or(hklm_policy)
+    };
+    let global_toast_enabled = read_windows_registry_dword(
+        HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
         "ToastEnabled",
     );
     let app_key = format!(
         r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{application_id}"
     );
-    let app_enabled = read_hkcu_dword(&app_key, "Enabled");
-    evaluate_windows_notification_permission(global_toast_enabled, app_enabled)
+    let app_enabled = read_windows_registry_dword(HKEY_CURRENT_USER, &app_key, "Enabled");
+    evaluate_windows_notification_permission(policy_toast_disabled, global_toast_enabled, app_enabled)
 }
 
 pub(crate) fn notification_permission<R: Runtime>(app: &AppHandle<R>) -> Result<&'static str, String> {
@@ -238,26 +260,37 @@ mod tests {
     }
 
     #[test]
-    fn windows_notification_permission_respects_global_and_app_settings() {
-        assert_eq!(evaluate_windows_notification_permission(None, None), "granted");
+    fn windows_notification_permission_respects_policy_global_and_app_settings() {
         assert_eq!(
-            evaluate_windows_notification_permission(Some(1), None),
+            evaluate_windows_notification_permission(None, None, None),
             "granted"
         );
         assert_eq!(
-            evaluate_windows_notification_permission(Some(1), Some(1)),
+            evaluate_windows_notification_permission(Some(0), Some(1), None),
             "granted"
         );
         assert_eq!(
-            evaluate_windows_notification_permission(Some(0), None),
+            evaluate_windows_notification_permission(None, Some(1), Some(1)),
+            "granted"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(Some(1), None, None),
             "denied"
         );
         assert_eq!(
-            evaluate_windows_notification_permission(Some(1), Some(0)),
+            evaluate_windows_notification_permission(Some(1), Some(1), Some(1)),
             "denied"
         );
         assert_eq!(
-            evaluate_windows_notification_permission(None, Some(0)),
+            evaluate_windows_notification_permission(None, Some(0), None),
+            "denied"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(None, Some(1), Some(0)),
+            "denied"
+        );
+        assert_eq!(
+            evaluate_windows_notification_permission(None, None, Some(0)),
             "denied"
         );
     }

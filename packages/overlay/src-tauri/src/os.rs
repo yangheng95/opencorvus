@@ -73,6 +73,36 @@ fn percent_decode_utf8(input: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| "filename header is not valid UTF-8".to_string())
 }
 
+fn is_windows_reserved_device_name(filename: &str) -> bool {
+    let stem = filename.split('.').next().unwrap_or("").trim();
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 pub(crate) fn sanitize_download_filename(raw: &str) -> String {
     let basename = raw.trim().rsplit(['/', '\\']).next().unwrap_or("").trim();
     let cleaned: String = basename
@@ -84,6 +114,8 @@ pub(crate) fn sanitize_download_filename(raw: &str) -> String {
     let trimmed = cleaned.trim().trim_end_matches('.');
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         "download".to_string()
+    } else if is_windows_reserved_device_name(trimmed) {
+        format!("_{trimmed}")
     } else {
         trimmed.to_string()
     }
@@ -175,13 +207,29 @@ pub(crate) async fn save_file<R: Runtime>(
     Ok(true)
 }
 
-pub(crate) fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<bool, String> {
-    if url.trim().is_empty() {
-        return Ok(false);
+pub(crate) fn validate_external_open_url(raw: &str) -> Result<tauri::Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("An external URL is required".to_string());
     }
+    let parsed = tauri::Url::parse(trimmed)
+        .map_err(|error| format!("Not a valid URL: {trimmed} ({error})"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err(format!(
+            "Only http(s) URLs can be opened externally; got {}",
+            parsed.scheme()
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("URLs with embedded credentials cannot be opened externally".to_string());
+    }
+    Ok(parsed)
+}
 
+pub(crate) fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<bool, String> {
+    let validated = validate_external_open_url(&url)?;
     app.opener()
-        .open_url(url, None::<&str>)
+        .open_url(validated.as_str(), None::<&str>)
         .map(|_| true)
         .map_err(|err| err.to_string())
 }
@@ -633,6 +681,43 @@ mod tests {
         assert_eq!(sanitize_download_filename("a:b*c?.txt"), "abc.txt");
         assert_eq!(sanitize_download_filename(".."), "download");
         assert_eq!(sanitize_download_filename("   "), "download");
+        assert_eq!(sanitize_download_filename("CON.txt"), "_CON.txt");
+        assert_eq!(sanitize_download_filename("nul"), "_nul");
+        assert_eq!(sanitize_download_filename("COM1.log"), "_COM1.log");
+        assert_eq!(sanitize_download_filename("LPT9"), "_LPT9");
+    }
+
+    #[test]
+    fn validate_external_open_url_enforces_http_https_without_credentials() {
+        assert_eq!(
+            validate_external_open_url("  https://opencorvus.ai/docs?x=1#top  ")
+                .unwrap()
+                .as_str(),
+            "https://opencorvus.ai/docs?x=1#top"
+        );
+        assert_eq!(
+            validate_external_open_url("http://127.0.0.1:7878/ui/")
+                .unwrap()
+                .as_str(),
+            "http://127.0.0.1:7878/ui/"
+        );
+        for blocked in [
+            "",
+            "   ",
+            "file:///C:/Windows/System32/calc.exe",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "ms-msdt:/id%20PCWDiagnostic",
+            "search-ms:query=passwords",
+            "smb://evil.example/share",
+            "https://user:secret@example.com/",
+            "https://user@example.com/",
+        ] {
+            assert!(
+                validate_external_open_url(blocked).is_err(),
+                "expected external open URL to be rejected: {blocked}"
+            );
+        }
     }
 
     #[test]

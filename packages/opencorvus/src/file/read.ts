@@ -254,10 +254,7 @@ async function readGitFileBaseline(file: string, full: string): Promise<string |
 export async function read(file: string, options: { includeDiff?: boolean } = {}): Promise<Content> {
   using _ = log.time("read", { file })
   const full = path.join(Instance.directory, file)
-
-  if (!(await isPathAllowed(full))) {
-    throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
-  }
+  await assertAllowedFilePath({ file, fullPath: full })
 
   const physical = await realpathIfExists(full)
   if (!physical) throw fileNotFound({ path: file })

@@ -3398,7 +3398,15 @@
                   "dashlane",
                   "keychain access",
                   "credential manager",
-                  "consent"
+                  "securityagent",
+                  "coreservicesuiagent",
+                  "useraccountcontrol",
+                  "consent",
+                  "credentialuibroker",
+                  "polkit-gnome-authentication-agent",
+                  "polkit-kde-authentication-agent",
+                  "gcr-prompter",
+                  "seahorse"
                 ],
                 "items": {
                   "minLength": 1,

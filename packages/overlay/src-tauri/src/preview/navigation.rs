@@ -71,10 +71,31 @@ pub(crate) fn navigate<R: Runtime>(
     })
 }
 
+fn is_tauri_internal_host(host: &str) -> bool {
+    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    normalized == "tauri.localhost"
+        || normalized == "ipc.localhost"
+        || normalized.ends_with(".tauri.localhost")
+        || normalized.ends_with(".ipc.localhost")
+}
+
+pub(super) fn is_allowed_browser_preview_navigation_url(url: &tauri::Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return false;
+    }
+    !url.host_str().is_some_and(is_tauri_internal_host)
+}
+
 pub(super) fn parse_browser_preview_navigation_url(input: &str) -> Result<tauri::Url, String> {
     let url = tauri::Url::parse(input.trim()).map_err(|error| error.to_string())?;
     if url.scheme() != "http" && url.scheme() != "https" {
         return Err("browser preview URL must use HTTP or HTTPS".to_string());
+    }
+    if url.host_str().is_some_and(is_tauri_internal_host) {
+        return Err("browser preview URL cannot target an internal desktop host".to_string());
     }
     Ok(url)
 }

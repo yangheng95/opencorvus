@@ -1,6 +1,6 @@
 use crate::{
     contracts::{NativeLocale, StartupProgress},
-    paths::OverlayRuntimePaths,
+    paths::{ensure_private_dir, OverlayRuntimePaths},
 };
 use flate2::read::GzDecoder;
 use fs4::{FileExt, TryLockError};
@@ -106,7 +106,7 @@ pub(crate) fn acquire_embedded_payload_lease(
     payload_dir_name: &str,
 ) -> Result<EmbeddedPayloadLease, String> {
     let lease_dir = parent.join(EMBEDDED_PAYLOAD_LEASE_DIR);
-    fs::create_dir_all(&lease_dir).map_err(|err| {
+    ensure_private_dir(&lease_dir).map_err(|err| {
         format!(
             "failed to create embedded payload lease directory {}: {err}",
             lease_dir.to_string_lossy()
@@ -421,7 +421,7 @@ pub(crate) fn ensure_embedded_server_path(
     }
 
     let parent = &paths.embedded_dir;
-    fs::create_dir_all(parent).map_err(|err| {
+    ensure_private_dir(parent).map_err(|err| {
         format!(
             "failed to create embedded payload parent {}: {err}",
             parent.to_string_lossy()

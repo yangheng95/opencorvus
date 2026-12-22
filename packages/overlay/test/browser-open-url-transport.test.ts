@@ -95,3 +95,52 @@ describe("browser host open-url", () => {
     )
   })
 })
+
+describe("tauri desktop host open-url", () => {
+  function installTauriHost() {
+    const calls: Array<{ command: string; args?: Record<string, unknown> }> = []
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI__: {
+          core: {
+            async invoke(command: string, args?: Record<string, unknown>) {
+              calls.push({ command, args })
+              return true
+            },
+          },
+        },
+      },
+    })
+    return calls
+  }
+
+  test("normalizes valid http(s) targets before invoking overlay_open_url", async () => {
+    const calls = installTauriHost()
+    const transport = createTauriTransport("tauri")
+
+    await expect(transport.native({ kind: "open-url", url: "  https://opencorvus.ai/docs?x=1  " })).resolves.toBe(true)
+    expect(calls).toEqual([{ command: "overlay_open_url", args: { url: "https://opencorvus.ai/docs?x=1" } }])
+  })
+
+  test("rejects dangerous OS opener schemes and embedded credentials by explicit error contract", async () => {
+    installTauriHost()
+    const transport = createTauriTransport("tauri")
+
+    for (const blocked of [
+      "file:///C:/Windows/System32/calc.exe",
+      "file:///etc/passwd",
+      "ms-msdt:/id%20PCWDiagnostic",
+      "search-ms:query=secrets",
+      "smb://evil.example/share",
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+    ]) {
+      await expect(transport.native({ kind: "open-url", url: blocked })).rejects.toThrow(/Only http\(s\) URLs/)
+    }
+
+    await expect(transport.native({ kind: "open-url", url: "https://user:secret@example.com/" })).rejects.toThrow(
+      /embedded credentials/,
+    )
+  })
+})

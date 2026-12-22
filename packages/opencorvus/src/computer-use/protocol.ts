@@ -23,7 +23,15 @@ export const DEFAULT_SENSITIVE_APP_DENYLIST = Object.freeze([
   "dashlane",
   "keychain access",
   "credential manager",
+  "securityagent",
+  "coreservicesuiagent",
+  "useraccountcontrol",
   "consent",
+  "credentialuibroker",
+  "polkit-gnome-authentication-agent",
+  "polkit-kde-authentication-agent",
+  "gcr-prompter",
+  "seahorse",
 ])
 
 export const ComputerUseConfigSchema = z

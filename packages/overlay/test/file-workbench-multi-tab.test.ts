@@ -1,13 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createRoot } from "solid-js"
 import { captureApiAuthority } from "../src/services/api"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import { bindRightDockFileTabSync } from "../src/services/right-dock-file-sync"
+import {
+  openRightDockTab,
+  removeRightDockTabs,
+  rightDockActiveTabID,
+  selectRightDockTab,
+  setRightDockVisible,
+} from "../src/store/right-dock"
 import {
   activeFileTabID,
   closeFileEditor,
   closeFileTab,
   deleteFileItem,
   fileTabDisplayTitles,
+  fileTabDraftText,
   fileTargetForTab,
   fileWorkbenchOpen,
   hasUnsavedFileChanges,
@@ -27,7 +37,12 @@ const unregisters: Array<() => void> = []
 
 function registerTabOwner(
   tabID: string,
-  options: { dirty?: () => boolean; confirmLeave?: () => Promise<number | null>; revision?: () => number } = {},
+  options: {
+    dirty?: () => boolean
+    confirmLeave?: () => Promise<number | null>
+    revision?: () => number
+    draftText?: () => string | undefined
+  } = {},
 ) {
   const dispose = registerFileEditorBeforeNavigate(
     {
@@ -35,6 +50,7 @@ function registerTabOwner(
       getRevision: options.revision ?? (() => 0),
       isBusy: () => false,
       isDirty: options.dirty ?? (() => false),
+      getDraftText: options.draftText,
     },
     tabID,
   )
@@ -252,5 +268,50 @@ describe("file-workbench multi-file tabs", () => {
     expect(prompted).toEqual(["source", "attachment", "foreign"])
     expect(openFileTabs().map((tab) => tab.id)).toEqual([projectTab])
     expect(activeFileTabID()).toBe(projectTab)
+  })
+
+  test("bindRightDockFileTabSync switches right dock to an already-open file tab on re-open and syncs manual dock switches", async () => {
+    const dispose = createRoot((disposeRoot) => {
+      bindRightDockFileTabSync({
+        onRevealFileTab: (tabID) => {
+          openRightDockTab({ id: tabID, panel: "file" })
+        },
+      })
+      return disposeRoot
+    })
+    try {
+      await openFileEditor("docs/architecture-brief.md", { directory: "/repo" })
+      const mdTab = activeFileTabID()!
+      registerTabOwner(mdTab, { draftText: () => "# Alpha Architecture\n\n## Data Flow\n" })
+      expect(rightDockActiveTabID()).toBe(mdTab)
+
+      await openFileEditor("dist/release-bundle.zip", { directory: "/repo" })
+      const zipTab = activeFileTabID()!
+      registerTabOwner(zipTab, { draftText: () => undefined })
+      expect(rightDockActiveTabID()).toBe(zipTab)
+      expect(fileTabDraftText(zipTab)).toBeUndefined()
+
+      // Re-opening already-open architecture-brief.md (as Quick Open / Explorer / citations do)
+      // must focus mdTab in both file-workbench and right-dock without getting clobbered back to zipTab.
+      await openFileEditor("docs/architecture-brief.md", { directory: "/repo" })
+      expect(activeFileTabID()).toBe(mdTab)
+      expect(rightDockActiveTabID()).toBe(mdTab)
+      expect(fileTabDraftText(mdTab)).toContain("## Data Flow")
+
+      // Switching tabs manually from the Right Dock tab strip syncs activeFileTabID forward.
+      expect(selectRightDockTab(zipTab)).toBe(true)
+      expect(activeFileTabID()).toBe(zipTab)
+      expect(rightDockActiveTabID()).toBe(zipTab)
+
+      // Re-opening with a target line range switches right dock back to mdTab and preserves the range.
+      await openFileEditor("docs/architecture-brief.md", { directory: "/repo" }, { startLine: 3, endLine: 3 })
+      expect(activeFileTabID()).toBe(mdTab)
+      expect(rightDockActiveTabID()).toBe(mdTab)
+      expect(fileTargetForTab(mdTab)?.range).toEqual({ startLine: 3, endLine: 3 })
+    } finally {
+      dispose()
+      removeRightDockTabs((tab) => tab.panel === "file")
+      setRightDockVisible(false)
+    }
   })
 })

@@ -12,6 +12,7 @@ const OVERLAY_ROOT = path.resolve(import.meta.dir, "..")
 const UNIT_TEST_INACTIVITY_TIMEOUT_MILLISECONDS = 120_000
 const REACTIVE_SERVICE_TESTS = new Set([
   "conversation-agent-live-activity.test.ts",
+  "file-workbench-multi-tab.test.ts",
   "meta-project-scope.test.ts",
   "project-composer-preferences.test.ts",
   "project-configuration-ownership.test.ts",
