@@ -259,6 +259,9 @@ jobs:
           playwright_cli="$(node -p "require('node:path').join(require('node:path').dirname(require.resolve('playwright/package.json')), 'cli.js')")"
           node "$playwright_cli" install chromium
           node -e 'const fs=require("node:fs"),browser=require("playwright").chromium.executablePath(); if(!fs.statSync(browser).isFile()) throw new Error("Pinned Office rendering browser is not a file"); console.log("Pinned Office rendering browser: "+browser)'
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bun "$GITHUB_WORKSPACE/script/ci-chromium-sandbox.ts" "$(node -p "require('playwright').chromium.executablePath()")"
+          fi
 
       - name: Verify runtime evidence archives
         id: evidence-contract

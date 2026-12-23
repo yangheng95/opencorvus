@@ -4,6 +4,7 @@ import path from "node:path"
 import os from "node:os"
 import { nativeReleasePlatforms } from "./release-platform-contract"
 import { classifyCIPaths } from "./ci-scope"
+import { chromiumProfile } from "./ci-chromium-sandbox"
 import { selectBackendTestFiles } from "../packages/opencorvus/script/test-shard"
 import { RELEASE_BUDGET_MINUTES } from "./release-automation"
 
@@ -69,6 +70,32 @@ describe("GitHub Actions workflow contract", () => {
     expect(steps[preparation]?.run).toContain('echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"')
     expect(steps[preparation]?.run).toContain('node "$playwright_cli" install chromium')
     expect(steps[preparation]?.run).toContain('require("playwright").chromium.executablePath()')
+  })
+
+  test("Office validation and release prepare the same scoped Linux browser sandbox", async () => {
+    const temp = "/home/runner/work/_temp"
+    const browser = temp + "/opencorvus-office-browsers/chromium-1255/chrome-linux64/chrome"
+    expect(chromiumProfile(browser, temp)).toEqual(
+      `abi <abi/4.0>,
+include <tunables/global>
+
+profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
+  userns,
+}
+`,
+    )
+    for (const invalid of ["/usr/bin/chrome", browser.replace("1255", "*"), browser.replace("/_temp/", "/other/")]) {
+      expect(() => chromiumProfile(invalid, temp)).toThrow("Expected the pinned Chromium executable")
+    }
+    for (const [file, name] of [
+      ["test.yml", "Install pinned Office rendering browser"],
+      ["build.yml", "Install Office preview renderer browser"],
+    ] as const) {
+      const workflow = await readWorkflow(file)
+      const steps = Object.values(workflow.jobs ?? {}).flatMap(job => job.steps ?? [])
+      const installer = steps.find(step => step.name === name)!
+      expect(installer.run).toContain('bun "$GITHUB_WORKSPACE/script/ci-chromium-sandbox.ts"')
+    }
   })
 
   test("the native shards run the entire tracked backend inventory exactly once on each host", () => {

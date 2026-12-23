@@ -160,7 +160,12 @@ test("installed driver exposes the typed session lifecycle and exact command-onl
 test("diagnostics separate native loading, enumeration and the current screen capture check", async () => {
   const { items } = await Capability.collect(true)
   expect(items.find(entry => entry.id === "computer_driver")).toMatchObject({ state: "ok", detail: "@trycua/cua-driver" })
-  expect(items.find(entry => entry.id === "computer_windows")).toMatchObject({ state: "ok", detail: expect.stringMatching(/^\d+$/) })
+  const noDisplay = process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY
+  expect(items.find(entry => entry.id === "computer_windows")).toMatchObject(
+    noDisplay
+      ? { state: "warn", detail: "DriverError.Tool" }
+      : { state: "ok", detail: expect.stringMatching(/^\d+$/) },
+  )
   expect(items.find(entry => entry.id === "screen_capture")).toMatchObject({ state: expect.stringMatching(/^(ok|warn)$/) })
 })
 

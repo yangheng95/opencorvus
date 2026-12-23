@@ -250,7 +250,10 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo --preserve-env=GITHUB_ACTIONS bash "$GITHUB_WORKSPACE/script/install-ubuntu-packages.sh" --command \
               "$(command -v node)" "$playwright_cli" install-deps chromium
+            export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/opencorvus-office-browsers"
+            echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
             node "$playwright_cli" install chromium
+            bun "$GITHUB_WORKSPACE/script/ci-chromium-sandbox.ts" "$(node -p "require('playwright').chromium.executablePath()")"
           else
             node "$playwright_cli" install --with-deps chromium
           fi
