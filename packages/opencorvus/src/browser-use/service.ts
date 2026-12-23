@@ -686,12 +686,34 @@ export class BrowserUseService {
       ? { url: raw.url, origin: raw.origin, has_snapshot: raw.has_snapshot === true }
       : undefined
 
+    const fencedWebMcpParts: string[] = []
+    const completedActions = Array.isArray(raw.completed_actions)
+      ? raw.completed_actions.map((entry) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry
+          const record = entry as { kind?: unknown; detail?: unknown }
+          if (record.kind !== "webmcp_call" || !record.detail || typeof record.detail !== "object" || Array.isArray(record.detail)) {
+            return entry
+          }
+          const { result, ...restDetail } = record.detail as Record<string, unknown>
+          if (!("result" in (record.detail as Record<string, unknown>))) return entry
+          fencedWebMcpParts.push(
+            wrapUntrustedWebContent({
+              origin: page?.origin ?? "unknown",
+              url: page?.url ?? "about:blank",
+              kind: "webmcp_result",
+              body: JSON.stringify(result ?? null, null, 2),
+            }),
+          )
+          return { ...record, detail: { ...restDetail, result_fenced: true } }
+        })
+      : raw.completed_actions
+
     const summary = {
       ok: raw.ok,
       session_id: raw.session_id,
       tab_id: raw.tab_id,
       ...(raw.active_tab_id ? { active_tab_id: raw.active_tab_id } : {}),
-      completed_actions: raw.completed_actions,
+      completed_actions: completedActions,
       ...(raw.failed_action ? { failed_action: raw.failed_action } : {}),
       ...(readbackError ? { readback_error: readbackError } : {}),
       ...page,
@@ -733,7 +755,10 @@ export class BrowserUseService {
           })
         : ""
 
-    const output = ariaPart ? `${JSON.stringify(summary, null, 2)}\n\n${ariaPart}` : JSON.stringify(summary, null, 2)
+    const fencedParts = [ariaPart, ...fencedWebMcpParts].filter(Boolean)
+    const output = fencedParts.length
+      ? `${JSON.stringify(summary, null, 2)}\n\n${fencedParts.join("\n\n")}`
+      : JSON.stringify(summary, null, 2)
 
     return {
       title: raw.ok
@@ -771,7 +796,7 @@ export class BrowserUseService {
     options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserEvalParamsSchema.parse(input)
-    const signal = this.host.bindSession(params.session_id, ownerSessionID, !params.read_only, options?.signal)
+    const signal = this.host.bindSession(params.session_id, ownerSessionID, true, options?.signal)
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
@@ -802,7 +827,7 @@ export class BrowserUseService {
     })
 
     return {
-      title: `Browser eval (${params.read_only ? "read-only" : "mutating"})`,
+      title: "Browser eval",
       output: `${JSON.stringify(header, null, 2)}\n\n${body}`,
       metadata: {
         browser: { sessionId: raw.session_id, tabId: raw.tab_id, url, origin },

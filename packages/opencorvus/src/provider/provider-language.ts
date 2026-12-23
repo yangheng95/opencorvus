@@ -63,6 +63,18 @@ async function getSDK(
     options.headers = mergeProviderHeaders(options.headers, model.headers)
     const anonymous = model.api.npm === "@ai-sdk/openai" && customOpenAIEndpoint(model.api) && !options.apiKey
     if (anonymous) options.apiKey = "anonymous"
+    const hasPostSignBodyMutation =
+      (options.encoding !== undefined && options.encoding !== "none") ||
+      (options.body !== undefined &&
+        typeof options.body === "object" &&
+        options.body !== null &&
+        Object.keys(options.body).length > 0)
+    if (model.api.protocol === "bedrock-converse" && !options.apiKey && hasPostSignBodyMutation) {
+      throw new ProviderProtocolError(
+        "PROVIDER_PROTOCOL_UNSUPPORTED",
+        "AWS Signature Version 4 Bedrock requests do not support post-sign request compression or body overlays.",
+      )
+    }
 
     const apiKey =
       anonymous || options.apiKey === OAUTH_DUMMY_KEY
@@ -182,7 +194,7 @@ async function getSDK(
 
       // Some streaming clients mask HTTP errors as empty output. Preserve
       // their status and retry headers, letting the reader own physical cleanup.
-      const text = ProviderError.redactSensitiveProviderText(
+      const text = ProviderError.redactSensitiveProviderPayload(
         await response.text().catch(() => {
           opts.signal?.throwIfAborted()
           return ""

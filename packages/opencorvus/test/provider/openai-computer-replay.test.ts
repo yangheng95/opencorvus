@@ -182,3 +182,53 @@ test.each(["operator denied", "control revoked after click", "unknown outcome af
     })
   },
 )
+
+test("computer_call_output omits acknowledged_safety_checks on wire when approved list is empty", async () => {
+  const { computerOutput } = await import("@/provider/computer-tool")
+  const imageUrl = "data:image/png;base64," + pixels.toString("base64")
+  const output = computerOutput(imageUrl, [])
+  expect(output).toEqual({
+    type: "json",
+    value: {
+      output: { type: "computer_screenshot", imageUrl, detail: "original" },
+    },
+  })
+  const { body } = await computerStream(
+    [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolName: "computer_act",
+            toolCallId: "call_clean",
+            input: { status: "completed", actions: [{ type: "screenshot" }], pendingSafetyChecks: [] },
+            providerOptions: { openai: { itemId: "item_call_clean" } },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolName: "computer_act",
+            toolCallId: "call_clean",
+            output,
+          },
+        ],
+      },
+    ],
+    [{ type: "screenshot" }],
+  )
+  const outputItem = (body.input as Array<Record<string, unknown>>).find((item) => item.type === "computer_call_output")
+  expect(outputItem).toEqual({
+    type: "computer_call_output",
+    call_id: "call_clean",
+    output: {
+      type: "computer_screenshot",
+      detail: "original",
+      image_url: imageUrl,
+    },
+  })
+})

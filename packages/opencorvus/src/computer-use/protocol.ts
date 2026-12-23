@@ -292,6 +292,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       from: PointSchema,
       to: PointSchema,
       duration_ms: z.number().int().min(50).max(10_000).default(500),
+      delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),
   z
@@ -393,11 +394,14 @@ export function nativeComputerActions(
     }
     case "move":
       if (keys?.length) return unsupported("MoveCursorInput cannot hold keys")
+      if (target.scope === "window") {
+        return unsupported("Window-scoped move only updates the agent cursor overlay and does not deliver real hover input")
+      }
       return [{ kind: "move", ...bound, x: action.x, y: action.y }]
     case "drag":
       // Releasing and pressing at each vertex changes drag-and-drop semantics.
       if (action.path.length !== 2) return unsupported("DragInput requires exactly two path points")
-      return [{ kind: "drag", ...bound, ...modifiers, from: action.path[0]!, to: action.path[1]!, duration_ms: 500 }]
+      return [{ kind: "drag", ...bound, delivery_mode, ...modifiers, from: action.path[0]!, to: action.path[1]!, duration_ms: 500 }]
     case "scroll": {
       if (keys?.length) return unsupported("ScrollInput cannot hold modifier keys")
       if (!Number.isFinite(action.scrollX) || !Number.isFinite(action.scrollY) ||
@@ -421,10 +425,14 @@ export function nativeComputerActions(
       }
       return scrolls
     }
-    case "type": return [{ kind: "type_text", ...bound, text: action.text }]
+    case "type": return [{ kind: "type_text", ...bound, delivery_mode, text: action.text }]
     case "keypress":
       if (!keys?.length) return unsupported("keypress requires a key")
-      return [keys.length === 1 ? { kind: "press_key", ...bound, key: keys[0]! } : { kind: "hotkey", ...bound, keys }]
+      return [
+        keys.length === 1
+          ? { kind: "press_key", ...bound, delivery_mode, key: keys[0]! }
+          : { kind: "hotkey", ...bound, delivery_mode, keys },
+      ]
     case "wait":
     case "screenshot": return [{ kind: action.type, ...bound }]
   }

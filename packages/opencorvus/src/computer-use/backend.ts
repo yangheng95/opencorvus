@@ -265,6 +265,19 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
     }
     case "move": return driver.moveCursor({ session, target, x: action.x, y: action.y })
     case "drag":
+      if (action.delivery_mode === "foreground") {
+        return driver.callTool("drag", commandJSON({
+          session,
+          target: toolTarget,
+          from_x: action.from.x,
+          from_y: action.from.y,
+          to_x: action.to.x,
+          to_y: action.to.y,
+          duration_ms: action.duration_ms,
+          ...(action.modifiers?.length ? { modifier: action.modifiers } : {}),
+          delivery_mode: "foreground",
+        }))
+      }
       return driver.drag({ session, target, fromX: action.from.x, fromY: action.from.y,
         toX: action.to.x, toY: action.to.y, durationMs: BigInt(action.duration_ms), modifier: action.modifiers })
     case "scroll": {

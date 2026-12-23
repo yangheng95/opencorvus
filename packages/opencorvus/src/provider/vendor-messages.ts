@@ -36,9 +36,26 @@ interface NormalizerEntry {
 
 // ────────── individual normalizers ──────────
 
+function hasPreservedReasoningMetadata(part: { providerOptions?: Record<string, unknown> }): boolean {
+  const opts = part.providerOptions
+  if (!opts || typeof opts !== "object") return false
+  for (const namespace of Object.values(opts)) {
+    if (!namespace || typeof namespace !== "object" || Array.isArray(namespace)) continue
+    const record = namespace as Record<string, unknown>
+    if (
+      (typeof record.signature === "string" && record.signature.length > 0) ||
+      (typeof record.redactedData === "string" && record.redactedData.length > 0)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 const anthropicFilterEmpty: NormalizeMessages = (msgs) => {
   // Anthropic rejects messages whose content is empty string or whose content
-  // array has no non-empty text/reasoning parts. Drop them.
+  // array has no non-empty text/reasoning parts. Preserve empty-text reasoning
+  // blocks that carry a signed thinking signature or redacted_thinking payload.
   return msgs
     .map((msg) => {
       if (typeof msg.content === "string") {
@@ -47,9 +64,8 @@ const anthropicFilterEmpty: NormalizeMessages = (msgs) => {
       }
       if (!Array.isArray(msg.content)) return msg
       const filtered = msg.content.filter((part) => {
-        if (part.type === "text" || part.type === "reasoning") {
-          return part.text !== ""
-        }
+        if (part.type === "text") return part.text !== ""
+        if (part.type === "reasoning") return part.text !== "" || hasPreservedReasoningMetadata(part)
         return true
       })
       if (filtered.length === 0) return undefined

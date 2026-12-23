@@ -201,6 +201,7 @@ export async function discoverProviderModels(
     const text = await response.text()
     scope.signal?.throwIfAborted()
     if (!response.ok) {
+      const safeBody = ProviderError.redactSensitiveProviderPayload(text || response.statusText)
       return {
         status: 200,
         body: {
@@ -208,7 +209,7 @@ export async function discoverProviderModels(
           models: [],
           count: 0,
           error: ProviderError.redactSensitiveProviderText(
-            `GET ${modelsURL} returned HTTP ${response.status}: ${text || response.statusText}`,
+            `GET ${modelsURL} returned HTTP ${response.status}: ${safeBody}`,
           ),
         },
       }

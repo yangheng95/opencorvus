@@ -187,8 +187,7 @@ function nativeToolDetail(name: string, input: Record<string, unknown>, state: R
         default: return t("tool.native.page_snapshot")
       }
     case "browser_eval":
-      if (active) return t(input.read_only === false ? "tool.native.running_script" : "tool.native.reading_page")
-      return input.read_only === false ? t("tool.native.page_eval") : t("tool.native.page_eval_read")
+      return t(active ? "tool.native.running_script" : "tool.native.page_eval")
     case "computer_session":
       if (active) return t("tool.native.managing_desktop")
       switch (input.action) {

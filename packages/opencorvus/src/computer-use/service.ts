@@ -33,6 +33,8 @@ import {
   type DiscoveredWindow,
 } from "./protocol"
 import {
+  assertDesktopCaptureAllowed,
+  assertDesktopForegroundAllowed,
   assertDesktopPointAllowed,
   assertWindowAllowed,
   classifyWindowKind,
@@ -596,6 +598,9 @@ export class ComputerUseService {
     if (params.mode === "desktop") {
       if (entry.scope !== "desktop") throw new ComputerUseError(
         "COMPUTER_DESKTOP_NOT_ESCALATED", "Desktop observation requires explicit escalate_desktop.", { sessionId })
+      const windows = await this.backend.listWindows({ onScreenOnly: false })
+      signal.throwIfAborted()
+      assertDesktopCaptureAllowed(windows.map(w => ({ ...w, window_kind: classifyWindowKind(w.app_name) })), config)
       const desktop = await this.backend.getDesktopState(sessionId)
       signal.throwIfAborted()
       const stored = await persistScreenshot(Buffer.from(desktop.screenshotBase64, "base64"), signal)
@@ -820,6 +825,12 @@ export class ComputerUseService {
             assertDesktopPointAllowed(action.from, discovered, config)
             assertDesktopPointAllowed(action.to, discovered, config)
           }
+          if (action.kind === "type_text" || action.kind === "press_key" || action.kind === "hotkey") {
+            assertDesktopForegroundAllowed(discovered, config)
+          }
+          if (action.kind === "screenshot") {
+            assertDesktopCaptureAllowed(discovered, config)
+          }
         }
       }
       for (const action of actions) validateTarget(action)
@@ -832,6 +843,7 @@ export class ComputerUseService {
       signal.throwIfAborted()
       entry.observation = undefined
       let remainingCaptureId = observation?.kind === "desktop" ? observation.captureId : undefined
+      let lastActionCapture: Awaited<ReturnType<ComputerUseService["readObservation"]>> | undefined
       for (const [index, action] of actions.entries()) {
         try {
           if (index && !signal.aborted && action.kind !== "launch_app") {
@@ -854,8 +866,16 @@ export class ComputerUseService {
               pid: target?.pid, window_id: target?.windowId, include_screenshot: true, diff: false,
             }, config, versions, signal)
             remainingCaptureId = hasDesktopAction ? capture.screenshot?.captureId : undefined
+            lastActionCapture = capture
             entry.observation = undefined
-            completed.push({ index, kind: action.kind, detail: { snapshotId: capture.header.snapshot_id } })
+            completed.push({
+              index,
+              kind: action.kind,
+              detail: {
+                snapshotId: capture.header.snapshot_id,
+                ...(capture.screenshot ? { screenshot: capture.screenshot } : {}),
+              },
+            })
             continue
           }
           const consumesCaptureId =
@@ -903,10 +923,18 @@ export class ComputerUseService {
       }
       const postObserveHeader = readback?.header
       if (!failed && postObserveHeader && actions.at(-1)?.kind === "screenshot" && completed.length === actions.length - 1) {
-        completed.push({ index: completed.length, kind: "screenshot", detail: { snapshotId: postObserveHeader.snapshot_id } })
+        completed.push({
+          index: completed.length,
+          kind: "screenshot",
+          detail: {
+            snapshotId: postObserveHeader.snapshot_id,
+            ...(readback?.screenshot ? { screenshot: readback.screenshot } : {}),
+          },
+        })
       }
       const postObserveBody = readback?.body
-      const postObserveAttachment = readback?.attachment
+      const effectiveAttachment = readback?.attachment ?? lastActionCapture?.attachment
+      const effectiveScreenshot = readback?.screenshot ?? lastActionCapture?.screenshot
       const receipt = {
         ok: !failed,
         session_id: entry.sessionId,
@@ -924,7 +952,7 @@ export class ComputerUseService {
           ? `Computer act failed at step ${failed.index + 1} (${failed.kind})`
           : `Computer act completed (${completed.length} actions)`,
         output,
-        ...(postObserveAttachment ? { attachments: [postObserveAttachment] } : {}),
+        ...(effectiveAttachment ? { attachments: [effectiveAttachment] } : {}),
         metadata: {
           ok: !failed,
           computer: {
@@ -932,7 +960,7 @@ export class ComputerUseService {
             completedCount: completed.length,
             completed_actions: completed,
             ...(postObserveHeader ? { snapshotId: postObserveHeader.snapshot_id, version: postObserveHeader.version } : {}),
-            ...(readback?.screenshot ? { screenshot: readback.screenshot } : {}),
+            ...(effectiveScreenshot ? { screenshot: effectiveScreenshot } : {}),
             ...(postObserveError ? { observeError: postObserveError } : {}),
             ...(failed ? { failed } : {}),
           },

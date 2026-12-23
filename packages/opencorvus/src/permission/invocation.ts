@@ -577,9 +577,7 @@ function buildGrantPattern(input: {
       return sessionId ? { kind: "browser_session_interact", session_id: sessionId } : null
     }
     if (input.toolName === "browser_eval") {
-      return input.effectClass === "network_read"
-        ? { kind: "tool_operation", tool_name: "browser_eval", effect_class: "network_read" }
-        : null
+      return null
     }
     if (input.toolName === "computer_session") {
       const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
@@ -692,7 +690,7 @@ export async function permissionDescriptor(input: {
       }
     }
     if (input.toolName === "browser_eval") {
-      effectClass = (input.args as Record<string, unknown>).read_only === false ? "external_effect" : "network_read"
+      effectClass = "external_effect"
     }
     if (input.toolName === "computer_observe") {
       const mode = (input.args as Record<string, unknown>).mode

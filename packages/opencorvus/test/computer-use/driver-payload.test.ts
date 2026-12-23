@@ -201,7 +201,19 @@ test("the driver preserves explicit refusal, foreground modifiers, foreground ke
   await executeNativeAction(callToolDriver as never, sdk, {
     ...input, action: ComputerActionSchema.parse({ kind: "scroll", ...target, direction: "down", amount: 6, delivery_mode: "foreground" }),
   })
-  expect(toolCalls.map((call) => call.name)).toEqual(["click", "type_text", "press_key", "hotkey", "scroll"])
+  await executeNativeAction(callToolDriver as never, sdk, {
+    ...input,
+    action: ComputerActionSchema.parse({
+      kind: "drag",
+      ...target,
+      from: { x: 1, y: 2 },
+      to: { x: 30, y: 40 },
+      duration_ms: 250,
+      modifiers: ["shift"],
+      delivery_mode: "foreground",
+    }),
+  })
+  expect(toolCalls.map((call) => call.name)).toEqual(["click", "type_text", "press_key", "hotkey", "scroll", "drag"])
   for (const call of toolCalls) {
     expect(call.rawArgs).toContain(`"window_id":${target.window_id}`)
     expect(call.rawArgs).toContain('"delivery_mode":"foreground"')
@@ -217,6 +229,17 @@ test("the driver preserves explicit refusal, foreground modifiers, foreground ke
     target: { kind: "window", pid: target.pid, window_id: JSON.parse(target.window_id) },
     direction: "down",
     amount: 6,
+    delivery_mode: "foreground",
+  })
+  expect(JSON.parse(toolCalls[5]!.rawArgs)).toEqual({
+    session,
+    target: { kind: "window", pid: target.pid, window_id: JSON.parse(target.window_id) },
+    from_x: 1,
+    from_y: 2,
+    to_x: 30,
+    to_y: 40,
+    duration_ms: 250,
+    modifier: ["shift"],
     delivery_mode: "foreground",
   })
   await expect(

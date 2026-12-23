@@ -298,12 +298,15 @@ export namespace LLM {
         )
 
     const toolChoice = input.toolChoice
-    const providerOptions = ProviderTransform.providerOptions(
+    const requestOptions = ProviderTransform.optionsForToolRequest(
       input.model,
-      ProviderTransform.optionsForToolRequest(input.model, nativeComputer ? { ...params.options, store: false } : params.options, {
+      nativeComputer ? { ...params.options, store: false } : params.options,
+      {
         toolChoice,
-      }),
+      },
     )
+    const sdkOutput = ProviderTransform.sdkOutputBudget(input.model, params.maxOutputTokens, requestOptions)
+    const providerOptions = ProviderTransform.providerOptions(input.model, sdkOutput.options)
     const requestHeaders = mergeProviderHeaders({
       ...(input.model.providerID.startsWith("opencorvus")
         ? {
@@ -495,7 +498,7 @@ export namespace LLM {
           tools,
           toolChoice,
           instructions,
-          maxOutputTokens: params.maxOutputTokens,
+          maxOutputTokens: sdkOutput.maxOutputTokens,
           abortSignal: input.abort,
           usagePurpose: "session",
           usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },

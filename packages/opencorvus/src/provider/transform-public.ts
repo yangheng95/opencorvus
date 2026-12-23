@@ -14,6 +14,7 @@ export {
   providerOptions,
   optionsForToolRequest,
   maxOutputTokens,
+  sdkOutputBudget,
   schemaMode,
   schema,
 } from "./transform-options"

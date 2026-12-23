@@ -151,11 +151,18 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
             const activeToken =
               latest?.type === "oauth" ? latest.refresh : latest?.type === "api" ? latest.key : undefined
             if (!activeToken) throw new Error("GitHub Copilot OAuth credential was removed during a request")
+            const latestEndpoint = latest?.type === "oauth" ? base(latest.enterpriseUrl, latest.metadata) : undefined
+            if (endpoint && latestEndpoint !== endpoint) {
+              throw new Error("GitHub Copilot account endpoint changed during a request")
+            }
+            const authorizedEndpoint = latestEndpoint ?? endpoint
 
             const url = request instanceof URL ? request.href : typeof request === "string" ? request : request.url
             if (
-              endpoint &&
-              !["/responses", "/chat/completions", "/v1/messages", "/models"].some((path) => url === endpoint + path)
+              authorizedEndpoint &&
+              !["/responses", "/chat/completions", "/v1/messages", "/models"].some(
+                (path) => url === authorizedEndpoint + path,
+              )
             ) {
               throw new Error("Copilot request endpoint does not match the authorized account")
             }

@@ -420,7 +420,6 @@ export const BrowserEvalParamsSchema = z
     session_id: z.string().min(1),
     tab_id: z.string().min(1).optional(),
     expression: z.string().min(1),
-    read_only: z.boolean().default(true),
   })
   .strict()
 export type BrowserEvalParams = z.infer<typeof BrowserEvalParamsSchema>

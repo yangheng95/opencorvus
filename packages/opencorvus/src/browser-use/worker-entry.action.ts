@@ -2,13 +2,14 @@ import { type BrowserAction, BrowserUseError, BrowserActParamsSchema, BrowserEva
 import type { ManagedTab, ExtensionSession, DownloadRecord } from "./worker-entry.model"
 import type { Page } from "playwright-core"
 import { typeBrowserText, runBrowserActions } from "./execution"
+import { constants as fsConstants } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { pushBounded } from "./worker-entry.telemetry"
 import { invokeWebMcpTool } from "./worker-entry.webtools"
 import { runPageOperation, requireSession, requireTab } from "./worker-entry.tabs"
 import { captureViewportScreenshot, captureAriaSnapshot } from "./worker-entry.observe"
-import { assertCaptureStillCurrent, safeOrigin, invalidateSnapshot } from "./worker-entry.snap"
+import { assertCaptureStillCurrent, clickPointWithModifiers, safeOrigin, invalidateSnapshot } from "./worker-entry.snap"
 
 function actionRequiresRef(action: BrowserAction): boolean {
   switch (action.kind) {
@@ -70,7 +71,7 @@ async function executeSingleAction(
         return { ref: action.ref }
       }
       if (typeof action.x === "number" && typeof action.y === "number") {
-        await page.mouse.click(action.x, action.y, { button: action.button ?? "left" })
+        await clickPointWithModifiers(page, action.x, action.y, action.button ?? "left", action.modifiers, signal)
         return { x: action.x, y: action.y }
       }
       throw new BrowserUseError("BROWSER_ACTION_FAILED", "click requires either `ref` or both `x` and `y`.")
@@ -203,7 +204,20 @@ async function executeSingleAction(
             (await fs.stat(file.path)).size !== file.bytes
           )
             throw new BrowserUseError("BROWSER_ACTION_FAILED", "Invalid completed download.")
-          if (path.resolve(file.path) !== destination) await fs.copyFile(file.path, destination)
+          if (path.resolve(file.path) !== destination) {
+            try {
+              await fs.copyFile(file.path, destination, fsConstants.COPYFILE_EXCL)
+            } catch (copyError) {
+              if ((copyError as NodeJS.ErrnoException)?.code === "EEXIST") {
+                throw new BrowserUseError(
+                  "BROWSER_ACTION_FAILED",
+                  `Download destination already exists: ${destination}`,
+                  { code: "destination_exists", path: destination },
+                )
+              }
+              throw copyError
+            }
+          }
           const record: DownloadRecord = { at: Date.now(), suggestedFilename, path: destination, url: file.url }
           pushBounded(tab.downloads, record)
           return { ...record }
@@ -232,7 +246,24 @@ async function executeSingleAction(
       const safeName = path.basename(suggested) || `download-${Date.now()}`
       const savedPath = path.join(targetDir, safeName)
       signal.throwIfAborted()
-      await download.saveAs(savedPath)
+      let reserved = false
+      try {
+        const handle = await fs.open(savedPath, "wx")
+        reserved = true
+        await handle.close()
+        signal.throwIfAborted()
+        await download.saveAs(savedPath)
+      } catch (saveError) {
+        if (reserved) await fs.unlink(savedPath).catch(() => {})
+        if ((saveError as NodeJS.ErrnoException)?.code === "EEXIST") {
+          throw new BrowserUseError(
+            "BROWSER_ACTION_FAILED",
+            `Download destination already exists: ${savedPath}`,
+            { code: "destination_exists", path: savedPath },
+          )
+        }
+        throw saveError
+      }
       const record: DownloadRecord = {
         at: Date.now(),
         suggestedFilename: safeName,
@@ -246,6 +277,8 @@ async function executeSingleAction(
       tab.dialogPolicy = {
         decision: action.decision,
         ...(action.prompt_text !== undefined ? { promptText: action.prompt_text } : {}),
+        navigation: tab.navigation,
+        oneShot: true,
       }
       return { decision: action.decision }
     }
@@ -302,59 +335,64 @@ async function handleAct(
       }
     }
 
-    const receipt = await runBrowserActions(
-      params.actions,
-      signal,
-      async (action) => {
-        if (actionRequiresRef(action) && tab.latestSnapshotId !== params.snapshot_id) {
-          throw new BrowserUseError(
-            "STALE_SNAPSHOT",
-            "The page changed during this batch. Observe again before using refs.",
-          )
-        }
-        return executeSingleAction(tab, action, signal, downloadDir)
-      },
-      async () => {
-        const closed = session.tabs.closedCode(tab)
-        if (closed) {
-          if (params.return_snapshot !== "none" || params.return_screenshot) {
-            throw new BrowserUseError(closed, "The tab closed before readback.")
+    let receipt: Awaited<ReturnType<typeof runBrowserActions>>
+    try {
+      receipt = await runBrowserActions(
+        params.actions,
+        signal,
+        async (action) => {
+          if (actionRequiresRef(action) && tab.latestSnapshotId !== params.snapshot_id) {
+            throw new BrowserUseError(
+              "STALE_SNAPSHOT",
+              "The page changed during this batch. Observe again before using refs.",
+            )
           }
-          return {}
-        }
-        if (params.return_snapshot === "none") {
-          // The location and validity of the previous refs are independent of
-          // whether the caller requested a new accessibility tree.
-          const navigation = tab.navigation
-          const screenshot = await captureViewportScreenshot(tab, navigation, signal, params.return_screenshot)
-          const title = screenshot ? await tab.page.title() : undefined
-          assertCaptureStillCurrent(tab, navigation)
-          const url = tab.page.url()
+          return executeSingleAction(tab, action, signal, downloadDir)
+        },
+        async () => {
+          const closed = session.tabs.closedCode(tab)
+          if (closed) {
+            if (params.return_snapshot !== "none" || params.return_screenshot) {
+              throw new BrowserUseError(closed, "The tab closed before readback.")
+            }
+            return {}
+          }
+          if (params.return_snapshot === "none") {
+            // The location and validity of the previous refs are independent of
+            // whether the caller requested a new accessibility tree.
+            const navigation = tab.navigation
+            const screenshot = await captureViewportScreenshot(tab, navigation, signal, params.return_screenshot)
+            const title = screenshot ? await tab.page.title() : undefined
+            assertCaptureStillCurrent(tab, navigation)
+            const url = tab.page.url()
+            return {
+              url,
+              origin: safeOrigin(url),
+              has_snapshot: Boolean(tab.latestSnapshotId),
+              ...(screenshot ? { screenshot, title } : {}),
+            }
+          }
+          const snap = await captureAriaSnapshot(tab, signal, {
+            diff: params.return_snapshot === "diff",
+            forceFull: params.return_snapshot === "full",
+            screenshot: params.return_screenshot,
+          })
           return {
-            url,
-            origin: safeOrigin(url),
-            has_snapshot: Boolean(tab.latestSnapshotId),
-            ...(screenshot ? { screenshot, title } : {}),
+            url: snap.url,
+            title: snap.title,
+            origin: snap.origin,
+            has_snapshot: true,
+            snapshot_id: snap.snapshotId,
+            snapshot_kind: snap.snapshotKind,
+            aria: snap.aria,
+            ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
           }
-        }
-        const snap = await captureAriaSnapshot(tab, signal, {
-          diff: params.return_snapshot === "diff",
-          forceFull: params.return_snapshot === "full",
-          screenshot: params.return_screenshot,
-        })
-        return {
-          url: snap.url,
-          title: snap.title,
-          origin: snap.origin,
-          has_snapshot: true,
-          snapshot_id: snap.snapshotId,
-          snapshot_kind: snap.snapshotKind,
-          aria: snap.aria,
-          ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
-        }
-      },
-      () => session.tabs.closedCode(tab),
-    )
+        },
+        () => session.tabs.closedCode(tab),
+      )
+    } finally {
+      if (tab.dialogPolicy.oneShot) tab.dialogPolicy = { decision: "dismiss" }
+    }
     if (tab.page.isClosed()) await session.tabs.settled()
     const active = tab.tabId === session.tabs.activeId
     return {
@@ -377,9 +415,9 @@ async function handleEval(
   if (!params.tab_id) await session.tabs.settled(signal)
   const tab = requireTab(session, params.tab_id)
 
-  return runPageOperation(session, tab, signal, !params.read_only, async () => {
+  return runPageOperation(session, tab, signal, true, async () => {
     signal.throwIfAborted()
-    if (!params.read_only) invalidateSnapshot(tab)
+    invalidateSnapshot(tab)
     const value = await tab.page.evaluate((expr: string) => {
       // Indirect eval runs in page global scope
       return (0, eval)(`(${expr})`)

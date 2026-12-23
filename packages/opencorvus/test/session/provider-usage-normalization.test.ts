@@ -165,4 +165,53 @@ describe("Provider-neutral usage normalization", () => {
       }).cost,
     ).toBe(0.3942)
   })
+
+  test("prices Anthropic 1-hour cache writes at 2x base input while keeping 5-minute writes at standard cache write rate", () => {
+    const priced = model({ available: true, npm: "@ai-sdk/anthropic" })
+    priced.cost.input = 3
+    priced.cost.output = 15
+    priced.cost.cache = { read: 0.3, write: 3.75 }
+
+    const fromRaw = Session.getUsage({
+      model: priced,
+      usage: usage({
+        inputTokens: 1_000_000,
+        inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000 },
+        outputTokens: 0,
+        outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+        raw: {
+          cache_creation: {
+            ephemeral_1h_input_tokens: 600_000,
+            ephemeral_5m_input_tokens: 400_000,
+          },
+        },
+      }),
+    })
+    // 0.6M * ($3 * 2) + 0.4M * $3.75 = $3.60 + $1.50 = $5.10
+    expect(fromRaw.cost).toBe(5.1)
+    expect(fromRaw.tokens.cache.write).toBe(1_000_000)
+
+    const fromIterations = Session.getUsage({
+      model: priced,
+      usage: usage({
+        inputTokens: 1_000_000,
+        inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000 },
+        outputTokens: 0,
+        outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+      }),
+      metadata: {
+        anthropic: {
+          usage: {
+            iterations: [
+              { cacheCreation: { ephemeral1hInputTokens: 250_000, ephemeral5mInputTokens: 250_000 } },
+              { cacheCreation: { ephemeral1hInputTokens: 250_000, ephemeral5mInputTokens: 250_000 } },
+            ],
+          },
+        },
+      },
+    })
+    // 0.5M * $6 + 0.5M * $3.75 = $3.00 + $1.875 = $4.875
+    expect(fromIterations.cost).toBe(4.875)
+    expect(fromIterations.tokens.cache.write).toBe(1_000_000)
+  })
 })

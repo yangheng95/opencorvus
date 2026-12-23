@@ -27,21 +27,49 @@ test("click, double click, move, type and keypress retain the target, button, mo
   expect(() => validateDelivery(double!, "win32")).toThrow(
     expect.objectContaining({ code: "COMPUTER_BACKGROUND_UNAVAILABLE" }),
   )
-  expect(nativeComputerActions({ type: "move", ...point }, target)).toMatchObject([{ kind: "move", ...point }])
+  const desktopTarget = { ...target, scope: "desktop" as const, pid: undefined, windowId: undefined }
+  expect(nativeComputerActions({ type: "move", ...point }, desktopTarget)).toEqual([
+    { kind: "move", scope: "desktop", ...point },
+  ])
+  expect(() => nativeComputerActions({ type: "move", ...point }, target)).toThrow(
+    expect.objectContaining({ code: "COMPUTER_UNSUPPORTED_ACTION" }),
+  )
   expect(nativeComputerActions({ type: "type", text: " a\t字\n" }, target)).toMatchObject([{
     kind: "type_text",
+    delivery_mode: "background",
     text: " a\t字\n",
+  }])
+  expect(nativeComputerActions({ type: "type", text: "desktop" }, desktopTarget)).toEqual([{
+    kind: "type_text",
+    scope: "desktop",
+    delivery_mode: "foreground",
+    text: "desktop",
   }])
   expect(nativeComputerActions({ type: "keypress", keys: ["Return"] }, target)).toMatchObject([{
     kind: "press_key",
+    delivery_mode: "background",
+    key: "enter",
+  }])
+  expect(nativeComputerActions({ type: "keypress", keys: ["Return"] }, desktopTarget)).toEqual([{
+    kind: "press_key",
+    scope: "desktop",
+    delivery_mode: "foreground",
     key: "enter",
   }])
   expect(nativeComputerActions({ type: "keypress", keys: ["CMD", "A"] }, target, "win32")).toMatchObject([{
     kind: "hotkey",
+    delivery_mode: "background",
+    keys: ["ctrl", "a"],
+  }])
+  expect(nativeComputerActions({ type: "keypress", keys: ["CMD", "A"] }, desktopTarget, "win32")).toEqual([{
+    kind: "hotkey",
+    scope: "desktop",
+    delivery_mode: "foreground",
     keys: ["ctrl", "a"],
   }])
   expect(nativeComputerActions({ type: "keypress", keys: ["CMD", "A"] }, target, "darwin")).toMatchObject([{
     kind: "hotkey",
+    delivery_mode: "background",
     keys: ["cmd", "a"],
   }])
 })
@@ -53,9 +81,24 @@ test("native actions map two-point drags and wheel-tick scrolls while rejecting 
   ]
   expect(nativeComputerActions({ type: "drag", path, keys: ["Shift"] }, target)).toMatchObject([{
     kind: "drag",
+    delivery_mode: "background",
     modifiers: ["shift"],
     from: path[0],
     to: path[1],
+  }])
+  expect(
+    nativeComputerActions(
+      { type: "drag", path, keys: ["Shift"] },
+      { ...target, scope: "desktop", pid: undefined, windowId: undefined },
+    ),
+  ).toEqual([{
+    kind: "drag",
+    scope: "desktop",
+    delivery_mode: "foreground",
+    modifiers: ["shift"],
+    from: path[0],
+    to: path[1],
+    duration_ms: 500,
   }])
   expect(nativeComputerActions({ type: "scroll", x: 4, y: 5, scrollX: -192, scrollY: 480 }, target)).toEqual([
     { kind: "scroll", scope: "window", pid: target.pid, window_id: target.windowId, x: 4, y: 5, delivery_mode: "background", direction: "down", amount: 12 },
@@ -111,7 +154,18 @@ test("desktop screenshot starts the session observation, ordered input and abort
           return {}
         },
         async listWindows() {
-          return []
+          return [
+            {
+              window_id: "101",
+              pid: 4242,
+              app_name: "Notepad",
+              title: "Scratch",
+              bounds: { x: 0, y: 0, width: 800, height: 600 },
+              z_index: 1,
+              is_on_screen: true,
+              minimized: false,
+            },
+          ]
         },
         async listApps() {
           return []

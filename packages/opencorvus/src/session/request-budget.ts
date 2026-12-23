@@ -1,6 +1,7 @@
 import { asSchema, type ModelMessage, type Tool as AITool } from "ai"
 import { COMPUTER_TOOL, isComputerOutput } from "@/provider/computer-tool"
 import { Token } from "@/util/token"
+import { readModelImageDimensions } from "./model-image-input"
 
 /** One deterministic estimate for ordinary, compaction and final transformed requests. */
 export namespace RequestBudget {
@@ -202,9 +203,57 @@ export namespace RequestBudget {
     }
   }
 
+  // Decode only the leading header bytes (64 KiB covers PNG IHDR, WebP, and JPEG SOF after EXIF).
+  const IMAGE_HEADER_BYTE_LIMIT = 65_536
+  const IMAGE_HEADER_BASE64_CHARS = 87_384
+
+  function imageHeaderBytes(raw: unknown): Buffer | undefined {
+    if (typeof raw === "string") {
+      let base64: string | undefined
+      if (raw.startsWith("data:")) {
+        const marker = raw.indexOf(";base64,")
+        if (marker < 0) return undefined
+        base64 = raw.slice(marker + 8, marker + 8 + IMAGE_HEADER_BASE64_CHARS)
+      } else if (
+        raw.length >= 24 &&
+        !raw.startsWith("http://") &&
+        !raw.startsWith("https://") &&
+        !raw.startsWith("/") &&
+        !raw.startsWith("file://")
+      ) {
+        base64 = raw.slice(0, IMAGE_HEADER_BASE64_CHARS)
+      }
+      if (!base64) return undefined
+      const aligned = base64.length - (base64.length % 4)
+      if (aligned < 16) return undefined
+      return Buffer.from(base64.slice(0, aligned), "base64")
+    }
+    if (raw instanceof Uint8Array) {
+      return Buffer.from(raw.buffer, raw.byteOffset, Math.min(raw.byteLength, IMAGE_HEADER_BYTE_LIMIT))
+    }
+    if (raw instanceof ArrayBuffer) {
+      return Buffer.from(raw, 0, Math.min(raw.byteLength, IMAGE_HEADER_BYTE_LIMIT))
+    }
+    return undefined
+  }
+
+  function estimateImageTokensFromValue(raw: unknown): number {
+    const header = imageHeaderBytes(raw)
+    if (!header) return MEDIA_TOKENS_PER_PART.image
+    const dimensions = readModelImageDimensions(header)
+    if (!dimensions) return MEDIA_TOKENS_PER_PART.image
+    const patchTokens = Math.ceil(Math.ceil(dimensions.width / 32) * Math.ceil(dimensions.height / 32) * 1.2)
+    return Math.max(MEDIA_TOKENS_PER_PART.image, patchTokens)
+  }
+
+  function estimateImagePartTokens(part: Record<string, unknown>): number {
+    return estimateImageTokensFromValue(part.data ?? part.image ?? part.url ?? part.media)
+  }
+
   /** Single-source token weight for a persisted or wire media/file part. */
   export function estimateMediaPartTokens(part: Record<string, unknown>): number {
     const kind = contentMediaKind(part) ?? fileMediaKind(part)
+    if (kind === "image") return estimateImagePartTokens(part)
     return MEDIA_TOKENS_PER_PART[kind]
   }
 
@@ -212,7 +261,7 @@ export namespace RequestBudget {
 
   function measureJsonValue(
     value: unknown,
-    media?: { root: "message" | "part"; counts: ModelMessagePayloadEstimate["mediaCounts"] },
+    media?: { root: "message" | "part"; counts: ModelMessagePayloadEstimate["mediaCounts"]; tokensEst: number },
   ): JsonScriptCounts {
     const counts: JsonScriptCounts = { chars: 0, dense: 0, latin: 0 }
     const active = new WeakSet<object>()
@@ -272,7 +321,10 @@ export namespace RequestBudget {
         const record = current as Record<string, unknown>
         active.add(record)
         const mediaKind = position === "part" ? contentMediaKind(record) : undefined
-        if (media && mediaKind) media.counts[mediaKind]++
+        if (media && mediaKind) {
+          media.counts[mediaKind]++
+          media.tokensEst += mediaKind === "image" ? estimateImagePartTokens(record) : MEDIA_TOKENS_PER_PART[mediaKind]
+        }
         addAscii(1)
         let emitted = 0
         for (const [key, raw] of Object.entries(record)) {
@@ -288,6 +340,7 @@ export namespace RequestBudget {
           else if (position === "part" && record.type === "tool-result" && key === "output") {
             if (media && record.toolName === COMPUTER_TOOL && isComputerOutput(child)) {
               media.counts.image++
+              media.tokensEst += estimateImageTokensFromValue(child.value.output.imageUrl)
               visit({ ...child, value: { ...child.value, output: { ...child.value.output, imageUrl: "[image]" } } })
             } else visit(child, "tool-output")
           }
@@ -336,15 +389,11 @@ export namespace RequestBudget {
       video: 0,
     }
 
-    const counts = measureJsonValue(value, { root, counts: mediaCounts })
+    const media = { root, counts: mediaCounts, tokensEst: 0 }
+    const counts = measureJsonValue(value, media)
     const messagePayloadTokensEst = Token.estimateCounts({ dense: counts.dense, latin: counts.latin })
 
-    const mediaTokensEst = Object.entries(mediaCounts).reduce(
-      (sum, [kind, count]) => sum + MEDIA_TOKENS_PER_PART[kind as MediaKind] * count,
-      0,
-    )
-
-    return { messagePayloadChars: counts.chars, messagePayloadTokensEst, mediaCounts, mediaTokensEst }
+    return { messagePayloadChars: counts.chars, messagePayloadTokensEst, mediaCounts, mediaTokensEst: media.tokensEst }
   }
 
   export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {

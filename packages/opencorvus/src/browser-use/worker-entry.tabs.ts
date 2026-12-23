@@ -317,12 +317,16 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   listen("framenavigated", (frame: Frame) => {
     if (frame === page.mainFrame()) {
       tab.navigation++
+      tab.dialogPolicy = { decision: "dismiss" }
       invalidateSnapshot(tab)
     }
   })
   listen("dialog", async (dialog: Dialog) => {
-    const decision = tab.dialogPolicy.decision
-    const promptText = tab.dialogPolicy.promptText
+    const policy = tab.dialogPolicy
+    const armed = policy.oneShot === true && policy.navigation === tab.navigation
+    const decision = armed ? policy.decision : "dismiss"
+    const promptText = armed ? policy.promptText : undefined
+    if (policy.oneShot) tab.dialogPolicy = { decision: "dismiss" }
     pushBounded(tab.dialogs, {
       at: Date.now(),
       type: String(dialog.type?.() ?? "alert"),
@@ -496,7 +500,10 @@ async function syncSelection(session: ManagedSession, returning: boolean, signal
     session.tabs.select(selected)
   }
   if (!returning) return {}
-  for (const page of session.tabs.values()) invalidateSnapshot(page)
+  for (const page of session.tabs.values()) {
+    page.dialogPolicy = { decision: "dismiss" }
+    invalidateSnapshot(page)
+  }
   return { selection: session.tabs.activeId === tab.tabId ? { url: tab.page.url(), title } : undefined }
 }
 

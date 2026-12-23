@@ -43,20 +43,52 @@ export const getUsage = fn(
       input.usage.inputTokenDetails?.noCacheTokens ?? inputTokens - cacheReadInputTokens - cacheWriteInputTokens,
     )
 
+    const isAnthropicFamily =
+      input.model.api.npm === "@ai-sdk/anthropic" ||
+      input.model.api.npm === "@ai-sdk/amazon-bedrock" ||
+      input.model.api.npm === "@ai-sdk/google-vertex/anthropic"
+
     const total = iife(() => {
       // Anthropic doesn't provide total_tokens, also ai sdk will vastly undercount if we
       // don't compute from components
-      if (
-        input.model.api.npm === "@ai-sdk/anthropic" ||
-        input.model.api.npm === "@ai-sdk/amazon-bedrock" ||
-        input.model.api.npm === "@ai-sdk/google-vertex/anthropic"
-      ) {
+      if (isAnthropicFamily) {
         return adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens
       }
       return safe(
         input.usage.totalTokens ??
           adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens,
       )
+    })
+
+    const cacheWrite1hInputTokens = iife(() => {
+      if (!isAnthropicFamily || cacheWriteInputTokens <= 0) return 0
+      const record = (value: unknown): Record<string, unknown> | undefined =>
+        value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+      const rawUsage = record((input.usage as { raw?: unknown }).raw)
+      const rawCreation = record(rawUsage?.cache_creation)
+      if (rawCreation && "ephemeral_1h_input_tokens" in rawCreation) {
+        return Math.min(cacheWriteInputTokens, safe(rawCreation.ephemeral_1h_input_tokens as number))
+      }
+      const anthropicMeta = record(input.metadata?.anthropic)
+      const metaUsage = record(anthropicMeta?.usage)
+      const metaRawCreation = record(metaUsage?.cache_creation)
+      if (metaRawCreation && "ephemeral_1h_input_tokens" in metaRawCreation) {
+        return Math.min(cacheWriteInputTokens, safe(metaRawCreation.ephemeral_1h_input_tokens as number))
+      }
+      const metaCreation = record(anthropicMeta?.cacheCreation ?? metaUsage?.cacheCreation)
+      if (metaCreation && "ephemeral1hInputTokens" in metaCreation) {
+        return Math.min(cacheWriteInputTokens, safe(metaCreation.ephemeral1hInputTokens as number))
+      }
+      const iterations = Array.isArray(metaUsage?.iterations) ? metaUsage.iterations : undefined
+      if (iterations) {
+        let sum = 0
+        for (const item of iterations) {
+          const creation = record(record(item)?.cacheCreation)
+          sum += safe(creation?.ephemeral1hInputTokens as number)
+        }
+        return Math.min(cacheWriteInputTokens, sum)
+      }
+      return 0
     })
 
     const tokens = {
@@ -74,6 +106,8 @@ export const getUsage = fn(
       input.model.cost?.experimentalOver200K && tokens.input + tokens.cache.read + tokens.cache.write > 200_000
         ? input.model.cost.experimentalOver200K
         : input.model.cost
+    const cacheWriteStandardTokens = Math.max(0, tokens.cache.write - cacheWrite1hInputTokens)
+    const cacheWrite1hRate = new Decimal(costInfo?.input ?? 0).mul(2)
     return {
       // An absent measurement is unknown coverage even for a priced
       // model. A reported zero is a real, billable measurement.
@@ -85,7 +119,8 @@ export const getUsage = fn(
           .add(new Decimal(tokens.input).mul(costInfo?.input ?? 0).div(1_000_000))
           .add(new Decimal(tokens.output).mul(costInfo.output).div(1_000_000))
           .add(new Decimal(tokens.cache.read).mul(costInfo.cache.read).div(1_000_000))
-          .add(new Decimal(tokens.cache.write).mul(costInfo.cache.write).div(1_000_000))
+          .add(new Decimal(cacheWriteStandardTokens).mul(costInfo.cache.write).div(1_000_000))
+          .add(new Decimal(cacheWrite1hInputTokens).mul(cacheWrite1hRate).div(1_000_000))
           // Reasoning tokens have already been separated from ordinary output.
           .add(new Decimal(tokens.reasoning).mul(costInfo.reasoning ?? costInfo.output).div(1_000_000))
           .toNumber(),

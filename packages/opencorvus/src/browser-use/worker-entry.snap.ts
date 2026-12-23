@@ -1,5 +1,6 @@
 import { normalizeOrigin } from "./security"
 import type { ManagedTab } from "./worker-entry.model"
+import type { Page } from "playwright-core"
 import { BrowserUseError } from "./protocol"
 
 function safeOrigin(url: string): string {
@@ -21,4 +22,33 @@ function invalidateSnapshot(tab: ManagedTab) {
   tab.previousView = undefined
 }
 
-export { invalidateSnapshot, safeOrigin, assertCaptureStillCurrent }
+async function clickPointWithModifiers(
+  page: Page,
+  x: number,
+  y: number,
+  button: "left" | "right" | "middle" | undefined,
+  modifiers: readonly string[] | undefined,
+  signal: AbortSignal,
+) {
+  const resolvedButton = button ?? "left"
+  if (!modifiers?.length) {
+    await page.mouse.click(x, y, { button: resolvedButton })
+    return
+  }
+  const pressed: string[] = []
+  try {
+    for (const key of new Set(modifiers)) {
+      signal.throwIfAborted()
+      await page.keyboard.down(key)
+      pressed.push(key)
+    }
+    signal.throwIfAborted()
+    await page.mouse.click(x, y, { button: resolvedButton })
+  } finally {
+    for (const key of pressed.reverse()) {
+      await page.keyboard.up(key).catch(() => {})
+    }
+  }
+}
+
+export { invalidateSnapshot, safeOrigin, assertCaptureStillCurrent, clickPointWithModifiers }

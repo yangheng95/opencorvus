@@ -299,6 +299,110 @@ test("GitLab workflow models use the workflow factory under global projection", 
   expect(language).toMatchObject({ modelId: "duo-workflow", provider: expect.stringContaining("workflow") })
 })
 
+test("direct Anthropic keeps leading system prompts while OpenAI allows trailing system and gpt-6.1-terra enables native computer", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["anthropic", "openai"],
+    provider: {
+      anthropic: {
+        options: { apiKey: "unit" },
+        models: { "claude-sonnet-4-6": { reasoning: true }, "claude-opus-4-7": { reasoning: true } },
+      },
+      openai: {
+        options: { apiKey: "unit" },
+        models: {
+          "gpt-6.1-terra": {
+            tool_call: true,
+            modalities: { input: ["text", "image"], output: ["text"] },
+          },
+        },
+      },
+    },
+  })
+  const sonnet = await Provider.getModelGlobal("anthropic", "claude-sonnet-4-6", config)
+  const opus = await Provider.getModelGlobal("anthropic", "claude-opus-4-7", config)
+  const terra = await Provider.getModelGlobal("openai", "gpt-6.1-terra", config)
+  expect(protocolCapabilities(sonnet).supportsTrailingSystemMessage).toBe(false)
+  expect(protocolCapabilities(opus).supportsTrailingSystemMessage).toBe(false)
+  expect(protocolCapabilities(terra).supportsTrailingSystemMessage).toBe(true)
+  expect(protocolCapabilities(terra).tools.nativeComputer).toBe(true)
+})
+
+test("Bedrock manual thinking variants bound budgetTokens and sdkOutputBudget preserves total output ceiling", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["amazon-bedrock"],
+    provider: {
+      "amazon-bedrock": {
+        options: { region: "us-east-1" },
+        models: {
+          "anthropic.claude-sonnet-4-5-20250929-v1:0": {
+            reasoning: true,
+            limit: { context: 200_000, output: 16_000 },
+          },
+        },
+      },
+    },
+  })
+  const model = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", config)
+  expect(model.variants?.high).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 7_999 } })
+  expect(model.variants?.max).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 15_999 } })
+
+  const split = ProviderTransform.sdkOutputBudget(model, 64_000, {
+    reasoningConfig: { type: "enabled", budgetTokens: 16_000 },
+  })
+  expect(split).toEqual({
+    maxOutputTokens: 48_000,
+    options: { reasoningConfig: { type: "enabled", budgetTokens: 16_000 } },
+  })
+
+  const clamped = ProviderTransform.sdkOutputBudget(model, 8_192, {
+    reasoningConfig: { type: "enabled", budgetTokens: 16_000 },
+  })
+  expect(clamped).toEqual({
+    maxOutputTokens: 1,
+    options: { reasoningConfig: { type: "enabled", budgetTokens: 8_191 } },
+  })
+})
+
+test("Gemini 3 smallOptions respects model effort capabilities and Qwen3 forced tool choice disables enable_thinking", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["google", "qwen-dash"],
+    provider: {
+      google: {
+        options: { apiKey: "unit" },
+        models: {
+          "gemini-3.1-pro-preview": { reasoning: true },
+          "gemini-3-flash-preview": { reasoning: true },
+        },
+      },
+      "qwen-dash": {
+        protocol: "openai-chat",
+        api: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        options: { apiKey: "unit" },
+        models: {
+          "qwen3-32b": { reasoning: true },
+        },
+      },
+    },
+  })
+  const pro = await Provider.getModelGlobal("google", "gemini-3.1-pro-preview", config)
+  const flash = await Provider.getModelGlobal("google", "gemini-3-flash-preview", config)
+  const qwen = await Provider.getModelGlobal("qwen-dash", "qwen3-32b", config)
+  expect(ProviderTransform.smallOptions(pro)).toEqual({ thinkingConfig: { thinkingLevel: "low" } })
+  expect(ProviderTransform.smallOptions(flash)).toEqual({ thinkingConfig: { thinkingLevel: "minimal" } })
+
+  const baseOpts = ProviderTransform.options({ model: qwen, sessionID: "s1" })
+  expect(baseOpts.enable_thinking).toBe(true)
+  expect(
+    ProviderTransform.optionsForToolRequest(qwen, baseOpts, { toolChoice: "required" }).enable_thinking,
+  ).toBe(false)
+  expect(
+    ProviderTransform.optionsForToolRequest(qwen, baseOpts, {
+      toolChoice: { type: "tool", toolName: "submit" },
+    }).enable_thinking,
+  ).toBe(false)
+  expect(ProviderTransform.optionsForToolRequest(qwen, baseOpts, { toolChoice: "auto" }).enable_thinking).toBe(true)
+})
+
 test("Google AI Ultra projects only eligible catalog entries under both grant identities", async () => {
   for (const providerID of ["google", "google-ai-plan"]) {
     const grant = {

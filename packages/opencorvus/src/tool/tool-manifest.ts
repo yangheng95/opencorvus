@@ -156,7 +156,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
   },
   browser_eval: {
     observationOnly: false,
-    effectClass: "network_read",
+    effectClass: "external_effect",
     workspaceReadOnly: false,
     ptcAccess: "mutation_only",
   },

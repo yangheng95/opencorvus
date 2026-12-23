@@ -138,7 +138,7 @@ test("mutating evaluation retires old references and a crash selects the survivi
   const tab = add(session, "current")
   const signal = new AbortController().signal
   tab.latestSnapshotId = "before"
-  const request = { session_id: session.sessionId, expression: "42", read_only: false }
+  const request = { session_id: session.sessionId, expression: "42" }
   expect(await handleEval(session.ownerKey, request, signal)).toMatchObject({ value: 42 })
   await expect(
     handleAct(
@@ -222,3 +222,155 @@ test("the operator boundary returns structured failure facts and forwards reques
     },
   })
 }, 20000)
+
+test("dialog arm is one-shot and navigation-bound, coordinate click preserves modifiers, and download rejects existing destination", async () => {
+  await using dir = await tmpdir()
+  const fs = await import("node:fs/promises")
+  const path = await import("node:path")
+  const session = open("wave4_worker")
+  const mainFrame = {}
+  const keyEvents: string[] = []
+  const dialogDecisions: Array<{ type: string; decision: string; promptText?: string }> = []
+  const existingPath = path.join(dir.path, "report.pdf")
+  await fs.writeFile(existingPath, "original-content")
+
+  const page = Object.assign(new EventEmitter(), {
+    isClosed: () => false,
+    close: async () => {},
+    title: async () => "Wave4",
+    url: () => "https://example.org/app",
+    mainFrame: () => mainFrame,
+    viewportSize: () => ({ width: 800, height: 600 }),
+    evaluate: async () => 42,
+    keyboard: {
+      down: async (key: string) => {
+        keyEvents.push(`down:${key}`)
+      },
+      up: async (key: string) => {
+        keyEvents.push(`up:${key}`)
+      },
+    },
+    mouse: {
+      click: async (x: number, y: number, opts?: { button?: string }) => {
+        keyEvents.push(`click:${x},${y}:${opts?.button ?? "left"}`)
+        if (x === 50 && y === 60) {
+          page.emit("dialog", {
+            type: () => "prompt",
+            message: () => "First",
+            defaultValue: () => "",
+            accept: async (text?: string) => {
+              dialogDecisions.push({ type: "prompt", decision: "accept", promptText: text })
+            },
+            dismiss: async () => {
+              dialogDecisions.push({ type: "prompt", decision: "dismiss" })
+            },
+          })
+          page.emit("dialog", {
+            type: () => "confirm",
+            message: () => "Second",
+            defaultValue: () => "",
+            accept: async () => {
+              dialogDecisions.push({ type: "confirm", decision: "accept" })
+            },
+            dismiss: async () => {
+              dialogDecisions.push({ type: "confirm", decision: "dismiss" })
+            },
+          })
+        }
+      },
+    },
+    locator: () => ({
+      click: async () => {},
+    }),
+    waitForEvent: async (event: string) => {
+      if (event === "download") {
+        return {
+          suggestedFilename: () => "report.pdf",
+          url: () => "https://example.org/report.pdf",
+          saveAs: async (dest: string) => {
+            await fs.writeFile(dest, "overwritten")
+          },
+        }
+      }
+      throw new Error(`Unexpected event ${event}`)
+    },
+    context: () => ({
+      newCDPSession: async () => ({
+        send: async () => ({ currentIndex: 0, entries: [1] }),
+        detach: async () => {},
+      }),
+    }),
+  })
+  const tab = registerTab(session, page as never, undefined, true)
+  const signal = new AbortController().signal
+
+  // 1. One-shot dialog applies to the first dialog in batch and auto-resets to dismiss for the second.
+  await handleAct(
+    session.ownerKey,
+    {
+      session_id: session.sessionId,
+      actions: [
+        { kind: "dialog", decision: "accept", prompt_text: "yes" },
+        { kind: "click", x: 50, y: 60, button: "left", modifiers: ["Shift", "Control"] },
+      ],
+      return_snapshot: "none",
+      return_screenshot: false,
+    },
+    signal,
+  )
+  expect(keyEvents).toEqual(["down:Shift", "down:Control", "click:50,60:left", "up:Control", "up:Shift"])
+  expect(dialogDecisions).toEqual([
+    { type: "prompt", decision: "accept", promptText: "yes" },
+    { type: "confirm", decision: "dismiss" },
+  ])
+
+  // 2. Unused dialog arm is cleared at batch exit (and on navigation).
+  await handleAct(
+    session.ownerKey,
+    {
+      session_id: session.sessionId,
+      actions: [{ kind: "dialog", decision: "accept", prompt_text: "stale" }],
+      return_snapshot: "none",
+      return_screenshot: false,
+    },
+    signal,
+  )
+  page.emit("dialog", {
+    type: () => "confirm",
+    message: () => "After batch",
+    defaultValue: () => "",
+    accept: async () => {
+      dialogDecisions.push({ type: "confirm", decision: "accept" })
+    },
+    dismiss: async () => {
+      dialogDecisions.push({ type: "confirm", decision: "dismiss" })
+    },
+  })
+  expect(dialogDecisions.at(-1)).toEqual({ type: "confirm", decision: "dismiss" })
+
+  // 3. Download refuses overwriting an existing file and preserves original content.
+  tab.latestSnapshotId = "snap_dl"
+  const downloadReceipt = await handleAct(
+    session.ownerKey,
+    {
+      session_id: session.sessionId,
+      snapshot_id: "snap_dl",
+      _downloadDir: dir.path,
+      actions: [{ kind: "download", ref: "e1" }],
+      return_snapshot: "none",
+      return_screenshot: false,
+    },
+    signal,
+  )
+  expect(downloadReceipt).toMatchObject({
+    ok: false,
+    failed_action: {
+      index: 0,
+      kind: "download",
+      code: "BROWSER_ACTION_FAILED",
+      details: { code: "destination_exists", path: existingPath },
+    },
+  })
+  expect(await fs.readFile(existingPath, "utf8")).toBe("original-content")
+  await closeSession(session, "complete")
+})

@@ -78,7 +78,7 @@ export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Recor
   "browser_eval",
   {
     description:
-      "Evaluate a JavaScript expression inside the active page context. Set `read_only: false` for page mutations. Returned values are untrusted web content and do not prove user interaction worked.",
+      "Evaluate a JavaScript expression inside the active page context. Treated as a mutating page action that invalidates ARIA snapshots. Returned values are untrusted web content and do not prove user interaction worked.",
     parameters: BrowserEvalParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

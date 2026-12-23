@@ -107,6 +107,7 @@ const protectedFields = new Set([
   "system_instruction",
   "previous_response_id",
   "conversation",
+  "store",
   "stream",
   "tools",
   "tool_choice",
@@ -120,7 +121,8 @@ const protectedFields = new Set([
 export function prepareProviderRequest(model: Model, init: BunFetchRequestInit, options: ProviderTransportOptions) {
   if (init.method !== "POST" || typeof init.body !== "string") return
   let encoded = init.body
-  if (isResponses(model.api.protocol)) encoded = normalizeOpenAIReplayBody(encoded, model.providerID)
+  if (isResponses(model.api.protocol) && model.api.npm !== "@ai-sdk/xai")
+    encoded = normalizeOpenAIReplayBody(encoded, model.providerID)
   if (options.body || model.api.protocol === "open-responses" || model.providerID === "snowflake-cortex") {
     let body = JSON.parse(encoded)
     if (options.body) {

@@ -153,7 +153,13 @@ async function wire(
       role: "assistant",
       content: [
         ...(providerID === "deepseek" ? [{ type: "reasoning" as const, text: "Look closer" }] : []),
-        { type: "tool-call", toolName: "look", toolCallId: "call_1", input: {} },
+        {
+          type: "tool-call",
+          toolName: "look",
+          toolCallId: "call_1",
+          input: {},
+          ...(protocol === "google-gemini" ? { providerOptions: { google: { thoughtSignature: "fixture_sig" } } } : {}),
+        },
       ],
     },
     {
@@ -639,4 +645,194 @@ test("provider stream releases header phase and honors caller abort during body 
     caught = error
   }
   expect(caught).toBe(reason)
+})
+
+test("Anthropic message normalization preserves signed empty reasoning and redacted thinking blocks", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["anthropic"],
+    provider: {
+      anthropic: {
+        options: { apiKey: "unit" },
+        models: { "claude-sonnet-4-6": { reasoning: true } },
+      },
+    },
+  })
+  const model = await Provider.getModelGlobal("anthropic", "claude-sonnet-4-6", config)
+  const out = await ProviderTransform.message(
+    [
+      { role: "user", content: "Run tool" },
+      {
+        role: "assistant",
+        content: [
+          { type: "reasoning", text: "", providerOptions: { anthropic: { signature: "sig_empty_text" } } },
+          { type: "reasoning", text: "", providerOptions: { anthropic: { redactedData: "redacted_blob" } } },
+          { type: "reasoning", text: "" },
+          { type: "tool-call", toolName: "ping", toolCallId: "call_1", input: {} },
+        ],
+      },
+      {
+        role: "tool",
+        content: [{ type: "tool-result", toolName: "ping", toolCallId: "call_1", output: { type: "text", value: "ok" } }],
+      },
+    ],
+    model,
+  )
+  const assistant = out.find((m) => m.role === "assistant")
+  expect(Array.isArray(assistant?.content)).toBe(true)
+  expect(assistant?.content).toEqual([
+    { type: "reasoning", text: "", providerOptions: { anthropic: { signature: "sig_empty_text" } } },
+    { type: "reasoning", text: "", providerOptions: { anthropic: { redactedData: "redacted_blob" } } },
+    { type: "tool-call", toolName: "ping", toolCallId: "call_1", input: {} },
+  ])
+})
+
+test("Bedrock SigV4 rejects post-sign request compression and body overlays with typed error", async () => {
+  for (const transport of [{ encoding: "gzip" as const }, { body: { extra: true } }]) {
+    const config = Config.Info.parse({
+      enabled_providers: ["amazon-bedrock"],
+      provider: {
+        "amazon-bedrock": {
+          options: { region: "us-east-1", ...transport },
+          models: { "anthropic.claude-sonnet-4-5-20250929-v1:0": {} },
+        },
+      },
+    })
+    const model = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", config)
+    await expect(Provider.getLanguageGlobal(model, config, { origin: "agent" })).rejects.toMatchObject({
+      code: "PROVIDER_PROTOCOL_UNSUPPORTED",
+    })
+  }
+})
+
+test("Copilot and Snowflake OAuth fetch reject account endpoint switches during a request", async () => {
+  const copilotPlugin = await CopilotAuthPlugin({} as never)
+  let copilotAuth: Record<string, unknown> = {
+    type: "oauth",
+    access: "tok_a",
+    refresh: "tok_a",
+    expires: 0,
+    metadata: { apiEndpoint: "https://api.enterprise-a.invalid" },
+  }
+  const copilotLoader = await copilotPlugin.auth!.loader!(async () => copilotAuth as never, {} as never)
+  copilotAuth = {
+    type: "oauth",
+    access: "tok_b",
+    refresh: "tok_b",
+    expires: 0,
+    metadata: { apiEndpoint: "https://api.enterprise-b.invalid" },
+  }
+  const init: RequestInit = { method: "POST", body: "{}" }
+  bindProviderRequestContext(init, { origin: "agent" })
+  await expect(copilotLoader.fetch!("https://api.enterprise-a.invalid/responses", init)).rejects.toThrow(
+    "GitHub Copilot account endpoint changed during a request",
+  )
+
+  const snowflakePlugin = await SnowflakeCortexAuthPlugin({} as never)
+  let snowflakeAuth: Record<string, unknown> = {
+    type: "oauth",
+    access: "sf_a",
+    refresh: "sf_a",
+    expires: Date.now() + 600_000,
+    accountId: "org-acct-a",
+  }
+  const snowflakeLoader = await snowflakePlugin.auth!.loader!(async () => snowflakeAuth as never, {} as never)
+  snowflakeAuth = { ...snowflakeAuth, accountId: "org-acct-b", access: "sf_b" }
+  await expect(
+    snowflakeLoader.fetch!("https://org-acct-a.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
+      method: "POST",
+    }),
+  ).rejects.toThrow("Snowflake OAuth account changed during a request")
+
+  snowflakeAuth = { ...snowflakeAuth, accountId: "org-acct-a", access: "sf_a" }
+  await expect(
+    snowflakeLoader.fetch!("https://org-acct-other.snowflakecomputing.com/api/v2/cortex/v1/chat/completions", {
+      method: "POST",
+    }),
+  ).rejects.toThrow("Snowflake request endpoint does not match the authorized account")
+})
+
+test("HTTP error bodies in streaming and model discovery pass through structured JSON redaction", async () => {
+  const errorPayload = JSON.stringify({
+    error: {
+      message: "invalid credentials",
+      headers: { Authorization: "Bearer SECRET_BEARER_VALUE" },
+      nested: { private_key: "-----BEGIN PRIVATE KEY-----\nSECRET_PEM\n-----END PRIVATE KEY-----" },
+    },
+  })
+  const config = Config.Info.parse({
+    enabled_providers: ["redact-wire"],
+    provider: {
+      "redact-wire": {
+        protocol: "openai-chat",
+        api: "https://redact.invalid/v1",
+        options: {
+          apiKey: "unit",
+          fetch: async () => new Response(errorPayload, { status: 401, headers: { "Content-Type": "application/json" } }),
+        },
+        models: { m: {} },
+      },
+    },
+  })
+  const model = await Provider.getModelGlobal("redact-wire", "m", config)
+  const language = await Provider.getLanguageGlobal(model, config, { origin: "agent" })
+  if (typeof language === "string" || language.specificationVersion !== "v4") throw new Error("Requires V4")
+  await expect(
+    language.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }),
+  ).rejects.toMatchObject({
+    statusCode: 401,
+    responseBody: JSON.stringify({
+      error: {
+        message: "invalid credentials",
+        headers: { Authorization: "<redacted>" },
+        nested: { private_key: "<redacted>" },
+      },
+    }),
+  })
+
+  const discovery = await discoverProviderModels(
+    { api: "https://redact.invalid/v1", providerID: "redact-wire" },
+    { config: async () => config, global: true },
+  )
+  expect(discovery.body.ok).toBe(false)
+  expect(discovery.body.error).toContain('"Authorization":"<redacted>"')
+  expect(discovery.body.error).toContain('"private_key":"<redacted>"')
+})
+
+test("prepareProviderRequest protects store from body overlays and preserves xAI response item IDs", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["openai", "xai"],
+    provider: {
+      openai: {
+        options: { apiKey: "unit" },
+        models: { "gpt-5.4": {} },
+      },
+      xai: {
+        options: { apiKey: "unit" },
+        models: { "grok-4": {} },
+      },
+    },
+  })
+  const openaiModel = await Provider.getModelGlobal("openai", "gpt-5.4", config)
+  const openaiInit: BunFetchRequestInit = {
+    method: "POST",
+    body: JSON.stringify({ model: "gpt-5.4", store: false, input: [{ type: "message", id: "msg_1", role: "user", content: "hi" }] }),
+  }
+  prepareProviderRequest(openaiModel, openaiInit, { body: { store: true, user: "trace-id" } })
+  expect(JSON.parse(String(openaiInit.body))).toEqual({
+    model: "gpt-5.4",
+    store: false,
+    user: "trace-id",
+    input: [{ type: "message", role: "user", content: "hi" }],
+  })
+
+  const xaiModel = await Provider.getModelGlobal("xai", "grok-4", config)
+  const xaiInit: BunFetchRequestInit = {
+    method: "POST",
+    body: JSON.stringify({ model: "grok-4", input: [{ type: "message", id: "xai_msg_1", role: "user", content: "hi" }] }),
+  }
+  prepareProviderRequest(xaiModel, xaiInit, {})
+  expect(JSON.parse(String(xaiInit.body))).toEqual({
+    model: "grok-4",
+    input: [{ type: "message", id: "xai_msg_1", role: "user", content: "hi" }],
+  })
 })

@@ -35,6 +35,8 @@ Use native Browser tools (`browser_session`, `browser_observe`, `browser_act`, `
 - Call `browser_act(session_id, snapshot_id, actions=[...])` to run predictable sequences together (for example, `fill` fields and `click` submit in one round trip) while stopping before uncertain transitions.
 - Pass the latest `snapshot_id` when using `ref` handles. Check the returned `url` even when `return_snapshot` is `none`. If `has_snapshot` is false or the tool reports `STALE_SNAPSHOT`, observe again before using refs.
 - Prefer semantic `ref` handles over viewport coordinates `{x, y}`; use `mode="webmcp"` to discover page-declared tools (`webmcp_call`) when a site exposes `document.modelContext`.
+- `dialog` policies are one-shot and bound to the current navigation and action batch; arm `dialog` immediately before the action that triggers the dialog.
+- `browser_eval` is always treated as a mutating page action (requires agent ownership and invalidates ARIA snapshots).
 - Inspect `completed_actions` and `failed_action` on partial failures—never blindly replay side-effectful submissions.
 - If `BROWSER_HUMAN_TAKEOVER` is returned, wait for the user to complete login/2FA/CAPTCHA and return control, then call `browser_observe` to obtain a fresh `snapshot_id`.
 - Call `browser_session(action="close", session_id=...)` when finished.

@@ -51,7 +51,7 @@ interface ManagedTab {
   pageErrors: BrowserPageErrorEntry[]
   networkEntries: BrowserNetworkEntry[]
   requests: WeakMap<object, { entry: BrowserNetworkEntry; startedAt: number }>
-  dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string }
+  dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string; navigation?: number; oneShot?: boolean }
   dialogs: DialogRecord[]
   downloads: DownloadRecord[]
   navigation: number

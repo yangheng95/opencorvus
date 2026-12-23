@@ -239,18 +239,20 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
         )
       }
       // For Anthropic models on Bedrock, use reasoningConfig with budgetTokens
+      // bounded against the model's declared output limit (matching direct Anthropic).
       if (model.api.id.includes("anthropic")) {
+        const limit = model.limit.output > 0 ? model.limit.output : 64_000
         return {
           high: {
             reasoningConfig: {
               type: "enabled",
-              budgetTokens: 16000,
+              budgetTokens: Math.min(16_000, Math.floor(limit / 2 - 1)),
             },
           },
           max: {
             reasoningConfig: {
               type: "enabled",
-              budgetTokens: 31999,
+              budgetTokens: Math.min(31_999, limit - 1),
             },
           },
         }

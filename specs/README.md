@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 文献对标深度审计与全链路缺陷根因修复方案（Wave 4：LLM Provider / AI SDK v7 + Computer Use / Browser Use）](records/2026-12/2026-12-23-literature-audit-provider-and-cua-remediation.md)
 - [OpenCorvus CUA 对齐 Codex 短板与全协议 LLM Provider（含 OpenCode `46db28b` 对齐）架构升级方案](records/2026-12/2026-12-23-cua-codex-parity-and-protocol-first-provider-architecture.md)
 - [安装 OpenCorvus 后主动提示用户安装真实浏览器插件方案](records/2026-12/2026-12-23-proactive-browser-extension-install-prompt.md)
 - [DeepSeek Flash（`deepseek/deepseek-flash`）工具结果多模态图片传输根因修复与 Browser / Desktop Use 端到端实测方案](records/2026-12/2026-12-23-deepseek-flash-multimodal-tool-images.md)

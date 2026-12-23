@@ -87,3 +87,42 @@ test("latest native observation and two historical images share the cross-turn b
     },
   })
 })
+
+function pngHeaderDataUrl(width: number, height: number) {
+  const bytes = Buffer.alloc(33)
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0)
+  bytes.writeUInt32BE(13, 8)
+  bytes.write("IHDR", 12, "ascii")
+  bytes.writeUInt32BE(width, 16)
+  bytes.writeUInt32BE(height, 20)
+  return "data:image/png;base64," + bytes.toString("base64")
+}
+
+test("RequestBudget scales image token estimates by real pixel resolution above the 1,600-token floor", () => {
+  const cases = [
+    { width: 640, height: 480, expected: 1600 },
+    { width: 1280, height: 800, expected: 1600 },
+    { width: 1920, height: 1080, expected: 2448 },
+    { width: 2560, height: 1440, expected: 4320 },
+    { width: 3840, height: 2160, expected: 9792 },
+  ]
+  for (const { width, height, expected } of cases) {
+    const url = pngHeaderDataUrl(width, height)
+    expect(RequestBudget.estimateMediaPartTokens({ type: "file", mediaType: "image/png", url })).toBe(expected)
+    expect(
+      RequestBudget.estimateModelMessagePayload([
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: `call_${width}x${height}`,
+              toolName: "computer_act",
+              output: computerOutput(url, checks),
+            },
+          ],
+        },
+      ]),
+    ).toMatchObject({ mediaCounts: { image: 1 }, mediaTokensEst: expected })
+  }
+})

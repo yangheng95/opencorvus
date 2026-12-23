@@ -89,11 +89,12 @@ export async function parseComputerCall(fact: ComputerBinding, input: unknown): 
 export function computerOutput(imageUrl: string, approvedChecks: ComputerSafetyCheck[]) {
   if (!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]/.test(imageUrl))
     throw new Error("Invalid computer screenshot")
+  const checks = computerSafetyChecks.parse(approvedChecks)
   return {
     type: "json" as const,
     value: {
       output: { type: "computer_screenshot" as const, imageUrl, detail: "original" as const },
-      acknowledgedSafetyChecks: computerSafetyChecks.parse(approvedChecks),
+      ...(checks.length ? { acknowledgedSafetyChecks: checks } : {}),
     },
   }
 }
@@ -101,12 +102,13 @@ export function computerOutput(imageUrl: string, approvedChecks: ComputerSafetyC
 export function isComputerOutput(output: unknown): output is ReturnType<typeof computerOutput> {
   const candidate = output as Partial<ReturnType<typeof computerOutput>> | undefined
   const shot = candidate?.value?.output
+  const checks = candidate?.value?.acknowledgedSafetyChecks
   return (
     candidate?.type === "json" &&
     shot?.type === "computer_screenshot" &&
     shot.detail === "original" &&
     typeof shot.imageUrl === "string" &&
     shot.imageUrl.startsWith("data:image/") &&
-    Array.isArray(candidate.value?.acknowledgedSafetyChecks)
+    (checks === undefined || Array.isArray(checks))
   )
 }

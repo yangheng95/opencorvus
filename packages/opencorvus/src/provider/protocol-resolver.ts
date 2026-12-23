@@ -165,11 +165,11 @@ function imageTransport(model: ProviderModel): ResolvedProtocolCapabilities["too
 // catalog's Computer use column. Only include verified model IDs and snapshots.
 const computerModels = new Set([
   "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-pro", "gpt-5.5", "gpt-5.6-terra",
-  "gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
+  "gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
 ])
 
 export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapabilities {
-  const { protocol, npm, id, url } = model.api
+  const { protocol, npm, id } = model.api
   const responses = isResponses(protocol)
   const chat = protocol === "openai-chat"
   const anthropic = protocol === "anthropic-messages"
@@ -235,11 +235,10 @@ export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapa
                 : "native",
     },
     usage: { includeStreamUsage: chat && model.options?.includeUsage !== false },
-    supportsTrailingSystemMessage:
-      openai ||
-      (anthropic &&
-        model.providerID === "anthropic" &&
-        (!url || (URL.canParse(url) && new URL(url).hostname === "api.anthropic.com"))),
+    // Anthropic excludes Claude 4.5, 4.6, and 4.7 from mid-conversation system
+    // messages (`mid-conversation-system-2026-04-07`); keep Anthropic system
+    // blocks leading so applyCaching anchors 1h/5m cache_control breakpoints.
+    supportsTrailingSystemMessage: openai,
     supportsPromptCacheKey: openai || model.providerID.startsWith("opencorvus"),
   }
 }

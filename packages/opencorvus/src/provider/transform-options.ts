@@ -198,7 +198,9 @@ export function smallOptions(model: ProviderModel) {
   if (model.api.protocol === "google-gemini") {
     // gemini-3 uses thinkingLevel, gemini-2.5 uses thinkingBudget
     if (model.api.id.includes("gemini-3")) {
-      return { thinkingConfig: { thinkingLevel: "minimal" } }
+      const { supportedEfforts } = protocolCapabilities(model).reasoning
+      const thinkingLevel = supportedEfforts.find((value) => value === "minimal" || value === "low") ?? "low"
+      return { thinkingConfig: { thinkingLevel } }
     }
     return { thinkingConfig: { thinkingBudget: model.api.id.includes("2.5-pro") ? 128 : 0 } }
   }
@@ -318,8 +320,7 @@ export function optionsForToolRequest(
   },
 ) {
   if (!toolChoiceForcesToolCall(input.toolChoice)) return options
-  if (hasKimiDashScopeThinkingToolChoiceConflict(model)) {
-    if (options.enable_thinking !== true) return options
+  if (hasEnableThinkingToolChoiceConflict(model, options)) {
     return { ...options, enable_thinking: false }
   }
   if (hasDeepSeekThinkingToolChoiceConflict(model)) {
@@ -339,13 +340,17 @@ function toolChoiceForcesToolCall(toolChoice: ToolChoice | undefined) {
   return toolChoice === "required" || (typeof toolChoice === "object" && toolChoice.type === "tool")
 }
 
-function hasKimiDashScopeThinkingToolChoiceConflict(model: ProviderModel) {
+function hasEnableThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
+  if (model.api.npm !== "@ai-sdk/openai-compatible" || options.enable_thinking !== true) return false
   const modelID = `${model.id} ${model.api.id}`.toLowerCase()
-  return (
-    model.api.npm === "@ai-sdk/openai-compatible" &&
-    model.api.url?.includes("dashscope") === true &&
-    (modelID.includes("kimi-k2.5") || modelID.includes("kimi-k2p5") || modelID.includes("k2p5"))
-  )
+  const isDashScope = model.api.url?.includes("dashscope") === true
+  const isKimiDashScope =
+    isDashScope && (modelID.includes("kimi-k2.5") || modelID.includes("kimi-k2p5") || modelID.includes("k2p5"))
+  const isQwen3 =
+    isDashScope ||
+    model.id.toLowerCase().startsWith("qwen3") ||
+    model.api.id.toLowerCase().startsWith("qwen3")
+  return isKimiDashScope || isQwen3
 }
 
 function hasDeepSeekThinkingToolChoiceConflict(model: ProviderModel) {
@@ -367,6 +372,50 @@ function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x:
 
 export function maxOutputTokens(model: ProviderModel): number {
   return Math.min(model.limit.output, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX
+}
+
+/**
+ * Translate OpenCorvus's total output budget into the `maxOutputTokens` and
+ * reasoning budget passed to the underlying AI SDK adapter.
+ *
+ * `@ai-sdk/amazon-bedrock` adds `reasoningConfig.budgetTokens` on top of
+ * `maxOutputTokens` when setting Converse `inferenceConfig.maxTokens`.
+ * Subtracting `budgetTokens` (and clamping `budgetTokens < totalMaxOutputTokens`)
+ * guarantees the wire total stays within `totalMaxOutputTokens` while keeping
+ * `ContextBudget` and `RsiBudgetLedger` on the true total output ceiling.
+ */
+export function sdkOutputBudget(
+  model: ProviderModel,
+  totalMaxOutputTokens: number | undefined,
+  options: Record<string, unknown>,
+): { maxOutputTokens: number | undefined; options: Record<string, unknown> } {
+  if (totalMaxOutputTokens === undefined || model.api.protocol !== "bedrock-converse") {
+    return { maxOutputTokens: totalMaxOutputTokens, options }
+  }
+  const reasoning = options.reasoningConfig
+  if (!reasoning || typeof reasoning !== "object" || Array.isArray(reasoning)) {
+    return { maxOutputTokens: totalMaxOutputTokens, options }
+  }
+  const config = reasoning as { type?: unknown; budgetTokens?: unknown }
+  if (
+    config.type !== "enabled" ||
+    typeof config.budgetTokens !== "number" ||
+    !Number.isFinite(config.budgetTokens) ||
+    config.budgetTokens <= 0
+  ) {
+    return { maxOutputTokens: totalMaxOutputTokens, options }
+  }
+  const total = Math.max(1, Math.floor(totalMaxOutputTokens))
+  const clampedBudget = Math.min(Math.floor(config.budgetTokens), Math.max(0, total - 1))
+  if (clampedBudget <= 0) {
+    return { maxOutputTokens: totalMaxOutputTokens, options }
+  }
+  const sdkMax = Math.max(1, total - clampedBudget)
+  const adjustedOptions =
+    clampedBudget === config.budgetTokens
+      ? options
+      : { ...options, reasoningConfig: { ...config, budgetTokens: clampedBudget } }
+  return { maxOutputTokens: sdkMax, options: adjustedOptions }
 }
 
 export function schemaMode(model: ProviderModel): SchemaMode {

@@ -10,7 +10,7 @@ import {
   BrowserUseError,
 } from "./protocol"
 import type { Page } from "playwright-core"
-import { invalidateSnapshot, assertCaptureStillCurrent } from "./worker-entry.snap"
+import { invalidateSnapshot, assertCaptureStillCurrent, clickPointWithModifiers } from "./worker-entry.snap"
 import { executeSingleAction } from "./worker-entry.action"
 import { navigationHistory, realViewport, runPageOperation, requireSession, requireTab } from "./worker-entry.tabs"
 import { publishSelectedPage, startScreencast } from "./worker-entry.cast"
@@ -34,17 +34,7 @@ async function handleOperatorInput(
       await executeSingleAction(tab, action, signal, undefined)
       break
     case "click": {
-      const pressed: string[] = []
-      try {
-        for (const key of new Set(action.modifiers)) {
-          await keyboard.down(key)
-          pressed.push(key)
-        }
-        signal.throwIfAborted()
-        await mouse.click(action.x, action.y, { button: action.button })
-      } finally {
-        for (const key of pressed.reverse()) await keyboard.up(key)
-      }
+      await clickPointWithModifiers(tab.page as Page, action.x, action.y, action.button, action.modifiers, signal)
       break
     }
     case "dblclick":

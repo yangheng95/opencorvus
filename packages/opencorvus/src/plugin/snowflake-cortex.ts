@@ -282,6 +282,7 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
       async loader(getAuth, _provider) {
         const auth = await getAuth()
         if (!auth || auth.type !== "oauth") return {}
+        const initialAccountId = (auth as typeof auth & { accountId?: string }).accountId
 
         return {
           apiKey: OAUTH_DUMMY_KEY,
@@ -298,6 +299,21 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
 
             if (!currentOauth.accountId) throw new Error("Snowflake OAuth auth is missing accountId")
             const accountId = currentOauth.accountId
+            if (initialAccountId && accountId !== initialAccountId) {
+              throw new Error("Snowflake OAuth account changed during a request")
+            }
+            const rawUrl =
+              requestInput instanceof URL
+                ? requestInput.href
+                : typeof requestInput === "string"
+                  ? requestInput
+                  : requestInput.url
+            if (URL.canParse(rawUrl)) {
+              const host = new URL(rawUrl).hostname.toLowerCase()
+              if (host.endsWith(".snowflakecomputing.com") && host !== `${accountId.toLowerCase()}.snowflakecomputing.com`) {
+                throw new Error("Snowflake request endpoint does not match the authorized account")
+              }
+            }
 
             if (ProviderCredentialExchange.needsRefresh(currentOauth)) {
               const refreshToken = currentOauth.refresh

@@ -144,9 +144,11 @@ export function wrapUntrustedWebContent(input: {
 }): string {
   const safeOrigin = input.origin.replace(/["<>]/g, "")
   const safeUrl = input.url.replace(/["<>]/g, "")
+  const safeKind = input.kind.replace(/["<>]/g, "")
+  const safeBody = input.body.replace(/<(\/?untrusted_web_data\b)/gi, "&lt;$1")
   return [
-    `<untrusted_web_data origin="${safeOrigin}" url="${safeUrl}" kind="${input.kind}">`,
-    input.body,
+    `<untrusted_web_data origin="${safeOrigin}" url="${safeUrl}" kind="${safeKind}">`,
+    safeBody,
     "</untrusted_web_data>",
   ].join("\n")
 }

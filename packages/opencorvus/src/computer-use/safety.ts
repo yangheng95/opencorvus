@@ -145,6 +145,56 @@ export function assertWindowAllowed(
   }
 }
 
+export function assertDesktopForegroundAllowed(
+  windows: readonly DiscoveredWindow[],
+  config: ComputerUseConfig,
+  selfPids?: ReadonlySet<number>,
+): void {
+  const visible = windows.filter((w) => w.is_on_screen && !w.minimized)
+  if (visible.length === 0) {
+    throw new ComputerUseError(
+      "COMPUTER_SENSITIVE_APP_DENIED",
+      "Refused desktop keyboard input because no visible foreground window could be verified.",
+    )
+  }
+  for (const front of frontmostCandidates(visible, (w) => w.z_index)) {
+    assertWindowAllowed({ pid: front.pid, appName: front.app_name, title: front.title }, config, selfPids)
+  }
+}
+
+export function assertDesktopCaptureAllowed(
+  windows: readonly DiscoveredWindow[],
+  config: ComputerUseConfig,
+  selfPids?: ReadonlySet<number>,
+): void {
+  const visible = windows.filter((w) => w.is_on_screen && !w.minimized)
+  for (const win of visible) {
+    const normalizedApp = win.app_name.trim().toLowerCase()
+    const normalizedTitle = win.title.trim().toLowerCase()
+    const haystacks = [normalizedApp, normalizedTitle].filter(Boolean)
+    for (const denied of config.app_denylist) {
+      const token = denied.trim().toLowerCase()
+      if (!token) continue
+      if (haystacks.some((h) => matchesAppRule(h, token))) {
+        throw new ComputerUseError(
+          "COMPUTER_SENSITIVE_APP_DENIED",
+          `Refused desktop capture while sensitive application (${win.app_name || win.title}) is visible on screen (blocked by computer.app_denylist rule ${JSON.stringify(denied)}).`,
+          { pid: win.pid, app_name: win.app_name, title: win.title },
+        )
+      }
+    }
+  }
+  for (const front of frontmostCandidates(visible, (w) => w.z_index)) {
+    if (isSelfControlWindow({ pid: front.pid, appName: front.app_name, title: front.title, selfPids })) {
+      throw new ComputerUseError(
+        "COMPUTER_SELF_CONTROL_FORBIDDEN",
+        `Refused desktop capture while OpenCorvus window (${front.app_name || front.title || front.pid}) is frontmost.`,
+        { pid: front.pid, app_name: front.app_name, title: front.title },
+      )
+    }
+  }
+}
+
 export function assertDesktopPointAllowed(
   point: { x: number; y: number },
   windows: readonly DiscoveredWindow[],
@@ -253,11 +303,13 @@ export function wrapUntrustedDesktopContent(input: {
   body: string
 }): string {
   const safeApp = input.appName.replace(/["<>]/g, "")
+  const safeKind = input.kind.replace(/["<>]/g, "")
+  const safeBody = input.body.replace(/<(\/?untrusted_desktop_data\b)/gi, "&lt;$1")
   const attrs = [
     `app="${safeApp}"`,
     ...(typeof input.pid === "number" ? [`pid="${input.pid}"`] : []),
     ...(typeof input.windowId === "string" ? [`window_id="${input.windowId}"`] : []),
-    `kind="${input.kind}"`,
+    `kind="${safeKind}"`,
   ].join(" ")
-  return [`<untrusted_desktop_data ${attrs}>`, input.body, "</untrusted_desktop_data>"].join("\n")
+  return [`<untrusted_desktop_data ${attrs}>`, safeBody, "</untrusted_desktop_data>"].join("\n")
 }
