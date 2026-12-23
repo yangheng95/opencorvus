@@ -72,11 +72,14 @@ describe("GitHub Actions workflow contract", () => {
   })
 
   test("the native shards run the entire tracked backend inventory exactly once on each host", () => {
-    const cwd = path.resolve(import.meta.dir, "../packages/opencorvus")
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--", "test/*.test.ts"], { cwd })
+    const repository = path.resolve(import.meta.dir, "..")
+    const backend = "packages/opencorvus"
+    const cwd = path.join(repository, backend)
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--", `${backend}/test/*.test.ts`], { cwd: repository })
     expect(tracked.exitCode).toBe(0)
-    const files = tracked.stdout.toString().split("\0").filter(file => file && file !== "test/isolated-test-entry.test.ts")
-      .map(file => path.resolve(cwd, file)).sort()
+    const files = tracked.stdout.toString().split("\0")
+      .filter(file => file && file !== `${backend}/test/isolated-test-entry.test.ts`)
+      .map(file => path.resolve(repository, file)).sort()
     const groups = ["1/4", "2/4", "3/4", "4/4"].map(shard => selectBackendTestFiles(cwd, [], shard))
     expect(groups.flat().sort()).toEqual(files)
     expect(groups.map(files => files.length)).toEqual([0, 1, 2, 3].map(i => Math.ceil((files.length - i) / 4)))
