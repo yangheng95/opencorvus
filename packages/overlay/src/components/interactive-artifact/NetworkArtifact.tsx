@@ -28,6 +28,8 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
   let stopThemeObserver: (() => void) | undefined
+  let resizeObserver: ResizeObserver | undefined
+  let resizeFrame = 0
   let initialized = false
   let fittingScope: "all" | "search" | undefined = "all"
   const authority = captureApiAuthority()
@@ -59,7 +61,8 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     if (!graph || graph.width() <= 0 || graph.height() <= 0) return
     const elements = scope === "all" ? graph.elements() : searchContext()
     if (!elements?.length) return
-    const padding = scope === "all" ? 28 : 72
+    const maxPad = Math.max(12, Math.floor(Math.min(graph.width(), graph.height()) * 0.12))
+    const padding = Math.min(scope === "all" ? 28 : 48, maxPad)
     graph.stop()
     if (animated && allowsMotion()) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
     else graph.fit(elements, padding)
@@ -85,13 +88,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     animate: false,
     fit: true,
     padding: 48,
+    avoidOverlap: true,
     nodeDimensionsIncludeLabels: true,
-    spacingFactor: props.payload.layout === "breadthfirst" ? 1.4 : 1,
+    spacingFactor: props.payload.layout === "breadthfirst" ? 2.2 : 1.45,
     ...(props.payload.layout === "cose"
       ? {
-          idealEdgeLength: 130,
-          nodeRepulsion: 14_000,
-          componentSpacing: 90,
+          idealEdgeLength: 145,
+          nodeRepulsion: 16_000,
+          componentSpacing: 96,
         }
       : {}),
   })
@@ -103,7 +107,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     const groupColors = new Map(groups.map((group, index) => [group, theme.palette[index % theme.palette.length]]))
     graph.nodes().forEach((node) => {
       node.data("themeColor", groupColors.get(String(node.data("group") ?? "")) ?? theme.accent)
-      node.data("themeSize", node.degree(false) > 1 ? 46 : 38)
+      node.data("themeSize", node.degree(false) > 1 ? 36 : 30)
     })
     graph
       .style()
@@ -135,13 +139,18 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         "target-arrow-color": theme.muted,
         "target-arrow-shape": "none",
         "curve-style": "bezier",
+        "control-point-step-size": 44,
         width: "mapData(weight, 0, 10, 1.2, 3.6)",
         "font-family": theme.font,
         "font-size": 10,
         color: theme.muted,
+        "text-wrap": "wrap",
+        "text-max-width": "80px",
+        "text-margin-y": -4,
         "text-background-color": theme.surface,
-        "text-background-opacity": 0.92,
-        "text-background-padding": "2px",
+        "text-background-opacity": 0.94,
+        "text-background-padding": "3px",
+        "text-background-shape": "roundrectangle",
       })
       .selector("edge[?directed]")
       .style({ "target-arrow-shape": "triangle" })
@@ -194,6 +203,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         renderer.ready()
         initialized = true
         if (host) host.dataset.ready = "true"
+        if (fittingScope) fitGraph(fittingScope)
       })
       layout.run()
       if (position) {
@@ -204,6 +214,29 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         fittingScope = position.fittingScope
         if (fittingScope) fitGraph(fittingScope)
         else graph.viewport({ pan: position.pan, zoom: position.zoom })
+      }
+      if (typeof ResizeObserver !== "undefined") {
+        let lastWidth = 0
+        let lastHeight = 0
+        resizeObserver = new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect
+          if (!rect || !graph) return
+          const nextWidth = Math.round(rect.width)
+          const nextHeight = Math.round(rect.height)
+          if (nextWidth <= 0 || nextHeight <= 0) return
+          if (nextWidth === lastWidth && nextHeight === lastHeight) return
+          lastWidth = nextWidth
+          lastHeight = nextHeight
+          if (resizeFrame) cancelAnimationFrame(resizeFrame)
+          resizeFrame = requestAnimationFrame(() => {
+            resizeFrame = 0
+            if (!graph) return
+            // graph.resize() updates Cytoscape's cached bounds and emits "resize",
+            // which re-runs fitGraph(fittingScope) without re-entering resize().
+            graph.resize()
+          })
+        })
+        resizeObserver.observe(host)
       }
       stopThemeObserver = observeAppliedTheme(applyTheme)
 
@@ -229,6 +262,9 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
 
   onCleanup(() => {
     try {
+      if (resizeFrame) cancelAnimationFrame(resizeFrame)
+      resizeObserver?.disconnect()
+      resizeObserver = undefined
       stopThemeObserver?.()
       if (graph && initialized) {
         graph.stop()

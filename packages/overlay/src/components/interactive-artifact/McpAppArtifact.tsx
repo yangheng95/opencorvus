@@ -680,7 +680,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
             >
               {(resources) => (
                 <Show when={resources().length > 0}>
-                  <DropdownMenu.Root>
+                  <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
                     <DropdownMenu.Trigger as={Button} variant="ghost" size="sm" tone="neutral">
                       <Icon name="attach" size="compact" />
                       {t("artifact.actions.resources", { count: formatNumber(resources().length) })}

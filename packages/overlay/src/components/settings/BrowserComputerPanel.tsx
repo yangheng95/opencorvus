@@ -255,7 +255,15 @@ export default function BrowserComputerPanel() {
     <SettingsPanel class="automation-settings-panel" data-ui="browser-computer-settings-panel">
       <Show
         when={directory()}
-        fallback={<SettingsProjectFolderButton picker={projectPicker} primary />}
+        fallback={
+          <Feedback
+            tone="info"
+            title={t("automation.project_required_title")}
+            actions={<SettingsProjectFolderButton picker={projectPicker} primary />}
+          >
+            {t("automation.project_required_body")}
+          </Feedback>
+        }
       >
         {(dir) => (
           <SettingsProjectScope

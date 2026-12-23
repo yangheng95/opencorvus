@@ -115,7 +115,6 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission", false, projectDirectory)
   setMissionLauncherSubmitting(true)
   try {
     const result = await wakeMission({
@@ -127,6 +126,8 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
       expertSquadIDs: [],
     })
     if (!isApiAuthorityCurrent(authority)) return
+    assertUserNavigationCurrent(selectionEpoch)
+    resetCenterWorkbenchToPrimaryPanel("mission", false, projectDirectory)
     await openMissionSession(result, projectDirectory, selectionEpoch, authority)
     if (!isApiAuthorityCurrent(authority)) return
     refreshWorkLedgerViews()

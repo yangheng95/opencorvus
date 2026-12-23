@@ -421,9 +421,9 @@ export function registerFileEditorBeforeNavigate(owner: FileEditorNavigationOwne
   }
 }
 
-export function closeFileTab(tabID: string, boundary?: FileEditorCommitBoundary): Promise<boolean> {
-  const existing = fileTabByID(tabID)
-  if (!existing) {
+export function closeFileTabs(tabIDs: readonly string[], boundary?: FileEditorCommitBoundary): Promise<boolean> {
+  const existingIDs = Array.from(new Set(tabIDs)).filter((id) => Boolean(fileTabByID(id)))
+  if (existingIDs.length === 0) {
     return runTabAdmission({
       affectedTabIDs: [],
       needsDecision: false,
@@ -433,20 +433,24 @@ export function closeFileTab(tabID: string, boundary?: FileEditorCommitBoundary)
       reveal: false,
     })
   }
+  const removed = new Set(existingIDs)
   return runTabAdmission({
-    affectedTabIDs: [tabID],
+    affectedTabIDs: existingIDs,
     needsDecision: true,
     apply: () => {
-      const removed = new Set([tabID])
       const nextActive = nextActiveFileTabAfterRemoval(openFileTabs(), removed, activeFileTabID())
-      setOpenFileTabs((current) => current.filter((tab) => tab.id !== tabID))
+      setOpenFileTabs((current) => current.filter((tab) => !removed.has(tab.id)))
       setActiveFileTabID(nextActive)
     },
     authority: captureApiAuthority(),
     boundary,
     reveal: false,
-    blockedTabID: tabID,
+    blockedTabID: existingIDs.includes(activeFileTabID() ?? "") ? activeFileTabID()! : existingIDs[0],
   })
+}
+
+export function closeFileTab(tabID: string, boundary?: FileEditorCommitBoundary): Promise<boolean> {
+  return closeFileTabs([tabID], boundary)
 }
 
 export function closeFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {

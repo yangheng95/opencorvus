@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { artifactMapBounds, artifactMapPoints } from "../src/services/artifact-map"
+import { artifactMapBounds, artifactMapPoints, artifactMapVectorTheme } from "../src/services/artifact-map"
 
 type MapFeature = Parameters<typeof artifactMapBounds>[0][number]
 const feature = (geometry: MapFeature["geometry"]): MapFeature => ({ type: "Feature", geometry, properties: {} })
@@ -54,4 +54,25 @@ test("map point projection retains single and multi-point coordinates with their
     { feature: multi, coordinates: [121.50, 31.23] },
   ])
   expect(points.map((entry) => entry.feature === multi ? "multiple" : "single")).toEqual(["single", "multiple", "multiple"])
+})
+
+test("map vector theme keeps high-contrast dark markers and light casings over the daytime basemap in both themes", () => {
+  const light = artifactMapVectorTheme(
+    { accent: "#111111", textOnAccent: "#ffffff", surface: "#ffffff", good: "#16a34a", warning: "#d97706", danger: "#dc2626", muted: "#6b7280" },
+    "light",
+  )
+  expect(light).toEqual({
+    marker: "#111111",
+    casing: "#ffffff",
+    palette: ["#111111", "#16a34a", "#d97706", "#dc2626", "#6b7280"],
+  })
+  const dark = artifactMapVectorTheme(
+    { accent: "#ffffff", textOnAccent: "#111111", surface: "#171717", good: "#4ade80", warning: "#fbbf24", danger: "#f87171", muted: "#9ca3af" },
+    "dark",
+  )
+  expect(dark).toEqual({
+    marker: "#111111",
+    casing: "#ffffff",
+    palette: ["#111111", "#4ade80", "#fbbf24", "#f87171", "#9ca3af"],
+  })
 })

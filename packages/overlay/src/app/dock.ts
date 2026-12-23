@@ -7,6 +7,7 @@ import {
   fileTargetForTab,
   fileTabDisplayTitles,
   closeFileTab,
+  closeFileTabs,
   openSourceFileEditor,
   openFileEditor,
 } from "../services/file-workbench"
@@ -505,7 +506,27 @@ export async function closeRightDockTab(tabID: string): Promise<boolean> {
 }
 
 export async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise<void> {
-  for (const id of tabIDs) {
+  const currentTabs = untrack(rightDockTabs)
+  const fileTabs = tabIDs
+    .map((id) => currentTabs.find((item) => item.id === id))
+    .filter((tab): tab is RightDockTab => Boolean(tab && tab.panel === "file"))
+  const otherTabIDs = tabIDs.filter((id) => !fileTabs.some((tab) => tab.id === id))
+
+  if (fileTabs.length > 0) {
+    const records = fileTabs
+      .map((tab) => captureTabReopenRecord(tab))
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+    let closed = false
+    await runUserNavigation("workspace.close-file", async () => {
+      closed = await closeFileTabs(fileTabs.map((tab) => tab.id))
+    })
+    if (closed) {
+      const directory = activeDirectory()
+      for (const record of records) recordClosedRightDockTab(record, directory)
+    }
+  }
+
+  for (const id of otherTabIDs) {
     await closeRightDockTab(id)
   }
 }

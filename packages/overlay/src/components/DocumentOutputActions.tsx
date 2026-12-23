@@ -57,7 +57,7 @@ export function DocumentOutputActions(props: {
     })
   }
   return <>
-    <DropdownMenu.Root>
+    <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
       <DropdownMenu.Trigger as={Button} ref={trigger} variant="ghost" size="sm" tone="neutral"
         disabled={props.disabled || pending()} aria-busy={pending()} data-ui="document-output-toggle">
         {t(pending() ? "common.loading" : "output.title")}

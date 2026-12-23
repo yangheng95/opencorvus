@@ -239,6 +239,20 @@ export function updateComposerExpertSquadSearch(
   }
 }
 
+export function shouldSyncComposerReferenceSquadSearch(
+  search: ComposerExpertSquadSearch,
+  query: string,
+): boolean {
+  return search.query !== query.trim()
+}
+
+export function shouldResetComposerExpertSquadSearch(
+  previousQuery: string,
+  search: ComposerExpertSquadSearch,
+): boolean {
+  return previousQuery.trim().length > 0 && (search.query !== "" || search.status === "pending")
+}
+
 export function mergeComposerExpertSquadOptions(
   page: readonly ExpertSquadOption[],
   current: readonly ExpertSquadOption[],

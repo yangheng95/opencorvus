@@ -2,8 +2,10 @@ import { expect, test } from "bun:test"
 import {
   isComposerSubmissionActiveForScope,
   planAcceptedComposerCleanup,
+  shouldClearComposerSubmissionErrorOnTextEdit,
   type ChatAttachment,
 } from "../src/components/ChatComposer.contract"
+import { ComposerMentionDirectiveError } from "../src/services/composer-mention"
 
 const csvAttachment: ChatAttachment = {
   kind: "file",
@@ -118,4 +120,29 @@ test("submission lock follows launcher-to-session scope promotion on the same su
   const promoted = { generation: 2, key: "session:ses_new", epoch: 15 }
   expect(isComposerSubmissionActiveForScope(promoted, "session:ses_new", 15)).toBe(true)
   expect(isComposerSubmissionActiveForScope(promoted, "launcher:new:%2Fws:p1", 15)).toBe(false)
+})
+
+test("clears mention directive validation errors when the draft text changes while preserving runtime failures", () => {
+  const directiveFailure = {
+    cause: new ComposerMentionDirectiveError("malformed_reference", '@squad("unclosed'),
+    authoredText: '@squad("unclosed',
+    outcome: "preparation_failed" as const,
+  }
+  const runtimeFailure = {
+    cause: new Error("Server unreachable"),
+    authoredText: "Ship the release",
+    outcome: "receipt_unconfirmed" as const,
+  }
+
+  expect({
+    clearsDirectiveOnEdit: shouldClearComposerSubmissionErrorOnTextEdit(directiveFailure, '@squad("base") '),
+    keepsDirectiveOnUnchangedText: shouldClearComposerSubmissionErrorOnTextEdit(directiveFailure, '@squad("unclosed'),
+    keepsRuntimeFailureOnEdit: shouldClearComposerSubmissionErrorOnTextEdit(runtimeFailure, "Ship the release now"),
+    handlesMissingFailure: shouldClearComposerSubmissionErrorOnTextEdit(undefined, "Anything"),
+  }).toEqual({
+    clearsDirectiveOnEdit: true,
+    keepsDirectiveOnUnchangedText: false,
+    keepsRuntimeFailureOnEdit: false,
+    handlesMissingFailure: false,
+  })
 })

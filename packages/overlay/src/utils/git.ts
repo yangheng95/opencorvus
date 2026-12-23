@@ -8,7 +8,7 @@ import { loadMeta } from "../services/meta"
 import { initializeProjectDirectoryGit } from "../services/project-git"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { AppLog } from "./log"
-import { formatErrorDetails } from "./error-details"
+import { formatErrorDetails, formatErrorSummary } from "./error-details"
 
 // ── Git Init Utilities ──
 
@@ -60,7 +60,7 @@ export async function initGitCurrent(options: { notify?: boolean; authority?: Ap
     if (!isApiAuthorityCurrent(authority)) throw e
     if (owns()) console.error("[git] Failed to initialize Git", e)
     if (owns() && options.notify !== false) {
-      await showAppDialog({ title: t("git.init"), message: String(e), kind: "error", openingGuard: owns })
+      await showAppDialog({ title: t("git.init"), message: formatErrorSummary(e), kind: "error", openingGuard: owns })
     }
     return false
   }

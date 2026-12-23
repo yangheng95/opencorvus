@@ -12,24 +12,37 @@
 }
 
 /* Keep fit and legend just above the MapLibre canvas, in the map's local stack. */
-.msg-artifact-map-fit {
+.msg-artifact-map-fit.oc-button {
   position: absolute;
   top: var(--ui-gap-sm);
   left: var(--ui-gap-sm);
   z-index: var(--ui-z-decoration);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.msg-artifact-map-fit.oc-button:hover:not(:disabled) {
+  background: var(--surface-hover);
 }
 
 [data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-group,
 [data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-attrib {
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-soft);
+}
+
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-attrib a {
+  color: var(--text-soft);
 }
 
 [data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-group button:hover {
   background-color: var(--surface-hover);
 }
 
-[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-icon {
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-icon,
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-attrib-button {
   filter: invert(1);
 }
 
@@ -326,6 +339,7 @@
 .msg-artifact-terminal__toolbar,
 .msg-artifact-timeline__toolbar {
   display: flex;
+  flex-wrap: wrap;
 }
 
 .msg-artifact-network__toolbar,
@@ -334,10 +348,6 @@
 .msg-artifact-terminal__toolbar,
 .msg-artifact-timeline__toolbar {
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-}
-
-.msg-artifact-timeline__toolbar {
-  flex-wrap: wrap;
 }
 
 .msg-artifact-spreadsheet-workspace {
@@ -364,10 +374,45 @@
 }
 
 .msg-artifact-spreadsheet {
+  container-type: inline-size;
+  container-name: artifact-spreadsheet;
   width: 100%;
   height: calc(520px * var(--ui-scale));
   min-height: calc(360px * var(--ui-scale));
   color: var(--text);
   background: var(--surface);
+}
+
+/* Prevent Univer sheet-bar scroll arrows from spilling into adjacent footer controls,
+   and let the sheet-tab strip use the full width remaining after its sibling controls
+   instead of Univer's fixed calc(100% - 112px) cap, which prematurely spawns scroll
+   arrows and clips sheet names in narrow Right Dock panes. */
+.msg-artifact-spreadsheet footer > section > div:first-child {
+  overflow: hidden;
+}
+
+.msg-artifact-spreadsheet footer > section > div:first-child > div:first-child,
+.msg-artifact-spreadsheet footer > section > div:first-child > div:nth-child(3) {
+  flex-shrink: 0;
+}
+
+.msg-artifact-spreadsheet footer > section > div:first-child > div:nth-child(2) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+/* Univer hides its zoom track via a viewport-width media query (sm:), which
+   misses narrow Right Dock panes on desktop viewports and crushes the sheet tab
+   bar. Adapt the footer to the spreadsheet container width instead while keeping
+   zoom -, +, and percentage buttons accessible. */
+@container artifact-spreadsheet (max-width: 520px) {
+  .msg-artifact-spreadsheet footer > section {
+    padding-inline: var(--ui-gap-sm);
+  }
+
+  .msg-artifact-spreadsheet footer > section > section > div > div {
+    display: none !important;
+  }
 }
 

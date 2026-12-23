@@ -13,6 +13,7 @@ import { Button } from "../../ui/Button"
 import { Icon } from "../../ui/Icon"
 import { TextField } from "../../ui/TextField"
 import { SettingsEmpty, SettingsGroup } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 
 type GlobalDocumentState =
   | { status: "loading" }
@@ -47,6 +48,8 @@ export function GlobalPreferencesSection(props: {
   const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
   const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
   const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
+  let editGlobalButtonRef: HTMLButtonElement | undefined
+  let editGlobalFormRef: HTMLFormElement | undefined
 
   const globalFailure = createMemo(() => {
     const state = globalState()
@@ -123,8 +126,16 @@ export function GlobalPreferencesSection(props: {
 
   function cancelEditGlobal() {
     if (savingGlobalEdit()) return
+    const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
     setGlobalEditError(undefined)
     setEditingGlobal(false)
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        if (!editingGlobal() && editGlobalButtonRef?.isConnected) {
+          editGlobalButtonRef.focus({ preventScroll: true })
+        }
+      })
+    }
   }
 
   async function handleSaveGlobalEdit(event?: Event) {
@@ -196,6 +207,9 @@ export function GlobalPreferencesSection(props: {
         <div class="memory-global-actions">
           <Show when={globalValue() && !editingGlobal()}>
             <Button
+              ref={(element) => {
+                editGlobalButtonRef = element
+              }}
               type="button"
               variant="outline"
               size="sm"
@@ -287,7 +301,14 @@ export function GlobalPreferencesSection(props: {
                 </Show>
               }
             >
-              <form class="memory-global-editor" onSubmit={(event) => void handleSaveGlobalEdit(event)}>
+              <form
+                ref={(element) => {
+                  editGlobalFormRef = element
+                }}
+                class="memory-global-editor"
+                onKeyDown={(event) => handleInlineFormEscape(event, cancelEditGlobal, savingGlobalEdit())}
+                onSubmit={(event) => void handleSaveGlobalEdit(event)}
+              >
                 <TextField.Root>
                   <AutoGrowTextarea
                     value={globalEditDraft()}

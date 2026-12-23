@@ -25,7 +25,7 @@ import {
   executeWorkspaceReplacePlan, workspaceMatchCount, searchWorkspaceText, workspaceSearchRequest,
   type WorkspaceSearchFileGroup, type WorkspaceSearchMatch, type WorkspaceSearchResult,
 } from "../services/workspace-search"
-import { localeTag, t } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { SEARCH_HISTORY_LIMIT, readSearchHistory, writeSearchHistory } from "./WorkspaceSearchPanel.history"
 import { SEARCH_DEBOUNCE_MS, type ReplaceSummaryFeedback } from "./WorkspaceSearchPanel.model"
@@ -37,6 +37,19 @@ export interface WorkspaceSearchPanelProps {
 }
 
 const SEARCH_RESULT_LIMIT = 200
+
+type ReplaceFeedbackState =
+  | { kind: "done"; pattern: string; count: number; files: number }
+  | {
+      kind: "partial"
+      tone: "warning" | "error"
+      pattern: string
+      replaced: number
+      files: number
+      failed: number
+      outcomes: Awaited<ReturnType<typeof executeWorkspaceReplacePlan>>["outcomes"]
+    }
+  | { kind: "error"; pattern: string; details?: string }
 
 export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const refs: {
@@ -61,9 +74,48 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const [filtersOpen, setFiltersOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
   const [replacing, setReplacing] = createSignal(false)
-  const [errorSummary, setErrorSummary] = createSignal("")
+  const [hasSearchError, setHasSearchError] = createSignal(false)
   const [errorDetails, setErrorDetails] = createSignal("")
-  const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
+  const [replaceFeedbackState, setReplaceFeedbackState] = createSignal<ReplaceFeedbackState | null>(null)
+  const errorSummary = createMemo(() => (hasSearchError() ? t("workspace_search.failed") : ""))
+  const replaceFeedback = createMemo<ReplaceSummaryFeedback | null>(() => {
+    const state = replaceFeedbackState()
+    if (!state) return null
+    const num = new Intl.NumberFormat(localeTag())
+    if (state.kind === "done") {
+      return {
+        tone: "success",
+        details: state.pattern,
+        message: t("workspace_search.replace_done", {
+          count: tc("workspace_search.match_count", state.count, { count: num.format(state.count) }),
+          files: tc("workspace_search.file_count", state.files, { count: num.format(state.files) }),
+        }),
+      }
+    }
+    if (state.kind === "partial") {
+      return {
+        tone: state.tone,
+        message: t("workspace_search.replace_partial", {
+          replaced: tc("workspace_search.match_count", state.replaced, { count: num.format(state.replaced) }),
+          files: tc("workspace_search.file_count", state.files, { count: num.format(state.files) }),
+          failed: tc("workspace_search.file_count", state.failed, { count: num.format(state.failed) }),
+        }),
+        details: [
+          state.pattern,
+          ...state.outcomes.map((item) =>
+            item.status === "replaced"
+              ? `${item.path} · ${num.format(item.replacementCount)}`
+              : `${item.path}: ${formatErrorDetails(item.error)}`,
+          ),
+        ].join("\n"),
+      }
+    }
+    return {
+      tone: "error",
+      message: t("workspace_search.failed"),
+      details: state.details,
+    }
+  })
   let replacementOperation = 0
   const snapshot = () => ({
     selectionEpoch: boardStore.selectEpoch,
@@ -123,7 +175,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setReplaceText("")
       setIncludeGlob("")
       setExcludeGlob("")
-      setReplaceFeedback(null)
+      setReplaceFeedbackState(null)
     }
   }))
 
@@ -163,7 +215,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     setAccepted(undefined)
     if (!directory || !pattern.trim()) {
       setLoading(false)
-      setErrorSummary("")
+      setHasSearchError(false)
       setErrorDetails("")
       setAccepted(undefined)
       setDismissedFiles(new Set<string>())
@@ -176,7 +228,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (disposed || generation !== searchGeneration || !isApiAuthorityCurrent(authority)) return
       const controller = new AbortController()
       activeController = controller
-      setErrorSummary("")
+      setHasSearchError(false)
       setErrorDetails("")
       try {
         const next = await searchWorkspaceText(
@@ -211,7 +263,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         ) {
           return
         }
-        setErrorSummary(t("workspace_search.failed"))
+        setHasSearchError(true)
         setErrorDetails(formatErrorDetails(error))
         setAccepted(undefined)
       } finally {
@@ -245,7 +297,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           captureApiAuthority().revision,
           boardStore.selectEpoch,
         ] as const,
-      () => {
+      ([, nextQuery]) => {
+        const fb = replaceFeedbackState()
+        if (fb && nextQuery !== fb.pattern) setReplaceFeedbackState(null)
         void runSearch(false)
       },
     ),
@@ -384,7 +438,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
     const num = new Intl.NumberFormat(localeTag())
     setReplacing(true)
-    setReplaceFeedback(null)
+    setReplaceFeedbackState(null)
     try {
       if (!ownsPlan()) return
       if (plan.files.length) {
@@ -392,13 +446,13 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
         const message = t("workspace_search.replace_all_confirm", {
           pattern, replacement,
-          matches: num.format(plan.totalReplacements),
-          files: num.format(plan.files.length),
+          matches: tc("workspace_search.match_count", plan.totalReplacements, { count: num.format(plan.totalReplacements) }),
+          files: tc("workspace_search.file_count", plan.files.length, { count: num.format(plan.files.length) }),
         })
         const decision = await showAppDialog({
           kind: "confirm",
           title: t("workspace_search.replace_all_title"),
-          message: overlap ? `${message}\n\n${t("workspace_search.replace_dirty_warning", { count: num.format(overlap) })}` : message,
+          message: overlap ? `${message}\n\n${tc("workspace_search.replace_dirty_warning", overlap, { count: num.format(overlap) })}` : message,
           okLabel: t("workspace_search.replace_all"),
           okTone: "danger",
           cancel: true,
@@ -412,30 +466,27 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (written) requestOpenFileDiskCheck()
       if (!ownsFeedback()) return
       if (failed.length || remaining) {
-        setReplaceFeedback({
+        setReplaceFeedbackState({
+          kind: "partial",
           tone: written ? "warning" : "error",
-          message: t("workspace_search.replace_partial", {
-            replaced: num.format(totalReplacements),
-            files: num.format(written),
-            failed: num.format(failed.length + remaining),
-          }),
-          details: [pattern, ...outcomes.map(item => item.status === "replaced"
-            ? `${item.path} · ${num.format(item.replacementCount)}` : `${item.path}: ${formatErrorDetails(item.error)}`)].join("\n"),
+          pattern,
+          replaced: totalReplacements,
+          files: written,
+          failed: failed.length + remaining,
+          outcomes,
         })
       } else {
-        setReplaceFeedback({
-          tone: "success",
-          details: pattern,
-          message: t("workspace_search.replace_done", {
-            count: num.format(totalReplacements),
-            files: num.format(written),
-          }),
+        setReplaceFeedbackState({
+          kind: "done",
+          pattern,
+          count: totalReplacements,
+          files: written,
         })
       }
       if (ownsPlan()) await runSearch(true)
     } catch (error) {
       if (ownsFeedback()) {
-        setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
+        setReplaceFeedbackState({ kind: "error", pattern, details: formatErrorDetails(error) })
       }
     } finally {
       setReplacing(false)
@@ -448,9 +499,11 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
 
   const summaryText = createMemo(() => {
     const num = new Intl.NumberFormat(localeTag())
+    const matches = visibleMatchCount()
+    const files = visibleGroups().length
     return t("workspace_search.summary", {
-      matches: num.format(visibleMatchCount()),
-      files: num.format(visibleGroups().length),
+      matches: tc("workspace_search.match_count", matches, { count: num.format(matches) }),
+      files: tc("workspace_search.file_count", files, { count: num.format(files) }),
     })
   })
 

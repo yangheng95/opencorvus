@@ -140,12 +140,24 @@
   overflow: auto;
 }
 
-.msg-artifact-vega .vega-embed {
+.msg-artifact-vega.vega-embed {
+  display: block;
   width: 100%;
 }
 
-.msg-artifact-vega .vega-embed summary {
+.msg-artifact-vega.vega-embed.has-actions {
+  padding-right: calc(38px * var(--ui-scale) + var(--ui-gap-lg));
+}
+
+.msg-artifact-vega.vega-embed > details > summary {
+  top: var(--ui-gap-md);
+  right: var(--ui-gap-md);
   color: var(--text-soft);
+}
+
+.msg-artifact-vega.vega-embed .vega-actions {
+  top: calc(var(--ui-gap-md) + 36px * var(--ui-scale));
+  right: var(--ui-gap-md);
 }
 
 .msg-artifact-diagram {

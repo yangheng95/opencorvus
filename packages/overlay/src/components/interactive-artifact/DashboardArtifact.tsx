@@ -15,7 +15,6 @@ type DashboardFilter = DashboardPayload["filters"][number]
 type DashboardFilterOption = { id: string; label: string; value: DashboardRow[string] | undefined }
 
 const MAX_DASHBOARD_WIDTH = 1_600
-const MIN_DASHBOARD_VIEW_WIDTH = 240
 
 function DashboardView(props: { view: DashboardViewPayload; data: DashboardRow[]; stateKey: string }) {
   let host: HTMLDivElement | undefined
@@ -35,7 +34,7 @@ function DashboardView(props: { view: DashboardViewPayload; data: DashboardRow[]
         Math.floor(container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)),
         MAX_DASHBOARD_WIDTH,
       )
-      return { width: width > 0 ? Math.max(MIN_DASHBOARD_VIEW_WIDTH, width) : 0, height: 260 }
+      return { width: width > 0 ? width : 0, height: 260 }
     },
     error: setError,
     ready: (element, ready) => {

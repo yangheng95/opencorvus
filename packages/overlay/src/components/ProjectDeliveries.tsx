@@ -1,10 +1,16 @@
 import type { CardPart } from "../utils/message-part"
-import { createMemo, createResource, createSignal, Show } from "solid-js"
+import { createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import { formatErrorDetails } from "../utils/error-details"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { loadTurnCatalog, turnDetail, type TurnReceipt, type ArtifactReadLocator } from "../services/conversation-artifact"
+import {
+  cachedSessionInteractiveArtifactSummary,
+  loadSessionInteractiveArtifactSummary,
+  type InteractiveArtifactSummary,
+} from "../services/interactive-artifact"
 import { activeProjectDirectory } from "../services/project-directory"
 import {
   openInteractiveArtifactInRightDock,
@@ -27,8 +33,47 @@ import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
 
 type Delivery = { id: string; title: string; description: string } & (
   | { kind: "resource"; taskID: string; locator: ArtifactReadLocator; snapshotLabel?: string }
-  | { kind: "interactive"; part: Extract<CardPart, { type: "interactive-artifact" }> }
+  | {
+      kind: "interactive"
+      sessionID: string
+      artifactID: string
+      part: Extract<CardPart, { type: "interactive-artifact" }>
+    }
 )
+
+type InteractiveArtifactLookup = {
+  id: string
+  sessionID: string
+  artifactID: string
+}
+
+async function resolveInteractiveArtifactSummaries(
+  source: { authority: ApiAuthority; directory: string; items: readonly InteractiveArtifactLookup[] },
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, InteractiveArtifactSummary>> {
+  const resolved = new Map<string, InteractiveArtifactSummary>()
+  if (!source.directory || source.items.length === 0) return resolved
+  await Promise.all(
+    source.items.map(async (item) => {
+      if (signal.aborted || !isApiAuthorityCurrent(source.authority)) return
+      try {
+        const summary = await loadSessionInteractiveArtifactSummary({
+          authority: source.authority,
+          directory: source.directory,
+          sessionID: item.sessionID,
+          artifactID: item.artifactID,
+          signal,
+        })
+        if (!signal.aborted && isApiAuthorityCurrent(source.authority)) {
+          resolved.set(item.id, summary)
+        }
+      } catch {
+        // Keep the generic fallback title for an individual interactive artifact if its metadata cannot be loaded.
+      }
+    }),
+  )
+  return resolved
+}
 
 function inventory() {
   const receipts: TurnReceipt[] = []
@@ -50,10 +95,13 @@ function inventory() {
     for (const part of card.parts) {
       if (part.type !== "interactive-artifact") continue
       const artifact = parseConversationInteractiveArtifactMessagePart(part)
-      const id = `${part.sessionID}:${artifact.artifactID}`
+      const sessionID = String(part.sessionID || "").trim()
+      const id = `${sessionID}:${artifact.artifactID}`
       rows.set(id, {
         id,
         kind: "interactive",
+        sessionID,
+        artifactID: artifact.artifactID,
         title: t("project_runtime.interactive_delivery"),
         description: t("project_runtime.interactive_delivery"),
         part,
@@ -124,10 +172,64 @@ export function ProjectDeliveriesPanel() {
   })
   const batches = createRowPages(receipts)
   const [files, { refetch }] = createResource(batches.visible, readDeliveries)
-  const deliveries = createMemo(() => [
-    ...(files.loading || files.error ? [] : files() ?? []),
-    ...source().rows.values(),
-  ])
+  const interactiveLookupSource = createMemo(
+    () => {
+      const directory = activeProjectDirectory().trim()
+      const items: InteractiveArtifactLookup[] = []
+      for (const row of source().rows.values()) {
+        if (row.kind !== "interactive" || !row.sessionID || !row.artifactID) continue
+        items.push({ id: row.id, sessionID: row.sessionID, artifactID: row.artifactID })
+      }
+      if (!directory || items.length === 0) return undefined
+      return { authority: captureApiAuthority(), directory, items }
+    },
+    undefined,
+    {
+      equals: (prev, next) =>
+        prev?.authority.revision === next?.authority.revision &&
+        prev?.directory === next?.directory &&
+        prev?.items.length === next?.items.length &&
+        (prev?.items.every((item, index) => item.id === next?.items[index]?.id) ?? true),
+    },
+  )
+  let summaryAbort: AbortController | undefined
+  onCleanup(() => summaryAbort?.abort())
+  const [interactiveSummaries] = createResource(interactiveLookupSource, (lookup) => {
+    summaryAbort?.abort()
+    const controller = new AbortController()
+    summaryAbort = controller
+    return resolveInteractiveArtifactSummaries(lookup, controller.signal)
+  })
+  const deliveries = createMemo(() => {
+    const directory = activeProjectDirectory().trim()
+    const authority = captureApiAuthority()
+    const loadedSummaries = interactiveSummaries.error ? undefined : interactiveSummaries()
+    const interactiveRows = [...source().rows.values()].map((row) => {
+      if (row.kind !== "interactive") return row
+      const summary =
+        loadedSummaries?.get(row.id) ??
+        (directory
+          ? cachedSessionInteractiveArtifactSummary({
+              authority,
+              directory,
+              sessionID: row.sessionID,
+              artifactID: row.artifactID,
+            })
+          : undefined)
+      if (!summary) return row
+      const resolvedTitle = summary.title || t("project_runtime.interactive_delivery")
+      const kindLabel = t(`artifact.kind.${summary.renderer}`)
+      return {
+        ...row,
+        title: resolvedTitle,
+        description: kindLabel,
+      }
+    })
+    return [
+      ...(files.loading || files.error ? [] : files() ?? []),
+      ...interactiveRows,
+    ]
+  })
   const [query, setQuery] = createSignal("")
   const [kindFilter, setKindFilter] = createSignal<DeliveryKindFilter>("all")
   const filteredDeliveries = createMemo(() =>

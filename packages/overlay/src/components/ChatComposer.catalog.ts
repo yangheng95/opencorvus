@@ -21,6 +21,7 @@ import {
   composerMentionQueryKey, findComposerMentionQuery, type ComposerMentionCatalog,
   type ComposerMentionEntity, type ComposerMentionOption,
 } from "../services/composer-mention"
+import { shouldResetComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
 import { activeProjectDirectory } from "../services/project-directory"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
@@ -114,19 +115,30 @@ export function createComposerCatalog(props: ChatComposerProps) {
       props.expertSquadSearch.status === "pending" || props.expertSquadSearch.query !== mention.query.trim()
     ))
   }
-  createEffect<string>((previousQuery) => {
-    const mention = activeSquadMentionQuery()
-    if (!mention) return ""
-    const query = mention.query
-    const key = JSON.stringify([props.referenceCatalogKey, query])
-    if (key !== previousQuery) {
-      const selectedExpertSquadIDs = composerMentionDirectiveRanges(text())
-        .filter((directive) => directive.kind === "squad")
-        .map((directive) => directive.value)
-      props.onExpertSquadQuery?.(query, selectedExpertSquadIDs)
-    }
-    return key
-  }, "")
+  createEffect<{ key: string; query: string }>(
+    (previous) => {
+      const mention = activeSquadMentionQuery()
+      if (!mention) {
+        if (shouldResetComposerExpertSquadSearch(previous.query, untrack(() => props.expertSquadSearch))) {
+          const selectedExpertSquadIDs = composerMentionDirectiveRanges(untrack(text))
+            .filter((directive) => directive.kind === "squad")
+            .map((directive) => directive.value)
+          props.onExpertSquadQuery?.("", selectedExpertSquadIDs)
+        }
+        return { key: "", query: "" }
+      }
+      const query = mention.query
+      const key = JSON.stringify([props.referenceCatalogKey, query])
+      if (key !== previous.key) {
+        const selectedExpertSquadIDs = composerMentionDirectiveRanges(text())
+          .filter((directive) => directive.kind === "squad")
+          .map((directive) => directive.value)
+        props.onExpertSquadQuery?.(query, selectedExpertSquadIDs)
+      }
+      return { key, query }
+    },
+    { key: "", query: "" },
+  )
   const activeMentionOptions = createMemo(() => {
     const query = activeMentionQuery()
     return query ? composerMentionOptions(query, mentionCatalog()) : []

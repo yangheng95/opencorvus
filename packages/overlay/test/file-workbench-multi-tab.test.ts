@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { createRoot } from "solid-js"
+import { createEffect, createRoot } from "solid-js"
 import { captureApiAuthority } from "../src/services/api"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -15,6 +15,7 @@ import {
   activeFileTabID,
   closeFileEditor,
   closeFileTab,
+  closeFileTabs,
   deleteFileItem,
   fileTabDisplayTitles,
   fileTabDraftText,
@@ -312,6 +313,34 @@ describe("file-workbench multi-file tabs", () => {
       dispose()
       removeRightDockTabs((tab) => tab.panel === "file")
       setRightDockVisible(false)
+    }
+  })
+
+  test("closeFileTabs closes multiple tabs atomically and activates only the surviving neighbor", async () => {
+    await openFileEditor("a.ts", { directory: "/repo" })
+    const tabA = activeFileTabID()!
+    await openFileEditor("b.ts", { directory: "/repo" })
+    const tabB = activeFileTabID()!
+    await openFileEditor("c.ts", { directory: "/repo" })
+    const tabC = activeFileTabID()!
+    await openFileEditor("d.ts", { directory: "/repo" })
+    const tabD = activeFileTabID()!
+
+    const observedActive: Array<string | null> = []
+    const dispose = createRoot((disposeRoot) => {
+      createEffect(() => {
+        observedActive.push(activeFileTabID())
+      })
+      return disposeRoot
+    })
+    try {
+      observedActive.length = 0
+      expect(await closeFileTabs([tabB, tabC, tabD])).toBe(true)
+      expect(openFileTabs().map((tab) => tab.id)).toEqual([tabA])
+      expect(activeFileTabID()).toBe(tabA)
+      expect(observedActive).toEqual([tabA])
+    } finally {
+      dispose()
     }
   })
 })

@@ -491,7 +491,7 @@
   display: flex;
   flex-direction: column;
   width: min(calc(460px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)));
-  max-height: min(calc(560px * var(--ui-scale)), calc(100vh - calc(144px * var(--ui-scale))));
+  max-height: min(calc(680px * var(--ui-scale)), calc(100vh - calc(112px * var(--ui-scale))));
   padding: 0;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
@@ -569,7 +569,29 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   padding: var(--ui-gap-lg);
+}
+
+.oc-goal-popover__body::-webkit-scrollbar {
+  width: var(--session-scrollbar-size);
+}
+
+.oc-goal-popover__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.oc-goal-popover__body::-webkit-scrollbar-thumb {
+  border: calc(2px * var(--ui-scale)) solid transparent;
+  border-radius: var(--oc-radius-pill);
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.oc-goal-popover__body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
 }
 
 .oc-goal-popover__body .continuous-goal__form,

@@ -78,8 +78,12 @@ export function defaultExpandedForNode(
 // parts: text / reasoning. Tool input/output and binary parts are skipped —
 // they rarely belong in a pasted transcript.
 
+function isSystemContextTextPart(part: CardPart): boolean {
+  return part?.type === "text" && part.kind === "context" && part.source === "system"
+}
+
 function partText(part: CardPart): string {
-  if (!part) return ""
+  if (!part || isSystemContextTextPart(part)) return ""
   if (part.type === "text" || part.type === "reasoning") {
     return String(part.text || "").trim()
   }
@@ -143,10 +147,12 @@ export function collectCardText(node: CardNode): string {
   return chunks.filter(Boolean).join("\n\n")
 }
 
-/** Collect the actual prose and structured responses outside work details. */
+/** Collect the actual prose and structured responses outside work details and system context blocks. */
 export function collectCardAnswerText(node: CardNode): string {
   if (!node) return ""
-  const chunks = cardMessageText(node, (part) => part?.type === "text" ? String(part.text || "").trim() : "")
+  const chunks = cardMessageText(node, (part) =>
+    part?.type === "text" && !isSystemContextTextPart(part) ? String(part.text || "").trim() : "",
+  )
   for (const childID of node.childIDs || []) {
     const child = cardTreeStore.cards[childID]
     if (!child) continue

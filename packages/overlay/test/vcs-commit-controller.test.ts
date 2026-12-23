@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { createRoot } from "solid-js"
 import { setAppStore } from "../src/store/app"
-import { createVcsCommitController, executeVcsCommit } from "../src/services/vcs-commit-controller"
+import { canSaveVcsStash, createVcsCommitController, executeVcsCommit } from "../src/services/vcs-commit-controller"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { HOST_CAPABILITIES, type StreamHandlers, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { boardStore, setBoardStore } from "../src/store/board"
@@ -211,6 +211,58 @@ test("observedInfo preserves same-scope branch identity during transient vcsLoad
     expect(git.observedInfo()).toBeNull()
     setBoardStore({ vcsDirectory: owner.directory, vcsError: { cause: new Error("failed") } })
     expect(git.observedInfo()).toBeNull()
+  } finally {
+    dispose()
+  }
+})
+
+test("canSaveVcsStash reflects tracked changes and includeUntracked mode", () => {
+  expect(canSaveVcsStash(undefined, false)).toBe(false)
+  expect(canSaveVcsStash([], false)).toBe(false)
+  expect(canSaveVcsStash([], true)).toBe(false)
+  expect(canSaveVcsStash([{ untracked: true }], false)).toBe(false)
+  expect(canSaveVcsStash([{ untracked: true }], true)).toBe(true)
+  expect(canSaveVcsStash([{ untracked: false }], false)).toBe(true)
+  expect(canSaveVcsStash([{ untracked: true }, { untracked: false }], false)).toBe(true)
+})
+
+test("commit controller signals onActionStart and clearFeedback resets receipts while keeping draft text", async () => {
+  let actionStarts = 0
+  transport((request) => {
+    if (request.path === "vcs/commit") return { commit, info: { branch: "main", dirty: true, staged: 0, initialized: true } }
+    return { branch: "main", dirty: true, staged: 0, initialized: true }
+  })
+  const owner = scope(false)
+  setAppStore("connected", true)
+  setBoardStore({
+    vcsDirectory: owner.directory,
+    metadataAuthorityRevision: owner.authority.revision,
+    vcs: { branch: "main", dirty: true, staged: 1, initialized: true },
+    vcsLoading: false,
+    vcsError: null,
+  })
+  const { git, dispose } = createRoot((dispose) => ({
+    git: createVcsCommitController({
+      directory: () => owner.directory,
+      blocked: () => false,
+      onActionStart: () => {
+        actionStarts++
+      },
+    }),
+    dispose,
+  }))
+  try {
+    git.show()
+    git.edit("staged commit")
+    await git.run("commit")
+    expect(actionStarts).toBe(1)
+    expect(git.result()).toEqual({ kind: "committed", commit })
+
+    git.edit("next draft")
+    git.clearFeedback()
+    expect(git.result()).toBeUndefined()
+    expect(git.pushResult()).toBeUndefined()
+    expect(git.message()).toBe("next draft")
   } finally {
     dispose()
   }

@@ -7,6 +7,57 @@ import { getHostTransport } from "./host-transport-runtime"
 
 export type InteractiveArtifact = InteractiveArtifactReadSessionArtifactResponses[200]
 export type InteractiveArtifactPayload = InteractiveArtifact["payload"]
+export type InteractiveArtifactSummary = {
+  title: string
+  renderer: InteractiveArtifactPayload["renderer"]
+}
+
+const INTERACTIVE_ARTIFACT_SUMMARY_LIMIT = 256
+const interactiveArtifactSummaries = new Map<string, InteractiveArtifactSummary>()
+
+function interactiveArtifactSummaryKey(input: {
+  authorityRevision: number
+  directory: string
+  sessionID: string
+  artifactID: string
+}): string {
+  return `${input.authorityRevision}\u0000${input.directory.trim()}\u0000${input.sessionID.trim()}\u0000${input.artifactID.trim()}`
+}
+
+function recordInteractiveArtifactSummary(
+  key: string,
+  summary: InteractiveArtifactSummary,
+): InteractiveArtifactSummary {
+  if (interactiveArtifactSummaries.has(key)) {
+    interactiveArtifactSummaries.delete(key)
+  } else if (interactiveArtifactSummaries.size >= INTERACTIVE_ARTIFACT_SUMMARY_LIMIT) {
+    const oldest = interactiveArtifactSummaries.keys().next().value
+    if (oldest !== undefined) interactiveArtifactSummaries.delete(oldest)
+  }
+  interactiveArtifactSummaries.set(key, summary)
+  return summary
+}
+
+export function clearInteractiveArtifactSummaryCache(): void {
+  interactiveArtifactSummaries.clear()
+}
+
+export function cachedSessionInteractiveArtifactSummary(input: {
+  authority?: ApiAuthority
+  sessionID: string
+  directory: string
+  artifactID: string
+}): InteractiveArtifactSummary | undefined {
+  const authority = input.authority ?? captureApiAuthority()
+  if (!isApiAuthorityCurrent(authority)) return undefined
+  const key = interactiveArtifactSummaryKey({
+    authorityRevision: authority.revision,
+    directory: input.directory,
+    sessionID: input.sessionID,
+    artifactID: input.artifactID,
+  })
+  return interactiveArtifactSummaries.get(key)
+}
 
 export async function loadSessionInteractiveArtifact(input: {
   authority?: ApiAuthority
@@ -15,12 +66,44 @@ export async function loadSessionInteractiveArtifact(input: {
   artifactID: string
   signal?: AbortSignal
 }): Promise<InteractiveArtifact> {
+  const authority = input.authority ?? captureApiAuthority()
   const path = directoryScopedPath(
     `session/${encodeURIComponent(input.sessionID)}/interactive-artifact/${encodeURIComponent(input.artifactID)}`,
     input.directory,
     "loadSessionInteractiveArtifact",
   )
-  return apiJson<InteractiveArtifact>(path, { authority: input.authority, signal: input.signal })
+  const artifact = await apiJson<InteractiveArtifact>(path, { authority, signal: input.signal })
+  if (isApiAuthorityCurrent(authority)) {
+    recordInteractiveArtifactSummary(
+      interactiveArtifactSummaryKey({
+        authorityRevision: authority.revision,
+        directory: input.directory,
+        sessionID: input.sessionID,
+        artifactID: input.artifactID,
+      }),
+      {
+        title: String(artifact.payload.title || "").trim(),
+        renderer: artifact.payload.renderer,
+      },
+    )
+  }
+  return artifact
+}
+
+export async function loadSessionInteractiveArtifactSummary(input: {
+  authority?: ApiAuthority
+  sessionID: string
+  directory: string
+  artifactID: string
+  signal?: AbortSignal
+}): Promise<InteractiveArtifactSummary> {
+  const cached = cachedSessionInteractiveArtifactSummary(input)
+  if (cached) return cached
+  const artifact = await loadSessionInteractiveArtifact(input)
+  return {
+    title: String(artifact.payload.title || "").trim(),
+    renderer: artifact.payload.renderer,
+  }
 }
 
 export async function requestMcpApp<T>(input: {
@@ -74,6 +157,7 @@ type SharedMcpAppEventStream = {
 const sharedMcpAppEventStreams = new Map<string, SharedMcpAppEventStream>()
 
 export function retireMcpAppEventStreams(): void {
+  interactiveArtifactSummaries.clear()
   const previous = [...sharedMcpAppEventStreams.values()]
   sharedMcpAppEventStreams.clear()
   for (const owner of previous) {

@@ -26,6 +26,7 @@ import { showAppDialog } from "../../services/app-dialog"
 import { focusGoalSummary } from "../../services/goal-summary-focus"
 import { requestReviewPanel } from "../../services/review-focus"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
+import { formatErrorSummary } from "../../utils/error-details"
 import { createVcsCommitController } from "../../services/vcs-commit-controller"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../../services/command-menu-surface"
 import { settingsStore } from "../../store/settings"
@@ -120,7 +121,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
           t("worktree.preserved", { directory, operation, code, message }))
         : []),
     ]).join("\n"))
-  const [operationError, setOperationError] = createSignal("")
+  const [operationError, setOperationError] = createSignal<{ message: string; cause?: unknown } | null>(null)
   const [deletingWorktrees, setDeletingWorktrees] = createSignal(new Set<string>())
   const [bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory] = createSignal("")
   let worktreeProjectionRetryTimer: ReturnType<typeof setTimeout> | undefined
@@ -542,7 +543,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch) || !gitMetadataFresh()) return
     if (deletingWorktrees().has(item.directory) || bulkDeleteBusyFor(projectDirectory)) return
     setDeleting([item.directory], true)
-    setOperationError("")
+    setOperationError(null)
     try {
       try {
         const receipt = await deleteProjectWorktree(projectDirectory, item, authority)
@@ -551,10 +552,10 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
         setWorktrees((current) => current.filter((candidate) => candidate.occurrenceID !== item.occurrenceID))
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const message = errorMessage(err)
-        setOperationError(t("worktree.delete_failed", { error: message }))
+        const message = formatErrorSummary(err)
+        setOperationError({ message: t("worktree.delete_failed", { error: message }), cause: err })
         openRuntimePanel()
-        AppLog.error("ui", "Failed to delete project worktree", { directory: item.directory, error: message })
+        AppLog.error("ui", "Failed to delete project worktree", { directory: item.directory, error: errorMessage(err) })
         return
       }
       try {
@@ -564,12 +565,12 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const message = errorMessage(err)
-        setOperationError(t("worktree.delete_reload_failed", { error: message }))
+        const message = formatErrorSummary(err)
+        setOperationError({ message: t("worktree.delete_reload_failed", { error: message }), cause: err })
         openRuntimePanel()
         AppLog.error("ui", "Failed to reload project worktree state after delete", {
           directory: item.directory,
-          error: message,
+          error: errorMessage(err),
         })
       }
     } finally {
@@ -598,7 +599,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     const receiptOwner = cleanupOwner(projectDirectory)
     setBulkDeleteOperationDirectory(projectDirectory)
     setDeleting(directories, true)
-    setOperationError("")
+    setOperationError(null)
     try {
       try {
         const receipts = await deleteProjectWorktrees(projectDirectory, targets, authority,
@@ -609,22 +610,22 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
           recordCleanup(receiptOwner, authority, targets, err.receipts as WorktreeRemoval[])
         }
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        let message = errorMessage(err)
+        let message = formatErrorSummary(err)
         try {
           await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
         } catch (syncErr) {
           if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-          const syncMessage = errorMessage(syncErr)
+          const syncMessage = formatErrorSummary(syncErr)
           message = `${message}\n${t("worktree.delete_all_reload_failed", { error: syncMessage })}`
           AppLog.error("ui", "Failed to reload project worktrees after cleanup failure", {
             directories,
-            error: syncMessage,
+            error: errorMessage(syncErr),
           })
         }
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        setOperationError(t("worktree.delete_all_failed", { error: message }))
+        setOperationError({ message: t("worktree.delete_all_failed", { error: message }), cause: err })
         openRuntimePanel()
-        AppLog.error("ui", "Failed to delete all removable project worktrees", { directories, error: message })
+        AppLog.error("ui", "Failed to delete all removable project worktrees", { directories, error: errorMessage(err) })
         return
       }
       try {
@@ -637,12 +638,12 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
         await loadBoard({ requireFresh: true, authority })
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const message = errorMessage(err)
-        setOperationError(t("worktree.delete_all_reload_failed", { error: message }))
+        const message = formatErrorSummary(err)
+        setOperationError({ message: t("worktree.delete_all_reload_failed", { error: message }), cause: err })
         openRuntimePanel()
         AppLog.error("ui", "Failed to reload project worktree state after cleanup", {
           directories,
-          error: message,
+          error: errorMessage(err),
         })
       }
     } finally {
@@ -670,7 +671,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     resetLocalEnvironment()
     setDeletingWorktrees(new Set<string>())
     setBulkDeleteOperationDirectory("")
-    setOperationError("")
+    setOperationError(null)
     clearWorktreeProjection()
     setLocalMenuOpen(false)
     resetBranches()

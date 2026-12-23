@@ -167,19 +167,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return { key, groups: mergeChangeGroups([...agents, ...persisted]) }
   })
 
-  const vcsRequestKey = createMemo(() => {
+  const vcsScopeKey = createMemo(() => {
     const mode = scopeMode()
     if (!panelActive() || mode === "session") return false
     const directory = projectDirectory()
     if (!directory) return false
-    return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode, vcsRefreshToken()])
+    return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode])
+  })
+
+  const vcsRequestKey = createMemo(() => {
+    const scopeKey = vcsScopeKey()
+    if (!scopeKey) return false
+    return JSON.stringify([scopeKey, vcsRefreshToken()])
   })
 
   const [resolvedVcsGroups, { refetch: refetchVcs }] = createResource(vcsRequestKey, async (key) => {
+    const scopeKey = vcsScopeKey()
     const mode = scopeMode() as VcsDiffMode
     const directory = projectDirectory()
     const authority = captureApiAuthority()
-    if (mode !== "git") return { key, groups: await loadVcsDiffChangeGroups({ directory, mode, authority }), status: [] }
+    if (mode !== "git") {
+      return { key, scopeKey, groups: await loadVcsDiffChangeGroups({ directory, mode, authority }), status: [] }
+    }
     const status = await loadVcsStatus(directory)
     const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
       const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
@@ -187,17 +196,23 @@ export function ChangesPanel(props: ChangesPanelProps) {
       const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority })
       return result.map(group => ({ ...group, reviewedFiles: selected, changes: group.changes.filter(item => selected.has(item.file)) }))
     }))
-    return { key, groups: grouped.flat(), status }
+    return { key, scopeKey, groups: grouped.flat(), status }
   })
 
   const groups = createMemo<ChangeGroup[]>(() => {
     if (!panelActive()) return []
     if (scopeMode() === "session") {
-      const resolved = resolvedGroups.error ? undefined : resolvedGroups()
+      const resolved = resolvedGroups.error ? undefined : resolvedGroups.latest
       return resolved?.key === sessionRequestKey() ? resolved.groups : mergeChangeGroups([...agentGroups(), ...sourceGroups()])
     }
-    const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups()
-    return resolved?.key === vcsRequestKey() ? resolved.groups : []
+    const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.groups : []
+  })
+
+  const currentVcsStatus = createMemo(() => {
+    if (scopeMode() !== "git" || resolvedVcsGroups.loading || resolvedVcsGroups.error) return undefined
+    const resolved = resolvedVcsGroups.latest
+    return resolved?.scopeKey === vcsScopeKey() ? resolved.status : undefined
   })
 
   const git = createVcsCommitController({
@@ -208,8 +223,15 @@ export function ChangesPanel(props: ChangesPanelProps) {
       if (!data || data.key !== vcsRequestKey() || !data.status.length) return
       return data.status.some(item => item.staged) ? "staged" : "all"
     },
+    onActionStart: () => setBranchFeedback(null),
     onCommitted: () => setVcsRefreshToken(value => value + 1),
   })
+  const clearStaleCommitFeedback = () => {
+    git.clearFeedback()
+    if (git.open() && !git.scope() && !git.message() && !git.generating()) {
+      git.close()
+    }
+  }
   const busy = () => writing() || git.busy() || switchingBranch()
   const runGit: GitMutation = async (write, confirm) => {
     const directory = projectDirectory()
@@ -227,15 +249,20 @@ export function ChangesPanel(props: ChangesPanelProps) {
         if (!result.confirmed || !owns()) return false
       }
       git.stop()
+      clearStaleCommitFeedback()
       await write(directory)
       return owns()
     } catch (error) {
       if (owns()) {
         const conflict = error instanceof ApiError && error.status === 409
           ? error.body as { name?: string; data?: { reason?: string; target?: string } } : undefined
+        const prereq = error instanceof ApiError && error.status === 412 && error.body && typeof error.body === "object"
+          ? error.body as { name?: string; data?: { reason?: string } } : undefined
         if (conflict?.name === "VcsReviewConflictError") {
           setBranchFeedback({ tone: "error", message: t(conflict.data?.reason === "stash_changed"
             ? "git_review.stash_changed" : "git_review.file_changed"), details: conflict.data?.target })
+        } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "nothing_to_commit") {
+          setBranchFeedback({ tone: "error", message: t("git_review.nothing_to_stash") })
         } else setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
       }
       return false
@@ -316,6 +343,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const owner = { directory: dir, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
     const owns = () => ownsCommitScope(owner, projectDirectory())
     git.stop()
+    clearStaleCommitFeedback()
     setSwitchingBranch(true)
     setBranchFeedback(null)
     try {
@@ -514,7 +542,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
         )}
       </Show>
       <Show when={panelActive() && scopeMode() === "git" && !prerequisiteNotice() && projectDirectory()} keyed>
-        {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} run={runGit} />}
+        {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} status={currentVcsStatus()} run={runGit} />}
       </Show>
       <Show when={scopeMode() === "git" && git.open()}>
         <div class="changes-commit-drawer" data-ui="changes-commit-drawer">

@@ -7,14 +7,14 @@ import maplibreWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { For, createEffect, onCleanup, onMount } from "solid-js"
 import mapBasemap from "../../config/map-basemap.json"
 import { captureApiAuthority } from "../../services/api"
-import { artifactMapBounds, artifactMapPoints } from "../../services/artifact-map"
+import { artifactMapBounds, artifactMapPoints, artifactMapVectorTheme } from "../../services/artifact-map"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { observeAppliedTheme } from "../../services/theme"
+import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { artifactMapPosition, setArtifactMapPosition } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
-import { artifactVisualTheme } from "./theme-color"
+import { artifactVisualTheme, requiredThemeColor } from "./theme-color"
 
 type MapPayload = Extract<InteractiveArtifactPayload, { renderer: "map@1" }>
 type MapFeature = MapPayload["geojson"]["features"][number]
@@ -71,6 +71,8 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
   let stopThemeObserver: (() => void) | undefined
   let resizeObserver: ResizeObserver | undefined
   let activeDetail: { popup: maplibregl.Popup; label: () => string } | undefined
+  let fitted = true
+  let fitting = false
   const markers: maplibregl.Marker[] = []
   const bounds = artifactMapBounds(props.payload.geojson.features)
   const points = artifactMapPoints(props.payload.geojson.features)
@@ -81,9 +83,20 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
       index: new Intl.NumberFormat(localeTag()).format(index + 1),
     })
   const fitMap = () => {
-    if (!map || !bounds) return
+    if (!map || !bounds || !host) return
+    fitted = true
+    const rect = host.getBoundingClientRect()
+    const padding =
+      rect.width > 0 && rect.height > 0
+        ? Math.min(36, Math.max(12, Math.floor(Math.min(rect.width, rect.height) * 0.1)))
+        : 36
     map.stop()
-    map.fitBounds(bounds, { padding: 36, maxZoom: 12, duration: 0 })
+    fitting = true
+    try {
+      map.fitBounds(bounds, { padding, maxZoom: 12, duration: 0 })
+    } finally {
+      fitting = false
+    }
   }
   const mapLocale = () => ({
     "Map.Title": t("artifact.map.canvas", { title: props.payload.title }),
@@ -191,7 +204,10 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     if (!host) return
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactMapPosition(owner.id, owner.authority)
+    fitted = position ? Boolean(position.fitted) : true
     let initialized = false
+    let lastWidth = Math.round(host.getBoundingClientRect().width)
+    let lastHeight = Math.round(host.getBoundingClientRect().height)
     onCleanup(() => {
       stopThemeObserver?.()
       resizeObserver?.disconnect()
@@ -209,6 +225,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
               pitch: map.getPitch(),
               roll: map.getRoll(),
               padding: { ...map.getPadding() },
+              fitted,
             },
             owner.authority,
           )
@@ -220,7 +237,14 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     })
     renderer.capture(() => {
       if (!host) return
-      const initialTheme = artifactVisualTheme(host)
+      const readVectorTheme = (element: Element) => {
+        const visual = artifactVisualTheme(element)
+        return artifactMapVectorTheme(
+          { ...visual, textOnAccent: requiredThemeColor(element, "--text-on-accent") },
+          appliedColorScheme(),
+        )
+      }
+      const initialTheme = readVectorTheme(host)
       map = new maplibregl.Map({
         container: host,
         style: mapBasemap.styleUrl,
@@ -231,8 +255,22 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
       })
       map.on("error", (event) => renderer.fail(event.error))
       map.on("webglcontextlost", (event) => renderer.fail(event.originalEvent))
+      map.on("movestart", () => {
+        if (initialized && !fitting) fitted = false
+      })
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right")
-      resizeObserver = new ResizeObserver(() => map?.resize())
+      resizeObserver = new ResizeObserver(() => {
+        if (!map || !host) return
+        map.resize()
+        const rect = host.getBoundingClientRect()
+        const width = Math.round(rect.width)
+        const height = Math.round(rect.height)
+        if (initialized && fitted && width > 0 && height > 0 && (width !== lastWidth || height !== lastHeight)) {
+          lastWidth = width
+          lastHeight = height
+          fitMap()
+        }
+      })
       resizeObserver.observe(host)
       map.on("load", () =>
         renderer.capture(() => {
@@ -258,7 +296,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
               ["geometry-type"],
               ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]],
             ],
-            paint: { "line-color": initialTheme.surface, "line-opacity": 0.9, "line-width": 7 },
+            paint: { "line-color": initialTheme.casing, "line-opacity": 0.9, "line-width": 7 },
           })
           map.addLayer({
             id: "artifact-line",
@@ -288,16 +326,30 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
           map.on("mouseleave", detailLayers, () => {
             if (map) map.getCanvas().style.cursor = ""
           })
-          renderMarkers(initialTheme.accent)
+          renderMarkers(initialTheme.marker)
           stopThemeObserver = observeAppliedTheme(() => {
             if (!map || !host) return
-            const theme = artifactVisualTheme(host)
+            const theme = readVectorTheme(host)
             ;(map.getSource("artifact") as GeoJSONSource | undefined)?.setData(themedGeoJson(theme.palette))
-            map.setPaintProperty("artifact-line-casing", "line-color", theme.surface)
-            renderMarkers(theme.accent)
+            map.setPaintProperty("artifact-line-casing", "line-color", theme.casing)
+            renderMarkers(theme.marker)
           })
-          if (position) map.jumpTo(position)
-          else fitMap()
+          if (position && !position.fitted) {
+            fitted = false
+            fitting = true
+            try {
+              map.jumpTo(position)
+            } finally {
+              fitting = false
+            }
+          } else {
+            fitMap()
+          }
+          if (host) {
+            const rect = host.getBoundingClientRect()
+            lastWidth = Math.round(rect.width)
+            lastHeight = Math.round(rect.height)
+          }
           initialized = true
           map.once("idle", () => {
             renderer.ready()

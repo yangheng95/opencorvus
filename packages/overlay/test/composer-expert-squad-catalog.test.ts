@@ -8,6 +8,8 @@ import {
   emptyComposerExpertSquadCatalog,
   failedComposerReferenceCatalogSnapshot,
   mergeComposerExpertSquadOptions,
+  shouldResetComposerExpertSquadSearch,
+  shouldSyncComposerReferenceSquadSearch,
   updateComposerExpertSquadSearch,
 } from "../src/services/composer-expert-squad-catalog"
 import type { ExpertSquadCatalog, ExpertSquadCatalogPage, ExpertSquadOption } from "../src/services/expert-squad"
@@ -358,5 +360,29 @@ describe("Composer Expert Squad bounded catalog", () => {
         (entry) => entry.id,
       ),
     ).toEqual([...nextPage.map((entry) => entry.id), "active-after-first-page", "selected-reference"])
+  })
+
+  test("identifies when reference selector open or mention dismissal must resync shared Squad search", () => {
+    const staleMentionSearch = { query: "arch", status: "ready" as const, matchingIDs: ["research-studio"] }
+    const defaultReadySearch = { query: "", status: "ready" as const, matchingIDs: ["base", "research-studio"] }
+    const defaultPendingSearch = { query: "", status: "pending" as const, matchingIDs: [] }
+
+    expect({
+      syncStaleOnEmptyOpen: shouldSyncComposerReferenceSquadSearch(staleMentionSearch, ""),
+      syncMatchingTrimmedQuery: shouldSyncComposerReferenceSquadSearch(staleMentionSearch, "  arch  "),
+      syncMatchingDefaultQuery: shouldSyncComposerReferenceSquadSearch(defaultReadySearch, ""),
+      resetAfterNonEmptyMention: shouldResetComposerExpertSquadSearch("arch", staleMentionSearch),
+      resetWhileNonEmptyMentionPending: shouldResetComposerExpertSquadSearch("arch", defaultPendingSearch),
+      resetAfterAlreadySettledDefault: shouldResetComposerExpertSquadSearch("arch", defaultReadySearch),
+      resetAfterEmptyMention: shouldResetComposerExpertSquadSearch("", defaultReadySearch),
+    }).toEqual({
+      syncStaleOnEmptyOpen: true,
+      syncMatchingTrimmedQuery: false,
+      syncMatchingDefaultQuery: false,
+      resetAfterNonEmptyMention: true,
+      resetWhileNonEmptyMentionPending: true,
+      resetAfterAlreadySettledDefault: false,
+      resetAfterEmptyMention: false,
+    })
   })
 })

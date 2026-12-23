@@ -43,11 +43,20 @@ export async function executeVcsCommit(
   }
 }
 
+export function canSaveVcsStash(
+  entries: readonly { untracked?: boolean }[] | undefined,
+  includeUntracked: boolean,
+): boolean {
+  if (!entries?.length) return false
+  return entries.some((entry) => includeUntracked || !entry.untracked)
+}
+
 export function createVcsCommitController(options: {
   directory: () => string
   blocked: () => boolean
   // The review drawer has a more specific staged/unstaged inventory.
   reviewScope?: () => "staged" | "all" | undefined
+  onActionStart?: () => void
   onCommitted?: () => void
 }) {
   const directory = () => options.directory().trim()
@@ -147,13 +156,17 @@ export function createVcsCommitController(options: {
     setOpen(true)
     if (autoGenerate && !message()) generate()
   }
+  function clearFeedback() {
+    setResult(undefined)
+    setPushResult(undefined)
+    setGenerationError(undefined)
+  }
   function reset() {
     operation++
     close()
     edit("")
     setConfirmation(undefined)
-    setResult(undefined)
-    setPushResult(undefined)
+    clearFeedback()
     setBusy(false)
   }
 
@@ -185,6 +198,7 @@ export function createVcsCommitController(options: {
     const owns = () => operation === id && current(owner)
     const submitted = revision
     setBusy(true)
+    options.onActionStart?.()
     setResult(undefined)
     setPushResult(undefined)
     let syncScopeAfterCommit = false
@@ -223,6 +237,6 @@ export function createVcsCommitController(options: {
       }
     }
   }
-  return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, message, draft, edit,
+  return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, clearFeedback, message, draft, edit,
     generating, generate, stop, generationError, result, pushResult, ready, canCommit, scope, scopeChanged, busy, run }
 }

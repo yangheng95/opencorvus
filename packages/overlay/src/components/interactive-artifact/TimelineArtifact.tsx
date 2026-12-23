@@ -2,7 +2,7 @@ import { allowsMotion } from "../../utils/motion"
 import { Timeline } from "vis-timeline"
 import "vis-timeline/styles/vis-timeline-graph2d.css"
 import { Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
-import { artifactTimelineData, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
+import { artifactTimelineData, computeFittedTimelineWindow, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -13,8 +13,9 @@ import { artifactTimelinePosition, setArtifactTimelinePosition } from "../../sto
 type TimelinePayload = Extract<InteractiveArtifactPayload, { renderer: "timeline@1" }>
 type TimelineItem = TimelinePayload["items"][number]
 
-function safeTextTemplate(item?: { content?: unknown } | null): HTMLElement {
+function safeTextTemplate(item?: { id?: unknown; content?: unknown } | null): HTMLElement {
   const element = document.createElement("span")
+  if (item?.id != null) element.dataset.timelineItemId = String(item.id)
   element.textContent = String(item?.content ?? "")
   return element
 }
@@ -28,6 +29,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   let timeline: Timeline | undefined
   let resizeObserver: ResizeObserver | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
+  let fitted = true
+  let fitScope: "authored" | "all" = "all"
+  const measuredWidths = new Map<string, number>()
   const keyboardHintID = createUniqueId()
   const [selectedID, setSelectedID] = createSignal<string>()
   const selected = createMemo(() => props.payload.items.find((item) => item.id === selectedID()))
@@ -45,8 +49,53 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     timeline?.setOptions({ moment })
     if (groups.length) timeline?.setGroups(groups)
   })
-  const fitAll = (animation: boolean) => {
-    timeline?.fit({ animation: animation && allowsMotion() })
+  const collectItemWidths = () => {
+    if (!host) return
+    for (const element of host.querySelectorAll<HTMLElement>(".vis-panel.vis-center .vis-item")) {
+      const id = element.querySelector<HTMLElement>("[data-timeline-item-id]")?.dataset.timelineItemId
+      if (!id) continue
+      const width = element.getBoundingClientRect().width
+      if (width > 0) measuredWidths.set(id, width)
+    }
+  }
+  const authoredViewport = () => {
+    const vp = props.payload.viewport
+    if (!vp) return undefined
+    const start = Date.parse(vp.start)
+    const end = Date.parse(vp.end)
+    return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : undefined
+  }
+  const fitAll = (animation: boolean, scope: "authored" | "all" = "all") => {
+    if (!timeline || !host) return
+    fitted = true
+    fitScope = scope
+    const viewport = scope === "authored" ? authoredViewport() : undefined
+    collectItemWidths()
+    const nonBackground = props.payload.items.filter((item) => item.kind !== "background")
+    if (!viewport && nonBackground.some((item) => !measuredWidths.has(item.id))) {
+      timeline.fit({ animation: false })
+      collectItemWidths()
+    }
+    const centerWidth = host.querySelector<HTMLElement>(".vis-panel.vis-center")?.getBoundingClientRect().width ?? 0
+    if (centerWidth <= 0) {
+      if (!viewport) timeline.fit({ animation: animation && allowsMotion() })
+      return
+    }
+    const windowRange = computeFittedTimelineWindow({
+      canvasWidth: centerWidth,
+      viewport,
+      items: props.payload.items.map((item) => ({
+        start: Date.parse(item.start),
+        end: timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : undefined,
+        kind: item.kind,
+        pixelWidth: measuredWidths.get(item.id) ?? 0,
+      })),
+    })
+    if (windowRange) {
+      timeline.setWindow(windowRange.start, windowRange.end, { animation: animation && allowsMotion() })
+      return
+    }
+    if (!viewport) timeline.fit({ animation: animation && allowsMotion() })
   }
   const syncSelection = () => {
     const id = timeline?.getSelection()[0]
@@ -82,7 +131,11 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     if (!host) return
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactTimelinePosition(owner.id, owner.authority)
-    const viewport = position?.window ?? props.payload.viewport
+    const restoreCustomWindow = position && !position.fitted ? position.window : undefined
+    const viewport = restoreCustomWindow ?? props.payload.viewport
+    fitted = !restoreCustomWindow
+    fitScope = !restoreCustomWindow && props.payload.viewport ? "authored" : "all"
+    let lastCenterWidth = 0
     const { items, groups } = data()
     const options = {
       moment: presentation().moment,
@@ -113,7 +166,12 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       zoomMax: 315_576_000_000,
       onInitialDrawComplete: () => {
         if (!timeline) return
-        if (!viewport) fitAll(false)
+        if (!restoreCustomWindow) fitAll(false, fitScope)
+        const center = host?.querySelector<HTMLElement>(".vis-panel.vis-center")
+        if (center) {
+          lastCenterWidth = Math.round(center.getBoundingClientRect().width)
+          resizeObserver?.observe(center)
+        }
         if (position) {
           timeline.setSelection(position.selection)
           syncSelection()
@@ -125,8 +183,23 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     timeline = groups.length ? new Timeline(host, items, groups, options) : new Timeline(host, items, options)
     // With resize polling disabled, a settled initial viewport still needs its
     // final layout pass before the library completes its first draw.
-    timeline.on("rangechanged", () => timeline?.redraw())
-    resizeObserver = new ResizeObserver(() => timeline?.redraw())
+    timeline.on("rangechanged", (event: { byUser?: boolean }) => {
+      if (event?.byUser) fitted = false
+      timeline?.redraw()
+    })
+    resizeObserver = new ResizeObserver((entries) => {
+      if (!timeline || !host) return
+      const center = host.querySelector<HTMLElement>(".vis-panel.vis-center")
+      if (entries.some((entry) => entry.target === host)) {
+        timeline.redraw()
+      }
+      if (!readingOwner || !center) return
+      const centerWidth = Math.round(center.getBoundingClientRect().width)
+      if (centerWidth > 0 && centerWidth !== lastCenterWidth) {
+        lastCenterWidth = centerWidth
+        if (fitted) fitAll(false, fitScope)
+      }
+    })
     resizeObserver.observe(host)
     timeline.on("select", syncSelection)
   })
@@ -141,6 +214,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         setArtifactTimelinePosition(readingOwner.id, {
           window: { start: window.start.getTime(), end: window.end.getTime() },
           selection: mounted.getSelection().map(String),
+          fitted,
         }, readingOwner.authority)
       }
     } finally {
@@ -159,10 +233,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           <Button variant="ghost" size="sm" tone="neutral" disabled={!selected()} onClick={locateSelected}>
             {t("artifact.timeline.locate_selected")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomIn(0.4, { animation: allowsMotion() })}>
+          <Button variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomIn(0.4, { animation: allowsMotion() }) }}>
             {t("artifact.timeline.zoom_in")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => timeline?.zoomOut(0.4, { animation: allowsMotion() })}>
+          <Button variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomOut(0.4, { animation: allowsMotion() }) }}>
             {t("artifact.timeline.zoom_out")}
           </Button>
           <span>{t("artifact.timeline.time_zone", { zone: presentation().timeZone })}</span>

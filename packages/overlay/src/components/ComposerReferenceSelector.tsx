@@ -3,7 +3,11 @@ import type { VisibleComposerReferences } from "@opencorvus-ai/transport-protoco
 import { captureApiAuthority } from "../services/api"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
-import type { ComposerExpertSquadPackage, ComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
+import {
+  shouldSyncComposerReferenceSquadSearch,
+  type ComposerExpertSquadPackage,
+  type ComposerExpertSquadSearch,
+} from "../services/composer-expert-squad-catalog"
 import { setComposerMentionDirectiveSelected, type ComposerMentionKind } from "../services/composer-mention"
 import { fuzzySearch } from "../services/fuzzy-search"
 import { matchesSearchTerms } from "../services/text-search"
@@ -295,7 +299,12 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
       props.onExpertSquadQuery?.("", props.launchReferences.expertSquadIDs)
       return
     }
-    if (!props.readOnly) queueMicrotask(() => searchInputRef?.focus())
+    if (!props.readOnly) {
+      if (shouldSyncComposerReferenceSquadSearch(props.expertSquadSearch, query())) {
+        props.onExpertSquadQuery?.(query(), props.launchReferences.expertSquadIDs)
+      }
+      queueMicrotask(() => searchInputRef?.focus())
+    }
   }
 
   function applyListboxSelection(keys: Set<string>): void {

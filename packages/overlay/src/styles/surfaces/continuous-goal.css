@@ -223,6 +223,7 @@
   line-height: var(--ui-line-height-normal);
 }
 .continuous-goal__budget-options {
+  flex-shrink: 0;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-medium);

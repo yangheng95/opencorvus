@@ -27,6 +27,129 @@ export function artifactTimelineData(
   return { items, groups }
 }
 
+export type TimelineFittedItem = {
+  start: number
+  end?: number
+  kind: "point" | "range" | "box" | "background"
+  pixelWidth: number
+}
+
+const SINGLE_INSTANT_SPAN_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Compute a timeline viewport window that frames both item timestamps and the
+ * rendered pixel footprint of point/box labels so right-most milestone text is
+ * not clipped off the edge of inline or narrow Right Dock views.
+ */
+export function computeFittedTimelineWindow(input: {
+  items: TimelineFittedItem[]
+  canvasWidth: number
+  paddingPx?: number
+  viewport?: { start: number; end: number }
+}): { start: number; end: number } | undefined {
+  const viewport =
+    input.viewport &&
+    Number.isFinite(input.viewport.start) &&
+    Number.isFinite(input.viewport.end) &&
+    input.viewport.end > input.viewport.start
+      ? input.viewport
+      : undefined
+  const active = input.items.filter(
+    (item) =>
+      item.kind !== "background" &&
+      Number.isFinite(item.start) &&
+      (!viewport || (item.start >= viewport.start && item.start <= viewport.end)),
+  )
+  if (!active.length && !viewport) return undefined
+
+  const width = Math.max(input.canvasWidth, 1)
+  const pad = Math.min(Math.max(input.paddingPx ?? 16, 0), Math.floor(width * 0.1))
+  const maxPointRightPx = width * 0.62
+  const maxBoxHalfPx = width * 0.32
+
+  type Constraint = { time: number; frac: number }
+  const leftConstraints: Constraint[] = []
+  const rightConstraints: Constraint[] = []
+  let minTime = Infinity
+  let maxTime = -Infinity
+
+  if (viewport) {
+    minTime = viewport.start
+    maxTime = viewport.end
+    leftConstraints.push({ time: viewport.start, frac: pad / width })
+    rightConstraints.push({ time: viewport.end, frac: pad / width })
+  }
+
+  for (const item of active) {
+    const start = item.start
+    const end = item.end !== undefined && Number.isFinite(item.end) && item.end > start ? item.end : start
+    if (start < minTime) minTime = start
+    if (end > maxTime) maxTime = end
+
+    const renderedPx = Number.isFinite(item.pixelWidth) && item.pixelWidth > 0 ? item.pixelWidth : 0
+    if (item.kind === "point") {
+      const rightPx = Math.min(renderedPx, maxPointRightPx)
+      leftConstraints.push({ time: start, frac: pad / width })
+      rightConstraints.push({ time: start, frac: (pad + rightPx) / width })
+    } else if (item.kind === "box") {
+      const halfPx = Math.min(renderedPx / 2, maxBoxHalfPx)
+      leftConstraints.push({ time: start, frac: (pad + halfPx) / width })
+      rightConstraints.push({ time: start, frac: (pad + halfPx) / width })
+    } else {
+      leftConstraints.push({ time: start, frac: pad / width })
+      rightConstraints.push({ time: end, frac: pad / width })
+    }
+  }
+
+  const baseSpan = maxTime - minTime
+  if (baseSpan <= 0) {
+    const maxRightFrac = rightConstraints.reduce((acc, c) => Math.max(acc, c.frac), pad / width)
+    const maxLeftFrac = leftConstraints.reduce((acc, c) => Math.max(acc, c.frac), pad / width)
+    const anchorFrac = Math.min(Math.max(maxLeftFrac + 0.05, 0.5 - (maxRightFrac - maxLeftFrac) / 2), 1 - maxRightFrac)
+    const start = minTime - SINGLE_INSTANT_SPAN_MS * anchorFrac
+    return { start, end: start + SINGLE_INSTANT_SPAN_MS }
+  }
+
+  const minUsableFraction = 0.15
+  let span = baseSpan / Math.max(1 - (2 * pad) / width, minUsableFraction)
+
+  // Collapse identical-fraction left constraints to their earliest timestamp so
+  // solving all left/right pairs remains fast even on large timelines.
+  const tightLeft = new Map<number, number>()
+  for (const c of leftConstraints) {
+    const prev = tightLeft.get(c.frac)
+    if (prev === undefined || c.time < prev) tightLeft.set(c.frac, c.time)
+  }
+  const tightRight = new Map<number, number>()
+  for (const c of rightConstraints) {
+    const prev = tightRight.get(c.frac)
+    if (prev === undefined || c.time > prev) tightRight.set(c.frac, c.time)
+  }
+
+  for (const [leftFrac, leftTime] of tightLeft) {
+    for (const [rightFrac, rightTime] of tightRight) {
+      const delta = rightTime - leftTime
+      if (delta <= 0) continue
+      const available = Math.max(1 - leftFrac - rightFrac, minUsableFraction)
+      const needed = delta / available
+      if (needed > span) span = needed
+    }
+  }
+
+  let minWindowStart = -Infinity
+  let maxWindowStart = Infinity
+  for (const [leftFrac, leftTime] of tightLeft) {
+    maxWindowStart = Math.min(maxWindowStart, leftTime - leftFrac * span)
+  }
+  for (const [rightFrac, rightTime] of tightRight) {
+    minWindowStart = Math.max(minWindowStart, rightTime - (1 - rightFrac) * span)
+  }
+
+  const windowStart =
+    minWindowStart <= maxWindowStart ? (minWindowStart + maxWindowStart) / 2 : maxWindowStart
+  return { start: windowStart, end: windowStart + span }
+}
+
 // Moment locale modules register globally; keep the existing default while
 // supplying each timeline with its own explicitly localized date instances.
 const defaultLocale = moment.locale()

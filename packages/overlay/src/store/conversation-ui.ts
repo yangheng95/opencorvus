@@ -37,6 +37,7 @@ export type PresentationReadingPosition = {
 export type TimelineReadingPosition = {
   window: { start: number; end: number }
   selection: string[]
+  fitted?: boolean
 }
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
@@ -75,6 +76,7 @@ export type MapReadingPosition = {
   pitch: number
   roll: number
   padding: PaddingOptions
+  fitted?: boolean
 }
 export type ArtifactTableDisplayState = {
   query?: string

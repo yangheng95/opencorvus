@@ -73,3 +73,32 @@ export function artifactMapPoints(features: MapFeatures): Array<{ feature: MapFe
     return positions.map((position) => ({ feature, coordinates: [position[0]!, position[1]!] }))
   })
 }
+
+export type ArtifactMapVectorTheme = {
+  marker: string
+  casing: string
+  palette: string[]
+}
+
+/** The OpenFreeMap Liberty basemap is always a light daytime surface; keep
+ *  on-map markers, vector lines, and casings high-contrast in both Light and Dark themes. */
+export function artifactMapVectorTheme(
+  theme: {
+    accent: string
+    textOnAccent: string
+    surface: string
+    good: string
+    warning: string
+    danger: string
+    muted: string
+  },
+  colorScheme: "light" | "dark",
+): ArtifactMapVectorTheme {
+  const primary = colorScheme === "dark" ? theme.textOnAccent : theme.accent
+  const casing = colorScheme === "dark" ? theme.accent : theme.surface
+  return {
+    marker: primary,
+    casing,
+    palette: [primary, theme.good, theme.warning, theme.danger, theme.muted],
+  }
+}

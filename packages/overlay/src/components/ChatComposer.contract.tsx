@@ -15,6 +15,7 @@ import { type ComposerReferenceOrigin } from "./ComposerReferenceSelector"
 import type { ChatAttachment } from "../services/attachment-reference"
 import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { WorkLedgerKind } from "../services/work-ledger"
+import { ComposerMentionDirectiveError } from "../services/composer-mention"
 
 export type { ChatAttachment }
 
@@ -68,6 +69,29 @@ export function planAcceptedComposerCleanup(input: {
     input.revision?.entry.text === input.authoredText &&
     (!input.ownsCurrentScope || attachmentsUnchanged)
   return { clearSentAttachments, clearDraftRevision }
+}
+
+export interface ComposerSubmissionError {
+  cause: unknown
+  outcome: "preparation_failed" | "receipt_unconfirmed" | "accepted"
+  authoredText?: string
+  acceptedInput?: AcceptedSessionInput
+}
+
+/**
+ * Pre-dispatch mention directive validation errors strictly describe the
+ * failed draft text; clear them as soon as the operator edits the draft so
+ * stale validation banners do not linger over corrected text.
+ */
+export function shouldClearComposerSubmissionErrorOnTextEdit(
+  failure: ComposerSubmissionError | undefined,
+  currentText: string,
+): boolean {
+  return Boolean(
+    failure &&
+      failure.cause instanceof ComposerMentionDirectiveError &&
+      failure.authoredText !== currentText,
+  )
 }
 
 export type { ExpertSquadOption } from "../services/expert-squad"

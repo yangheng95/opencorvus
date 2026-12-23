@@ -11,11 +11,37 @@ import { Icon } from "../../ui/Icon"
 import { SearchField } from "../../ui/SearchField"
 import { SelectField } from "../../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsRow, SettingsSurface } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { type SkillModel } from "./skill-controller"
 import { type SkillItem, type FormSelectOption } from "./model"
 import { skillSourceBadge, skillRemoveKind, skillRemovable, isRemoteUrl, runPanelAction } from "./presentation"
+
+function skillIssueKindLabel(kind: string): string {
+  switch (kind) {
+    case "invalid_external_skill":
+      return t("skill.issue_kind.invalid_external_skill")
+    case "duplicate_external_skill":
+      return t("skill.issue_kind.duplicate_external_skill")
+    case "external_skill_shadowed":
+      return t("skill.issue_kind.external_skill_shadowed")
+    case "external_skill_scan_failed":
+      return t("skill.issue_kind.external_skill_scan_failed")
+    case "invalid_explicit_skill":
+      return t("skill.issue_kind.invalid_explicit_skill")
+    case "duplicate_explicit_skill":
+      return t("skill.issue_kind.duplicate_explicit_skill")
+    case "explicit_skill_shadowed":
+      return t("skill.issue_kind.explicit_skill_shadowed")
+    case "explicit_skill_scan_failed":
+      return t("skill.issue_kind.explicit_skill_scan_failed")
+    case "skill_source_failed":
+      return t("skill.issue_kind.skill_source_failed")
+    default:
+      return kind
+  }
+}
 
 export function InstalledSkills(input: { model: SkillModel }) {
   const {
@@ -174,6 +200,9 @@ export function InstalledSkills(input: { model: SkillModel }) {
             <form
               class="config-inline-form"
               ref={(element) => (refs.skillInstallForm = element)}
+              onKeyDown={(event) =>
+                handleInlineFormEscape(event, () => closeSkillInstallForm(true), skillInstallPending())
+              }
               onSubmit={(event) => {
                 event.preventDefault()
                 void handleAddSkill()
@@ -341,7 +370,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   data-ui="skill-load-issue"
                   title={
                     <span class="skill-load-issue__head">
-                      <code class="skill-load-issue__kind">{issue.kind}</code>
+                      <span class="skill-load-issue__kind">{skillIssueKindLabel(issue.kind)}</span>
                       <Show when={issue.path}>
                         <code class="skill-load-issue__path" title={issue.path}>
                           {issue.path}
@@ -351,7 +380,6 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   }
                 >
                   {t("skill.load_issue", {
-                    owner: issue.kind,
                     error: issue.message,
                   })}
                 </Feedback>

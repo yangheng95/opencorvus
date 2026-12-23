@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { listConversationForks, type ForkedSessionResponse } from "../services/session-fork"
 import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
-import { localeTag, t } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { relativeTime } from "../utils/time"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -109,6 +109,7 @@ export function SessionForkLineagePill(props: {
   }
 
   const formattedCount = () => new Intl.NumberFormat(localeTag()).format(forkCount())
+  const childrenCountLabel = () => tc("fork.lineage.children_count", forkCount(), { count: formattedCount() })
 
   return (
     <Show when={chatRow() && (forkInfo() || forkCount() > 0)}>
@@ -206,12 +207,12 @@ export function SessionForkLineagePill(props: {
               tone="neutral"
               class="session-fork-lineage__pill session-fork-lineage__children-trigger"
               data-ui="session-fork-children-trigger"
-              title={t("fork.lineage.children_count", { count: formattedCount() })}
-              aria-label={t("fork.lineage.children_count", { count: formattedCount() })}
+              title={childrenCountLabel()}
+              aria-label={childrenCountLabel()}
             >
               <Icon name="git-fork" size="compact" />
               <span class="session-fork-lineage__label">
-                {t("fork.lineage.children_count", { count: formattedCount() })}
+                {childrenCountLabel()}
               </span>
               <Icon name="chevron-down" size="compact" />
             </DropdownMenu.Trigger>

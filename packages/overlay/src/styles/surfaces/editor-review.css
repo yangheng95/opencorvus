@@ -271,6 +271,30 @@
   max-height: min(28vh, calc(240px * var(--ui-scale)));
 }
 
+.git-drawer-content > .git-form {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+}
+
+.git-drawer-content > .git-form .dock-input {
+  flex: 1 0 calc(220px * var(--ui-scale));
+}
+
+.git-drawer-content > .git-form label {
+  color: var(--text-soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.git-drawer-content > .git-form input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.git-drawer-content > .git-form > .oc-button {
+  margin-inline-start: auto;
+}
+
 .git-record {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   font-size: var(--ui-font-body);

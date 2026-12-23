@@ -1,7 +1,7 @@
 import { DeliveryRows } from "./DeliveryRows"
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 
-import { activeTaskID, boardStore, isTaskActive } from "../store/board"
+import { activeTaskID, boardStore, isTaskActive, selectedConversationDirectory } from "../store/board"
 import {
   currentChangeGroups,
   savedSessionChangeGroups,
@@ -10,7 +10,9 @@ import {
 } from "../services/diff"
 import { requestReviewFocus, requestReviewPanel } from "../services/review-focus"
 import { hasOlderConversationHistory } from "../services/conversation"
+import { workLedgerActiveItem, workLedgerSessionExecution } from "../services/work-ledger"
 import {
+  artifactFileRowPresentation,
   conversationArtifactFileRows,
   changeGroupLabel,
   currentConversationAgentChangeGroups,
@@ -70,6 +72,21 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
     return mergeChangeGroups([...currentConversationAgentChangeGroups(), ...persisted])
   })
   const fileRows = createMemo(() => conversationArtifactFileRows(groups()))
+  const baseDirectories = createMemo(() => {
+    const selected = boardStore.selectedSource
+    const item =
+      selected?.kind === "session"
+        ? workLedgerSessionExecution(selected.id)
+        : selected?.kind === "task"
+          ? workLedgerActiveItem({ taskID: selected.id })
+          : null
+    const dirs = [
+      selectedConversationDirectory(),
+      item?.kind === "chat" ? item.projectDirectory : undefined,
+      item?.kind === "chat" ? item.fork?.sourceDirectory : undefined,
+    ]
+    return [...new Set(dirs.filter((value): value is string => typeof value === "string" && value.trim().length > 0))]
+  })
   const visibleFiles = createMemo(() => (expanded() ? fileRows() : fileRows().slice(0, DEFAULT_VISIBLE_FILE_COUNT)))
   const remaining = createMemo(() => Math.max(0, fileRows().length - DEFAULT_VISIBLE_FILE_COUNT))
   const totals = createMemo(() => summarizeChangeGroups(groups()))
@@ -158,40 +175,45 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
         <div class="conversation-artifact-summary__section">
           <div class="conversation-artifact-summary__files">
             <DeliveryRows each={visibleFiles()}>
-              {(row) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  class="conversation-artifact-summary__file oc-file-row"
-                  onClick={() => {
-                    requestReviewFocus({
-                      taskID: activeTaskID(),
-                      groupID: row.groupID,
-                      filePath: row.targetPath,
-                    })
-                  }}
-                >
-                  <FileRowContent
-                    name={filePathLabel(row.file)}
-                    icon={fileIconName(row.targetPath || row.file)}
-                    detail={fileRowDetail(row, true)}
-                    trailing={
-                      <span class="conversation-artifact-summary__file-stats">
-                        <span class="change-status" data-status={row.status}>
-                          {changeStatusLabel(row.status, row.previousPath)}
+              {(row) => {
+                const presentation = () => artifactFileRowPresentation(row.file, baseDirectories())
+                const detail = () => [presentation().directory, fileRowDetail(row, true)].filter(Boolean).join(" · ")
+                return (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    class="conversation-artifact-summary__file oc-file-row"
+                    title={row.file}
+                    onClick={() => {
+                      requestReviewFocus({
+                        taskID: activeTaskID(),
+                        groupID: row.groupID,
+                        filePath: row.targetPath,
+                      })
+                    }}
+                  >
+                    <FileRowContent
+                      name={filePathLabel(presentation().name)}
+                      icon={fileIconName(row.targetPath || row.file)}
+                      detail={detail()}
+                      trailing={
+                        <span class="conversation-artifact-summary__file-stats">
+                          <span class="change-status" data-status={row.status}>
+                            {changeStatusLabel(row.status, row.previousPath)}
+                          </span>
+                          <Show when={individualEdits(row)} fallback={
+                            <ChangeLineStats additions={row.additions} deletions={row.deletions} isText={row.isText} />
+                          }>
+                            {(label) => <span class="diff-dialog-stat">{label()}</span>}
+                          </Show>
                         </span>
-                        <Show when={individualEdits(row)} fallback={
-                          <ChangeLineStats additions={row.additions} deletions={row.deletions} isText={row.isText} />
-                        }>
-                          {(label) => <span class="diff-dialog-stat">{label()}</span>}
-                        </Show>
-                      </span>
-                    }
-                  />
-                </Button>
-              )}
+                      }
+                    />
+                  </Button>
+                )
+              }}
             </DeliveryRows>
           </div>
         </div>

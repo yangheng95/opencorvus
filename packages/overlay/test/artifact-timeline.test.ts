@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { artifactTimelineData } from "../src/services/artifact-timeline"
+import { artifactTimelineData, computeFittedTimelineWindow } from "../src/services/artifact-timeline"
 import { artifactExports } from "../src/services/artifact-export"
 import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
 
@@ -132,4 +132,77 @@ test.each([
     { locale: "en-US", zone, dates: en },
     { locale: "zh-CN", zone, dates: zh },
   ])
+})
+
+test("fitted timeline window expands right margin so milestone point labels fit inside wide and narrow panes", () => {
+  const jan = Date.parse("2026-01-10T00:00:00Z")
+  const feb = Date.parse("2026-02-14T00:00:00Z")
+  const mar = Date.parse("2026-03-28T00:00:00Z")
+  const items = [
+    { start: jan, kind: "point" as const, pixelWidth: 160 },
+    { start: feb, kind: "point" as const, pixelWidth: 180 },
+    { start: mar, kind: "point" as const, pixelWidth: 200 },
+  ]
+  for (const canvasWidth of [700, 340]) {
+    const win = computeFittedTimelineWindow({ items, canvasWidth, paddingPx: 16 })
+    expect(win).toBeDefined()
+    const span = win!.end - win!.start
+    for (const item of items) {
+      const leftPx = ((item.start - win!.start) / span) * canvasWidth
+      const rightPx = leftPx + item.pixelWidth
+      expect(leftPx).toBeGreaterThanOrEqual(15.5)
+      expect(rightPx).toBeLessThanOrEqual(canvasWidth - 15.5)
+    }
+  }
+})
+
+test("fitted timeline window balances range and box items and handles single-instant timelines", () => {
+  const day = 24 * 60 * 60 * 1000
+  const start = Date.parse("2026-01-01T00:00:00Z")
+  const rangeWin = computeFittedTimelineWindow({
+    canvasWidth: 600,
+    paddingPx: 16,
+    items: [
+      { start, kind: "box", pixelWidth: 120 },
+      { start: start + 10 * day, end: start + 20 * day, kind: "range", pixelWidth: 100 },
+    ],
+  })
+  expect(rangeWin).toBeDefined()
+  const rangeSpan = rangeWin!.end - rangeWin!.start
+  const boxCenterPx = ((start - rangeWin!.start) / rangeSpan) * 600
+  const rangeEndPx = ((start + 20 * day - rangeWin!.start) / rangeSpan) * 600
+  expect(boxCenterPx - 60).toBeGreaterThanOrEqual(15.5)
+  expect(rangeEndPx).toBeLessThanOrEqual(600 - 15.5)
+
+  const singleWin = computeFittedTimelineWindow({
+    canvasWidth: 400,
+    paddingPx: 16,
+    items: [{ start, kind: "point", pixelWidth: 160 }],
+  })
+  expect(singleWin).toBeDefined()
+  expect(singleWin!.end - singleWin!.start).toBe(day)
+  const singleLeftPx = ((start - singleWin!.start) / day) * 400
+  expect(singleLeftPx).toBeGreaterThanOrEqual(16)
+  expect(singleLeftPx + 160).toBeLessThanOrEqual(400 - 16)
+})
+
+test("fitted timeline window honors authored viewport while keeping contained point labels unclipped", () => {
+  const viewport = {
+    start: Date.parse("2026-01-01T00:00:00Z"),
+    end: Date.parse("2026-04-01T00:00:00Z"),
+  }
+  const items = [
+    { start: Date.parse("2026-01-15T09:00:00Z"), kind: "point" as const, pixelWidth: 160 },
+    { start: Date.parse("2026-03-26T09:00:00Z"), kind: "point" as const, pixelWidth: 180 },
+    // Outside the authored viewport: should not pull the initial window to next year
+    { start: Date.parse("2027-06-01T00:00:00Z"), kind: "point" as const, pixelWidth: 140 },
+  ]
+  const win = computeFittedTimelineWindow({ items, canvasWidth: 308, paddingPx: 16, viewport })
+  expect(win).toBeDefined()
+  expect(win!.start).toBeLessThanOrEqual(viewport.start)
+  expect(win!.end).toBeGreaterThan(viewport.end)
+  expect(win!.end).toBeLessThan(Date.parse("2027-01-01T00:00:00Z"))
+  const span = win!.end - win!.start
+  const marLeftPx = ((items[1]!.start - win!.start) / span) * 308
+  expect(marLeftPx + items[1]!.pixelWidth).toBeLessThanOrEqual(308 - 15.5)
 })

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { relativePathFrom, shortRelativePath } from "../src/utils/tool"
+import { artifactFileRowPresentation } from "../src/utils/file-change-summary"
 
 describe("server-owned path relationships", () => {
   test.each([
@@ -43,5 +44,57 @@ describe("server-owned path relationships", () => {
     ["//host/share/repo", "//host/share/repo/../outside.md"],
   ])("retains the absolute external resource %s → %s", (base, target) => {
     expect(shortRelativePath(target, base)).toBe(target)
+  })
+})
+
+describe("artifactFileRowPresentation", () => {
+  test("splits relative workspace paths into filename and directory", () => {
+    expect(artifactFileRowPresentation("src/metrics.ts")).toEqual({
+      name: "metrics.ts",
+      directory: "src",
+    })
+    expect(artifactFileRowPresentation("README.md")).toEqual({
+      name: "README.md",
+      directory: "",
+    })
+  })
+
+  test("relativizes inherited parent-repo edits when viewing an isolated worktree fork", () => {
+    const worktreeDir = "C:\\Users\\dev\\repo\\.opencorvus\\.r\\project\\worktrees\\fork-hidden-otter"
+    const projectDir = "C:\\Users\\dev\\repo"
+    expect(
+      artifactFileRowPresentation("C:/Users/dev/repo/docs/notes.md", [worktreeDir, projectDir]),
+    ).toEqual({
+      name: "notes.md",
+      directory: "docs",
+    })
+    expect(
+      artifactFileRowPresentation("C:/Users/dev/repo/src/metrics.ts", [worktreeDir, projectDir]),
+    ).toEqual({
+      name: "metrics.ts",
+      directory: "src",
+    })
+  })
+
+  test("preserves the filename for long external paths outside all workspace bases", () => {
+    expect(
+      artifactFileRowPresentation("C:/Users/alice/very/deep/folder/report.md", ["C:/Work/repo"]),
+    ).toEqual({
+      name: "report.md",
+      directory: "C:/Users/alice/very/deep/folder",
+    })
+  })
+
+  test("formats same-directory and cross-directory renames cleanly", () => {
+    expect(artifactFileRowPresentation("src/old.ts -> src/new.ts")).toEqual({
+      name: "old.ts -> new.ts",
+      directory: "src",
+    })
+    expect(
+      artifactFileRowPresentation("C:/repo/a/old.ts -> C:/repo/b/new.ts", ["C:/repo"]),
+    ).toEqual({
+      name: "new.ts",
+      directory: "a/old.ts -> b",
+    })
   })
 })

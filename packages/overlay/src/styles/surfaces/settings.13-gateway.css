@@ -233,7 +233,16 @@
   overflow-y: auto;
   padding: var(--ui-gap-3xs);
   pointer-events: none;
-  transition: right var(--ui-duration-slow) var(--ui-timing-spring), width var(--ui-duration-slow) var(--ui-timing-spring);
+  transition:
+    right var(--ui-duration-slow) var(--ui-timing-spring),
+    width var(--ui-duration-slow) var(--ui-timing-spring),
+    bottom var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+/* Reserve vertical clearance above the fixed bottom ConnectionBanner so
+   evolution toasts never obscure its Set up / Retry now actions. */
+body:has(.conn-banner) .rsi-evolution-bubble-stack {
+  bottom: calc(var(--ui-gap-xl) + calc(56px * var(--ui-scale)));
 }
 
 .rsi-evolution-bubble-stack[data-expanded="true"] > :not(.rsi-proactive-bubble) {

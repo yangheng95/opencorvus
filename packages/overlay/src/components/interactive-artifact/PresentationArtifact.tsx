@@ -12,6 +12,7 @@ import { StaticTextPart } from "../TextPart"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { observeAppliedTheme } from "../../services/theme"
 import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
 
 type PresentationPayload = Extract<InteractiveArtifactPayload, { renderer: "presentation@1" }>
@@ -50,6 +51,7 @@ export function PresentationArtifact(props: {
   let observer: ResizeObserver | undefined
   let labelObserver: MutationObserver | undefined
   let contentObserver: MutationObserver | undefined
+  let stopThemeObserver: (() => void) | undefined
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
@@ -206,6 +208,7 @@ export function PresentationArtifact(props: {
     currentDeck.on("overviewhidden", syncSlideInteraction)
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
+    let syncedTheme = host.ownerDocument.documentElement.dataset.theme || "light"
     await currentDeck.initialize()
     {
       if (deck !== currentDeck || !host) return
@@ -216,6 +219,18 @@ export function PresentationArtifact(props: {
       host.dataset.ready = "true"
       syncSlideInteraction()
       localizeDeck()
+      stopThemeObserver = observeAppliedTheme((nextTheme) => {
+        if (deck !== currentDeck || !initialized() || !host?.isConnected) return
+        if (nextTheme === syncedTheme) return
+        syncedTheme = nextTheme
+        const notesScrollTop = host.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0
+        currentDeck.sync()
+        syncSlideInteraction()
+        localizeDeck()
+        if (notesScrollTop > 0) {
+          host.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: notesScrollTop, left: 0 })
+        }
+      })
       contentObserver = new MutationObserver((records) => {
         const slide = currentDeck.getCurrentSlide()
         if (slide && records.some((record) => slide.contains(record.target))) syncContent.schedule()
@@ -252,6 +267,8 @@ export function PresentationArtifact(props: {
     } finally {
       contentObserver?.disconnect()
       contentObserver = undefined
+      stopThemeObserver?.()
+      stopThemeObserver = undefined
       contentSync?.cancel()
       contentSync = undefined
       labelObserver?.disconnect()

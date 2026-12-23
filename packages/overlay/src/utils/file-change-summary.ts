@@ -6,6 +6,7 @@ import type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "
 import { changeGroupIdentity, summarizeFileChanges, type ChangeGroup } from "../services/diff"
 import { textComparisonCounts } from "./text-comparison"
 import { record, toolMetadata, text, displayPath, toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
+import { relativePathFrom } from "./tool"
 import { conversationFactsVersion, projectedConversationMessageFacts, type ProjectedMessageFacts } from "../services/tree-writer"
 import { conversationDeferredToolState, conversationToolFileChanges } from "@opencorvus-ai/transport-protocol"
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
@@ -531,6 +532,48 @@ export function changeGroupLabel(group: ChangeGroup): string {
       : undefined
   const parts = [source, owner, ref].filter(Boolean)
   return parts.join(" · ")
+}
+
+export interface ArtifactFileRowPresentation {
+  name: string
+  directory: string
+}
+
+function splitArtifactDisplayPath(path: string): ArtifactFileRowPresentation {
+  const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "")
+  const idx = normalized.lastIndexOf("/")
+  if (idx < 0) return { name: normalized, directory: "" }
+  return {
+    name: normalized.slice(idx + 1) || normalized,
+    directory: normalized.slice(0, idx),
+  }
+}
+
+export function artifactFileRowPresentation(
+  file: string,
+  baseDirectories: readonly string[] = [],
+): ArtifactFileRowPresentation {
+  const relativize = (candidate: string): string => {
+    for (const base of baseDirectories) {
+      const rel = relativePathFrom(base, candidate)
+      if (rel) return rel
+    }
+    return candidate
+  }
+  const renameParts = file.split(" -> ")
+  if (renameParts.length === 2) {
+    const source = splitArtifactDisplayPath(relativize(renameParts[0]!))
+    const target = splitArtifactDisplayPath(relativize(renameParts[1]!))
+    if (source.directory === target.directory) {
+      return { name: `${source.name} -> ${target.name}`, directory: target.directory }
+    }
+    const sourceLabel = source.directory ? `${source.directory}/${source.name}` : source.name
+    return {
+      name: target.name,
+      directory: [sourceLabel, target.directory].filter(Boolean).join(" -> "),
+    }
+  }
+  return splitArtifactDisplayPath(relativize(file))
 }
 
 export function conversationArtifactFileRows(groups: readonly ChangeGroup[]): ArtifactFileRow[] {

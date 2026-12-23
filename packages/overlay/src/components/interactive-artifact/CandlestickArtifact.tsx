@@ -60,7 +60,11 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   let currentChart: IChartApi | undefined
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
-  const fitData = () => currentChart?.timeScale().fitContent()
+  let fitted = true
+  const fitData = () => {
+    fitted = true
+    currentChart?.timeScale().fitContent()
+  }
   const presentation = createMemo(() => createArtifactCandlestickPresentation(props.series, localeTag()))
   const pointsByTime = createMemo(() => new Map(props.series.map((point) => [point.time, point])))
   const [crosshairTime, setCrosshairTime] = createSignal<number>()
@@ -186,19 +190,26 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       )
     })
     let initialViewPending = true
+    fitted = !position
+    const markUserViewport = () => {
+      if (!initialViewPending) fitted = false
+    }
+    container.addEventListener("pointerdown", markUserViewport, { passive: true })
+    container.addEventListener("wheel", markUserViewport, { passive: true })
+    container.addEventListener("touchstart", markUserViewport, { passive: true })
     const resizeObserver = new ResizeObserver(([entry]) => {
       const width = Math.floor(entry.contentRect.width)
       const height = Math.floor(entry.contentRect.height)
       if (width <= 0 || height <= 0) return
-      chart.applyOptions({
-        width,
-        height,
-      })
+      // Resize synchronously so timeScale width settles before fitContent computes barSpacing.
+      chart.resize(width, height, true)
       if (initialViewPending) {
         if (position) chart.timeScale().setVisibleLogicalRange(position)
         else fitData()
         initialViewPending = false
         container.dataset.ready = "true"
+      } else if (fitted) {
+        chart.timeScale().fitContent()
       }
     })
     resizeObserver.observe(container)
@@ -208,6 +219,9 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       currentVolume = undefined
       stopThemeObserver()
       resizeObserver.disconnect()
+      container.removeEventListener("pointerdown", markUserViewport)
+      container.removeEventListener("wheel", markUserViewport)
+      container.removeEventListener("touchstart", markUserViewport)
       chart.unsubscribeCrosshairMove(readCrosshair)
       try {
         const range = initialViewPending ? null : chart.timeScale().getVisibleLogicalRange()

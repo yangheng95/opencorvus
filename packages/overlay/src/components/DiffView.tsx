@@ -8,7 +8,7 @@ import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../ut
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
-import { localeTag, t } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { downloadBlob } from "../services/file-download"
 import { reportError } from "../services/diagnostics"
 import { compareText } from "../utils/text-comparison"
@@ -341,7 +341,7 @@ export function TextDiffView(props: {
             <span class="diff-hunk-nav__count" role="status">
               {selected() >= 0
                 ? t("diff.hunk_position", { current: number(selected() + 1), total: number(hunkCount()) })
-                : t("diff.hunk_total", { total: number(hunkCount()) })}
+                : tc("diff.hunk_total", hunkCount(), { total: number(hunkCount()) })}
             </span>
             <Button
               type="button"

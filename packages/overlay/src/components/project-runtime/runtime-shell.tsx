@@ -327,10 +327,15 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
               <Feedback tone="warning">{cleanupWarning()}</Feedback>
             </Show>
             <Show when={operationError()}>
-              <div class="project-runtime-operation-error" data-ui="project-worktree-operation-error" role="status">
-                <Icon name="status-failed" />
-                <span>{operationError()}</span>
-              </div>
+              {(failure) => (
+                <Feedback
+                  tone="error"
+                  data-ui="project-worktree-operation-error"
+                  details={failure().cause ? formatErrorDetails(failure().cause) : undefined}
+                >
+                  {failure().message}
+                </Feedback>
+              )}
             </Show>
           </div>
           <Show when={subagentRecords().length > 0}>
@@ -529,10 +534,18 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                               data-ui="project-worktree-remove"
                               data-busy={deletingWorktrees().has(item.directory) ? "true" : "false"}
                               title={
-                                deletingWorktrees().has(item.directory) ? t("common.loading") : t("worktree.delete")
+                                deletingWorktrees().has(item.directory)
+                                  ? t("common.loading")
+                                  : !item.removable
+                                    ? t("worktree.in_use")
+                                    : t("worktree.delete")
                               }
                               aria-label={
-                                deletingWorktrees().has(item.directory) ? t("common.loading") : t("worktree.delete")
+                                deletingWorktrees().has(item.directory)
+                                  ? t("common.loading")
+                                  : !item.removable
+                                    ? t("worktree.in_use")
+                                    : t("worktree.delete")
                               }
                               disabled={
                                 !gitMetadataFresh() ||

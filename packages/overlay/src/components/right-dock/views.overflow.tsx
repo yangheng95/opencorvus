@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js"
-import { localeTag, t } from "../../utils/i18n"
+import { localeTag, t, tc } from "../../utils/i18n"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -53,12 +53,12 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
           ref={bindings.moreBtnEl}
           title={
             hiddenTabs().length > 0
-              ? t("right_dock.more_count", { count: hiddenTabs().length.toLocaleString(localeTag()) })
+              ? tc("right_dock.more_count", hiddenTabs().length)
               : t("right_dock.tab_switcher.title", { count: props.tabs().length.toLocaleString(localeTag()) })
           }
           aria-label={
             hiddenTabs().length > 0
-              ? t("right_dock.more_count", { count: hiddenTabs().length.toLocaleString(localeTag()) })
+              ? tc("right_dock.more_count", hiddenTabs().length)
               : t("right_dock.tab_switcher.title", { count: props.tabs().length.toLocaleString(localeTag()) })
           }
         >

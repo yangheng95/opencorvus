@@ -78,7 +78,6 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission", false, input.directory)
   const result = await wakeMission({
     authority,
     directory: input.directory,
@@ -90,6 +89,7 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
   refreshWorkLedgerViews()
   assertUserNavigationCurrent(selectionEpoch)
   if (!isApiAuthorityCurrent(authority)) return
+  resetCenterWorkbenchToPrimaryPanel("mission", false, input.directory)
   await openMissionSession(result, input.directory, selectionEpoch, authority)
   assertUserNavigationCurrent(selectionEpoch)
 }
@@ -101,11 +101,11 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
   const result = await dispatchMission({ missionID: mission.missionID, directory: mission.directory, authority })
   if (!isApiAuthorityCurrent(authority)) return
   refreshWorkLedgerViews()
   assertUserNavigationCurrent(selectionEpoch)
+  resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
   await openMissionSession(result, mission.directory, selectionEpoch, authority)
   assertUserNavigationCurrent(selectionEpoch)
 }

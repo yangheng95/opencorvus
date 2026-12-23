@@ -19,12 +19,15 @@ import { appStore } from "../store/app"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
-import { composerMentionQueryKey, resolveComposerMentionDirectives } from "../services/composer-mention"
+import {
+  ComposerMentionDirectiveError, composerMentionQueryKey, resolveComposerMentionDirectives,
+} from "../services/composer-mention"
 import { quotedPrompt } from "../services/quotation"
 import {
   isComposerSubmissionActiveForScope, planAcceptedComposerCleanup, sameAttachmentReferences,
-  type ActiveComposerSubmission, type ComposerSubmissionCallbacks, COMPOSER_STOP_COPY,
-  type ChatComposerProps,
+  shouldClearComposerSubmissionErrorOnTextEdit,
+  type ActiveComposerSubmission, type ComposerSubmissionCallbacks, type ComposerSubmissionError,
+  COMPOSER_STOP_COPY, type ChatComposerProps,
 } from "./ChatComposer.contract"
 import { utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
 import type { createComposerCatalog } from "./ChatComposer.catalog"
@@ -63,17 +66,24 @@ export function createComposerSubmission(
   const activeBusyLane = createMemo<SessionInboxLane>(() => laneForBusyEnterBehavior(busyEnterBehavior(), false))
   let pendingSubmitLane: SessionInboxLane | undefined
 
-  const [submissionError, setSubmissionError] = createSignal<{
-    cause: unknown
-    outcome: "preparation_failed" | "receipt_unconfirmed" | "accepted"
-    acceptedInput?: AcceptedSessionInput
-  }>()
+  const [submissionError, setSubmissionError] = createSignal<ComposerSubmissionError>()
   createEffect(() => {
     const failure = submissionError()
     if (failure?.outcome !== "accepted" || !failure.acceptedInput) return
     publishedCardTreeVersion()
     if (hasSettledSessionReply(failure.acceptedInput)) setSubmissionError(undefined)
   })
+  createEffect(
+    on(
+      text,
+      (currentText) => {
+        if (shouldClearComposerSubmissionErrorOnTextEdit(submissionError(), currentText)) {
+          setSubmissionError(undefined)
+        }
+      },
+      { defer: true },
+    ),
+  )
   createEffect(
     on(
       () => props.draftKey,
@@ -282,9 +292,12 @@ export function createComposerSubmission(
     } catch (error) {
       if (!ownsScope()) return
       if (error instanceof DOMException && error.name === "AbortError") return
-      console.error("[ChatComposer] submit failed", error)
+      if (!(error instanceof ComposerMentionDirectiveError)) {
+        console.error("[ChatComposer] submit failed", error)
+      }
       setSubmissionError({
         cause: error,
+        authoredText,
         acceptedInput,
         outcome: accepted ? "accepted" : dispatched ? "receipt_unconfirmed" : "preparation_failed",
       })

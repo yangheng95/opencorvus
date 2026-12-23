@@ -5,6 +5,16 @@ function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
 }
 
+function MenuRoot(props: ComponentProps<typeof KobalteDropdownMenu.Root>): JSX.Element {
+  const [local, rest] = splitProps(props, ["autoUpdateAnimationFrame"])
+  return (
+    <KobalteDropdownMenu.Root
+      {...rest}
+      autoUpdateAnimationFrame={local.autoUpdateAnimationFrame ?? typeof requestAnimationFrame === "function"}
+    />
+  )
+}
+
 function MenuContent(props: ComponentProps<typeof KobalteDropdownMenu.Content>): JSX.Element {
   const [local, rest] = splitProps(props, ["class"])
   return <KobalteDropdownMenu.Content {...rest} class={classes("oc-menu", local.class)} />
@@ -48,7 +58,7 @@ function MenuSeparator(props: ComponentProps<typeof KobalteDropdownMenu.Separato
 
 /** Canonical accessible command-menu parts and visual recipes. */
 export const DropdownMenu = {
-  Root: KobalteDropdownMenu.Root,
+  Root: MenuRoot,
   Trigger: KobalteDropdownMenu.Trigger,
   Portal: KobalteDropdownMenu.Portal,
   Content: MenuContent,

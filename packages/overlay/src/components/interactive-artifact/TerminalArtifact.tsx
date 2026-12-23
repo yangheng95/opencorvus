@@ -73,8 +73,14 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     search?.findNext(query(), searchOptions(true))
   }
 
+  const hasUsableViewport = () => {
+    if (!host) return false
+    const rect = host.getBoundingClientRect()
+    return rect.width >= 24 && rect.height >= 24
+  }
+
   const fitTerminal = () => {
-    if (!terminal || !fit || !transcriptWritten) return false
+    if (!terminal || !fit || !transcriptWritten || !hasUsableViewport()) return false
     const { cols, rows } = terminal
     const position = readingPosition(terminal)
     const buffer = terminal.buffer.active
@@ -142,7 +148,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSubscription?.dispose()
-    if (terminal && transcriptWritten) setArtifactTerminalPosition(owner.id, readingPosition(terminal), owner.authority)
+    if (terminal && transcriptWritten && hasUsableViewport()) setArtifactTerminalPosition(owner.id, readingPosition(terminal), owner.authority)
     terminal?.dispose()
     terminal = undefined
     search = undefined

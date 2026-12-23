@@ -19,6 +19,7 @@ import { SelectField } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import {
   activateDiscoveredProvider,
   authenticateDiscoveredProvider,
@@ -665,7 +666,12 @@ export function ProvidersView(props: { controller: ProvidersController }) {
 
         {/* ── Add / Edit Form ── */}
         <Show when={showAdd()}>
-          <div class="provider-add-card" ref={(element) => { refs.providerForm = element }} aria-busy={saving() || undefined}>
+          <div
+            class="provider-add-card"
+            ref={(element) => { refs.providerForm = element }}
+            aria-busy={saving() || undefined}
+            onKeyDown={(event) => handleInlineFormEscape(event, () => closeProviderForm(true), saving())}
+          >
             <h4 class="provider-add-title oc-section-heading">
               {editing() ? t("provider.form.edit_title", { id: editing() ?? "" }) : t("provider.form.add_title")}
             </h4>

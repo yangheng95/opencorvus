@@ -181,7 +181,13 @@ export function ArtifactActions(props: {
       >
         <Icon name={showsCopied() ? "check" : "copy"} size="compact" />
       </Button>
-      <DropdownMenu.Root open={downloads.open()} onOpenChange={prepareDownloads}>
+      <DropdownMenu.Root
+        open={downloads.open()}
+        onOpenChange={prepareDownloads}
+        placement="bottom-end"
+        gutter={4}
+        fitViewport
+      >
         <DropdownMenu.Trigger
           as={Button}
           ref={trigger}

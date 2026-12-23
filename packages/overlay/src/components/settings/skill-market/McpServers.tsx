@@ -23,6 +23,7 @@ import { TextField } from "../../ui/TextField"
 import { Icon } from "../../ui/Icon"
 import { SelectField } from "../../ui/SelectField"
 import { SettingsDetailSection, SettingsGroup, SettingsRow } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { type McpModel } from "./mcp-controller"
@@ -185,6 +186,7 @@ export function McpServers(input: { model: McpModel }) {
               class="config-inline-form"
               spellcheck={false}
               noValidate
+              onKeyDown={(event) => handleInlineFormEscape(event, dismissMcpAddForm, loading())}
               onSubmit={(event) => {
                 event.preventDefault()
                 void handleAddMcp()

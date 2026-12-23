@@ -591,16 +591,19 @@ export function RsiEvolutionBubbleHost() {
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
   const proactive = createMemo(activeProactiveOpportunity)
+  // ConnectionBanner already surfaces global backend outages; only surface RSI
+  // notification sync retries while the backend itself is online.
+  const showSyncError = () => appStore.connectionStatus === "online" && rsiSyncError()
 
   return (
     <>
-      <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length || proactive()}>
+      <Show when={rsiInbox().gap || showSyncError() || critical().length || groups().length || proactive()}>
         <section
           class="rsi-evolution-bubble-stack"
           aria-label={t("rsi.bubble.region_label")}
           data-expanded={String(rsiDockExpanded())}
         >
-          <Show when={rsiSyncError()}>
+          <Show when={showSyncError()}>
             <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
           </Show>
           <Show when={rsiInbox().gap}>

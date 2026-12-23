@@ -1,4 +1,5 @@
 .msg-artifact-dashboard {
+  container: artifact-dashboard / inline-size;
   padding: var(--ui-gap-2xl);
   background: var(--surface-inset);
 }
@@ -74,6 +75,13 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+@container artifact-dashboard (width < 560px) {
+  /* breakpoint: --ui-breakpoint-sm; narrow right dock stacks dashboard charts into one column */
+  .msg-artifact-dashboard__views {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .msg-artifact-dashboard__view {
   min-width: 0;
   overflow: hidden;
@@ -96,6 +104,7 @@
 }
 
 .msg-artifact-timeline {
+  container-type: inline-size;
   min-height: calc(300px * var(--ui-scale));
   padding: var(--ui-gap-xl) var(--ui-gap-xl) var(--ui-gap-2xl);
   color: var(--text);
@@ -139,10 +148,16 @@
   background-color: var(--accent);
 }
 
+/* Cap the left group-label column relative to the timeline width so verbose
+   group names wrap cleanly instead of crushing the time-axis canvas. */
 .msg-artifact-timeline .vis-labelset .vis-label .vis-inner {
+  box-sizing: border-box;
+  max-width: min(calc(168px * var(--ui-scale)), 28cqw);
   padding: var(--ui-gap-md);
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
 }
 
 .msg-artifact-timeline:focus-visible {
@@ -170,7 +185,15 @@
 .msg-artifact-network__toolbar .search-field,
 .msg-artifact-tree__toolbar .search-field,
 .msg-artifact-terminal__toolbar .search-field {
-  width: min(calc(280px * var(--ui-scale)), 70%);
+  flex: 1 1 calc(180px * var(--ui-scale));
+  min-width: calc(150px * var(--ui-scale));
+  max-width: calc(280px * var(--ui-scale));
+}
+
+.msg-artifact-network__toolbar > [role="status"],
+.msg-artifact-tree__toolbar > [role="status"] {
+  margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .msg-artifact-network {

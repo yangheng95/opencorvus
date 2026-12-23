@@ -1,18 +1,21 @@
 .msg-artifact-presentation {
   --r-background-color: var(--surface);
   --r-main-font: var(--font);
-  --r-main-font-size: calc(28px * var(--ui-scale));
+  --r-main-font-size: calc(23px * var(--ui-scale));
   --r-main-color: var(--text);
-  --r-block-margin: calc(12px * var(--ui-scale));
-  --r-heading-margin: 0 0 calc(24px * var(--ui-scale)) 0;
+  --r-block-margin: calc(10px * var(--ui-scale));
+  --r-heading-margin: 0 0 calc(14px * var(--ui-scale)) 0;
   --r-heading-font: var(--font);
   --r-heading-color: var(--text-strong);
-  --r-heading-line-height: 1.14;
+  --r-heading-line-height: 1.16;
   --r-heading-letter-spacing: -0.025em;
   --r-heading-text-transform: none;
   --r-heading-text-shadow: none;
   --r-heading-font-weight: var(--ui-font-weight-strong);
-  --r-heading4-size: 1.7em;
+  --r-heading1-size: 1.35em;
+  --r-heading2-size: 1.18em;
+  --r-heading3-size: 1.05em;
+  --r-heading4-size: 1.55em;
   --r-code-font: var(--mono);
   --r-link-color: var(--accent);
   --r-link-color-dark: var(--accent-hover);
@@ -54,8 +57,9 @@
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide {
   box-sizing: border-box;
   height: 100%;
-  padding: calc(56px * var(--ui-scale)) calc(72px * var(--ui-scale));
+  padding: calc(40px * var(--ui-scale)) calc(56px * var(--ui-scale));
   overflow: auto;
+  color: var(--r-main-color);
   background: var(--surface);
   align-content: start;
 }
@@ -84,21 +88,43 @@
   object-fit: contain;
 }
 
+.msg-artifact-presentation .slides .msg-artifact-presentation__slide :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--r-heading-color);
+}
+
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide h4 {
   width: 100%;
-  max-width: calc(760px * var(--ui-scale));
+  max-width: 100%;
   margin-inline: 0;
   text-align: left;
 }
 
 .msg-artifact-presentation__content .msg-text {
   width: 100%;
-  max-width: calc(760px * var(--ui-scale));
+  max-width: 100%;
   margin: 0;
   color: var(--text);
   font-size: inherit !important;
   line-height: var(--ui-line-height-tight);
   text-align: left;
+}
+
+.msg-artifact-presentation__content .msg-text code {
+  font-size: 0.86em !important;
+  padding: 0.06em 0.28em;
+  border-radius: 0.22em;
+}
+
+.msg-artifact-presentation__content .msg-text pre {
+  width: 100%;
+  margin: var(--r-block-margin) 0;
+  font-size: 0.78em !important;
+  line-height: 1.35;
+}
+
+.msg-artifact-presentation__content .msg-text pre code {
+  font-size: inherit !important;
+  padding: 0;
 }
 
 .msg-artifact-presentation__content .msg-text :is(ul, ol) {
