@@ -331,30 +331,66 @@ export namespace SkillCrystallizer {
 
   export function listSkills(input?: { projectID?: string | null }): RsiSkillItem[] {
     const genome = EffectiveGenome.current({ projectID: input?.projectID ?? null, ignoreAmbientPin: true })
-    return Database.use((db) =>
-      [...genome.skills.values()].map((skill) => {
+    const allSkills = [...genome.skills.values()]
+    if (!allSkills.length) return []
+    return Database.use((db) => {
+      const byScope = new Map<string, typeof allSkills>()
+      for (const skill of allSkills) {
+        const projectID = skill.source === "project" ? genome.identity.projectID : null
+        const scopeKey = rsiScopeKey(skill.source, projectID)
+        const list = byScope.get(scopeKey)
+        if (list) list.push(skill)
+        else byScope.set(scopeKey, [skill])
+      }
+      const metricsByScope = new Map<string, ReturnType<typeof SkillAttribution.metricsBatch>>()
+      const historyByScope = new Map<string, Map<string, { origin: string; time_created: number }>>()
+      for (const [scopeKey, scopedSkills] of byScope.entries()) {
+        metricsByScope.set(scopeKey, SkillAttribution.metricsBatch(db, scopeKey, scopedSkills))
+        const scope = scopedSkills[0]!.source
+        const commit = scope === "project" ? genome.identity.projectCommit : genome.identity.globalCommit
+        const wanted = new Set(scopedSkills.map((s) => s.name))
+        const found = new Map<string, { origin: string; time_created: number }>()
+        const visited = new Set<string>()
+        let cursor: string | undefined = commit
+        for (let depth = 0; cursor && depth < 4096 && found.size < wanted.size; depth++) {
+          if (visited.has(cursor)) break
+          visited.add(cursor)
+          const gen: { origin: string; time_created: number; parent_commits: string; changed_assets: string } | undefined =
+            db.get(
+              sql`SELECT origin,time_created,parent_commits,changed_assets FROM rsi_genome_generation WHERE scope_key=${scopeKey} AND commit_sha=${cursor}`,
+            )
+          if (!gen) break
+          const changed = (
+            typeof gen.changed_assets === "string" ? JSON.parse(gen.changed_assets) : gen.changed_assets
+          ) as Array<{ key?: string }>
+          for (const item of changed) {
+            const key = item.key
+            if (!key || !key.startsWith("skills/")) continue
+            const name = key.slice("skills/".length).split("/")[0]
+            if (name && wanted.has(name) && !found.has(name)) {
+              found.set(name, { origin: gen.origin, time_created: gen.time_created })
+            }
+          }
+          const parents = (
+            typeof gen.parent_commits === "string" ? JSON.parse(gen.parent_commits) : gen.parent_commits
+          ) as string[]
+          cursor = parents[0]
+        }
+        historyByScope.set(scopeKey, found)
+      }
+
+      const policy = genome.policy
+      const now = Date.now()
+      const minPaired = KernelLimits.regularRepeats
+      return allSkills.map((skill) => {
         const scope = skill.source,
           projectID = scope === "project" ? genome.identity.projectID : null
         const scopeKey = rsiScopeKey(scope, projectID)
-        const m = SkillAttribution.metrics(db, scopeKey, skill)
-        const commit = scope === "project" ? genome.identity.projectCommit : genome.identity.globalCommit
-        const history = db.get<{ origin: string; time_created: number }>(sql`
-          WITH RECURSIVE lineage(sha,depth,visited) AS (
-            SELECT ${commit},0,json_array(${commit})
-            UNION ALL SELECT json_extract(g.parent_commits,'$[0]'),depth+1,
-              json_insert(visited,'$[#]',json_extract(g.parent_commits,'$[0]'))
-            FROM lineage l JOIN rsi_genome_generation g ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha
-            WHERE depth < 256 AND json_array_length(g.parent_commits)>0
-              AND NOT EXISTS (SELECT 1 FROM json_each(l.visited) WHERE value=json_extract(g.parent_commits,'$[0]'))
-          )
-          SELECT g.origin,g.time_created FROM lineage l JOIN rsi_genome_generation g
-            ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha JOIN json_each(g.changed_assets) a
-          WHERE instr(json_extract(a.value,'$.key'),${"skills/" + skill.name + "/"})=1 ORDER BY l.depth LIMIT 1`)
+        const m = metricsByScope.get(scopeKey)!.get(skill.bundleKey)!
+        const history = historyByScope.get(scopeKey)?.get(skill.name)
         const origin = history?.origin
-        const policy = genome.policy
         const last = m.lastUsedAt ?? history?.time_created
-        const stale = last != null && Date.now() - last >= policy.skill_prune_unused_days * 86400000
-        const minPaired = KernelLimits.regularRepeats
+        const stale = last != null && now - last >= policy.skill_prune_unused_days * 86400000
         const hasCausalSample = m.contribution !== null && m.pairedSamples >= minPaired
         const winRateLowerBound = SkillAttribution.wilsonLowerBound(m.helpedCount, m.associations)
         const ready =
@@ -391,7 +427,7 @@ export namespace SkillCrystallizer {
           timeUpdated: history?.time_created ?? null,
           contentPreview: sliceUtf16(skill.skillMarkdown, 0, 600),
         })
-      }),
-    )
+      })
+    })
   }
 }

@@ -153,6 +153,8 @@ export function reasonLabel(reason: string) {
       return t("rsi.reason.curatedNoop")
     case "curated_no_qualified_evidence":
       return t("rsi.reason.curatedNoEvidence")
+    case "curated_evidence_truncated":
+      return t("rsi.reason.curatedEvidenceTruncated")
     case "evolution_requested":
       return t("rsi.reason.evolutionRequested")
     default:

@@ -232,27 +232,41 @@ export namespace EvaluationPlan {
       return "insufficient"
     let regression = false,
       flaky = false
-    for (const { group, base, candidate, baseStable, candidateStable, delta } of comparisons(rows)) {
-      const capsule: CapsuleRevision = JSON.parse(group[0]!.context_ref)
-      const calibration = db.all<{ state: string }>(
-        sql`SELECT r.state FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
-          JOIN rsi_evaluation_plan p ON p.id=r.plan_id
-          WHERE m.revision_id=${capsule.id} AND r.arm='base' AND r.state IN ('pass','fail')
+    const compared = [...comparisons(rows)]
+    const revisionIDs = [...new Set(compared.map(({ group }) => (JSON.parse(group[0]!.context_ref) as CapsuleRevision).id))]
+    const calibrationByRevision = new Map<string, { pass: number; fail: number }>()
+    if (revisionIDs.length > 0) {
+      const idList = sql.join(
+        revisionIDs.map((id) => sql`${id}`),
+        sql`,`,
+      )
+      const calibrationRows = db.all<{ revision_id: string; state: string }>(sql`
+        WITH ranked AS (
+          SELECT m.revision_id, r.state,
+            row_number() OVER (PARTITION BY m.revision_id ORDER BY r.ended_ms DESC, r.rowid DESC) rn
+          FROM rsi_plan_member m
+          JOIN rsi_evaluation_plan p ON p.id=m.plan_id
+          JOIN rsi_capsule_run r ON r.plan_id=m.plan_id AND r.pair_id=m.pair_id
+          WHERE m.revision_id IN (${idList}) AND r.arm='base' AND r.state IN ('pass','fail')
             AND json_extract(p.frozen,'$.baseTreeOID')=${plan.baseTreeOID}
             AND json_extract(p.frozen,'$.modelProviderID')=${plan.modelProviderID}
             AND json_extract(p.frozen,'$.modelID')=${plan.modelID}
             AND json_extract(p.frozen,'$.apiModelID')=${plan.apiModelID}
             AND json_extract(p.frozen,'$.runtimeProfileID')=${plan.runtimeProfileID}
             AND json_extract(p.frozen,'$.verifierRevision')=${plan.verifierRevision}
-          ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT 10`,
-      )
-      if (
-        !baseStable ||
-        Math.min(
-          calibration.filter((r) => r.state === "pass").length,
-          calibration.filter((r) => r.state === "fail").length,
-        ) >= 2
-      ) {
+        )
+        SELECT revision_id, state FROM ranked WHERE rn <= 10`)
+      for (const row of calibrationRows) {
+        const counts = calibrationByRevision.get(row.revision_id) ?? { pass: 0, fail: 0 }
+        if (row.state === "pass") counts.pass++
+        else if (row.state === "fail") counts.fail++
+        calibrationByRevision.set(row.revision_id, counts)
+      }
+    }
+    for (const { group, base, candidate, baseStable, candidateStable, delta } of compared) {
+      const capsule: CapsuleRevision = JSON.parse(group[0]!.context_ref)
+      const calibration = calibrationByRevision.get(capsule.id) ?? { pass: 0, fail: 0 }
+      if (!baseStable || Math.min(calibration.pass, calibration.fail) >= 2) {
         EvalBank.quarantine(db, capsule.id)
         flaky = true
       }

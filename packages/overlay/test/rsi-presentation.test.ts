@@ -79,6 +79,12 @@ function basePointer(overrides: Partial<RsiPointerSummary> = {}): RsiPointerSumm
 function baseOverview(pointer: RsiPointerSummary, overrides: Partial<RsiOverviewResponse> = {}): RsiOverviewResponse {
   return {
     gatewayInstanceID: "gw-1",
+    replayIsolation: {
+      available: true,
+      backend: "bubblewrap",
+      shellFilesystemEnforcement: "kernel-workspace-write",
+      networkEnforcement: "kernel-isolated",
+    },
     global: pointer,
     project: pointer.scope === "project" ? pointer : null,
     globalInventory: {

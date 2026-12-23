@@ -186,6 +186,12 @@ export async function evaluateMeta(
     regression.candidate = await runArmRegression("candidate", true)
     if (regression.candidate.state !== "passed") return { state: "regressed", regression }
     regression.base = await runArmRegression("base", false)
+    if (
+      regression.candidate.acceptance < regression.base.acceptance ||
+      regression.candidate.stability < regression.base.stability
+    ) {
+      return { state: "regressed", regression }
+    }
   }
   const runs: string[] = []
   const changes = { base: 0, candidate: 0 }
@@ -260,7 +266,7 @@ export async function evaluateMeta(
               throw new RsiDomainError("cross_module_invariant_failed")
           }
         }
-        // Unreferenced Git objects only. No generation, activation, or publication request.
+        // Operation-scoped candidate Git object only (pruned on settlement); no generation, activation, or publication.
         const oid = gitTreeOID(
           repoDir,
           createGitCommitPlumbing({
@@ -268,6 +274,7 @@ export async function evaluateMeta(
             tree: next.tree,
             parentCommits: [],
             message: "Meta research " + arm + " " + depth,
+            operationID: ctx.operationID,
           }),
         )
         if (oid === parent.oid) return null

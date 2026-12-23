@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiConversation } from "./conversation"
-import { projectRsiOperation } from "./operation-view"
+import { projectRsiOperation, projectRsiOperations } from "./operation-view"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { daemonLimits } from "./kernel-limits"
 import { EvaluationPlan, verifierRevision } from "./evaluation-plan"
@@ -161,15 +161,16 @@ export namespace RsiOperationStore {
     })
   }
   export function recent(key: string) {
-    return Database.use((db) =>
-      db
-        .all<{
-          id: string
-        }>(
-          sql`SELECT id FROM rsi_operation WHERE scope_key=${key} AND kind NOT IN ('import','observe') ORDER BY updated_ms DESC LIMIT 12`,
-        )
-        .map((x) => view(db, row(db, x.id))),
-    )
+    return Database.use((db) => {
+      const rows = db
+        .select()
+        .from(Ops)
+        .where(sql`scope_key=${key} AND kind NOT IN ('import','observe')`)
+        .orderBy(sql`updated_ms DESC, id`)
+        .limit(12)
+        .all()
+      return projectRsiOperations(db, rows)
+    })
   }
   export function enqueue(
     kind: string,

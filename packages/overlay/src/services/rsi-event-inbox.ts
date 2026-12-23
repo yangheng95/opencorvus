@@ -76,6 +76,14 @@ function consume(prior: Inbox, page: RsiEventPage, gap?: Inbox["gap"]) {
   return { items, cursor: Math.max(prior.cursor, page.nextCursor), gap: gap ?? prior.gap }
 }
 
+export const RSI_INBOX_BROADCAST_CHANNEL = "opencorvus-rsi-inbox"
+
+interface InboxBroadcastMessage {
+  instance: string
+  principal: string
+  cursor: number
+}
+
 let active: ReturnType<typeof connect> | undefined
 function connect(authority: ApiAuthority) {
   let record: BrowserRecord<Inbox> | undefined,
@@ -85,7 +93,21 @@ function connect(authority: ApiAuthority) {
     dirty = false,
     serial = 0
   let retry: ReturnType<typeof setTimeout> | undefined
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(RSI_INBOX_BROADCAST_CHANNEL) : undefined
   const current = () => !closed && isApiAuthorityCurrent(authority)
+  function broadcast(cursor: number) {
+    if (!channel || !instance || !current()) return
+    try {
+      const payload: InboxBroadcastMessage = {
+        instance,
+        principal: apiPrincipal(),
+        cursor,
+      }
+      channel.postMessage(payload)
+    } catch {
+      // Ignore closed-channel errors during tab teardown.
+    }
+  }
   function syncInboxSignal(records: Inbox) {
     setInbox((prev) => {
       if (
@@ -103,7 +125,10 @@ function connect(authority: ApiAuthority) {
     if (!record || !current()) return
     const seq = ++serial
     const { records } = await record.write((prior) => ({ records: current() ? change(prior) : prior, value: null }))
-    if (current() && seq === serial) syncInboxSignal(records)
+    if (current() && seq === serial) {
+      syncInboxSignal(records)
+      broadcast(records.cursor)
+    }
   }
   async function pull() {
     const identity = instance || (await fetchRsiEvents(authority)).gatewayInstanceID
@@ -190,6 +215,31 @@ function connect(authority: ApiAuthority) {
       busy = false
     }
   }
+  const onPeerBroadcast = (event: MessageEvent<unknown>) => {
+    if (!current() || !event.data || typeof event.data !== "object") return
+    const payload = event.data as Partial<InboxBroadcastMessage>
+    if (payload.principal !== apiPrincipal()) return
+    if (instance && payload.instance && payload.instance !== instance) {
+      void wake()
+      return
+    }
+    if (!record) {
+      void wake()
+      return
+    }
+    void record
+      .read()
+      .then((stored) => {
+        if (!current()) return
+        if (inbox().cursor !== stored.cursor) setRevision((n) => n + 1)
+        syncInboxSignal(stored)
+        if (typeof payload.cursor === "number" && payload.cursor > stored.cursor) void wake()
+      })
+      .catch(() => {
+        if (current()) void wake()
+      })
+  }
+  channel?.addEventListener("message", onPeerBroadcast)
   window.addEventListener("focus", wake)
   return {
     wake,
@@ -197,6 +247,8 @@ function connect(authority: ApiAuthority) {
     close() {
       closed = true
       clearTimeout(retry)
+      channel?.removeEventListener("message", onPeerBroadcast)
+      channel?.close()
       window.removeEventListener("focus", wake)
       record?.close()
     },

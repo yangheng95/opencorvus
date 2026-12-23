@@ -143,12 +143,19 @@ export interface CandidateRefEntry {
 
 export function listCandidateReferences(repo: string): CandidateRefEntry[] {
   if (!fsSync.existsSync(path.join(repo, ".git"))) return []
-  const refs = runGitPlumbingSync(repo, ["for-each-ref", "--format=%(refname)", "refs/rsi/candidates/"])
+  const refs = runGitPlumbingSync(repo, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/rsi/candidates/"])
   const entries: CandidateRefEntry[] = []
-  for (const ref of refs.split("\n")) {
-    const match = /^refs\/rsi\/candidates\/([0-9a-f-]{36})\/([a-f0-9]{40})$/.exec(ref)
+  for (const line of refs.split("\n")) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const space = trimmed.indexOf(" ")
+    if (space <= 0) continue
+    const ref = trimmed.slice(0, space)
+    const sha = trimmed.slice(space + 1)
+    if (!COMMIT_SHA_REGEX.test(sha)) continue
+    const match = /^refs\/rsi\/candidates\/([0-9a-f-]{36})\/(?:[a-f0-9]{40}|staging-[0-9a-f-]{36})$/.exec(ref)
     if (!match) continue
-    entries.push({ ref, operationID: match[1]!, sha: match[2]! })
+    entries.push({ ref, operationID: match[1]!, sha })
   }
   return entries
 }
@@ -183,27 +190,20 @@ export function pruneOrphanReferences(db: Database.TxOrDb, scopeKey: string, rep
 export function gitTreeOID(repo: string, sha: string) {
   return runGitPlumbingSync(repo, ["rev-parse", "--verify", sha + "^{tree}"])
 }
-interface TreeDirNode {
-  files: Map<string, string> // filename -> blobSha
-  dirs: Map<string, TreeDirNode> // dirname -> child node
-}
-
-function writeTreeNodePlumbing(repoDir: string, node: TreeDirNode): string {
-  const lines: string[] = []
-  for (const [name, blobSha] of [...node.files.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    lines.push(`100644 blob ${blobSha}\t${name}`)
-  }
-  for (const [name, child] of [...node.dirs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const childTreeSha = writeTreeNodePlumbing(repoDir, child)
-    lines.push(`040000 tree ${childTreeSha}\t${name}`)
-  }
-  const treeInput = lines.length > 0 ? `${lines.join("\n")}\n` : ""
-  return runGitPlumbingSync(repoDir, ["mktree"], treeInput)
+function quoteFastImportPath(cleanPath: string): string {
+  const escaped = cleanPath
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("\n", "\\n")
+    .replaceAll("\r", "\\r")
+    .replaceAll("\t", "\\t")
+  return `"${escaped}"`
 }
 
 /**
- * Pure Git object-store commit creation: hashes blobs, builds recursive trees via `git mktree`,
- * creates commit via `git commit-tree`, and updates a candidate ref atomically via `git update-ref`.
+ * Pure Git object-store commit creation in O(1) subprocesses via `git fast-import`:
+ * writes all blobs, recursive trees, parent links, and commit metadata in a single stream,
+ * then atomically updates the candidate reference via `git update-ref --stdin`.
  * Never touches a shared working directory or `.git/index`, eliminating cross-process checkout races.
  */
 export function createGitCommitPlumbing(input: {
@@ -213,46 +213,67 @@ export function createGitCommitPlumbing(input: {
   message: string
   operationID?: string
 }): string {
-  const root: TreeDirNode = { files: new Map(), dirs: new Map() }
+  const stagingRef = input.operationID
+    ? `refs/rsi/candidates/${input.operationID}/staging-${crypto.randomUUID()}`
+    : `refs/rsi/tmp/${crypto.randomUUID()}`
+  const timestamp = `${Math.floor(Date.now() / 1000)} +0000`
+  const messageBuf = Buffer.from(input.message, "utf8")
+  const chunks: Buffer[] = [
+    Buffer.from(
+      `commit ${stagingRef}\n` +
+        `mark :1\n` +
+        `author OpenCorvus RSI <rsi@opencorvus.local> ${timestamp}\n` +
+        `committer OpenCorvus RSI <rsi@opencorvus.local> ${timestamp}\n` +
+        `data ${messageBuf.length}\n`,
+      "utf8",
+    ),
+    messageBuf,
+    Buffer.from("\n", "utf8"),
+  ]
+
+  const validParents = input.parentCommits.filter((parent) => COMMIT_SHA_REGEX.test(parent))
+  if (validParents.length > 0) {
+    chunks.push(Buffer.from(`from ${validParents[0]!}\n`, "utf8"))
+    for (let i = 1; i < validParents.length; i++) {
+      chunks.push(Buffer.from(`merge ${validParents[i]!}\n`, "utf8"))
+    }
+  }
+  chunks.push(Buffer.from("deleteall\n", "utf8"))
+
   for (const [rawPath, content] of [...input.tree.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const clean = rawPath.replaceAll("\\", "/").replace(/^\/+/, "")
     if (!clean) continue
-    const blobSha = runGitPlumbingSync(input.repoDir, ["hash-object", "-w", "--stdin"], content)
-    const segments = clean.split("/")
-    let current = root
-    for (let i = 0; i < segments.length - 1; i++) {
-      const seg = segments[i]!
-      let next = current.dirs.get(seg)
-      if (!next) {
-        next = { files: new Map(), dirs: new Map() }
-        current.dirs.set(seg, next)
-      }
-      current = next
-    }
-    current.files.set(segments[segments.length - 1]!, blobSha)
+    const contentBuf = Buffer.from(content, "utf8")
+    chunks.push(Buffer.from(`M 100644 inline ${quoteFastImportPath(clean)}\ndata ${contentBuf.length}\n`, "utf8"))
+    chunks.push(contentBuf)
+    chunks.push(Buffer.from("\n", "utf8"))
   }
+  chunks.push(Buffer.from("get-mark :1\ndone\n", "utf8"))
 
-  const rootTreeSha = writeTreeNodePlumbing(input.repoDir, root)
-  const commitArgs = ["commit-tree", rootTreeSha]
-  for (const parent of input.parentCommits) {
-    if (COMMIT_SHA_REGEX.test(parent)) {
-      commitArgs.push("-p", parent)
-    }
-  }
-  commitArgs.push("-m", input.message)
-  const commitSha = runGitPlumbingSync(input.repoDir, commitArgs)
+  const commitSha = runGitPlumbingSync(input.repoDir, ["fast-import", "--quiet"], Buffer.concat(chunks))
   if (!COMMIT_SHA_REGEX.test(commitSha)) {
-    throw new Error(`git commit-tree returned invalid commit SHA: ${JSON.stringify(commitSha)}`)
+    throw new Error(`git fast-import returned invalid commit SHA: ${JSON.stringify(commitSha)}`)
   }
   if (input.operationID) {
     const ref = "refs/rsi/candidates/" + input.operationID + "/" + commitSha
-    runGitPlumbingSync(input.repoDir, ["update-ref", ref, commitSha])
-    if (runGitPlumbingSync(input.repoDir, ["rev-parse", "--verify", ref]) !== commitSha)
+    try {
+      runGitPlumbingSync(
+        input.repoDir,
+        ["update-ref", "--stdin"],
+        `update ${ref} ${commitSha}\ndelete ${stagingRef} ${commitSha}\n`,
+      )
+    } catch (error) {
+      try {
+        runGitPlumbingSync(input.repoDir, ["update-ref", "-d", stagingRef, commitSha])
+      } catch {}
       throw new GenomeRepositoryCorruptError({
         scopeKey: input.operationID,
         repoPath: input.repoDir,
-        message: "Unreadable candidate reference",
+        message: `Unreadable candidate reference: ${error instanceof Error ? error.message : String(error)}`,
       })
+    }
+  } else {
+    runGitPlumbingSync(input.repoDir, ["update-ref", "-d", stagingRef, commitSha])
   }
   return commitSha
 }
@@ -688,16 +709,24 @@ export namespace GenomeRepository {
   export async function ensureInitialized(input: {
     scope: RsiScope
     projectID?: string | null
+    reportIntegrityFault?: boolean
   }): Promise<RsiPointerState> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     const dir = repoPath(input.scope, projectID)
 
-    if (projectID) await ensureInitialized({ scope: "global" })
+    if (projectID) await ensureInitialized({ scope: "global", reportIntegrityFault: input.reportIntegrityFault })
     return withKeyedLock(repoLocks, scopeKey, async () => {
       const existing = getPointerSync(input.scope, projectID)
       if (existing) {
-        verifyGitCommitReadable(scopeKey, existing.repoPath, existing.activeCommit)
+        try {
+          verifyGitCommitReadable(scopeKey, existing.repoPath, existing.activeCommit)
+        } catch (error) {
+          if (input.reportIntegrityFault && error instanceof GenomeRepositoryCorruptError) {
+            GenomeTreeCache.reportIntegrityFault(scopeKey, existing.deployment.activationID, existing.activeCommit)
+          }
+          throw error
+        }
         return existing
       }
       await fs.mkdir(dir, { recursive: true })
@@ -753,6 +782,63 @@ export namespace GenomeRepository {
     projectID?: string | null
   }): Promise<ReadonlyMap<string, string>> {
     return GenomeTreeCache.readTreeSync(input)
+  }
+
+  /**
+   * Lightweight deployment identity fast-path (single primary-key join, zero budget/cycle/health aggregation)
+   * for runtime cache keys, session pinning, and prompt/skill/hook resolution.
+   */
+  export function getDeploymentSync(
+    scope: RsiScope,
+    projectID?: string | null,
+  ):
+    | {
+        scopeKey: string
+        scope: RsiScope
+        projectID: string | null
+        repoPath: string
+        factoryMode: boolean
+        deployment: { scopeKey: string; activationID: string; commitSha: string; revision: number }
+        activeCommit: string
+        allowBuiltinToolEvolution: boolean
+      }
+    | undefined {
+    const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
+    if (scope === "project" && !normalizedProjectID) return undefined
+    if (!fsSync.existsSync(Database.Path())) return undefined
+    const scopeKey = rsiScopeKey(scope, normalizedProjectID)
+    return Database.use((db) => {
+      const row = db.get<{
+        project_id: string | null
+        repo_path: string
+        active_id: string
+        rev: number
+        policy: string
+        commit_sha: string
+      }>(sql`
+        SELECT p.project_id, p.repo_path, p.active_id, p.rev, p.policy, a.commit_sha
+        FROM rsi_genome_pointer p
+        JOIN rsi_activation a ON a.id = p.active_id
+        WHERE p.scope_key = ${scopeKey}`)
+      if (!row) return undefined
+      const factoryMode = isFactoryMode()
+      const policy = typeof row.policy === "string" ? (JSON.parse(row.policy) as { allowBuiltinToolEvolution?: boolean }) : (row.policy as { allowBuiltinToolEvolution?: boolean })
+      return {
+        scopeKey,
+        scope: row.project_id ? "project" : "global",
+        projectID: row.project_id,
+        repoPath: row.repo_path,
+        factoryMode,
+        deployment: {
+          scopeKey,
+          activationID: row.active_id,
+          commitSha: row.commit_sha,
+          revision: row.rev,
+        },
+        activeCommit: factoryMode ? "factory" : row.commit_sha,
+        allowBuiltinToolEvolution: policy?.allowBuiltinToolEvolution === true,
+      }
+    })
   }
 
   export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined {
@@ -982,6 +1068,7 @@ export namespace GenomeRepository {
 
 GenomeTreeCache.registerDeploymentProvider({
   read: (scope, projectID) => GenomeRepository.getPointerSync(scope, projectID),
+  readDeployment: (scope, projectID) => GenomeRepository.getDeploymentSync(scope, projectID),
   integrityFault(scopeKey, activationID, commit) {
     // Failed admission may roll back before the session loop starts.
     // Record this pinned deployment outside its admitting transaction.
@@ -997,5 +1084,26 @@ GenomeTreeCache.registerDeploymentProvider({
         })
       }),
     )
+  },
+  hookFault(input) {
+    try {
+      Database.runOutsideContext(() =>
+        Database.effect(async () => {
+          await deploymentHealth.get().record({
+            activationID: input.activationID,
+            scopeKey: input.scopeKey,
+            occurrenceID: input.occurrenceID,
+            class: "hook",
+            evidenceRef: input.detail,
+          })
+        }),
+      )
+    } catch (error) {
+      log.warn("Failed to record async Genome hook fault", {
+        scopeKey: input.scopeKey,
+        activationID: input.activationID,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   },
 })

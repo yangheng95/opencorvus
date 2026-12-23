@@ -6703,6 +6703,14 @@ export type RsiOperationDetails = {
     | "done"
 }
 
+export type RsiReplayIsolation = {
+  available: boolean
+  backend: string
+  networkEnforcement: string
+  reason?: "sandbox_unavailable"
+  shellFilesystemEnforcement: string
+}
+
 export type RsiTriggerPolicy = {
   cooldownHours: number
   minOccurrences: number
@@ -19509,6 +19517,7 @@ export type GatewayRsiOverviewResponses = {
       timeCreated: number
       title: string
     }>
+    replayIsolation: RsiReplayIsolation
     replaySources: Array<{
       agent: string
       delivery: string
@@ -23343,6 +23352,7 @@ export type GlobalRsiOverviewResponses = {
       timeCreated: number
       title: string
     }>
+    replayIsolation: RsiReplayIsolation
     replaySources: Array<{
       agent: string
       delivery: string

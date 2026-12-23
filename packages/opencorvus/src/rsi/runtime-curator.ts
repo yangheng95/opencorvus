@@ -62,7 +62,7 @@ const CuratorResponseSchema = z.discriminatedUnion("action", [
     mode: z.enum(["crystallize", "evolve", "prune"]),
     summary: z.string().trim().min(10).max(1500),
     hypothesis: z.string().trim().min(10).max(2000),
-    targetModules: z.array(RsiAssetKindSchema).min(1).max(6).optional(),
+    targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
     recommendedTier: RsiTierSchema.optional(),
     focusFingerprints: z.array(z.string().min(1)).max(12).optional(),
   }),
@@ -152,7 +152,7 @@ export interface WindowRuntimeDigest {
 export type CurationOutcome =
   | {
       action: "noop"
-      reasonCode: "curated_noop" | "curated_no_qualified_evidence"
+      reasonCode: "curated_noop" | "curated_no_qualified_evidence" | "curated_evidence_truncated"
       summary: string
       digest: WindowDigestSummary
     }
@@ -379,6 +379,7 @@ export namespace RsiRuntimeCurator {
     maxTier: RsiTier
     limits: ReturnType<typeof evolutionPolicy>
     digest: WindowRuntimeDigest
+    rawEvidenceCount?: number
     rawDecision: CuratorModelDecision
   }): CurationOutcome {
     const { digest, rawDecision, limits } = input
@@ -401,11 +402,13 @@ export namespace RsiRuntimeCurator {
     }
 
     if (rawDecision.mode !== "prune" && digest.evidence.length === 0) {
+      const truncated = (input.rawEvidenceCount ?? 0) > 0
       return {
         action: "noop",
-        reasonCode: "curated_no_qualified_evidence",
-        summary:
-          "Runtime window shows friction signals, but zero qualified development capsules are eligible for replay verification.",
+        reasonCode: truncated ? "curated_evidence_truncated" : "curated_no_qualified_evidence",
+        summary: truncated
+          ? "Qualified development capsules exist in this window, but were omitted because the curator context budget was exhausted."
+          : "Runtime window shows friction signals, but zero qualified development capsules are eligible for replay verification.",
         digest: digest.summary,
       }
     }
@@ -612,6 +615,7 @@ export namespace RsiRuntimeCurator {
       scope: input.scope,
       maxTier: input.maxTier,
       limits: input.limits,
+      rawEvidenceCount: digest.evidence.length,
       digest: {
         ...digest,
         clusters: packed.clusters,

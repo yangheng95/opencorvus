@@ -215,18 +215,35 @@ export namespace RsiConversation {
       return state
     })
     const { id, correlationID } = buffer.message
-    // Re-sanitize the accumulated input so split credentials cannot reappear
-    // as an unlabelled suffix. Only the sanitized projection leaves this closure.
-    const raw = { content: "", reasoning: "" }
+    // Incrementally sanitize with a bounded overlap tail so long streams stay O(L)
+    // while still redacting credentials and PEM private keys split across deltas.
+    const UNCLOSED_PEM = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*$/i
+    const STREAM_TAIL_OVERLAP = 512
+    const STREAM_FREEZE_THRESHOLD = 4096
+    const streamState = {
+      content: { rawTail: "", frozenClean: "" },
+      reasoning: { rawTail: "", frozenClean: "" },
+    }
+    function sanitizeTail(tail: string) {
+      return clean(tail.replace(UNCLOSED_PEM, "<redacted>"))
+    }
     function append(field: "content" | "reasoning", delta: string) {
       if (!delta || buffers.get(id) !== buffer) return
-      raw[field] += delta
-      const next = clean(
-        raw[field].replace(
-          /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*$/i,
-          "<redacted>",
-        ),
-      )
+      const s = streamState[field]
+      s.rawTail += delta
+      if (s.rawTail.length > STREAM_FREEZE_THRESHOLD && !UNCLOSED_PEM.test(s.rawTail)) {
+        const searchEnd = s.rawTail.length - STREAM_TAIL_OVERLAP
+        const cut = s.rawTail.lastIndexOf("\n", searchEnd)
+        if (cut > 0) {
+          const head = s.rawTail.slice(0, cut + 1)
+          // Avoid splitting across an open inline data URI that spans lines without whitespace
+          if (!/data:[^\s]{0,64}$/i.test(head)) {
+            s.frozenClean += clean(head)
+            s.rawTail = s.rawTail.slice(cut + 1)
+          }
+        }
+      }
+      const next = s.frozenClean + sanitizeTail(s.rawTail)
       const prev = buffer.message[field]
       if (next === prev) return
       const timeUpdated = Date.now()

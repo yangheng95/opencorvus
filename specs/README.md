@@ -1,6 +1,7 @@
 # Specs Storage Index
 
 - [官网 Demo 全面替换为多领域真实自进化（RSI）视频演示方案](records/2026-12/2026-12-23-website-rsi-domain-demos.md)
+- [OpenCorvus 自进化（RSI）二期根因修复方案：大规模吞吐、大候选审查闭环、生命周期治理与跨端一致性（Wave 2）](records/2026-12/2026-12-23-rsi-wave2-scalability-reliability-review-fixes.md)
 - [OpenCorvus 自进化（RSI）可靠性、规模可扩展性与架构扩展性深度根因修复方案](records/2026-12/2026-12-23-rsi-reliability-scalability-extensibility-hardening.md)
 - [OpenCorvus 0.3.7 正式发布](records/2026-12/2026-12-23-release-0.3.7.md)
 - [统一左下角 Provider 发现提醒与浏览器插件安装提醒为单一卡片体系方案](records/2026-12/2026-12-23-unified-bottom-left-notice-card-system.md)

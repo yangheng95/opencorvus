@@ -1,11 +1,21 @@
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Global } from "@/global"
 import { Database, sql } from "@/storage/db"
+import { Filesystem } from "@/util/filesystem"
+import { hostGit } from "@/util/git"
+import { Log } from "@/util/log"
+
+const log = Log.create({ service: "rsi.retention" })
+const STALE_SKILL_STAGING_MS = 3_600_000
 
 // A completed run ID is never reused. Never reclaim a workspace merely
 // because it is old or because its owner is in a different gateway database.
-export async function reclaimReplayWorkspaces(signal?: AbortSignal) {
+export async function reclaimReplayWorkspaces(
+  signal?: AbortSignal,
+  options?: { now?: number; projectedSkillsDir?: string },
+) {
   if (signal?.aborted) return
   const root = path.resolve(os.tmpdir())
   for (const item of await fs.readdir(root, { withFileTypes: true })) {
@@ -31,13 +41,74 @@ export async function reclaimReplayWorkspaces(signal?: AbortSignal) {
         )
     if (completed) await fs.rm(target, { recursive: true, force: true, maxRetries: 3 })
   }
+
+  // Reclaim stale temporary staging directories left behind by crashed Skill bundle materializations.
+  if (signal?.aborted) return
+  const now = options?.now ?? Date.now()
+  const projectedRoot = path.resolve(options?.projectedSkillsDir ?? path.join(Global.Path.cache, "projected-skills"))
+  let entries: Awaited<ReturnType<typeof fs.readdir>>
+  try {
+    entries = await fs.readdir(projectedRoot, { withFileTypes: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
+  }
+  for (const item of entries) {
+    if (signal?.aborted) return
+    if (!item.isDirectory() || item.isSymbolicLink() || !item.name.startsWith(".tmp-")) continue
+    const target = path.resolve(projectedRoot, item.name)
+    if (path.dirname(target) !== projectedRoot) continue
+    const stat = await fs.lstat(target).catch(() => undefined)
+    if (!stat || stat.isSymbolicLink() || now - stat.mtimeMs < STALE_SKILL_STAGING_MS) continue
+    await fs.rm(target, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined)
+  }
+}
+
+/**
+ * Runs safe automatic Git packing (`git gc --auto --quiet`) exclusively on RSI Genome
+ * repositories outside any SQLite write lock. Never touches project Snapshot object stores.
+ */
+export async function maintainGenomeRepositories(signal?: AbortSignal) {
+  if (signal?.aborted) return
+  const genomeRoot = path.resolve(Global.Path.data, "genome")
+  const repos = Database.use((db) =>
+    db.all<{ repo_path: string }>(sql`SELECT DISTINCT repo_path FROM rsi_genome_pointer`),
+  )
+  for (const { repo_path: repoPath } of repos) {
+    if (signal?.aborted) return
+    const resolved = path.resolve(repoPath)
+    if (!Filesystem.contains(genomeRoot, resolved)) continue
+    const gitDir = await fs.stat(path.join(resolved, ".git")).catch(() => undefined)
+    if (!gitDir) continue
+    try {
+      const result = await hostGit(["gc", "--auto", "--quiet"], {
+        cwd: resolved,
+        abort: signal,
+        timeoutProfile: "default",
+      })
+      if (result.exitCode !== 0 && !signal?.aborted) {
+        log.warn("Genome repository git gc --auto exited non-zero", {
+          repoPath: resolved,
+          exitCode: result.exitCode,
+          stderr: result.stderr.toString("utf8").trim(),
+        })
+      }
+    } catch (error) {
+      if (signal?.aborted) return
+      log.warn("Genome repository git gc --auto failed", {
+        repoPath: resolved,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
 }
 
 const day = 86_400_000
 export const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagnostics: 180 })
 
-// Only discard optional diagnostic payloads. References, verification decisions,
-// charges, comparison measurements and every event identity survive compaction.
+// Only discard optional diagnostic payloads and superseded aged health telemetry.
+// References, verification decisions, charges, comparison measurements, active/recovery
+// health windows, and every event identity survive compaction.
 export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
   if (signal?.aborted) return
   return Database.immediateTransaction((db) => {
@@ -59,5 +130,29 @@ export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
    WHERE a.time_created<CASE WHEN o.state='rejected' THEN ${now - retentionDays.quarantined * day} ELSE ${now - retentionDays.diagnostics * day} END
    AND (json_type(a.details,'$.diagnostic') IS NOT NULL OR json_type(a.details,'$.debug') IS NOT NULL OR json_type(a.details,'$.trace') IS NOT NULL OR json_type(a.details,'$.stack') IS NOT NULL)
    LIMIT 1000)`)
+    if (signal?.aborted) return
+    db.run(sql`DELETE FROM rsi_runtime_health_event WHERE seq IN (
+      SELECT h.seq FROM rsi_runtime_health_event h
+      WHERE h.time_ms < ${now - retentionDays.diagnostics * day}
+        AND NOT EXISTS (SELECT 1 FROM rsi_genome_pointer p WHERE p.active_id = h.activation_id)
+        AND NOT EXISTS (
+          SELECT 1 FROM rsi_genome_pointer p
+          JOIN rsi_activation a ON a.id = p.active_id
+          WHERE a.recovery_id = h.activation_id OR a.prior_id = h.activation_id
+        )
+      ORDER BY h.seq LIMIT 1000)`)
+    if (signal?.aborted) return
+    db.run(sql`UPDATE rsi_operation
+      SET result = json_remove(result, '$.proposal.edits', '$.meta')
+      WHERE id IN (
+        SELECT id FROM rsi_operation
+        WHERE state IN ('rejected', 'failed', 'cancelled', 'noop')
+          AND updated_ms < ${now - retentionDays.diagnostics * day}
+          AND result IS NOT NULL
+          AND (
+            json_type(result, '$.proposal.edits') IS NOT NULL
+            OR json_type(result, '$.meta') IS NOT NULL
+          )
+        ORDER BY updated_ms ASC LIMIT 1000)`)
   })
 }

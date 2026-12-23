@@ -5,6 +5,7 @@ const day = 86_400_000
 const reasons = new Set([
   "curated_noop",
   "curated_no_qualified_evidence",
+  "curated_evidence_truncated",
   "no_proposal",
   "no_changes",
   "approval_rejected",

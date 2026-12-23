@@ -79,8 +79,8 @@ function handleRsiDomainError(c: Context, err: unknown) {
   const body=failure.response()
   if(failure.code==="genome_corrupt" && failure.context.scopeKey) {
     const key=failure.context.scopeKey
-    const actual=key==="global"?GenomeRepository.getPointerSync("global")?.deployment:
-      GenomeRepository.getPointerSync("project",key.slice("project:".length))?.deployment
+    const actual=key==="global"?GenomeRepository.getDeploymentSync("global")?.deployment:
+      GenomeRepository.getDeploymentSync("project",key.slice("project:".length))?.deployment
     if(actual) return c.json({error:{...body.error,actual}},failure.status)
   }
   return c.json(body, failure.status)

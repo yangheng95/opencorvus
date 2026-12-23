@@ -120,8 +120,8 @@ export function ensureSessionGenomePin(input: {
   if (existing) return existing
 
   if (!input.sessionID) {
-    const global = GenomeRepository.getPointerSync("global")?.deployment
-    const project = projectID ? GenomeRepository.getPointerSync("project", projectID)?.deployment : undefined
+    const global = GenomeRepository.getDeploymentSync("global")?.deployment
+    const project = projectID ? GenomeRepository.getDeploymentSync("project", projectID)?.deployment : undefined
     return {
       globalActivationID: global?.activationID ?? null,
       projectActivationID: project?.activationID ?? null,

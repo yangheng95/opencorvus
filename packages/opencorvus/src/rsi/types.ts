@@ -113,6 +113,8 @@ export {
   RsiOperationDetailsSchema,
   RsiLineageSchema,
   RsiPlanSummarySchema,
+  RsiReplayIsolationSchema,
+  type RsiReplayIsolation,
   RsiOverviewResponseSchema,
   type RsiOverviewResponse,
   RsiGenerationDiffResponseSchema,

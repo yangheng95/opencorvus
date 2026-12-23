@@ -354,8 +354,8 @@ export namespace EffectiveGenome {
       pin = provider.ensureSessionPin(options)
     }
     if (!pin) {
-      const global = GenomeTreeCache.getPointerSync("global")?.deployment
-      const project = projectID ? GenomeTreeCache.getPointerSync("project", projectID)?.deployment : undefined
+      const global = GenomeTreeCache.getDeploymentSync("global")?.deployment
+      const project = projectID ? GenomeTreeCache.getDeploymentSync("project", projectID)?.deployment : undefined
       pin = {
         projectID,
         globalCommit: global?.commitSha ?? "factory",
@@ -559,7 +559,7 @@ export namespace EffectiveGenome {
     const scope = options?.scope ?? "global"
     const projectID = scope === "project" ? (options?.projectID ?? currentProjectID()) : null
     const includeBuiltinToolPrompts =
-      options?.includeBuiltinToolPrompts ?? GenomeTreeCache.getPointerSync(scope, projectID)?.allowBuiltinToolEvolution ?? false
+      options?.includeBuiltinToolPrompts ?? GenomeTreeCache.getDeploymentSync(scope, projectID)?.allowBuiltinToolEvolution ?? false
     const genome = current({ projectID, ignoreAmbientPin: true })
     const { globalTree, projectTree } = genome
     const scopeTree = scope === "project" ? projectTree : globalTree
@@ -592,7 +592,7 @@ export namespace EffectiveGenome {
   }): RsiAssetContentResponse {
     const clean = input.path.replaceAll("\\", "/").replace(/^\/+/, "")
     const projectID = input.scope === "project" ? (input.projectID ?? currentProjectID()) : null
-    const identity = GenomeTreeCache.getPointerSync(input.scope, projectID)
+    const identity = GenomeTreeCache.getDeploymentSync(input.scope, projectID)
     if (!identity) throw new RsiDomainError("project_not_found")
     const genome = current({ projectID, ignoreAmbientPin: true })
     const { identity: pin, globalTree, projectTree } = genome

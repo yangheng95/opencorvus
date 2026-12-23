@@ -6,6 +6,7 @@ import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Checkbox } from "../ui/Checkbox"
 import { Disclosure } from "../ui/Disclosure"
+import { Feedback } from "../ui/Feedback"
 import { SelectField } from "../ui/SelectField"
 import { TextField } from "../ui/TextField"
 
@@ -20,14 +21,14 @@ function sourceLabel(source: Source) {
 export default function RsiQualification(props: {
   sources: Source[]
   operations: RsiOverviewResponse["operations"]
+  replayIsolation?: RsiOverviewResponse["replayIsolation"]
   scope: RsiScope
   busyAction: string | null
-  submit: (input: Qualification, idempotencyKey: string) => Promise<RsiEvolveResponse | void>
+  submit: (input: Qualification) => Promise<RsiEvolveResponse | void>
 }) {
   const [selected, select] = createSignal("")
   const [submitted, setSubmitted] = createSignal<{ id: string; source: string }>()
   const [includeInitialSessionMemory, setIncludeInitialSessionMemory] = createSignal(false)
-  const [submissionKey, setSubmissionKey] = createSignal<{ signature: string; key: string }>()
   // A queued qualification can still fail the asynchronous snapshot check.
   createEffect(() => {
     const draft = submitted()
@@ -102,6 +103,13 @@ export default function RsiQualification(props: {
         <span>{t("rsi.qualify.title")}</span>
       </Disclosure.Trigger>
       <Disclosure.Content class="rsi-sub-disclosure__body" inert={props.busyAction === "qualify"}>
+        <Show when={props.replayIsolation && !props.replayIsolation.available}>
+          <Feedback tone="warning" data-ui="rsi-replay-isolation-notice">
+            {t("rsi.qualify.isolation_unavailable", {
+              backend: props.replayIsolation!.backend,
+            })}
+          </Feedback>
+        </Show>
         <p class="rsi-genome-item-summary">{t("rsi.reason.sourceHelp")}</p>
         <Show when={props.sources.length} fallback={<p class="rsi-genome-item-summary">{t("rsi.qualify.empty")}</p>}>
           <SelectField
@@ -111,7 +119,6 @@ export default function RsiQualification(props: {
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {
               setSubmitted()
-              setSubmissionKey()
               select(value)
               setFile("")
               setExpected("")
@@ -190,13 +197,8 @@ export default function RsiQualification(props: {
                     onClick={async () => {
                       const input = request()
                       if (!input) return
-                      const signature = JSON.stringify(input)
-                      const existing = submissionKey()
-                      const key = existing?.signature === signature ? existing.key : crypto.randomUUID()
-                      setSubmissionKey({ signature, key })
-                      const op = await props.submit(input, key)
+                      const op = await props.submit(input)
                       if (!op) return
-                      setSubmissionKey()
                       if (pending(op)) setSubmitted({ id: op.operationID, source: selected() })
                       if (pending(op) || op.state === "done") {
                         select("")

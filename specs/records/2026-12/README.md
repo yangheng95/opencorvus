@@ -1,6 +1,7 @@
 # 2026-12 Records
 
 - [官网 Demo 全面替换为多领域真实自进化（RSI）视频演示方案](2026-12-23-website-rsi-domain-demos.md)
+- [OpenCorvus 自进化（RSI）二期根因修复方案：大规模吞吐、大候选审查闭环、生命周期治理与跨端一致性（Wave 2）](2026-12-23-rsi-wave2-scalability-reliability-review-fixes.md)
 - [OpenCorvus 自进化（RSI）可靠性、规模可扩展性与架构扩展性深度根因修复方案](2026-12-23-rsi-reliability-scalability-extensibility-hardening.md)
 - [OpenCorvus 0.3.7 正式发布](2026-12-23-release-0.3.7.md)
 - [OpenCorvus 第三轮文献对标深度审计与根因修复方案（Wave 6：流截断终态收敛 / 重放与缓存 / MCP 校验 / 无状态隐私 / 计费一致性 + 桌面与浏览器安全加固）](2026-12-23-wave6-literature-audit-remediation.md)

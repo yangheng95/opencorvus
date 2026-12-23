@@ -20,7 +20,8 @@ import { assertToolPromptWrites, manualAssetEdits } from "./generation-basis"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
 import { RsiEventFeed } from "./event-feed"
-import { applyRsiRetention, reclaimReplayWorkspaces } from "./retention"
+import { applyRsiRetention, maintainGenomeRepositories, reclaimReplayWorkspaces } from "./retention"
+import { ReplayHarness } from "./replay-harness"
 import { FrictionCollector } from "./friction-collector"
 import { GenomeRepository } from "./genome-repo"
 import { EffectiveGenome } from "./effective-genome"
@@ -40,6 +41,8 @@ import {
 
 const log = Log.create({ service: "rsi.gateway-daemon" })
 
+const GENOME_GC_INTERVAL_MS = 6 * 3_600_000
+
 type PatrolResult = { ran: boolean; reason?: string }
 interface DaemonRuntime {
   generation: number
@@ -49,6 +52,7 @@ interface DaemonRuntime {
   timer?: ReturnType<typeof setTimeout>
   wakeAt?: number
   firstPatrolAt: number
+  lastGenomeGcAt?: number
   tick?: Promise<PatrolResult>
 }
 
@@ -246,9 +250,28 @@ export namespace GatewayRsiDaemon {
   async function cycle(owner: DaemonRuntime, allowPatrol: boolean, admitted: Operation[]) {
     const signal = owner.abort.signal
     try {
-      await GenomeRepository.ensureInitialized({ scope: "global" })
+      await GenomeRepository.ensureInitialized({ scope: "global", reportIntegrityFault: allowPatrol })
     } catch (error) {
       retry(owner, error, "global")
+    }
+    if (allowPatrol && active(owner)) {
+      const deployedProjects = Database.use((db) =>
+        db.all<{ project_id: string }>(querySQL`
+          SELECT p.project_id
+          FROM rsi_genome_pointer p
+          JOIN rsi_activation a ON a.id = p.active_id
+          JOIN project pr ON pr.id = p.project_id
+          WHERE p.project_id IS NOT NULL AND pr.replay_run_id IS NULL AND a.commit_sha != 'factory'
+        `),
+      )
+      for (const { project_id: projectID } of deployedProjects) {
+        if (!active(owner)) break
+        try {
+          await GenomeRepository.ensureInitialized({ scope: "project", projectID, reportIntegrityFault: true })
+        } catch (error) {
+          retry(owner, error, "project:" + projectID)
+        }
+      }
     }
     if (!active(owner)) return { ran: false, reason: "provider_unavailable" }
     const { ready, failures, nextWakeAt } = await RsiRecovery.collectRecoverable(signal)
@@ -259,6 +282,11 @@ export namespace GatewayRsiDaemon {
     try {
       applyRsiRetention(Date.now(), signal)
       await reclaimReplayWorkspaces(signal)
+      const now = Date.now()
+      if (allowPatrol && (!owner.lastGenomeGcAt || now - owner.lastGenomeGcAt >= GENOME_GC_INTERVAL_MS)) {
+        owner.lastGenomeGcAt = now
+        await maintainGenomeRepositories(signal)
+      }
     } catch (error) {
       retry(owner, error)
     }
@@ -353,10 +381,12 @@ export namespace GatewayRsiDaemon {
     if (projectID) await GenomeRepository.ensureInitialized({ scope: "project", projectID })
     // All reads below (including effective assets and the log cursor) share
     // one SQLite snapshot. Immutable tree lookups are synchronous by commit.
-    return Database.readSnapshot(() => overviewSnapshot(projectID, input?.scope))
+    return Database.readSnapshot(() =>
+      overviewSnapshot(projectID, input?.scope, resolvedProject?.directory ?? process.cwd()),
+    )
   }
 
-  function overviewSnapshot(projectID: string | null, scope?: RsiScope) {
+  function overviewSnapshot(projectID: string | null, scope: RsiScope | undefined, isolationRoot: string) {
     const globalPtr = GenomeRepository.getPointerSync("global")
     const projectPtr = projectID ? GenomeRepository.getPointerSync("project", projectID) ?? null : null
     if (!globalPtr || (projectID && !projectPtr)) throw new RsiDomainError("genome_conflict")
@@ -374,10 +404,11 @@ export namespace GatewayRsiDaemon {
     const key = activeViewScope === "project" ? projectPtr!.scopeKey : "global"
     return RsiOverviewResponseSchema.parse({
       gatewayInstanceID: Database.Identity(),
+      replayIsolation: ReplayHarness.executor().describeIsolation(isolationRoot),
       eliteCommits: Database.transaction((db) => QualityDiversity.commits(db, key)),
       lineage: Database.use((db) =>
         db.all(
-          querySQL`SELECT a.id,a.prior_id priorID,a.commit_sha commitSha,b.commit_sha priorCommit,o.updated_ms time FROM rsi_activation a JOIN rsi_operation o ON o.id=a.id LEFT JOIN rsi_activation b ON b.id=a.prior_id WHERE a.scope_key=${key} ORDER BY a.rowid DESC`,
+          querySQL`SELECT a.id,a.prior_id priorID,a.commit_sha commitSha,b.commit_sha priorCommit,o.updated_ms time FROM rsi_activation a JOIN rsi_operation o ON o.id=a.id LEFT JOIN rsi_activation b ON b.id=a.prior_id WHERE a.scope_key=${key} ORDER BY a.rowid DESC LIMIT 200`,
         ),
       ),
       plans: Database.use((db) =>

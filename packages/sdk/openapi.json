@@ -24167,6 +24167,34 @@
         ],
         "type": "object"
       },
+      "RsiReplayIsolation": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "networkEnforcement": {
+            "type": "string"
+          },
+          "reason": {
+            "const": "sandbox_unavailable",
+            "type": "string"
+          },
+          "shellFilesystemEnforcement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "backend",
+          "shellFilesystemEnforcement",
+          "networkEnforcement"
+        ],
+        "type": "object"
+      },
       "RsiTriggerPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -63263,6 +63291,9 @@
                       },
                       "type": "array"
                     },
+                    "replayIsolation": {
+                      "$ref": "#/components/schemas/RsiReplayIsolation"
+                    },
                     "replaySources": {
                       "items": {
                         "additionalProperties": false,
@@ -63472,6 +63503,7 @@
                   "required": [
                     "eliteCommits",
                     "gatewayInstanceID",
+                    "replayIsolation",
                     "lineage",
                     "operations",
                     "plans",
@@ -74799,6 +74831,9 @@
                       },
                       "type": "array"
                     },
+                    "replayIsolation": {
+                      "$ref": "#/components/schemas/RsiReplayIsolation"
+                    },
                     "replaySources": {
                       "items": {
                         "additionalProperties": false,
@@ -75008,6 +75043,7 @@
                   "required": [
                     "eliteCommits",
                     "gatewayInstanceID",
+                    "replayIsolation",
                     "lineage",
                     "operations",
                     "plans",

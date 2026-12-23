@@ -22,26 +22,36 @@ export function threeWayApply(before: Tree, base: Snapshot, later: Snapshot[], p
     if (!links.has(a)) links.set(a, new Set())
     links.get(a)!.add(b)
   }
-  for (const tree of [before, base.tree, ...later.map((s) => s.tree)]) {
-    const genome = EffectiveGenome.compile(project ? project.global : tree, project ? tree : new Map(), {
-      projectID: project?.id ?? null,
-      globalCommit: "factory",
-      projectCommit: "factory",
-      modelFamily: "general",
-      factoryRevision: GenomeTreeCache.factoryRevision(),
-    })
-    for (const edge of genome.dependencies) {
-      const from = edge.from.startsWith("hooks/") ? "hooks/hooks.json" : edge.from
-      const tool = "micro-tools/" + edge.to
-      connect(from, tool)
-      connect(tool, from)
-      const prompt = "prompts/tools/" + edge.to + ".txt"
-      connect(tool, prompt)
-      connect(prompt, tool)
+  const trees = [before, base.tree, ...later.map((s) => s.tree)]
+  const families = new Set<string>(["general"])
+  for (const tree of [...trees, ...(project ? [project.global] : [])]) {
+    for (const key of tree.keys()) {
+      const match = /^overrides\/models\/([^/]+)\//.exec(key)
+      if (match?.[1]) families.add(match[1])
     }
-    for (const id of genome.microTools.keys()) {
-      connect("micro-tools/" + id, "prompts/tools/" + id + ".txt")
-      connect("prompts/tools/" + id + ".txt", "micro-tools/" + id)
+  }
+  for (const tree of trees) {
+    for (const modelFamily of families) {
+      const genome = EffectiveGenome.compile(project ? project.global : tree, project ? tree : new Map(), {
+        projectID: project?.id ?? null,
+        globalCommit: "factory",
+        projectCommit: "factory",
+        modelFamily,
+        factoryRevision: GenomeTreeCache.factoryRevision(),
+      })
+      for (const edge of genome.dependencies) {
+        const from = edge.from.startsWith("hooks/") ? "hooks/hooks.json" : edge.from
+        const tool = "micro-tools/" + edge.to
+        connect(from, tool)
+        connect(tool, from)
+        const prompt = "prompts/tools/" + edge.to + ".txt"
+        connect(tool, prompt)
+        connect(prompt, tool)
+      }
+      for (const id of genome.microTools.keys()) {
+        connect("micro-tools/" + id, "prompts/tools/" + id + ".txt")
+        connect("prompts/tools/" + id + ".txt", "micro-tools/" + id)
+      }
     }
   }
   for (const key of closure) for (const related of links.get(key) ?? []) closure.add(related)

@@ -219,11 +219,12 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
             <RsiQualification
               sources={data().replaySources}
               operations={data().operations}
+              replayIsolation={data().replayIsolation}
               scope={effectiveScope()}
               busyAction={busyAction()}
-              submit={(qualification, idempotencyKey) =>
+              submit={(qualification) =>
                 runAction("qualify", () =>
-                  triggerRsiEvolution({ ...identity(), idempotencyKey, mode: "qualify", qualification }),
+                  triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }),
                 )
               }
             />

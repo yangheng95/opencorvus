@@ -17,7 +17,7 @@ import type {
   GlobalRsiSkillActionData,
   GlobalRsiCancelOperationData,
 } from "@opencorvus-ai/sdk"
-import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+import { ApiError, apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 
 export type {
   RsiConversationListResponse,
@@ -184,16 +184,90 @@ export async function fetchRsiAssetContent(input: {
   })
 }
 
+function canonicalizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeValue)
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const entry = (value as Record<string, unknown>)[key]
+      if (entry !== undefined) out[key] = canonicalizeValue(entry)
+    }
+    return out
+  }
+  return value
+}
+
+export function canonicalMutationSignature(
+  authorityRevision: number,
+  method: string,
+  route: string,
+  body: unknown,
+): string {
+  return JSON.stringify([authorityRevision, method, route, canonicalizeValue(body)])
+}
+
+export function shouldPreserveIdempotencyKeyOnError(error: unknown): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false
+  return true
+}
+
+export function createRetryIdempotencyPool(options?: { maxEntries?: number; ttlMs?: number; makeKey?: () => string }) {
+  const maxEntries = options?.maxEntries ?? 64
+  const ttlMs = options?.ttlMs ?? 15 * 60_000
+  const makeKey = options?.makeKey ?? (() => crypto.randomUUID())
+  const entries = new Map<string, { key: string; createdAt: number }>()
+
+  return {
+    acquire(signature: string, now = Date.now()): string {
+      const existing = entries.get(signature)
+      if (existing) {
+        entries.delete(signature)
+        if (now - existing.createdAt <= ttlMs) {
+          entries.set(signature, existing)
+          return existing.key
+        }
+      }
+      const key = makeKey()
+      entries.set(signature, { key, createdAt: now })
+      while (entries.size > maxEntries) {
+        const oldest = entries.keys().next().value
+        if (!oldest) break
+        entries.delete(oldest)
+      }
+      return key
+    },
+    release(signature: string) {
+      entries.delete(signature)
+    },
+    size() {
+      return entries.size
+    },
+  }
+}
+
+const retryIdempotencyPool = createRetryIdempotencyPool()
+
 type Mutation<T> = Omit<T, "idempotencyKey"> & { idempotencyKey?: string; authority?: ApiAuthority }
 async function mutate<T>(route: string, input: Mutation<T>, method = "POST") {
   const { authority = captureApiAuthority(), idempotencyKey, ...body } = input
   assertApiAuthorityCurrent(authority)
-  return apiJson<RsiEvolveResponse>("global/rsi/" + route, {
-    authority,
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...body, idempotencyKey: idempotencyKey ?? crypto.randomUUID() }),
-  })
+  const signature = idempotencyKey ? undefined : canonicalMutationSignature(authority.revision, method, route, body)
+  const key = idempotencyKey ?? retryIdempotencyPool.acquire(signature!)
+  try {
+    const response = await apiJson<RsiEvolveResponse>("global/rsi/" + route, {
+      authority,
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, idempotencyKey: key }),
+    })
+    if (signature) retryIdempotencyPool.release(signature)
+    return response
+  } catch (error) {
+    if (signature && !shouldPreserveIdempotencyKeyOnError(error)) {
+      retryIdempotencyPool.release(signature)
+    }
+    throw error
+  }
 }
 export const triggerRsiEvolution = (input: Mutation<GlobalRsiEvolveData["body"]>) =>
   mutate<GlobalRsiEvolveData["body"]>("evolve", input)

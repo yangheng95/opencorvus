@@ -52,9 +52,22 @@ function treeByteSize(tree: ReadonlyMap<string, string>): number {
 function isMaxBufferError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
 }
+export interface DeploymentIdentitySummary {
+  scopeKey: string
+  scope: RsiScope
+  projectID: string | null
+  repoPath: string
+  factoryMode: boolean
+  deployment: { scopeKey: string; activationID: string; commitSha: string; revision: number }
+  activeCommit: string
+  allowBuiltinToolEvolution: boolean
+}
+
 interface DeploymentProvider {
   read(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined
+  readDeployment?: (scope: RsiScope, projectID?: string | null) => DeploymentIdentitySummary | undefined
   integrityFault(scopeKey: string, activationID: string, commit: string): void
+  hookFault?: (input: { scopeKey: string; activationID: string; occurrenceID: string; detail: string }) => void
 }
 let deploymentProvider: DeploymentProvider | undefined
 let sessionPinProvider: SessionGenomePinProvider | undefined
@@ -210,12 +223,34 @@ export namespace GenomeTreeCache {
     deploymentProvider?.integrityFault(scopeKey, activationID, commit)
   }
 
+  export function reportHookFault(input: { scopeKey: string; activationID: string; occurrenceID: string; detail: string }) {
+    deploymentProvider?.hookFault?.(input)
+  }
+
   export function registerSessionPinProvider(provider: SessionGenomePinProvider): void {
     sessionPinProvider = provider
   }
 
   export function getSessionPinProvider(): SessionGenomePinProvider | undefined {
     return sessionPinProvider
+  }
+
+  export function getDeploymentSync(scope: RsiScope, projectID?: string | null): DeploymentIdentitySummary | undefined {
+    const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
+    if (scope === "project" && !normalizedProjectID) return undefined
+    if (deploymentProvider?.readDeployment) return deploymentProvider.readDeployment(scope, normalizedProjectID)
+    const full = deploymentProvider?.read(scope, normalizedProjectID)
+    if (!full) return undefined
+    return {
+      scopeKey: full.scopeKey,
+      scope: full.scope,
+      projectID: full.projectID,
+      repoPath: full.repoPath,
+      factoryMode: full.factoryMode,
+      deployment: full.deployment,
+      activeCommit: full.activeCommit,
+      allowBuiltinToolEvolution: full.allowBuiltinToolEvolution,
+    }
   }
 
   export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined {
@@ -236,10 +271,10 @@ export namespace GenomeTreeCache {
     if (pin && (pin.replayRunID || !projectID || pin.projectID === projectID)) {
       return `pin:${pin.replayRunID ?? "live"}:${pin.factoryRevision}:${pin.globalCommit}:${pin.projectID ?? "global"}:${pin.projectCommit}:${pin.modelFamily}`
     }
-    const globalCommit = getPointerSync("global")?.activeCommit ?? "factory"
+    const globalCommit = getDeploymentSync("global")?.activeCommit ?? "factory"
     const effectiveProjectID = projectID ?? null
     const projectCommit = effectiveProjectID
-      ? (getPointerSync("project", effectiveProjectID)?.activeCommit ?? "factory")
+      ? (getDeploymentSync("project", effectiveProjectID)?.activeCommit ?? "factory")
       : "factory"
     return `live:${factoryRevision()}:${globalCommit}:${effectiveProjectID ?? "global"}:${projectCommit}`
   }

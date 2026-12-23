@@ -77,10 +77,22 @@ export const RsiPlanSummarySchema = z.strictObject({
   reason: z.string().nullable(),
   verifiers: z.array(z.string()),
 })
+export const RsiReplayIsolationSchema = z
+  .strictObject({
+    available: z.boolean(),
+    backend: z.string(),
+    shellFilesystemEnforcement: z.string(),
+    networkEnforcement: z.string(),
+    reason: z.literal("sandbox_unavailable").optional(),
+  })
+  .meta({ ref: "RsiReplayIsolation" })
+export type RsiReplayIsolation = z.infer<typeof RsiReplayIsolationSchema>
+
 export const RsiOverviewResponseSchema = z
   .object({
     eliteCommits: z.array(z.string()),
     gatewayInstanceID: z.string(),
+    replayIsolation: RsiReplayIsolationSchema,
     lineage: z.array(RsiLineageSchema),
     operations: z.array(RsiOperationSchema),
     plans: z.array(RsiPlanSummarySchema),

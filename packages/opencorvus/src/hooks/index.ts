@@ -21,6 +21,7 @@ import { sliceUtf16 } from "@/util/utf8"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { EffectiveGenome } from "@/rsi/effective-genome"
 import { resolveGenomeProjectID } from "@/rsi/project-identity"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 
 const log = Log.create({ service: "declarative-hooks" })
 
@@ -758,6 +759,43 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         }
         throw err
       }
+      // Capture attribution synchronously at dispatch time so a deployment swap
+      // while the detached command runs cannot blame the new activation.
+      const asyncHookKind = entry.type ?? (entry.url && !entry.command ? "http" : "command")
+      const asyncGenomeScope =
+        asyncHookKind === "http"
+          ? undefined
+          : source === "genome:global:hooks/hooks.json"
+            ? "global"
+            : source === "genome:project:hooks/hooks.json"
+              ? "project"
+              : undefined
+      const asyncAttribution = (() => {
+        if (!asyncGenomeScope) return undefined
+        const pin = GenomeTreeCache.currentPin()
+        if (pin?.replayRunID) return undefined
+        const projectID =
+          asyncGenomeScope === "project"
+            ? (pin?.projectID ?? (input.projectDir ? resolveGenomeProjectID(input.projectDir) : undefined))
+            : null
+        if (asyncGenomeScope === "project" && !projectID) return undefined
+        const scopeKey = asyncGenomeScope === "global" ? "global" : `project:${projectID}`
+        const activationID =
+          asyncGenomeScope === "global"
+            ? (pin?.globalActivationID ?? GenomeTreeCache.getDeploymentSync("global")?.deployment.activationID)
+            : (pin?.projectActivationID ?? GenomeTreeCache.getDeploymentSync("project", projectID)?.deployment.activationID)
+        if (!activationID) return undefined
+        return { scopeKey, activationID }
+      })()
+      const reportAsyncGenomeHookFault = (detail: string) => {
+        if (!asyncAttribution || signal?.aborted || reservation.signal.aborted) return
+        GenomeTreeCache.reportHookFault({
+          scopeKey: asyncAttribution.scopeKey,
+          activationID: asyncAttribution.activationID,
+          occurrenceID: `async-hook:${crypto.randomUUID()}`,
+          detail: sliceUtf16(`${event}:${hookName}:${detail}`, 0, MAX_LOG_PREVIEW_CHARS),
+        })
+      }
       const asyncRun = executeHookCommand({
         entry,
         event,
@@ -768,13 +806,22 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       }).then(result => {
         // Detached observations share cancellation and diagnostics, never decision authority.
         outcome(result)
+        if (result.timedOut) {
+          reportAsyncGenomeHookFault(`timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`)
+        } else if (result.exitCode !== 0 && result.exitCode !== null) {
+          reportAsyncGenomeHookFault(`exit ${result.exitCode}${result.stderr ? `: ${result.stderr}` : ""}`)
+        }
       }).catch((err) => {
+        const message = err instanceof Error ? err.message : String(err)
         log.warn("async declarative hook failed", {
           event,
           hookName,
           source,
-          error: err instanceof Error ? err.message : String(err),
+          error: message,
         })
+        if (!(err instanceof Error && err.name === "AbortError") && message !== "sandbox_unavailable") {
+          reportAsyncGenomeHookFault(message)
+        }
       })
       reservation.settleWith(asyncRun)
       continue

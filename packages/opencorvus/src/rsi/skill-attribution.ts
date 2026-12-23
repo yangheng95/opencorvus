@@ -96,43 +96,81 @@ export namespace SkillAttribution {
         : null,
     }
   }
-  export function metrics(db: Database.TxOrDb, scope: string, skill: ResolvedGenomeSkill) {
-    const oid = skill.bundleKey
-    const loads = db.get<{ n: number; last: number | null }>(
-      sql`SELECT count(*) n,max(e.time_created) last FROM rsi_skill_usage_event u JOIN session_event e ON e.session_id=u.session_id AND e.seq=u.outcome_seq WHERE u.scope_key=${scope} AND u.bundle_oid=${oid}`,
-    )!
-    const links = db.get<{
-      n: number
-      wins: number
-    }>(sql`SELECT count(distinct o.id) n,count(distinct CASE WHEN json_extract(j.value,'$.accepted') THEN o.id END) wins
-   FROM rsi_operation o,json_each(o.result,'$.links') j JOIN rsi_skill_usage_event u ON u.occurrence_id=o.idem AND u.part_id=json_extract(j.value,'$.load') AND u.scope_key=${scope} WHERE o.kind='observe' AND json_extract(j.value,'$.bundle')=${oid}`)!
-    const plans = db.all<{ frozen: string }>(sql`SELECT p.frozen FROM rsi_evaluation_plan p
-      JOIN rsi_operation op ON p.op_id=op.id WHERE op.scope_key=${scope} AND p.purpose='ablation'
-      AND p.state IN ('passed','regressed') AND json_extract(p.frozen,'$.bundleOID')=${oid}`)
-    const causal = paired(
-      plans.flatMap((record) => {
-        const plan: FrozenPlan = JSON.parse(record.frozen)
-        const rows = EvaluationPlan.results(db, plan.id)
-        const measured = intervention(plan, rows)
-        return rows
-          .filter((r) => r.arm === "base" && measured.families.has(r.pair_id))
-          .flatMap((a) => {
-            const b = rows.find((r) => r.arm === "candidate" && r.rep === a.rep && r.pair_id === a.pair_id)
-            return b ? [{ pair: a.id, withSkill: a.state === "pass", withoutSkill: b.state === "pass" }] : []
-          })
-      }),
+  export function metricsBatch(db: Database.TxOrDb, scope: string, skills: readonly ResolvedGenomeSkill[]) {
+    const out = new Map<string, ReturnType<typeof metrics>>()
+    if (!skills.length) return out
+    const oids = [...new Set(skills.map((skill) => skill.bundleKey))]
+    const oidList = sql.join(
+      oids.map((oid) => sql`${oid}`),
+      sql`,`,
     )
-    return {
-      bundleOID: oid,
-      invocations: loads.n,
-      lastUsedAt: loads.last,
-      associations: links.n,
-      helpedCount: links.wins,
-      failedCount: links.n - links.wins,
-      winRate: links.n ? links.wins / links.n : null,
-      contribution: causal.delta,
-      pairedSamples: causal.samples.length,
+    const loadRows = db.all<{ bundle_oid: string; n: number; last: number | null }>(sql`
+      SELECT u.bundle_oid, count(*) n, max(e.time_created) last
+      FROM rsi_skill_usage_event u
+      JOIN session_event e ON e.session_id=u.session_id AND e.seq=u.outcome_seq
+      WHERE u.scope_key=${scope} AND u.bundle_oid IN (${oidList})
+      GROUP BY u.bundle_oid`)
+    const loadsByOid = new Map(loadRows.map((row) => [row.bundle_oid, row]))
+
+    const linkRows = db.all<{ bundle: string; n: number; wins: number }>(sql`
+      SELECT json_extract(j.value,'$.bundle') bundle,
+        count(distinct o.id) n,
+        count(distinct CASE WHEN json_extract(j.value,'$.accepted') THEN o.id END) wins
+      FROM rsi_operation o, json_each(o.result,'$.links') j
+      JOIN rsi_skill_usage_event u
+        ON u.occurrence_id=o.idem AND u.part_id=json_extract(j.value,'$.load') AND u.scope_key=${scope}
+      WHERE o.kind='observe' AND json_extract(j.value,'$.bundle') IN (${oidList})
+      GROUP BY json_extract(j.value,'$.bundle')`)
+    const linksByOid = new Map(linkRows.map((row) => [row.bundle, row]))
+
+    const planRows = db.all<{ bundle_oid: string; frozen: string }>(sql`
+      SELECT json_extract(p.frozen,'$.bundleOID') bundle_oid, p.frozen
+      FROM rsi_evaluation_plan p
+      JOIN rsi_operation op ON p.op_id=op.id
+      WHERE op.scope_key=${scope} AND p.purpose='ablation'
+        AND p.state IN ('passed','regressed')
+        AND json_extract(p.frozen,'$.bundleOID') IN (${oidList})`)
+    const plansByOid = new Map<string, string[]>()
+    for (const row of planRows) {
+      const list = plansByOid.get(row.bundle_oid)
+      if (list) list.push(row.frozen)
+      else plansByOid.set(row.bundle_oid, [row.frozen])
     }
+
+    for (const oid of oids) {
+      const loads = loadsByOid.get(oid) ?? { n: 0, last: null }
+      const links = linksByOid.get(oid) ?? { n: 0, wins: 0 }
+      const plans = plansByOid.get(oid) ?? []
+      const causal = paired(
+        plans.flatMap((frozen) => {
+          const plan: FrozenPlan = JSON.parse(frozen)
+          const rows = EvaluationPlan.results(db, plan.id)
+          const measured = intervention(plan, rows)
+          return rows
+            .filter((r) => r.arm === "base" && measured.families.has(r.pair_id))
+            .flatMap((a) => {
+              const b = rows.find((r) => r.arm === "candidate" && r.rep === a.rep && r.pair_id === a.pair_id)
+              return b ? [{ pair: a.id, withSkill: a.state === "pass", withoutSkill: b.state === "pass" }] : []
+            })
+        }),
+      )
+      out.set(oid, {
+        bundleOID: oid,
+        invocations: loads.n,
+        lastUsedAt: loads.last,
+        associations: links.n,
+        helpedCount: links.wins,
+        failedCount: links.n - links.wins,
+        winRate: links.n ? links.wins / links.n : null,
+        contribution: causal.delta,
+        pairedSamples: causal.samples.length,
+      })
+    }
+    return out
+  }
+
+  export function metrics(db: Database.TxOrDb, scope: string, skill: ResolvedGenomeSkill) {
+    return metricsBatch(db, scope, [skill]).get(skill.bundleKey)!
   }
 }
 

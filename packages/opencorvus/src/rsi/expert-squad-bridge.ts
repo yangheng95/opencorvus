@@ -11,10 +11,10 @@ function hasActiveGenomeLayer(projectID: string | null): boolean {
     if (pin.replayRunID) return true
     if (pin.globalCommit !== "factory" || pin.projectCommit !== "factory") return true
   }
-  const globalCommit = GenomeTreeCache.getPointerSync("global")?.activeCommit ?? "factory"
+  const globalCommit = GenomeTreeCache.getDeploymentSync("global")?.activeCommit ?? "factory"
   if (globalCommit !== "factory") return true
   if (projectID) {
-    const projectCommit = GenomeTreeCache.getPointerSync("project", projectID)?.activeCommit ?? "factory"
+    const projectCommit = GenomeTreeCache.getDeploymentSync("project", projectID)?.activeCommit ?? "factory"
     if (projectCommit !== "factory") return true
   }
   return false
