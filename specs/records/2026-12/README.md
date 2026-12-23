@@ -1,5 +1,8 @@
 # 2026-12 Records
 
+- [OpenCorvus 第三轮文献对标深度审计与根因修复方案（Wave 6：流截断终态收敛 / 重放与缓存 / MCP 校验 / 无状态隐私 / 计费一致性 + 桌面与浏览器安全加固）](2026-12-23-wave6-literature-audit-remediation.md)
+- [OpenCorvus 第二轮文献对标深度审计与根因修复方案（Wave 5：Provider 与浏览器/桌面安全深度加固）](2026-12-23-wave5-literature-audit-remediation.md)
+- [OpenCorvus 文献对标深度审计与全链路缺陷根因修复方案（Wave 4）](2026-12-23-literature-audit-provider-and-cua-remediation.md)
 - [统一左下角 Provider 发现提醒与浏览器插件安装提醒为单一卡片体系方案](2026-12-23-unified-bottom-left-notice-card-system.md)
 - [OpenCorvus CUA 对齐 Codex 短板与全协议 LLM Provider（含 OpenCode `46db28b` 对齐）架构升级方案](2026-12-23-cua-codex-parity-and-protocol-first-provider-architecture.md)
 - [安装 OpenCorvus 后主动提示用户安装真实浏览器插件方案](2026-12-23-proactive-browser-extension-install-prompt.md)
