@@ -9,7 +9,7 @@ import { EvaluationPlan, type ReplayReceipt, type FrozenPlan, type Run } from ".
 import type { CapsuleRevision } from "./eval-bank"
 import { RsiDomainError } from "./types"
 import { verifyWorkspace } from "./verifiers/workspace"
-import { VerifierRegistry } from "./verifiers/registry"
+import { executeVerifier } from "./verifiers/execute"
 import type { Message } from "@/session/message"
 import { CapabilityRules } from "@/capability/rules"
 import { QUESTION_UNAVAILABLE } from "@/question/types"
@@ -246,7 +246,7 @@ export namespace ReplayHarness {
                     reason: EvaluationPlan.inputUnavailable,
                     verificationRef: { checker: "interaction", ...question },
                   }
-                const verification = await VerifierRegistry.verify(spec, {
+                const verification = await executeVerifier(spec, {
                   root,
                   plan,
                   sessionID,

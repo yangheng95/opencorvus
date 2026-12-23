@@ -1,27 +1,12 @@
-import type { Message } from "@/session/message"
 import type z from "zod"
 import type { RsiDomainSchema, VerifierSpecSchema } from "../types"
 import { RsiDomainError } from "../types"
-import type { FrozenPlan } from "../evaluation-plan"
-import { verifyWorkspace, workspaceArtifacts } from "./workspace"
-import { validateMicroToolSpec, verifyMicroTool } from "./micro-tool"
-import { verifyRubric } from "./rubric"
+import { workspaceArtifacts } from "./workspace"
+import { validateMicroToolSpec } from "./micro-tool"
 
 export type VerifierSpec = z.infer<typeof VerifierSpecSchema>
 export type VerifierKind = VerifierSpec["kind"]
 export type VerifierDomain = z.infer<typeof RsiDomainSchema>
-
-export interface VerifierExecutionContext {
-  root: string
-  plan: FrozenPlan
-  sessionID: string
-  transcript: Message.WithParts[]
-  tools: Message.ToolPart[]
-  replies: ReadonlyMap<string, string>
-  diffLines: string[]
-  artifactDiff: () => Promise<string>
-  signal: AbortSignal
-}
 
 export interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {
   readonly kind: K
@@ -29,10 +14,6 @@ export interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {
   readonly defaultDomain: VerifierDomain
   validate(spec: Extract<VerifierSpec, { kind: K }>): void
   goalKey(spec: Extract<VerifierSpec, { kind: K }>, context: { projectID: string }): readonly string[]
-  verify(
-    spec: Extract<VerifierSpec, { kind: K }>,
-    context: VerifierExecutionContext,
-  ): Promise<{ pass: boolean; [key: string]: unknown }> | { pass: boolean; [key: string]: unknown }
 }
 
 export function validateWorkspaceSpec(spec: Extract<VerifierSpec, { kind: "workspace" }>) {
@@ -74,7 +55,6 @@ registerBuiltin({
       .map((file) => file.path)
       .sort(),
   ],
-  verify: (spec, { root }) => verifyWorkspace(root, spec),
 })
 
 registerBuiltin({
@@ -83,7 +63,6 @@ registerBuiltin({
   defaultDomain: "tool_compilation",
   validate: validateMicroToolSpec,
   goalKey: (spec) => [spec.kind, spec.toolID],
-  verify: (spec, { tools, diffLines, root }) => verifyMicroTool(spec, tools, diffLines, root),
 })
 
 registerBuiltin({
@@ -92,8 +71,6 @@ registerBuiltin({
   defaultDomain: "analysis",
   validate: validateRubricSpec,
   goalKey: (spec) => [spec.kind, spec.rubricID],
-  verify: async (spec, { plan, sessionID, transcript, replies, artifactDiff, signal }) =>
-    verifyRubric(spec, plan, sessionID, transcript, replies, await artifactDiff(), signal),
 })
 
 export namespace VerifierRegistry {
@@ -121,9 +98,5 @@ export namespace VerifierRegistry {
 
   export function revision(kind: VerifierKind): string {
     return get(kind).revision
-  }
-
-  export async function verify(spec: VerifierSpec, context: VerifierExecutionContext) {
-    return await get(spec.kind).verify(spec as never, context)
   }
 }

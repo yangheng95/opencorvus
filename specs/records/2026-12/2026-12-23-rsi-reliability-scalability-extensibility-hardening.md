@@ -98,6 +98,7 @@
 6. **待审批候选引用保留完整性**（`packages/opencorvus/src/rsi/genome-repo.ts`）：在 `findUnretainedCandidateReferences()` 中补入 `state = 'staged'` 保留条件。
 7. **`measureCritic` 早停浮点舍入一致性**（`packages/opencorvus/src/rsi/meta-regression-suite.ts`）：将 `Math.floor(totalValid * 0.1)` 改为与终态门禁完全一致的精确比值判定 `(totalValid - validRejected) / totalValid < 0.9` 与 `(trials.length - inconsistent) / trials.length < 0.98`。
 8. **可见浏览器视觉复核捕获的 Checkbox 水平挤压缺陷**（`packages/overlay/src/components/settings/RsiQualification.tsx`、`settings.12-self-evolution.css`）：首轮真实桌面截图发现 `Checkbox` 默认 `inline-flex` 导致主标题与说明文字并排挤压；新增 `.rsi-qualify-memory` 垂直 CSS Grid 布局并通过 `check:css-tokens` 与二次中英文可见浏览器截图复核确认修复。
+9. **pre-push 树对象拓扑门禁捕获的验证器分层环**（`packages/opencorvus/src/rsi/verifiers/{registry,execute}.ts`、`replay-harness.ts`）：原 `verifiers/registry.ts` 同时持有纯校验/元数据与依赖 `session/llm.ts` 的 `verifyRubric`，通过 `eval-bank.ts` 闭合跨子系统循环。已拆分为纯底层 `VerifierRegistry`（`verifiers/registry.ts`）与重放层 `executeVerifier`（`verifiers/execute.ts`），`module-topology --working-tree` 通过（1907 模块，0 静态环，0 动态 SCC）。
 
 ---
 
