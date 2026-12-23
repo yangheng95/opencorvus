@@ -172,9 +172,16 @@ export async function hasHead(cwd: string) {
 
 async function untrackedEntryDiff(cwd: string, file: string, options?: DiffOptions) {
   const absolute = path.join(cwd, file)
-  const entry = await fs.lstat(absolute)
+  let entry
+  try {
+    entry = await fs.lstat(absolute)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+    if (code === "ENOENT" || code === "ENOTDIR") return { vanished: true as const }
+    throw error
+  }
   if (entry.isDirectory() && !entry.isSymbolicLink()) {
-    return { stat: { additions: 0, deletions: 0, binary: true } satisfies DiffStat, patch: undefined }
+    return { vanished: false as const, stat: { additions: 0, deletions: 0, binary: true } satisfies DiffStat, patch: undefined }
   }
   return undefined
 }
@@ -369,8 +376,10 @@ async function diffFiles(
     const batch = items.slice(index, index + PATCH_LOAD_CONCURRENCY)
     const loaded = await Promise.all(
       batch.map(async (item) => {
-        const entry =
-          links.get(item.file) ?? (item.code === "??" ? await untrackedEntryDiff(cwd, item.file, options) : undefined)
+        const linkEntry = links.get(item.file)
+        const untrackedEntry = !linkEntry && item.code === "??" ? await untrackedEntryDiff(cwd, item.file, options) : undefined
+        if (untrackedEntry?.vanished) return undefined
+        const entry = linkEntry ?? untrackedEntry
         const stat =
           entry?.stat ?? stats.get(item.file) ?? (item.code === "??" ? await statUntracked(cwd, item.file) : undefined)
         if (!stat) throw new Error(`vcs diff numstat omitted ${item.file}`)
@@ -398,7 +407,9 @@ async function diffFiles(
       }),
     )
 
-    for (const { item, stat, rawPatch } of loaded) {
+    for (const row of loaded) {
+      if (!row) continue
+      const { item, stat, rawPatch } = row
       const patchBytes = Buffer.byteLength(rawPatch ?? "")
       const patchTruncated =
         !stat.binary && (aggregateCapped || patchBytes > MAX_PATCH_BYTES || total + patchBytes > MAX_TOTAL_PATCH_BYTES)

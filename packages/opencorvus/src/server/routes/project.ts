@@ -25,6 +25,7 @@ import {
   hasProjectOwnedPromptControllers,
   ownedPromptControllersError,
   OwnedPromptControllersError,
+  retireProjectIdleStandbyPromptControllers,
 } from "../../engine/runtime"
 import { ProcessSupervisor } from "../../shell/process-supervisor"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -224,6 +225,7 @@ export const ProjectRoutes = lazy(() =>
       }),
       validator("json", ImplicitProject.PromotionInput),
       async (c) => {
+        await retireProjectIdleStandbyPromptControllers()
         if (hasProjectOwnedPromptControllers()) {
           throw ownedPromptControllersError("anonymous project conversion")
         }
@@ -261,8 +263,11 @@ export const ProjectRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        if (!Project.isGitRepo(Instance.directory) && hasProjectOwnedPromptControllers()) {
-          throw ownedPromptControllersError("Git initialization")
+        if (!Project.isGitRepo(Instance.directory)) {
+          await retireProjectIdleStandbyPromptControllers()
+          if (hasProjectOwnedPromptControllers()) {
+            throw ownedPromptControllersError("Git initialization")
+          }
         }
         const result = await Project.initGit(Instance.directory)
         if (result.created) {

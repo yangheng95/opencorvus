@@ -28,9 +28,8 @@ import {
 } from "@/project/deletion-registry"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { Database, eq } from "../storage/db"
-import { SessionTable } from "@/session/session.sql"
-import { activeTaskProcessBindingRoots } from "@/engine/task-execution-capsule-binding"
 import { findTask } from "@/engine/store"
+import { proveManagedWorktreeOwnerless } from "./owners"
 import { assertWorkspaceOwnership } from "@/workspace/physical-ownership"
 import { fn } from "@opencorvus-ai/util/fn"
 
@@ -488,56 +487,24 @@ export async function removeManagedProjectWorktreeDirectory(input: {
               `Replacement appeared before retained owner proof: ${input.directory}`,
             )
           }
-          if (!projectDelete) {
-            const sessions = Database.use((db) =>
-              db
-                .select({ directory: SessionTable.directory })
-                .from(SessionTable)
-                .where(eq(SessionTable.project_id, projectID))
-                .all(),
-            )
-            for (const session of sessions) {
-              if (
-                (await Ownership.Worktree.compareIdentity(
-                  directoryIdentity,
-                  session.directory,
-                  "compare-session-directory-owner",
-                )) === "same"
-              ) {
-                return WorktreeOwnershipCriticalSection.owned()
-              }
-            }
-            for (const binding of activeTaskProcessBindingRoots({
-              projectID,
-              diagnosticRoot: primaryIdentity.requested,
-            })) {
-              if (
-                (await Ownership.Worktree.compareIdentity(
-                  directoryIdentity,
-                  binding.directory,
-                  "compare-process-binding-owner",
-                )) === "same"
-              ) {
-                return WorktreeOwnershipCriticalSection.owned()
-              }
-            }
-          }
-          const markerProof = await Ownership.Worktree.proveOwnerless({
+          const ownerProof = await proveManagedWorktreeOwnerless({
+            projectID,
             primaryWorktreeDir: primaryIdentity.requested,
-            worktreeDir: directoryIdentity.requested,
+            directoryIdentity,
+            skipDurableSessionAndBindings: projectDelete,
             canReleaseDeadOwner: (taskID) => {
               const task = findTask(taskID)
               return !task || (projectDelete && task.project_id === projectID && task.activity_status === "inactive")
             },
           })
-          if (markerProof.status === "owned") return WorktreeOwnershipCriticalSection.owned()
+          if (ownerProof.status === "owned") return WorktreeOwnershipCriticalSection.owned()
           const currentSandboxAuthority = Project.exactSandboxAuthority(projectID)
           if (JSON.stringify(currentSandboxAuthority ?? null) !== JSON.stringify(immutableRemoval.sandboxAuthority)) {
             if (activePartial)
               throw new RetainedReclamationConflict(`Sandbox authority changed during retained removal`)
             return WorktreeOwnershipCriticalSection.owned()
           }
-          return WorktreeOwnershipCriticalSection.ownerless(markerProof)
+          return WorktreeOwnershipCriticalSection.ownerless(ownerProof.markerProof)
         },
         remove: async (proof) => {
           if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)

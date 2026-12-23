@@ -722,7 +722,12 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const { ownedPromptControllersError, hasAnyOwnedPromptControllers } = await import("@/engine/runtime")
+        const {
+          ownedPromptControllersError,
+          hasAnyOwnedPromptControllers,
+          retireAllIdleStandbyPromptControllers,
+        } = await import("@/engine/runtime")
+        await retireAllIdleStandbyPromptControllers()
         if (hasAnyOwnedPromptControllers()) {
           throw ownedPromptControllersError("global.dispose")
         }

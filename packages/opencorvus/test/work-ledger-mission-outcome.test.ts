@@ -5,6 +5,7 @@ import { Identifier } from "@/id/id"
 import { missionRecord } from "@/mission/projection"
 import { ensureMissionSession } from "@/mission/session"
 import { panelLeafToolID } from "@/panel/action-ids"
+import { panelLeafCapability } from "@/panel/capability"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Question } from "@/question"
@@ -56,6 +57,7 @@ test("the public ledger projects current Mission acceptance and the next operato
         tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
       })
       const id = panelLeafToolID("complete_mission")
+      expect(panelLeafCapability("complete_mission").description).toContain("task_acceptances: []")
       const definition = PanelLeafTools.find((tool) => tool.id === id)
       if (!definition) throw new Error(`Missing completion leaf ${id}`)
       const tool = await definition.init({ agentID: "mission" })

@@ -442,6 +442,65 @@ export namespace SessionPromptState {
     }
   }
 
+  /**
+   * Atomically retire every idle standby prompt controller in the target set
+   * (or across all open directories when `sessionIDs` is omitted) and wait for
+   * each retired owner to release its directory lock and durable owner row.
+   * Truly busy/active prompts and standby loops that wake concurrently remain
+   * untouched so callers can re-check physical ownership honestly.
+   */
+  export async function retireIdleStandbyPrompts(sessionIDs?: readonly string[]): Promise<void> {
+    const candidates = sessionIDs ? [...new Set(sessionIDs)] : [...sessionDirectoryIndex.keys()]
+    const settling: Promise<void>[] = []
+    for (const id of candidates) {
+      if (promptStartReservations.has(id) || promptSettlementReservations.has(id)) continue
+      const entry = existingStateEntryBySessionID(id)
+      const match = entry?.promptState[id]
+      if (!entry || !isIdleStandbyEntry(id, match)) continue
+      const wait = match.standby?.wait
+      if (wait) {
+        try {
+          const claimed = Database.immediateTransaction((db) => {
+            const durable = SessionPromptOwner.currentInTransaction(db, id)
+            if (
+              !durable ||
+              durable.generation !== match.durableOwner.generation ||
+              durable.active_input_message_id ||
+              durable.inbox_closing ||
+              durable.inbox_wake_seq ||
+              wait.isReady()
+            )
+              return false
+            // Normal close transfers any concurrent inbox wake to a fresh successor.
+            SessionPromptOwner.beginInboxClose(id, durable.generation, "finish")
+            return true
+          })
+          if (!claimed) continue
+          match.terminating = "closing"
+          match.standby = undefined
+          wait.finish()
+          settling.push(match.reusable)
+        } catch (error) {
+          log.warn("could not retire idle standby prompt", { sessionID: id, error })
+        }
+        continue
+      }
+      const receipt = cancelOwned(id, entry.key, match.abort.signal, {
+        origin: createExecutionCancellationOrigin({
+          actor: "runtime",
+          source: "runtime.prompt_owner",
+          surface: "runtime",
+          reason: "Retire idle standby prompt owner for project operation",
+          targetSessionID: id,
+        }),
+      })
+      if (receipt) settling.push(receipt.reusable)
+    }
+    if (settling.length > 0) {
+      await Promise.all(settling)
+    }
+  }
+
   export function leaveStandby(sessionID: string, owner: AbortSignal) {
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (match) match.standby = undefined

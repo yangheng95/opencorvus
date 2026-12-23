@@ -374,7 +374,12 @@ export function AppRoutes() {
         },
       }),
       async (c) => {
-        const { ownedPromptControllersError, hasProjectOwnedPromptControllers } = await import("@/engine/runtime")
+        const {
+          ownedPromptControllersError,
+          hasProjectOwnedPromptControllers,
+          retireProjectIdleStandbyPromptControllers,
+        } = await import("@/engine/runtime")
+        await retireProjectIdleStandbyPromptControllers()
         if (hasProjectOwnedPromptControllers()) {
           throw ownedPromptControllersError("instance.dispose")
         }

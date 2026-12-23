@@ -99,3 +99,34 @@ test("an active sibling project preserves independent Git initialization", async
     },
   })
 }, 60_000)
+
+test("idle standby prompt controller is retired cleanly before explicit Git initialization", async () => {
+  declareNativeTaskProcessDeployment()
+  await using directory = await tmpdir()
+  await Instance.provide({
+    directory: directory.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Idle standby session" })
+      const owner = SessionPromptState.start(session.id, session.directory)
+      if (!owner) throw new Error("Physical prompt ownership was not acquired")
+      // Mirror a real completed chat turn that parked in idle standby awaiting the next input.
+      const standbyRelease = new Promise<void>((resolve) => {
+        owner.addEventListener(
+          "abort",
+          () => {
+            void SessionPromptState.finish(session.id, owner, session.directory).then(() => resolve())
+          },
+          { once: true },
+        )
+      })
+      SessionPromptState.enterStandby(session.id, owner, { idle: true })
+      const app = new Hono().route("/project", ProjectRoutes()).onError(serverErrorResponse)
+      const response = await app.request("/project/current/init-git", { method: "POST" })
+      await standbyRelease
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ created: true, project: { worktree: directory.path } })
+      expect(Project.isGitRepo(directory.path)).toBe(true)
+      expect(SessionPromptState.hasOwnedPrompt(session.id, session.directory)).toBe(false)
+    },
+  })
+}, 60_000)

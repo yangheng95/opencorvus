@@ -160,3 +160,30 @@ test("an indexed descendant through a replacement link returns the exact identit
     },
   })
 }, 60_000)
+
+test("transient untracked temp files renamed away during enumeration resolve to the remaining real files", async () => {
+  await using root = await tmpdir({ git: true })
+  const configDir = path.join(root.path, ".opencorvus")
+  const finalConfig = path.join(configDir, "opencorvus.jsonc")
+  const transientTemp = path.join(configDir, ".opencorvus.jsonc.17032.replace.tmp")
+  await fs.mkdir(configDir, { recursive: true })
+  await fs.writeFile(finalConfig, "{}\n")
+  await fs.writeFile(transientTemp, "{}\n")
+
+  let removedTransient = false
+  const result = await gitSourcePaths(root.path, async (args, input) => {
+    const out = await hostGit(args, { cwd: root.path, input })
+    if (!removedTransient && args[0] === "check-ignore") {
+      removedTransient = true
+      await fs.unlink(transientTemp)
+    }
+    return out
+  })
+
+  expect(removedTransient).toBe(true)
+  expect(result).toEqual({
+    tracked: [],
+    untracked: [".opencorvus/opencorvus.jsonc"],
+    paths: [".opencorvus/opencorvus.jsonc"],
+  })
+}, 60_000)

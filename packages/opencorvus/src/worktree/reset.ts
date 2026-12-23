@@ -10,7 +10,7 @@ import {
   StartCommandFailedError,
 } from "./contracts"
 import { Project } from "../project/project"
-import { Database, eq } from "../storage/db"
+import { Database } from "../storage/db"
 import { WorktreeReadiness } from "./readiness"
 import path from "path"
 import { fn } from "@opencorvus-ai/util/fn"
@@ -18,9 +18,7 @@ import { Instance } from "../project/instance"
 import { primaryWorktreeInfo } from "./registry"
 import { Ownership } from "@/engine/ownership"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
-import { SessionTable } from "@/session/session.sql"
-import { activeTaskProcessBindingRoots } from "@/engine/task-execution-capsule-binding"
-import { findTask } from "@/engine/store"
+import { proveManagedWorktreeOwnerless } from "./owners"
 import { afterResetHard, afterResetStartup } from "./lifecycle-hooks"
 import { sweep } from "./sweep"
 import { materializeGitlinks, resetMaterializedGitlinks } from "./submodules"
@@ -220,44 +218,25 @@ export const reset = fn(ResetInput, async (input) => {
           if (!(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory))) {
             throw new ResetFailedError({ message: `Worktree occurrence changed before reset: ${input.directory}` })
           }
-          const sessions = Database.use((db) =>
-            db
-              .select({ directory: SessionTable.directory })
-              .from(SessionTable)
-              .where(eq(SessionTable.project_id, projectID))
-              .all(),
-          )
-          for (const session of sessions) {
-            if (
-              (await Ownership.Worktree.compareIdentity(
-                directoryIdentity,
-                session.directory,
-                "compare-reset-session-owner",
-              )) === "same"
-            ) {
-              throw new ResetFailedError({ message: `Worktree is owned by a durable Session: ${input.directory}` })
-            }
-          }
-          for (const binding of activeTaskProcessBindingRoots({ projectID, diagnosticRoot: primaryInfo.directory })) {
-            if (
-              (await Ownership.Worktree.compareIdentity(
-                directoryIdentity,
-                binding.directory,
-                "compare-reset-process-binding-owner",
-              )) === "same"
-            ) {
-              throw new ResetFailedError({ message: `Worktree is owned by a Task process: ${input.directory}` })
-            }
-          }
-          const markerProof = await Ownership.Worktree.proveOwnerless({
+          const ownerProof = await proveManagedWorktreeOwnerless({
+            projectID,
             primaryWorktreeDir: primaryInfo.directory,
-            worktreeDir: directoryIdentity.requested,
-            canReleaseDeadOwner: (taskID) => !findTask(taskID),
+            directoryIdentity,
+            operations: {
+              session: "compare-reset-session-owner",
+              processBinding: "compare-reset-process-binding-owner",
+            },
           })
-          if (markerProof.status === "owned") {
-            throw new ResetFailedError({ message: `Worktree is owned by a durable Task: ${input.directory}` })
+          if (ownerProof.status === "owned") {
+            const ownerMessage =
+              ownerProof.kind === "session"
+                ? `Worktree is owned by a durable Session: ${input.directory}`
+                : ownerProof.kind === "process_binding"
+                  ? `Worktree is owned by a Task process: ${input.directory}`
+                  : `Worktree is owned by a durable Task: ${input.directory}`
+            throw new ResetFailedError({ message: ownerMessage })
           }
-          Ownership.Worktree.requireCompleteRelease(await Ownership.Worktree.settleOwnerlessProof(markerProof))
+          Ownership.Worktree.requireCompleteRelease(await Ownership.Worktree.settleOwnerlessProof(ownerProof.markerProof))
           return withGitLock(async (lease) => {
             const currentPlan = await resolveResetPlanUnderGitLock({
               resource: resourceOwner,

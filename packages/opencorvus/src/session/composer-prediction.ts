@@ -13,6 +13,8 @@ import { PermissionAuthority } from "@/permission/authority"
 import { createInstanceState } from "@/project/instance-state"
 import { Provider } from "@/provider/provider"
 import { Question } from "@/question"
+import { InteractiveArtifactTable } from "@/session/session.sql"
+import { Database, inArray } from "@/storage/db"
 import { awaitWithAbort } from "@/util/abort"
 import { Token } from "@/util/token"
 import { Session } from "./index"
@@ -53,18 +55,72 @@ export function parsePrediction(text: string): string | null {
   return value
 }
 
-/** Only authored content and final answers, in original order. Never replay tools or injected context. */
-export function predictionEvidence(history: Message.WithParts[], budget: number): string | undefined {
+export type InteractiveArtifactEvidenceSummary = Readonly<{
+  renderer: string
+  title?: string
+}>
+
+function loadInteractiveArtifactSummaries(
+  history: Message.WithParts[],
+): Map<string, InteractiveArtifactEvidenceSummary> {
+  const ids = [
+    ...new Set(
+      history.flatMap((entry) =>
+        entry.parts.flatMap((part) => (part.type === "interactive-artifact" ? [part.artifactID] : [])),
+      ),
+    ),
+  ]
+  const out = new Map<string, InteractiveArtifactEvidenceSummary>()
+  if (ids.length === 0) return out
+  const rows = Database.use((db) =>
+    db
+      .select({ id: InteractiveArtifactTable.id, payload: InteractiveArtifactTable.payload })
+      .from(InteractiveArtifactTable)
+      .where(inArray(InteractiveArtifactTable.id, ids))
+      .all(),
+  )
+  for (const row of rows) {
+    const payload = row.payload as { renderer?: unknown; title?: unknown } | undefined
+    const renderer = typeof payload?.renderer === "string" && payload.renderer.trim() ? payload.renderer.trim() : "artifact"
+    const title = typeof payload?.title === "string" && payload.title.trim() ? payload.title.trim() : undefined
+    out.set(row.id, { renderer, title })
+  }
+  return out
+}
+
+function formatInteractiveArtifactSummary(
+  artifactID: string,
+  artifacts?: ReadonlyMap<string, InteractiveArtifactEvidenceSummary>,
+): string {
+  const info = artifacts?.get(artifactID)
+  if (!info) return `[Published interactive artifact: ${artifactID}]`
+  return info.title
+    ? `[Published interactive artifact (${info.renderer}): ${info.title}]`
+    : `[Published interactive artifact (${info.renderer})]`
+}
+
+/** Only authored content, published interactive artifacts, and final answers, in original order. Never replay tools or injected context. */
+export function predictionEvidence(
+  history: Message.WithParts[],
+  budget: number,
+  artifacts?: ReadonlyMap<string, InteractiveArtifactEvidenceSummary>,
+): string | undefined {
   const latest = history.at(-1)?.info
   if (!latest || latest.role !== "assistant") return
   const required = new Set([...Message.acceptedInputMessageIDs(latest), latest.id])
   const entries: string[] = []
   for (let i = history.length - 1; i >= 0; i--) {
     const { info, parts } = history[i]!
+    const artifactOnlyStep =
+      info.role === "assistant" && !info.summary && !info.error && Boolean(info.time.completed) && info.finish === "tool-calls"
     if (info.role === "user") {
       if (info.author !== "user" || info.pendingDelivery) continue
-    } else if (info.summary || info.error || !info.time.completed || info.finish !== "stop") continue
+    } else if (info.summary || info.error || !info.time.completed || (info.finish !== "stop" && !artifactOnlyStep)) {
+      continue
+    }
     const body = parts.flatMap((part) => {
+      if (part.type === "interactive-artifact") return [formatInteractiveArtifactSummary(part.artifactID, artifacts)]
+      if (artifactOnlyStep) return []
       if (part.type === "file" && part.filename) return [part.filename]
       if (part.type !== "text" || isHostRuntimeContextPart(part) || part.kind === "context" ||
           part.kind === "control" || part.source === "system" || (info.role === "user" && !isUserTextPart(part))) return []
@@ -119,7 +175,7 @@ async function snapshot(session: Session.Info, request: Request) {
   const model = await Provider.getModel(providerID, modelID, { config })
   const helper = await HelperAgentRegistry.get("prediction", { config })
   const budget = Math.min(8000, ContextBudget.usable({ model, config })) - Token.estimate(helper.prompt ?? "") - 256
-  const evidence = predictionEvidence(messages, budget)
+  const evidence = predictionEvidence(messages, budget, loadInteractiveArtifactSummaries(messages))
   if (!evidence) return
   if (MessageStore.latestPosition(sessionID)?.id !== request.assistantMessageID ||
       MessageStore.latestPosition(sessionID, "user")?.id !== request.inputMessageID) return

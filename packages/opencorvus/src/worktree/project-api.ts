@@ -8,10 +8,18 @@ import path from "path"
 import { SessionPromptState } from "@/session/prompt/state"
 import { fn } from "@opencorvus-ai/util/fn"
 import { NotFoundError } from "../storage/db"
+import { Ownership } from "@/engine/ownership"
+import { listProjectWorktreeOwnerDirectories, proveManagedWorktreeOwnerless } from "./owners"
 import { removeManagedProjectWorktreeDirectory } from "./removal"
 import { reset } from "./reset"
 
-export async function listProjectWorktrees(): Promise<ProjectWorktreeInfo[]> {
+type ProjectWorktreeRecord = {
+  info: ProjectWorktreeInfo
+  locked: boolean
+  hasOwnedPrompt: boolean
+}
+
+async function listProjectWorktreeRecords(): Promise<ProjectWorktreeRecord[]> {
   if (!Project.isGitRepo(Instance.directory)) {
     throw new NotGitError({ message: "Worktrees are only supported for git projects" })
   }
@@ -22,63 +30,105 @@ export async function listProjectWorktrees(): Promise<ProjectWorktreeInfo[]> {
     throw new RemoveFailedError({ message: "Primary worktree not found" })
   }
   const primaryKey = await canonical(primaryEntry.path)
-  const out: ProjectWorktreeInfo[] = []
+  let ownerDirectories: ReturnType<typeof listProjectWorktreeOwnerDirectories> | undefined
+  const out: ProjectWorktreeRecord[] = []
   for (const entry of parsed) {
     const key = await canonical(entry.path)
     const isPrimary = key === primaryKey
-    const owned = ProjectRuntimePaths.isManagedWorktreePath(primaryKey, key)
-    if (!isPrimary && !owned) continue
+    const managed = ProjectRuntimePaths.isManagedWorktreePath(primaryKey, key)
+    if (!isPrimary && !managed) continue
     if (entry.prunable) continue
     const status = isPrimary ? "primary" : "managed"
-    out.push(
-      ProjectWorktreeInfo.parse({
+    const locked = entry.locked === true
+    const hasOwnedPrompt = managed && SessionPromptState.hasOwnedPromptInDirectory(entry.path)
+    let removable = false
+    if (managed && !locked && !hasOwnedPrompt) {
+      ownerDirectories ??= listProjectWorktreeOwnerDirectories({
+        projectID: Instance.project.id,
+        primaryWorktreeDir: primaryEntry.path,
+      })
+      try {
+        const directoryIdentity = await Ownership.Worktree.observeIdentity(
+          entry.path,
+          "inspect-project-worktree-owner",
+        )
+        const proof = await proveManagedWorktreeOwnerless({
+          projectID: Instance.project.id,
+          primaryWorktreeDir: primaryEntry.path,
+          directoryIdentity,
+          ownerDirectories,
+          operations: {
+            session: "inspect-project-worktree-session-owner",
+            processBinding: "inspect-project-worktree-process-binding-owner",
+          },
+        })
+        removable = proof.status === "ownerless"
+      } catch (error) {
+        if (!Ownership.Worktree.ObservationError.isInstance(error)) throw error
+        removable = false
+      }
+    }
+    out.push({
+      info: ProjectWorktreeInfo.parse({
         name: path.basename(entry.path),
         occurrenceID: await worktreeOccurrenceID(entry.path, entry.branch),
         branch: entry.branch,
         directory: entry.path,
         status,
-        removable: owned && entry.locked !== true && !SessionPromptState.hasOwnedPromptInDirectory(entry.path),
+        removable,
       }),
-    )
+      locked,
+      hasOwnedPrompt,
+    })
   }
   return out
 }
 
+export async function listProjectWorktrees(): Promise<ProjectWorktreeInfo[]> {
+  return (await listProjectWorktreeRecords()).map((record) => record.info)
+}
+
 export const removeProjectWorktree = fn(RemoveInput, async (input) => {
   const directory = await canonical(input.directory)
-  let target: ProjectWorktreeInfo | undefined
-  for (const entry of await listProjectWorktrees()) {
-    if ((await canonical(entry.directory)) === directory) {
+  let target: ProjectWorktreeRecord | undefined
+  for (const record of await listProjectWorktreeRecords()) {
+    if ((await canonical(record.info.directory)) === directory) {
       // A replacement can itself be locked or owned. Report the stale
       // selection before eligibility, then prove it again under Git admission.
-      if (entry.occurrenceID !== input.occurrenceID) throw occurrenceChanged(input.directory)
-      if (!entry.removable) break
-      target = entry
+      if (record.info.occurrenceID !== input.occurrenceID) throw occurrenceChanged(input.directory)
+      if (record.info.status !== "managed") break
+      target = record
       break
     }
   }
   if (!target) {
     throw new NotFoundError({ message: `Project worktree not found: ${input.directory}` })
   }
+  if (target.locked) {
+    throw new RemoveFailedError({ message: `Worktree is locked: ${target.info.directory}` })
+  }
+  if (target.hasOwnedPrompt) {
+    throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.info.directory}` })
+  }
   const result = await removeManagedProjectWorktreeDirectory({
     projectID: Instance.project.id,
-    directory: target.directory,
+    directory: target.info.directory,
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
   })
   if (!result.removed) {
-    throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.directory}` })
+    throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.info.directory}` })
   }
-  return { target, receipt: result.receipt }
+  return { target: target.info, receipt: result.receipt }
 })
 
 export const resetProjectWorktree = fn(ResetInput, async (input) => {
   const directory = await canonical(input.directory)
   let target: ProjectWorktreeInfo | undefined
-  for (const entry of await listProjectWorktrees()) {
-    if (!entry.removable) continue
-    if ((await canonical(entry.directory)) === directory) {
-      target = entry
+  for (const record of await listProjectWorktreeRecords()) {
+    if (record.info.status !== "managed" || record.locked || record.hasOwnedPrompt) continue
+    if ((await canonical(record.info.directory)) === directory) {
+      target = record.info
       break
     }
   }

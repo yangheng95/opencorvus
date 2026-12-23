@@ -752,6 +752,97 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
     }
   })
 
+  test("preserves removed source signals and manual-baseline provenance for surgical forgetting", async () => {
+    const restoreModel = stubMemoryModel()
+    const capturedPayloads: string[] = []
+    const llmSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+      if (input.agent.prompt !== GLOBAL_CONSOLIDATION_PROMPT) {
+        throw new Error(`Unexpected prompt: ${input.agent.prompt?.slice(0, 50)}`)
+      }
+      const joined = input.messages.map((m) => String(m.content ?? "")).join("\n\n")
+      capturedPayloads.push(joined)
+      const firstUser = String(input.messages[0]?.content ?? "")
+      const match = /^baseRevision must be (\d+)\.$/mu.exec(firstUser)
+      const baseRevision = match ? Number(match[1]) : 0
+      if (joined.includes("REMOVED SOURCES") && joined.includes("no direct human edits")) {
+        return textOnlyLLMStream(JSON.stringify({ baseRevision, disposition: "organized", markdown: "" }))
+      }
+      if (joined.includes("REMOVED SOURCES") && joined.includes("includes direct human edits")) {
+        return textOnlyLLMStream(
+          JSON.stringify({
+            baseRevision,
+            disposition: "organized",
+            markdown: "## User Preferences\n- Direct human baseline rule.",
+          }),
+        )
+      }
+      if (joined.includes("Always verify diffs before shipping.")) {
+        return textOnlyLLMStream(
+          JSON.stringify({
+            baseRevision,
+            disposition: "organized",
+            markdown: "## General Workflow Tips\n- Always verify diffs before shipping.",
+          }),
+        )
+      }
+      return textOnlyLLMStream(
+        JSON.stringify({
+          baseRevision,
+          disposition: "organized",
+          markdown: "## User Preferences\n- Direct human baseline rule.\n\n## General Workflow Tips\n- Temporary quick rule.",
+        }),
+      )
+    })
+
+    await using project = await memoryProject("surgical-forgetting-provenance")
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          // 1. Source-only lifecycle: add note -> organize -> remove note -> organize sees removed signal & no direct human edits.
+          const note1 = GlobalUserMemory.addNote({ content: "Always verify diffs before shipping." })
+          expect(await GlobalUserMemory.organize()).toEqual({ status: "idle", revision: 1 })
+          expect(GlobalUserMemory.read().content).toContain("Always verify diffs before shipping.")
+
+          expect(GlobalUserMemory.removeNote(note1.id)).toBe(true)
+          expect(await GlobalUserMemory.organize()).toEqual({ status: "idle", revision: 2 })
+          expect(GlobalUserMemory.read()).toMatchObject({
+            revision: 2,
+            content: "",
+            tokenCount: 0,
+            pendingChanges: 0,
+            notes: [],
+          })
+          expect(capturedPayloads[1]).toContain("no direct human edits")
+          expect(capturedPayloads[1]).toContain(`- [note:${note1.id}] Explicit user global note (${note1.id})\n  - Always verify diffs before shipping.`)
+
+          // 2. Manual baseline lifecycle (even with zero pre-existing notes): updateContent -> add note -> remove note.
+          GlobalUserMemory.updateContent({
+            expectedRevision: 2,
+            content: "## User Preferences\n- Direct human baseline rule.",
+          })
+          const note2 = GlobalUserMemory.addNote({ content: "Temporary quick rule." })
+          expect(await GlobalUserMemory.organize()).toEqual({ status: "idle", revision: 4 })
+          expect(GlobalUserMemory.read().content).toContain("Temporary quick rule.")
+
+          expect(GlobalUserMemory.removeNote(note2.id)).toBe(true)
+          expect(await GlobalUserMemory.organize()).toEqual({ status: "idle", revision: 5 })
+          expect(GlobalUserMemory.read().content).toBe("## User Preferences\n- Direct human baseline rule.\n")
+          expect(capturedPayloads[3]).toContain("includes direct human edits")
+          expect(capturedPayloads[3]).toContain(`- [note:${note2.id}] Explicit user global note (${note2.id})\n  - Temporary quick rule.`)
+
+          // 3. Clearing via updateContent resets manualBaseline to false.
+          GlobalUserMemory.updateContent({ expectedRevision: 5, content: "" })
+          const envelope = Database.use((db) => JSON.parse(db.select().from(GlobalUserMemoryTable).get()!.content))
+          expect(envelope.manualBaseline).toBe(false)
+        },
+      })
+    } finally {
+      llmSpy.mockRestore()
+      restoreModel()
+    }
+  })
+
   test("delivers mode-aware cold-start starters, project-isolated streaming welcome suggestions, prompt safety sanitization, and cached reads via HTTP", async () => {
     const restoreModel = stubMemoryModel()
     let welcomeLlmCalls = 0

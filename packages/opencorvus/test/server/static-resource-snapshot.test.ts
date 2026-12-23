@@ -236,3 +236,30 @@ test("webroot GET and /ui redirect to /ui/ while preserving query strings and X-
     serverRootLocation: "ui/?taskID=tsk_99",
   })
 })
+
+test("frozen overlay serves wasm and woff2 assets with streaming-compatible MIME types", async () => {
+  const { directory } = await resources()
+  const wasmBytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+  const fontBytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32])
+  await fs.writeFile(path.join(directory, "assets/ooxml.wasm"), wasmBytes)
+  await fs.writeFile(path.join(directory, "assets/ui.woff2"), fontBytes)
+  const origin = listen(freezeOverlayUiDirectory({ directory }))
+
+  const wasm = await response(origin, "assets/ooxml.wasm")
+  const font = await response(origin, "assets/ui.woff2")
+  expect({
+    wasmStatus: wasm.status,
+    wasmType: wasm.type,
+    wasmBytes: wasm.bytes,
+    fontStatus: font.status,
+    fontType: font.type,
+    fontBytes: font.bytes,
+  }).toEqual({
+    wasmStatus: 200,
+    wasmType: "application/wasm",
+    wasmBytes,
+    fontStatus: 200,
+    fontType: "font/woff2",
+    fontBytes,
+  })
+})

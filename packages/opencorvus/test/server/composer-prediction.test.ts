@@ -71,6 +71,55 @@ async function prepare(directory: string, apiURL: string, agent: "chat" | "work"
   } })
 }
 
+test("predictionEvidence includes published interactive artifact summaries from completed tool-call steps", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await createRightSidebarConversationSession("chat")
+      const start = Date.now() - 50
+      const userID = Identifier.ascending("message")
+      const stepID = Identifier.ascending("message")
+      const finalID = Identifier.ascending("message")
+      const artifactID = "art_r38_presentation"
+      await Session.persistMessage({
+        info: { id: userID, sessionID, role: "user", author: "user", agent: "chat", model, time: { created: start } },
+        parts: [{ type: "text", id: Identifier.ascending("part"), sessionID, messageID: userID, text: "Publish a deck." }],
+      })
+      await Session.persistMessage({
+        info: {
+          id: stepID, sessionID, role: "assistant", author: "chat", agent: "chat",
+          parentID: userID, acceptedInputMessageIDs: [userID], ...model,
+          time: { created: start + 1, completed: start + 2 }, finish: "tool-calls",
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [
+          { type: "text", id: Identifier.ascending("part"), sessionID, messageID: stepID, text: "intermediate step prose" },
+          { type: "interactive-artifact", id: Identifier.ascending("part"), sessionID, messageID: stepID, artifactID },
+        ],
+      })
+      await Session.persistMessage({
+        info: {
+          id: finalID, sessionID, role: "assistant", author: "chat", agent: "chat",
+          parentID: userID, acceptedInputMessageIDs: [userID], ...model,
+          time: { created: start + 3, completed: start + 4 }, finish: "stop",
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [{ type: "text", id: Identifier.ascending("part"), sessionID, messageID: finalID, text: "Published the deck." }],
+      })
+      const history = await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID], limit: 10 })
+      const summaries = new Map([[artifactID, { renderer: "presentation@1", title: "OpenCorvus Q1 Brief" }]])
+      expect(JSON.parse(predictionEvidence(history.messages, 1000, summaries)!)).toEqual([
+        { role: "user", text: "Publish a deck." },
+        { role: "assistant", text: "[Published interactive artifact (presentation@1): OpenCorvus Q1 Brief]" },
+        { role: "assistant", text: "Published the deck." },
+      ])
+    },
+  })
+})
+
 function request(directory: string, source: Awaited<ReturnType<typeof prepare>>, trigger = "live") {
   const { sessionID, ...ids } = source
   return Server.App().request("/session/" + sessionID + "/composer-prediction", {

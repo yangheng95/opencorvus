@@ -325,7 +325,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "complete_mission",
     description:
-      "Record the current Mission outcome as accepted only after all child Tasks are settled idle and you have completely read their exact current evidence. The visible Tool result is the durable completion fact; later Mission input requires a newer decision.",
+      "Record the current Mission outcome as accepted after all child Tasks are settled idle with completely read evidence, or with task_acceptances: [] when bounded coordination finishes without child Tasks. The visible Tool result is the durable completion fact; prose alone does not complete a Mission, and later Mission input requires a newer decision.",
     kind: "mutation",
     surfaces: ["panel"],
     params: MissionCompletionInput.shape,

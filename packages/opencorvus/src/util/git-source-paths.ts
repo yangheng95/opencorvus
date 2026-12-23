@@ -49,6 +49,11 @@ function relativePath(value: string): string {
 
 const SOURCE_STAT_CONCURRENCY = 64
 
+function isMissingEntryError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 async function assertUniqueAncestors(root: string, pathnames: readonly string[], inspected: Set<string>) {
   const pending = new Map<string, string>()
   for (const pathname of pathnames) {
@@ -63,7 +68,7 @@ async function assertUniqueAncestors(root: string, pathnames: readonly string[],
     try {
       stat = await fs.lstat(path.join(root, ancestor))
     } catch (error) {
-      if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      if (isMissingEntryError(error)) {
         return { ancestor, samplePath, linked: false, exists: false }
       }
       throw error
@@ -149,7 +154,7 @@ export async function gitSourceSnapshot(
   const trackedDirChecks = await mapBounded(nonGitlinkTracked, SOURCE_STAT_CONCURRENCY, async (pathname) => {
     const fullPath = path.join(root, pathname)
     const entry = await fs.lstat(fullPath).catch((error: NodeJS.ErrnoException) => {
-      if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
+      if (isMissingEntryError(error)) return undefined
       throw error
     })
     return entry?.isDirectory() && !entry.isSymbolicLink() && !Filesystem.isGitRepo(fullPath) ? pathname : undefined
@@ -158,7 +163,13 @@ export async function gitSourceSnapshot(
 
   async function visit(pathname: string): Promise<string[]> {
     const absolute = path.join(root, pathname)
-    const before = await fs.lstat(absolute)
+    let before
+    try {
+      before = await fs.lstat(absolute)
+    } catch (error) {
+      if (pathname && isMissingEntryError(error)) return []
+      throw error
+    }
     if (before.isSymbolicLink() || before.isFile()) {
       if (!trackedSet.has(pathname)) untracked.add(pathname)
       return []
@@ -170,8 +181,26 @@ export async function gitSourceSnapshot(
       if (!trackedSet.has(pathname)) untracked.add(pathname)
       return []
     }
-    const children = await fs.readdir(absolute, { withFileTypes: true })
-    const after = await fs.lstat(absolute)
+    let children
+    try {
+      children = await fs.readdir(absolute, { withFileTypes: true })
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+      if (pathname && code === "ENOENT") return []
+      if (pathname && code === "ENOTDIR") {
+        fail("entry_changed", pathname, `Git source directory ${pathname} changed during enumeration`)
+      }
+      throw error
+    }
+    let after
+    try {
+      after = await fs.lstat(absolute)
+    } catch (error) {
+      if (isMissingEntryError(error)) {
+        fail("entry_changed", pathname, `Git source directory ${pathname} changed during enumeration`)
+      }
+      throw error
+    }
     if (after.isSymbolicLink() || !after.isDirectory() || before.dev !== after.dev || before.ino !== after.ino) {
       fail("entry_changed", pathname, `Git source directory ${pathname} changed during enumeration`)
     }

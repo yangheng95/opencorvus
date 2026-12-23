@@ -40,9 +40,33 @@ export function hasProjectOwnedPromptControllers(): boolean {
   )
 }
 
+/**
+ * Retire parked idle-standby prompt loops belonging to the current project
+ * before mutating project identity or disposing the instance. Active turns and
+ * concurrently woken sessions stay owned and still surface 409 conflicts.
+ */
+export async function retireProjectIdleStandbyPromptControllers(): Promise<void> {
+  const ownedPromptSessionIDs = SessionPromptState.ownedPromptSessionIDs()
+  if (ownedPromptSessionIDs.length === 0) return
+  const projectSessionIDs = Database.use((db) =>
+    db
+      .select({ id: SessionTable.id })
+      .from(SessionTable)
+      .where(andProjectSession(ownedPromptSessionIDs, Instance.project.id))
+      .all(),
+  ).map((row) => row.id)
+  if (projectSessionIDs.length === 0) return
+  await SessionPromptState.retireIdleStandbyPrompts(projectSessionIDs)
+}
+
 /** Check physical SessionPrompt ownership across all open project databases. */
 export function hasAnyOwnedPromptControllers(): boolean {
   return SessionPromptState.ownedPromptSessionIDs().length > 0
+}
+
+/** Retire parked idle-standby prompt loops across all open project databases. */
+export async function retireAllIdleStandbyPromptControllers(): Promise<void> {
+  await SessionPromptState.retireIdleStandbyPrompts()
 }
 
 /** Exact Sessions with a prompt controller physically owned by this process. */

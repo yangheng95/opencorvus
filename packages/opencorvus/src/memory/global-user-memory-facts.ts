@@ -24,6 +24,7 @@ const ConsolidatedSourceSchema = z.object({
   sourceKey: z.string().min(1),
   label: z.string().min(1),
   digest: z.string().min(1),
+  signals: z.array(z.string()).default([]),
 })
 
 export const GlobalUserMemoryStatusSchema = z.enum([
@@ -42,6 +43,7 @@ const GlobalEnvelopeSchema = z.object({
   status: GlobalUserMemoryStatusSchema,
   consolidatedSources: z.array(ConsolidatedSourceSchema).default([]),
   manualBaselineSources: z.array(ConsolidatedSourceSchema).default([]),
+  manualBaseline: z.boolean().default(false),
   organizerLease: z
     .object({
       id: z.string().min(1),
@@ -63,6 +65,7 @@ export function initialGlobalEnvelope(now = Date.now()): GlobalEnvelope {
     tokenCount: 0,
     status: "idle",
     consolidatedSources: [],
+    manualBaseline: false,
     timeCreated: now,
     timeUpdated: now,
   })
@@ -171,7 +174,7 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
     notes,
     sources: allSources.slice(0, evidenceLimit),
     allSources,
-    live: new Map(allSources.map(({ sourceKey, label, digest }) => [sourceKey, { sourceKey, label, digest }])),
+    live: new Map(allSources.map(({ sourceKey, label, digest, signals }) => [sourceKey, { sourceKey, label, digest, signals }])),
   }
 }
 
@@ -334,6 +337,7 @@ export function updateContent(input: {
       organizerLease: undefined,
       consolidatedSources: baseline,
       manualBaselineSources: baseline,
+      manualBaseline: nextMarkdown.length > 0,
       timeUpdated: now,
     })
     const notes = entries
