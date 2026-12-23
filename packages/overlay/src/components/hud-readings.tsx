@@ -20,7 +20,8 @@ import {
 } from "../services/tree-writer"
 import {
   deriveFloatingTelemetrySnapshot, createContextRefreshQueue, latestPromptForSessionCards,
-  resolveConversationContextSessionTarget, type TelemetryScope,
+  resolveConversationContextSessionTarget, resolveHudConversationSource,
+  type HudSurfaceVariant, type TelemetryScope,
 } from "../utils/floating-status-telemetry"
 
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
@@ -38,7 +39,7 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
   })
 }
 
-export function createHudReadings() {
+export function createHudReadings(variant: () => HudSurfaceVariant = () => "composer") {
   const [openPill, setOpenPill] = createSignal<OpenPill>(null)
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
   const [usageReading, setUsageReading] = createSignal<{
@@ -60,8 +61,8 @@ export function createHudReadings() {
   let lastContextLoadedKey = ""
   let lastContextLoadedAt = 0
 
-  const selectedSource = createMemo(() => boardStore.selectedSource)
-  const sessionTarget = createMemo(() => activeConversationSessionTarget())
+  const selectedSource = createMemo(() => resolveHudConversationSource(variant(), boardStore.selectedSource))
+  const sessionTarget = createMemo(() => (selectedSource() ? activeConversationSessionTarget() : null))
 
   const agentInfo = createMemo(() => {
     const source = selectedSource()

@@ -9,12 +9,14 @@ import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { artifactSpreadsheetSnapshot, setArtifactSpreadsheetSnapshot } from "../../store/conversation-ui"
 import { reportError } from "../../services/diagnostics"
+import { attachEmbeddedSurfaceWheelGuard } from "./wheel-zoom-guard"
 
 type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "spreadsheet@1" }>
 
 export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
   const renderer = createRenderer()
   let host: HTMLDivElement | undefined
+  let stopWheelGuard: (() => void) | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopHistoryObserver: (() => void) | undefined
   let draftOwner: { id: string; authority: ApiAuthority } | undefined
@@ -38,6 +40,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   createEffect(() => runtime()?.setLocale(getLocale()))
   onMount(() => {
     if (!host) return
+    stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
     try {
       const owner = { id: props.stateKey, authority: captureApiAuthority() }
       const mounted = mountUniverSpreadsheet(
@@ -73,6 +76,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
 
   onCleanup(() => {
     disposed = true
+    stopWheelGuard?.()
+    stopWheelGuard = undefined
     pending?.dispose()
     pending = undefined
     stopThemeObserver?.()

@@ -527,8 +527,9 @@ export function createProviderConnections() {
     setShowAdd(true)
     queueMicrotask(() => {
       if (formOccurrence !== occurrence || providerScope() !== scope || !refs.providerFormApiInput?.isConnected) return
+      refs.providerForm?.scrollIntoView({ block: "nearest" })
       if (document.activeElement === priorFocus || document.activeElement === document.body) {
-        refs.providerFormApiInput.focus()
+        refs.providerFormApiInput.focus({ preventScroll: true })
       }
     })
   }

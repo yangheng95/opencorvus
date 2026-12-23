@@ -218,9 +218,9 @@
   min-height: calc(72px * var(--ui-scale));
 }
 .side-chat-composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
   box-shadow:
-    0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring),
+    0 0 0 calc(3px * var(--ui-scale)) color-mix(in srgb, var(--accent-ring) 64%, transparent),
     var(--shadow-composer),
     var(--surface-highlight-bevel);
 }
@@ -237,6 +237,15 @@
 .side-chat-composer__actions > span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+}
+.side-chat-composer__send.oc-button:disabled {
+  --oc-button-border: 0 solid transparent;
+  --oc-button-bg: color-mix(in srgb, var(--text-strong) 10%, transparent);
+  --oc-button-color: var(--text-muted);
+
+  opacity: var(--ui-opacity-full);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 .side-chat-status {
   display: flex;

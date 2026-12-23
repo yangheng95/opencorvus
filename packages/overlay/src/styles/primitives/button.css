@@ -248,26 +248,26 @@
 /* Flat-redesign 2026-05-04 (rule §2.2 C): hover/focus does not flip
  * border-color. Background tint alone carries the affordance — the
  * shared non-solid controls without adding a second border signal. */
-.oc-button:not([data-tone="danger"]):not([data-variant="solid"]):hover,
+.oc-button:not([data-tone="danger"]):not([data-variant="solid"]):not(:disabled):not([aria-disabled="true"]):hover,
 .oc-button:not([data-tone="danger"]):not([data-variant="solid"]):focus-visible {
   --oc-button-bg: var(--hover-wash);
 }
 
-.oc-button[data-variant="outline"]:not([data-tone="danger"]):hover,
+.oc-button[data-variant="outline"]:not([data-tone="danger"]):not(:disabled):not([aria-disabled="true"]):hover,
 .oc-button[data-variant="outline"]:not([data-tone="danger"]):focus-visible {
   --oc-button-bg: var(--subtle-3);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-shadow: none;
 }
 
-.oc-button[data-variant="outline"][data-chrome="context-disclosure"]:hover,
+.oc-button[data-variant="outline"][data-chrome="context-disclosure"]:not(:disabled):not([aria-disabled="true"]):hover,
 .oc-button[data-variant="outline"][data-chrome="context-disclosure"]:focus-visible {
   --oc-button-bg: var(--subtle-3);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-shadow: none;
 }
 
-.oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"]:hover,
+.oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"]:not(:disabled):not([aria-disabled="true"]):hover,
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"]:focus-visible {
   --oc-button-bg: transparent;
   --oc-button-border: 0 solid transparent;
@@ -275,7 +275,7 @@
   --oc-button-shadow: none;
 }
 
-.oc-button[data-variant="ghost"][data-chrome="text-disclosure"]:hover,
+.oc-button[data-variant="ghost"][data-chrome="text-disclosure"]:not(:disabled):not([aria-disabled="true"]):hover,
 .oc-button[data-variant="ghost"][data-chrome="text-disclosure"]:focus-visible {
   --oc-button-bg: transparent;
   --oc-button-border: 0 solid transparent;
@@ -303,23 +303,23 @@
   --oc-button-shadow: none;
 }
 
-.oc-button[data-variant="solid"][data-tone="neutral"]:hover,
-.oc-button[data-variant="solid"][data-tone="neutral"]:focus-visible {
+.oc-button[data-variant="solid"][data-tone="neutral"]:not(:disabled):not([aria-disabled="true"]):hover,
+.oc-button[data-variant="solid"][data-tone="neutral"]:not(:disabled):not([aria-disabled="true"]):focus-visible {
   --oc-button-bg: color-mix(in srgb, var(--text-strong) 86%, var(--surface));
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 86%, var(--surface));
   --oc-button-color: var(--text-on-strong);
 }
 
-.oc-button[data-variant="solid"][data-tone="accent"]:hover,
-.oc-button[data-variant="solid"][data-tone="accent"]:focus-visible {
+.oc-button[data-variant="solid"][data-tone="accent"]:not(:disabled):not([aria-disabled="true"]):hover,
+.oc-button[data-variant="solid"][data-tone="accent"]:not(:disabled):not([aria-disabled="true"]):focus-visible {
   --oc-button-bg: var(--accent-hover);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-accent);
   --oc-button-shadow: none;
 }
 
-.oc-button[data-variant="solid"][data-tone="danger"]:hover,
-.oc-button[data-variant="solid"][data-tone="danger"]:focus-visible {
+.oc-button[data-variant="solid"][data-tone="danger"]:not(:disabled):not([aria-disabled="true"]):hover,
+.oc-button[data-variant="solid"][data-tone="danger"]:not(:disabled):not([aria-disabled="true"]):focus-visible {
   --oc-button-bg: var(--danger-fill-hover);
 }
 
@@ -347,13 +347,23 @@
 
 .oc-button:disabled,
 .oc-button[aria-disabled="true"] {
-  cursor: default;
+  cursor: not-allowed;
   opacity: var(--ui-opacity-disabled);
+}
+
+.oc-button[data-variant="solid"]:disabled,
+.oc-button[data-variant="solid"][aria-disabled="true"] {
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-color: var(--text-muted);
+  --oc-button-shadow: none;
+
+  opacity: var(--ui-opacity-subtle);
 }
 
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"]:disabled,
 .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"][aria-disabled="true"] {
-  opacity: var(--ui-opacity-subtle);
+  opacity: var(--ui-opacity-faint);
 }
 
 /* Progressive collections share one quiet text action after the initially

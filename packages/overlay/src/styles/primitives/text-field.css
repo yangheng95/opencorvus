@@ -2,6 +2,8 @@
   --oc-text-field-height: var(--oc-density-control-height);
   --oc-text-field-padding-x: var(--ui-gap-lg);
   --oc-text-field-surface: var(--surface-inset);
+  --oc-text-field-border: transparent;
+  --oc-text-field-border-hover: var(--border);
 
   display: flex;
   min-width: 0;
@@ -31,7 +33,7 @@
   -webkit-appearance: none;
   width: 100%;
   min-width: 0;
-  border: var(--oc-border-width) solid transparent;
+  border: var(--oc-border-width) solid var(--oc-text-field-border);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   color: var(--text-strong);
@@ -48,7 +50,7 @@
 
 .oc-text-field__input:hover:not(:disabled):not(:focus-visible),
 .oc-text-field__textarea:hover:not(:disabled):not(:focus-visible) {
-  border-color: var(--border);
+  border-color: var(--oc-text-field-border-hover);
 }
 
 .oc-text-field[data-variant="multiline"] {
@@ -67,7 +69,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
+  padding: 0;
   font-size: var(--ui-font-reading);
   line-height: var(--ui-line-height-normal);
 }
@@ -156,7 +158,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: 0 var(--ui-gap-md);
-  border: var(--oc-border-width) solid transparent;
+  border: var(--oc-border-width) solid var(--oc-text-field-border);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   box-shadow: none;
@@ -166,9 +168,20 @@
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.oc-text-field[data-variant="search"]:hover:not(:focus-within),
-.oc-text-field[data-variant="group"]:hover:not(:focus-within) {
-  border-color: var(--border);
+.oc-text-field[data-variant="search"]:hover:not([data-disabled]):not(:focus-within),
+.oc-text-field[data-variant="group"]:hover:not([data-disabled]):not(:focus-within) {
+  border-color: var(--oc-text-field-border-hover);
+}
+
+.oc-text-field[data-variant="search"][data-disabled],
+.oc-text-field[data-variant="group"][data-disabled] {
+  cursor: not-allowed;
+  opacity: var(--ui-opacity-disabled);
+}
+
+.oc-text-field[data-variant="search"][data-disabled] .oc-text-field__input,
+.oc-text-field[data-variant="group"][data-disabled] .oc-text-field__input {
+  opacity: var(--ui-opacity-full);
 }
 
 .oc-text-field[data-variant="search"]:focus-within {

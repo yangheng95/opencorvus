@@ -14,6 +14,49 @@ export function artifactNetworkMatchingIDs(payload: ArtifactNetworkPayload, quer
   ])).map((node) => node.id))
 }
 
+export type NetworkViewportSize = { width: number; height: number }
+export type NetworkViewportTransform = { pan: { x: number; y: number }; zoom: number }
+
+/** Project a custom pan/zoom viewport onto a resized host while keeping the same model focal area visible. */
+export function projectNetworkViewport(input: {
+  pan: { x: number; y: number }
+  zoom: number
+  from: NetworkViewportSize
+  to: NetworkViewportSize
+  minZoom: number
+  maxZoom: number
+}): NetworkViewportTransform {
+  const { pan, zoom, from, to, minZoom, maxZoom } = input
+  if (
+    !Number.isFinite(zoom) ||
+    zoom <= 0 ||
+    !Number.isFinite(from.width) ||
+    !Number.isFinite(from.height) ||
+    !Number.isFinite(to.width) ||
+    !Number.isFinite(to.height) ||
+    from.width <= 0 ||
+    from.height <= 0 ||
+    to.width <= 0 ||
+    to.height <= 0
+  ) {
+    return { pan: { x: pan.x, y: pan.y }, zoom }
+  }
+  if (from.width === to.width && from.height === to.height) {
+    return { pan: { x: pan.x, y: pan.y }, zoom }
+  }
+  const centerModelX = (from.width / 2 - pan.x) / zoom
+  const centerModelY = (from.height / 2 - pan.y) / zoom
+  const scale = Math.min(to.width / from.width, to.height / from.height)
+  const nextZoom = Math.min(maxZoom, Math.max(minZoom, zoom * scale))
+  return {
+    zoom: nextZoom,
+    pan: {
+      x: to.width / 2 - centerModelX * nextZoom,
+      y: to.height / 2 - centerModelY * nextZoom,
+    },
+  }
+}
+
 /** Graph data is mutable presentation state; the published payload owns exports. */
 export function artifactNetworkElements(payload: ArtifactNetworkPayload): ElementDefinition[] {
   return [

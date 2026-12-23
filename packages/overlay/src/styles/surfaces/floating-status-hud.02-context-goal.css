@@ -478,8 +478,8 @@
 }
 
 .oc-goal-pill:disabled {
-  opacity: 0.52;
-  cursor: default;
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
 }
 
 .oc-goal-pill:disabled:hover {
@@ -548,7 +548,7 @@
     color var(--ui-duration-fast) ease;
 }
 
-.oc-goal-popover__icon-btn:hover,
+.oc-goal-popover__icon-btn:hover:not(:disabled),
 .oc-goal-popover__icon-btn:focus-visible,
 .oc-goal-popover__icon-btn[aria-pressed="true"] {
   background: var(--hover-wash);
@@ -560,8 +560,8 @@
 }
 
 .oc-goal-popover__icon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
 }
 
 .oc-goal-popover__body {

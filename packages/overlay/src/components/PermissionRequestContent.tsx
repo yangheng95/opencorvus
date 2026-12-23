@@ -59,7 +59,7 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
       </span>
       <span class="permission-request__title">{title()}</span>
       <span class="permission-request__effect">{label()}</span>
-      <Show when={requestedMode()}>{(mode) => <span class="permission-request__label">{mode()}</span>}</Show>
+      <Show when={requestedMode()}>{(mode) => <span class="permission-request__mode">{mode()}</span>}</Show>
     </>
   )
   const DetailsContent = () => (

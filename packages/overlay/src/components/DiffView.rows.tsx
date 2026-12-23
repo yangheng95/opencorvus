@@ -2,7 +2,13 @@ import { allowsMotion } from "../utils/motion"
 import { createEffect, createSignal, For, on, Show, type JSX } from "solid-js"
 import { VList } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
-import { LONG_DIFF_RUN, type InlineDiffSegment, type RichDiffLine, type SplitDiffRow } from "../utils/inline-diff"
+import {
+  LONG_DIFF_RUN,
+  resolveUnifiedDiffLineCells,
+  type InlineDiffSegment,
+  type RichDiffLine,
+  type SplitDiffRow,
+} from "../utils/inline-diff"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -19,6 +25,7 @@ export interface ActiveLineCommentTarget {
   line: number
   side: "before" | "after"
   lineText: string
+  trigger?: HTMLButtonElement
 }
 
 function InlineCommentComposer(props: {
@@ -137,11 +144,7 @@ export function DiffLineRow(props: {
     const num = numericLine()
     return num ? `u:${commentSide()}:${num}` : ""
   }
-  const openableLine = () => {
-    const raw = props.line.right || props.line.left
-    const parsed = Number.parseInt(String(raw ?? ""), 10)
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
-  }
+  const lineCells = () => resolveUnifiedDiffLineCells(props.line)
   const isCommenting = () => Boolean(commentKey() && props.activeCommentKey === commentKey())
 
   return (
@@ -151,6 +154,7 @@ export function DiffLineRow(props: {
         data-kind={props.line.kind}
         data-hunk={props.line.hunkIndex}
         data-active-hunk={props.activeHunk ? "true" : undefined}
+        data-commenting={isCommenting() ? "true" : undefined}
       >
         <div class="diff-gutter">
           <Show
@@ -166,14 +170,16 @@ export function DiffLineRow(props: {
                   type="button"
                   class="diff-gutter__comment-btn"
                   data-ui="diff-line-comment-trigger"
+                  data-comment-key={commentKey()}
                   title={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
                   aria-label={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
-                  onClick={() =>
+                  onClick={(event) =>
                     props.onStartComment?.({
                       key: commentKey(),
                       line: lineNum(),
                       side: commentSide(),
                       lineText: props.line.text,
+                      trigger: event.currentTarget,
                     })
                   }
                 >
@@ -183,9 +189,8 @@ export function DiffLineRow(props: {
             )}
           </Show>
         </div>
-        <div class="diff-num">{props.line.left}</div>
         <div class="diff-num">
-          <Show when={props.onOpenLine && openableLine()} fallback={props.line.right}>
+          <Show when={props.onOpenLine && lineCells().leftOpenLine} fallback={lineCells().leftLabel}>
             {(lineNum) => (
               <button
                 type="button"
@@ -194,7 +199,22 @@ export function DiffLineRow(props: {
                 title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
                 onClick={(event) => props.onOpenLine?.(lineNum(), event.altKey ? { split: true } : undefined)}
               >
-                {props.line.right || props.line.left}
+                {lineCells().leftLabel}
+              </button>
+            )}
+          </Show>
+        </div>
+        <div class="diff-num">
+          <Show when={props.onOpenLine && lineCells().rightOpenLine} fallback={lineCells().rightLabel}>
+            {(lineNum) => (
+              <button
+                type="button"
+                class="diff-num-btn"
+                data-ui="diff-open-line"
+                title={t("diff.open_line_in_editor", { line: lineNum().toLocaleString(localeTag()) })}
+                onClick={(event) => props.onOpenLine?.(lineNum(), event.altKey ? { split: true } : undefined)}
+              >
+                {lineCells().rightLabel}
               </button>
             )}
           </Show>
@@ -258,7 +278,12 @@ export function SplitDiffRowView(props: {
         data-hunk={props.row.hunkIndex}
         data-active-hunk={props.activeHunk ? "true" : undefined}
       >
-        <div class="diff-split-cell" data-side="left" data-kind={left()?.kind ?? "empty"}>
+        <div
+          class="diff-split-cell"
+          data-side="left"
+          data-kind={left()?.kind ?? "empty"}
+          data-commenting={leftKey() && props.activeCommentKey === leftKey() ? "true" : undefined}
+        >
           <div class="diff-num">
             <Show when={props.onOpenLine && leftNum()} fallback={left()?.left ?? ""}>
               {(num) => (
@@ -283,14 +308,16 @@ export function SplitDiffRowView(props: {
                     type="button"
                     class="diff-gutter__comment-btn"
                     data-ui="diff-line-comment-trigger"
+                    data-comment-key={leftKey()}
                     title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
                     aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
-                    onClick={() =>
+                    onClick={(event) =>
                       props.onStartComment?.({
                         key: leftKey(),
                         line: num(),
                         side: "before",
                         lineText: left()?.text ?? "",
+                        trigger: event.currentTarget,
                       })
                     }
                   >
@@ -304,7 +331,12 @@ export function SplitDiffRowView(props: {
             <Show when={left()}>{(line) => <DiffCodeSegments line={line()} />}</Show>
           </div>
         </div>
-        <div class="diff-split-cell" data-side="right" data-kind={right()?.kind ?? "empty"}>
+        <div
+          class="diff-split-cell"
+          data-side="right"
+          data-kind={right()?.kind ?? "empty"}
+          data-commenting={rightKey() && props.activeCommentKey === rightKey() ? "true" : undefined}
+        >
           <div class="diff-num">
             <Show when={props.onOpenLine && rightNum()} fallback={right()?.right ?? ""}>
               {(num) => (
@@ -329,14 +361,16 @@ export function SplitDiffRowView(props: {
                     type="button"
                     class="diff-gutter__comment-btn"
                     data-ui="diff-line-comment-trigger"
+                    data-comment-key={rightKey()}
                     title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
                     aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
-                    onClick={() =>
+                    onClick={(event) =>
                       props.onStartComment?.({
                         key: rightKey(),
                         line: num(),
                         side: "after",
                         lineText: right()?.text ?? "",
+                        trigger: event.currentTarget,
                       })
                     }
                   >

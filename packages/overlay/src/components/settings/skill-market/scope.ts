@@ -17,6 +17,7 @@ export function createResourceScope(props: ResourceProps, mode: ExtensionPanelMo
     mcpList?: HTMLDivElement
     skillInstallTrigger?: HTMLButtonElement
     skillInstallForm?: HTMLFormElement
+    skillInstallValueInput?: HTMLInputElement
     skillProjectScopeTrigger?: HTMLElement
     mcpProjectScopeTrigger?: HTMLElement
     mcpAddTrigger?: HTMLButtonElement

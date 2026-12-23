@@ -136,6 +136,13 @@
   box-shadow: var(--shadow-pill);
 }
 
+.msg-artifact-timeline .vis-item.vis-range .vis-item-content {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .msg-artifact-timeline .vis-item.vis-selected,
 .msg-artifact-timeline .vis-item.vis-point.vis-selected {
   border-color: var(--accent-ring);
@@ -269,6 +276,8 @@
   max-height: calc(520px * var(--ui-scale));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
   color: var(--text);
   background: var(--surface);
 }

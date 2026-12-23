@@ -146,6 +146,7 @@
   width: 100%;
   min-height: calc(42px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-md);
+  text-align: start;
 }
 
 .composer-reference-option[data-read-only="true"] {
@@ -172,6 +173,8 @@
 
 .composer-reference-option[data-reference-kind="action"] {
   margin-top: var(--ui-gap-xs);
+  justify-content: flex-start;
+  text-align: start;
 }
 
 .composer-reference-option[data-reference-kind="action"] .composer-reference-option-selection {
@@ -338,14 +341,13 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
   box-shadow: none;
   transition:
     background-color var(--ui-duration-base) var(--ui-timing-standard),
     color var(--ui-duration-base) var(--ui-timing-standard);
 }
 
-.composer-model-selector .oc-button[data-ui="composer-model-selector-trigger"]:is(:hover, :focus-visible) {
+.composer-model-selector .oc-button[data-ui="composer-model-selector-trigger"]:not(:disabled):is(:hover, :focus-visible) {
   --oc-button-bg: var(--ui-list-hover-bg);
 }
 

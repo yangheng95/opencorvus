@@ -700,8 +700,8 @@
   color: var(--warn);
 }
 
-.oc-menu-item[data-ui="task-row-cancel"]:is(:hover, [data-highlighted], :focus-visible),
-.oc-menu-item[data-ui="work-row-stop"]:is(:hover, [data-highlighted], :focus-visible) {
+.oc-menu-item[data-ui="task-row-cancel"]:not([data-disabled]):not(:disabled):is(:hover, [data-highlighted], :focus-visible),
+.oc-menu-item[data-ui="work-row-stop"]:not([data-disabled]):not(:disabled):is(:hover, [data-highlighted], :focus-visible) {
   background: color-mix(in srgb, var(--warn) 9%, transparent);
   color: var(--warn);
 }

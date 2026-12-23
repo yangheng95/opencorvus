@@ -215,6 +215,62 @@ export function highlightLineSegments(
   return segments
 }
 
+const DEFAULT_LEADING_MATCH_CONTEXT = 18
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff
+}
+
+function chooseLeadingWindowStart(text: string, target: number): number {
+  const minStart = Math.max(1, target - 4)
+  const maxStart = Math.min(text.length - 1, target + 4)
+  for (let offset = 0; offset <= 4; offset++) {
+    for (const candidate of offset === 0 ? [target] : [target - offset, target + offset]) {
+      if (candidate < minStart || candidate > maxStart) continue
+      const prev = text[candidate - 1] ?? ""
+      if (/[\s([{.:,/\\=]/.test(prev)) return candidate
+    }
+  }
+  return target
+}
+
+/**
+ * Trim leading indentation and long unmatched prefixes before the first match so
+ * search hits and replacement previews stay visible in narrow dock panels.
+ */
+export function windowHighlightSegments(
+  segments: readonly HighlightSegment[],
+  maxLeadingContext = DEFAULT_LEADING_MATCH_CONTEXT,
+): HighlightSegment[] {
+  if (segments.length === 0) return []
+  const firstMatchIndex = segments.findIndex((segment) => segment.matched)
+  if (firstMatchIndex < 0) {
+    const joined = segments.map((segment) => segment.text).join("").trimStart()
+    return joined ? [{ text: joined, matched: false }] : []
+  }
+
+  const rawLeading = segments
+    .slice(0, firstMatchIndex)
+    .map((segment) => segment.text)
+    .join("")
+    .trimStart()
+  const tail = segments.slice(firstMatchIndex)
+  if (!rawLeading) return [...tail]
+
+  const budget = Math.max(8, maxLeadingContext)
+  if (rawLeading.length <= budget) {
+    return [{ text: rawLeading, matched: false }, ...tail]
+  }
+
+  const keep = Math.max(8, budget - 2)
+  let start = chooseLeadingWindowStart(rawLeading, rawLeading.length - keep)
+  while (start < rawLeading.length && isLowSurrogate(rawLeading.charCodeAt(start))) {
+    start += 1
+  }
+  const kept = rawLeading.slice(start).trimStart()
+  return [{ text: `…${kept}`, matched: false }, ...tail]
+}
+
 type ReplaceScope = Readonly<{ directory: string; selectionEpoch: number; authority: ApiAuthority }>
 type OwnsPlan = (scope: ReplaceScope) => boolean
 type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" | "regex" | "wholeWord" | "glob"> & {

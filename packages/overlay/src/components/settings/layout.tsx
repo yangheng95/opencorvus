@@ -9,7 +9,7 @@
  * use SettingsDetailSection/SettingsSurface. Both share radius, border,
  * spacing, typography, and interaction tokens.
  */
-import { For, Show, mergeProps, splitProps } from "solid-js"
+import { For, Show, children, mergeProps, splitProps } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { JSX } from "solid-js"
 
@@ -85,21 +85,26 @@ export function SettingsSectionHeader(props: {
   description?: JSX.Element
   actions?: JSX.Element
 }): JSX.Element {
+  // Resolve each JSX slot once so conditional guards never construct detached
+  // duplicate subtrees (which would leak effects and clobber caller refs).
+  const title = children(() => props.title)
+  const description = children(() => props.description)
+  const actions = children(() => props.actions)
   return (
-    <Show when={props.title || props.description || props.actions}>
+    <Show when={title() || description() || actions()}>
       <header class="s-section-head">
-        <Show when={props.title || props.description}>
+        <Show when={title() || description()}>
           <div class="s-section-copy">
-            <Show when={props.title}>
-              <h2 class="s-section-title">{props.title}</h2>
+            <Show when={title()}>
+              <h2 class="s-section-title">{title()}</h2>
             </Show>
-            <Show when={props.description}>
-              <div class="s-section-description">{props.description}</div>
+            <Show when={description()}>
+              <div class="s-section-description">{description()}</div>
             </Show>
           </div>
         </Show>
-        <Show when={props.actions}>
-          <div class="s-section-actions">{props.actions}</div>
+        <Show when={actions()}>
+          <div class="s-section-actions">{actions()}</div>
         </Show>
       </header>
     </Show>
@@ -164,6 +169,13 @@ export function SettingsRow(props: SettingsRowProps): JSX.Element {
     "class",
   ])
   const merged = mergeProps({ align: "start" as const, as: "div" as const, interactive: false }, local)
+  const leading = children(() => (merged.customContent ? undefined : merged.leading))
+  const title = children(() => (merged.customContent ? undefined : merged.title))
+  const desc = children(() => (merged.customContent ? undefined : merged.desc))
+  const meta = children(() => (merged.customContent ? undefined : merged.meta))
+  const value = children(() => (merged.customContent ? undefined : merged.value))
+  const actions = children(() => (merged.customContent ? undefined : merged.actions))
+  const body = children(() => merged.children)
   return (
     <Dynamic
       component={merged.as}
@@ -174,37 +186,37 @@ export function SettingsRow(props: SettingsRowProps): JSX.Element {
       title={merged.nativeTitle}
       data-align={merged.align === "center" ? "center" : undefined}
       data-interactive={merged.interactive ? "true" : undefined}
-      data-value-row={merged.value !== undefined ? "true" : undefined}
+      data-value-row={value() !== undefined ? "true" : undefined}
     >
       <Show
         when={merged.customContent}
         fallback={
           <>
-            <Show when={merged.leading}>
-              <span class="s-row-leading">{merged.leading}</span>
+            <Show when={leading()}>
+              <span class="s-row-leading">{leading()}</span>
             </Show>
             <div class="s-row-main">
-              <Show when={merged.title}>
-                <span class="s-row-title">{merged.title}</span>
+              <Show when={title()}>
+                <span class="s-row-title">{title()}</span>
               </Show>
-              <Show when={merged.children}>{merged.children}</Show>
-              <Show when={merged.desc}>
-                <span class="s-row-desc">{merged.desc}</span>
+              <Show when={body()}>{body()}</Show>
+              <Show when={desc()}>
+                <span class="s-row-desc">{desc()}</span>
               </Show>
-              <Show when={merged.meta}>
-                <span class="s-row-meta">{merged.meta}</span>
+              <Show when={meta()}>
+                <span class="s-row-meta">{meta()}</span>
               </Show>
             </div>
-            <Show when={merged.value !== undefined}>
-              <div class="s-row-value">{merged.value}</div>
+            <Show when={value() !== undefined}>
+              <div class="s-row-value">{value()}</div>
             </Show>
-            <Show when={merged.actions}>
-              <div class="s-row-actions">{merged.actions}</div>
+            <Show when={actions()}>
+              <div class="s-row-actions">{actions()}</div>
             </Show>
           </>
         }
       >
-        {merged.children}
+        {body()}
       </Show>
     </Dynamic>
   )

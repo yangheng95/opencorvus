@@ -191,6 +191,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                 <div class="changes-status-strip">
                   <div class="changes-status-filter-group">
                     <SegmentedControl<ChangeStatusFilter>
+                      size="sm"
                       options={statusFilterOptions()}
                       value={statusFilter()}
                       onChange={setStatusFilter}
@@ -200,7 +201,6 @@ export function FileChangesView(props: FileChangesViewProps) {
                       itemAttributes={(option) => ({
                         "data-ui": "file-changes-status-filter-option",
                         "data-status": option.value,
-                        "data-size": "sm",
                       })}
                     />
                   </div>

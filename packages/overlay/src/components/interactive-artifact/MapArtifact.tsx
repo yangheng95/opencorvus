@@ -15,6 +15,7 @@ import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme, requiredThemeColor } from "./theme-color"
+import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 
 type MapPayload = Extract<InteractiveArtifactPayload, { renderer: "map@1" }>
 type MapFeature = MapPayload["geojson"]["features"][number]
@@ -204,11 +205,13 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
     if (!host) return
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactMapPosition(owner.id, owner.authority)
+    const stopWheelGuard = attachArtifactWheelZoomGuard(host)
     fitted = position ? Boolean(position.fitted) : true
     let initialized = false
     let lastWidth = Math.round(host.getBoundingClientRect().width)
     let lastHeight = Math.round(host.getBoundingClientRect().height)
     onCleanup(() => {
+      stopWheelGuard()
       stopThemeObserver?.()
       resizeObserver?.disconnect()
       activeDetail?.popup.remove()

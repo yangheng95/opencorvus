@@ -10,8 +10,9 @@
 // CSS: src/styles/primitives/section.css
 // Migration target: Step 9.E — Board / FilesSection / GoalGroup sections.
 
-import { type JSX, splitProps, Show } from "solid-js"
+import { type JSX, splitProps } from "solid-js"
 import { Disclosure } from "./Disclosure"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface SectionProps {
   /** Section title displayed in the header. */
@@ -69,22 +70,26 @@ export function Section(rawProps: SectionProps) {
       {...rest}
     >
       <Disclosure.Trigger class="oc-section__head" indicatorPosition={local.indicatorPosition}>
-        <Show when={local.icon}>
-          <span class="oc-section__icon" aria-hidden="true">
-            {local.icon}
-          </span>
-        </Show>
+        <ResolvedSlot slot={local.icon}>
+          {(content) => (
+            <span class="oc-section__icon" aria-hidden="true">
+              {content()}
+            </span>
+          )}
+        </ResolvedSlot>
         <span class="oc-section__title">{local.title}</span>
-        <Show when={local.badge !== undefined && local.badge !== null && local.badge !== ""}>
-          <span
-            class="oc-section__badge"
-            id={local.badgeId}
-            data-tone={local.badgeTone}
-            data-variant={local.badgeVariant}
-          >
-            {local.badge}
-          </span>
-        </Show>
+        <ResolvedSlot slot={local.badge}>
+          {(content) => (
+            <span
+              class="oc-section__badge"
+              id={local.badgeId}
+              data-tone={local.badgeTone}
+              data-variant={local.badgeVariant}
+            >
+              {content()}
+            </span>
+          )}
+        </ResolvedSlot>
       </Disclosure.Trigger>
       <Disclosure.Content class="oc-section__body" id={local.bodyId}>
         {local.children}

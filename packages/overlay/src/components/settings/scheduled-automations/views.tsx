@@ -19,6 +19,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl"
 import { SelectControl } from "../../ui/SelectControl"
 import { TextField } from "../../ui/TextField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { ScheduledCalendarField } from "../ScheduledCalendarField"
 import {
   type AutomationModelOption, type AutomationProjectOption, projectChoiceLabel, projectChoiceDirectory,
@@ -537,7 +538,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                   </Show>
                 }
               >
-                <form class="automation-form" onSubmit={(event) => void submitForm(event)}>
+                <form
+                  class="automation-form"
+                  onKeyDown={(event) => handleInlineFormEscape(event, cancelForm, Boolean(busyAction()))}
+                  onSubmit={(event) => void submitForm(event)}
+                >
                 <Button
                   type="button"
                   class="automation-back"
@@ -781,6 +786,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                       <TextField.Root class={preset() === "weekly" ? undefined : "automation-field-wide"}>
                         <TextField.Label>{t("automations.time_zone")}</TextField.Label>
                         <ComboboxControl
+                          presentation="popup"
                           options={timeZoneOptions()}
                           value={selectedTimeZoneOption()}
                           onChange={(option) => {
@@ -792,18 +798,15 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                           optionValue="value"
                           optionTextValue="label"
                           optionLabel="label"
+                          placeholder={t("automations.time_zone_help")}
                           defaultFilter={matchesAutomationTimeZone}
                           allowsEmptyCollection
-                          emptyContent={<div class="oc-combobox-empty" role="status">{t("automations.time_zone_empty")}</div>}
+                          emptyContent={t("automations.time_zone_empty")}
                           disallowEmptySelection
                           closeOnSelection
-                          class="automation-time-zone-combobox"
-                          controlClass="automation-time-zone-control"
-                          inputClass="automation-time-zone-input"
-                          listboxClass="automation-time-zone-list"
-                          optionClass="automation-time-zone-option"
                           inputID="automation-time-zone"
                           listboxID="automation-time-zone-options"
+                          inputDataUI="automation-time-zone"
                           ariaLabel={t("automations.time_zone")}
                           renderOptionLabel={(option) => option.label}
                         />

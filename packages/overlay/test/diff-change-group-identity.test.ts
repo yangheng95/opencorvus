@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
+import enUS from "../src/i18n/en-US.json"
+import zhCN from "../src/i18n/zh-CN.json"
 import { changeGroupIdentity, immutableBuildChangeGroups, type ChangeGroup } from "../src/services/diff"
-import { mergeChangeGroups } from "../src/utils/file-change-summary"
+import { changeGroupLabel, mergeChangeGroups } from "../src/utils/file-change-summary"
+import { getLocale, setLocale, setLocaleData } from "../src/utils/i18n"
 
 const initial: ChangeGroup = {
   id: "observed-group",
@@ -143,4 +146,27 @@ test("concurrent build observations over the exact same git interval deduplicate
     ],
   })
   expect(groups[1].changes[0].file).toBe("src/main.ts")
+})
+
+test("changeGroupLabel localizes built-in agent roles and preserves custom squad agent identities", async () => {
+  const previousLocale = getLocale()
+  setLocaleData("en-US", enUS)
+  setLocaleData("zh-CN", zhCN)
+  try {
+    await setLocale("en-US")
+    expect(changeGroupLabel({ ...initial, agentID: "chat" })).toBe("Tool edits · Assistant")
+    expect(changeGroupLabel({ ...initial, agentID: "coding" })).toBe("Tool edits · Build")
+    expect(changeGroupLabel({ ...initial, agentID: "literature-landscape-reviewer" })).toBe(
+      "Tool edits · literature-landscape-reviewer",
+    )
+
+    await setLocale("zh-CN")
+    expect(changeGroupLabel({ ...initial, agentID: "chat" })).toBe("工具编辑 · 助手")
+    expect(changeGroupLabel({ ...initial, agentID: "coding" })).toBe("工具编辑 · 构建")
+    expect(changeGroupLabel({ ...initial, agentID: "literature-landscape-reviewer" })).toBe(
+      "工具编辑 · literature-landscape-reviewer",
+    )
+  } finally {
+    await setLocale(previousLocale)
+  }
 })

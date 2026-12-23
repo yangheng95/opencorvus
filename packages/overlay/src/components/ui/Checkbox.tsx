@@ -1,6 +1,7 @@
 import * as KobalteCheckbox from "@kobalte/core/checkbox"
 import { createUniqueId, Show, splitProps, type ComponentProps, type JSX } from "solid-js"
 import { Icon } from "./Icon"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface CheckboxProps extends Omit<ComponentProps<typeof KobalteCheckbox.Root>, "children"> {
   inputID?: string
@@ -27,9 +28,9 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
           <Icon name="check" size="compact" />
         </KobalteCheckbox.Indicator>
       </KobalteCheckbox.Control>
-      <Show when={local.children !== undefined}>
-        <KobalteCheckbox.Label class="oc-checkbox-label">{local.children}</KobalteCheckbox.Label>
-      </Show>
+      <ResolvedSlot slot={local.children}>
+        {(content) => <KobalteCheckbox.Label class="oc-checkbox-label">{content()}</KobalteCheckbox.Label>}
+      </ResolvedSlot>
       <Show when={local.description}>
         <KobalteCheckbox.Description as="label" for={inputID()} class="oc-checkbox-description">
           {local.description}

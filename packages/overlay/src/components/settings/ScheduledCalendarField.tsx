@@ -8,6 +8,7 @@ import { normalizeProps, useMachine } from "@zag-js/solid"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
+import { ListboxItem, ListboxRoot } from "../ui/Listbox"
 import { Popover } from "../ui/Popover"
 
 interface ScheduledCalendarFieldProps {
@@ -164,6 +165,12 @@ function ScheduledTemporalSegments(props: {
 const clockHours = Array.from({ length: 24 }, (_, hour) => clockAnchor.set({ hour }).toDate("UTC"))
 const clockMinutes = Array.from({ length: 60 }, (_, minute) => minute)
 
+interface ClockChoiceOption {
+  key: string
+  value: number
+  label: string
+}
+
 function ScheduledClockPicker(props: {
   readChoice: () => ClockChoice
   disabled: boolean
@@ -173,8 +180,20 @@ function ScheduledClockPicker(props: {
   const [open, setOpen] = createSignal(false)
   const [hour, setHour] = createSignal<number>()
   const [minute, setMinute] = createSignal<number>()
+  let hourListEl: HTMLUListElement | undefined
+  let minuteListEl: HTMLUListElement | undefined
   const hourFormatter = createMemo(() => new Intl.DateTimeFormat(localeTag(), { hour: "numeric", timeZone: "UTC" }))
   const minuteFormatter = createMemo(() => new Intl.NumberFormat(localeTag(), { minimumIntegerDigits: 2 }))
+  const hourOptions = createMemo<ClockChoiceOption[]>(() =>
+    clockHours.map((date, value) => ({ key: String(value), value, label: hourFormatter().format(date) })),
+  )
+  const minuteOptions = createMemo<ClockChoiceOption[]>(() =>
+    clockMinutes.map((value) => ({ key: String(value), value, label: minuteFormatter().format(value) })),
+  )
+
+  const scrollSelectedIntoView = (list: HTMLUListElement | undefined) => {
+    list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center", inline: "nearest" })
+  }
 
   return (
     <Popover.Root placement="bottom-end" gutter={8} fitViewport open={open()} onOpenChange={(nextOpen) => {
@@ -182,6 +201,10 @@ function ScheduledClockPicker(props: {
         const choice = props.readChoice()
         setHour(choice.hour)
         setMinute(choice.minute)
+        queueMicrotask(() => {
+          scrollSelectedIntoView(hourListEl)
+          scrollSelectedIntoView(minuteListEl)
+        })
       }
       setOpen(nextOpen)
     }}>
@@ -193,22 +216,68 @@ function ScheduledClockPicker(props: {
         <Popover.Content class="automation-clock-popover" aria-labelledby={`${id}-title`}>
           <strong id={`${id}-title`}>{t("automations.clock.label")}</strong>
           <div class="automation-clock-choices">
-            <label>
-              <span>{t("automations.calendar.segment.hour")}</span>
-              <select size={5} onChange={(event) => setHour(Number(event.currentTarget.value))}>
-                <Index each={clockHours}>
-                  {(date, value) => <option value={value} selected={hour() === value}>{hourFormatter().format(date())}</option>}
-                </Index>
-              </select>
-            </label>
-            <label>
-              <span>{t("automations.calendar.segment.minute")}</span>
-              <select size={5} onChange={(event) => setMinute(Number(event.currentTarget.value))}>
-                <Index each={clockMinutes}>
-                  {(value) => <option value={value()} selected={minute() === value()}>{minuteFormatter().format(value())}</option>}
-                </Index>
-              </select>
-            </label>
+            <div class="automation-clock-column">
+              <span id={`${id}-hour-label`} class="automation-clock-column__label">{t("automations.calendar.segment.hour")}</span>
+              <ListboxRoot<ClockChoiceOption>
+                ref={(el) => { hourListEl = el }}
+                class="automation-clock-listbox"
+                density="default"
+                aria-labelledby={`${id}-hour-label`}
+                options={hourOptions()}
+                optionValue={(item) => item.key}
+                optionTextValue={(item) => item.label}
+                value={hour() !== undefined ? [String(hour())] : []}
+                selectionMode="single"
+                disallowEmptySelection
+                shouldFocusWrap
+                onChange={(keys) => {
+                  const first = [...keys][0]
+                  if (first !== undefined) setHour(Number(first))
+                }}
+                renderItem={(node) => {
+                  const item = node.rawValue as ClockChoiceOption
+                  return (
+                    <ListboxItem item={node} class="automation-clock-option" data-ui="automation-clock-hour-option">
+                      <span>{item.label}</span>
+                      <Show when={hour() === item.value}>
+                        <Icon name="check" size="compact" aria-hidden="true" />
+                      </Show>
+                    </ListboxItem>
+                  )
+                }}
+              />
+            </div>
+            <div class="automation-clock-column">
+              <span id={`${id}-minute-label`} class="automation-clock-column__label">{t("automations.calendar.segment.minute")}</span>
+              <ListboxRoot<ClockChoiceOption>
+                ref={(el) => { minuteListEl = el }}
+                class="automation-clock-listbox"
+                density="default"
+                aria-labelledby={`${id}-minute-label`}
+                options={minuteOptions()}
+                optionValue={(item) => item.key}
+                optionTextValue={(item) => item.label}
+                value={minute() !== undefined ? [String(minute())] : []}
+                selectionMode="single"
+                disallowEmptySelection
+                shouldFocusWrap
+                onChange={(keys) => {
+                  const first = [...keys][0]
+                  if (first !== undefined) setMinute(Number(first))
+                }}
+                renderItem={(node) => {
+                  const item = node.rawValue as ClockChoiceOption
+                  return (
+                    <ListboxItem item={node} class="automation-clock-option" data-ui="automation-clock-minute-option">
+                      <span>{item.label}</span>
+                      <Show when={minute() === item.value}>
+                        <Icon name="check" size="compact" aria-hidden="true" />
+                      </Show>
+                    </ListboxItem>
+                  )
+                }}
+              />
+            </div>
           </div>
           <Button type="button" variant="solid" size="sm" tone="accent" disabled={hour() === undefined || minute() === undefined}
             onClick={() => {

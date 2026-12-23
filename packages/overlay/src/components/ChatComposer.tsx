@@ -150,7 +150,7 @@ export function ChatComposer(props: ChatComposerProps) {
         disabled={!props.conversationActive && (!composerEnabled() || busy())}
       />
       <ComposerPermissionControl disclosure={permissions} disabled={!composerEnabled()} />
-      <ComposerModelSelector disclosure={models} />
+      <ComposerModelSelector disclosure={models} disabled={!composerEnabled()} />
     </div>
   )
 
@@ -445,6 +445,11 @@ export function ChatComposer(props: ChatComposerProps) {
               <ComposerMentionMenu
                 categories={mentionCatalog().categories}
                 options={activeMentionOptions()}
+                catalogCount={
+                  mentionCatalog().skills.length +
+                  mentionCatalog().missionSkills.length +
+                  mentionCatalog().squads.length
+                }
                 selectedKey={selectedMentionOption()?.key ?? ""}
                 error={props.referenceCatalogError}
                 loading={squadMentionLoading()}

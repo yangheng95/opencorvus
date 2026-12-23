@@ -416,7 +416,7 @@ export default function BrowserComputerPanel() {
           align="center"
           actions={
             <SegmentedControl
-              options={captureScopeOptions()}
+              options={captureScopeOptions().map((option) => ({ ...option, disabled: !ready() || saving() }))}
               value={captureScope()}
               ariaLabel={t("automation.computer.scope.label")}
               size="sm"

@@ -98,6 +98,20 @@ function mentionKindForSyntax(syntax: string): ComposerMentionKind | undefined {
   return MENTION_KINDS.find((kind) => COMPOSER_MENTION_SYNTAX[kind] === syntax)
 }
 
+export type ComposerReferenceEmptyState = "loading" | "matches" | "no_matches" | "error_only"
+
+export function resolveComposerReferenceEmptyState(input: {
+  loading: boolean
+  matchCount: number
+  catalogItemCount: number
+  hasError: boolean
+}): ComposerReferenceEmptyState {
+  if (input.matchCount > 0) return "matches"
+  if (input.loading) return "loading"
+  if (input.catalogItemCount > 0 || !input.hasError) return "no_matches"
+  return "error_only"
+}
+
 export function composerMentionSyntax(kind: ComposerMentionKind): string {
   return COMPOSER_MENTION_SYNTAX[kind]
 }

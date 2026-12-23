@@ -336,7 +336,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                 <span class="file-editor-breadcrumb-leaf">{fileTitleLabel()}</span>
                 <Show when={activeBreadcrumbSymbol()}>
                   {(sym) => (
-                    <>
+                    <span class="file-editor-breadcrumb-symbol-group">
                       <span class="file-editor-breadcrumb-sep" aria-hidden="true">›</span>
                       <button
                         type="button"
@@ -349,7 +349,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                         <span class="file-editor-breadcrumb-symbol__kind">{sym().detail || sym().kind}</span>
                         <span class="file-editor-breadcrumb-symbol__name">{sym().name}</span>
                       </button>
-                    </>
+                    </span>
                   )}
                 </Show>
               </nav>

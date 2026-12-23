@@ -1,5 +1,6 @@
 import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js"
 import {
+  resolveComposerReferenceEmptyState,
   type ComposerMentionCategory,
   type ComposerMentionKind,
   type ComposerMentionOption,
@@ -13,6 +14,7 @@ import { ComposerReferenceFeedback } from "./ComposerReferenceFeedback"
 export interface ComposerMentionMenuProps {
   categories: readonly ComposerMentionCategory[]
   options: ComposerMentionOption[]
+  catalogCount?: number
   selectedKey: string
   error?: string
   loading?: boolean
@@ -135,13 +137,20 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
         <Show
           when={groups().length > 0}
           fallback={
-            <div class="composer-mention-empty" data-ui="composer-mention-empty" role="status">
-              {props.loading
-                ? t("expert_squad.loading")
-                : props.error
-                  ? t("chat.references.catalog_unavailable")
-                  : t("chat.mention.empty")}
-            </div>
+            <Show
+              when={
+                resolveComposerReferenceEmptyState({
+                  loading: Boolean(props.loading),
+                  matchCount: groups().length,
+                  catalogItemCount: props.catalogCount ?? props.options.length,
+                  hasError: Boolean(props.error),
+                }) !== "error_only"
+              }
+            >
+              <div class="composer-mention-empty" data-ui="composer-mention-empty" role="status">
+                {props.loading ? t("expert_squad.loading") : t("chat.mention.empty")}
+              </div>
+            </Show>
           }
         >
           <ListboxRoot<ComposerMentionOption, ComposerMentionGroup>

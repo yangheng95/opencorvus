@@ -1,7 +1,7 @@
 import { isImeKeyboardEvent } from "../utils/keyboard"
 import { createMemo, For, Show } from "solid-js"
 import { searchMatchKey } from "../utils/workspace-search-filter"
-import { highlightLineSegments, workspaceMatchCount } from "../services/workspace-search"
+import { highlightLineSegments, windowHighlightSegments, workspaceMatchCount } from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -464,9 +464,11 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               <For each={group.matches}>
                                 {(match) => {
                                   const segments = createMemo(() =>
-                                    highlightLineSegments(
-                                      match.lineText, match.submatches,
-                                      previewLines().get(searchMatchKey(match.path, match.lineNumber, currentDirectory())),
+                                    windowHighlightSegments(
+                                      highlightLineSegments(
+                                        match.lineText, match.submatches,
+                                        previewLines().get(searchMatchKey(match.path, match.lineNumber, currentDirectory())),
+                                      ),
                                     ),
                                   )
                                   return (
@@ -517,54 +519,56 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                           </For>
                                         </code>
                                       </button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        tone="neutral"
-                                        class="workspace-search-match__action"
-                                        data-ui="workspace-search-match-split"
-                                        title={t("right_dock.split.open_to_side_hint")}
-                                        aria-label={t("right_dock.split.open_to_side")}
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          openMatch(match, true)
-                                        }}
-                                      >
-                                        <Icon name="panel-right" size="compact" />
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        tone="neutral"
-                                        class="workspace-search-match__quote"
-                                        data-ui="workspace-search-match-quote"
-                                        title={t("workspace_search.quote_in_chat")}
-                                        aria-label={t("workspace_search.quote_in_chat")}
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          quoteMatch(match)
-                                        }}
-                                      >
-                                        <Icon name="quotation" size="compact" />
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        tone="neutral"
-                                        class="workspace-search-match__action"
-                                        data-ui="workspace-search-dismiss-match"
-                                        title={t("workspace_search.dismiss_match")}
-                                        aria-label={t("workspace_search.dismiss_match")}
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          dismissSingleMatch(match)
-                                        }}
-                                      >
-                                        <Icon name="close" size="compact" />
-                                      </Button>
+                                      <div class="workspace-search-match__actions">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          tone="neutral"
+                                          class="workspace-search-match__action"
+                                          data-ui="workspace-search-match-split"
+                                          title={t("right_dock.split.open_to_side_hint")}
+                                          aria-label={t("right_dock.split.open_to_side")}
+                                          onClick={(event) => {
+                                            event.stopPropagation()
+                                            openMatch(match, true)
+                                          }}
+                                        >
+                                          <Icon name="panel-right" size="compact" />
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          tone="neutral"
+                                          class="workspace-search-match__quote"
+                                          data-ui="workspace-search-match-quote"
+                                          title={t("workspace_search.quote_in_chat")}
+                                          aria-label={t("workspace_search.quote_in_chat")}
+                                          onClick={(event) => {
+                                            event.stopPropagation()
+                                            quoteMatch(match)
+                                          }}
+                                        >
+                                          <Icon name="quotation" size="compact" />
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          tone="neutral"
+                                          class="workspace-search-match__action"
+                                          data-ui="workspace-search-dismiss-match"
+                                          title={t("workspace_search.dismiss_match")}
+                                          aria-label={t("workspace_search.dismiss_match")}
+                                          onClick={(event) => {
+                                            event.stopPropagation()
+                                            dismissSingleMatch(match)
+                                          }}
+                                        >
+                                          <Icon name="close" size="compact" />
+                                        </Button>
+                                      </div>
                                     </div>
                                   )
                                 }}

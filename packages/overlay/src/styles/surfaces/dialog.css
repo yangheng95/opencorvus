@@ -63,6 +63,27 @@
   pointer-events: auto;
 }
 
+/* Floating dialogs, popovers, and menus paint on --dialog-bg / --menu-panel-bg
+ * (which sits directly adjacent to --surface-inset in dark mode). Recessed
+ * controls inside these elevated containers adopt --dialog-inset + hairline
+ * framing so inputs, selects, and segmented tracks stay unmistakably legible. */
+:is(.dialog:not(.dialog-fullscreen) > .dialog-form, .oc-popover, .oc-menu) .oc-text-field {
+  --oc-text-field-surface: var(--dialog-inset);
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+}
+
+:is(.dialog:not(.dialog-fullscreen) > .dialog-form, .oc-popover, .oc-menu) :is(.oc-select-trigger, .oc-combobox-control) {
+  --oc-select-surface: var(--dialog-inset);
+  --oc-select-border: var(--border);
+  --oc-select-border-hover: var(--border-hover);
+}
+
+:is(.dialog:not(.dialog-fullscreen) > .dialog-form, .oc-popover, .oc-menu) .oc-segmented {
+  --oc-segmented-surface: var(--dialog-inset);
+  --oc-segmented-border: var(--border);
+}
+
 .dialog-form[data-dialog-draggable="true"] > .dialog-header {
   cursor: grab;
 }
@@ -239,7 +260,7 @@
   margin: 0;
   padding: var(--ui-gap-lg) var(--ui-gap-2xl) var(--ui-gap-xl);
   border-top: 0;
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
 }
 
 .app-dialog-body {
@@ -247,7 +268,7 @@
   padding: var(--ui-gap-xl) var(--ui-gap-xl);
   border: 0;
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
   box-shadow: none;
   white-space: pre-wrap;
   word-break: break-word;

@@ -82,6 +82,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
     details?: string
   } | null>(null)
   let branchAbortController: AbortController | undefined
+  let commitToggleButton: HTMLButtonElement | undefined
+  let commitInput: HTMLTextAreaElement | undefined
   onCleanup(() => {
     branchAbortController?.abort()
     branchAbortController = undefined
@@ -403,7 +405,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
           <Show when={scopeMode() !== "session" && vcsBranchLabel()}>
             {(branch) => (
               <DropdownMenu.Root
-                placement="bottom-end"
+                placement="bottom-start"
                 gutter={4}
                 fitViewport
                 open={branchMenuOpen()}
@@ -489,6 +491,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
           </Show>
           <Show when={canCommitGitChanges() || git.open()}>
             <Button
+              ref={(element) => {
+                commitToggleButton = element
+              }}
               type="button"
               variant={git.open() ? "solid" : "outline"}
               size="sm"
@@ -497,7 +502,16 @@ export function ChangesPanel(props: ChangesPanelProps) {
               aria-expanded={git.open()}
               title={t("diff.commit.toggle_hint")}
               disabled={!git.open() && (!git.info() || busy() || !git.scope())}
-              onClick={() => git.open() ? git.close() : git.show()}
+              onClick={() => {
+                if (git.open()) {
+                  git.close()
+                  return
+                }
+                git.show()
+                window.requestAnimationFrame(() => {
+                  if (git.open() && commitInput?.isConnected) commitInput.focus()
+                })
+              }}
             >
               <Icon name="check" size="compact" />
               <span>{t("diff.commit.button")}</span>
@@ -545,8 +559,27 @@ export function ChangesPanel(props: ChangesPanelProps) {
         {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} status={currentVcsStatus()} run={runGit} />}
       </Show>
       <Show when={scopeMode() === "git" && git.open()}>
-        <div class="changes-commit-drawer" data-ui="changes-commit-drawer">
-          <VcsCommitForm controller={git} branchLabel={vcsBranchLabel()} drawer />
+        <div
+          class="changes-commit-drawer"
+          data-ui="changes-commit-drawer"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
+            event.preventDefault()
+            event.stopPropagation()
+            git.close()
+            window.requestAnimationFrame(() => {
+              if (commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
+            })
+          }}
+        >
+          <VcsCommitForm
+            controller={git}
+            branchLabel={vcsBranchLabel()}
+            drawer
+            inputRef={(element) => {
+              commitInput = element
+            }}
+          />
         </div>
       </Show>
       <Show when={panelActive() && scopeMode() === "session" && hasOlderConversationHistory()}>

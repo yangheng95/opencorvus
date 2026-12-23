@@ -360,7 +360,7 @@
   min-width: 0;
   display: flex;
   align-self: stretch;
-  min-height: var(--chat-textarea-height);
+  min-height: calc(var(--chat-textarea-height) - var(--ui-gap-sm) - var(--ui-gap-xs));
   box-sizing: border-box;
 }
 
@@ -373,7 +373,7 @@
   z-index: var(--ui-z-decoration);
   flex: 1;
   min-width: 0;
-  min-height: var(--chat-textarea-height);
+  min-height: calc(var(--chat-textarea-height) - var(--ui-gap-sm) - var(--ui-gap-xs));
   box-sizing: border-box;
 }
 
@@ -401,7 +401,7 @@
 
 .chat-prediction {
   box-sizing: border-box;
-  padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
+  padding: 0;
   color: var(--text-muted);
   font-size: var(--ui-font-reading);
   font-weight: var(--ui-font-weight-body);
@@ -436,7 +436,7 @@
   z-index: var(--ui-z-base);
   box-sizing: border-box;
   overflow: hidden;
-  padding: var(--ui-gap-sm) 0 var(--ui-gap-xs);
+  padding: 0;
   border: 0;
   color: var(--text-strong);
   font: inherit;

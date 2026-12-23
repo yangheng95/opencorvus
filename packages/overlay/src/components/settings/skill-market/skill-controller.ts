@@ -345,6 +345,21 @@ export function createSkillController(scope: ResourceScope) {
     setNotice((current) => (current?.origin === "skill-install" ? undefined : current))
   }
 
+  function openSkillInstallForm() {
+    if (skillInstallPending()) return
+    const directory = selectedDirectory()
+    const authority = captureApiAuthority()
+    const previousFocus = document.activeElement
+    setShowAddSkill(true)
+    queueMicrotask(() => {
+      if (!skillPanelActive() || !showAddSkill() || selectedDirectory() !== directory || !isApiAuthorityCurrent(authority))
+        return
+      if (document.activeElement === previousFocus && refs.skillInstallValueInput?.isConnected) {
+        refs.skillInstallValueInput.focus()
+      }
+    })
+  }
+
   function closeSkillInstallForm(restoreFocus: boolean) {
     const hadFocus = restoreFocus && refs.skillInstallForm?.contains(document.activeElement)
     pickerSequence++
@@ -615,7 +630,7 @@ export function createSkillController(scope: ResourceScope) {
     skillOpenLabel,
     handleOpenSkill,
     showAddSkill,
-    setShowAddSkill,
+    openSkillInstallForm,
     skillInstallPending,
     skillForm,
     setSkillForm,

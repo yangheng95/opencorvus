@@ -5,6 +5,7 @@ import {
   collapseRichDiffLines,
   collapseSplitDiffRows,
   computeInlineHighlightPair,
+  resolveUnifiedDiffLineCells,
 } from "../src/utils/inline-diff"
 
 describe("inline and split diff engine", () => {
@@ -66,6 +67,33 @@ describe("inline and split diff engine", () => {
 
     const split = collapseSplitDiffRows(buildSplitDiffRows(built.lines))
     expect(split.some((op) => op.kind === "skip" && op.rows.length === 8)).toBe(true)
+  })
+
+  test("resolves unified Old and New line cells strictly per side without duplicating deleted lines into New", () => {
+    const before = ["export const APP_CONFIG = {", "  timeoutMs: 5000,", "  retries: 2,", "  region: 'us-east',"].join("\n")
+    const after = [
+      "export const APP_CONFIG = {",
+      "  timeoutMs: 15000,",
+      "  retries: 5,",
+      "  enableMetrics: true,",
+      "  region: 'us-east',",
+    ].join("\n")
+
+    const built = buildRichDiffLines(before, after)!
+    const resolved = built.lines.map((line) => ({
+      kind: line.kind,
+      ...resolveUnifiedDiffLineCells(line),
+    }))
+
+    expect(resolved).toEqual([
+      { kind: "context", leftLabel: 1, rightLabel: 1, leftOpenLine: undefined, rightOpenLine: 1 },
+      { kind: "del", leftLabel: 2, rightLabel: "", leftOpenLine: 2, rightOpenLine: undefined },
+      { kind: "del", leftLabel: 3, rightLabel: "", leftOpenLine: 3, rightOpenLine: undefined },
+      { kind: "add", leftLabel: "", rightLabel: 2, leftOpenLine: undefined, rightOpenLine: 2 },
+      { kind: "add", leftLabel: "", rightLabel: 3, leftOpenLine: undefined, rightOpenLine: 3 },
+      { kind: "add", leftLabel: "", rightLabel: 4, leftOpenLine: undefined, rightOpenLine: 4 },
+      { kind: "context", leftLabel: 4, rightLabel: 5, leftOpenLine: undefined, rightOpenLine: 5 },
+    ])
   })
 })
 

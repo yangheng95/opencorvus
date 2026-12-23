@@ -28,6 +28,7 @@ interface ComposerAttachmentLoadersProps {
 export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.Element {
   let fileInputRef: HTMLInputElement | undefined
   let parallelismThumb: HTMLElement | undefined
+  let pendingGoalAfterClose: (() => void) | undefined
   const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
   const [parallelismDraft, setParallelismDraft] = createSignal(props.parallelism ?? 1)
   const [otherDrafts, setOtherDrafts] = createSignal<ComposerDraftRevision[]>([])
@@ -89,7 +90,10 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
         placement="top-start"
         gutter={6}
         fitViewport
-        onOpenChange={(open) => setOtherDrafts(open && props.draftTarget ? otherLauncherDrafts(props.draftTarget) : [])}
+        onOpenChange={(open) => {
+          if (open) pendingGoalAfterClose = undefined
+          setOtherDrafts(open && props.draftTarget ? otherLauncherDrafts(props.draftTarget) : [])
+        }}
       >
         <DropdownMenu.Trigger
           as={Button}
@@ -106,7 +110,16 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
           <Icon name="plus" size="medium" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content class="composer-attachment-menu">
+          <DropdownMenu.Content
+            class="composer-attachment-menu"
+            onCloseAutoFocus={(event) => {
+              const openGoal = pendingGoalAfterClose
+              if (!openGoal) return
+              pendingGoalAfterClose = undefined
+              event.preventDefault()
+              openGoal()
+            }}
+          >
             <DropdownMenu.Item
               as="button"
               type="button"
@@ -166,7 +179,9 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                     type="button"
                     class="composer-attachment-menu-item composer-attachment-menu-item--command"
                     data-ui="composer-goal-trigger"
-                    onSelect={openGoal()}
+                    onSelect={() => {
+                      pendingGoalAfterClose = openGoal()
+                    }}
                   >
                     <Icon name="goals" size="medium" />
                     <span>{t("continuous_goal.title")}</span>

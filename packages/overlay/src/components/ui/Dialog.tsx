@@ -5,10 +5,11 @@ import {
   Root as KobalteDialogRoot,
   Title as KobalteDialogTitle,
 } from "@kobalte/core/dialog"
-import { createEffect, createSignal, mergeProps, onCleanup, Show, splitProps, type JSX } from "solid-js"
+import { createEffect, createSignal, mergeProps, onCleanup, splitProps, type JSX } from "solid-js"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 import { closeArtifactWorkspace } from "../../utils/top-layer"
 import type { DialogProps } from "./Dialog.types"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export type { DialogProps } from "./Dialog.types"
 
@@ -365,14 +366,14 @@ export function Dialog(rawProps: DialogProps) {
               <KobalteDialogTitle as={local.titleAs} class="dialog-title">
                 {local.title}
               </KobalteDialogTitle>
-              <Show when={local.headerActions}>
-                <div class="dialog-header-actions">{local.headerActions}</div>
-              </Show>
+              <ResolvedSlot slot={local.headerActions}>
+                {(content) => <div class="dialog-header-actions">{content()}</div>}
+              </ResolvedSlot>
             </div>
             {local.children}
-            <Show when={local.footer}>
-              <div class="dialog-actions">{local.footer}</div>
-            </Show>
+            <ResolvedSlot slot={local.footer}>
+              {(content) => <div class="dialog-actions">{content()}</div>}
+            </ResolvedSlot>
           </div>
         </KobalteDialogContent>
       </KobalteDialogPortal>

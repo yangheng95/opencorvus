@@ -10,7 +10,12 @@ import { Icon } from "./ui/Icon"
 
 type Controller = ReturnType<typeof createVcsCommitController>
 
-export function VcsCommitForm(props: { controller: Controller; drawer?: boolean; branchLabel: string }) {
+export function VcsCommitForm(props: {
+  controller: Controller
+  drawer?: boolean
+  branchLabel: string
+  inputRef?: (element: HTMLTextAreaElement) => void
+}) {
   const git = props.controller
   const drawer = props.drawer
   const scopeLabel = () => t(git.scope() === "all" ? "git_review.commit_all" : "git_review.commit_staged")
@@ -52,6 +57,7 @@ export function VcsCommitForm(props: { controller: Controller; drawer?: boolean;
           </Button>
         </div>
         <AutoGrowTextarea
+          ref={props.inputRef}
           class={drawer ? "changes-commit-drawer__input" : "project-runtime-commit-message"}
           data-ui={drawer ? "changes-commit-input" : "project-runtime-commit-message"}
           value={git.draft() ?? git.message()}

@@ -24,6 +24,8 @@
 }
 
 .release-notes-toolbar .search-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
   flex: 1;
   min-width: min(100%, 220px);
 }

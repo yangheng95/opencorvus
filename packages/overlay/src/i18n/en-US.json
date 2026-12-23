@@ -839,7 +839,7 @@
   "settings.connection_references_retired": "Connection-specific references were removed. Your draft text was kept.",
   "settings.back_to_app": "Back to app",
   "settings.search_placeholder": "Search settings pages...",
-  "settings.search_paged_keyboard_hint": "↑ ↓ Browse · PgUp/PgDn Page · Enter Open · Esc Back to search",
+  "settings.search_paged_keyboard_hint": "↑\u00a0↓\u00a0Browse · PgUp/PgDn\u00a0Page · Enter\u00a0Open · Esc\u00a0Back\u00a0to\u00a0search",
   "settings.search_no_results": "No settings pages match this search.",
   "settings.search_retained_page": "Outside search results",
   "settings.nav.application": "Application",

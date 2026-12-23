@@ -4,7 +4,11 @@ import { settingsStore } from "../store/settings"
 import { t } from "../utils/i18n"
 import { type IconName } from "./ui/Icon"
 import {
-  clampComposerTextareaHeight, composerTextareaResizeBounds, nextComposerTextareaKeyboardHeight,
+  clampComposerTextareaHeight,
+  composerTextareaResizeBounds,
+  nextComposerTextareaKeyboardHeight,
+  resolveComposerToolbarLayout,
+  type ComposerToolbarLayout,
 } from "./composer-resizer"
 import { currentUIScale } from "../utils/layout-tokens"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
@@ -39,7 +43,7 @@ export function createChatComposerController(props: ChatComposerProps) {
   let toolbarRef!: HTMLDivElement
   let overflowTrigger: HTMLButtonElement | undefined
   let overflowContent: HTMLDivElement | undefined
-  const [toolbarLayout, setToolbarLayout] = createSignal<"full" | "icons" | "overflow">("full")
+  const [toolbarLayout, setToolbarLayout] = createSignal<ComposerToolbarLayout>("full")
   const [overflowOpen, setOverflowOpen] = createSignal(false)
   const launchModes = useDisclosure()
   const references = useDisclosure()
@@ -59,9 +63,10 @@ export function createChatComposerController(props: ChatComposerProps) {
     // Keep the current anchor until dismissal, even during a transient resize.
     const folded = toolbarLayout() === "overflow"
     const keepInline = !folded && (launchModes.open() || references.open() || permissions.open() || models.open())
-    const overflowBreakpoint = props.conversationActive ? 400 : 420
-    const iconsBreakpoint = props.conversationActive ? 480 : 520
-    const next = width < overflowBreakpoint && !keepInline ? "overflow" : width < iconsBreakpoint ? "icons" : "full"
+    const next = resolveComposerToolbarLayout(width, {
+      conversationActive: Boolean(props.conversationActive),
+      keepInline,
+    })
     const relocated = (next === "overflow") !== folded
     const restoreFocus =
       relocated && (toolbarRef.contains(document.activeElement) || overflowContent?.contains(document.activeElement))

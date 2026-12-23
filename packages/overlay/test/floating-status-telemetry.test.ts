@@ -5,6 +5,7 @@ import {
   disambiguateSubagentCompositionRows,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
+  resolveHudConversationSource,
 } from "../src/utils/floating-status-telemetry"
 
 test("resolveConversationContextSessionTarget targets the orchestrator Session for Expert Squad Tasks", () => {
@@ -404,4 +405,38 @@ test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SS
   })
   expect(multiStepGlobal.effectiveScope).toBe("global")
   expect(multiStepGlobal).toMatchObject({ modelFull: "", totalTokens: 124_000, requests: 9, costUSD: 0.42, effectiveScope: "global", throughput: null })
+})
+
+test("resolveHudConversationSource scopes floating overview HUD to global telemetry while composer keeps active conversation", () => {
+  const active = { kind: "session" as const, id: "ses_bg_1", directory: "C:/repo/alpha" }
+  expect(resolveHudConversationSource("composer", active)).toEqual(active)
+  expect(resolveHudConversationSource("floating", active)).toBeNull()
+
+  const floatingSnapshot = deriveFloatingTelemetrySnapshot({
+    preferredScope: "auto",
+    hasSelectedConversation: Boolean(resolveHudConversationSource("floating", active)),
+    sessionUsage: {
+      ...emptyUsageAggregate(),
+      tokens: 154_300,
+      inputTokens: 16_000,
+      cacheReadTokens: 135_000,
+      outputTokens: 3_300,
+      latestModel: "openai/gpt-6.1-sol",
+    },
+    globalToday: {
+      tokens: { input: 27_535, output: 3_079, reasoning: 190, cacheRead: 136_227, cacheWrite: 0, total: 167_031 },
+      costUSD: 0,
+      calls: 16,
+    },
+    composerModel: "openai/gpt-6.1-sol",
+    activeAgentCount: 0,
+    totalAgentCount: 1,
+  })
+  expect(floatingSnapshot).toMatchObject({
+    effectiveScope: "global",
+    canInspectSession: false,
+    totalTokens: 167_031,
+    requests: 16,
+    throughput: null,
+  })
 })

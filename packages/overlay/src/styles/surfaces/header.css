@@ -164,9 +164,13 @@
 .session-fork-lineage {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  min-width: min-content;
   flex: 0 1 auto;
   gap: var(--ui-gap-xs);
+}
+
+.session-fork-lineage:not(:has([data-ui="session-fork-parent-link"], [data-ui="session-fork-worktree-badge"])) {
+  flex: 0 0 auto;
 }
 
 .session-fork-lineage__pill,
@@ -182,6 +186,7 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
+  flex: 0 1 auto;
   max-width: calc(220px * var(--ui-scale));
   height: var(--oc-density-chip-height);
   padding: 0 var(--ui-gap-md);
@@ -195,6 +200,16 @@
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
   white-space: nowrap;
+}
+
+.session-fork-lineage__children-trigger.oc-button {
+  flex: 0 0 auto;
+  max-width: none;
+}
+
+.session-fork-lineage__children-trigger .session-fork-lineage__label {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .session-fork-lineage__pill.oc-button:is(:hover, :focus-visible, [aria-expanded="true"]) {

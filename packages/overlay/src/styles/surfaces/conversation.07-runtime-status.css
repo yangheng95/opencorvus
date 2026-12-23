@@ -174,15 +174,17 @@
 
 .project-runtime-panel-disclosure.oc-button {
   --oc-button-height: var(--project-runtime-panel-head-row-height);
-  --oc-button-padding-x: 0;
+  --oc-button-padding-x: var(--ui-gap-sm);
   --oc-button-bg: transparent;
   --oc-button-border: 0 solid transparent;
   --oc-button-shadow: none;
 
   min-width: 0;
   width: auto;
-  max-width: 100%;
+  max-width: calc(100% + var(--ui-gap-sm));
+  margin-inline-start: calc(-1 * var(--ui-gap-sm));
   justify-content: flex-start;
+  border-radius: var(--oc-radius-soft);
 }
 
 .project-runtime-panel-title-group {

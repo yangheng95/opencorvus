@@ -9,6 +9,7 @@ import {
   consumeWorkspaceSearchRequest,
   groupWorkspaceSearchMatches,
   highlightLineSegments,
+  windowHighlightSegments,
   requestWorkspaceSearch,
   splitBraceAwareGlobs,
   utf8ByteOffsetToCodeUnitIndex,
@@ -100,6 +101,53 @@ describe("workspace search service", () => {
     expect(preview).toEqual([
       { text: "item_42", matched: true, replacement: "entry-42" },
       { text: " done", matched: false },
+    ])
+  })
+
+  test("windows long leading prefixes and trims indentation while preserving matches and replacement previews", () => {
+    const indented = highlightLineSegments("      export interface CounterState {", [
+      { startByte: 23, endByte: 35, text: "CounterState" },
+    ])
+    expect(windowHighlightSegments(indented)).toEqual([
+      { text: "export interface ", matched: false },
+      { text: "CounterState", matched: true },
+      { text: " {", matched: false },
+    ])
+
+    const longLine = "export function increment(state: CounterState): CounterState {"
+    const firstStart = longLine.indexOf("CounterState")
+    const secondStart = longLine.lastIndexOf("CounterState")
+    const windowed = windowHighlightSegments(
+      highlightLineSegments(
+        longLine,
+        [
+          { startByte: firstStart, endByte: firstStart + 12, text: "CounterState" },
+          { startByte: secondStart, endByte: secondStart + 12, text: "CounterState" },
+        ],
+        [
+          { startByte: firstStart, endByte: firstStart + 12, text: "CounterState", lineNumber: 6, replacement: "CounterModel" },
+        ],
+      ),
+    )
+    expect(windowed).toEqual([
+      { text: "…increment(state: ", matched: false },
+      { text: "CounterState", matched: true, replacement: "CounterModel" },
+      { text: "): ", matched: false },
+      { text: "CounterState", matched: true },
+      { text: " {", matched: false },
+    ])
+
+    // Leading prefix length 16 with surrogate pair at code units 7..8; target start = 16 - 8 = 8 (low surrogate).
+    const emojiLine = "0123456😀7890123needle = 1"
+    const needleStart = new TextEncoder().encode(emojiLine.slice(0, emojiLine.indexOf("needle"))).length
+    const emojiWindowed = windowHighlightSegments(
+      highlightLineSegments(emojiLine, [{ startByte: needleStart, endByte: needleStart + 6, text: "needle" }]),
+      10,
+    )
+    expect(emojiWindowed).toEqual([
+      { text: "…7890123", matched: false },
+      { text: "needle", matched: true },
+      { text: " = 1", matched: false },
     ])
   })
 

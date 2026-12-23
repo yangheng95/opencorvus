@@ -22,6 +22,50 @@ export type ComposerModelProjectionResult =
 let modelProjection: AbortController | undefined
 let composerModelSelectionGeneration = 0
 
+export interface ComposerModelStateInput {
+  selectedSource: boolean
+  composerModel: string
+  config: { model?: unknown } | null
+  modelLoading?: boolean
+}
+
+export interface ComposerModelState {
+  /** Canonical `provider/model` active for submission (explicit selection or configured server default). */
+  effectiveModel: string
+  /** True when submitting a prompt can resolve a model without failing unresolved-model admission. */
+  available: boolean
+  /** True when the operator must explicitly pick a model before sending. */
+  requiresSelection: boolean
+}
+
+/**
+ * Single source of truth for composer model readiness and picker prompts.
+ * On a new draft (`!selectedSource`), once server config has loaded without a
+ * default `config.model`, no model can be inherited, so the composer prompts
+ * the user to choose one instead of creating an orphaned empty Session.
+ */
+export function resolveComposerModelState(input: ComposerModelStateInput): ComposerModelState {
+  const selected = normalizedModel(input.composerModel)
+  if (selected) {
+    return { effectiveModel: selected, available: true, requiresSelection: false }
+  }
+  if (input.selectedSource) {
+    return {
+      effectiveModel: "",
+      available: false,
+      requiresSelection: !input.modelLoading,
+    }
+  }
+  const configuredDefault = normalizedModel(input.config?.model)
+  if (configuredDefault) {
+    return { effectiveModel: configuredDefault, available: true, requiresSelection: false }
+  }
+  if (input.config !== null) {
+    return { effectiveModel: "", available: false, requiresSelection: true }
+  }
+  return { effectiveModel: "", available: true, requiresSelection: false }
+}
+
 function normalizedModel(value: unknown): string {
   return typeof value === "string" ? value.trim() : ""
 }

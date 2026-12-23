@@ -21,6 +21,24 @@ export function clampComposerTextareaHeight(height: number, bounds: ComposerText
   return Math.round(Math.min(bounds.max, Math.max(bounds.min, height)))
 }
 
+export type ComposerToolbarLayout = "full" | "icons" | "overflow"
+
+export interface ComposerToolbarLayoutOptions {
+  conversationActive: boolean
+  keepInline: boolean
+}
+
+export function resolveComposerToolbarLayout(
+  width: number,
+  options: ComposerToolbarLayoutOptions,
+): ComposerToolbarLayout {
+  const overflowBreakpoint = options.conversationActive ? 340 : 420
+  const iconsBreakpoint = options.conversationActive ? 420 : 520
+  if (width < overflowBreakpoint && !options.keepInline) return "overflow"
+  if (width < iconsBreakpoint) return "icons"
+  return "full"
+}
+
 export function nextComposerTextareaKeyboardHeight(
   height: number,
   key: string,

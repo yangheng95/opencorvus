@@ -12,6 +12,9 @@
 
 .oc-select-trigger,
 .oc-combobox-control {
+  --oc-select-surface: var(--surface-inset);
+  --oc-select-border: transparent;
+  --oc-select-border-hover: transparent;
   appearance: none;
   display: flex;
   align-items: center;
@@ -21,9 +24,9 @@
   min-width: 0;
   height: var(--oc-density-control-height);
   padding: 0 var(--ui-gap-lg);
-  border: var(--oc-border-width) solid transparent;
+  border: var(--oc-border-width) solid var(--oc-select-border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
+  background: var(--oc-select-surface);
   color: var(--text-strong);
   box-shadow: none;
   font: inherit;
@@ -53,7 +56,7 @@
 
 .oc-select-trigger:hover:not([data-disabled]):not(:disabled),
 .oc-combobox-control:hover:not([data-disabled]) {
-  border-color: transparent;
+  border-color: var(--oc-select-border-hover);
   background: var(--surface-hover);
 }
 

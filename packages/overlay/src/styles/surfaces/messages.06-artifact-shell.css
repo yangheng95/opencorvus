@@ -251,6 +251,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
   padding: var(--ui-gap-sm) var(--ui-gap-xl) var(--ui-gap-xl);
 }
 
@@ -261,6 +263,8 @@
 .msg-artifact-table__scroll {
   max-height: calc(520px * var(--ui-scale));
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
 }
 
 :is(

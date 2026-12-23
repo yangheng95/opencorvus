@@ -8,7 +8,11 @@ import {
   type ComposerExpertSquadPackage,
   type ComposerExpertSquadSearch,
 } from "../services/composer-expert-squad-catalog"
-import { setComposerMentionDirectiveSelected, type ComposerMentionKind } from "../services/composer-mention"
+import {
+  resolveComposerReferenceEmptyState,
+  setComposerMentionDirectiveSelected,
+  type ComposerMentionKind,
+} from "../services/composer-mention"
 import { fuzzySearch } from "../services/fuzzy-search"
 import { matchesSearchTerms } from "../services/text-search"
 import { t } from "../utils/i18n"
@@ -591,8 +595,12 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                       marketItems().length === 0 &&
                       !market.loading() &&
                       !market.failure() &&
-                      !squadSearchLoading() &&
-                      !props.catalogError
+                      resolveComposerReferenceEmptyState({
+                        loading: squadSearchLoading(),
+                        matchCount: 0,
+                        catalogItemCount: skillOptions().length + squadOptions().length,
+                        hasError: Boolean(props.catalogError),
+                      }) === "no_matches"
                     }
                   >
                     <div class="composer-reference-empty">{t("chat.references.no_matches")}</div>

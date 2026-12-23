@@ -22,6 +22,11 @@
   min-width: 0;
 }
 
+.memory-project-picker :is(.oc-combobox-control, .oc-select-trigger) {
+  --oc-select-border: var(--border);
+  --oc-select-border-hover: var(--border-hover);
+}
+
 .memory-project-control {
   display: flex;
   align-items: center;
@@ -149,6 +154,12 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   min-width: 0;
+}
+
+.memory-global-editor .oc-text-field,
+.memory-global-note-form .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
 }
 
 .memory-global-note-form .oc-text-field {

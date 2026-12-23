@@ -135,6 +135,7 @@ export function TextDiffView(props: {
   onCommentLine?: (payload: DiffLineCommentPayload) => boolean
 }) {
   let diffContainerEl: HTMLElement | undefined
+  let commentReturnFocusEl: HTMLButtonElement | undefined
   const [readerOpen, setReaderOpen] = createSignal(false)
   const viewMode = sharedDiffViewMode
   const setViewMode = setSharedDiffViewMode
@@ -192,6 +193,7 @@ export function TextDiffView(props: {
     setExpandAllContext(false)
     setActiveHunkIndex(-1)
     setActiveCommentTarget(null)
+    commentReturnFocusEl = undefined
   }, { defer: true }))
   const gitLines = createMemo(() => {
     const first = new Map<RichDiffLine, UnifiedHunk>()
@@ -256,17 +258,42 @@ export function TextDiffView(props: {
     get canComment() { return Boolean(props.onCommentLine) },
     get activeCommentKey() { return activeCommentTarget()?.key },
     onStartComment(target: ActiveLineCommentTarget) {
-      setActiveCommentTarget(current => current?.key === target.key ? null : target)
+      setActiveCommentTarget((current) => {
+        if (current?.key === target.key) {
+          commentReturnFocusEl = undefined
+          return null
+        }
+        commentReturnFocusEl = target.trigger
+        return target
+      })
     },
     onSubmitComment(comment: string) {
       const current = activeCommentTarget()
       if (!current || !props.onCommentLine?.({
         line: current.line, side: current.side, lineText: current.lineText, comment,
       })) return false
+      commentReturnFocusEl = undefined
       setActiveCommentTarget(null)
       return true
     },
-    onCancelComment: () => setActiveCommentTarget(null),
+    onCancelComment() {
+      const target = commentReturnFocusEl
+      const key = activeCommentTarget()?.key
+      commentReturnFocusEl = undefined
+      setActiveCommentTarget(null)
+      queueMicrotask(() => {
+        const trigger =
+          target?.isConnected
+            ? target
+            : key
+              ? diffContainerEl?.querySelector<HTMLButtonElement>(
+                  `[data-ui="diff-line-comment-trigger"][data-comment-key="${CSS.escape(key)}"]`,
+                )
+              : undefined
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+        else diffContainerEl?.focus({ preventScroll: true })
+      })
+    },
   }
   const renderLine = (line: RichDiffLine) => (
     <>{gitHeader(line)}{reviewHeader(line)}
@@ -454,18 +481,20 @@ export function TextDiffView(props: {
                 </>
               }
             >
-              <Show when={props.showLineHeader}>
-                <div class="diff-split-header">
-                  <div class="diff-split-header__side" data-tone="del">− {beforeLabel()}</div>
-                  <div class="diff-split-header__side" data-tone="add">+ {afterLabel()}</div>
+              <div class="diff-split-viewport">
+                <Show when={props.showLineHeader}>
+                  <div class="diff-split-header">
+                    <div class="diff-split-header__side" data-tone="del">− {beforeLabel()}</div>
+                    <div class="diff-split-header__side" data-tone="add">+ {afterLabel()}</div>
+                  </div>
+                </Show>
+                <div class="diff-lines diff-lines--split">
+                  <For each={splitOps()}>
+                    {row => row.kind === "skip"
+                      ? <DiffContext rows={row.rows} expandAll={expandAllContext()} render={renderSplit} />
+                      : renderSplit(row)}
+                  </For>
                 </div>
-              </Show>
-              <div class="diff-lines diff-lines--split">
-                <For each={splitOps()}>
-                  {row => row.kind === "skip"
-                    ? <DiffContext rows={row.rows} expandAll={expandAllContext()} render={renderSplit} />
-                    : renderSplit(row)}
-                </For>
               </div>
             </Show>
           </Show>

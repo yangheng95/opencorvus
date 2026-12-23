@@ -37,7 +37,7 @@
     opacity var(--ui-duration-base) var(--ui-timing-standard);
 }
 
-.oc-menu-item:not([data-checked]):is(:hover, [data-highlighted], :focus-visible) {
+.oc-menu-item:not([data-checked]):not([data-disabled]):not(:disabled):is(:hover, [data-highlighted], :focus-visible) {
   background: var(--ui-list-hover-bg);
   color: var(--text-strong);
 }
@@ -47,13 +47,13 @@
   color: var(--text-strong);
 }
 
-.oc-menu-item[data-checked]:is(:hover, [data-highlighted], :focus-visible) {
+.oc-menu-item[data-checked]:not([data-disabled]):not(:disabled):is(:hover, [data-highlighted], :focus-visible) {
   background: var(--ui-list-selected-hover-bg);
 }
 
 .oc-menu-item[data-disabled],
 .oc-menu-item:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: var(--ui-opacity-disabled);
 }
 

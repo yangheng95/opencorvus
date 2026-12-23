@@ -34,6 +34,7 @@ const contrastPairs = [
   ["--text-on-danger", "--danger-fill"],
   ["--text-on-danger", "--danger-fill-hover"],
   ["--text-muted", "--surface-inset"],
+  ["--text-muted", "--dialog-inset"],
   ["--text-on-accent", "--accent"],
   ["--text-muted", "--surface-hover"],
   ["--bad", "--surface-inset"],

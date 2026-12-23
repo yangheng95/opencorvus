@@ -1,6 +1,5 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
-import { ApiAuthorityChangedError, apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { formatErrorDetails } from "../services/diagnostics"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { apiJson, captureApiAuthority } from "../services/api"
 import {
   activeFileTab,
   fileTabDraftText,
@@ -9,6 +8,7 @@ import {
   openFileTabs,
   recentFileTabIDs,
 } from "../services/file-workbench"
+import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
 import { activeDirectory } from "../services/workspace"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
@@ -38,24 +38,35 @@ export function openQuickOpenDialog(): void {
 export function QuickOpenDialog() {
   const disclosure = useDisclosure()
   const [rawQuery, setRawQuery] = createSignal("")
-  const [loading, setLoading] = createSignal(false)
-  const [errorDetails, setErrorDetails] = createSignal("")
   const [selectedIndex, setSelectedIndex] = createSignal(0)
   let inputRef: HTMLInputElement | undefined
   let listRef: HTMLDivElement | undefined
   let priorFocus: HTMLElement | null = null
-  let activeController: AbortController | undefined
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined
-  let searchSequence = 0
 
   const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
   const directory = createMemo(() => activeDirectory().trim())
 
-  const owner = createMemo(() => ({
-    directory: directory(), authority: captureApiAuthority(), query: rawQuery(), open: disclosure.open(),
-  }))
-  type Owner = ReturnType<typeof owner>
-  const [accepted, setAccepted] = createSignal<{ owner: Owner; paths: string[] }>()
+  const { projectScope, workspacePaths, loading, errorDetails } = createQuickOpenFileSearch({
+    directory,
+    authority: captureApiAuthority,
+    open: disclosure.open,
+    parsedQuery,
+    debounceMs: QUICK_OPEN_DEBOUNCE_MS,
+    onScopeReset: (scope) => {
+      setSelectedIndex(0)
+      if (!scope.open) setRawQuery("")
+    },
+    fetchPaths: ({ term, directory: dir, authority, signal }) => {
+      const params = new URLSearchParams({
+        query: term,
+        type: "file",
+        dirs: "false",
+        limit: String(QUICK_OPEN_FILE_LIMIT),
+        directory: dir,
+      })
+      return apiJson<string[]>(`find/file?${params.toString()}`, { authority, signal })
+    },
+  })
   const openTabsForProject = createMemo(() => {
     const dirKey = projectDirectoryKey(directory())
     if (!dirKey) return []
@@ -105,16 +116,15 @@ export function QuickOpenDialog() {
   })
 
   const candidates = createMemo(() => {
-    const scope = owner()
-    const result = accepted()
+    const scope = projectScope()
     if (parsedQuery().mode !== "file") return []
     return rankQuickOpenCandidates({
       query: parsedQuery().pathQuery,
       openTabs: openTabsForProject(),
-      workspacePaths: result?.owner === scope ? result.paths : [],
+      workspacePaths: workspacePaths(),
       recentTabIDs: recentFileTabIDs(),
       limit: QUICK_OPEN_FILE_LIMIT,
-    }).map(candidate => ({ ...candidate, owner: scope }))
+    }).map(candidate => ({ ...candidate, scope }))
   })
 
   const visibleItemCount = createMemo(() => {
@@ -129,88 +139,6 @@ export function QuickOpenDialog() {
     setSelectedIndex((current) => (count === 0 ? 0 : Math.max(0, Math.min(current, count - 1))))
   })
 
-  function cancelPending() {
-    if (debounceTimer) {
-      clearTimeout(debounceTimer)
-      debounceTimer = undefined
-    }
-    activeController?.abort()
-    activeController = undefined
-  }
-
-  async function fetchFiles(term: string, scope: Owner) {
-    const { directory: dir, authority } = scope
-    if (!dir || !disclosure.open()) return
-    cancelPending()
-    const seq = ++searchSequence
-    const controller = new AbortController()
-    activeController = controller
-    setLoading(true)
-    setErrorDetails("")
-    try {
-      const params = new URLSearchParams({
-        query: term,
-        type: "file",
-        dirs: "false",
-        limit: String(QUICK_OPEN_FILE_LIMIT),
-        directory: dir,
-      })
-      const result = (await apiJson(`find/file?${params.toString()}`, {
-        authority,
-        signal: controller.signal,
-      })) as string[]
-      if (seq !== searchSequence || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
-      if (scope === owner()) setAccepted({ owner: scope, paths: result })
-    } catch (error) {
-      if (
-        seq !== searchSequence ||
-        controller.signal.aborted ||
-        error instanceof ApiAuthorityChangedError ||
-        (error instanceof DOMException && error.name === "AbortError")
-      ) {
-        return
-      }
-      setErrorDetails(formatErrorDetails(error))
-      setAccepted(undefined)
-    } finally {
-      if (seq === searchSequence) {
-        setLoading(false)
-        if (activeController === controller) activeController = undefined
-      }
-    }
-  }
-
-  createEffect(
-    on(
-      owner,
-      (scope) => {
-        const { open, directory: dir } = scope
-        const { mode, pathQuery: term } = parsedQuery()
-        cancelPending()
-        searchSequence++
-        setLoading(false)
-        setErrorDetails("")
-        setSelectedIndex(0)
-        setAccepted(undefined)
-        if (!open) {
-          setRawQuery("")
-          return
-        }
-        if (!dir || mode !== "file") return
-        if (!term) {
-          void fetchFiles("", scope)
-          return
-        }
-        debounceTimer = setTimeout(() => {
-          debounceTimer = undefined
-          void fetchFiles(term, scope)
-        }, QUICK_OPEN_DEBOUNCE_MS)
-      },
-    ),
-  )
-
-  onCleanup(() => cancelPending())
-
   function open() {
     if (!directory() || disclosure.open() || hasBlockingModalLayer()) return
     priorFocus = (document.activeElement as HTMLElement | null) ?? null
@@ -221,9 +149,9 @@ export function QuickOpenDialog() {
     disclosure.close()
   }
 
-  function selectCandidate(candidate: (QuickOpenCandidate & { owner: Owner }) | undefined, openInSplit = false) {
-    if (!candidate || candidate.owner !== owner() || !candidate.owner.directory) return
-    const dir = candidate.owner.directory
+  function selectCandidate(candidate: (QuickOpenCandidate & { scope: QuickOpenProjectScope }) | undefined, openInSplit = false) {
+    if (!candidate || candidate.scope !== projectScope() || !candidate.scope.directory) return
+    const dir = candidate.scope.directory
     const { line, column } = parsedQuery()
     close()
     void openFileEditor(

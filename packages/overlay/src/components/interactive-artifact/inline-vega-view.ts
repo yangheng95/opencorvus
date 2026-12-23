@@ -11,6 +11,7 @@ import { localeTag, sanitizeLocale, t } from "../../utils/i18n"
 import { topLayerPortalMount } from "../../utils/top-layer"
 import { captureApiAuthority } from "../../services/api-state"
 import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactVegaReadingState } from "../../services/artifact-vega-state"
+import { artifactVegaResponsiveConfig, isCompactVegaLayout } from "../../services/artifact-vega-layout"
 import { artifactVegaPosition, setArtifactVegaPosition } from "../../store/conversation-ui"
 
 type Size = { width: number; height: number }
@@ -19,8 +20,10 @@ function artifactVegaConfig(
   theme: ArtifactVisualTheme,
   label: string,
   containerSized: boolean,
+  compact: boolean,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
+  const responsive = artifactVegaResponsiveConfig(compact, containerSized)
   const defaults = {
     description: label,
     locale: artifactVegaLocale(sanitizeLocale(localeTag())),
@@ -55,6 +58,7 @@ function artifactVegaConfig(
       titleFont: theme.font,
       titleFontSize: 11,
       titleFontWeight: 600,
+      ...responsive.legend,
     },
     line: { strokeWidth: 2.5 },
     point: { filled: true, size: 64 },
@@ -68,6 +72,7 @@ function artifactVegaConfig(
       fontSize: 14,
       fontWeight: 600,
       offset: 14,
+      ...responsive.title,
     },
     view: { stroke: "transparent" },
   }
@@ -96,6 +101,7 @@ export function createInlineVegaView(input: {
   let source: Record<string, unknown> | undefined
   let data: Record<string, unknown>[] | undefined
   let size: Size | undefined
+  let compactLayout: boolean | undefined
   let disposed = false
   let repaint = true
   let running = false
@@ -152,7 +158,8 @@ export function createInlineVegaView(input: {
       // width/height signals can belong to its children (including their brushes).
       const normalized = normalize(nextSource as unknown as TopLevelSpec)
       const containerSized = "mark" in normalized || "layer" in normalized
-      if (!current || repaint || source !== nextSource || data !== nextData) {
+      const nextCompact = isCompactVegaLayout(measured.width, containerSized)
+      if (!current || repaint || source !== nextSource || data !== nextData || compactLayout !== nextCompact) {
         const state = current && source === nextSource && data === nextData
           ? artifactVegaInteractionState(current)
           : artifactVegaReadingState(position, nextSource, nextData)
@@ -170,7 +177,7 @@ export function createInlineVegaView(input: {
             width: nextSource.width ?? measured.width,
             height: nextSource.height ?? measured.height,
           } : {}),
-          config: artifactVegaConfig(artifactVisualTheme(host), input.label(), containerSized,
+          config: artifactVegaConfig(artifactVisualTheme(host), input.label(), containerSized, nextCompact,
             config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {}),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
           ...INLINE_VEGA_EMBED_OPTIONS,
@@ -191,6 +198,7 @@ export function createInlineVegaView(input: {
         position = undefined
         source = nextSource
         data = nextData
+        compactLayout = nextCompact
         if (state) {
           current.view.setState(artifactVegaInteractionChanges(state, current.view.getState()))
           await current.view.runAsync()

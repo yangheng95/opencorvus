@@ -58,7 +58,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const {
     openPill, setOpenPill, setPreferredScope, sessionContext, expandedCategories, setExpandedCategories, snapshot,
     refreshGlobalToday, refreshSessionContext,
-  } = createHudReadings()
+  } = createHudReadings(() => props.variant)
 
   const locale = createMemo(() => localeTag())
   const liveRunning = createMemo(() => snapshot().activeAgentCount > 0)
@@ -261,6 +261,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
           onOpenChange={(next) => setPillOpen("activity", next)}
           placement="top"
           gutter={8}
+          fitViewport
         >
           <Popover.Trigger
             as="button"
@@ -377,6 +378,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
           onOpenChange={(next) => setPillOpen("usage", next)}
           placement="top"
           gutter={8}
+          fitViewport
         >
           <Popover.Trigger
             as="button"
@@ -435,7 +437,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             </span>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content class="oc-stat-dialog" data-ui="floating-status-hud-popover">
+            <Popover.Content
+              class="oc-stat-dialog"
+              data-ui="floating-status-hud-popover"
+              onOpenAutoFocus={(event) => event.preventDefault()}
+            >
               <div class="oc-stat-dialog__title">
                 <span class="oc-stat-dialog__title-label">
                   <Icon name="database" size="standard" />
@@ -563,8 +569,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
         <Popover.Root
           open={openPill() === "context"}
           onOpenChange={(next) => setPillOpen("context", next)}
-          placement="top"
+          placement="top-end"
           gutter={8}
+          fitViewport
         >
           <Popover.Trigger
             as="button"

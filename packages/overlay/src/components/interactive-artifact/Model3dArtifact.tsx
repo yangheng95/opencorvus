@@ -6,6 +6,7 @@ import { artifactModel3dPosition, setArtifactModel3dPosition } from "../../store
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 import {
   clearModelViewerSource,
   captureModelViewerCamera,
@@ -79,6 +80,7 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
     if (!host) return
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     let position = artifactModel3dPosition(owner.id, owner.authority)
+    const stopWheelGuard = attachArtifactWheelZoomGuard(host)
     const element = createModelViewer()
     element.className = "msg-artifact-model3d"
     const syncAnimation = () => setAnimationState(modelViewerAnimationState(element))
@@ -109,6 +111,7 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
           setArtifactModel3dPosition(owner.id, captureModelViewerCamera(element), owner.authority)
         }
       } finally {
+        stopWheelGuard()
         element.removeEventListener("load", markReady)
         element.removeEventListener("error", markFailed)
         element.removeEventListener("play", syncAnimation)

@@ -19,7 +19,7 @@ import { setCardExpanded, setConversationDisclosureExpanded, setToolPayloadDispl
 import { assistantStructuredResponseText, structuredResponseDisplayKey } from "../utils/message-part"
 import { parentIDChainForCard } from "../utils/card-tree"
 import { getLocale, t } from "../utils/i18n"
-import { isGoalControllerMessage, userMessageAuthorLabel } from "../utils/message"
+import { assistantMessageAuthorLabel, isGoalControllerMessage, userMessageAuthorLabel } from "../utils/message"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { conversationSourceExcerptKey, conversationSourceIdentity, isConversationSourcePart } from "../utils/conversation-source"
 
@@ -81,7 +81,7 @@ export function ConversationSearchDialog(props: {
     return isConversationSourcePart(part) ? part : undefined
   }
   const hitAuthorLabel = (hit: ConversationSearchHit) =>
-    hit.role === "user" ? userMessageAuthorLabel(hit.author) : hit.author
+    hit.role === "user" ? userMessageAuthorLabel(hit.author) : assistantMessageAuthorLabel(hit.author)
   const hitLabel = (hit: ConversationSearchHit) => {
     const source = hitSource(hit)
     const author = hitAuthorLabel(hit)

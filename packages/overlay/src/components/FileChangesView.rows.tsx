@@ -3,6 +3,7 @@ import { Show } from "solid-js"
 import type { GitReviewActions, ChangeGroup, DiffTarget } from "../services/diff"
 import { t } from "../utils/i18n"
 import { changeGroupLabel } from "../utils/file-change-summary"
+import { assistantMessageAuthorLabel } from "../utils/message"
 import { ChangeLineStats, changeStatusLabel, type FileChange } from "./DiffView"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -68,7 +69,8 @@ export function shortCommit(ref: string | undefined): string {
 }
 
 export function groupTitle(group: ChangeGroup): string {
-  return [group.agentID, group.sessionID].filter(Boolean).join(" - ") || changeGroupLabel(group)
+  const owner = group.agentID ? assistantMessageAuthorLabel(group.agentID) : undefined
+  return [owner, group.sessionID].filter(Boolean).join(" - ") || changeGroupLabel(group)
 }
 
 function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {

@@ -36,15 +36,15 @@
     color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.changes-panel-branch-pill:is(:hover, :focus-visible),
-.changes-panel-branch-pill[aria-expanded="true"] {
+.changes-panel-branch-pill:not(:disabled):is(:hover, :focus-visible),
+.changes-panel-branch-pill:not(:disabled)[aria-expanded="true"] {
   background: var(--subtle-3);
   color: var(--text-strong);
 }
 
 .changes-panel-branch-pill:disabled {
-  opacity: 0.65;
-  cursor: wait;
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
 }
 
 .changes-panel-branch-pill__name {
@@ -59,11 +59,27 @@
   color: var(--text-muted);
 }
 
-.changes-branch-menu {
-  min-width: calc(180px * var(--ui-scale));
-  max-width: calc(280px * var(--ui-scale));
-  max-height: calc(260px * var(--ui-scale));
+.right-dock-menu.changes-branch-menu {
+  width: min(calc(288px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
+  min-width: calc(220px * var(--ui-scale));
+  max-width: min(calc(300px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
+  max-height: calc(280px * var(--ui-scale));
   overflow-y: auto;
+}
+
+.changes-branch-menu .git-form {
+  flex-wrap: nowrap;
+  padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
+  margin-bottom: var(--ui-gap-xs);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.changes-branch-menu .dock-input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-sm);
+  font-size: var(--ui-font-caption);
 }
 
 .changes-branch-menu__status {
@@ -104,17 +120,23 @@
   min-height: calc(64px * var(--ui-scale));
   resize: vertical;
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid transparent;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-sm);
   background: var(--surface);
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
+  transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.changes-commit-drawer__input:hover:not(:disabled) {
+  border-color: var(--border-hover);
 }
 
 .changes-commit-drawer__input:focus-visible {
-  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+  outline: calc(2px * var(--ui-scale)) solid var(--accent-ring);
   outline-offset: -1px;
 }
 
@@ -154,6 +176,7 @@
   display: flex;
   align-items: center;
   gap: var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-md) 0;
   margin-bottom: var(--ui-gap-sm);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-strong);
@@ -171,7 +194,8 @@
   justify-content: space-between;
   gap: var(--ui-gap-sm);
   flex-wrap: wrap;
-  margin-bottom: var(--ui-gap-3xs);
+  padding: var(--ui-gap-sm) var(--ui-gap-md) 0;
+  margin-bottom: var(--ui-gap-xs);
   font-size: var(--ui-font-body);
   color: var(--text-soft);
 }
@@ -191,6 +215,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: 0 var(--ui-gap-md);
   margin-bottom: var(--ui-gap-sm);
 }
 
@@ -507,6 +532,14 @@
         36px * var(--ui-scale)
       ) minmax(0, 1fr);
   }
+
+  .changes-diff-pane .diff-split-cell {
+    grid-template-columns: calc(28px * var(--ui-scale)) calc(14px * var(--ui-scale)) minmax(0, 1fr);
+  }
+
+  .changes-diff-pane .diff-split-cell .diff-code {
+    padding: var(--ui-gap-xs);
+  }
 }
 
 .changes-total {
@@ -583,14 +616,19 @@
   flex-wrap: wrap;
   width: 100%;
   max-width: 100%;
+  border-radius: var(--oc-radius-sm);
 }
 
 .changes-status-strip .oc-segmented__item[data-ui="file-changes-status-filter-option"] {
-  padding-inline: var(--ui-gap-md);
+  padding-inline: 0;
   gap: var(--ui-gap-xs);
-  font: var(--ui-font-weight-medium) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
-  font-size: var(--ui-font-body);
+  font: var(--ui-font-weight-medium) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);
+  font-size: var(--ui-font-caption);
   text-transform: none;
+}
+
+.changes-status-strip .oc-segmented__item[data-ui="file-changes-status-filter-option"] .oc-segmented__label {
+  padding-inline: var(--ui-gap-sm);
 }
 
 .changes-status-strip

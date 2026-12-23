@@ -63,6 +63,7 @@
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
+  word-break: keep-all;
 }
 
 .config-nav-group-title {
@@ -101,7 +102,7 @@
 }
 
 .config-sidebar .oc-tabs[data-layout="rail"] .oc-tab[data-selected] {
-  font-weight: var(--ui-font-weight-medium);
+  font-weight: var(--ui-font-weight-strong);
 }
 
 .config-sidebar .oc-tab {
@@ -118,13 +119,12 @@
   position: relative;
 }
 
-.config-sidebar .oc-tab:hover,
-.config-sidebar .oc-tab:focus-visible {
-  --oc-tab-bg: var(--hover-wash);
-  --oc-tab-color: var(--text-strong);
+.config-sidebar .oc-tab:not([data-selected]):not(:disabled):not([data-disabled]):is(:hover, :focus-visible, [data-highlighted]) {
+  --oc-tab-bg: var(--subtle-1);
+  --oc-tab-color: var(--text);
 
   background: var(--oc-tab-bg);
-  color: var(--text-strong);
+  color: var(--oc-tab-color);
 }
 
 .config-sidebar .oc-tab:focus-visible {
@@ -132,17 +132,20 @@
 }
 
 .config-sidebar .oc-tab[data-selected] {
-  --oc-tab-bg: var(--surface-pill-active);
+  --oc-tab-bg: var(--subtle-4);
   --oc-tab-color: var(--text-strong);
 
   background: var(--oc-tab-bg);
   color: var(--oc-tab-color);
-  box-shadow: var(--shadow-pill);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
 }
 
-.config-sidebar .oc-tab[data-selected]:is(:hover, :focus-visible, [data-highlighted]) {
-  --oc-tab-bg: var(--surface-pill-active);
+.config-sidebar .oc-tab[data-selected]:not(:disabled):not([data-disabled]):is(:hover, :focus-visible, [data-highlighted]) {
+  --oc-tab-bg: var(--subtle-4);
   --oc-tab-color: var(--text-strong);
+
+  background: var(--oc-tab-bg);
+  color: var(--oc-tab-color);
 }
 
 .config-sidebar .oc-tab[data-selected]::before {
@@ -414,12 +417,21 @@
 }
 
 .mcp-project-scope {
-  margin-block-start: var(--ui-gap-sm);
+  margin-block-end: var(--ui-gap-sm);
 }
 
 .settings-project-scope,
 .settings-project-scope-label {
   overflow-wrap: anywhere;
+}
+
+.settings-project-scope > .oc-disclosure__trigger {
+  align-items: flex-start;
+  padding-block: var(--ui-gap-xs);
+}
+
+.settings-project-scope > .oc-disclosure__trigger > .oc-disclosure__indicator {
+  height: calc(1em * var(--ui-line-height-normal));
 }
 
 .settings-project-scope-label strong {

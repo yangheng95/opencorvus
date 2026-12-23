@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 import cytoscape from "cytoscape"
-import { artifactNetworkElements, artifactNetworkMatchingIDs, type ArtifactNetworkPayload } from "../src/services/artifact-network"
+import {
+  artifactNetworkElements,
+  artifactNetworkMatchingIDs,
+  projectNetworkViewport,
+  type ArtifactNetworkPayload,
+} from "../src/services/artifact-network"
 import { artifactExports } from "../src/services/artifact-export"
 
 function published(): ArtifactNetworkPayload {
@@ -107,4 +112,60 @@ test("native graph imports complete shared node and edge identities with their o
   } finally {
     graph.destroy()
   }
+})
+
+test("projectNetworkViewport scales custom pan and zoom to keep the focal model point centered across Right Dock and Expand resizes", () => {
+  const from = { width: 740, height: 420 }
+  const initialPan = { x: 110, y: 80 }
+  const initialZoom = 1.4
+  const centerModelX = (from.width / 2 - initialPan.x) / initialZoom
+  const centerModelY = (from.height / 2 - initialPan.y) / initialZoom
+
+  const narrowed = projectNetworkViewport({
+    pan: initialPan,
+    zoom: initialZoom,
+    from,
+    to: { width: 340, height: 420 },
+    minZoom: 0.1,
+    maxZoom: 4,
+  })
+  expect(narrowed.zoom).toBeCloseTo(initialZoom * (340 / 740), 6)
+  expect((340 / 2 - narrowed.pan.x) / narrowed.zoom).toBeCloseTo(centerModelX, 6)
+  expect((420 / 2 - narrowed.pan.y) / narrowed.zoom).toBeCloseTo(centerModelY, 6)
+
+  const expanded = projectNetworkViewport({
+    pan: initialPan,
+    zoom: initialZoom,
+    from,
+    to: { width: 1120, height: 620 },
+    minZoom: 0.1,
+    maxZoom: 4,
+  })
+  expect(expanded.zoom).toBeCloseTo(initialZoom * (620 / 420), 6)
+  expect((1120 / 2 - expanded.pan.x) / expanded.zoom).toBeCloseTo(centerModelX, 6)
+  expect((620 / 2 - expanded.pan.y) / expanded.zoom).toBeCloseTo(centerModelY, 6)
+
+  const unchanged = projectNetworkViewport({
+    pan: initialPan,
+    zoom: initialZoom,
+    from,
+    to: { width: 740, height: 420 },
+    minZoom: 0.1,
+    maxZoom: 4,
+  })
+  expect(unchanged).toEqual({ pan: initialPan, zoom: initialZoom })
+
+  const clamped = projectNetworkViewport({
+    pan: initialPan,
+    zoom: 3.5,
+    from: { width: 340, height: 420 },
+    to: { width: 1200, height: 800 },
+    minZoom: 0.1,
+    maxZoom: 4,
+  })
+  expect(clamped.zoom).toBe(4)
+  const clampedModelX = (340 / 2 - initialPan.x) / 3.5
+  const clampedModelY = (420 / 2 - initialPan.y) / 3.5
+  expect((1200 / 2 - clamped.pan.x) / clamped.zoom).toBeCloseTo(clampedModelX, 6)
+  expect((800 / 2 - clamped.pan.y) / clamped.zoom).toBeCloseTo(clampedModelY, 6)
 })

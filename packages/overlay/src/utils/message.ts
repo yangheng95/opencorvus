@@ -142,11 +142,25 @@ export function roleLabel(role: string): string {
   return t("chat.role.assistant")
 }
 
+const GENERIC_ASSISTANT_AUTHORS = new Set(["assistant", "chat", "work", "control", "files"])
+const RETIRED_AGENT_AUTHORS = new Set(["acceptance", "deliver", "publish", "refine"])
+
 export function userMessageAuthorLabel(author: string | undefined): string {
   if (!author || author === "user") return roleLabel("user")
   if (author === "goal-controller") return t("continuous_goal.controller")
   if (author === "hook") return t("habit_guard.author_hook")
   return author
+}
+
+export function assistantMessageAuthorLabel(author: string | undefined): string {
+  const trimmed = String(author || "").trim()
+  if (!trimmed) return roleLabel("assistant")
+  const key = trimmed.toLowerCase()
+  if (GENERIC_ASSISTANT_AUTHORS.has(key)) return roleLabel("assistant")
+  if (RETIRED_AGENT_AUTHORS.has(key)) return trimmed
+  const role = normalizeAgentRole(trimmed)
+  if (role !== "assistant" && role !== "user") return roleLabel(role)
+  return trimmed
 }
 
 export function isGoalControllerMessage(

@@ -19,6 +19,7 @@ import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { captureApiAuthority } from "../../services/api"
 import { artifactCandlestickPosition, setArtifactCandlestickPosition } from "../../store/conversation-ui"
+import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 
 type CandlestickPayload = Extract<InteractiveArtifactPayload, { renderer: "candlestick@1" }>
 
@@ -84,6 +85,8 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
   onMount(() => {
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactCandlestickPosition(owner.id, owner.authority)
+    const restoreCustomRange = position && !position.fitted ? position : undefined
+    const stopWheelGuard = attachArtifactWheelZoomGuard(container)
     const theme = () => {
       // CSS means Cascading Style Sheets. The active theme is the only chart palette owner.
       const color = (token: `--${string}`) => themeColor(container, token)
@@ -190,7 +193,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       )
     })
     let initialViewPending = true
-    fitted = !position
+    fitted = !restoreCustomRange
     const markUserViewport = () => {
       if (!initialViewPending) fitted = false
     }
@@ -204,7 +207,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       // Resize synchronously so timeScale width settles before fitContent computes barSpacing.
       chart.resize(width, height, true)
       if (initialViewPending) {
-        if (position) chart.timeScale().setVisibleLogicalRange(position)
+        if (restoreCustomRange) chart.timeScale().setVisibleLogicalRange(restoreCustomRange)
         else fitData()
         initialViewPending = false
         container.dataset.ready = "true"
@@ -217,6 +220,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       currentChart = undefined
       currentCandles = undefined
       currentVolume = undefined
+      stopWheelGuard()
       stopThemeObserver()
       resizeObserver.disconnect()
       container.removeEventListener("pointerdown", markUserViewport)
@@ -225,7 +229,7 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       chart.unsubscribeCrosshairMove(readCrosshair)
       try {
         const range = initialViewPending ? null : chart.timeScale().getVisibleLogicalRange()
-        if (range) setArtifactCandlestickPosition(owner.id, { from: range.from, to: range.to }, owner.authority)
+        if (range) setArtifactCandlestickPosition(owner.id, { from: range.from, to: range.to, fitted }, owner.authority)
       } finally {
         chart.remove()
       }

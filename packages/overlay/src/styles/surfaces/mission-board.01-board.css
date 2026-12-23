@@ -16,6 +16,10 @@ body {
   color: var(--text);
 }
 
+[data-workbench-view="mission-board"]:has(+ .oc-global-dock-layer) .mission-board {
+  padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl));
+}
+
 .mission-board__header {
   display: flex;
   align-items: center;
@@ -74,6 +78,9 @@ body {
 }
 
 .mission-board__search {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+
   width: min(100%, calc(320px * var(--ui-scale)));
 }
 
@@ -93,9 +100,9 @@ body {
 }
 
 .mission-board__project-filter .oc-combobox-control:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  border-color: var(--border-hover);
   background: var(--surface-strong);
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 .mission-board__project-context,

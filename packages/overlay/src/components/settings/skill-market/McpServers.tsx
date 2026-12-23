@@ -80,47 +80,48 @@ export function McpServers(input: { model: McpModel }) {
         </Show>
       }
     >
-      <SettingsGroup
-        class="extension-settings-group"
-        title={t("mcp.resource_management_title")}
-        description={
-          <>
-            <div>{t("mcp.resource_management_intro")}</div>
-            <Show when={selectedDirectory()} keyed>
-              {(directory) => (
-                <SettingsProjectScope
-                  class="mcp-project-scope"
-                  directory={directory}
-                  triggerRef={(element) => (refs.mcpProjectScopeTrigger = element)}
-                />
-              )}
-            </Show>
-            <Show when={props.onOpenMcpAssignment}>
-              {(openAssignment) => (
-                <div class="s-toolbar mcp-assignment-navigation">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    tone="neutral"
-                    onClick={() => openAssignment()("chat")}
-                  >
-                    {t("mcp.open_product_assignment", { product: t("settings.section.code") })}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    tone="neutral"
-                    onClick={() => openAssignment()("work")}
-                  >
-                    {t("mcp.open_product_assignment", { product: t("settings.section.work") })}
-                  </Button>
-                </div>
-              )}
-            </Show>
-          </>
-        }
+      <>
+        <Show when={selectedDirectory()} keyed>
+          {(directory) => (
+            <SettingsProjectScope
+              class="mcp-project-scope"
+              directory={directory}
+              triggerRef={(element) => (refs.mcpProjectScopeTrigger = element)}
+            />
+          )}
+        </Show>
+        <SettingsGroup
+          class="extension-settings-group"
+          title={t("mcp.resource_management_title")}
+          description={
+            <>
+              <div>{t("mcp.resource_management_intro")}</div>
+              <Show when={props.onOpenMcpAssignment}>
+                {(openAssignment) => (
+                  <div class="s-toolbar mcp-assignment-navigation">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      onClick={() => openAssignment()("chat")}
+                    >
+                      {t("mcp.open_product_assignment", { product: t("settings.section.code") })}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      onClick={() => openAssignment()("work")}
+                    >
+                      {t("mcp.open_product_assignment", { product: t("settings.section.work") })}
+                    </Button>
+                  </div>
+                )}
+              </Show>
+            </>
+          }
         contentInset
         actions={
           <>
@@ -576,6 +577,7 @@ export function McpServers(input: { model: McpModel }) {
           </SettingsDetailSection>
         </div>
       </SettingsGroup>
+      </>
     </Show>
   )
 }

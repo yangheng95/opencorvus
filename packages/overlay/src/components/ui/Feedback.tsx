@@ -1,6 +1,7 @@
-import { Show, splitProps, type JSX } from "solid-js"
+import { splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
 import { Disclosure } from "./Disclosure"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface FeedbackProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children" | "title"> {
   title?: JSX.Element
@@ -24,20 +25,22 @@ export function Feedback(props: FeedbackProps): JSX.Element {
       aria-atomic="true"
     >
       <div class="oc-feedback__copy">
-        <Show when={local.title}>
-          <strong class="oc-feedback__title">{local.title}</strong>
-        </Show>
+        <ResolvedSlot slot={local.title}>
+          {(content) => <strong class="oc-feedback__title">{content()}</strong>}
+        </ResolvedSlot>
         <div class="oc-feedback__body">{local.children}</div>
-        <Show when={local.details}>
-          <Disclosure.Root class="oc-feedback__details">
-            <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
-            <Disclosure.Content class="oc-feedback__diagnostic">{local.details}</Disclosure.Content>
-          </Disclosure.Root>
-        </Show>
+        <ResolvedSlot slot={local.details}>
+          {(content) => (
+            <Disclosure.Root class="oc-feedback__details">
+              <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
+              <Disclosure.Content class="oc-feedback__diagnostic">{content()}</Disclosure.Content>
+            </Disclosure.Root>
+          )}
+        </ResolvedSlot>
       </div>
-      <Show when={local.actions}>
-        <div class="oc-feedback__actions">{local.actions}</div>
-      </Show>
+      <ResolvedSlot slot={local.actions}>
+        {(content) => <div class="oc-feedback__actions">{content()}</div>}
+      </ResolvedSlot>
     </div>
   )
 }

@@ -16,6 +16,7 @@ import {
   sessionInboxHasPending, sessionInboxView, type SessionInboxLane,
 } from "../store/session-inbox"
 import { appStore } from "../store/app"
+import { resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
@@ -111,7 +112,14 @@ export function createComposerSubmission(
     ),
   )
 
-  const modelAvailable = createMemo(() => Boolean(appStore.composerModel.trim()) || !boardStore.selectedSource)
+  const modelAvailable = createMemo(
+    () =>
+      resolveComposerModelState({
+        selectedSource: Boolean(boardStore.selectedSource),
+        composerModel: appStore.composerModel,
+        config: appStore.config,
+      }).available,
+  )
   const localCommand = createMemo(() => {
     const command = parseComposerCommand(text())
     if (command.kind === "goal" && props.onGoal) return command

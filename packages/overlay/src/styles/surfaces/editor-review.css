@@ -56,11 +56,26 @@
   flex: 1;
   min-width: calc(90px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid transparent;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-sm);
   background: var(--surface-inset);
   color: var(--text);
   font-size: var(--ui-font-body);
+  transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.dock-input:hover:not(:disabled) {
+  border-color: var(--border-hover);
+}
+
+.dock-input:focus-visible {
+  border-color: var(--accent);
+  outline: calc(2px * var(--ui-scale)) solid var(--accent-ring);
+  outline-offset: -1px;
+}
+
+:is(.oc-menu, .oc-popover) .dock-input {
+  background: var(--dialog-inset);
 }
 
 .problem-link,
@@ -77,10 +92,16 @@
 }
 
 .problem-row:hover,
-.git-section-header button:hover,
-.git-row-actions button:hover {
+.git-section-header button:hover:not(:disabled),
+.git-row-actions button:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-strong);
+}
+
+.git-section-header button:disabled,
+.git-row-actions button:disabled {
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
 }
 
 .problems-list,
@@ -238,11 +259,13 @@
 }
 
 .editor-type-tooltip {
-  max-width: min(60ch, 75vw);
+  box-sizing: border-box;
+  max-width: min(56ch, calc(100vw - calc(16px * var(--ui-scale))));
   max-height: 40vh;
   overflow: auto;
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  background: var(--surface);
+  border-radius: inherit;
+  background: transparent;
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
@@ -273,26 +296,27 @@
 
 .git-drawer-content > .git-form {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-sm);
 }
 
 .git-drawer-content > .git-form .dock-input {
-  flex: 1 0 calc(220px * var(--ui-scale));
+  flex: 1 1 100%;
 }
 
-.git-drawer-content > .git-form label {
+.git-drawer-content > .git-form > .oc-checkbox {
   color: var(--text-soft);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.git-drawer-content > .git-form input[type="checkbox"] {
-  margin: 0;
-  accent-color: var(--accent);
+  font-size: var(--ui-font-caption);
 }
 
 .git-drawer-content > .git-form > .oc-button {
   margin-inline-start: auto;
+}
+
+.git-drawer-content > .empty-hint {
+  margin: 0;
+  padding: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
 }
 
 .git-record {
@@ -347,9 +371,4 @@
   min-width: 0;
   align-items: center;
   gap: 0;
-}
-.git-row-actions button:disabled,
-.git-section-header button:disabled {
-  color: var(--text-muted);
-  cursor: wait;
 }

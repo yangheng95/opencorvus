@@ -15,6 +15,32 @@ export interface RichDiffLine {
   hunkIndex?: number
 }
 
+export interface UnifiedDiffLineCells {
+  leftLabel: number | ""
+  rightLabel: number | ""
+  leftOpenLine: number | undefined
+  rightOpenLine: number | undefined
+}
+
+function parsePositiveLineNumber(raw: number | "" | undefined): number | undefined {
+  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw > 0 ? raw : undefined
+  const parsed = Number.parseInt(String(raw ?? ""), 10)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
+export function resolveUnifiedDiffLineCells(
+  line: Pick<RichDiffLine, "left" | "right">,
+): UnifiedDiffLineCells {
+  const leftLine = parsePositiveLineNumber(line.left)
+  const rightLine = parsePositiveLineNumber(line.right)
+  return {
+    leftLabel: line.left,
+    rightLabel: line.right,
+    leftOpenLine: rightLine === undefined ? leftLine : undefined,
+    rightOpenLine: rightLine,
+  }
+}
+
 export type RichDiffOp = RichDiffLine | { kind: "skip"; lines: RichDiffLine[] }
 
 export interface SplitDiffRow {

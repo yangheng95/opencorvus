@@ -29,6 +29,11 @@
   flex: 0 0 auto;
 }
 
+.workspace-search-panel__header .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+}
+
 .workspace-search-panel__query-row {
   display: flex;
   align-items: center;
@@ -43,6 +48,11 @@
 
 .workspace-search-panel__option-btn {
   flex: 0 0 auto;
+}
+
+.workspace-search-panel__option-btn.oc-button[aria-pressed="false"],
+.workspace-search-panel__open-editors-btn.oc-button[aria-pressed="false"] {
+  --oc-button-color: var(--text-muted);
 }
 
 .workspace-search-panel__option-glyph {
@@ -240,10 +250,10 @@
 }
 
 .workspace-search-match-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-xs);
-  padding-inline-end: var(--ui-gap-xs);
+  min-width: 0;
   border-radius: var(--oc-radius-sm);
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
@@ -272,6 +282,23 @@
   outline-offset: -2px;
 }
 
+.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match {
+  padding-inline-end: calc(80px * var(--ui-scale));
+}
+
+.workspace-search-match__actions {
+  position: absolute;
+  inset-inline-end: var(--ui-gap-xs);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
+  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
 .workspace-search-match__quote.oc-button,
 .workspace-search-match__action.oc-button {
   --oc-button-height: calc(22px * var(--ui-scale));
@@ -279,13 +306,11 @@
   flex: 0 0 auto;
   width: calc(22px * var(--ui-scale));
   min-width: calc(22px * var(--ui-scale));
-  opacity: var(--ui-opacity-hidden);
-  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__quote.oc-button,
-.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__action.oc-button {
+.workspace-search-match-row:is(:hover, :focus-within) .workspace-search-match__actions {
   opacity: var(--ui-opacity-full);
+  pointer-events: auto;
 }
 
 .workspace-search-panel__open-editors-btn {

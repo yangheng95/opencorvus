@@ -4,6 +4,7 @@ import {
   clearComposerModelProjection,
   projectComposerModelFromSession,
   refreshActiveComposerModelFromSession,
+  resolveComposerModelState,
   selectComposerModel,
 } from "../src/services/composer-model"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -271,4 +272,80 @@ test("passive session projection exposes composerModelLoading while in flight an
   retired.release(ready("openai/stale"))
   expect(await second).toEqual({ status: "retired" })
   expect(appStore.composerModelLoading).toBe(false)
+})
+
+test("resolveComposerModelState reports exact readiness across new-draft and selected-session scopes", () => {
+  expect(
+    resolveComposerModelState({
+      selectedSource: false,
+      composerModel: "",
+      config: {},
+    }),
+  ).toEqual({
+    effectiveModel: "",
+    available: false,
+    requiresSelection: true,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: false,
+      composerModel: "",
+      config: { model: "openai/gpt-6.1-sol" },
+    }),
+  ).toEqual({
+    effectiveModel: "openai/gpt-6.1-sol",
+    available: true,
+    requiresSelection: false,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: false,
+      composerModel: "openai/gpt-6.1-sol",
+      config: {},
+    }),
+  ).toEqual({
+    effectiveModel: "openai/gpt-6.1-sol",
+    available: true,
+    requiresSelection: false,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: false,
+      composerModel: "",
+      config: null,
+    }),
+  ).toEqual({
+    effectiveModel: "",
+    available: true,
+    requiresSelection: false,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: true,
+      composerModel: "",
+      config: { model: "openai/gpt-6.1-sol" },
+      modelLoading: true,
+    }),
+  ).toEqual({
+    effectiveModel: "",
+    available: false,
+    requiresSelection: false,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: true,
+      composerModel: "",
+      config: { model: "openai/gpt-6.1-sol" },
+      modelLoading: false,
+    }),
+  ).toEqual({
+    effectiveModel: "",
+    available: false,
+    requiresSelection: true,
+  })
 })

@@ -106,6 +106,8 @@
   min-width: calc(200px * var(--ui-scale));
 }
 .provider-search > .search-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
   width: 100%;
   border-radius: var(--oc-radius-sm);
 }
@@ -393,10 +395,18 @@
   gap: var(--ui-gap-md);
   margin-block: var(--ui-gap-md);
   padding: var(--ui-gap-2xl);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--subtle-1);
   box-shadow: none;
+}
+.provider-add-card .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+}
+.provider-add-card :is(.oc-select-trigger, .oc-combobox-control) {
+  --oc-select-border: var(--border);
+  --oc-select-border-hover: var(--border-hover);
 }
 .provider-add-card input[type="url"],
 .provider-add-card input[type="password"] {
@@ -573,17 +583,19 @@ p.provider-form-hint {
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 .provider-catalog-row .provider-row-key .provider-api-key-row {
+  border: var(--oc-border-width) solid var(--border);
   background: var(--surface);
 }
+.provider-catalog-row .provider-row-key .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+  --oc-text-field-surface: var(--surface-inset);
+}
 .provider-catalog-row .provider-row-key :is(.oc-text-field__input, input) {
-  border-color: transparent;
   border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
 }
 .provider-catalog-row .provider-row-key .oc-button:not([data-variant="solid"]) {
-  border-color: transparent;
   border-radius: var(--oc-radius-sm);
-  background: var(--subtle-2);
   --oc-button-padding-x: var(--ui-gap-lg);
 }
 .provider-catalog-auth-actions {

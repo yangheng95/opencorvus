@@ -1,8 +1,9 @@
 import { Tooltip } from "../ui/Tooltip"
 import { DropdownMenu } from "../ui/DropdownMenu"
-import { createEffect, createSignal, onCleanup, Show, type ComponentProps, type JSX } from "solid-js"
+import { createEffect, createSignal, onCleanup, type ComponentProps, type JSX } from "solid-js"
 import { Icon, type IconName } from "../ui/Icon"
 import { Button } from "../ui/Button"
+import { ResolvedSlot } from "../ui/ResolvedSlot"
 
 function isSettingsSidebarControl(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest("#configSidebar")
@@ -89,9 +90,9 @@ export function WorkLedgerNavigationAction(props: {
       >
         <Icon name={props.icon} size="medium" />
         <span class="sidebar-codex-action-label">{props.label}</span>
-        <Show when={props.trailing}>
-          <span class="sidebar-codex-action-trailing">{props.trailing}</span>
-        </Show>
+        <ResolvedSlot slot={props.trailing}>
+          {(content) => <span class="sidebar-codex-action-trailing">{content()}</span>}
+        </ResolvedSlot>
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.ExplainerContent

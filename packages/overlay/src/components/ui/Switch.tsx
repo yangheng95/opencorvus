@@ -1,5 +1,6 @@
 import * as KobalteSwitch from "@kobalte/core/switch"
-import { createUniqueId, Show, splitProps, type ComponentProps, type JSX } from "solid-js"
+import { createUniqueId, splitProps, type ComponentProps, type JSX } from "solid-js"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface SwitchProps extends Omit<ComponentProps<typeof KobalteSwitch.Root>, "children"> {
   inputID?: string
@@ -18,9 +19,9 @@ export function Switch(props: SwitchProps): JSX.Element {
       <KobalteSwitch.Control class="oc-switch-control">
         <KobalteSwitch.Thumb class="oc-switch-thumb" />
       </KobalteSwitch.Control>
-      <Show when={local.children !== undefined}>
-        <KobalteSwitch.Label class="oc-switch-label">{local.children}</KobalteSwitch.Label>
-      </Show>
+      <ResolvedSlot slot={local.children}>
+        {(content) => <KobalteSwitch.Label class="oc-switch-label">{content()}</KobalteSwitch.Label>}
+      </ResolvedSlot>
     </KobalteSwitch.Root>
   )
 }

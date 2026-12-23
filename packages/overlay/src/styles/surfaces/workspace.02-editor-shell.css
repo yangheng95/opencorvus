@@ -179,6 +179,14 @@
   overflow-wrap: anywhere;
 }
 
+.file-editor-breadcrumb-symbol-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
 .file-editor-breadcrumb-symbol {
   display: inline-flex;
   align-items: center;

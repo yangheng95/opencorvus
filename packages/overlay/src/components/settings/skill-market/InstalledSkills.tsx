@@ -77,7 +77,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
     skillOpenLabel,
     handleOpenSkill,
     showAddSkill,
-    setShowAddSkill,
+    openSkillInstallForm,
     skillInstallPending,
     skillForm,
     setSkillForm,
@@ -113,16 +113,6 @@ export function InstalledSkills(input: { model: SkillModel }) {
         class="extension-settings-group"
         data-skill-drop-active={skillDragActive() ? "true" : "false"}
         title={t("skill.installed_title")}
-        description={
-          <Show when={selectedDirectory()} keyed>
-            {(directory) => (
-              <SettingsProjectScope
-                directory={directory}
-                triggerRef={(element) => (refs.skillProjectScopeTrigger = element)}
-              />
-            )}
-          </Show>
-        }
         actions={
           <div class="extension-settings-actions">
             <Button
@@ -139,7 +129,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
               onClick={() => {
                 if (skillInstallPending()) return
                 if (showAddSkill()) closeSkillInstallForm(true)
-                else setShowAddSkill(true)
+                else openSkillInstallForm()
               }}
             >
               <Icon name="plus" />
@@ -185,6 +175,15 @@ export function InstalledSkills(input: { model: SkillModel }) {
         }}
       >
         <div class="extension-settings-body">
+          <Show when={selectedDirectory()} keyed>
+            {(directory) => (
+              <SettingsProjectScope
+                class="skill-project-scope"
+                directory={directory}
+                triggerRef={(element) => (refs.skillProjectScopeTrigger = element)}
+              />
+            )}
+          </Show>
           <div class="skill-drop-zone" data-active={skillDragActive() ? "true" : "false"}>
             <span class="skill-drop-zone__icon" aria-hidden="true">
               <Icon name="upload" />
@@ -225,6 +224,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                 <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
                 <TextField.Root variant="group">
                   <TextField.Input
+                    ref={(element) => (refs.skillInstallValueInput = element)}
                     class="mcp-mono-input"
                     type="text"
                     value={skillForm.value}

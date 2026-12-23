@@ -11,8 +11,9 @@
 // CSS: src/styles/primitives/panel.css
 // Migration target: Step 9.E — workspace and task-scope panels.
 
-import { Show, type JSX, mergeProps, splitProps } from "solid-js"
+import { type JSX, mergeProps, splitProps } from "solid-js"
 import { Dynamic } from "solid-js/web"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface PanelProps {
   /** Root element tag. Default: "div". */
@@ -43,13 +44,13 @@ export function Panel(rawProps: PanelProps) {
       }}
       {...rest}
     >
-      <Show when={local.header}>
-        <div class="oc-panel__header">{local.header}</div>
-      </Show>
+      <ResolvedSlot slot={local.header}>
+        {(content) => <div class="oc-panel__header">{content()}</div>}
+      </ResolvedSlot>
       <div class="oc-panel__body">{local.children}</div>
-      <Show when={local.footer}>
-        <div class="oc-panel__footer">{local.footer}</div>
-      </Show>
+      <ResolvedSlot slot={local.footer}>
+        {(content) => <div class="oc-panel__footer">{content()}</div>}
+      </ResolvedSlot>
     </Dynamic>
   )
 }

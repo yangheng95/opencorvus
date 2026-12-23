@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test"
+import enUS from "../src/i18n/en-US.json"
+import zhCN from "../src/i18n/zh-CN.json"
 import { readConversationSnapshot } from "../src/services/conversation-snapshot"
 import { createConversationSearch } from "../src/services/conversation-search"
 import { ConversationHistoryPageReader } from "../src/services/conversation-history-page-reader"
 import { conversationSourceIdentity, conversationSourceLocation, conversationSourceExcerptKey } from "../src/utils/conversation-source"
+import { getLocale, setLocale, setLocaleData } from "../src/utils/i18n"
+import { assistantMessageAuthorLabel, userMessageAuthorLabel } from "../src/utils/message"
 
 const time = Date.UTC(2026, 9, 28, 6)
 const session = { id: "ses_search", title: "搜索", time: { created: time, updated: time } }
@@ -84,4 +88,35 @@ test("createConversationSearch returns exact visible human and assistant hits wh
     { id: "m_human", role: "user", author: "user" },
     { id: "m_asst", role: "assistant", author: "build" },
   ])
+})
+
+test("assistantMessageAuthorLabel localizes built-in agent roles and preserves custom squad agent identities", async () => {
+  const previousLocale = getLocale()
+  setLocaleData("en-US", enUS)
+  setLocaleData("zh-CN", zhCN)
+  try {
+    await setLocale("en-US")
+    expect(userMessageAuthorLabel("user")).toBe("User")
+    expect(assistantMessageAuthorLabel("chat")).toBe("Assistant")
+    expect(assistantMessageAuthorLabel("work")).toBe("Assistant")
+    expect(assistantMessageAuthorLabel("assistant")).toBe("Assistant")
+    expect(assistantMessageAuthorLabel(undefined)).toBe("Assistant")
+    expect(assistantMessageAuthorLabel("coding")).toBe("Build")
+    expect(assistantMessageAuthorLabel("explore")).toBe("Explore")
+    expect(assistantMessageAuthorLabel("orchestrator")).toBe("Orchestrator")
+    expect(assistantMessageAuthorLabel("compaction")).toBe("System")
+    expect(assistantMessageAuthorLabel("literature-landscape-reviewer")).toBe("literature-landscape-reviewer")
+
+    await setLocale("zh-CN")
+    expect(userMessageAuthorLabel("user")).toBe("用户")
+    expect(assistantMessageAuthorLabel("chat")).toBe("助手")
+    expect(assistantMessageAuthorLabel("work")).toBe("助手")
+    expect(assistantMessageAuthorLabel("coding")).toBe("构建")
+    expect(assistantMessageAuthorLabel("explore")).toBe("探索")
+    expect(assistantMessageAuthorLabel("orchestrator")).toBe("编排器")
+    expect(assistantMessageAuthorLabel("compaction")).toBe("系统")
+    expect(assistantMessageAuthorLabel("literature-landscape-reviewer")).toBe("literature-landscape-reviewer")
+  } finally {
+    await setLocale(previousLocale)
+  }
 })

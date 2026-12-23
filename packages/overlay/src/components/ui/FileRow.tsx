@@ -1,5 +1,6 @@
 import { Show, type JSX } from "solid-js"
 import { Icon, type IconName } from "./Icon"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export interface FileRowContentProps {
   name: JSX.Element
@@ -26,17 +27,17 @@ export function FileRowContent(props: FileRowContentProps): JSX.Element {
       </span>
       <Icon name={props.icon} class="oc-file-row__icon" aria-hidden="true" />
       <span class="oc-file-row__copy">
-        <Show when={props.prefix}>
-          <span class="oc-file-row__prefix">{props.prefix}</span>
-        </Show>
+        <ResolvedSlot slot={props.prefix}>
+          {(content) => <span class="oc-file-row__prefix">{content()}</span>}
+        </ResolvedSlot>
         <span class="oc-file-row__name">{props.name}</span>
-        <Show when={props.detail}>
-          <span class="oc-file-row__detail">{props.detail}</span>
-        </Show>
+        <ResolvedSlot slot={props.detail}>
+          {(content) => <span class="oc-file-row__detail">{content()}</span>}
+        </ResolvedSlot>
       </span>
-      <Show when={props.trailing}>
-        <span class="oc-file-row__trailing">{props.trailing}</span>
-      </Show>
+      <ResolvedSlot slot={props.trailing}>
+        {(content) => <span class="oc-file-row__trailing">{content()}</span>}
+      </ResolvedSlot>
     </>
   )
 }

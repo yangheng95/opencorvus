@@ -85,6 +85,7 @@
   --oc-syntax-deletion-bg: color-mix(in srgb, #cf222e 10%, transparent);
 
   --dialog-bg: var(--palette-light-canvas);
+  --dialog-inset: var(--surface-inset);
   --ui-scrim: rgb(0 0 0 / 0.22);
   --ui-highlight-tone: rgb(255 255 255 / 0);
   --ui-glass-tint: var(--palette-light-chrome);

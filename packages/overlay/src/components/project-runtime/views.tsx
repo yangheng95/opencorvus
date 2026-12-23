@@ -66,6 +66,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               id="projectRuntimeStatusPanel"
               data-expanded={String(panelExpanded())}
               aria-label={triggerTitle()}
+              onOpenAutoFocus={(event) => event.preventDefault()}
             >
               <PanelShell />
             </Popover.Content>

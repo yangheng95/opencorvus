@@ -12,6 +12,7 @@ import { conversationDeferredToolState, conversationToolFileChanges } from "@ope
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
 import { readToolPart, retainedToolPart } from "../services/tool-part"
 import { t } from "./i18n"
+import { assistantMessageAuthorLabel } from "./message"
 
 export interface ArtifactFileRow {
   group: ChangeGroup
@@ -524,7 +525,9 @@ export async function resolveConversationFileChangeSource(
   return reduceToolFileChangeGroups(inputs, source.facts, source.directory)
 }
 export function changeGroupLabel(group: ChangeGroup): string {
-  const owner = group.agentID || group.sessionID || group.artifactID
+  const owner = group.agentID
+    ? assistantMessageAuthorLabel(group.agentID)
+    : group.sessionID || group.artifactID
   const source = t(`diff.source.${group.observationKind}`)
   const ref =
     group.observationKind === "immutable_build_interval"

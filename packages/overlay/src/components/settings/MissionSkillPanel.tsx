@@ -4,6 +4,7 @@ import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, un
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { expertSquadSettingsScope, type ExpertSquadCatalogScopeState } from "../../services/expert-squad-scope"
 import { ensureMissionSkillDirectory, loadMissionSkillSettings } from "../../services/mission-skill"
+import { activeProjectDirectory } from "../../services/project-directory"
 import { matchesSearchTerms } from "../../services/text-search"
 import { pathRevealFailureKey, pathRevealLabelKey, pathRevealNoticeKey, revealPath } from "../../services/workspace"
 import { appStore } from "../../store/app"
@@ -25,6 +26,7 @@ import {
   SettingsToolbar,
   SettingsReferenceList,
 } from "./layout"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 
 type MissionSkillSettingsItem = MissionSkillSettingsResponse["mission_skills"][number]
 type MissionSkillSource = MissionSkillSettingsItem["source"]
@@ -93,6 +95,7 @@ function invocation(name: string): string {
 }
 
 export default function MissionSkillPanel() {
+  const directory = createMemo(() => activeProjectDirectory().trim())
   const currentScope = createMemo(expertSquadSettingsScope)
   const currentScopeIdentity = createMemo(() => `${captureApiAuthority().revision}:${scopeIdentity(currentScope())}`)
   const [catalog, setCatalog] = createSignal<MissionSkillSettingsResponse | null>(null)
@@ -115,6 +118,10 @@ export default function MissionSkillPanel() {
   let detailSurface: HTMLDivElement | undefined
   let detailHeading: HTMLHeadingElement | undefined
   let searchInput: HTMLInputElement | undefined
+  const projectPicker = createSettingsProjectFolderPicker({
+    directory,
+    projectScopeTrigger: () => searchInput,
+  })
   onCleanup(() => {
     loadSequence++
     operationGeneration++
@@ -416,6 +423,7 @@ export default function MissionSkillPanel() {
                 clearDataUI="mission-skill-search-clear"
                 inputRef={(element) => (searchInput = element)}
                 value={query()}
+                disabled={scopeUnavailable()}
                 placeholder={t("mission_skill.search_placeholder")}
                 ariaDescribedBy={hasNavigableSkills() ? searchKeyboardHintID : undefined}
                 onValueChange={setQuery}
@@ -433,6 +441,7 @@ export default function MissionSkillPanel() {
                       data-ui="mission-skill-filter"
                       data-filter={value}
                       data-selected={filter() === value ? "true" : undefined}
+                      disabled={scopeUnavailable()}
                       aria-pressed={filter() === value}
                       onClick={() => setFilter(value)}
                     >
@@ -449,7 +458,11 @@ export default function MissionSkillPanel() {
             <Show
               when={!scopeStatus()}
               fallback={
-                <Feedback tone="warning" title={t("mission_skill.scope_unavailable_title")}>
+                <Feedback
+                  tone={appStore.connected ? "info" : "warning"}
+                  title={t("mission_skill.scope_unavailable_title")}
+                  actions={appStore.connected ? <SettingsProjectFolderButton picker={projectPicker} primary /> : undefined}
+                >
                   {scopeStatus()}
                 </Feedback>
               }

@@ -82,6 +82,7 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
     id: "general",
     labelKey: "settings.title",
+    searchTerms: ["approvals", "authorization", "queue", "steer", "predict", "审批", "授权", "权限", "排队"],
     searchLabelKeys: [
       "settings.section.notifications",
       "settings.desktop_notifications_label",
@@ -100,18 +101,46 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
     id: "code",
     labelKey: "settings.section.code",
-    searchTerms: ["coding", "chat", "harness", "tools", "skills", "MCP", "编码", "对话", "能力"],
+    searchTerms: ["coding", "chat", "harness", "model", "tools", "skills", "MCP", "编码", "对话", "模型", "能力"],
   },
   {
     id: "work",
     labelKey: "settings.section.work",
-    searchTerms: ["documents", "presentations", "spreadsheets", "PDF", "office", "skills", "MCP", "办公", "文档"],
+    searchTerms: ["documents", "presentations", "spreadsheets", "PDF", "office", "model", "skills", "MCP", "办公", "文档", "模型"],
   },
   { id: "mission-skill", labelKey: "mission_skill.title", searchTerms: ["mission", "orchestration", "工作流"] },
   { id: "scheduled", labelKey: "automations.title", searchTerms: ["automation", "recurring", "schedule", "定时"] },
-  { id: "expert-squad-install", labelKey: "expert_squad.market" },
-  { id: "expert-squad", labelKey: "expert_squad.configuration" },
-  { id: "providers", labelKey: "cmdk.settings.providers" },
+  {
+    id: "expert-squad-install",
+    labelKey: "expert_squad.market",
+    searchTerms: ["squad", "expert", "market", "team", "agents", "install", "专家团", "市场", "安装"],
+  },
+  {
+    id: "expert-squad",
+    labelKey: "expert_squad.configuration",
+    searchTerms: ["squad", "expert", "installed", "team", "agents", "dynamic", "专家团", "已安装", "配置"],
+  },
+  {
+    id: "providers",
+    labelKey: "cmdk.settings.providers",
+    searchTerms: [
+      "model",
+      "models",
+      "provider",
+      "api",
+      "key",
+      "oauth",
+      "endpoint",
+      "openai",
+      "anthropic",
+      "gemini",
+      "custom",
+      "模型",
+      "服务商",
+      "密钥",
+      "接口",
+    ],
+  },
   {
     id: "skill",
     labelKey: "settings.section.skill_library",
@@ -141,25 +170,48 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
       "操控",
     ],
   },
-  { id: "channel", labelKey: "channel.title" },
-  { id: "memory", labelKey: "memory.title" },
+  {
+    id: "channel",
+    labelKey: "channel.title",
+    searchTerms: ["slack", "discord", "telegram", "feishu", "lark", "wecom", "bot", "webhook", "通道", "机器人", "飞书", "企业微信"],
+  },
+  {
+    id: "memory",
+    labelKey: "memory.title",
+    searchTerms: ["memory", "context", "preferences", "instructions", "rules", "rollout", "记忆", "上下文", "偏好", "规则"],
+  },
   {
     id: "network",
     labelKey: "network.title",
-    searchLabelKeys: ["settings.section.connection", "settings.server_url", "network.proxy.title"],
+    searchTerms: ["proxy", "http", "https", "server", "url", "model", "代理", "网络", "模型"],
+    searchLabelKeys: [
+      "settings.section.connection",
+      "settings.server_url",
+      "network.proxy.title",
+      "network.proxy.llm_provider_label",
+      "network.proxy.web_research_label",
+    ],
   },
   {
     id: "usage",
     labelKey: "usage.title",
-    searchTerms: ["usage", "tokens", "cost", "billing", "statistics", "用量", "令牌", "计费", "统计"],
+    searchTerms: ["usage", "model", "tokens", "cost", "billing", "statistics", "用量", "模型", "令牌", "词元", "计费", "统计"],
   },
-  { id: "archive", labelKey: "archive.title" },
+  {
+    id: "archive",
+    labelKey: "archive.title",
+    searchTerms: ["archived", "restore", "history", "conversations", "missions", "归档", "恢复", "历史"],
+  },
   {
     id: "changelog",
     labelKey: "releases.title",
     searchTerms: ["release", "changelog", "version", "history", "更新", "版本", "日志"],
   },
-  { id: "about", labelKey: "about.title" },
+  {
+    id: "about",
+    labelKey: "about.title",
+    searchTerms: ["version", "update", "updates", "shortcuts", "keyboard", "diagnostics", "github", "关于", "版本", "更新", "快捷键"],
+  },
 ]
 
 export interface AppDialogState extends AppDialogOptions {

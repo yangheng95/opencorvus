@@ -39,7 +39,7 @@ export type TimelineReadingPosition = {
   selection: string[]
   fitted?: boolean
 }
-export type CandlestickReadingPosition = { from: number; to: number }
+export type CandlestickReadingPosition = { from: number; to: number; fitted?: boolean }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type NotebookReadingPosition = { left: number; top: number }
 export type OfficeFit = "auto" | "width" | "page"
@@ -68,6 +68,7 @@ export type NetworkReadingPosition = {
   pan: Position
   zoom: number
   fittingScope?: "all" | "search"
+  viewport?: { width: number; height: number }
 }
 export type MapReadingPosition = {
   center: [number, number]

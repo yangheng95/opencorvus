@@ -26,7 +26,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
-import { selectComposerModel } from "../services/composer-model"
+import { resolveComposerModelState, selectComposerModel } from "../services/composer-model"
 
 interface ModelParts {
   provider: string
@@ -318,7 +318,7 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
   return { eligible, key, accountUsage, loading }
 }
 
-export function ComposerModelSelector(props: { disclosure: Disclosure }) {
+export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?: boolean }) {
   const disclosure = props.disclosure
   const [slotRef, setSlotRef] = createSignal<HTMLElement>()
   const [providerLoading, setProviderLoading] = createSignal(false)
@@ -339,21 +339,26 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
   const modelLoading = createMemo(
     () => Boolean(boardStore.selectedSource) && !selectedModel() && (boardStore.taskSwitching || appStore.composerModelLoading),
   )
+  const modelState = createMemo(() =>
+    resolveComposerModelState({
+      selectedSource: Boolean(boardStore.selectedSource),
+      composerModel: selectedModel(),
+      config: appStore.config,
+      modelLoading: modelLoading(),
+    }),
+  )
   const groups = createMemo(mirrorProviderGroups)
   const modelLabel = createMemo(() => {
-    const selected = selectedModel()
-    const configuredDefault =
-      !selected && !boardStore.selectedSource && typeof appStore.config?.model === "string"
-        ? appStore.config.model.trim()
-        : ""
-    const effective = selected || configuredDefault
-    if (!effective) {
+    const state = modelState()
+    if (!state.effectiveModel) {
       if (modelLoading()) return t("common.loading")
-      return t(boardStore.selectedSource ? "model_selector.model_choose" : "model_selector.model_inherit")
+      return t(state.requiresSelection ? "model_selector.model_choose" : "model_selector.model_inherit")
     }
-    const provider = splitModelID(effective).provider
-    const option = groups().find((group) => group.providerID === provider)?.models.find((option) => option.id === effective)
-    return option?.displayModelID ?? option?.label ?? effective
+    const provider = splitModelID(state.effectiveModel).provider
+    const option = groups()
+      .find((group) => group.providerID === provider)
+      ?.models.find((option) => option.id === state.effectiveModel)
+    return option?.displayModelID ?? option?.label ?? state.effectiveModel
   })
   const accountUsage = createProviderAccountUsageState(selectedModel, taskID)
   const catalogIssue = createMemo(() => appStore.providerLoadIssues.find((issue) => issue.resource === "catalog"))
@@ -383,6 +388,10 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
     lastProviderReadAt = 0
     setProviderLoading(false)
     close()
+  })
+
+  createEffect(() => {
+    if (props.disabled) close()
   })
 
   onCleanup(() => {
@@ -450,6 +459,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
   }
 
   function open() {
+    if (props.disabled) return
     disclosure.openIt()
     queueMicrotask(() => searchInputRef?.focus())
     if (openRefreshFrame) window.cancelAnimationFrame(openRefreshFrame)
@@ -475,6 +485,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
       open={disclosure.open()}
       onOpenChange={(openState) => {
         if (openState) {
+          if (props.disabled) return
           open()
           return
         }
@@ -491,9 +502,9 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
         class="composer-model-selector"
         data-ui="composer-model-selector"
         data-loading={modelLoading() ? "true" : undefined}
-        data-requires-selection={boardStore.selectedSource && !selectedModel() && !modelLoading() ? "true" : undefined}
+        data-requires-selection={modelState().requiresSelection ? "true" : undefined}
       >
-        <Tooltip.Root disabled={disclosure.open() || !accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
+        <Tooltip.Root disabled={Boolean(props.disabled) || disclosure.open() || !accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
           <Tooltip.Trigger as="div" class="composer-model-usage-trigger">
             <Popover.Trigger
               as={Button}
@@ -501,6 +512,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure }) {
               variant="outline"
               size="sm"
               tone="neutral"
+              disabled={props.disabled}
               data-ui="composer-model-selector-trigger"
               title={t("model_selector.model_chip_title", { model: selectedModel() || modelLabel() })}
               aria-label={t("model_selector.model_chip_aria", { model: selectedModel() || modelLabel() })}

@@ -18,7 +18,7 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { search } from "@codemirror/search"
 import { RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state"
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view"
+import { Decoration, EditorView, tooltips, type DecorationSet, type Rect } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
@@ -36,6 +36,29 @@ export interface CodeEditorRevealTarget {
 // highlight. Longer bands are capped: decorating six figures of lines to mark
 // "the file" costs a frame and communicates nothing.
 const REVEAL_HIGHLIGHT_LINE_LIMIT = 400
+export const CODE_EDITOR_TOOLTIP_EDGE_INSET_PX = 8
+
+/**
+ * Viewport rectangle available for CodeMirror tooltips, inset from window edges
+ * so portaled hover cards never press flush against or clip past the viewport.
+ */
+export function clampCodeEditorTooltipSpace(
+  viewportWidth: number,
+  viewportHeight: number,
+  inset = CODE_EDITOR_TOOLTIP_EDGE_INSET_PX,
+): Rect {
+  const safeWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 0
+  const safeHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 0
+  const safeInset = Number.isFinite(inset) && inset > 0 ? inset : 0
+  const padX = Math.min(safeInset, safeWidth / 2)
+  const padY = Math.min(safeInset, safeHeight / 2)
+  return {
+    top: padY,
+    left: padX,
+    right: Math.max(padX, safeWidth - padX),
+    bottom: Math.max(padY, safeHeight - padY),
+  }
+}
 
 /**
  * Clamp a cited range onto a concrete document. Returns null when there is
@@ -158,9 +181,13 @@ const overlayEditorTheme = EditorView.theme({
     borderTop: "var(--oc-border-width) solid var(--divider-soft)",
   },
   ".cm-tooltip": {
+    zIndex: "calc(var(--ui-z-dialog) + 2)",
+    boxSizing: "border-box",
     backgroundColor: "var(--menu-panel-bg)",
     color: "var(--text)",
-    border: "var(--oc-border-width) solid var(--border)",
+    border: "var(--ui-focused-popup-border)",
+    borderRadius: "var(--oc-radius-soft)",
+    boxShadow: "var(--ui-focused-popup-shadow)",
   },
   ".cm-textfield, .cm-button": {
     fontFamily: "var(--font)",
@@ -175,9 +202,18 @@ const overlayEditorTheme = EditorView.theme({
   },
   ".cm-textfield": {
     backgroundColor: "var(--surface)",
+    borderColor: "var(--border-strong)",
     caretColor: "var(--accent)",
     padding: "0 var(--ui-gap-sm)",
     margin: "var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) 0",
+    transition: "border-color var(--ui-duration-fast) var(--ui-timing-standard), box-shadow var(--ui-duration-fast) var(--ui-timing-standard)",
+  },
+  ".cm-textfield::placeholder": {
+    color: "var(--text-muted)",
+    opacity: "1",
+  },
+  ".cm-textfield:hover:not(:focus)": {
+    borderColor: "var(--border-hover)",
   },
   ".cm-goto-line-error": {
     display: "block",
@@ -186,21 +222,25 @@ const overlayEditorTheme = EditorView.theme({
     overflowWrap: "anywhere",
   },
   ".cm-button, .cm-button:active": {
-    backgroundColor: "var(--surface)",
+    backgroundColor: "var(--subtle-2)",
     backgroundImage: "none",
     fontWeight: "var(--ui-font-weight-medium)",
     padding: "0 var(--ui-gap-md)",
     margin: "var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) 0",
     cursor: "pointer",
+    transition: "background-color var(--ui-duration-fast) var(--ui-timing-standard), border-color var(--ui-duration-fast) var(--ui-timing-standard), transform var(--ui-duration-fast) var(--ui-timing-spring)",
   },
   ".cm-button:hover": {
-    backgroundColor: "var(--surface-hover)",
+    backgroundColor: "var(--subtle-3)",
     borderColor: "var(--border-strong)",
+  },
+  ".cm-button:active": {
+    transform: "scale(0.975)",
   },
   ".cm-textfield:focus-visible, .cm-button:focus-visible, .cm-panel.cm-search [name=close]:focus-visible": {
     outline: "none",
     borderColor: "var(--accent)",
-    boxShadow: "0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring)",
+    boxShadow: "var(--oc-control-focus-shadow)",
   },
   ".cm-panel.cm-search": {
     padding: "var(--ui-gap-md) calc(var(--oc-density-icon-button) + var(--ui-gap-lg)) var(--ui-gap-md) var(--ui-gap-lg)",
@@ -221,9 +261,41 @@ const overlayEditorTheme = EditorView.theme({
     userSelect: "none",
   },
   ".cm-panel.cm-search input[type=checkbox]": {
+    appearance: "none",
+    WebkitAppearance: "none",
+    position: "relative",
+    display: "inline-grid",
+    placeItems: "center",
+    flex: "none",
+    width: "calc(15px * var(--ui-scale))",
+    height: "calc(15px * var(--ui-scale))",
     margin: "0",
-    accentColor: "var(--accent)",
+    border: "var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent)",
+    borderRadius: "calc(var(--oc-radius-sm) / 2)",
+    backgroundColor: "var(--surface)",
     cursor: "pointer",
+    transition: "background-color var(--ui-duration-fast) var(--ui-timing-standard), border-color var(--ui-duration-fast) var(--ui-timing-standard), box-shadow var(--ui-duration-fast) var(--ui-timing-standard)",
+  },
+  ".cm-panel.cm-search label:hover input[type=checkbox]:not(:checked)": {
+    borderColor: "color-mix(in srgb, var(--accent) 52%, var(--border-hover))",
+    backgroundColor: "var(--surface-hover)",
+  },
+  ".cm-panel.cm-search input[type=checkbox]:checked": {
+    borderColor: "var(--accent)",
+    backgroundColor: "var(--accent)",
+  },
+  ".cm-panel.cm-search input[type=checkbox]:checked::after": {
+    content: "\"\"",
+    width: "calc(4px * var(--ui-scale))",
+    height: "calc(8px * var(--ui-scale))",
+    boxSizing: "border-box",
+    borderRight: "calc(1.75px * var(--ui-scale)) solid var(--text-on-accent)",
+    borderBottom: "calc(1.75px * var(--ui-scale)) solid var(--text-on-accent)",
+    transform: "translateY(calc(-1px * var(--ui-scale))) rotate(45deg)",
+  },
+  ".cm-panel.cm-search input[type=checkbox]:focus-visible": {
+    outline: "none",
+    boxShadow: "var(--oc-control-focus-shadow)",
   },
   ".cm-panel.cm-search [name=close]": {
     top: "var(--ui-gap-sm)",
@@ -265,7 +337,21 @@ const overlayEditorTheme = EditorView.theme({
   },
 })
 
-/** Theme, syntax palette, literal search policy and citation-band state for every overlay code surface. */
+/** Theme, syntax palette, literal search policy, portaled tooltips, and citation-band state for every overlay code surface. */
 export function overlayCodeEditorExtensions(): Extension[] {
-  return [overlayEditorTheme, syntaxHighlighting(overlayHighlightStyle), revealedLines, search({ caseFold: unicodeSimpleCaseFold })]
+  const tooltipExtension = tooltips({
+    position: "fixed",
+    ...(typeof document !== "undefined" && document.body ? { parent: document.body } : {}),
+    tooltipSpace: (view) => {
+      const root = view.dom.ownerDocument.documentElement
+      return clampCodeEditorTooltipSpace(root.clientWidth, root.clientHeight)
+    },
+  })
+  return [
+    overlayEditorTheme,
+    syntaxHighlighting(overlayHighlightStyle),
+    revealedLines,
+    tooltipExtension,
+    search({ caseFold: unicodeSimpleCaseFold }),
+  ]
 }

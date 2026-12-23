@@ -411,8 +411,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           <Popover.Root
             open={mode() !== null}
             onOpenChange={handleHudOpenChange}
-            placement="top"
+            placement="top-start"
             gutter={8}
+            fitViewport
           >
             <Popover.Trigger
               as="button"
@@ -474,6 +475,19 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 ref={(element) => { refs.dialog = element }}
                 class="oc-goal-popover"
                 data-ui="floating-status-hud-goal-popover"
+                onOpenAutoFocus={(event) => {
+                  const target =
+                    mode() === "create"
+                      ? refs.objectiveField
+                      : mode() === "complete"
+                        ? refs.completionField
+                        : mode() === "details"
+                          ? refs.detailsObjective
+                          : refs.closeControl
+                  if (!target?.isConnected || target.matches(':disabled, [aria-disabled="true"]')) return
+                  event.preventDefault()
+                  target.focus({ preventScroll: true })
+                }}
               >
                 <div class="oc-goal-popover__header">
                   <span class="oc-goal-popover__title">

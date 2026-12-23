@@ -73,19 +73,51 @@
   background: var(--subtle-1);
 }
 
+.msg-text ul li input[type="checkbox"],
 .md-content ul li input[type="checkbox"] {
-  margin: 0 var(--ui-gap-sm) 0 calc(-16px * var(--ui-scale));
-  vertical-align: -2px;
-  /* `accent-color` declared globally on body (tokens/design-language.css). */
-  cursor: default;
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+  margin: 0 var(--ui-gap-sm) 0 calc(-1 * (var(--ui-gap-xl) + var(--ui-gap-3xs)));
+  vertical-align: calc(-2px * var(--ui-scale));
+  border: var(--oc-border-width) solid var(--border-strong);
+  border-radius: calc(4px * var(--ui-scale));
+  background: var(--surface-inset);
+  cursor: pointer;
 }
+.msg-text ul li input[type="checkbox"]:checked,
+.md-content ul li input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.msg-text ul li input[type="checkbox"]:checked::after,
+.md-content ul li input[type="checkbox"]:checked::after {
+  content: "";
+  width: calc(4px * var(--ui-scale));
+  height: calc(7px * var(--ui-scale));
+  border-right: calc(1.75px * var(--ui-scale)) solid var(--text-on-accent);
+  border-bottom: calc(1.75px * var(--ui-scale)) solid var(--text-on-accent);
+  transform: translateY(calc(-0.5px * var(--ui-scale))) rotate(45deg);
+}
+.msg-text ul li input[type="checkbox"]:disabled,
+.md-content ul li input[type="checkbox"]:disabled {
+  cursor: default;
+  opacity: var(--ui-opacity-full);
+}
+.msg-text ul li:has(input[type="checkbox"]),
 .md-content ul li:has(input[type="checkbox"]) {
   list-style: none;
 }
 
+.msg-text blockquote > :first-child,
 .md-content blockquote > :first-child {
   margin-top: 0;
 }
+.msg-text blockquote > :last-child,
 .md-content blockquote > :last-child {
   margin-bottom: 0;
 }
@@ -406,7 +438,7 @@ a[data-api-resource-url][aria-busy="true"],
 }
 .md-content :is(th, td):last-child,
 .msg-text :is(th, td):last-child {
-  padding-inline-end: 0;
+  padding-inline-end: var(--ui-gap-xs);
 }
 .md-content :is(th, td):is([align="right"], [align="center"]),
 .msg-text :is(th, td):is([align="right"], [align="center"]) {
@@ -479,9 +511,9 @@ a[data-api-resource-url][aria-busy="true"],
 .md-content blockquote,
 .msg-text blockquote {
   position: relative;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
-  border-radius: var(--oc-radius-medium);
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface-inset));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-sm);
+  background: var(--subtle-1);
   margin: var(--ui-gap-md) 0;
   padding: var(--ui-gap-sm) var(--ui-gap-lg) var(--ui-gap-sm) var(--ui-gap-2xl);
   color: var(--text-soft);
@@ -491,10 +523,10 @@ a[data-api-resource-url][aria-busy="true"],
   content: "";
   position: absolute;
   inset-block: var(--ui-gap-sm);
-  inset-inline-start: var(--ui-gap-sm);
+  inset-inline-start: var(--ui-gap-md);
   width: calc(3px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 .md-content hr,
 .msg-text hr {

@@ -3,6 +3,7 @@ import { createEffect, Show, splitProps, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
 import { topLayerPortalMount } from "../../utils/top-layer"
 import { Icon, type IconName } from "./Icon"
+import { ResolvedSlot } from "./ResolvedSlot"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
 
@@ -99,8 +100,12 @@ function ComboboxFocus(props: {
 
 function ComboboxEmptyState(props: { children?: JSX.Element }): JSX.Element {
   const context = Combobox.useComboboxContext()
-  const isEmpty = () => Boolean(context.isOpen() && props.children && context.listState().collection().getSize() === 0)
-  return <Show when={isEmpty()}>{props.children}</Show>
+  const isEmpty = () => context.isOpen() && context.listState().collection().getSize() === 0
+  return (
+    <Show when={isEmpty()}>
+      <ResolvedSlot slot={props.children}>{(content) => content()}</ResolvedSlot>
+    </Show>
+  )
 }
 
 export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>): JSX.Element {

@@ -409,7 +409,7 @@ export function SideChatPanel(props: {
     follow?.contentChanged()
   })
   function quote(quotation: Quotation) {
-    if (fileEditorReserved()) return
+    if (fileEditorReserved() || creating()) return
     const current = generation
     const authority = captureApiAuthority()
     setComposerQuotation(key(), quotation)
@@ -425,7 +425,7 @@ export function SideChatPanel(props: {
     rememberReadingPosition()
   }
   async function send() {
-    if (fileEditorReserved()) return
+    if (fileEditorReserved() || creating()) return
     const source = props.source
     const text = composerDraftText(key()).trim()
     if (!source || !selected() || !text || running() || !connected()) return
@@ -500,9 +500,9 @@ export function SideChatPanel(props: {
           options={sessions()}
           value={session()}
           onChange={(item) => {
-            if (!fileEditorReserved() && item) setSelected(item.id)
+            if (!fileEditorReserved() && !creating() && item) setSelected(item.id)
           }}
-          disabled={fileEditorReserved()}
+          disabled={fileEditorReserved() || creating()}
           optionValue="id"
           optionTextValue={sessionLabel}
           ariaLabel={t("side_chat.choose")}
@@ -702,7 +702,7 @@ export function SideChatPanel(props: {
                 <QuotationChip
                   quotation={value()}
                   onRemove={() => {
-                    if (fileEditorReserved()) return
+                    if (fileEditorReserved() || creating()) return
                     setComposerQuotation(key(), undefined)
                     if (textarea?.isConnected && !textarea.disabled && textarea.getClientRects().length &&
                       !textarea.closest('[inert], [hidden], [aria-hidden="true"]')) textarea.focus({ preventScroll: true })
@@ -714,11 +714,11 @@ export function SideChatPanel(props: {
               ref={(element) => (textarea = element)}
               value={composerDraftText(key())}
               surface="composer"
-              disabled={sending() || fileEditorReserved()}
+              disabled={creating() || sending() || fileEditorReserved()}
               aria-label={t("side_chat.placeholder")}
               placeholder={t("side_chat.placeholder")}
               onInput={(event) => {
-                if (!fileEditorReserved()) setComposerDraft(key(), event.currentTarget.value)
+                if (!fileEditorReserved() && !creating()) setComposerDraft(key(), event.currentTarget.value)
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
@@ -736,7 +736,7 @@ export function SideChatPanel(props: {
                 variant="ghost"
                 size="icon"
                 tone="neutral"
-                disabled={fileEditorReserved() || !connected()}
+                disabled={fileEditorReserved() || creating() || !connected()}
                 aria-label={t("chat.composer_more")}
                 title={t("chat.composer_more")}
               >
@@ -757,9 +757,9 @@ export function SideChatPanel(props: {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <span role="status" class="side-chat-status" data-connected={connected()} data-running={running()}>
+            <span role="status" class="side-chat-status" data-connected={!creating() && connected()} data-running={running()}>
               <span class="side-chat-status__dot" />
-              {!connected() ? t("side_chat.connecting") : running() ? t("side_chat.running") : t("side_chat.private")}
+              {creating() ? t("side_chat.creating") : !connected() ? t("side_chat.connecting") : running() ? t("side_chat.running") : t("side_chat.private")}
             </span>
             <Show
               when={running()}
@@ -769,7 +769,9 @@ export function SideChatPanel(props: {
                   variant="solid"
                   tone="accent"
                   size="icon"
-                  disabled={fileEditorReserved() || !connected() || !composerDraftText(key()).trim()}
+                  class="side-chat-composer__send"
+                  data-ui="side-chat-send"
+                  disabled={fileEditorReserved() || creating() || !connected() || !composerDraftText(key()).trim()}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}
                   title={goalCommand() ? t("continuous_goal.open") : undefined}
                 >

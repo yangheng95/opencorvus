@@ -358,8 +358,10 @@
 
 .project-runtime-category.oc-section > .oc-section__head {
   min-height: var(--project-runtime-category-row-height);
-  padding-inline-start: 0;
-  padding-inline-end: 0;
+  width: calc(100% + var(--ui-gap-sm) * 2);
+  margin-inline: calc(-1 * var(--ui-gap-sm));
+  padding-inline: var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
   color: var(--text-muted);
 }
 
@@ -434,7 +436,7 @@
 
 .project-runtime-category-link.oc-button {
   --oc-button-height: var(--project-runtime-category-row-height);
-  --oc-button-padding-x: 0;
+  --oc-button-padding-x: var(--ui-gap-sm);
   --oc-button-bg: transparent;
   --oc-button-border: 0 solid transparent;
   --oc-button-shadow: none;
@@ -442,9 +444,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto var(--project-runtime-icon-size);
   gap: var(--project-runtime-leading-gap);
-  width: 100%;
+  width: calc(100% + var(--ui-gap-sm) * 2);
+  margin-inline: calc(-1 * var(--ui-gap-sm));
   justify-content: stretch;
-  border-radius: 0;
+  border-radius: var(--oc-radius-soft);
   background: transparent;
   text-align: left;
 }

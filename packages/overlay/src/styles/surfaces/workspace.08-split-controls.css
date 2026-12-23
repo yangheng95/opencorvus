@@ -127,12 +127,30 @@
 [data-ui="terminal-search-case"][aria-pressed="true"],
 [data-ui="terminal-search-regex"][aria-pressed="true"],
 [data-ui="browser-preview-rotate"][aria-pressed="true"] {
-  --oc-button-bg: var(--surface-pill-active);
-  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-bg: var(--subtle-4);
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
   --oc-button-color: var(--text-strong);
-  background: var(--surface-pill-active);
-  border-color: transparent;
-  color: var(--text-strong);
+}
+
+:is(
+  .right-dock-split-toggle,
+  [data-ui="file-editor-outline-toggle"],
+  [data-ui="file-explorer-changed-only"],
+  [data-ui="workspace-search-preserve-case"],
+  [data-ui="workspace-search-case"],
+  [data-ui="workspace-search-whole-word"],
+  [data-ui="workspace-search-regex"],
+  [data-ui="workspace-search-filter-toggle"],
+  [data-ui="workspace-search-open-editors"],
+  [data-ui="terminal-split-toggle"],
+  [data-ui="terminal-search-toggle"],
+  [data-ui="terminal-search-case"],
+  [data-ui="terminal-search-regex"],
+  [data-ui="browser-preview-rotate"]
+):is([aria-pressed="true"], [data-has-filters="true"]):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible) {
+  --oc-button-bg: var(--subtle-4);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-color: var(--text-strong);
 }
 
 .right-dock-tab[data-split-secondary="true"] {

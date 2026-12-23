@@ -88,8 +88,9 @@
 }
 
 .automation-temporal-control:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
+  border-color: var(--border-hover);
+  background: var(--surface-strong);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 .automation-temporal-segments {
@@ -115,7 +116,7 @@
 .automation-clock-popover {
   display: grid;
   gap: var(--ui-gap-md);
-  min-inline-size: calc(220px * var(--ui-scale));
+  min-inline-size: calc(236px * var(--ui-scale));
   padding: var(--ui-gap-md);
 }
 
@@ -129,25 +130,48 @@
   gap: var(--ui-gap-md);
 }
 
-.automation-clock-choices label {
+.automation-clock-column {
   display: grid;
+  min-inline-size: 0;
   gap: var(--ui-gap-xs);
-  color: var(--text-muted);
-  font-size: var(--ui-font-body);
 }
 
-.automation-clock-choices select {
+.automation-clock-column__label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.automation-clock-listbox.oc-listbox {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+  max-height: calc(180px * var(--ui-scale));
   min-inline-size: 0;
+  overflow-y: auto;
+  padding: var(--ui-gap-xs);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-strong);
-  color: var(--text-strong);
-  font: inherit;
+  background: var(--surface-inset);
   scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.automation-clock-choices option {
+.automation-clock-option.oc-listbox-item {
+  --oc-listbox-item-height: calc(30px * var(--ui-scale));
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  font-size: var(--ui-font-body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.automation-clock-option.oc-listbox-item > .oc-icon {
+  flex: none;
+  color: var(--accent-fg);
 }
 
 .automation-calendar-positioner {
@@ -169,11 +193,29 @@
 .automation-calendar-navigation select {
   min-width: 0;
   height: var(--oc-density-control-height);
+  padding: 0 var(--ui-gap-sm);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-strong);
+  background: var(--surface-inset);
   color: var(--text-strong);
   font: inherit;
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.automation-calendar-navigation select:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+.automation-calendar-navigation select:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  background: var(--surface-strong);
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .automation-calendar-popover table {
@@ -194,15 +236,15 @@
   place-items: center;
   border-radius: var(--oc-radius-soft);
   cursor: pointer;
+  outline: none;
 }
 
 .automation-calendar-popover [data-part="table-cell-trigger"]:is(:hover, [data-selected]) {
   background: var(--accent-dim);
 }
 
-.automation-calendar-popover [data-part="table-cell-trigger"]:focus {
-  outline: var(--oc-border-width) solid var(--accent);
-  outline-offset: calc(-1 * var(--oc-border-width));
+.automation-calendar-popover [data-part="table-cell-trigger"]:focus-visible {
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
 .automation-calendar-popover [data-part="table-cell-trigger"]:is([data-disabled], [data-outside-range]) {
@@ -319,6 +361,11 @@
   width: 100%;
 }
 
+.automation-form-grid .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+}
+
 .automation-form-grid :is(.oc-select-trigger, .oc-combobox-control) {
   border-color: var(--border);
   background: var(--surface-inset);
@@ -336,75 +383,9 @@
   box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
-.automation-time-zone-combobox {
-  min-width: 0;
-}
-
-.automation-time-zone-control {
-  display: flex;
-  min-width: 0;
-}
-
-.automation-time-zone-input {
-  width: 100%;
-  min-height: var(--oc-density-control-height);
-  box-sizing: border-box;
-  padding: 0 var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
-  color: var(--text-strong);
-  box-shadow: none;
-  font: inherit;
-  outline: none;
-  transition:
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
 .automation-advanced-rule-input {
   font-family: var(--mono);
   font-size: var(--ui-font-code);
-}
-
-.automation-time-zone-input:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
-  background: var(--surface-strong);
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
-}
-
-.automation-time-zone-list {
-  max-height: calc(220px * var(--ui-scale));
-  overflow-y: auto;
-  margin: var(--ui-gap-xs) 0 0;
-  padding: var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface-elevated);
-  list-style: none;
-}
-
-.automation-time-zone-combobox[data-closed] .automation-time-zone-list,
-.automation-time-zone-list:empty {
-  display: none;
-}
-
-.automation-time-zone-option {
-  min-height: var(--oc-density-control-height);
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-radius: var(--oc-radius-large);
-  color: var(--text);
-  cursor: pointer;
-  /* listbox, dropdown-menu and select-control all ease their highlight at
-   * --ui-duration-base; this list arrowed through with a hard strobe. */
-  transition: background-color var(--ui-duration-base) var(--ui-timing-standard);
-}
-
-.automation-time-zone-option[data-highlighted],
-.automation-time-zone-option[data-selected] {
-  background: var(--surface-hover);
-  color: var(--text-strong);
 }
 
 .automations-welcome {

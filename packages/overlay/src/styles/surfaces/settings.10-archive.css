@@ -122,6 +122,11 @@
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
 }
 
+.config-inline-form .oc-text-field {
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
+}
+
 .config-inline-form :is(.oc-select-trigger, .oc-combobox-control) {
   border-color: var(--border);
   background: var(--surface-inset);

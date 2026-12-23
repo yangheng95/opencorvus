@@ -7,7 +7,9 @@ import { captureApiAuthority } from "../../services/api"
 import {
   artifactNetworkElements,
   artifactNetworkMatchingIDs,
+  projectNetworkViewport,
   type ArtifactNetworkPayload,
+  type NetworkViewportSize,
 } from "../../services/artifact-network"
 import { normalizeSearchText } from "../../services/text-search"
 import { observeAppliedTheme } from "../../services/theme"
@@ -16,22 +18,30 @@ import {
   conversationArtifactDisplayState,
   setArtifactNetworkPosition,
   setConversationArtifactDisplayState,
+  type NetworkReadingPosition,
 } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme } from "./theme-color"
+import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
+
+const NETWORK_MIN_ZOOM = 0.1
+const NETWORK_MAX_ZOOM = 4
 
 export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateKey: string }) {
   const renderer = createRenderer()
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
+  let stopWheelGuard: (() => void) | undefined
   let stopThemeObserver: (() => void) | undefined
   let resizeObserver: ResizeObserver | undefined
   let resizeFrame = 0
   let initialized = false
   let fittingScope: "all" | "search" | undefined = "all"
+  let appliedViewport: NetworkViewportSize | undefined
+  let pendingCustomRestore: NetworkReadingPosition | undefined
   const authority = captureApiAuthority()
   const stateKey = props.stateKey
   const filter = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
@@ -56,16 +66,43 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     const matches = graph?.nodes().filter((node) => matchingIDs().has(node.data("originalID")))
     return matches?.union(matches.connectedEdges()).union(matches.neighborhood("node"))
   }
+  const currentGraphViewport = (): NetworkViewportSize | undefined => {
+    if (!graph) return undefined
+    const width = Math.round(graph.width())
+    const height = Math.round(graph.height())
+    return width > 0 && height > 0 ? { width, height } : undefined
+  }
+  const restoreCustomViewport = (saved: NetworkReadingPosition, target: NetworkViewportSize) => {
+    if (!graph) return
+    if (saved.viewport) {
+      graph.viewport(
+        projectNetworkViewport({
+          pan: saved.pan,
+          zoom: saved.zoom,
+          from: saved.viewport,
+          to: target,
+          minZoom: NETWORK_MIN_ZOOM,
+          maxZoom: NETWORK_MAX_ZOOM,
+        }),
+      )
+    } else {
+      graph.viewport({ pan: saved.pan, zoom: saved.zoom })
+    }
+    appliedViewport = target
+  }
   const fitGraph = (scope: "all" | "search", animated = false) => {
     fittingScope = scope
-    if (!graph || graph.width() <= 0 || graph.height() <= 0) return
+    pendingCustomRestore = undefined
+    const viewport = currentGraphViewport()
+    if (!graph || !viewport) return
     const elements = scope === "all" ? graph.elements() : searchContext()
     if (!elements?.length) return
-    const maxPad = Math.max(12, Math.floor(Math.min(graph.width(), graph.height()) * 0.12))
+    const maxPad = Math.max(12, Math.floor(Math.min(viewport.width, viewport.height) * 0.12))
     const padding = Math.min(scope === "all" ? 28 : 48, maxPad)
     graph.stop()
     if (animated && allowsMotion()) graph.animate({ fit: { eles: elements, padding }, duration: 180 })
     else graph.fit(elements, padding)
+    appliedViewport = viewport
   }
   const navigateNode = (direction: 1 | -1) => {
     if (!graph) return
@@ -174,12 +211,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     renderer.capture(() => {
       if (!host) return
       const position = artifactNetworkPosition(stateKey, authority)
+      fittingScope = position ? position.fittingScope : "all"
+      stopWheelGuard = attachArtifactWheelZoomGuard(host)
       graph = cytoscape({
         container: host,
         elements: artifactNetworkElements(props.payload),
         layout: { name: "preset" },
-        minZoom: 0.1,
-        maxZoom: 4,
+        minZoom: NETWORK_MIN_ZOOM,
+        maxZoom: NETWORK_MAX_ZOOM,
         boxSelectionEnabled: true,
       })
       applyTheme()
@@ -195,6 +234,8 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       })
       graph.on("dragpan scrollzoom pinchzoom", () => {
         fittingScope = undefined
+        pendingCustomRestore = undefined
+        appliedViewport = currentGraphViewport()
       })
       const layout = graph.layout(
         position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions(),
@@ -204,6 +245,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         initialized = true
         if (host) host.dataset.ready = "true"
         if (fittingScope) fitGraph(fittingScope)
+        else appliedViewport = currentGraphViewport()
       })
       layout.run()
       if (position) {
@@ -211,29 +253,62 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           .elements()
           .filter((element) => position.selected.includes(element.id()))
           .select()
-        fittingScope = position.fittingScope
-        if (fittingScope) fitGraph(fittingScope)
-        else graph.viewport({ pan: position.pan, zoom: position.zoom })
+        if (fittingScope) {
+          fitGraph(fittingScope)
+        } else {
+          const initialViewport = currentGraphViewport()
+          if (initialViewport) restoreCustomViewport(position, initialViewport)
+          else pendingCustomRestore = position
+        }
       }
       if (typeof ResizeObserver !== "undefined") {
-        let lastWidth = 0
-        let lastHeight = 0
+        let observedWidth = 0
+        let observedHeight = 0
         resizeObserver = new ResizeObserver((entries) => {
           const rect = entries[0]?.contentRect
           if (!rect || !graph) return
           const nextWidth = Math.round(rect.width)
           const nextHeight = Math.round(rect.height)
           if (nextWidth <= 0 || nextHeight <= 0) return
-          if (nextWidth === lastWidth && nextHeight === lastHeight) return
-          lastWidth = nextWidth
-          lastHeight = nextHeight
+          if (nextWidth === observedWidth && nextHeight === observedHeight) return
+          observedWidth = nextWidth
+          observedHeight = nextHeight
           if (resizeFrame) cancelAnimationFrame(resizeFrame)
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0
             if (!graph) return
+            const previousViewport = appliedViewport
             // graph.resize() updates Cytoscape's cached bounds and emits "resize",
-            // which re-runs fitGraph(fittingScope) without re-entering resize().
+            // which re-runs fitGraph(fittingScope) when fittingScope is active.
             graph.resize()
+            const nextViewport = currentGraphViewport()
+            if (!nextViewport) return
+            if (fittingScope) {
+              appliedViewport = nextViewport
+              return
+            }
+            if (pendingCustomRestore) {
+              const saved = pendingCustomRestore
+              pendingCustomRestore = undefined
+              restoreCustomViewport(saved, nextViewport)
+              return
+            }
+            if (
+              previousViewport &&
+              (previousViewport.width !== nextViewport.width || previousViewport.height !== nextViewport.height)
+            ) {
+              graph.viewport(
+                projectNetworkViewport({
+                  pan: graph.pan(),
+                  zoom: graph.zoom(),
+                  from: previousViewport,
+                  to: nextViewport,
+                  minZoom: NETWORK_MIN_ZOOM,
+                  maxZoom: NETWORK_MAX_ZOOM,
+                }),
+              )
+            }
+            appliedViewport = nextViewport
           })
         })
         resizeObserver.observe(host)
@@ -265,9 +340,12 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       if (resizeFrame) cancelAnimationFrame(resizeFrame)
       resizeObserver?.disconnect()
       resizeObserver = undefined
+      stopWheelGuard?.()
+      stopWheelGuard = undefined
       stopThemeObserver?.()
       if (graph && initialized) {
         graph.stop()
+        const viewport = currentGraphViewport()
         setArtifactNetworkPosition(
           stateKey,
           {
@@ -276,6 +354,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
             pan: { ...graph.pan() },
             zoom: graph.zoom(),
             fittingScope,
+            ...(viewport ? { viewport } : {}),
           },
           authority,
         )

@@ -3,6 +3,7 @@ import { Badge, type BadgeTone } from "./Badge"
 import { Button } from "./Button"
 import { Icon, type IconName } from "./Icon"
 import { Popover } from "./Popover"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export type RailNoticeTone = "accent" | "ok" | "warn" | "error"
 
@@ -141,9 +142,9 @@ export function RailNoticeItem(props: RailNoticeItemProps): JSX.Element {
                   )}
                 </Show>
               </div>
-              <Show when={props.popoverActions}>
-                <div class="rail-notice-popover__actions">{props.popoverActions}</div>
-              </Show>
+              <ResolvedSlot slot={props.popoverActions}>
+                {(content) => <div class="rail-notice-popover__actions">{content()}</div>}
+              </ResolvedSlot>
             </div>
             <div class="rail-notice-popover__body">{props.children}</div>
           </Popover.Content>

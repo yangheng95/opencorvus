@@ -13,13 +13,10 @@ import zhCN from "@univerjs/preset-sheets-core/locales/zh-CN"
 import "@univerjs/preset-sheets-core/lib/index.css"
 import { createUniver } from "@univerjs/presets"
 import { artifactSpreadsheetExports } from "../../services/artifact-spreadsheet-export"
-
-function cellCoordinates(address) {
-  const letters = address.match(/^[A-Z]+/)?.[0] ?? "A"
-  const row = Number(address.match(/[0-9]+$/)?.[0] ?? 1) - 1
-  const column = [...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1
-  return { row, column }
-}
+import {
+  computeSpreadsheetInitialColumnData,
+  parseSpreadsheetCellAddress,
+} from "../../services/artifact-spreadsheet-layout"
 
 function cellValueType(value) {
   if (typeof value === "number") return CellValueType.NUMBER
@@ -59,7 +56,7 @@ function workbookSnapshot(payload, locale) {
       payload.sheets.map((sheet) => {
         const cellData = {}
         for (const cell of sheet.cells) {
-          const { row, column } = cellCoordinates(cell.address)
+          const { row, column } = parseSpreadsheetCellAddress(cell.address)
           const value = cell.formula ? cell.computed : cell.value
           cellData[row] ??= {}
           cellData[row][column] = {
@@ -76,6 +73,7 @@ function workbookSnapshot(payload, locale) {
             name: sheet.name,
             rowCount: sheet.rowCount,
             columnCount: sheet.columnCount,
+            columnData: computeSpreadsheetInitialColumnData(sheet),
             cellData,
             freeze: {
               xSplit: sheet.frozenColumns,

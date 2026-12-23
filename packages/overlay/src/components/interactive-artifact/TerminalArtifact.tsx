@@ -13,6 +13,7 @@ import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { attachEmbeddedSurfaceWheelGuard } from "./wheel-zoom-guard"
 
 type TerminalPayload = Extract<InteractiveArtifactPayload, { renderer: "terminal@1" }>
 
@@ -35,6 +36,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   let searchResultsSubscription: IDisposable | undefined
   let resizeObserver: ResizeObserver | undefined
   let stopThemeObserver: (() => void) | undefined
+  let stopWheelGuard: (() => void) | undefined
   const query = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
   const [results, setResults] = createSignal<ISearchResultChangeEvent>({ resultIndex: -1, resultCount: 0 })
   const plain = stripAnsi(props.payload.output)
@@ -91,7 +93,8 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
       fit.fit()
       const resized = terminal.cols !== cols || terminal.rows !== rows
       if (resized) {
-        if (marker && !marker.isDisposed) terminal.scrollToLine(marker.line)
+        if (position.following) terminal.scrollToBottom()
+        else if (marker && !marker.isDisposed) terminal.scrollToLine(marker.line)
         refreshSearch()
       }
       return resized
@@ -117,6 +120,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
       disableStdin: true,
       convertEol: true,
       cursorBlink: false,
+      reflowCursorLine: true,
       screenReaderMode: true,
       scrollback: 20_000,
       fontSize: 12,
@@ -126,6 +130,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     terminal.loadAddon(fit)
     terminal.loadAddon(search)
     searchResultsSubscription = search.onDidChangeResults((result) => setResults(result))
+    stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
     terminal.open(host)
     applyLocale()
     applyTheme()
@@ -145,6 +150,7 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   })
 
   onCleanup(() => {
+    stopWheelGuard?.()
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSubscription?.dispose()

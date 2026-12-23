@@ -20,6 +20,7 @@ import {
 } from "./tool.values"
 import { nativeFailureText, toolFailurePresentation } from "./tool.failure"
 import { MANAGE_TASK_ACTION_LABELS, MEMORY_ACTION_LABELS } from "./tool.catalog"
+import { pathWithForwardSeparators } from "./server-path"
 
 function displayToolResultDetail(name: string, state: Record<string, unknown>): string {
   const n = toolNameKey(name)
@@ -536,7 +537,7 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
       safeState.status === "completed" &&
       typeof safeState.title === "string" &&
       safeState.title.trim()
-        ? safeState.title
+        ? pathWithForwardSeparators(safeState.title.trim(), base || path)
         : ""
     const shortPath = readTitle || shortRelativePath(path, base)
     // Completed windows come from the producer's actual result, including

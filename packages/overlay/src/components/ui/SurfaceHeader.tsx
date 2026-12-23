@@ -1,5 +1,6 @@
-import { splitProps } from "solid-js"
+import { Show, children, splitProps } from "solid-js"
 import type { JSX } from "solid-js"
+import { hasResolvedSlot, ResolvedSlot } from "./ResolvedSlot"
 
 export const SURFACE_HEADER_VARIANTS = ["panel", "settings-group"] as const
 
@@ -13,16 +14,22 @@ export interface SurfaceHeaderProps extends Omit<JSX.HTMLAttributes<HTMLElement>
 
 export function SurfaceHeader(props: SurfaceHeaderProps): JSX.Element {
   const [local, headerProps] = splitProps(props, ["variant", "title", "actions"])
+  const title = children(() => local.title)
+  const hasTitle = () => hasResolvedSlot(title())
 
   return (
     <header
       {...headerProps}
       class="oc-surface-header"
       data-surface={local.variant}
-      data-title={local.title == null ? "false" : "true"}
+      data-title={hasTitle() ? "true" : "false"}
     >
-      {local.title == null ? null : <span class="oc-surface-header__title">{local.title}</span>}
-      {local.actions ? <span class="oc-surface-header__actions">{local.actions}</span> : null}
+      <Show when={hasTitle()}>
+        <span class="oc-surface-header__title">{title()}</span>
+      </Show>
+      <ResolvedSlot slot={local.actions}>
+        {(content) => <span class="oc-surface-header__actions">{content()}</span>}
+      </ResolvedSlot>
     </header>
   )
 }

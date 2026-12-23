@@ -50,6 +50,7 @@ export function GlobalPreferencesSection(props: {
   const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
   let editGlobalButtonRef: HTMLButtonElement | undefined
   let editGlobalFormRef: HTMLFormElement | undefined
+  let editGlobalTextareaRef: HTMLTextAreaElement | undefined
 
   const globalFailure = createMemo(() => {
     const state = globalState()
@@ -118,10 +119,17 @@ export function GlobalPreferencesSection(props: {
   function beginEditGlobal() {
     const doc = globalValue()
     if (!doc) return
+    const authority = captureApiAuthority()
     setGlobalEditError(undefined)
     setGlobalEditDraft(doc.content)
     setGlobalEditBaseRevision(doc.revision)
     setEditingGlobal(true)
+    queueMicrotask(() => {
+      if (!isApiAuthorityCurrent(authority) || !editingGlobal() || !editGlobalTextareaRef?.isConnected) return
+      if (document.activeElement === document.body || !editGlobalFormRef?.contains(document.activeElement)) {
+        editGlobalTextareaRef.focus({ preventScroll: true })
+      }
+    })
   }
 
   function cancelEditGlobal() {
@@ -147,8 +155,16 @@ export function GlobalPreferencesSection(props: {
     try {
       const response = await updateGlobalUserMemory(globalEditDraft(), globalEditBaseRevision(), { authority })
       if (!isApiAuthorityCurrent(authority)) return
+      const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
       publishGlobal(response.document)
       setEditingGlobal(false)
+      if (restoreFocus) {
+        queueMicrotask(() => {
+          if (!editingGlobal() && editGlobalButtonRef?.isConnected) {
+            editGlobalButtonRef.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalEditError(cause)
     } finally {
@@ -311,6 +327,9 @@ export function GlobalPreferencesSection(props: {
               >
                 <TextField.Root>
                   <AutoGrowTextarea
+                    ref={(element) => {
+                      editGlobalTextareaRef = element
+                    }}
                     value={globalEditDraft()}
                     maxLines={16}
                     rows={6}

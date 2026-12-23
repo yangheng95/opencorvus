@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { createMemo, createRoot, createSignal } from "solid-js"
+import { captureApiAuthority } from "../src/services/api"
+import { createQuickOpenFileSearch } from "../src/services/quick-open-search"
 import {
+  mergeQuickOpenWorkspacePaths,
   parseQuickOpenQuery,
   rankQuickOpenCandidates,
   splitHighlightSegments,
@@ -104,5 +108,92 @@ describe("quick open query parser and ranker", () => {
       { text: "Dock", matched: true },
       { text: ".tsx", matched: false },
     ])
+  })
+
+  test("mergeQuickOpenWorkspacePaths prioritizes latest matches and retains same-session baseline paths without duplicates", () => {
+    const merged = mergeQuickOpenWorkspacePaths(
+      ["docs/guide.md", "docs/deep/guide-extra.md"],
+      ["README.md", "docs\\guide.md", "src/math.ts"],
+    )
+    expect(merged).toEqual([
+      "docs/guide.md",
+      "docs/deep/guide-extra.md",
+      "README.md",
+      "src/math.ts",
+    ])
+    // Refining or appending :line filters synchronously against retained workspace paths.
+    const ranked = rankQuickOpenCandidates({
+      query: parseQuickOpenQuery("guide:10").pathQuery,
+      openTabs: [],
+      workspacePaths: merged,
+    })
+    expect(ranked.map((item) => item.path)).toEqual(["docs/guide.md", "docs/deep/guide-extra.md"])
+  })
+
+  test("createQuickOpenFileSearch loads initial files on open without self-aborting, retains baseline across query/line edits, and isolates directory switches", async () => {
+    const calls: Array<{ term: string; directory: string; aborted: boolean }> = []
+    const [directory, setDirectory] = createSignal("/repo-a")
+    const [open, setOpen] = createSignal(false)
+    const [rawQuery, setRawQuery] = createSignal("")
+
+    const { search, dispose } = createRoot((disposeRoot) => {
+      const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
+      const search = createQuickOpenFileSearch({
+        directory,
+        authority: captureApiAuthority,
+        open,
+        parsedQuery,
+        debounceMs: 25,
+        onScopeReset: (scope) => {
+          if (!scope.open) setRawQuery("")
+        },
+        fetchPaths: async ({ term, directory: dir, signal }) => {
+          const entry = { term, directory: dir, aborted: false }
+          calls.push(entry)
+          signal.addEventListener("abort", () => {
+            entry.aborted = true
+          })
+          await Promise.resolve()
+          if (dir === "/repo-a") {
+            return term === "" ? ["README.md", "docs/guide.md", "src/math.ts"] : ["docs/guide.md"]
+          }
+          return ["other/app.ts"]
+        },
+      })
+      return { search, dispose: disposeRoot }
+    })
+
+    try {
+      setOpen(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(calls).toEqual([{ term: "", directory: "/repo-a", aborted: false }])
+      expect(search.workspacePaths()).toEqual(["README.md", "docs/guide.md", "src/math.ts"])
+      expect(search.loading()).toBe(false)
+
+      // Typing a query retains baseline paths synchronously during debounce while marking loading=true.
+      setRawQuery("guide")
+      expect(search.workspacePaths()).toEqual(["README.md", "docs/guide.md", "src/math.ts"])
+      expect(search.loading()).toBe(true)
+
+      await new Promise((resolve) => setTimeout(resolve, 45))
+      expect(calls.length).toBe(2)
+      expect(calls[1]).toEqual({ term: "guide", directory: "/repo-a", aborted: false })
+      expect(search.workspacePaths()).toEqual(["docs/guide.md", "README.md", "src/math.ts"])
+      expect(search.loading()).toBe(false)
+
+      // Appending :10 keeps the same fileSearchTarget without re-fetching or clearing results.
+      setRawQuery("guide:10")
+      await new Promise((resolve) => setTimeout(resolve, 45))
+      expect(calls.length).toBe(2)
+      expect(search.workspacePaths()).toEqual(["docs/guide.md", "README.md", "src/math.ts"])
+
+      // Switching directory isolates project results cleanly.
+      setDirectory("/repo-b")
+      await new Promise((resolve) => setTimeout(resolve, 45))
+      expect(search.workspacePaths()).toEqual(["other/app.ts"])
+    } finally {
+      dispose()
+    }
   })
 })

@@ -114,6 +114,22 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
   return { mode: "file", pathQuery: trimmed }
 }
 
+export function mergeQuickOpenWorkspacePaths(
+  latest: readonly string[],
+  baseline: readonly string[] = [],
+): string[] {
+  if (baseline.length === 0) return [...latest]
+  const seen = new Set<string>()
+  const merged: string[] = []
+  for (const entry of [...latest, ...baseline]) {
+    const key = entry.replace(/\\/g, "/").replace(/\/+$/, "")
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    merged.push(entry)
+  }
+  return merged
+}
+
 export function rankQuickOpenCandidates(input: {
   query: string
   openTabs: readonly { tabID: string; path: string; dirty: boolean }[]

@@ -683,6 +683,20 @@ export function computeThroughputDisplayMetrics(input: {
   }
 }
 
+export type HudSurfaceVariant = "composer" | "floating"
+
+/**
+ * Non-conversation overview surfaces (`floating`, e.g. the Mission Board) always
+ * report Global Today telemetry rather than leaking a hidden background
+ * conversation's turns, tokens, or context meter.
+ */
+export function resolveHudConversationSource<T>(
+  variant: HudSurfaceVariant,
+  selectedSource: T | null,
+): T | null {
+  return variant === "composer" ? selectedSource : null
+}
+
 export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): FloatingTelemetrySnapshot {
   const sessionBilled =
     finiteNonNegative(input.sessionUsage.inputTokens) +

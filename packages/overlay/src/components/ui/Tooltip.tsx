@@ -1,5 +1,6 @@
 import * as KobalteTooltip from "@kobalte/core/tooltip"
-import { Show, createEffect, createSignal, splitProps, type ComponentProps, type JSX } from "solid-js"
+import { createEffect, createSignal, splitProps, type ComponentProps, type JSX } from "solid-js"
+import { ResolvedSlot } from "./ResolvedSlot"
 
 export type TooltipRootProps = ComponentProps<typeof KobalteTooltip.Root>
 export type TooltipContentProps = ComponentProps<typeof KobalteTooltip.Content>
@@ -48,9 +49,9 @@ function TooltipExplainerContent(props: TooltipExplainerContentProps): JSX.Eleme
     <TooltipContent {...rest} class={local.class ? `oc-tooltip-explainer ${local.class}` : "oc-tooltip-explainer"}>
       <strong class="oc-tooltip-explainer__heading">{local.heading}</strong>
       <span class="oc-tooltip-explainer__description">{local.description}</span>
-      <Show when={local.detail}>
-        <div class="oc-tooltip-explainer__detail">{local.detail}</div>
-      </Show>
+      <ResolvedSlot slot={local.detail}>
+        {(content) => <div class="oc-tooltip-explainer__detail">{content()}</div>}
+      </ResolvedSlot>
     </TooltipContent>
   )
 }

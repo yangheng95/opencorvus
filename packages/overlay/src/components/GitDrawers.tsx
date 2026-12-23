@@ -3,6 +3,7 @@ import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash }
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Checkbox } from "./ui/Checkbox"
 import { Icon } from "./ui/Icon"
 
 export type GitMutation = (
@@ -20,6 +21,26 @@ export function GitDrawers(props: {
   const [drawer, setDrawer] = createSignal<"history" | "stash">()
   const [message, setMessage] = createSignal("")
   const [include, setInclude] = createSignal(false)
+  const triggerRefs: Partial<Record<"history" | "stash", HTMLButtonElement>> = {}
+  let stashInputRef: HTMLInputElement | undefined
+  const toggleDrawer = (kind: "history" | "stash") => {
+    const next = drawer() === kind ? undefined : kind
+    setDrawer(next)
+    if (next === "stash") {
+      window.requestAnimationFrame(() => {
+        if (drawer() === "stash" && stashInputRef?.isConnected) stashInputRef.focus()
+      })
+    }
+  }
+  const closeDrawerAndRestoreFocus = () => {
+    const active = drawer()
+    if (!active) return
+    setDrawer(undefined)
+    window.requestAnimationFrame(() => {
+      const target = triggerRefs[active]
+      if (target?.isConnected && !target.disabled) target.focus()
+    })
+  }
   const canSave = () => !props.busy && canSaveVcsStash(props.status, include())
   const key = (kind: string) => drawer() === kind && JSON.stringify([props.directory, props.revision])
   const [log] = createResource(
@@ -52,13 +73,16 @@ export function GitDrawers(props: {
         <For each={["history", "stash"] as const}>
           {(kind) => (
             <Button
+              ref={(element) => {
+                triggerRefs[kind] = element
+              }}
               type="button"
               size="sm"
               variant="ghost"
               tone="neutral"
               data-ui={kind === "history" ? "git-log-section" : "git-stash-section"}
               aria-expanded={drawer() === kind}
-              onClick={() => setDrawer(drawer() === kind ? undefined : kind)}
+              onClick={() => toggleDrawer(kind)}
             >
               <Icon name={drawer() === kind ? "chevron-down" : "chevron"} size="compact" />
               {t(kind === "history" ? "git_review.history" : "git_review.stash")}
@@ -67,7 +91,15 @@ export function GitDrawers(props: {
         </For>
       </div>
       <Show when={drawer()}>
-        <div class="git-drawer-content">
+        <div
+          class="git-drawer-content"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
+            event.preventDefault()
+            event.stopPropagation()
+            closeDrawerAndRestoreFocus()
+          }}
+        >
           <Show when={drawer() === "stash"}>
             <form
               class="git-form"
@@ -83,20 +115,16 @@ export function GitDrawers(props: {
               }}
             >
               <input
+                ref={stashInputRef}
                 class="dock-input"
                 aria-label={t("git_review.message")}
                 placeholder={t("git_review.message")}
                 value={message()}
                 onInput={(event) => setMessage(event.currentTarget.value)}
               />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={include()}
-                  onChange={(event) => setInclude(event.currentTarget.checked)}
-                />
+              <Checkbox checked={include()} onChange={setInclude}>
                 {t("git_review.include")}
-              </label>
+              </Checkbox>
               <Button type="submit" variant="outline" size="sm" tone="neutral" disabled={!canSave()}>
                 {t("git_review.save")}
               </Button>
