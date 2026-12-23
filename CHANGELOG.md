@@ -30,6 +30,7 @@
 - 修复工具返回的图片在部分模型上无法读取、流式回复中断后状态不准确，以及重放会话时部分工具结果关联错误的问题。
 - 修复发送后附件残留、切换会话时提交状态混淆、选择专家团时持续加载，以及 Git 审查中分支和暂存状态显示滞后的问题。
 - 修复 Windows 多个进程同时写入命令历史时，短暂的目录占用导致写入失败的问题。
+- 同一项目的多个任务并行启动时，Git 检查点会在项目锁保护下读取初始文件，减少因另一个任务正在准备检查点而中断的情况。
 
 ### en-US
 
@@ -55,6 +56,7 @@
 - Fixed missing images in tool results for some models, incorrect states after interrupted streams and mismatched tool results during session replay.
 - Fixed lingering attachments after sending, submission state when switching sessions, stalled expert squad selection and stale branch and staging indicators in Git review.
 - Fixed command history writes on Windows when several processes briefly contend for the same lock directory.
+- Tasks starting together in one project now read their initial Git checkpoint under the project lock. This keeps one task’s checkpoint preparation from interrupting another task’s scan.
 
 ## 0.3.6 - 2026-12-22
 

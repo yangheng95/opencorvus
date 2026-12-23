@@ -519,9 +519,12 @@ export namespace EngineGit {
       .where(eq(EngineGitCheckpointRequestTable.id, checkpointRequestID(task.id, operationKey))).get())
     // Re-entry must verify the already admitted snapshot. Later workspace
     // edits cannot redefine its input or turn it into a new creation check.
+    // A peer checkpoint can create the project runtime directory or update
+    // metadata while we scan. Finish the protected read before admission,
+    // which takes the task lease before the repository lease during recovery.
     const executionBaselineTreeSHA256 = request
       ? request.input.executionBaselineTreeSHA256
-      : await executionCapsuleSourceTreeDigest(taskRootDirectory(task))
+      : await withRepositoryTreeLock(() => executionCapsuleSourceTreeDigest(taskRootDirectory(task)))
     if (typeof executionBaselineTreeSHA256 !== "string") throw new Error(`Invalid baseline request for ${task.id}`)
     // The guard is what its message says: the workspace must not be swapped
     // between task creation and the task's *first* execution. Checkpoints are

@@ -1,7 +1,9 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { EngineGit, ensureGitProjectMetadata } from "@/engine/git"
+import { EngineGitProcess } from "@/engine/git-process"
+import { ProjectGitLock } from "@/worktree/git-lock"
 import { requireTask } from "@/engine/store"
 import { updateTask } from "@/engine/state"
 import { Instance } from "@/project/instance"
@@ -81,6 +83,34 @@ test("baseline, acceptance and result retain exact snapshots with the user's sta
     },
   })
 }, 120_000)
+
+test("initial baseline inspection holds the project lease and detects edits after task creation", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      await ensureGitProjectMetadata(project.path)
+      const file = path.join(project.path, "user.txt")
+      await fs.writeFile(file, "original\n")
+      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Baseline inspection" })
+      await fs.writeFile(file, "edited by user\n")
+      const enumerate = EngineGitProcess.sourceSnapshotPaths
+      const readers: string[] = []
+      const observer = spyOn(EngineGitProcess, "sourceSnapshotPaths").mockImplementation(async directory => {
+        readers.push(ProjectGitLock.requireOwned().owner.projectID)
+        return enumerate(directory)
+      })
+      try {
+        const result = await EngineGit.prepare(requireTask(taskID))
+        expect(result.terminalFailure?.code).toBe("IMMUTABLE_CREATION_WORKSPACE_MISMATCH")
+        expect(readers).toEqual([Instance.project.id, Instance.project.id])
+        expect(await fs.readFile(file, "utf8")).toBe("edited by user\n")
+      } finally {
+        observer.mockRestore()
+      }
+    },
+  })
+}, 60_000)
 
 test("parallel Tasks retain distinct checkpoint anchors within and across Projects", async () => {
   await using left = await memoryProject()
