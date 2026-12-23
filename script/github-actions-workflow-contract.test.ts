@@ -72,6 +72,18 @@ describe("GitHub Actions workflow contract", () => {
     expect(steps[preparation]?.run).toContain('require("playwright").chromium.executablePath()')
   })
 
+  test("the backend test task receives the job's pinned Office browser directory", () => {
+    const cwd = path.resolve(import.meta.dir, "..")
+    const plan = Bun.spawnSync(
+      [process.execPath, "x", "--no-install", "turbo", "run", "test", "--filter=opencorvus", "--dry=json"],
+      { cwd, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: path.join(os.tmpdir(), "opencorvus-office-browsers") } },
+    )
+    expect(plan.exitCode, plan.stderr.toString()).toBe(0)
+    const tasks: Array<{ taskId: string; environmentVariables: { passthrough: string[] } }> = JSON.parse(plan.stdout.toString()).tasks
+    const task = tasks.find(item => item.taskId === "opencorvus#test")!
+    expect(task.environmentVariables.passthrough.map(entry => entry.split("=")[0])).toContain("PLAYWRIGHT_BROWSERS_PATH")
+  }, 30_000)
+
   test("Office validation and release prepare the same scoped Linux browser sandbox", async () => {
     const temp = "/home/runner/work/_temp"
     const browser = temp + "/opencorvus-office-browsers/chromium-1255/chrome-linux64/chrome"
