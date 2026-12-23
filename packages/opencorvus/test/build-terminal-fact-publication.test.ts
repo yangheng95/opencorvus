@@ -883,18 +883,19 @@ describe.serial("Build terminal-fact publication", () => {
           throw new Error("durable provenance unavailable")
         },
       })
-      const owner = buildObservationCleanupRowsForTask(fixture.taskID)[0]!
-      const facts = Database.use((db) =>
-        db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.task_id, fixture.taskID)).all(),
-      )
+      const observationID = buildTerminalFactObservationID({ taskID: fixture.taskID, dispatchID: fixture.dispatchID })
       expect({
         outcome: settled.outcome,
-        owner,
-        infrastructureFacts: facts.filter((fact) => fact.kind === "task-infrastructure-error"),
+        cleanup: buildObservationCleanupRowsForTask(fixture.taskID),
+        observation: findArtifact({ taskID: fixture.taskID, artifactID: observationID }),
       }).toMatchObject({
         outcome: { kind: "partial", failed_operation: "collect-git-workspace" },
-        owner: { status: "complete" },
-        infrastructureFacts: [{ kind: "task-infrastructure-error", payload: { operation: "collect-git-workspace" } }],
+        cleanup: [{ observation_id: observationID, status: "complete", attempts: 1 }],
+        observation: {
+          id: observationID,
+          kind: "task-infrastructure-error",
+          payload: { operation: "collect-git-workspace", context: { observation_id: observationID } },
+        },
       })
     })
   }, 60_000)
