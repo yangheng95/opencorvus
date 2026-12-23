@@ -49,7 +49,7 @@ export const CdpCommand = z.object({
 export function controllable(raw: string, serverUrl: string, policy: OriginPolicy) {
   if (!extensionTabAllowed(raw, serverUrl)) return false
   const decision = browserOriginDecision(new URL(raw), policy)
-  return decision !== "blocked" && decision !== "outside"
+  return decision !== "blocked" && decision !== "outside" && decision !== "private"
 }
 
 const targetReply = z.object({

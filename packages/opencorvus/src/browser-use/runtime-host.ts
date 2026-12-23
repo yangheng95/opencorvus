@@ -280,6 +280,7 @@ export class BrowserRuntimeHost {
       method,
       ownerKey,
       params,
+      deadlineMs: Date.now() + timeoutMs,
     }
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       // Keep the waiter until the worker reports the actual completed prefix.

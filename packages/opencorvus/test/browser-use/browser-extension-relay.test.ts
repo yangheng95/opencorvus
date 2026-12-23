@@ -5,7 +5,8 @@ import { Script } from "node:vm"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { parsePngDimensions } from "@/browser-use/execution"
 import { extensionTabAllowed } from "@/browser-use/extension-bundle"
-import { ExtensionCdpClient, ExtensionTab, PhysicalTabPool } from "@/browser-use/extension-cdp"
+import { ExtensionCdpClient, ExtensionTab, PhysicalTabPool, controllable } from "@/browser-use/extension-cdp"
+import { browserOriginDecision } from "@/browser-use/security"
 import { DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
 import { BrowserUseService } from "@/browser-use/service"
 import { permissionDescriptor } from "@/permission/invocation"
@@ -58,8 +59,29 @@ test("extension selection and effective permission scope distinguish protected a
   })
   expect(attach).toMatchObject({
     effectClass: "external_effect",
-    scope: { grant_pattern: { action: "attach_tab", session_id: "bs_original" } },
+    scope: { grant_pattern: null },
   })
+
+  // Extension policy enforces allow_private_network === false on loopback/private hosts
+  const privateDenied = { ...DEFAULT_BROWSER_USE_CONFIG, allow_private_network: false }
+  expect(browserOriginDecision(new URL("http://127.0.0.1:4000/admin"), privateDenied)).toBe("private")
+  expect(browserOriginDecision(new URL("http://localhost:3000/"), privateDenied)).toBe("private")
+  expect(browserOriginDecision(new URL("http://169.254.169.254/latest/meta-data/"), privateDenied)).toBe("private")
+  expect(browserOriginDecision(new URL("http://[::ffff:127.0.0.1]:8080/"), privateDenied)).toBe("private")
+  expect(controllable("http://127.0.0.1:4000/admin", local, privateDenied)).toBe(false)
+  expect(controllable("https://example.org/app", local, privateDenied)).toBe(true)
+  expect(
+    controllable("http://127.0.0.1:4000/admin", local, {
+      ...privateDenied,
+      allowed_origins: ["http://127.0.0.1:4000"],
+    }),
+  ).toBe(true)
+  expect(
+    controllable("http://127.0.0.1:4000/admin", local, {
+      ...DEFAULT_BROWSER_USE_CONFIG,
+      allow_private_network: true,
+    }),
+  ).toBe(true)
 })
 
 test("CDP routes the cast to its virtual channel and child events to their Chromium session", async () => {

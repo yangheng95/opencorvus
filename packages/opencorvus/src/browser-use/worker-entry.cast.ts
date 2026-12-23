@@ -84,14 +84,23 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
     const viewport = await tabViewport(tab)
     if (session.screencast !== cast) return
     type Frame = { data: string; metadata?: { deviceWidth?: number; deviceHeight?: number } }
-    let latest: Frame | undefined
+    let latest: { frame: Frame; navigation: number } | undefined
     let lastSent = 0
+    cast.onNavigate = () => {
+      latest = undefined
+      clearTimeout(cast.timer)
+      cast.timer = undefined
+    }
     // Coalesce bursts, but always publish the last change of a now-static page.
+    // Drop any buffered frame captured before a main-frame navigation so pixels
+    // are never tagged with the new document's URL and title.
     const flush = () => {
       cast.timer = undefined
       if (!latest || session.screencast !== cast) return
-      const frame = latest
+      const entry = latest
       latest = undefined
+      if (entry.navigation !== tab.navigation) return
+      const frame = entry.frame
       lastSent = Date.now()
       writeMessage({
         type: "event",
@@ -113,7 +122,7 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
     cdp.on("Page.screencastFrame", (frame: Frame & { sessionId: number }) => {
       void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
       if (session.screencast !== cast) return
-      latest = frame
+      latest = { frame, navigation: tab.navigation }
       if (cast.timer) return
       const delay = lastSent + 75 - Date.now()
       if (delay > 0) cast.timer = setTimeout(flush, delay)
@@ -129,9 +138,10 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
     // A static target may never generate a compositor update. Never replace
     // a newer frame or resurrect a cast retired during the capture.
     if (!lastSent && session.screencast === cast) {
+      const stillNavigation = tab.navigation
       const still = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 75 })
-      if (!lastSent && session.screencast === cast) {
-        latest = still
+      if (!lastSent && session.screencast === cast && tab.navigation === stillNavigation) {
+        latest = { frame: still, navigation: stillNavigation }
         flush()
       }
     }

@@ -836,3 +836,131 @@ test("prepareProviderRequest protects store from body overlays and preserves xAI
     input: [{ type: "message", id: "xai_msg_1", role: "user", content: "hi" }],
   })
 })
+
+test("LiteLLM OAuth fetch enforces authorized endpoint and resource binding across requests", async () => {
+  let currentAuth = {
+    type: "oauth" as const,
+    access: "litellm_access_a",
+    refresh: "litellm_refresh_a",
+    expires: Date.now() + 60_000,
+    metadata: {
+      baseURL: "https://proxy-a.invalid/litellm",
+      clientID: "client-a",
+      tokenEndpoint: "https://proxy-a.invalid/litellm/token",
+      revocationEndpoint: "https://proxy-a.invalid/litellm/revoke",
+      resource: "https://proxy-a.invalid/litellm",
+    },
+  }
+  const hook = await LiteLLMAuthPlugin({
+    credentials: {
+      refresh: async () => currentAuth,
+    },
+  } as never)
+  const loader = await hook.auth!.loader!(async () => currentAuth, {} as never)
+  expect(loader.baseURL).toBe("https://proxy-a.invalid/litellm/v1")
+
+  const seen: string[] = []
+  using _net = spyOn(globalThis, "fetch").mockImplementation((async (url) => {
+    seen.push(String(url))
+    return Response.json({ ok: true })
+  }) as typeof fetch)
+
+  const okRes = await loader.fetch!("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" })
+  expect(okRes.status).toBe(200)
+  expect(seen).toEqual(["https://proxy-a.invalid/litellm/v1/chat/completions"])
+
+  await expect(
+    loader.fetch!("https://proxy-b.invalid/litellm/v1/chat/completions", { method: "POST" }),
+  ).rejects.toThrow("LiteLLM request endpoint does not match the authorized account")
+
+  currentAuth = {
+    ...currentAuth,
+    access: "litellm_access_b",
+    metadata: {
+      ...currentAuth.metadata,
+      baseURL: "https://proxy-b.invalid/litellm",
+      resource: "https://proxy-b.invalid/litellm",
+    },
+  }
+  await expect(
+    loader.fetch!("https://proxy-a.invalid/litellm/v1/chat/completions", { method: "POST" }),
+  ).rejects.toThrow("LiteLLM OAuth endpoint changed during a request")
+})
+
+test("Bedrock Converse projects historical tool calls and results when toolChoice is none", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["amazon-bedrock"],
+    provider: {
+      "amazon-bedrock": {
+        options: { apiKey: "unit" },
+        models: { "anthropic.claude-sonnet-4-20250514-v1:0": {} },
+      },
+    },
+  })
+  const model = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-20250514-v1:0", config)
+  const seenPrompts: unknown[] = []
+  const fakeLanguage = {
+    specificationVersion: "v4" as const,
+    provider: "amazon-bedrock",
+    modelId: model.api.id,
+    supportedUrls: {},
+    doGenerate: async () => {
+      throw new Error("stream only")
+    },
+    doStream: async (params: { prompt: unknown }) => {
+      seenPrompts.push(params.prompt)
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "stop", raw: "end_turn" },
+              usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+            })
+            controller.close()
+          },
+        }),
+      }
+    },
+  }
+  const wrapped = ProviderLLM.wrapModel(fakeLanguage as never, model)
+  const history = [
+    { role: "user", content: [{ type: "text", text: "Check status" }] },
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Checking now." },
+        { type: "tool-call", toolCallId: "call_1", toolName: "read_status", input: { service: "api" } },
+      ],
+    },
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call_1",
+          toolName: "read_status",
+          output: { type: "json", value: { healthy: true, latencyMs: 12 } },
+        },
+      ],
+    },
+    { role: "user", content: [{ type: "text", text: "Summarize findings." }] },
+  ]
+  if (typeof wrapped === "string") throw new Error("Expected wrapped model")
+  await wrapped.doStream({ prompt: history as never, toolChoice: { type: "none" } })
+  await wrapped.doStream({ prompt: history as never, toolChoice: { type: "auto" } })
+
+  const disabledPrompt = seenPrompts[0] as Array<{ role: string; content: Array<{ type: string; text?: string }> }>
+  expect(disabledPrompt.map((m) => m.role)).toEqual(["user", "assistant", "user"])
+  expect(disabledPrompt[1]!.content).toEqual([
+    { type: "text", text: "Checking now." },
+    { type: "text", text: '[Tool Call: read_status (call_1)]\n{"service":"api"}' },
+  ])
+  expect(disabledPrompt[2]!.content).toEqual([
+    { type: "text", text: '[Tool Result: read_status (call_1)]\n{"healthy":true,"latencyMs":12}' },
+    { type: "text", text: "Summarize findings." },
+  ])
+
+  const autoPrompt = seenPrompts[1] as Array<{ role: string }>
+  expect(autoPrompt.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user"])
+})

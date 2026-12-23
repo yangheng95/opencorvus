@@ -1,14 +1,16 @@
 import { awaitWithAbort } from "../util/abort"
-import type { Frame, Dialog, Page, Request as PageRequest, CDPSession, Browser } from "playwright-core"
-import type { ManagedSession, ExtensionSession, ManagedTab, PlaywrightPage } from "./worker-entry.model"
+import type { Frame, Dialog, Page, Request as PageRequest, CDPSession, Browser, BrowserContext } from "playwright-core"
+import type { ManagedSession, ExtensionSession, ManagedTab, PlaywrightPage, BrowserNetworkPolicy } from "./worker-entry.model"
 import { sessionsById, pageOperations, ownerSessions } from "./worker-entry.registry"
 import {
   type BrowserSessionParams,
   BrowserUseError,
   BROWSER_RPC_TIMEOUT_MS,
   BROWSER_TELEMETRY_LIMITS,
+  DEFAULT_BROWSER_USE_CONFIG,
   browserCancellation,
 } from "./protocol"
+import { assertBrowserUrlAllowed } from "./security"
 import { logStderr, writeMessage } from "./worker-entry.wire"
 import { publishSelectedPage, stopScreencast, tabViewport } from "./worker-entry.cast"
 import { pushBounded, consoleLevel } from "./worker-entry.telemetry"
@@ -146,9 +148,124 @@ async function readRealIdentity(page: Page) {
   }
 }
 
+function assertSessionUrlAllowed(policy: BrowserNetworkPolicy, rawUrl: string): void {
+  const config = {
+    ...DEFAULT_BROWSER_USE_CONFIG,
+    allow_private_network: policy.allow_private_network,
+    allowed_origins: policy.allowed_origins,
+    blocked_origins: policy.blocked_origins,
+  }
+  const trustedLoopbackOrigins = policy.trusted_loopback_origins?.length
+    ? new Set(policy.trusted_loopback_origins)
+    : undefined
+  assertBrowserUrlAllowed(rawUrl, config, { trustedLoopbackOrigins })
+}
+
+async function installContextNetworkPolicy(
+  target: BrowserContext | Page,
+  policy: BrowserNetworkPolicy,
+): Promise<void> {
+  if (typeof target.route !== "function") return
+  await target.route("**/*", async (route) => {
+    const request = route.request()
+    const url = request.url()
+    let protocol = ""
+    try {
+      protocol = new URL(url).protocol
+    } catch {
+      await route.abort("blockedbyclient").catch(() => {})
+      return
+    }
+    if (
+      protocol === "http:" ||
+      protocol === "https:" ||
+      (request.isNavigationRequest() && url !== "about:blank")
+    ) {
+      try {
+        assertSessionUrlAllowed(policy, url)
+      } catch {
+        await route.abort("blockedbyclient").catch(() => {})
+        return
+      }
+    }
+    await route.continue().catch(() => {})
+  })
+}
+
+async function installPageRedirectGuard(session: ManagedSession, tab: ManagedTab): Promise<void> {
+  const policy = session.networkPolicy
+  if (!policy || session.mode === "extension") return
+  const context = tab.page.context?.()
+  if (!context || typeof context.newCDPSession !== "function") return
+  let cdp: CDPSession
+  try {
+    cdp = await context.newCDPSession(tab.page)
+  } catch {
+    return
+  }
+  let closed = false
+  const cleanup = () => {
+    if (closed) return
+    closed = true
+    void cdp.detach().catch(() => {})
+  }
+  tab.listeners.push(cleanup)
+  cdp.on("Fetch.requestPaused", async (event) => {
+    if (closed) return
+    try {
+      const status = event.responseStatusCode
+      if (typeof status === "number" && status >= 300 && status < 400) {
+        const location = (event.responseHeaders ?? []).find(
+          (header) => header.name.toLowerCase() === "location",
+        )?.value
+        if (location) {
+          let blocked = false
+          try {
+            const targetUrl = new URL(location, event.request.url).href
+            assertSessionUrlAllowed(policy, targetUrl)
+          } catch {
+            blocked = true
+          }
+          if (blocked) {
+            await cdp.send("Fetch.failRequest", {
+              requestId: event.requestId,
+              errorReason: "BlockedByClient",
+            })
+            return
+          }
+        }
+      }
+      await cdp.send("Fetch.continueResponse", { requestId: event.requestId })
+    } catch {
+      // Request or session ended before response continuation completed.
+    }
+  })
+  try {
+    await cdp.send("Fetch.enable", {
+      patterns: [{ urlPattern: "*", requestStage: "Response" }],
+    })
+  } catch {
+    cleanup()
+  }
+}
+
 async function registerPopup(session: ManagedSession, child: Page, opener?: ManagedTab) {
   const live = () => !session.cleanup && !child.isClosed() && sessionsById.get(session.sessionId) === session
   if (!live()) return
+  if (session.networkPolicy) {
+    const popupUrl = String(child.url?.() ?? "")
+    if (popupUrl && popupUrl !== "about:blank") {
+      try {
+        assertSessionUrlAllowed(session.networkPolicy, popupUrl)
+      } catch {
+        if (session.mode !== "extension") await child.close().catch(() => {})
+        return
+      }
+    }
+    if (!session.ownsContext && session.mode !== "extension") {
+      await installContextNetworkPolicy(child, session.networkPolicy).catch(() => {})
+    }
+  }
   let browserTabId: number | undefined
   if (session.mode === "extension") {
     const identity = await realIdentity(child)
@@ -158,7 +275,7 @@ async function registerPopup(session: ManagedSession, child: Page, opener?: Mana
   }
   if (!live() || !opener || session.tabs.get(opener.tabId) !== opener) return
   if ([...session.tabs.values()].some((tab) => tab.page === child)) return
-  registerTab(
+  const tab = registerTab(
     session,
     child,
     child.viewportSize() ?? undefined,
@@ -166,6 +283,7 @@ async function registerPopup(session: ManagedSession, child: Page, opener?: Mana
     opener.tabId,
     browserTabId,
   )
+  await installPageRedirectGuard(session, tab).catch(() => {})
 }
 
 async function attachRealTab(session: ManagedSession, params: BrowserSessionParams, signal: AbortSignal) {
@@ -318,8 +436,9 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     if (frame === page.mainFrame()) {
       tab.navigation++
       tab.dialogPolicy = { decision: "dismiss" }
-      invalidateSnapshot(tab)
+      if (session.screencast?.tab === tab) session.screencast.onNavigate?.()
     }
+    invalidateSnapshot(tab)
   })
   listen("dialog", async (dialog: Dialog) => {
     const policy = tab.dialogPolicy
@@ -649,6 +768,7 @@ export {
   realIdentity,
   realViewport,
   registerTab,
+  attachTabListeners,
   tabList,
   nativeSelection,
   registerPopup,
@@ -656,4 +776,7 @@ export {
   releaseTab,
   removeListeners,
   navigationHistory,
+  assertSessionUrlAllowed,
+  installContextNetworkPolicy,
+  installPageRedirectGuard,
 }

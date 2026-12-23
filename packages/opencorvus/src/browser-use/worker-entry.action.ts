@@ -11,7 +11,7 @@ import { runPageOperation, requireSession, requireTab } from "./worker-entry.tab
 import { captureViewportScreenshot, captureAriaSnapshot } from "./worker-entry.observe"
 import { assertCaptureStillCurrent, clickPointWithModifiers, safeOrigin, invalidateSnapshot } from "./worker-entry.snap"
 
-function actionRequiresRef(action: BrowserAction): boolean {
+function actionRefs(action: BrowserAction): string[] {
   switch (action.kind) {
     case "click":
     case "dblclick":
@@ -20,18 +20,35 @@ function actionRequiresRef(action: BrowserAction): boolean {
     case "press":
     case "scroll":
     case "wait":
-      return Boolean(action.ref)
+      return action.ref ? [action.ref] : []
     case "fill":
     case "select":
     case "check":
     case "upload":
     case "download":
-      return true
+      return [action.ref]
     case "drag":
-      return Boolean(action.from_ref || action.to_ref)
+      return [action.from_ref, action.to_ref].filter((ref): ref is string => typeof ref === "string" && ref.length > 0)
     default:
-      return false
+      return []
   }
+}
+
+function assertActionRefsValid(tab: ManagedTab, action: BrowserAction, snapshotId: string | undefined): void {
+  if (!tab.snapshotRefs) return
+  for (const ref of actionRefs(action)) {
+    if (!tab.snapshotRefs.has(ref)) {
+      throw new BrowserUseError(
+        "STALE_SNAPSHOT",
+        `Element ref ${JSON.stringify(ref)} was not issued by snapshot ${JSON.stringify(snapshotId ?? null)}. Call browser_observe before acting.`,
+        { ref, snapshot_id: snapshotId ?? null },
+      )
+    }
+  }
+}
+
+function actionRequiresRef(action: BrowserAction): boolean {
+  return actionRefs(action).length > 0
 }
 
 async function executeSingleAction(
@@ -333,6 +350,7 @@ async function handleAct(
           },
         )
       }
+      for (const action of params.actions) assertActionRefsValid(tab, action, params.snapshot_id)
     }
 
     let receipt: Awaited<ReturnType<typeof runBrowserActions>>
@@ -347,6 +365,7 @@ async function handleAct(
               "The page changed during this batch. Observe again before using refs.",
             )
           }
+          if (actionRequiresRef(action)) assertActionRefsValid(tab, action, params.snapshot_id)
           return executeSingleAction(tab, action, signal, downloadDir)
         },
         async () => {

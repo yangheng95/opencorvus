@@ -809,6 +809,15 @@ export class ComputerUseService {
       })
       const validateTarget = (action: ComputerAction) => {
         if (action.kind === "launch_app") return assertWindowAllowed({ appName: action.app }, config)
+        if (action.kind === "close_app") {
+          const closingPid = observation?.kind === "window" ? observation.target.pid : action.pid
+          if (closingPid !== undefined) {
+            for (const sibling of windows) {
+              if (sibling.pid !== closingPid) continue
+              assertWindowAllowed({ pid: sibling.pid, appName: sibling.app_name, title: sibling.title }, config)
+            }
+          }
+        }
         if (observation?.kind === "window") {
           const match = findWindow(windows, observation.target)
           if (!match || !sameFrame(observation, match)) {
@@ -891,6 +900,43 @@ export class ComputerUseService {
               ? { displayId: observation.target.displayId, ...(captureId ? { captureId } : {}) } : {}),
           })
           completed.push({ index, kind: action.kind, detail })
+          const actionRecord =
+            detail.action && typeof detail.action === "object" && !Array.isArray(detail.action)
+              ? (detail.action as Record<string, unknown>)
+              : undefined
+          const effect =
+            typeof actionRecord?.effect === "string"
+              ? actionRecord.effect
+              : typeof detail.effect === "string"
+                ? detail.effect
+                : undefined
+          const committed =
+            typeof actionRecord?.committed === "string"
+              ? actionRecord.committed
+              : typeof detail.committed === "string"
+                ? detail.committed
+                : undefined
+          const uncertainOutcome =
+            effect === "Partial" ||
+            effect === "Unverifiable" ||
+            effect === "SuspectedNoop" ||
+            committed === "NotCommitted"
+          if (uncertainOutcome && index < actions.length - 1) {
+            const next = actions[index + 1]!
+            failed = {
+              index: index + 1,
+              kind: next.kind,
+              code: "COMPUTER_OUTCOME_UNKNOWN",
+              message: `Stopped batch before step ${index + 2} (${next.kind}) because step ${index + 1} (${action.kind}) reported an uncertain driver outcome (${effect ?? committed}). Observe fresh state before continuing.`,
+              details: {
+                previousStep: index,
+                previousKind: action.kind,
+                ...(effect ? { effect } : {}),
+                ...(committed ? { committed } : {}),
+              },
+            }
+            break
+          }
         } catch (error) {
           const failure = signal.aborted && error === signal.reason
             ? new ComputerUseError("COMPUTER_RUN_REVOKED", "Control ended before dispatch.")
@@ -935,30 +981,51 @@ export class ComputerUseService {
       const postObserveBody = readback?.body
       const effectiveAttachment = readback?.attachment ?? lastActionCapture?.attachment
       const effectiveScreenshot = readback?.screenshot ?? lastActionCapture?.screenshot
+      const fencedClipboardBlocks: string[] = []
+      const sanitizedCompleted = completed.map((step) => {
+        if (step.kind !== "clipboard_read") return step
+        const rawText =
+          typeof step.detail.text === "string"
+            ? step.detail.text
+            : typeof step.detail.content === "string"
+              ? step.detail.content
+              : undefined
+        if (rawText === undefined) return step
+        const { text: _text, content: _content, ...rest } = step.detail
+        fencedClipboardBlocks.push(
+          wrapUntrustedDesktopContent({
+            appName: "clipboard",
+            kind: "clipboard_text",
+            body: rawText,
+          }),
+        )
+        return { ...step, detail: { ...rest, clipboard_fenced: true } }
+      })
       const receipt = {
         ok: !failed,
         session_id: entry.sessionId,
-        completed_actions: completed,
+        completed_actions: sanitizedCompleted,
         ...(failed ? { failed_action: failed } : {}),
         ...(postObserveHeader ? { observe: postObserveHeader } : {}),
         ...(postObserveError ? { observe_error: postObserveError } : {}),
       }
-      const output = postObserveBody
-        ? `${JSON.stringify(receipt)}\n\n${postObserveBody}`
+      const trailingBlocks = [...fencedClipboardBlocks, ...(postObserveBody ? [postObserveBody] : [])]
+      const output = trailingBlocks.length
+        ? `${JSON.stringify(receipt)}\n\n${trailingBlocks.join("\n\n")}`
         : JSON.stringify(receipt, null, 2)
 
       return {
         title: failed
           ? `Computer act failed at step ${failed.index + 1} (${failed.kind})`
-          : `Computer act completed (${completed.length} actions)`,
+          : `Computer act completed (${sanitizedCompleted.length} actions)`,
         output,
         ...(effectiveAttachment ? { attachments: [effectiveAttachment] } : {}),
         metadata: {
           ok: !failed,
           computer: {
             ...this.toStatus(entry),
-            completedCount: completed.length,
-            completed_actions: completed,
+            completedCount: sanitizedCompleted.length,
+            completed_actions: sanitizedCompleted,
             ...(postObserveHeader ? { snapshotId: postObserveHeader.snapshot_id, version: postObserveHeader.version } : {}),
             ...(effectiveScreenshot ? { screenshot: effectiveScreenshot } : {}),
             ...(postObserveError ? { observeError: postObserveError } : {}),

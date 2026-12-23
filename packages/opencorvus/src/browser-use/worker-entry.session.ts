@@ -1,5 +1,5 @@
 import z from "zod"
-import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab } from "./worker-entry.model"
+import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab, BrowserNetworkPolicy } from "./worker-entry.model"
 import { type BrowserSessionParams, BrowserSessionParamsSchema, type BrowserMode, BrowserUseError } from "./protocol"
 import {
   realIdentity,
@@ -7,6 +7,7 @@ import {
   runPageOperation,
   requireSession,
   registerTab,
+  attachTabListeners,
   requireTab,
   tabList,
   nativeSelection,
@@ -15,6 +16,9 @@ import {
   attachRealTab,
   releaseTab,
   removeListeners,
+  assertSessionUrlAllowed,
+  installContextNetworkPolicy,
+  installPageRedirectGuard,
 } from "./worker-entry.tabs"
 import { configureTabViewport, acquireAttachedContext, BrowserTabs } from "./execution"
 import { DEFAULT_VIEWPORT, sessionsById, ownerSessions } from "./worker-entry.registry"
@@ -26,11 +30,24 @@ import { activateTab, tabViewport } from "./worker-entry.cast"
 import type { Page } from "playwright-core"
 import { logStderr } from "./worker-entry.wire"
 
+const NetworkPolicySchema = z.object({
+  allow_private_network: z.boolean(),
+  allowed_origins: z.array(z.string()),
+  blocked_origins: z.array(z.string()),
+  trusted_loopback_origins: z.array(z.string()).optional(),
+})
+
 async function openTab(session: ManagedSession, params: BrowserSessionParams, signal: AbortSignal) {
   signal.throwIfAborted()
+  if (params.url && session.networkPolicy) {
+    assertSessionUrlAllowed(session.networkPolicy, params.url)
+  }
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
+    if (!session.ownsContext && session.mode !== "extension" && session.networkPolicy) {
+      await installContextNetworkPolicy(page, session.networkPolicy)
+    }
     const real = session.mode === "extension"
     const browserTabId = real ? (await realIdentity(page)).tabId : undefined
     const viewport = real
@@ -43,6 +60,7 @@ async function openTab(session: ManagedSession, params: BrowserSessionParams, si
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
     const tab = registerTab(session, page, viewport, true, undefined, browserTabId)
+    await installPageRedirectGuard(session, tab)
     signal.throwIfAborted()
     const url = params.url
     if (url)
@@ -63,11 +81,13 @@ async function handleSession(
   rawParams: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, ...publicParams } = rawParams
+  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
   const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
   const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
   const headlessOverride = typeof _headless === "boolean" ? _headless : undefined
+  const parsedPolicy = _networkPolicy !== undefined ? NetworkPolicySchema.safeParse(_networkPolicy) : undefined
+  const networkPolicy: BrowserNetworkPolicy | undefined = parsedPolicy?.success ? parsedPolicy.data : undefined
 
   if (params.action === "open") {
     const viewport = params.viewport ?? DEFAULT_VIEWPORT
@@ -150,6 +170,7 @@ async function handleSession(
       sessionId,
       ownerKey,
       mode: runtimeMode,
+      networkPolicy,
       cdpEndpoint,
       browser,
       context,
@@ -177,6 +198,9 @@ async function handleSession(
     session.disconnect = () => browser.off("disconnected", disconnected)
 
     try {
+      if (ownsContext && networkPolicy) {
+        await installContextNetworkPolicy(context, networkPolicy)
+      }
       if (runtimeMode === "extension") {
         const popup = (page: Page) => {
           void registerPopup(session, page).catch((error) => {
@@ -257,20 +281,35 @@ async function handleSession(
   }
 
   // Resolve explicit identity even for the last tab. Retrying a stale close must
-  // not turn a targeted close into a close of the entire remaining session.
+  // not turn a targeted close into a close of the entire remaining session, and
+  // a concurrent popup arriving while closing this tab must survive.
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
-  if (target && session.tabs.size > 1) {
-    await releaseTab(session, target)
+  if (target) {
+    const viewport = await tabViewport(target).catch(() => undefined)
     removeListeners(target)
-    session.tabs.remove(target)
-    return { ...(await tabList(session, signal)), closed_tab_id: target.tabId, remaining_tabs: session.tabs.size }
+    try {
+      await releaseTab(session, target)
+    } catch (error) {
+      if (!target.page.isClosed()) attachTabListeners(session, target)
+      throw error
+    }
+    const removal = session.tabs.remove(target)
+    if (removal !== "empty" && session.tabs.size > 0) {
+      return { ...(await tabList(session, signal)), closed_tab_id: target.tabId, remaining_tabs: session.tabs.size }
+    }
+    await closeSession(session, "closed_by_tool")
+    return {
+      session_id: session.sessionId,
+      closed: true,
+      closed_tab_id: target.tabId,
+      tabs: [],
+      viewport,
+    }
   }
-  const viewport = target && (await tabViewport(target))
   await closeSession(session, "closed_by_tool")
   return {
     session_id: session.sessionId,
     closed: true,
-    ...(target && { closed_tab_id: target.tabId, tabs: [], viewport }),
   }
 }
 

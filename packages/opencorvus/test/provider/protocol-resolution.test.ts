@@ -425,3 +425,100 @@ test("Google AI Ultra projects only eligible catalog entries under both grant id
     }
   }
 })
+
+test("optionsForToolRequest disables manual thinking for Moonshot, Anthropic, and Bedrock under forced tool choice while preserving adaptive mode", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["moonshotai", "anthropic", "amazon-bedrock"],
+    provider: {
+      moonshotai: {
+        options: { apiKey: "unit" },
+        models: { "kimi-k2.5": { reasoning: true } },
+      },
+      anthropic: {
+        options: { apiKey: "unit" },
+        models: { "claude-sonnet-4-5-20250929": { reasoning: true } },
+      },
+      "amazon-bedrock": {
+        options: { apiKey: "unit" },
+        models: { "anthropic.claude-sonnet-4-5-20250929-v1:0": { reasoning: true } },
+      },
+    },
+  })
+  const moonshot = await Provider.getModelGlobal("moonshotai", "kimi-k2.5", config)
+  const anthropic = await Provider.getModelGlobal("anthropic", "claude-sonnet-4-5-20250929", config)
+  const bedrock = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", config)
+
+  expect(
+    ProviderTransform.optionsForToolRequest(
+      moonshot,
+      { thinking: { type: "enabled", budget_tokens: 4096 } },
+      { toolChoice: "required" },
+    ),
+  ).toEqual({ thinking: { type: "disabled" } })
+  expect(
+    ProviderTransform.optionsForToolRequest(
+      anthropic,
+      { thinking: { type: "enabled", budgetTokens: 8000 } },
+      { toolChoice: { type: "tool", toolName: "submit" } },
+    ),
+  ).toEqual({ thinking: { type: "disabled" } })
+  expect(
+    ProviderTransform.optionsForToolRequest(
+      anthropic,
+      { thinking: { type: "adaptive" } },
+      { toolChoice: "required" },
+    ),
+  ).toEqual({ thinking: { type: "adaptive" } })
+  expect(
+    ProviderTransform.optionsForToolRequest(
+      bedrock,
+      { reasoningConfig: { type: "enabled", budgetTokens: 4000 } },
+      { toolChoice: "required" },
+    ),
+  ).toEqual({ reasoningConfig: { type: "disabled" } })
+  expect(
+    ProviderTransform.optionsForToolRequest(
+      bedrock,
+      { reasoningConfig: { type: "adaptive" } },
+      { toolChoice: "required" },
+    ),
+  ).toEqual({ reasoningConfig: { type: "adaptive" } })
+})
+
+test("applyCaching emits cache breakpoints for OpenRouter openai-compatible Claude and Amazon Bedrock Nova", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["openrouter", "amazon-bedrock"],
+    provider: {
+      openrouter: {
+        protocol: "openai-chat",
+        api: "https://openrouter.ai/api/v1",
+        options: { apiKey: "unit" },
+        models: { "anthropic/claude-sonnet-4.5": {} },
+      },
+      "amazon-bedrock": {
+        options: { apiKey: "unit" },
+        models: { "amazon.nova-pro-v1:0": {} },
+      },
+    },
+  })
+  const openrouterClaude = await Provider.getModelGlobal("openrouter", "anthropic/claude-sonnet-4.5", config)
+  const bedrockNova = await Provider.getModelGlobal("amazon-bedrock", "amazon.nova-pro-v1:0", config)
+
+  const sampleMessages = [
+    { role: "system" as const, content: "You are helpful." },
+    { role: "user" as const, content: [{ type: "text" as const, text: "Inspect quarterly revenue" }] },
+  ]
+
+  const orMsgs = await ProviderTransform.message(sampleMessages, openrouterClaude)
+  expect(orMsgs[0]?.providerOptions).toMatchObject({
+    openaiCompatible: { cache_control: { type: "ephemeral" } },
+  })
+
+  const novaMsgs = await ProviderTransform.message(sampleMessages, bedrockNova)
+  expect(novaMsgs[0]?.providerOptions).toMatchObject({
+    bedrock: { cachePoint: { type: "default" } },
+  })
+  expect(novaMsgs[1]?.providerOptions).toMatchObject({
+    bedrock: { cachePoint: { type: "default" } },
+  })
+})

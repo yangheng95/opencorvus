@@ -57,8 +57,26 @@ function materializeFromJsonSchema(
   if (union && value && typeof value === "object" && !Array.isArray(value)) {
     return materializeObjectUnion(constraint, union, value, root)
   }
-  if (record.type === "array" && Array.isArray(value)) {
-    return value.map((item) => materializeFromJsonSchema(record.items, item, root))
+  if (union && Array.isArray(value)) {
+    return materializeArrayUnion(constraint, union, value, root)
+  }
+  const isArraySchema = record.type === "array" || (Array.isArray(record.type) && record.type.includes("array"))
+  if (isArraySchema && Array.isArray(value)) {
+    if (Array.isArray(record.prefixItems)) {
+      const prefixItems = record.prefixItems as unknown[]
+      return value.map((item, index) => {
+        const itemSchema = index < prefixItems.length ? prefixItems[index] : record.items
+        return itemSchema !== undefined ? materializeFromJsonSchema(itemSchema, item, root) : item
+      })
+    }
+    if (Array.isArray(record.items)) {
+      const tupleItems = record.items as unknown[]
+      return value.map((item, index) => {
+        const itemSchema = index < tupleItems.length ? tupleItems[index] : record.additionalItems
+        return itemSchema !== undefined ? materializeFromJsonSchema(itemSchema, item, root) : item
+      })
+    }
+    return record.items !== undefined ? value.map((item) => materializeFromJsonSchema(record.items, item, root)) : value
   }
   const properties = record.properties
   if (!properties || typeof properties !== "object" || Array.isArray(properties)) return value
@@ -119,6 +137,38 @@ function preservesValues(value: unknown, other: unknown): boolean {
   return Object.entries(other).every(
     ([key, item]) => Object.hasOwn(value, key) && preservesValues((value as Record<string, unknown>)[key], item),
   )
+}
+
+function materializeArrayUnion(schema: unknown, union: unknown[], value: unknown[], root: unknown): unknown {
+  if (schemaAcceptsValue(schema, value, root)) return value
+  const variants = arrayUnionVariants(union, root)
+  if (variants.length === 0) return value
+  const candidates = variants
+    .map((variant) => materializeFromJsonSchema(variant, value, root))
+    .filter((candidate) => schemaAcceptsValue(schema, candidate, root))
+  return candidates.find((candidate) => candidates.every((other) => preservesValues(candidate, other))) ?? value
+}
+
+function arrayUnionVariants(
+  variants: unknown[],
+  root: unknown,
+  active = new Set<unknown>(),
+): Record<string, unknown>[] {
+  return variants.flatMap((rawVariant) => {
+    const variant = resolveLocalReference(rawVariant, root)
+    if (!variant || typeof variant !== "object" || Array.isArray(variant)) return []
+    const record = variant as Record<string, unknown>
+    if (record.type === "array" || (Array.isArray(record.type) && record.type.includes("array"))) return [record]
+    const nested = Array.isArray(record.anyOf) ? record.anyOf : Array.isArray(record.oneOf) ? record.oneOf : undefined
+    if (!nested) return []
+    if (active.has(variant)) {
+      throw new Error("Tool input schema has a recursive union without advancing the input location")
+    }
+    active.add(variant)
+    const arrays = arrayUnionVariants(nested, root, active)
+    active.delete(variant)
+    return arrays
+  })
 }
 
 function objectUnionVariants(

@@ -262,7 +262,6 @@ export namespace ProviderError {
     /reduce the length of the messages/i, // Groq
     /maximum context length is \d+ tokens/i, // OpenRouter, DeepSeek
     /too many tokens/i, // Mistral and OpenAI-compatible gateways
-    /request too large/i, // 413 bodies with text
     /exceeds the available context size/i, // llama.cpp server
     /greater than the context length/i, // LM Studio
     /context window exceeds limit/i, // MiniMax
@@ -276,18 +275,26 @@ export namespace ProviderError {
     "context_overflow",
     "prompt_too_long",
     "input_too_long",
-    "request_too_large",
     "tokens_exceeded",
     "max_tokens_exceeded",
   ])
 
-  const QUOTA_EXHAUSTED_CODES = new Set([
+  const HARD_QUOTA_EXHAUSTED_CODES = new Set([
     "insufficient_quota",
-    "quota_exceeded",
-    "usage_quota_exceeded",
     "billing_hard_limit_reached",
     "credits_exhausted",
   ])
+
+  const QUOTA_EXHAUSTED_CODES = new Set([
+    ...HARD_QUOTA_EXHAUSTED_CODES,
+    "quota_exceeded",
+    "usage_quota_exceeded",
+  ])
+
+  const HARD_QUOTA_EXHAUSTED_PATTERNS = [
+    /credit balance/i,
+    /billing.*hard.*limit/i,
+  ]
 
   const QUOTA_EXHAUSTED_PATTERNS = [
     /usage allocated quota exceeded/i,
@@ -296,6 +303,15 @@ export namespace ProviderError {
     /credit balance/i,
     /billing.*limit/i,
   ]
+
+  const TRANSIENT_RATE_WINDOW_PATTERN =
+    /\bper\s+(?:minute|min|second|sec)\b|retry\s+(?:in|after)\s+\d|\b(?:rpm|tpm)\b|tokens\s+per\s+min|requests\s+per\s+min/i
+
+  const TRANSIENT_QUOTA_METRIC_PATTERN =
+    /per[_ ]?(?:minute|min|second|sec)|requestsperminute|tokensperminute|\b(?:rpm|tpm)\b/i
+
+  const PAYLOAD_SIZE_CODES = new Set(["request_too_large", "payload_too_large"])
+  const RATE_LIMIT_CODES = new Set(["rate_limit_exceeded", "rate_limit_error", "too_many_requests"])
 
   function isOpenAiErrorRetryable(e: APICallError) {
     const status = e.statusCode
@@ -324,11 +340,59 @@ export namespace ProviderError {
     return input as Record<string, unknown>
   }
 
-  function overflowSignal(body: unknown) {
+  function errorSources(body: unknown): Record<string, unknown>[] {
     const root = errorObject(body)
-    if (!root) return undefined
+    if (!root) return []
     const nested = errorObject(root.error)
-    const sources = nested ? [nested, root] : [root]
+    return nested ? [nested, root] : [root]
+  }
+
+  function isPayloadOrRateLimitNotOverflow(input: {
+    statusCode?: number
+    body?: unknown
+    message?: string
+  }): boolean {
+    const sources = errorSources(input.body)
+    const messages = [
+      input.message,
+      ...sources.flatMap((source) => [stringValue(source.message), stringValue(source.error)]),
+    ].filter((value): value is string => !!value)
+
+    if (input.statusCode === 413) {
+      if (input.message && /^413\s*(status code)?\s*\(no body\)/i.test(input.message)) return false
+      for (const source of sources) {
+        const code = stringValue(source.code)?.toLowerCase()
+        const type = stringValue(source.type)?.toLowerCase()
+        if ((code && PAYLOAD_SIZE_CODES.has(code)) || (type && PAYLOAD_SIZE_CODES.has(type))) return true
+      }
+      if (
+        messages.some((value) =>
+          /request[_ ]too[_ ]large|payload too large|entity too large|exceeds the maximum size|maximum.*size|bytes|\b\d+\s*(?:kb|mb|gb)\b/i.test(
+            value,
+          ),
+        )
+      ) {
+        return true
+      }
+    }
+
+    if (input.statusCode === 429) {
+      for (const source of sources) {
+        const code = stringValue(source.code)?.toLowerCase()
+        const type = stringValue(source.type)?.toLowerCase()
+        if ((code && RATE_LIMIT_CODES.has(code)) || (type && RATE_LIMIT_CODES.has(type))) return true
+      }
+      if (messages.some((value) => TRANSIENT_RATE_WINDOW_PATTERN.test(value) || /rate[\s_-]?limit/i.test(value))) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  function overflowSignal(body: unknown) {
+    const sources = errorSources(body)
+    if (sources.length === 0) return undefined
     for (const source of sources) {
       const code = stringValue(source.code)?.toLowerCase()
       const type = stringValue(source.type)?.toLowerCase()
@@ -343,6 +407,47 @@ export namespace ProviderError {
     return undefined
   }
 
+  export function isContextOverflowError(input: {
+    statusCode?: number
+    responseBody?: string
+    message?: string
+  }): boolean {
+    const body = json(input.responseBody)
+    if (isPayloadOrRateLimitNotOverflow({ statusCode: input.statusCode, body, message: input.message })) {
+      return false
+    }
+    if (overflowSignal(body)) return true
+    if (input.message && isOverflow(input.message)) return true
+    if (input.responseBody && isOverflow(input.responseBody)) return true
+    return false
+  }
+
+  function isTransientRateWindow(sources: Record<string, unknown>[], messages: string[]): boolean {
+    for (const source of sources) {
+      const details = source.details
+      if (!Array.isArray(details)) continue
+      for (const entry of details) {
+        const record = errorObject(entry)
+        if (!record) continue
+        const detailType = stringValue(record["@type"]) ?? ""
+        if (detailType.includes("RetryInfo")) return true
+        if (detailType.includes("QuotaFailure") && Array.isArray(record.violations)) {
+          for (const violation of record.violations) {
+            const violationRecord = errorObject(violation)
+            if (!violationRecord) continue
+            const fields = [
+              stringValue(violationRecord.quotaMetric),
+              stringValue(violationRecord.quotaId),
+              stringValue(violationRecord.description),
+            ].filter((value): value is string => !!value)
+            if (fields.some((field) => TRANSIENT_QUOTA_METRIC_PATTERN.test(field))) return true
+          }
+        }
+      }
+    }
+    return messages.some((value) => TRANSIENT_RATE_WINDOW_PATTERN.test(value))
+  }
+
   export function quotaExhaustedSignal(input: {
     statusCode?: number
     responseBody?: string
@@ -351,9 +456,24 @@ export namespace ProviderError {
     if (input.statusCode !== 429) return undefined
 
     const body = json(input.responseBody)
-    const root = errorObject(body)
-    const nested = root ? errorObject(root.error) : undefined
-    const sources = [nested, root].filter((source): source is Record<string, unknown> => !!source)
+    const sources = errorSources(body)
+    const messages = [
+      input.message,
+      ...sources.flatMap((source) => [stringValue(source.message), stringValue(source.error)]),
+    ].filter((value): value is string => !!value)
+
+    for (const source of sources) {
+      const code = stringValue(source.code)?.toLowerCase()
+      const type = stringValue(source.type)?.toLowerCase()
+      if ((code && HARD_QUOTA_EXHAUSTED_CODES.has(code)) || (type && HARD_QUOTA_EXHAUSTED_CODES.has(type))) {
+        return stringValue(source.message) ?? input.message ?? "Provider quota exhausted."
+      }
+    }
+    const hardMatched = messages.find((value) => HARD_QUOTA_EXHAUSTED_PATTERNS.some((pattern) => pattern.test(value)))
+    if (hardMatched) return hardMatched
+
+    if (isTransientRateWindow(sources, messages)) return undefined
+
     for (const source of sources) {
       const code = stringValue(source.code)?.toLowerCase()
       const type = stringValue(source.type)?.toLowerCase()
@@ -362,10 +482,6 @@ export namespace ProviderError {
       }
     }
 
-    const messages = [
-      input.message,
-      ...sources.flatMap((source) => [stringValue(source.message), stringValue(source.error)]),
-    ].filter((value): value is string => !!value)
     const matched = messages.find((value) => QUOTA_EXHAUSTED_PATTERNS.some((pattern) => pattern.test(value)))
     return matched
   }
@@ -479,8 +595,10 @@ export namespace ProviderError {
       // This is a declared protocol code, not a match on the human message.
       // The activity owner still decides whether its attempt can be replayed.
       isRetryable:
-        decoded.code === "server_is_overloaded" &&
-        (decoded.type === undefined || decoded.type === "service_unavailable_error"),
+        (decoded.code === "server_is_overloaded" &&
+          (decoded.type === undefined || decoded.type === "service_unavailable_error")) ||
+        decoded.type === "overloaded_error" ||
+        decoded.code === "overloaded_error",
       responseBody,
     }
   }
@@ -503,7 +621,14 @@ export namespace ProviderError {
 
   export function parseAPICallError(input: { providerID: string; error: APICallError }): ParsedAPICallError {
     const body = json(input.error.responseBody)
-    const overflow = overflowSignal(body)
+    const rawMessage = message(input.error)
+    const m = redactSensitiveProviderText(rawMessage)
+    const excludedFromOverflow = isPayloadOrRateLimitNotOverflow({
+      statusCode: input.error.statusCode,
+      body,
+      message: rawMessage,
+    })
+    const overflow = excludedFromOverflow ? undefined : overflowSignal(body)
     if (overflow) {
       return {
         type: "context_overflow",
@@ -512,13 +637,12 @@ export namespace ProviderError {
       }
     }
 
-    const m = redactSensitiveProviderText(message(input.error))
     const quota = quotaExhaustedSignal({
       statusCode: input.error.statusCode,
       responseBody: input.error.responseBody,
       message: m,
     })
-    if (isOverflow(m)) {
+    if (!excludedFromOverflow && isOverflow(m)) {
       return {
         type: "context_overflow",
         message: m,

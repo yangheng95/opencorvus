@@ -226,6 +226,14 @@ export class BrowserUseService {
         result = await this.host.request(ownerKey, "session", {
           ...params, browser_tab_id: browserTabId, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
           _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
+          _networkPolicy: {
+            allow_private_network: config.allow_private_network,
+            allowed_origins: config.allowed_origins,
+            blocked_origins: config.blocked_origins,
+            ...(options?.trustedLoopbackOrigins?.size
+              ? { trusted_loopback_origins: [...options.trustedLoopbackOrigins] }
+              : {}),
+          },
         }, signal, undefined, async (late) => {
           if (typeof late.session_id !== "string" || this.host.getOwnership(late.session_id)) return
           await this.host.request(ownerKey, "session", { action: "close", session_id: late.session_id })

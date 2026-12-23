@@ -120,24 +120,56 @@ function mergeVariantPropertySchemas(schemas: readonly unknown[]): unknown {
   return { anyOf: unique }
 }
 
+function resolveLocalObjectVariant(
+  variant: unknown,
+  root: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  let current = variant
+  const visited = new Set<string>()
+  while (current && typeof current === "object" && !Array.isArray(current) && "$ref" in current) {
+    const ref = (current as Record<string, unknown>).$ref
+    if (typeof ref !== "string" || !ref.startsWith("#/") || visited.has(ref)) return undefined
+    visited.add(ref)
+    let target: unknown = root
+    const segments = ref
+      .slice(2)
+      .split("/")
+      .map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"))
+    for (const segment of segments) {
+      if (!target || typeof target !== "object" || !Object.hasOwn(target, segment)) return undefined
+      target = (target as Record<string, unknown>)[segment]
+    }
+    current = target
+  }
+  if (
+    !current ||
+    typeof current !== "object" ||
+    Array.isArray(current) ||
+    (current as Record<string, unknown>).type !== "object" ||
+    !(current as Record<string, unknown>).properties ||
+    typeof (current as Record<string, unknown>).properties !== "object" ||
+    Array.isArray((current as Record<string, unknown>).properties)
+  ) {
+    return undefined
+  }
+  return current as Record<string, unknown>
+}
+
 function flattenRootObjectUnionSchema(input: unknown): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input
   const schema = input as Record<string, unknown>
   if (schema.type) return schema
   const unionKey = Array.isArray(schema.anyOf) ? "anyOf" : Array.isArray(schema.oneOf) ? "oneOf" : undefined
   if (!unionKey) return schema
-  const variants = (schema[unionKey] as unknown[]).filter((variant): variant is Record<string, unknown> =>
-    Boolean(
-      variant &&
-        typeof variant === "object" &&
-        !Array.isArray(variant) &&
-        (variant as Record<string, unknown>).type === "object" &&
-        (variant as Record<string, unknown>).properties &&
-        typeof (variant as Record<string, unknown>).properties === "object" &&
-        !Array.isArray((variant as Record<string, unknown>).properties),
-    ),
-  )
-  if (variants.length === 0) return schema
+  const rawVariants = schema[unionKey] as unknown[]
+  if (rawVariants.length === 0) return schema
+  const variants: Record<string, unknown>[] = []
+  for (const rawVariant of rawVariants) {
+    const resolved = resolveLocalObjectVariant(rawVariant, schema)
+    // Only flatten when every union branch resolves losslessly to an object with properties.
+    if (!resolved) return schema
+    variants.push(resolved)
+  }
 
   const propertySchemas = new Map<string, unknown[]>()
   let requiredByEveryVariant: Set<string> | undefined

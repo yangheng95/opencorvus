@@ -10,7 +10,7 @@ import type { Locator, Page } from "playwright-core"
 import { filterInteractiveAriaSnapshot } from "./security"
 import { createHash, randomUUID } from "node:crypto"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
-import { safeOrigin, assertCaptureStillCurrent, invalidateSnapshot } from "./worker-entry.snap"
+import { safeOrigin, assertCaptureStillCurrent, invalidateSnapshot, extractAriaRefs } from "./worker-entry.snap"
 import { readBrowserObservation } from "./execution"
 import { diagnostics } from "./worker-entry.telemetry"
 import { performanceMetrics } from "./devtools"
@@ -35,6 +35,7 @@ async function captureAriaSnapshot(
     depth?: number
     boxes?: boolean
     target?: Locator
+    frameUrl?: string
     interactiveOnly?: boolean
     diff?: boolean
     forceFull?: boolean
@@ -72,16 +73,18 @@ async function captureAriaSnapshot(
     Boolean(options.screenshot),
     (): Promise<string> => (options.target ?? page).ariaSnapshot(snapOpts),
   )
+  const resolvedUrl = options.frameUrl ?? url
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
-  const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
+  const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(resolvedUrl).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
   tab.latestSnapshotId = snapshotId
+  tab.snapshotRefs = extractAriaRefs(rawAria)
 
   const previous = tab.previousView
   const view = options.target
     ? undefined
     : {
-        url,
+        url: resolvedUrl,
         tree: filtered,
         interactiveOnly: Boolean(options.interactiveOnly),
         boxes: Boolean(options.boxes),
@@ -101,9 +104,9 @@ async function captureAriaSnapshot(
 
   return {
     snapshotId,
-    url,
+    url: resolvedUrl,
     title,
-    origin: safeOrigin(url),
+    origin: safeOrigin(resolvedUrl),
     snapshotKind: diffResult.kind,
     aria: diffResult.content,
     addedLines: diffResult.addedLines,
@@ -237,6 +240,19 @@ async function handleObserve(
     }
     signal.throwIfAborted()
     assertCaptureStillCurrent(tab, navigation)
+    let frameUrl: string | undefined
+    if (params.frame && target && count !== 0) {
+      const handle = await target.elementHandle({ timeout: 2_000 }).catch(() => null)
+      try {
+        const ownerFrame = await handle?.ownerFrame()
+        const candidate = ownerFrame?.url()
+        if (candidate) frameUrl = candidate
+      } finally {
+        await handle?.dispose().catch(() => {})
+      }
+      signal.throwIfAborted()
+      assertCaptureStillCurrent(tab, navigation)
+    }
     const identity = () => ({
       session_id: session.sessionId,
       tab_id: tab.tabId,
@@ -259,13 +275,22 @@ async function handleObserve(
               ? { text_status: "target_missing" }
               : readPageData(tab, params, target),
       )
-      return { ...identity(), url, title, origin: safeOrigin(url), ...data, ...(screenshot ? { screenshot } : {}) }
+      const resolvedUrl = frameUrl ?? url
+      return {
+        ...identity(),
+        url: resolvedUrl,
+        title,
+        origin: safeOrigin(resolvedUrl),
+        ...data,
+        ...(screenshot ? { screenshot } : {}),
+      }
     }
 
     const snap = await captureAriaSnapshot(tab, signal, {
       depth: params.depth,
       boxes: params.boxes,
       target,
+      frameUrl,
       interactiveOnly: params.interactive_only,
       diff: params.diff,
       screenshot: params.screenshot,

@@ -388,3 +388,110 @@ test("materializes a recursive union that advances to child input values", () =>
     }),
   ).toEqual({ kind: "data", children: [{ kind: "data" }] })
 })
+
+test("strictRootUnionEnvelope rewrites recursive root $ref '#' into $defs while validating nested payloads", async () => {
+  const model = toolSchemaModel("gpt-6.2-sol")
+  const raw = jsonSchema({
+    anyOf: [
+      {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "value"],
+        properties: {
+          kind: { const: "leaf" },
+          value: { type: "string" },
+          note: { type: "string" },
+        },
+      },
+      {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "child"],
+        properties: {
+          kind: { const: "wrap" },
+          child: { $ref: "#" },
+        },
+      },
+    ],
+  })
+  const prepared = asSchema(ProviderSchema.input(model, raw))
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+  const wire = {
+    operation: {
+      kind: "wrap",
+      child: { kind: "leaf", value: "inner", note: null },
+    },
+  }
+  expect(validate(wire), JSON.stringify(validate.errors)).toBe(true)
+  expect(await prepared.validate!(wire)).toEqual({
+    success: true,
+    value: { kind: "wrap", child: { kind: "leaf", value: "inner" } },
+  })
+})
+
+test("flat root union schema resolves local $ref object variants and preserves mixed non-object unions losslessly", () => {
+  const flatModel = toolSchemaModel("other", "other", "@ai-sdk/openai-compatible")
+  const refUnion = {
+    $defs: {
+      Alpha: {
+        type: "object" as const,
+        properties: { kind: { type: "string" as const, const: "alpha" }, a: { type: "string" as const } },
+        required: ["kind", "a"],
+      },
+      Beta: {
+        type: "object" as const,
+        properties: { kind: { type: "string" as const, const: "beta" }, b: { type: "number" as const } },
+        required: ["kind", "b"],
+      },
+    },
+    anyOf: [{ $ref: "#/$defs/Alpha" }, { $ref: "#/$defs/Beta" }],
+  }
+  const flattened = ProviderSchema.normalize(flatModel, refUnion)
+  expect(flattened).toMatchObject({
+    type: "object",
+    required: ["kind"],
+    properties: {
+      kind: { type: "string", enum: ["alpha", "beta"] },
+      a: { type: "string" },
+      b: { type: "number" },
+    },
+  })
+
+  const mixedUnion = {
+    anyOf: [
+      { type: "object" as const, properties: { kind: { type: "string" as const } }, required: ["kind"] },
+      { type: "string" as const },
+    ],
+  }
+  const preserved = ProviderSchema.normalize(flatModel, mixedUnion)
+  expect(preserved).toEqual(mixedUnion)
+})
+
+test("materializeToolExecutionInput strips optional nulls inside nullable array unions", () => {
+  const schema = z.object({
+    items: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            note: z.string().optional(),
+          })
+          .strict(),
+      )
+      .nullable(),
+  })
+  expect(
+    schema.parse(
+      materializeToolExecutionInput(schema, {
+        items: [{ name: "row-1", note: null }],
+      }),
+    ),
+  ).toEqual({ items: [{ name: "row-1" }] })
+  expect(
+    schema.parse(
+      materializeToolExecutionInput(schema, {
+        items: null,
+      }),
+    ),
+  ).toEqual({ items: null })
+})

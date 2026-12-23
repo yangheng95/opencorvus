@@ -15,6 +15,7 @@ import {
 } from "@/browser-use/security"
 import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
+import { BrowserRuntime } from "@/browser/runtime"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
 import { BrowserUseService, getBrowserUseService, resolveBrowserConfig } from "@/browser-use/service"
@@ -1297,5 +1298,63 @@ describe("Next-Gen Native Browser Use contract", () => {
       service.eval("owner", { session_id: "bs_fence", expression: "document.title" }, { config: {} }),
     ).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
     await host.dispose()
+  })
+
+  test("BrowserRuntime launches with Chromium OS sandbox enabled and forwards network policy and worker deadline", async () => {
+    const args = BrowserRuntime.defaultLaunchArgs({ env: {} })
+    expect(args).toEqual(["--disable-gpu", "--disable-dev-shm-usage", "--disable-remote-fonts"])
+    const opts = BrowserRuntime.launchOptions({ executablePath: "/chrome", headless: true })
+    expect(opts.chromiumSandbox).toBe(true)
+    expect(opts.args).toEqual(BrowserRuntime.defaultLaunchArgs())
+
+    const received: Array<{ method: string; params: Record<string, unknown> }> = []
+    const host = new class extends BrowserRuntimeHost {
+      override async request(_owner: string, method: string, params: Record<string, unknown> = {}) {
+        received.push({ method, params })
+        return { session_id: "bs_pol", tab_id: "tab_1", url: "https://example.org", title: "Example", tabs: [] }
+      }
+    }()
+    const service = new BrowserUseService(host)
+    await service.session(
+      "owner",
+      { action: "open", url: "https://example.org" },
+      {
+        config: {
+          browser: {
+            ...DEFAULT_BROWSER_USE_CONFIG,
+            allow_private_network: false,
+            blocked_origins: ["evil.example"],
+          },
+        },
+        trustedLoopbackOrigins: new Set(["http://127.0.0.1:4100"]),
+      },
+    )
+    expect(received[0]?.params._networkPolicy).toEqual({
+      allow_private_network: false,
+      allowed_origins: [],
+      blocked_origins: ["evil.example"],
+      trusted_loopback_origins: ["http://127.0.0.1:4100"],
+    })
+    await host.dispose()
+
+    const calls = new BrowserWorkerCalls()
+    const outcome = await calls.run(
+      {
+        type: "request",
+        id: "req_deadline",
+        method: "act",
+        ownerKey: "owner",
+        deadlineMs: Date.now() + 25,
+      },
+      async (signal) =>
+        new Promise<string>((resolve) => {
+          signal.addEventListener(
+            "abort",
+            () => resolve((signal.reason as BrowserUseError)?.code ?? "unknown"),
+            { once: true },
+          )
+        }),
+    )
+    expect(outcome).toBe("BROWSER_OPERATION_TIMEOUT")
   })
 })

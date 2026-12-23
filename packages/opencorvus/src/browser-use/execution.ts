@@ -240,9 +240,21 @@ export class BrowserWorkerCalls {
   async run<T>(req: BrowserWorkerRequest, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController()
     this.running.set(req.id, { ownerKey: req.ownerKey, controller })
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined
+    if (typeof req.deadlineMs === "number" && Number.isFinite(req.deadlineMs)) {
+      const remaining = req.deadlineMs - Date.now()
+      if (remaining <= 0) {
+        controller.abort(browserCancellation("BROWSER_OPERATION_TIMEOUT"))
+      } else {
+        deadlineTimer = setTimeout(() => {
+          controller.abort(browserCancellation("BROWSER_OPERATION_TIMEOUT"))
+        }, remaining)
+      }
+    }
     try {
       return await fn(controller.signal)
     } finally {
+      if (deadlineTimer) clearTimeout(deadlineTimer)
       this.running.delete(req.id)
     }
   }

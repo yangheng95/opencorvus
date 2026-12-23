@@ -230,3 +230,96 @@ test("Anthropic authToken diagnostics preserve the method and redact the credent
   expect(ProviderError.redactSensitiveProviderText('{"authMethod":"bearer","authToken":"fixture"}'))
     .toBe('{"authMethod":"bearer","authToken":"<redacted>"}')
 })
+
+test("ProviderError distinguishes 413 byte limits, 429 TPM/transient rate windows, and stream overloaded_error from terminal overflow or billing quota", () => {
+  // 1. Anthropic 413 request_too_large is a payload size error, not context_overflow
+  const anthropic413 = ProviderError.parseAPICallError({
+    providerID: "anthropic",
+    error: new APICallError({
+      message: "Request exceeds the maximum size.",
+      url: "https://api.anthropic.com/v1/messages",
+      requestBodyValues: {},
+      statusCode: 413,
+      responseBody: JSON.stringify({
+        type: "error",
+        error: { type: "request_too_large", message: "Request exceeds the maximum size." },
+      }),
+      isRetryable: false,
+    }),
+  })
+  expect(anthropic413).toMatchObject({ type: "api_error", statusCode: 413, isRetryable: false })
+  expect(
+    ProviderError.isContextOverflowError({
+      statusCode: 413,
+      responseBody: JSON.stringify({ error: { type: "request_too_large", message: "Request too large" } }),
+      message: "Request too large",
+    }),
+  ).toBe(false)
+  expect(ProviderError.isContextOverflowError({ statusCode: 413, message: "413 (no body)" })).toBe(true)
+
+  // 2. OpenAI 429 TPM rate limit stays retryable api_error, not context_overflow
+  const openaiTpm = ProviderError.parseAPICallError({
+    providerID: "openai",
+    error: new APICallError({
+      message: "Request too large for gpt-4o in organization org-1 on tokens per min (TPM): Limit 30000, Requested 45000",
+      url: "https://api.openai.com/v1/responses",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({
+        error: {
+          code: "rate_limit_exceeded",
+          type: "tokens",
+          message: "Request too large for gpt-4o in organization org-1 on tokens per min (TPM): Limit 30000, Requested 45000",
+        },
+      }),
+      isRetryable: true,
+    }),
+  })
+  expect(openaiTpm).toMatchObject({ type: "api_error", statusCode: 429, isRetryable: true })
+
+  // 3. Google 429 RESOURCE_EXHAUSTED with RetryInfo / per-minute metric is transient rate_limit
+  const geminiTransientBody = JSON.stringify({
+    error: {
+      code: 429,
+      status: "RESOURCE_EXHAUSTED",
+      message: "You exceeded your current quota. Quota exceeded for metric generate_content_free_tier_requests. Please retry in 32.1s.",
+      details: [
+        {
+          "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+          violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }],
+        },
+        { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "32s" },
+      ],
+    },
+  })
+  expect(
+    ProviderError.quotaExhaustedSignal({
+      statusCode: 429,
+      responseBody: geminiTransientBody,
+      message: "Quota exceeded. Please retry in 32.1s.",
+    }),
+  ).toBeUndefined()
+
+  // Hard billing quota and bare quota exceeded remain quota_exhausted
+  expect(
+    ProviderError.quotaExhaustedSignal({
+      statusCode: 429,
+      responseBody: JSON.stringify({ error: { code: "insufficient_quota", message: "Billing hard limit reached" } }),
+      message: "Billing hard limit reached",
+    }),
+  ).toBe("Billing hard limit reached")
+  expect(ProviderError.quotaExhaustedSignal({ statusCode: 429, message: "quota exceeded" })).toBe("quota exceeded")
+
+  // 4. Anthropic streaming overloaded_error is retryable
+  expect(
+    ProviderError.parseStreamError({
+      type: "error",
+      error: { type: "overloaded_error", message: "Overloaded" },
+    }),
+  ).toEqual({
+    type: "api_error",
+    message: "Overloaded",
+    isRetryable: true,
+    responseBody: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+  })
+})

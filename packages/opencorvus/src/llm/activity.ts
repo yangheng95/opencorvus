@@ -139,7 +139,9 @@ export function chunkHeartbeatKind(chunk: Record<string, unknown>): HeartbeatKin
 /** Replay safety is distinct from semantic liveness: source and unknown frames
  * can already reach consumers without refreshing the semantic idle monitor. */
 export function chunkRequiresReplayProtection(chunk: Record<string, unknown>): boolean {
-  return chunk.type !== "start" && chunk.type !== "start-step" && chunk.type !== "error"
+  if (chunk.type === "start" || chunk.type === "start-step" || chunk.type === "error") return false
+  if (chunk.type === "custom" && chunk.kind === "anthropic.message_start") return false
+  return true
 }
 
 /** Any of these counts as "first byte received" for the monitor handoff. */
@@ -369,7 +371,11 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   }
   if (typeof httpStatus === "number") {
     if (httpStatus === 408) return "request_timeout"
-    if (httpStatus === 413) return "payload_too_large"
+    if (httpStatus === 413) {
+      return ProviderError.isContextOverflowError({ statusCode: httpStatus, responseBody, message })
+        ? "context_overflow"
+        : "payload_too_large"
+    }
     if (httpStatus === 429) {
       if (
         ProviderError.quotaExhaustedSignal({
@@ -384,26 +390,14 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
     }
     if (httpStatus >= 500 && httpStatus < 600) return "server_5xx"
     if (httpStatus >= 400 && httpStatus < 500) {
-      const bodyHead = responseBody?.slice(0, 1024)
-      // 422 with context-overflow body wording is provider-specific;
-      // prefer context_overflow when the body shouts about token limits.
-      if (
-        bodyHead &&
-        /context.{0,12}overflow|maximum context|context.{0,8}length|too many tokens|prompt is too long|exceeds.*context|range of input length should be/i.test(
-          bodyHead,
-        )
-      ) {
+      if (ProviderError.isContextOverflowError({ statusCode: httpStatus, responseBody, message })) {
         return "context_overflow"
       }
       return "client_4xx"
     }
   }
 
-  if (
-    /context.{0,12}overflow|maximum context|context.{0,8}length|too many tokens|prompt is too long|exceeds.*context|range of input length should be/i.test(
-      message,
-    )
-  ) {
+  if (ProviderError.isContextOverflowError({ responseBody, message })) {
     return "context_overflow"
   }
   // Deterministic TLS certificate/trust-store verification errors will fail identically
@@ -620,7 +614,10 @@ export async function withLLMActivity<T>(
       outcome,
       attempts: attempt + 1,
       cls,
-      error: err instanceof Error ? { name: err.name, message: err.message } : undefined,
+      error:
+        err instanceof Error
+          ? { name: err.name, message: ProviderError.redactSensitiveProviderText(err.message) }
+          : undefined,
     })
   }
 
@@ -811,12 +808,19 @@ export async function withLLMActivity<T>(
           const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
           return Math.max(0, Math.min(policy.backoffMs(cls, attempt, remaining, retryAfterMs), remaining))
         }
+        const parsedStreamReason = ProviderError.parseStreamError(err)
+        const rawRetryReason =
+          err instanceof Error
+            ? `${err.name}: ${err.message}`
+            : parsedStreamReason
+              ? parsedStreamReason.message
+              : String(err)
         const retryEvent: LLMActivityRetryBoundary["event"] = {
           type: "retry",
           id,
           attempt: attempt + 1,
           cls,
-          reason: err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : String(err).slice(0, 200),
+          reason: ProviderError.redactSensitiveProviderText(rawRetryReason).slice(0, 200),
           ...(lastHeartbeat ? { lastHeartbeat } : {}),
         }
 

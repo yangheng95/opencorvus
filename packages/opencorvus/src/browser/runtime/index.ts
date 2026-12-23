@@ -288,6 +288,7 @@ export namespace BrowserRuntime {
     return {
       executablePath: input.executablePath,
       headless: input.headless,
+      chromiumSandbox: true as const,
       args: defaultLaunchArgs({ proxyServer: input.proxyServer, extraArgs: input.args }),
       timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
       handleSIGHUP: false as const,
@@ -469,7 +470,6 @@ export namespace BrowserRuntime {
     proxyServer?: string
   }) {
     return uniqueCandidates([
-      "--no-sandbox",
       "--disable-gpu",
       "--disable-dev-shm-usage",
       "--disable-remote-fonts",

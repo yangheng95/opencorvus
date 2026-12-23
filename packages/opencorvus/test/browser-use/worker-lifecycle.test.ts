@@ -14,6 +14,9 @@ import {
   retireTab,
 } from "@/browser-use/worker-entry.tabs"
 import { handleEval, handleAct } from "@/browser-use/worker-entry.action"
+import { handleObserve } from "@/browser-use/worker-entry.observe"
+import { handleSession } from "@/browser-use/worker-entry.session"
+import { startScreencast, stopScreencast } from "@/browser-use/worker-entry.cast"
 import { probeWebMcpTools } from "@/browser-use/worker-entry.webtools"
 import { type ManagedSession, type ManagedTab } from "@/browser-use/worker-entry.model"
 import { BrowserRoutes } from "@/server/routes/browser"
@@ -372,5 +375,182 @@ test("dialog arm is one-shot and navigation-bound, coordinate click preserves mo
     },
   })
   expect(await fs.readFile(existingPath, "utf8")).toBe("original-content")
+  await closeSession(session, "complete")
+})
+
+test("child frame navigation invalidates snapshots, frame observe reports frame origin, and handleAct enforces issued snapshotRefs", async () => {
+  const session = open("bs_frame_scope")
+  const mainFrame = { url: () => "https://parent.example/app" }
+  const childFrame = { url: () => "https://widget.example/checkout" }
+  const page = Object.assign(new EventEmitter(), {
+    url: () => mainFrame.url(),
+    title: async () => "Parent App",
+    mainFrame: () => mainFrame,
+    isClosed: () => false,
+    close: async () => {},
+    viewportSize: () => ({ width: 1280, height: 800 }),
+    ariaSnapshot: async () => '- main:\n  - button "Pay" [ref=e1]\n',
+    frameLocator: () => ({
+      locator: () => {
+        const loc = {
+          first: () => loc,
+          count: async () => 1,
+          elementHandle: async () => ({
+            ownerFrame: async () => childFrame,
+            dispose: async () => {},
+          }),
+          ariaSnapshot: async () => '- region:\n  - button "Confirm Widget" [ref=f1]\n',
+        }
+        return loc
+      },
+    }),
+    locator: (sel: string) => ({
+      click: async () => sel,
+    }),
+  })
+  const tab = registerTab(session, page as never, { width: 1280, height: 800 }, true)
+  const signal = new AbortController().signal
+
+  const observed = await handleObserve(
+    session.ownerKey,
+    { session_id: session.sessionId, tab_id: tab.tabId, mode: "snapshot", frame: "iframe#pay", diff: false },
+    signal,
+  )
+  expect(observed).toMatchObject({
+    url: "https://widget.example/checkout",
+    origin: "https://widget.example",
+    snapshot_status: "captured",
+  })
+  expect([...(tab.snapshotRefs ?? [])]).toEqual(["f1"])
+
+  // Foreign ref outside the issued snapshot ref set is rejected immediately
+  await expect(
+    handleAct(
+      session.ownerKey,
+      {
+        session_id: session.sessionId,
+        tab_id: tab.tabId,
+        snapshot_id: String(observed.snapshot_id),
+        actions: [{ kind: "click", ref: "e999" }],
+        return_snapshot: "none",
+        return_screenshot: false,
+      },
+      signal,
+    ),
+  ).rejects.toMatchObject({ code: "STALE_SNAPSHOT" })
+
+  // Child iframe navigation invalidates latestSnapshotId and snapshotRefs
+  page.emit("framenavigated", childFrame)
+  expect(tab.latestSnapshotId).toBeUndefined()
+  expect(tab.snapshotRefs).toBeUndefined()
+  await closeSession(session, "complete")
+})
+
+test("targeted close of the last tab preserves a concurrent popup arriving during close", async () => {
+  const session = open("bs_popup_race")
+  let popupRegistered = false
+  let popupTabId = ""
+  const makePage = (url: string, onViewport?: () => Promise<void>) => {
+    let closed = false
+    return Object.assign(new EventEmitter(), {
+      url: () => url,
+      title: async () => url,
+      mainFrame: () => ({}),
+      isClosed: () => closed,
+      close: async () => {
+        closed = true
+      },
+      viewportSize: () => (onViewport ? null : { width: 800, height: 600 }),
+      evaluate: async () => {
+        if (onViewport) await onViewport()
+        return { width: 800, height: 600 }
+      },
+      context: () => ({
+        newCDPSession: async () => ({
+          send: async () => ({ currentIndex: 0, entries: [{ url }] }),
+          detach: async () => {},
+        }),
+      }),
+    })
+  }
+  const popupPage = makePage("https://example.org/popup")
+  const mainPage = makePage("https://example.org/main", async () => {
+    if (!popupRegistered) {
+      popupRegistered = true
+      popupTabId = registerTab(session, popupPage as never, { width: 800, height: 600 }, true).tabId
+    }
+  })
+  const mainTab = registerTab(session, mainPage as never, { width: 800, height: 600 }, true)
+  const signal = new AbortController().signal
+
+  const result = await handleSession(
+    session.ownerKey,
+    { action: "close", session_id: session.sessionId, tab_id: mainTab.tabId },
+    signal,
+  )
+  expect(result).toMatchObject({
+    session_id: session.sessionId,
+    closed_tab_id: mainTab.tabId,
+    remaining_tabs: 1,
+    active_tab_id: popupTabId,
+  })
+  expect(session.tabs.size).toBe(1)
+  expect(sessionsById.get(session.sessionId)).toBe(session)
+  await closeSession(session, "complete")
+})
+
+test("screencast discards pre-navigation coalesced frames when main frame navigates during the throttle window", async () => {
+  const session = open("bs_cast_nav")
+  let currentUrl = "https://old.example/page"
+  const cdp = Object.assign(new EventEmitter(), {
+    send: async (method: string) => {
+      if (method === "Page.captureScreenshot") return { data: "STILL_OLD" }
+      return {}
+    },
+    detach: async () => {},
+  })
+  const mainFrame = {}
+  const page = Object.assign(new EventEmitter(), {
+    url: () => currentUrl,
+    title: async () => (currentUrl.includes("old") ? "Old Page" : "New Page"),
+    mainFrame: () => mainFrame,
+    isClosed: () => false,
+    close: async () => {},
+    viewportSize: () => ({ width: 800, height: 600 }),
+    context: () => ({ newCDPSession: async () => cdp }),
+  })
+  const tab = registerTab(session, page as never, { width: 800, height: 600 }, true)
+  const written: Array<{ event?: string; payload?: Record<string, unknown> }> = []
+  using _stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
+    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    for (const line of text.split("\n").filter(Boolean)) {
+      try {
+        written.push(JSON.parse(line))
+      } catch {}
+    }
+    return true
+  }) as typeof process.stdout.write)
+
+  await startScreencast(session, tab, "occ_1")
+  // First frame flushes immediately (old page); second frame enters the 75ms throttle buffer
+  cdp.emit("Page.screencastFrame", { sessionId: 1, data: "FRAME_OLD_1" })
+  cdp.emit("Page.screencastFrame", { sessionId: 2, data: "FRAME_OLD_BUFFERED" })
+  // Main frame navigates before the 75ms flush timer fires
+  currentUrl = "https://new.example/page"
+  page.emit("framenavigated", mainFrame)
+  await Bun.sleep(100)
+  // Emit a genuine post-navigation frame
+  cdp.emit("Page.screencastFrame", { sessionId: 3, data: "FRAME_NEW_1" })
+  await Bun.sleep(100)
+
+  const frames = written
+    .filter((msg) => msg.event === "screencast.frame")
+    .map((msg) => ({ data: msg.payload?.dataBase64, url: msg.payload?.url }))
+  expect(frames).toEqual([
+    { data: "STILL_OLD", url: "https://old.example/page" },
+    { data: "FRAME_NEW_1", url: "https://new.example/page" },
+  ])
+
+  await stopScreencast(session)
   await closeSession(session, "complete")
 })

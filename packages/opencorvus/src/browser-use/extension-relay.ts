@@ -179,7 +179,7 @@ export class BrowserExtensionRelay {
       throw new BrowserUseError("BROWSER_ORIGIN_BLOCKED", "Real browser tab blocked by policy.")
   }
 
-  static connect({ allowed_origins, blocked_origins }: OriginPolicy) {
+  static connect({ allowed_origins, blocked_origins, allow_private_network }: OriginPolicy) {
     const relay = this.active
     if (!relay?.peer || relay.peer.info.paused) {
       throw new BrowserUseError(
@@ -194,7 +194,10 @@ export class BrowserExtensionRelay {
       clearTimeout(relay.tickets.get(token)?.timer)
       relay.tickets.delete(token)
     }
-    relay.tickets.set(token, { timer: setTimeout(revoke, 30000), policy: { allowed_origins, blocked_origins } })
+    relay.tickets.set(token, {
+      timer: setTimeout(revoke, 30000),
+      policy: { allowed_origins, blocked_origins, allow_private_network },
+    })
     return { endpoint: `ws://127.0.0.1:${relay.port}${CDP_SOCKET}`, headers: { [header]: token }, revoke }
   }
 

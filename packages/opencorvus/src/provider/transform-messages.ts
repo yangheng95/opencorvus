@@ -330,10 +330,12 @@ export async function message(msgs: ModelMessage[], model: ProviderModel, signal
   signal?.throwIfAborted()
   msgs = normalizeVendorMessages(msgs, model)
   msgs = relocateVolatileSystemToTail(msgs, model)
+  const lowerModelID = model.api.id.toLowerCase()
   if (
     model.api.protocol === "anthropic-messages" ||
-    ((model.api.protocol === "bedrock-converse" || model.api.npm === "@openrouter/ai-sdk-provider") &&
-      /anthropic|claude/.test(model.api.id))
+    (model.api.protocol === "bedrock-converse" && /anthropic|claude|nova/.test(lowerModelID)) ||
+    ((model.api.npm === "@openrouter/ai-sdk-provider" || model.providerID === "openrouter") &&
+      /anthropic|claude/.test(lowerModelID))
   ) {
     msgs = applyCaching(msgs, model)
   }

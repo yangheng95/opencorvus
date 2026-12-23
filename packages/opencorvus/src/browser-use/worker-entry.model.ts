@@ -57,6 +57,7 @@ interface ManagedTab {
   navigation: number
   heading?: { navigation: number; title: string }
   latestSnapshotId?: string
+  snapshotRefs?: Set<string>
   previousView?: { url: string; tree: string; interactiveOnly: boolean; boxes: boolean; depth?: number }
   operations: FifoPermitPool
 }
@@ -66,6 +67,14 @@ interface Screencast {
   tab: ManagedTab
   cdp?: PlaywrightCdpSession
   timer?: ReturnType<typeof setTimeout>
+  onNavigate?: () => void
+}
+
+export interface BrowserNetworkPolicy {
+  allow_private_network: boolean
+  allowed_origins: string[]
+  blocked_origins: string[]
+  trusted_loopback_origins?: string[]
 }
 
 interface ManagedSession {
@@ -76,6 +85,7 @@ interface ManagedSession {
   sessionId: string
   ownerKey: string
   mode: BrowserMode
+  networkPolicy?: BrowserNetworkPolicy
   cdpEndpoint?: string
   browser: PlaywrightBrowser
   context: PlaywrightContext

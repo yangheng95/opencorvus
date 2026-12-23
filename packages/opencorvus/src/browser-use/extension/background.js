@@ -203,7 +203,7 @@ async function command(ws, method, params) {
           paused ||
           ws !== socket ||
           !canAttach(url, config.serverUrl) ||
-          ["blocked", "outside"].includes(originDecision(new URL(url), params.policy))
+          ["blocked", "outside", "private"].includes(originDecision(new URL(url), params.policy))
         )
           throw new Error("Protected tab")
         if (!attached.has(tabId)) {

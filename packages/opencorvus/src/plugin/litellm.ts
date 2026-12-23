@@ -124,6 +124,25 @@ async function postManualRedirect(
   return response.json()
 }
 
+function requestMatchesLiteLLMRoot(requestInput: RequestInfo | URL, root: string): boolean {
+  const rawUrl =
+    typeof requestInput === "string"
+      ? requestInput
+      : requestInput instanceof URL
+        ? requestInput.href
+        : requestInput.url
+  try {
+    const requestUrl = new URL(rawUrl)
+    const rootUrl = new URL(root)
+    if (requestUrl.origin !== rootUrl.origin) return false
+    const rootPath = rootUrl.pathname.replace(/\/+$/, "") || "/"
+    if (rootPath === "/") return true
+    return requestUrl.pathname === rootPath || requestUrl.pathname.startsWith(`${rootPath}/`)
+  } catch {
+    return false
+  }
+}
+
 export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
   const presetRoot = normalizeLiteLLMRoot(process.env.LITELLM_BASE_URL ?? process.env.LITELLM_PROXY_URL)
   const baseUrlPrompts = presetRoot
@@ -173,7 +192,21 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
         if (auth.type !== "oauth") return {}
         type OAuthCred = Extract<SdkAuth, { type: "oauth" }> & { methodID?: string; metadata?: Record<string, unknown> }
         const initialMeta = SignInMetadataSchema.safeParse((auth as OAuthCred).metadata)
-        const baseRoot = initialMeta.success ? initialMeta.data.baseURL : presetRoot
+        const baseRoot = normalizeLiteLLMRoot(initialMeta.success ? initialMeta.data.baseURL : undefined) ?? presetRoot
+        const boundResource = initialMeta.success ? initialMeta.data.resource : undefined
+
+        const assertSameOAuthBinding = (cred: OAuthCred) => {
+          const parsed = SignInMetadataSchema.safeParse(cred.metadata)
+          if (!parsed.success) return undefined
+          const currentRoot = normalizeLiteLLMRoot(parsed.data.baseURL)
+          if (baseRoot && currentRoot !== baseRoot) {
+            throw new Error("LiteLLM OAuth endpoint changed during a request")
+          }
+          if (boundResource && parsed.data.resource !== boundResource) {
+            throw new Error("LiteLLM OAuth endpoint changed during a request")
+          }
+          return currentRoot
+        }
 
         return {
           apiKey: OAUTH_DUMMY_KEY,
@@ -183,6 +216,7 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
             if (!loaded || loaded.type !== "oauth")
               throw new Error("LiteLLM OAuth credential was removed during a request")
             let current: OAuthCred = loaded
+            let authorizedRoot = assertSameOAuthBinding(current) ?? baseRoot
             if (ProviderCredentialExchange.needsRefresh(current)) {
               const meta = SignInMetadataSchema.safeParse(current.metadata)
               if (!meta.success) throw new Error("LiteLLM sign-in metadata is missing; sign in again.")
@@ -214,6 +248,10 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
                   } as unknown as Extract<SdkAuth, { type: "oauth" }>
                 },
               })
+              authorizedRoot = assertSameOAuthBinding(current) ?? authorizedRoot
+            }
+            if (authorizedRoot && !requestMatchesLiteLLMRoot(requestInput, authorizedRoot)) {
+              throw new Error("LiteLLM request endpoint does not match the authorized account")
             }
             const headers = new Headers(requestInput instanceof Request ? requestInput.headers : undefined)
             if (init?.headers) {

@@ -19,7 +19,16 @@ function assertCaptureStillCurrent(tab: ManagedTab, navigation: number) {
 
 function invalidateSnapshot(tab: ManagedTab) {
   tab.latestSnapshotId = undefined
+  tab.snapshotRefs = undefined
   tab.previousView = undefined
+}
+
+function extractAriaRefs(aria: string): Set<string> {
+  const refs = new Set<string>()
+  for (const match of aria.matchAll(/\[ref=([A-Za-z0-9_-]+)\]/g)) {
+    if (match[1]) refs.add(match[1])
+  }
+  return refs
 }
 
 async function clickPointWithModifiers(
@@ -51,4 +60,4 @@ async function clickPointWithModifiers(
   }
 }
 
-export { invalidateSnapshot, safeOrigin, assertCaptureStillCurrent, clickPointWithModifiers }
+export { invalidateSnapshot, extractAriaRefs, safeOrigin, assertCaptureStillCurrent, clickPointWithModifiers }

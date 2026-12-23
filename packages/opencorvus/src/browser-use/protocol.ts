@@ -482,6 +482,7 @@ export interface BrowserWorkerRequest {
     | "shutdown"
   ownerKey: string
   params?: Record<string, unknown>
+  deadlineMs?: number
 }
 
 export interface BrowserWorkerCancel {

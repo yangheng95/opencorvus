@@ -333,6 +333,15 @@ export function optionsForToolRequest(
   if (hasZhipuThinkingToolChoiceConflict(model, options)) {
     return { ...options, thinking: { type: "disabled" } }
   }
+  if (hasMoonshotThinkingToolChoiceConflict(model, options)) {
+    return { ...options, thinking: { type: "disabled" } }
+  }
+  if (hasAnthropicManualThinkingToolChoiceConflict(model, options)) {
+    return { ...options, thinking: { type: "disabled" } }
+  }
+  if (hasBedrockManualReasoningToolChoiceConflict(model, options)) {
+    return { ...options, reasoningConfig: { type: "disabled" } }
+  }
   return options
 }
 
@@ -367,6 +376,33 @@ function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x:
     Boolean(options.thinking) &&
     typeof options.thinking === "object" &&
     (options.thinking as { type?: unknown }).type === "enabled"
+  )
+}
+
+function hasMoonshotThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
+  return (
+    ["moonshotai", "moonshotai-cn"].includes(model.providerID) &&
+    Boolean(options.thinking) &&
+    typeof options.thinking === "object" &&
+    (options.thinking as { type?: unknown }).type === "enabled"
+  )
+}
+
+function hasAnthropicManualThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
+  return (
+    model.api.protocol === "anthropic-messages" &&
+    Boolean(options.thinking) &&
+    typeof options.thinking === "object" &&
+    (options.thinking as { type?: unknown }).type === "enabled"
+  )
+}
+
+function hasBedrockManualReasoningToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
+  return (
+    model.api.protocol === "bedrock-converse" &&
+    Boolean(options.reasoningConfig) &&
+    typeof options.reasoningConfig === "object" &&
+    (options.reasoningConfig as { type?: unknown }).type === "enabled"
   )
 }
 

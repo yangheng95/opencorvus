@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { APICallError } from "ai"
 import {
   DefaultLLMActivityPolicy,
+  LLMActivityError,
   NonReplayableLLMActivityPolicy,
   chunkHeartbeatKind,
+  chunkRequiresReplayProtection,
   collectLLMText,
   withLLMActivity,
   type LLMActivityEvent,
@@ -729,5 +731,124 @@ describe("LLM semantic activity", () => {
       }),
       chunkHeartbeatKind({ type: "text-delta", id: "text-1", text: "NVIDIA" }),
     ]).toEqual([null, null, null, null, null, null, null, "reasoning-delta", "tool-input-delta", "text-delta"])
+  })
+
+  test("redacts credentials from retry and terminal events, treats anthropic.message_start as replay-safe, and shares ProviderError overflow classification", async () => {
+    expect(chunkRequiresReplayProtection({ type: "custom", kind: "anthropic.message_start" })).toBe(false)
+    expect(chunkRequiresReplayProtection({ type: "text-delta", text: "hi" })).toBe(true)
+
+    // Anthropic 413 byte limit -> payload_too_large; Cerebras 413 no-body -> context_overflow; Google per-min 429 -> rate_limit
+    expect(
+      DefaultLLMActivityPolicy.classify(
+        new APICallError({
+          message: "Request exceeds the maximum size.",
+          url: "https://api.anthropic.com/v1/messages",
+          requestBodyValues: {},
+          statusCode: 413,
+          responseBody: JSON.stringify({ error: { type: "request_too_large", message: "Request exceeds the maximum size." } }),
+        }),
+        {},
+      ),
+    ).toBe("payload_too_large")
+    expect(
+      DefaultLLMActivityPolicy.classify(
+        new APICallError({
+          message: "413 (no body)",
+          url: "https://api.cerebras.ai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 413,
+        }),
+        {},
+      ),
+    ).toBe("context_overflow")
+    expect(
+      DefaultLLMActivityPolicy.classify(
+        new APICallError({
+          message: "Quota exceeded for metric requests per minute. Please retry in 15s.",
+          url: "https://generativelanguage.googleapis.com/v1beta/models/gemini:streamGenerateContent",
+          requestBodyValues: {},
+          statusCode: 429,
+          responseBody: JSON.stringify({
+            error: {
+              code: 429,
+              status: "RESOURCE_EXHAUSTED",
+              message: "Quota exceeded. Please retry in 15s.",
+              details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "15s" }],
+            },
+          }),
+        }),
+        {},
+      ),
+    ).toBe("rate_limit")
+
+    // Retryable Anthropic overloaded_error after anthropic.message_start recovers without exposing bearer tokens in retry/terminal events
+    const retryEvents: LLMActivityEvent[] = []
+    let attempts = 0
+    const recovered = await withLLMActivity(
+      { sessionID: "ses_w5", provider: "anthropic", model: "claude-sonnet-4-5" },
+      {
+        ...DefaultLLMActivityPolicy,
+        totalMs: 10_000,
+        firstByteMs: 5_000,
+        idleMs: 5_000,
+        backoffMs: () => 5,
+      },
+      new AbortController().signal,
+      async (run) => {
+        attempts++
+        if (chunkRequiresReplayProtection({ type: "custom", kind: "anthropic.message_start" })) {
+          run.markReplayUnsafe()
+        }
+        if (attempts === 1) {
+          throw {
+            type: "error",
+            error: {
+              type: "overloaded_error",
+              message: "Overloaded while verifying authorization: Bearer sk-ant-secret-retry-canary",
+            },
+          }
+        }
+        run.bump("text-delta")
+        return "recovered-after-overload"
+      },
+      (event) => retryEvents.push(event),
+    )
+    expect(recovered).toBe("recovered-after-overload")
+    expect(attempts).toBe(2)
+    expect(retryEvents.find((event) => event.type === "retry")).toMatchObject({
+      type: "retry",
+      cls: "provider_overload",
+      reason: expect.stringContaining("authorization: <redacted>"),
+    })
+
+    // Terminal failure event redacts sensitive credential values in error.message
+    const terminalEvents: LLMActivityEvent[] = []
+    await expect(
+      withLLMActivity(
+        { sessionID: "ses_w5_fail", provider: "openai", model: "gpt-5.4" },
+        {
+          ...DefaultLLMActivityPolicy,
+          totalMs: 10_000,
+          firstByteMs: 5_000,
+          idleMs: 5_000,
+          maxRetries: { default: 0 },
+        },
+        new AbortController().signal,
+        async () => {
+          throw new APICallError({
+            message: "HTTP 401 authorization: Bearer sk-live-terminal-canary",
+            url: "https://api.openai.com/v1/responses",
+            requestBodyValues: {},
+            statusCode: 401,
+          })
+        },
+        (event) => terminalEvents.push(event),
+      ),
+    ).rejects.toBeInstanceOf(LLMActivityError)
+    expect(terminalEvents.at(-1)).toMatchObject({
+      type: "terminal",
+      outcome: "failed",
+      error: { message: "HTTP 401 authorization: <redacted>" },
+    })
   })
 })

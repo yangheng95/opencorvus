@@ -1,5 +1,5 @@
 import { jsonSchema, type Schema } from "ai"
-import type { JSONSchema7 } from "@ai-sdk/provider"
+import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider"
 import type { Provider } from "./provider"
 import { ProviderTransform } from "./transform"
 import { canonicalToolInputSchema, materializeToolExecutionInput } from "./tool-execution-input"
@@ -72,6 +72,91 @@ export namespace ProviderSchema {
     return record.type === undefined && (Array.isArray(record.anyOf) || Array.isArray(record.oneOf))
   }
 
+  const SCHEMA_MAP_KEYS = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"] as const
+  const SCHEMA_SINGLE_KEYS = [
+    "additionalProperties",
+    "additionalItems",
+    "contains",
+    "propertyNames",
+    "not",
+    "if",
+    "then",
+    "else",
+    "unevaluatedItems",
+    "unevaluatedProperties",
+    "contentSchema",
+  ] as const
+  const SCHEMA_LIST_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"] as const
+
+  function containsRootRef(node: unknown, seen = new Set<unknown>()): boolean {
+    if (!node || typeof node !== "object" || seen.has(node)) return false
+    seen.add(node)
+    if (Array.isArray(node)) return node.some((item) => containsRootRef(item, seen))
+    const record = node as Record<string, unknown>
+    if (record.$ref === "#") return true
+    for (const key of SCHEMA_MAP_KEYS) {
+      const map = record[key]
+      if (map && typeof map === "object" && !Array.isArray(map)) {
+        if (Object.values(map).some((child) => containsRootRef(child, seen))) return true
+      }
+    }
+    if (record.dependencies && typeof record.dependencies === "object" && !Array.isArray(record.dependencies)) {
+      if (
+        Object.values(record.dependencies).some(
+          (child) => child && typeof child === "object" && !Array.isArray(child) && containsRootRef(child, seen),
+        )
+      ) {
+        return true
+      }
+    }
+    if (record.items !== undefined && containsRootRef(record.items, seen)) return true
+    for (const key of SCHEMA_SINGLE_KEYS) {
+      if (record[key] !== undefined && containsRootRef(record[key], seen)) return true
+    }
+    for (const key of SCHEMA_LIST_KEYS) {
+      if (Array.isArray(record[key]) && (record[key] as unknown[]).some((child) => containsRootRef(child, seen))) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function rewriteRootRef<T>(node: T, replacement: string): T {
+    if (!node || typeof node !== "object") return node
+    if (Array.isArray(node)) return node.map((item) => rewriteRootRef(item, replacement)) as T
+    const record = node as Record<string, unknown>
+    const out: Record<string, unknown> = { ...record }
+    if (out.$ref === "#") out.$ref = replacement
+    for (const key of SCHEMA_MAP_KEYS) {
+      const map = record[key]
+      if (map && typeof map === "object" && !Array.isArray(map)) {
+        out[key] = Object.fromEntries(
+          Object.entries(map).map(([entryKey, child]) => [entryKey, rewriteRootRef(child, replacement)]),
+        )
+      }
+    }
+    if (record.dependencies && typeof record.dependencies === "object" && !Array.isArray(record.dependencies)) {
+      out.dependencies = Object.fromEntries(
+        Object.entries(record.dependencies).map(([entryKey, child]) => [
+          entryKey,
+          child && typeof child === "object" && !Array.isArray(child) ? rewriteRootRef(child, replacement) : child,
+        ]),
+      )
+    }
+    if (record.items !== undefined) {
+      out.items = rewriteRootRef(record.items, replacement)
+    }
+    for (const key of SCHEMA_SINGLE_KEYS) {
+      if (record[key] !== undefined) out[key] = rewriteRootRef(record[key], replacement)
+    }
+    for (const key of SCHEMA_LIST_KEYS) {
+      if (Array.isArray(record[key])) {
+        out[key] = (record[key] as unknown[]).map((child) => rewriteRootRef(child, replacement))
+      }
+    }
+    return out as T
+  }
+
   function strictRootUnionEnvelope(schema: JSONSchema7): JSONSchema7 {
     const variants = schema.anyOf ?? schema.oneOf
     if (!variants) throw new Error("strict root union Tool schema has no variants")
@@ -85,6 +170,50 @@ export namespace ProviderSchema {
     const annotations = Object.fromEntries(
       Object.entries(schema).filter(([key]) => !["anyOf", "oneOf", "$defs", "definitions", "$schema"].includes(key)),
     ) as JSONSchema7
+    const description = "Select exactly one operation and provide the fields declared by that operation branch."
+    const hasSelfRef =
+      containsRootRef(variants) || containsRootRef(schema.$defs) || containsRootRef(schema.definitions)
+    if (hasSelfRef) {
+      const existingDefs =
+        schema.$defs && typeof schema.$defs === "object" && !Array.isArray(schema.$defs)
+          ? (schema.$defs as Record<string, JSONSchema7Definition>)
+          : {}
+      let rootDefKey = "__opencorvus_root_union"
+      let suffix = 1
+      while (Object.hasOwn(existingDefs, rootDefKey)) {
+        rootDefKey = `__opencorvus_root_union_${suffix++}`
+      }
+      const rootRef = `#/$defs/${rootDefKey}`
+      const rewrittenDefs: Record<string, JSONSchema7Definition> = Object.fromEntries(
+        Object.entries(existingDefs).map(([key, def]) => [key, rewriteRootRef(def, rootRef)]),
+      )
+      const rewrittenDefinitions: Record<string, JSONSchema7Definition> | undefined =
+        schema.definitions && typeof schema.definitions === "object" && !Array.isArray(schema.definitions)
+          ? Object.fromEntries(
+              Object.entries(schema.definitions).map(([key, def]) => [key, rewriteRootRef(def, rootRef)]),
+            )
+          : undefined
+      return {
+        ...(schema.$schema ? { $schema: schema.$schema } : {}),
+        $defs: {
+          ...rewrittenDefs,
+          [rootDefKey]: {
+            ...annotations,
+            anyOf: rewriteRootRef(variants, rootRef),
+            description: annotations.description ?? description,
+          },
+        },
+        ...(rewrittenDefinitions ? { definitions: rewrittenDefinitions } : {}),
+        type: "object" as const,
+        properties: {
+          [STRICT_ROOT_UNION_ENVELOPE_KEY]: {
+            $ref: rootRef,
+          },
+        },
+        required: [STRICT_ROOT_UNION_ENVELOPE_KEY],
+        additionalProperties: false,
+      }
+    }
     return {
       ...(schema.$schema ? { $schema: schema.$schema } : {}),
       ...(schema.$defs ? { $defs: schema.$defs } : {}),
@@ -94,7 +223,7 @@ export namespace ProviderSchema {
         [STRICT_ROOT_UNION_ENVELOPE_KEY]: {
           ...annotations,
           anyOf: variants,
-          description: "Select exactly one operation and provide the fields declared by that operation branch.",
+          description,
         },
       },
       required: [STRICT_ROOT_UNION_ENVELOPE_KEY],

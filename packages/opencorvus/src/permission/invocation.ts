@@ -560,6 +560,9 @@ function buildGrantPattern(input: {
             : undefined
       const mode = typeof rawArgs?.mode === "string" ? rawArgs.mode : undefined
       if (action === "open") return { kind: "tool_action", tool_name: "browser_session", action, mode }
+      // Borrowing an existing real browser tab carries tab-specific identity;
+      // require invocation-specific approval so approving tab A cannot grant tab B.
+      if (action === "attach_tab") return null
       // Later requests target the existing session. Its identity is fixed at
       // open time and cannot be changed by supplying a different mode.
       return action && typeof rawArgs?.session_id === "string"
@@ -600,7 +603,14 @@ function buildGrantPattern(input: {
       const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
       const actions = Array.isArray(rawArgs?.actions) ? (rawArgs.actions as Array<Record<string, unknown>>) : []
       const hasEscalated = actions.some(
-        (item) => item?.scope === "desktop" || item?.delivery_mode === "foreground" || item?.kind === "bring_to_front",
+        (item) =>
+          item?.scope === "desktop" ||
+          item?.delivery_mode === "foreground" ||
+          item?.kind === "bring_to_front" ||
+          item?.kind === "launch_app" ||
+          item?.kind === "set_window_frame" ||
+          item?.kind === "clipboard_read" ||
+          item?.kind === "clipboard_write",
       )
       if (hasEscalated) return null
       const sessionId = typeof rawArgs?.session_id === "string" ? rawArgs.session_id : undefined
