@@ -5,10 +5,11 @@ import path from "node:path"
 import { Global } from "@/global"
 import { Context } from "@/util/context"
 import { FactoryGenomeAssets } from "./factory-assets"
-import { GenomeRepositoryCorruptError, rsiScopeKey, type RsiPointerState, type RsiScope } from "./types"
+import { GenomeRepositoryCorruptError, RsiDomainError, rsiScopeKey, type RsiPointerState, type RsiScope } from "./types"
 
 export const COMMIT_SHA_REGEX = /^[a-f0-9]{40}$/
 const MAX_CACHED_TREES = 64
+const MAX_CACHED_TREE_BYTES = 64 * 1024 * 1024
 
 export interface SessionGenomePin {
   readonly globalActivationID?: string | null
@@ -37,7 +38,20 @@ export interface SessionGenomePinProvider {
 }
 
 const activePinContext = Context.create<SessionGenomePin>("rsi-session-genome-pin")
-const treeMemoryCache = new Map<string, ReadonlyMap<string, string>>()
+const treeMemoryCache = new Map<string, { tree: ReadonlyMap<string, string>; bytes: number }>()
+let totalCachedTreeBytes = 0
+
+function treeByteSize(tree: ReadonlyMap<string, string>): number {
+  let bytes = 0
+  for (const [k, v] of tree.entries()) {
+    bytes += Buffer.byteLength(k, "utf8") + Buffer.byteLength(v, "utf8")
+  }
+  return bytes
+}
+
+function isMaxBufferError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+}
 interface DeploymentProvider {
   read(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined
   integrityFault(scopeKey: string, activationID: string, commit: string): void
@@ -66,6 +80,13 @@ function readGitTreeSync(scopeKey: string, repoDir: string, commitSha: string): 
       maxBuffer: 16 * 1024 * 1024,
     })
   } catch (error) {
+    if (isMaxBufferError(error)) {
+      throw new RsiDomainError(
+        "genome_size_limit_exceeded",
+        { scopeKey },
+        `Genome commit ${commitSha} tree index exceeds git ls-tree buffer limit`,
+      )
+    }
     throw new GenomeRepositoryCorruptError({
       scopeKey,
       repoPath: repoDir,
@@ -100,6 +121,13 @@ function readGitTreeSync(scopeKey: string, repoDir: string, commitSha: string): 
       maxBuffer: 64 * 1024 * 1024,
     })
   } catch (error) {
+    if (isMaxBufferError(error)) {
+      throw new RsiDomainError(
+        "genome_size_limit_exceeded",
+        { scopeKey },
+        `Genome commit ${commitSha} content exceeds git cat-file buffer limit`,
+      )
+    }
     throw new GenomeRepositoryCorruptError({
       scopeKey,
       repoPath: repoDir,
@@ -226,11 +254,20 @@ export namespace GenomeTreeCache {
       files instanceof Map
         ? new Map(files)
         : new Map(Object.entries(files).map(([k, v]) => [k.replaceAll("\\", "/"), v]))
-    if (treeMemoryCache.has(key)) treeMemoryCache.delete(key)
-    treeMemoryCache.set(key, frozen)
-    if (treeMemoryCache.size > MAX_CACHED_TREES) {
+    const bytes = treeByteSize(frozen)
+    const previous = treeMemoryCache.get(key)
+    if (previous) {
+      totalCachedTreeBytes -= previous.bytes
+      treeMemoryCache.delete(key)
+    }
+    treeMemoryCache.set(key, { tree: frozen, bytes })
+    totalCachedTreeBytes += bytes
+    while (treeMemoryCache.size > 1 && (treeMemoryCache.size > MAX_CACHED_TREES || totalCachedTreeBytes > MAX_CACHED_TREE_BYTES)) {
       const oldest = treeMemoryCache.keys().next().value
-      if (oldest) treeMemoryCache.delete(oldest)
+      if (!oldest) break
+      const evicted = treeMemoryCache.get(oldest)
+      if (evicted) totalCachedTreeBytes -= evicted.bytes
+      treeMemoryCache.delete(oldest)
     }
     return frozen
   }
@@ -261,14 +298,33 @@ export namespace GenomeTreeCache {
     if (cached) {
       treeMemoryCache.delete(cacheKey)
       treeMemoryCache.set(cacheKey, cached)
-      return cached
+      return cached.tree
     }
     const dir = repoPath(input.scope, projectID)
     const loaded = readGitTreeSync(scopeKey, dir, input.commitSha)
     return cacheTree(scopeKey, input.commitSha, loaded)
   }
 
+  export function invalidateScope(scopeKey: string): void {
+    const prefix = `${scopeKey}@`
+    for (const [key, entry] of treeMemoryCache.entries()) {
+      if (!key.startsWith(prefix)) continue
+      totalCachedTreeBytes -= entry.bytes
+      treeMemoryCache.delete(key)
+    }
+  }
+
+  export function cacheStats(): { trees: number; bytes: number; maxTrees: number; maxBytes: number } {
+    return {
+      trees: treeMemoryCache.size,
+      bytes: totalCachedTreeBytes,
+      maxTrees: MAX_CACHED_TREES,
+      maxBytes: MAX_CACHED_TREE_BYTES,
+    }
+  }
+
   export function clearCaches(): void {
     treeMemoryCache.clear()
+    totalCachedTreeBytes = 0
   }
 }

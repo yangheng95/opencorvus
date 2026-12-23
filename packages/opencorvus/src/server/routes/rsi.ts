@@ -38,6 +38,7 @@ import {
   RsiRollbackRequestSchema,
   RsiScopeSchema,
   RsiSkillActionRequestSchema,
+  RsiBudgetResolveRequestSchema,
   RsiSkillItemSchema,
 } from "@/rsi/types"
 import { NotFoundError } from "@/storage/db"
@@ -231,9 +232,23 @@ async function runConversationStream(
     },
     () => finished.resolve(),
   )
+  const cursor = { maxSeq: 0, maxMessageUpdatedAt: 0, lastOpUpdatedAt: 0 }
+  const trackEvent = (event: RsiConversationStreamEvent) => {
+    if (event.type === "message.upsert") {
+      cursor.maxSeq = Math.max(cursor.maxSeq, event.message.seq)
+      cursor.maxMessageUpdatedAt = Math.max(cursor.maxMessageUpdatedAt, event.message.timeUpdated)
+    } else if (event.type === "state.updated" || event.type === "conversation.connected") {
+      for (const message of event.snapshot.messages) {
+        cursor.maxSeq = Math.max(cursor.maxSeq, message.seq)
+        cursor.maxMessageUpdatedAt = Math.max(cursor.maxMessageUpdatedAt, message.timeUpdated)
+      }
+      cursor.lastOpUpdatedAt = Math.max(cursor.lastOpUpdatedAt, event.snapshot.updatedAt)
+    }
+  }
   const unsubscribe = RsiConversation.subscribe(
     correlationID,
     bind((event: RsiConversationStreamEvent) => {
+      trackEvent(event)
       const data = JSON.stringify(event)
       if (pending) {
         bytes += Buffer.byteLength(data)
@@ -256,12 +271,30 @@ async function runConversationStream(
     // the snapshot, even if later deltas have the same millisecond timestamp.
     pending.length = 0
     bytes = 0
-    await writer.write(JSON.stringify({ type: "conversation.connected", snapshot }))
+    const connected: RsiConversationStreamEvent = { type: "conversation.connected", snapshot }
+    trackEvent(connected)
+    await writer.write(JSON.stringify(connected))
     if (stream.aborted) return
     for (const data of pending) void writer.write(data)
     pending = undefined
     heartbeat = setInterval(
       bind(() => {
+        try {
+          const delta = RsiConversation.pollCommittedUpdates(correlationID, cursor)
+          if (delta) {
+            cursor.maxSeq = delta.maxSeq
+            cursor.maxMessageUpdatedAt = delta.maxMessageUpdatedAt
+            cursor.lastOpUpdatedAt = delta.lastOpUpdatedAt
+            for (const message of delta.messages) {
+              void writer.write(JSON.stringify({ type: "message.upsert", message }))
+            }
+            if (delta.snapshot) {
+              void writer.write(JSON.stringify({ type: "state.updated", snapshot: delta.snapshot }))
+            }
+          }
+        } catch {
+          // Keepalive continues even if a transient read error occurs.
+        }
         void writer.write("")
       }),
       15_000,
@@ -601,6 +634,23 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         try {
           const request = { ...c.req.valid("json") } as Command
           return c.json(await GatewayRsiDaemon.submit("skill", request, false), 202)
+        } catch (error) {
+          return handleRsiDomainError(c, error)
+        }
+      },
+    )
+    .post(
+      "/budget/resolve",
+      describeRoute({
+        summary: "RSI resolveBudget",
+        operationId: op("resolveBudget"),
+        responses: { 200: operation, ...errors },
+      }),
+      validator("json", RsiBudgetResolveRequestSchema),
+      async (c) => {
+        try {
+          const request = { ...c.req.valid("json") } as Command
+          return c.json(await GatewayRsiDaemon.submit("budget_resolve", request, true), 200)
         } catch (error) {
           return handleRsiDomainError(c, error)
         }

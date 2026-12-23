@@ -1,7 +1,8 @@
 import { isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { currentEvidence, evidenceProjection } from "./evidence-projection"
 import { releaseRequirements } from "./operator-policy"
-import { validWorkspaceEffect, verifyWorkspace, workspaceArtifacts } from "./verifiers/workspace"
+import { verifyWorkspace } from "./verifiers/workspace"
+import { VerifierRegistry } from "./verifiers/registry"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
 import { initialMemoryRef } from "./replay-memory"
@@ -52,6 +53,16 @@ export namespace EvalBank {
     ORDER BY w.seq LIMIT 1
   )`
 
+  // Terminal workspace frozen immediately before the final assistant delivery committed.
+  export const finalWorkspace = sql`(
+    SELECT json_extract(w.payload,'$.workspace') FROM session_event w
+    WHERE w.session_id=json_extract(o.request,'$.sessionID') AND w.kind='session_control'
+      AND json_extract(w.payload,'$.control_kind')='rsi_workspace_final'
+      AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
+      AND (json_extract(o.request,'$.terminalAssistantMessageID') IS NULL OR w.ref_id=json_extract(o.request,'$.terminalAssistantMessageID'))
+    ORDER BY w.seq DESC LIMIT 1
+  )`
+
   export function assign(db: Database.TxOrDb, id: string, bucket: RsiEvalBucket) {
     db.run(sql`INSERT INTO rsi_family(id,bucket) VALUES(${id},${bucket}) ON CONFLICT DO NOTHING`)
     const family = db.get<{ bucket: RsiEvalBucket }>(sql`SELECT bucket FROM rsi_family WHERE id=${id}`)!
@@ -59,29 +70,13 @@ export namespace EvalBank {
     return family
   }
   export function validate(spec: VerifierSpec) {
-    const valid =
-      spec.kind === "workspace"
-        ? workspaceArtifacts(spec).length &&
-          spec.failureRef &&
-          spec.successRef &&
-          spec.failureRef !== spec.successRef
-        : spec.kind === "multi_turn_rubric"
-          ? spec.rubricID &&
-            spec.requiredEvidence.length &&
-            spec.dimensions.length &&
-            spec.minScore > 0 &&
-            spec.minScore <= 1
-          : spec.kind === "micro_tool" &&
-            spec.toolID &&
-            spec.cases.filter((c) => c.category === "normal").length >= 2 &&
-            ["boundary", "domain_error", "holdout"].every((k) => spec.cases.some((c) => c.category === k)) &&
-            spec.cases.every((c) => c.expectedOutput !== undefined && c.expectedEffects.every(validWorkspaceEffect))
-    if (!valid) throw new RsiDomainError("invalid_oracle")
+    VerifierRegistry.validate(spec)
   }
   export async function checkTransition(
     key: string,
     request: z.infer<typeof RsiQualificationSchema>,
     signal: AbortSignal,
+    operationID?: string,
   ): Promise<ArtifactTransition | undefined> {
     const spec = request.verifier
     validate(spec)
@@ -89,8 +84,15 @@ export namespace EvalBank {
     const first = request.sourceOccurrenceIDs[0]!,
       last = request.sourceOccurrenceIDs.at(-1)!
     const source = Database.use((db) =>
-      db.get<{ workspace: string; directory: string }>(sql`
-      SELECT ${initialWorkspace} workspace,p.worktree directory FROM rsi_operation o
+      db.get<{ workspace: string | null; finalWorkspace: string | null; directory: string }>(sql`
+      SELECT ${initialWorkspace} workspace,
+        (SELECT json_extract(w.payload,'$.workspace') FROM session_event w
+         WHERE w.session_id=json_extract(b.request,'$.sessionID') AND w.kind='session_control'
+           AND json_extract(w.payload,'$.control_kind')='rsi_workspace_final'
+           AND w.seq BETWEEN json_extract(b.result,'$.from_seq') AND json_extract(b.result,'$.through_seq')
+           AND w.ref_id=${spec.successRef}
+         ORDER BY w.seq DESC LIMIT 1) finalWorkspace,
+        p.worktree directory FROM rsi_operation o
       JOIN rsi_operation b ON b.scope_key=o.scope_key AND json_extract(o.request,'$.sessionID')=json_extract(b.request,'$.sessionID')
       JOIN project p ON o.scope_key='project:'||p.id
       WHERE o.kind='observe' AND b.kind='observe' AND o.idem=${first} AND b.idem=${last}
@@ -98,26 +100,28 @@ export namespace EvalBank {
         AND json_extract(b.request,'$.terminalAssistantMessageID')=${spec.successRef}
         AND json_extract(b.result,'$.terminal') IN ('completed','accepted','resolved')`),
     )
-    const before: FrozenWorkspace | undefined = source?.workspace && JSON.parse(source.workspace)
+    const before: FrozenWorkspace | undefined = source?.workspace ? JSON.parse(source.workspace) : undefined
+    const after: FrozenWorkspace | undefined = source?.finalWorkspace ? JSON.parse(source.finalWorkspace) : undefined
     if (!source || !before || before.snapshotTreeOID !== spec.failureRef) throw new RsiDomainError("invalid_oracle")
+    if (!after || after.projectID !== before.projectID) throw new RsiDomainError("workspace_unreproducible")
     const [{ Snapshot }, { runWithIndependentProjectIdentity }] = await Promise.all([
       import("@/snapshot"),
       import("@/project/independent-project-identity"),
     ])
+    const ownerPrefix = operationID ? `check-${operationID}` : `check-${crypto.randomUUID()}`
     return runWithIndependentProjectIdentity({
       directory: source.directory,
       fn: async () => {
-        const after = await Snapshot.captureRequired(last)
-        const check = async (snapshot: FrozenWorkspace) => {
-          const workspace = await Snapshot.materialize(snapshot, crypto.randomUUID(), signal)
+        const check = async (snapshot: FrozenWorkspace, phase: "before" | "after") => {
+          const workspace = await Snapshot.materialize(snapshot, `${ownerPrefix}-${phase}`, signal)
           try {
             return await verifyWorkspace(workspace.root, spec)
           } finally {
             await workspace.dispose()
           }
         }
-        const failure = await check(before)
-        const success = await check(after)
+        const failure = await check(before, "before")
+        const success = await check(after, "after")
         if (failure.pass || !success.pass) throw new RsiDomainError("invalid_oracle")
         return { before: spec.failureRef, after, failure, success }
       },
@@ -323,18 +327,16 @@ export namespace EvalBank {
             .trim(),
         ),
       )
-    const goal = (spec: VerifierSpec) => {
-      if (spec.kind === "micro_tool") return [spec.kind, spec.toolID]
-      if (spec.kind === "multi_turn_rubric") return [spec.kind, spec.rubricID]
-      return [spec.kind, spec.checkerID, ...workspaceArtifacts(spec).map((file) => file.path).sort()]
-    }
     const intent = normalized(input.turns)
-    const target = JSON.stringify(goal(input.verifier))
+    const target = JSON.stringify(VerifierRegistry.goalKey(input.verifier, { projectID: input.workspace.projectID }))
     for (const previous of db.all<{ spec_ref: string; verifier_ref: string; bucket: string; family_id: string }>(
       sql`SELECT r.spec_ref,r.verifier_ref,f.bucket,r.family_id FROM rsi_capsule_revision r JOIN rsi_family f ON r.family_id=f.id WHERE r.family_id!=${input.familyID} AND json_type(r.spec_ref,'$.turns')='array'`,
     )) {
       const old = JSON.parse(previous.spec_ref)
-      if (normalized(old.turns) === intent || JSON.stringify(goal(JSON.parse(previous.verifier_ref))) === target)
+      const oldTarget = JSON.stringify(
+        VerifierRegistry.goalKey(JSON.parse(previous.verifier_ref), { projectID: String(old.workspace?.projectID ?? "") }),
+      )
+      if (normalized(old.turns) === intent || oldTarget === target)
         throw new RsiDomainError("holdout_family_exposed")
       if (
         input.scopeKey === "global" &&
@@ -408,23 +410,29 @@ export namespace EvalBank {
       sql`UPDATE rsi_capsule_revision SET state='quarantined',expires_ms=${Date.now() + 30 * 86400000} WHERE id=${id} AND state IN ('draft','eligible')`,
     )
   }
-  export function eligible(db: Database.TxOrDb, key: string, modelFamily: string) {
+  export function eligible(db: Database.TxOrDb, key: string, modelFamily: string, runtimeProfile?: string) {
     const now = Date.now()
     db.run(sql`UPDATE rsi_capsule_revision SET state='retired' WHERE state='quarantined' AND expires_ms<=${now}`)
+    const runtimeFilter = runtimeProfile
+      ? sql` AND json_extract(r.spec_ref,'$.workspace.runtimeProfileID')=${runtimeProfile}`
+      : sql.empty()
     return db
       .all<{
         id: string
       }>(
-        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON r.family_id=f.id WHERE r.scope_key=${key} AND ${currentEvidence} AND r.state='eligible' AND r.expires_ms>${now} AND f.bucket!='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${modelFamily} ORDER BY r.family_id`,
+        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON r.family_id=f.id WHERE r.scope_key=${key} AND ${currentEvidence} AND r.state='eligible' AND r.expires_ms>${now} AND f.bucket!='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${modelFamily}${runtimeFilter} ORDER BY r.family_id`,
       )
       .map((row) => read(db, row.id))
   }
-  export function summary(input: { scope: RsiScope; projectID?: string | null }) {
+  export function summary(input: { scope: RsiScope; projectID?: string | null; runtimeProfile?: string }) {
     const key = rsiScopeKey(input.scope, input.projectID)
+    const runtimeFilter = input.runtimeProfile
+      ? sql` AND json_extract(r.spec_ref,'$.workspace.runtimeProfileID')=${input.runtimeProfile}`
+      : sql.empty()
     const counts = Database.use(
       (db) =>
         db.get<{ hot: number; anchorHoldout: number; oodHoldout: number; total: number }>(
-          sql`SELECT count(*) FILTER(WHERE bucket='hot') hot,count(*) FILTER(WHERE bucket='anchor_holdout') anchorHoldout,count(*) FILTER(WHERE bucket='ood_holdout') oodHoldout,count(*) total FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE scope_key=${key} AND ${currentEvidence} AND state='eligible' AND expires_ms>${Date.now()} AND bucket!='meta_holdout'`,
+          sql`SELECT count(*) FILTER(WHERE bucket='hot') hot,count(*) FILTER(WHERE bucket='anchor_holdout') anchorHoldout,count(*) FILTER(WHERE bucket='ood_holdout') oodHoldout,count(*) total FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE scope_key=${key} AND ${currentEvidence} AND state='eligible' AND expires_ms>${Date.now()} AND bucket!='meta_holdout'${runtimeFilter}`,
         )!,
     )
     const { assistedPerGroup, automaticDevelopment, automaticHoldout } = releaseRequirements

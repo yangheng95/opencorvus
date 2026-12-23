@@ -59,26 +59,32 @@ export namespace InvariantVerifier {
 
   export function dependencies(
     catalog: ReadonlySet<string>,
-    skills: Iterable<{ name: string; requiredTools: string[] }>,
-    hooks: Iterable<ResolvedHook>,
+    skills: Iterable<{ name: string; requiredTools: string[]; scopeKey?: string }>,
+    hooks: Iterable<ResolvedHook & { scopeKey?: string }>,
   ) {
     const edges: GenomeDependency[] = []
     for (const skill of skills) {
       const missing = missingSkillTools(skill.requiredTools, catalog)
-      if (missing.length) throw new RsiDomainError("skill_tool_unresolved", {}, skill.name + " → " + missing.join(", "))
+      if (missing.length)
+        throw new RsiDomainError(
+          "skill_tool_unresolved",
+          skill.scopeKey ? { scopeKey: skill.scopeKey } : {},
+          skill.name + " → " + missing.join(", "),
+        )
       for (const tool of skill.requiredTools) edges.push({ from: "skills/" + skill.name, to: tool, tier: 1 })
     }
-    for (const { id, event, entry } of hooks) {
+    for (const { id, event, entry, scopeKey } of hooks) {
       checkDestination(entry)
-      if (entry.async && entry.fail_closed) throw new RsiDomainError("hook_dependency_conflict")
+      if (entry.async && entry.fail_closed)
+        throw new RsiDomainError("hook_dependency_conflict", scopeKey ? { scopeKey } : {})
       if (!TOOL_MATCHED_EVENTS.has(event)) continue
       const matcher = entry.matcher?.trim() ?? "*"
       if (!matcher.startsWith("/"))
         for (const part of matcher.split("|").map((x) => x.trim()))
           if (!part.includes("*") && !catalog.has(part))
-            throw new RsiDomainError("hook_target_unresolved", {}, id + " → " + part)
+            throw new RsiDomainError("hook_target_unresolved", scopeKey ? { scopeKey } : {}, id + " → " + part)
       const targets = [...catalog].filter((t) => matchesTool(matcher, t))
-      if (!targets.length) throw new RsiDomainError("hook_matcher_empty", {}, id)
+      if (!targets.length) throw new RsiDomainError("hook_matcher_empty", scopeKey ? { scopeKey } : {}, id)
       for (const tool of targets)
         edges.push({ from: "hooks/" + id, to: tool, tier: isBlockingOrExecutable(entry) ? 4 : 2 })
     }

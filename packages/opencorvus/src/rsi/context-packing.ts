@@ -56,11 +56,25 @@ export function packContext<G extends Groups>(
     }
   }
   let result = measure()
-  while (result.totalTokensEst > limit) {
-    const last = accepted.pop()
-    if (!last) throw new RsiDomainError("prefix_budget_exceeded")
-    last.included = false
-    result = measure()
+  if (result.totalTokensEst > limit) {
+    // Prefix inclusion is monotonic in token count: binary-search the largest
+    // accepted prefix that satisfies the wire token limit in O(log N) measures.
+    let low = 0
+    let high = accepted.length - 1
+    let bestResult: ReturnType<typeof measure> | undefined
+    while (low <= high) {
+      const mid = (low + high) >> 1
+      for (let i = 0; i < accepted.length; i++) accepted[i]!.included = i < mid
+      const candidate = measure()
+      if (candidate.totalTokensEst <= limit) {
+        bestResult = candidate
+        low = mid + 1
+      } else {
+        high = mid - 1
+      }
+    }
+    if (!bestResult) throw new RsiDomainError("prefix_budget_exceeded")
+    result = bestResult
   }
   return result
 }

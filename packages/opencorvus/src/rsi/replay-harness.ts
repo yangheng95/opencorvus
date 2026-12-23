@@ -9,8 +9,7 @@ import { EvaluationPlan, type ReplayReceipt, type FrozenPlan, type Run } from ".
 import type { CapsuleRevision } from "./eval-bank"
 import { RsiDomainError } from "./types"
 import { verifyWorkspace } from "./verifiers/workspace"
-import { verifyMicroTool } from "./verifiers/micro-tool"
-import { verifyRubric } from "./verifiers/rubric"
+import { VerifierRegistry } from "./verifiers/registry"
 import type { Message } from "@/session/message"
 import { CapabilityRules } from "@/capability/rules"
 import { QUESTION_UNAVAILABLE } from "@/question/types"
@@ -74,16 +73,66 @@ export namespace ReplayHarness {
       ORDER BY o.time_created,o.id LIMIT 1`)
   }
 
-  export function assertIsolation(root: string) {
-    const report = Sandbox.describeEnforcement(Sandbox.replayPolicy(root))
-    if (
-      report.backend !== "bubblewrap" ||
-      report.shellFilesystemEnforcement !== "kernel-workspace-write" ||
-      report.networkEnforcement !== "kernel-isolated"
-    )
-      throw new RsiDomainError("sandbox_unavailable")
+  export interface IsolationCapability {
+    available: boolean
+    backend: string
+    shellFilesystemEnforcement: string
+    networkEnforcement: string
+    reason?: "sandbox_unavailable"
   }
+
+  export interface ReplayExecutor {
+    describeIsolation(root: string): IsolationCapability
+    run(
+      plan: FrozenPlan,
+      row: Run,
+      capsule: CapsuleRevision,
+      signal: AbortSignal,
+      genome: EffectiveGenome.Compiled,
+    ): Promise<ReplayReceipt>
+  }
+
+  export function describeIsolation(root: string): IsolationCapability {
+    const report = Sandbox.describeEnforcement(Sandbox.replayPolicy(root))
+    const available =
+      report.backend === "bubblewrap" &&
+      report.shellFilesystemEnforcement === "kernel-workspace-write" &&
+      report.networkEnforcement === "kernel-isolated"
+    return {
+      available,
+      backend: report.backend,
+      shellFilesystemEnforcement: report.shellFilesystemEnforcement,
+      networkEnforcement: report.networkEnforcement,
+      ...(available ? {} : { reason: "sandbox_unavailable" as const }),
+    }
+  }
+
+  export function assertIsolation(root: string) {
+    const capability = activeExecutor.describeIsolation(root)
+    if (!capability.available) throw new RsiDomainError("sandbox_unavailable")
+  }
+
+  let activeExecutor: ReplayExecutor
+
+  export function registerExecutor(executor: ReplayExecutor | undefined) {
+    activeExecutor = executor ?? defaultExecutor
+  }
+
+  export function executor(): ReplayExecutor {
+    return activeExecutor
+  }
+
   export async function run(
+    plan: FrozenPlan,
+    row: Run,
+    capsule: CapsuleRevision,
+    signal: AbortSignal,
+    genome: EffectiveGenome.Compiled,
+  ): Promise<ReplayReceipt> {
+    return activeExecutor.run(plan, row, capsule, signal, genome)
+  }
+
+  async function runLocal(
     plan: FrozenPlan,
     row: Run,
     capsule: CapsuleRevision,
@@ -197,20 +246,17 @@ export namespace ReplayHarness {
                     reason: EvaluationPlan.inputUnavailable,
                     verificationRef: { checker: "interaction", ...question },
                   }
-                const verification =
-                  spec.kind === "workspace"
-                    ? await verifyWorkspace(root, spec)
-                    : spec.kind === "micro_tool"
-                      ? verifyMicroTool(spec, tools, final.diff.split("\n"), root)
-                      : await verifyRubric(
-                          spec,
-                          plan,
-                          sessionID,
-                          transcript,
-                          replies,
-                          await workspace.artifactDiff(final.finalWorkspaceTreeOID),
-                          signal,
-                        )
+                const verification = await VerifierRegistry.verify(spec, {
+                  root,
+                  plan,
+                  sessionID,
+                  transcript,
+                  tools,
+                  replies,
+                  diffLines: final.diff.split("\n"),
+                  artifactDiff: () => workspace.artifactDiff(final.finalWorkspaceTreeOID),
+                  signal,
+                })
                 return {
                   ...evidence,
                   verificationRef: firstDelivery ? { ...verification, firstDelivery } : verification,
@@ -230,4 +276,10 @@ export namespace ReplayHarness {
       await workspace.dispose()
     }
   }
+
+  const defaultExecutor: ReplayExecutor = {
+    describeIsolation,
+    run: runLocal,
+  }
+  activeExecutor = defaultExecutor
 }

@@ -5,14 +5,41 @@ import { GenomeRepository } from "./genome-repo"
 import { RsiOperationStore as Store } from "./operation-store"
 import { RsiPublicationAuthority } from "./publication-authority"
 import { deployment } from "./operator-policy"
+import { DEFAULT_META_POLICY } from "./factory-assets"
 import { EffectiveGenome } from "./effective-genome"
-import { GenomeRepositoryCorruptError, GenomeRuntimeFault } from "./types"
+import { GenomeRepositoryCorruptError, GenomeRuntimeFault, RsiDomainError } from "./types"
 import type { SessionGenomePin } from "./tree-cache"
 
 type FaultClass = "boot" | "resolve" | "contract" | "hook"
 export { GenomeRuntimeFault }
 type HealthClass = FaultClass | "verified" | "provider" | "sandbox" | "cancel" | "task" | "unattributed"
 export namespace RsiRuntimeHealth {
+  const CONTRACT_FAULT_CODES = new Set([
+    "skill_tool_unresolved",
+    "hook_target_unresolved",
+    "hook_matcher_empty",
+    "hook_dependency_conflict",
+    "invalid_genome",
+    "invalid_meta_policy",
+  ])
+  function breakerThreshold(projectID: string | null, integrityFault?: boolean): number {
+    if (integrityFault) return 1
+    try {
+      return EffectiveGenome.resolveMetaPolicy({
+        projectID,
+        ignoreAmbientPin: true,
+      }).circuit_breaker_max_failures
+    } catch (error) {
+      if (
+        error instanceof GenomeRuntimeFault ||
+        error instanceof GenomeRepositoryCorruptError ||
+        (error instanceof RsiDomainError && CONTRACT_FAULT_CODES.has(error.code))
+      ) {
+        return DEFAULT_META_POLICY.circuit_breaker_max_failures
+      }
+      throw error
+    }
+  }
   export async function record(input: {
     activationID: string
     scopeKey: string
@@ -39,14 +66,9 @@ export namespace RsiRuntimeHealth {
         !["boot", "resolve", "contract", "hook"].includes(classification)
       )
         return { outcome: inserted }
-      // A corrupt Git object cannot supply a trustworthy policy. The kernel
-      // treats a proven loss of deployment integrity as an emergency.
-      const max = input.integrityFault
-        ? 1
-        : EffectiveGenome.resolveMetaPolicy({
-            projectID,
-            ignoreAmbientPin: true,
-          }).circuit_breaker_max_failures
+      // A corrupt Git object or uncompilable Genome cannot supply a trustworthy
+      // policy. The kernel applies its emergency threshold so the breaker still fires.
+      const max = breakerThreshold(projectID, input.integrityFault)
       const stats = GenomeRepository.healthStats(db, activationID, max * 2)
       if (stats.failures < max && stats.windowFailures < max) return { outcome: inserted }
       const ids = db
@@ -88,7 +110,9 @@ export namespace RsiRuntimeHealth {
         ? error
         : error instanceof GenomeRepositoryCorruptError
           ? new GenomeRuntimeFault(error.scopeKey, "resolve", error.repoPath, occurrenceID)
-          : undefined
+          : error instanceof RsiDomainError && CONTRACT_FAULT_CODES.has(error.code) && error.context.scopeKey
+            ? new GenomeRuntimeFault(error.context.scopeKey, "contract", error.code, error.message)
+            : undefined
     for (const [scopeKey, activationID] of [
       ["global", pin.globalActivationID],
       ["project:" + pin.projectID, pin.projectActivationID],

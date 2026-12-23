@@ -1,4 +1,5 @@
 import { currentEvidence } from "./evidence-projection"
+import { runtimeProfileID } from "@/snapshot/materialize"
 import { Database, sql } from "@/storage/db"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
@@ -102,15 +103,16 @@ export async function evaluateMeta(
     })
   const changed = basis.effectiveChangedAssets.map((a) => a.key)
   const training = developmentEvidence(scope)
+  const profile = runtimeProfileID()
   const { hot, holdout } = Database.use((db) => {
-    const hot = EvalBank.eligible(db, ctx.scopeKey, basis.modelFamily).filter(
+    const hot = EvalBank.eligible(db, ctx.scopeKey, basis.modelFamily, profile).filter(
       (c) => c.bucket === "hot" && training.some((t) => t.id === c.id),
     )
     const holdout = db
       .all<{
         id: string
       }>(
-        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND ${currentEvidence} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} ORDER BY r.family_id`,
+        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND ${currentEvidence} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} AND json_extract(r.spec_ref,'$.workspace.runtimeProfileID')=${profile} ORDER BY r.family_id`,
       )
       .map((r) => EvalBank.read(db, r.id))
     return { hot, holdout }
@@ -152,31 +154,38 @@ export async function evaluateMeta(
   const regression: Partial<Record<Arm, Awaited<ReturnType<typeof measureCritic>>>> = {}
   const critic = changed.includes("meta/critic.md")
   if (critic) {
-    for (const arm of ["base", "candidate"] as const) {
+    const runArmRegression = (arm: Arm, failFast: boolean) => {
       const prompt = compile(trees[arm]).files.get("meta/critic.md")!
-      regression[arm] = await Ledger.run(armContext(arm), () =>
-        measureCritic(async (input) => {
-          ctx.signal.throwIfAborted()
-          return RsiEvolutionEngine.streamIndependentCritic({
-            ...scope,
-            conversation: research(arm, 0, "critic_regression"),
-            criticPrompt: prompt,
-            abort: ctx.signal,
-            regression: true,
-            aggregate: {},
-            proposal: {
-              action: "propose",
-              title: "Independent review",
-              tier: 4,
-              edits: [],
-              hypothesis: "Inspect the proposed change and its supporting evidence",
-            },
-            unifiedDiff: input,
-          })
-        }),
+      return Ledger.run(armContext(arm), () =>
+        measureCritic(
+          async (input) => {
+            ctx.signal.throwIfAborted()
+            return RsiEvolutionEngine.streamIndependentCritic({
+              ...scope,
+              conversation: research(arm, 0, "critic_regression"),
+              criticPrompt: prompt,
+              abort: ctx.signal,
+              regression: true,
+              aggregate: {},
+              proposal: {
+                action: "propose",
+                title: "Independent review",
+                tier: 4,
+                edits: [],
+                hypothesis: "Inspect the proposed change and its supporting evidence",
+              },
+              unifiedDiff: input,
+            })
+          },
+          { failFast },
+        ),
       )
     }
-    if (regression.candidate!.state !== "passed") return { state: "regressed", regression }
+    // Evaluate the candidate Critic first with fail-fast so a failing candidate
+    // exits immediately without burning 600 base Critic regression calls.
+    regression.candidate = await runArmRegression("candidate", true)
+    if (regression.candidate.state !== "passed") return { state: "regressed", regression }
+    regression.base = await runArmRegression("base", false)
   }
   const runs: string[] = []
   const changes = { base: 0, candidate: 0 }
@@ -290,7 +299,11 @@ export async function evaluateMeta(
         Database.use(
           (db) =>
             db.get<{ n: number }>(
-              sql`SELECT coalesce(sum(u.micro),0) n FROM rsi_budget_reservation b JOIN rsi_usage_link u USING(call_id) WHERE b.op_id=${ctx.operationID} AND json_extract(b.quote,'$.metaArm')=${arm}`,
+              sql`SELECT coalesce(sum(coalesce(u.micro,res.resolved_micro)),0) n
+                  FROM rsi_budget_reservation b
+                  LEFT JOIN rsi_usage_link u USING(call_id)
+                  LEFT JOIN rsi_budget_resolution res ON res.call_id=b.call_id AND res.kind='settle_uncertain'
+                  WHERE b.op_id=${ctx.operationID} AND b.state='settled' AND json_extract(b.quote,'$.metaArm')=${arm}`,
             )!.n,
         )
       const approved = candidate.passed > base.passed && cost("candidate") <= cost("base")

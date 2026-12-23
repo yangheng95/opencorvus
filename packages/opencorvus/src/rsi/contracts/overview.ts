@@ -97,6 +97,8 @@ export const RsiOverviewResponseSchema = z
         time: z.number(),
         kind: z.enum(["session", "task", "mission"]),
         initialTree: z.string().nullable(),
+        finalTree: z.string().nullable(),
+        hasInitialSessionMemory: z.boolean(),
         delivery: z.string(),
         agent: z.string(),
       }),

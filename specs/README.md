@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 自进化（RSI）可靠性、规模可扩展性与架构扩展性深度根因修复方案](records/2026-12/2026-12-23-rsi-reliability-scalability-extensibility-hardening.md)
 - [OpenCorvus 0.3.7 正式发布](records/2026-12/2026-12-23-release-0.3.7.md)
 - [统一左下角 Provider 发现提醒与浏览器插件安装提醒为单一卡片体系方案](records/2026-12/2026-12-23-unified-bottom-left-notice-card-system.md)
 - [OpenCorvus 第三轮文献对标深度审计与根因修复方案（Wave 6：流截断终态收敛 / 重放与缓存 / MCP 校验 / 无状态隐私 / 计费一致性 + 桌面与浏览器安全加固）](records/2026-12/2026-12-23-wave6-literature-audit-remediation.md)

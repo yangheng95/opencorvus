@@ -1,6 +1,8 @@
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { EvalBank, type VerifierSpec } from "../eval-bank"
+import type { VerifierSpec } from "../eval-bank"
+import { RsiDomainError } from "../types"
+import { validWorkspaceEffect } from "./workspace"
 import type { Message } from "@/session/message"
 
 const statuses = new Map([
@@ -47,13 +49,22 @@ function matchesWorkspace(expected: string[], effects: string[]) {
   return isDeepStrictEqual(net.sort(), effects.filter(Boolean).sort())
 }
 
+export function validateMicroToolSpec(spec: Extract<VerifierSpec, { kind: "micro_tool" }>) {
+  const valid =
+    Boolean(spec.toolID) &&
+    spec.cases.filter((c) => c.category === "normal").length >= 2 &&
+    ["boundary", "domain_error", "holdout"].every((k) => spec.cases.some((c) => c.category === k)) &&
+    spec.cases.every((c) => c.expectedOutput !== undefined && c.expectedEffects.every(validWorkspaceEffect))
+  if (!valid) throw new RsiDomainError("invalid_oracle")
+}
+
 export function verifyMicroTool(
   spec: Extract<VerifierSpec, { kind: "micro_tool" }>,
   parts: Message.ToolPart[],
   effects: string[],
   root: string,
 ) {
-  EvalBank.validate(spec)
+  validateMicroToolSpec(spec)
   const invocations = parts.filter((p) => p.tool === spec.toolID && p.state.status === "completed")
   const expectedByPart = new Map<string, string[]>()
   const cases = spec.cases.map((c) => {

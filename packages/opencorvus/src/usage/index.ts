@@ -24,7 +24,7 @@ export namespace UsageLedger {
   }): string {
     return Database.immediateTransaction((db) => {
       const prior = input.callID && RsiBudgetLedger.receipt(db, input.callID)
-      if (prior) return prior.usage_id
+      if (prior && (prior.micro !== null || input.billing?.status !== "priced")) return prior.usage_id
       const id = Identifier.ascending("provider_usage")
       db
         .insert(ProviderUsageEventTable)

@@ -246,8 +246,10 @@ export function automaticProjectBenefit(db: Database.TxOrDb, planID: string, fam
   // Aggregate each attempt before joining the plan. A run may have many
   // billed calls, and a retried run still contributes its actual cost.
   const members = db.all<FamilyResult>(sql`WITH attempts AS (
-    SELECT r.id,r.pair_id,r.arm,r.state,sum(u.micro) cost FROM rsi_capsule_run r
-    LEFT JOIN rsi_budget_reservation b ON b.run_id=r.id LEFT JOIN rsi_usage_link u USING(call_id)
+    SELECT r.id,r.pair_id,r.arm,r.state,sum(coalesce(u.micro,res.resolved_micro)) cost FROM rsi_capsule_run r
+    LEFT JOIN rsi_budget_reservation b ON b.run_id=r.id
+    LEFT JOIN rsi_usage_link u USING(call_id)
+    LEFT JOIN rsi_budget_resolution res ON res.call_id=b.call_id AND res.kind='settle_uncertain'
     WHERE r.plan_id=${planID} GROUP BY r.id
   )
   SELECT m.pair_id familyID,json_extract(m.context_ref,'$.bucket') bucket,m.repeats,

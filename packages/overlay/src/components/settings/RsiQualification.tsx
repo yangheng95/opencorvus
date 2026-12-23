@@ -4,6 +4,7 @@ import type { RsiEvolveResponse, RsiOverviewResponse, RsiScope, triggerRsiEvolut
 import { pending } from "./rsi-control"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
+import { Checkbox } from "../ui/Checkbox"
 import { Disclosure } from "../ui/Disclosure"
 import { SelectField } from "../ui/SelectField"
 import { TextField } from "../ui/TextField"
@@ -21,10 +22,12 @@ export default function RsiQualification(props: {
   operations: RsiOverviewResponse["operations"]
   scope: RsiScope
   busyAction: string | null
-  submit: (input: Qualification) => Promise<RsiEvolveResponse | void>
+  submit: (input: Qualification, idempotencyKey: string) => Promise<RsiEvolveResponse | void>
 }) {
   const [selected, select] = createSignal("")
   const [submitted, setSubmitted] = createSignal<{ id: string; source: string }>()
+  const [includeInitialSessionMemory, setIncludeInitialSessionMemory] = createSignal(false)
+  const [submissionKey, setSubmissionKey] = createSignal<{ signature: string; key: string }>()
   // A queued qualification can still fail the asynchronous snapshot check.
   createEffect(() => {
     const draft = submitted()
@@ -58,13 +61,27 @@ export default function RsiQualification(props: {
     }
   })
   const invalidContent = () => expected().length > 0 && content() === undefined
+  const canAuthorizeInitialMemory = createMemo(() => {
+    const item = source()
+    return props.scope === "project" && item?.kind === "session" && item.hasInitialSessionMemory === true
+  })
   const request = createMemo((): Qualification | undefined => {
     const item = source()
-    if (!item?.initialTree || !family().trim() || !path() || invalidPath() || !expected() || invalidContent()) return
+    if (
+      !item?.initialTree ||
+      !item.finalTree ||
+      !family().trim() ||
+      !path() ||
+      invalidPath() ||
+      !expected() ||
+      invalidContent()
+    )
+      return
     const ref = JSON.stringify({ path: path(), format: format(), content: content() })
     return {
       sourceOccurrenceIDs: [item.occurrenceID],
       authorized: true,
+      ...(canAuthorizeInitialMemory() && includeInitialSessionMemory() ? { includeInitialSessionMemory: true as const } : {}),
       familyID: family().trim(),
       bucket: bucket(),
       domain: item.kind === "mission" ? "mission_coordination" : undefined,
@@ -94,15 +111,20 @@ export default function RsiQualification(props: {
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {
               setSubmitted()
+              setSubmissionKey()
               select(value)
               setFile("")
               setExpected("")
               setFamily("")
+              setIncludeInitialSessionMemory(false)
             }}
           />
           <Show when={source()}>
             {(item) => (
-              <Show when={item().initialTree} fallback={<p class="rsi-genome-item-summary">{t("rsi.reason.source")}</p>}>
+              <Show
+                when={item().initialTree && item().finalTree}
+                fallback={<p class="rsi-genome-item-summary">{t("rsi.reason.source")}</p>}
+              >
                 <div class="rsi-qualify-grid">
                   <TextField.Root size="sm">
                     <TextField.Label>{t("rsi.qualify.family")}</TextField.Label>
@@ -147,6 +169,16 @@ export default function RsiQualification(props: {
                     <TextField.ErrorMessage role="alert">{t("rsi.qualify.invalid")}</TextField.ErrorMessage>
                   </Show>
                 </TextField.Root>
+                <Show when={canAuthorizeInitialMemory()}>
+                  <Checkbox
+                    class="rsi-qualify-memory"
+                    checked={includeInitialSessionMemory()}
+                    onChange={setIncludeInitialSessionMemory}
+                    description={t("rsi.qualify.include_memory_help")}
+                  >
+                    {t("rsi.qualify.include_memory")}
+                  </Checkbox>
+                </Show>
                 <p class="rsi-genome-item-summary">{t("rsi.qualify.consent")}</p>
                 <div class="rsi-genome-item-actions">
                   <Button
@@ -158,10 +190,18 @@ export default function RsiQualification(props: {
                     onClick={async () => {
                       const input = request()
                       if (!input) return
-                      const op = await props.submit(input)
+                      const signature = JSON.stringify(input)
+                      const existing = submissionKey()
+                      const key = existing?.signature === signature ? existing.key : crypto.randomUUID()
+                      setSubmissionKey({ signature, key })
+                      const op = await props.submit(input, key)
                       if (!op) return
+                      setSubmissionKey()
                       if (pending(op)) setSubmitted({ id: op.operationID, source: selected() })
-                      if (pending(op) || op.state === "done") select("")
+                      if (pending(op) || op.state === "done") {
+                        select("")
+                        setIncludeInitialSessionMemory(false)
+                      }
                     }}
                   >
                     {props.scope === "global" ? t("rsi.qualify.global") : t("rsi.qualify.project")}

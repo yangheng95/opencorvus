@@ -1,4 +1,5 @@
 import { runOutsideInstanceContext } from "@/project/instance"
+import { runtimeProfileID } from "@/snapshot/materialize"
 import { sql as querySQL } from "@/storage/db"
 import { EvalBank } from "./eval-bank"
 import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
@@ -416,11 +417,36 @@ export namespace GatewayRsiDaemon {
       }),
       replaySources: projectID
         ? Database.use((db) =>
-            db.all(querySQL`
+            db
+              .all<{
+                occurrenceID: string
+                title: string
+                time: number
+                kind: "session" | "task" | "mission"
+                delivery: string
+                agent: string
+                initialTree: string | null
+                finalTree: string | null
+                hasInitialSessionMemory: number
+              }>(querySQL`
         SELECT o.idem occurrenceID,coalesce(t.title,s.title) title,o.updated_ms time,
           json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.terminalAssistantMessageID') delivery,
           json_extract(m.data,'$.agent') agent,
-          json_extract(${EvalBank.initialWorkspace},'$.snapshotTreeOID') initialTree
+          json_extract(${EvalBank.initialWorkspace},'$.snapshotTreeOID') initialTree,
+          json_extract(${EvalBank.finalWorkspace},'$.snapshotTreeOID') finalTree,
+          (json_extract(o.request,'$.kind')='session' AND s.parent_id IS NULL AND EXISTS (
+            SELECT 1 FROM session_event mem
+            WHERE mem.session_id=s.id AND mem.kind='session_control'
+              AND json_extract(mem.payload,'$.control_kind')='active_prefix_snapshot'
+              AND json_extract(mem.payload,'$.inherited_from_session_id') IS NULL
+              AND json_type(mem.payload,'$.provider_id')='text' AND json_type(mem.payload,'$.model_id')='text'
+              AND mem.seq > (SELECT seq FROM session_event WHERE session_id=s.id AND kind='user_input'
+                AND ref_id=json_extract(o.request,'$.userMessageID')
+                AND seq=(SELECT min(seq) FROM session_event WHERE session_id=s.id AND kind='user_input'))
+              AND mem.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
+              AND mem.seq < (SELECT min(seq) FROM session_event WHERE session_id=s.id AND kind='session_control'
+                AND json_extract(payload,'$.control_kind')='rsi_prefix')
+          )) hasInitialSessionMemory
         FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
         JOIN message m ON m.session_id=s.id AND m.id=json_extract(o.request,'$.terminalAssistantMessageID')
         LEFT JOIN engine_task t ON t.id=json_extract(o.request,'$.taskID')
@@ -429,12 +455,14 @@ export namespace GatewayRsiDaemon {
         AND EXISTS (SELECT 1 FROM session_event e JOIN message u ON u.id=e.ref_id
           WHERE e.session_id=s.id AND e.kind='user_input' AND json_extract(u.data,'$.author')='user'
             AND e.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq'))
-        ORDER BY o.updated_ms DESC,o.id LIMIT 20`),
+        ORDER BY o.updated_ms DESC,o.id LIMIT 20`)
+              .map((row) => ({ ...row, hasInitialSessionMemory: Boolean(row.hasInitialSessionMemory) })),
           )
         : [],
       evalBank: EvalBank.summary({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
+        runtimeProfile: runtimeProfileID(),
       }),
       skills: SkillCrystallizer.listSkills({ projectID: activeViewScope === "project" ? projectID : null }).filter(
         (skill) => skill.scopeKey === key,

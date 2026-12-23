@@ -184,15 +184,15 @@ export async function fetchRsiAssetContent(input: {
   })
 }
 
-type Mutation<T> = Omit<T, "idempotencyKey"> & { authority?: ApiAuthority }
+type Mutation<T> = Omit<T, "idempotencyKey"> & { idempotencyKey?: string; authority?: ApiAuthority }
 async function mutate<T>(route: string, input: Mutation<T>, method = "POST") {
-  const { authority = captureApiAuthority(), ...body } = input
+  const { authority = captureApiAuthority(), idempotencyKey, ...body } = input
   assertApiAuthorityCurrent(authority)
   return apiJson<RsiEvolveResponse>("global/rsi/" + route, {
     authority,
     method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID() }),
+    body: JSON.stringify({ ...body, idempotencyKey: idempotencyKey ?? crypto.randomUUID() }),
   })
 }
 export const triggerRsiEvolution = (input: Mutation<GlobalRsiEvolveData["body"]>) =>

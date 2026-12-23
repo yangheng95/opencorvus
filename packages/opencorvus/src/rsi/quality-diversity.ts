@@ -1,4 +1,5 @@
 import { currentEvidence } from "./evidence-projection"
+import { VerifierRegistry } from "./verifiers/registry"
 import { eligibleFamilies } from "./project-skill-benefit"
 import { EvaluationPlan } from "./evaluation-plan"
 import { sql, type Database } from "@/storage/db"
@@ -134,7 +135,10 @@ export namespace QualityDiversity {
         evidence_ref: string
         cost: number | null
       }>(sql`SELECT r.arm,r.state,r.pair_id,r.evidence_ref,
-     (SELECT sum(l.micro) FROM rsi_budget_reservation b JOIN rsi_usage_link l USING(call_id) WHERE b.run_id=r.id AND b.state='settled') cost
+     (SELECT sum(coalesce(l.micro,res.resolved_micro)) FROM rsi_budget_reservation b
+      LEFT JOIN rsi_usage_link l USING(call_id)
+      LEFT JOIN rsi_budget_resolution res ON res.call_id=b.call_id AND res.kind='settle_uncertain'
+      WHERE b.run_id=r.id AND b.state='settled') cost
      FROM rsi_capsule_run r WHERE plan_id=${row.id}`)
       const complete = runs.filter((r) => ["pass", "fail"].includes(r.state))
       if (
@@ -146,15 +150,7 @@ export namespace QualityDiversity {
       for (const m of members) {
         if (!families.has(m.pair_id)) continue
         const c: CapsuleRevision = JSON.parse(m.context_ref)
-        domains.set(
-          m.pair_id,
-          c.domain ??
-            (c.verifier.kind === "micro_tool"
-              ? "tool_compilation"
-              : c.verifier.kind === "workspace"
-                ? "coding"
-                : "analysis"),
-        )
+        domains.set(m.pair_id, c.domain ?? VerifierRegistry.defaultDomain(c.verifier.kind))
       }
       for (const domain of new Set(domains.values())) {
         function metrics(arm: string) {

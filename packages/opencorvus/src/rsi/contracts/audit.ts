@@ -14,6 +14,7 @@ export const RsiAuditActionSchema = z.enum([
   "asset_edit",
   "skill_action",
   "daemon_maintenance",
+  "budget_resolution",
 ])
 export type RsiAuditAction = z.infer<typeof RsiAuditActionSchema>
 

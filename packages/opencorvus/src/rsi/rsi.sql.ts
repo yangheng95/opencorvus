@@ -104,6 +104,17 @@ export const RsiUsageLinkTable = sqliteTable("rsi_usage_link", {
   micro: integer(),
 })
 
+export const RsiBudgetResolutionTable = sqliteTable("rsi_budget_resolution", {
+  id: text().primaryKey().notNull(),
+  call_id: text().notNull(),
+  scope_key: text().notNull(),
+  kind: text().$type<"settle_uncertain" | "acknowledge_overrun">().notNull(),
+  resolved_micro: integer(),
+  reason: text().notNull(),
+  actor: text().notNull(),
+  created_ms: integer().notNull(),
+})
+
 export const RsiRuntimeHealthEventTable = sqliteTable("rsi_runtime_health_event", {
   seq: integer().primaryKey({ autoIncrement: true }),
   activation_id: text().notNull(),

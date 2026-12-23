@@ -11,7 +11,7 @@ import { RsiOperationStore as Store, withRsiLease, type Operation } from "./oper
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { EvaluationPlan, type Run } from "./evaluation-plan"
 import { RsiDomainError } from "./types"
-import { pruneOrphanReferences } from "./genome-repo"
+import { deleteCandidateReferences, findUnretainedCandidateReferences, listCandidateReferences } from "./genome-repo"
 export namespace RsiRecovery {
   export async function collectRecoverable(signal?: AbortSignal) {
     const failures: { scopeKey: string; error: unknown }[] = []
@@ -28,8 +28,8 @@ export namespace RsiRecovery {
     for (const { scope_key: key, repo_path } of keys) {
       if (signal?.aborted) break
       try {
-        const queued = await withRsiLease("recover", key, async (fence) =>
-          Database.immediateTransaction((db) => {
+        const queued = await withRsiLease("recover", key, async (fence) => {
+          const pending = Database.immediateTransaction((db) => {
             assertControlLeaseInTransaction(db, fence)
             if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`)) return []
             const pending: Operation[] = []
@@ -130,11 +130,23 @@ export namespace RsiRecovery {
                 )
               } else Store.interrupt(db, op, new RsiDomainError("operation_interrupted"))
             }
-            pruneOrphanReferences(db, key, repo_path)
             assertControlLeaseInTransaction(db, fence)
             return pending
-          }),
-        )
+          })
+          // Run Git ref enumeration and batched deletion outside SQLite's write lock
+          // while keeping the scope's recovery fence active.
+          const candidateRefs = listCandidateReferences(repo_path)
+          if (candidateRefs.length) {
+            const orphan = Database.transaction((db) => {
+              assertControlLeaseInTransaction(db, fence)
+              if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`))
+                return []
+              return findUnretainedCandidateReferences(db, key, candidateRefs)
+            })
+            deleteCandidateReferences(repo_path, orphan)
+          }
+          return pending
+        })
         ready.push(...queued)
       } catch (error) {
         if (error instanceof RsiDomainError && error.code === "lease_busy") {

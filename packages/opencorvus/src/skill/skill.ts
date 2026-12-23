@@ -267,6 +267,15 @@ export namespace Skill {
     return skillPath
   }
 
+  async function bundleMaterializedComplete(dir: string, bundle: NonNullable<Info["bundle"]>): Promise<boolean> {
+    if (!(await Filesystem.exists(path.join(dir, "SKILL.md")))) return false
+    for (const relativePath of Object.keys(bundle.files)) {
+      const target = path.join(dir, ...supportingFilePathSegments(relativePath))
+      if (!Filesystem.contains(dir, target) || !(await Filesystem.exists(target))) return false
+    }
+    return true
+  }
+
   async function installBundle(info: Pick<Info, "name" | "bundle">) {
     const bundle = info.bundle
     if (!bundle) throw new InvalidError({ path: info.name, message: "Skill has no bundled directory snapshot." })
@@ -281,8 +290,11 @@ export namespace Skill {
     }
     const dir = path.join(Global.Path.cache, "projected-skills", bundle.key)
     const targetSkillPath = path.join(dir, "SKILL.md")
-    if (await Filesystem.exists(targetSkillPath)) {
+    if (await bundleMaterializedComplete(dir, bundle)) {
       return targetSkillPath
+    }
+    if (await Filesystem.exists(dir)) {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
     }
     const stagingDir = path.join(
       Global.Path.cache,
@@ -301,7 +313,7 @@ export namespace Skill {
       try {
         await rename(stagingDir, dir)
       } catch (renameError) {
-        if (!(await Filesystem.exists(targetSkillPath))) {
+        if (!(await bundleMaterializedComplete(dir, bundle))) {
           throw renameError
         }
       }
@@ -349,7 +361,11 @@ export namespace Skill {
       return info.location
     }
     const current = bundleMaterializations.get(info.bundle.key)
-    if (current) return current
+    if (current) {
+      const existing = await current
+      if (await bundleMaterializedComplete(path.dirname(existing), info.bundle)) return existing
+      if (bundleMaterializations.get(info.bundle.key) === current) bundleMaterializations.delete(info.bundle.key)
+    }
     const materialized = installBundle(info)
     bundleMaterializations.set(info.bundle.key, materialized)
     try {

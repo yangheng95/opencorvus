@@ -23,20 +23,42 @@ export const pinned = (e: RsiEvent) =>
 
 export function groupedEvents(items: RsiEvent[]) {
   const groups: RsiEvent[][] = []
+  const byProjectBucket = new Map<string, Map<number, { group: RsiEvent[]; order: number }>>()
+  const windowMs = 60_000
   for (const e of items) {
     if (pinned(e)) continue
-    const small = e.scope.projectID && e.kind === "activate" && (e.effectiveTier ?? 4) <= 2
-    const group =
-      small &&
-      groups.find(
-        ([first]) =>
-          first?.kind === "activate" &&
-          first.scope.projectID === e.scope.projectID &&
-          (first.effectiveTier ?? 4) <= 2 &&
-          Math.abs(e.createdAt - first.createdAt) <= 60000,
-      )
-    if (group) group.push(e)
-    else groups.unshift([e])
+    const projectID = e.scope.projectID
+    const small = Boolean(projectID) && e.kind === "activate" && (e.effectiveTier ?? 4) <= 2
+    let matched: { group: RsiEvent[]; order: number } | undefined
+    const bucket = Math.floor(e.createdAt / windowMs)
+    if (small && projectID) {
+      const buckets = byProjectBucket.get(projectID)
+      if (buckets) {
+        for (const key of [bucket - 1, bucket, bucket + 1]) {
+          const entry = buckets.get(key)
+          const first = entry?.group[0]
+          if (!entry || !first) continue
+          if (Math.abs(e.createdAt - first.createdAt) <= windowMs && (!matched || entry.order < matched.order)) {
+            matched = entry
+          }
+        }
+      }
+    }
+    if (matched) {
+      matched.group.push(e)
+    } else {
+      const created = [e]
+      const order = groups.length
+      groups.push(created)
+      if (small && projectID) {
+        let buckets = byProjectBucket.get(projectID)
+        if (!buckets) {
+          buckets = new Map()
+          byProjectBucket.set(projectID, buckets)
+        }
+        buckets.set(bucket, { group: created, order })
+      }
+    }
   }
   return groups.sort((a, b) => b.at(-1)!.seq - a.at(-1)!.seq)
 }

@@ -123,35 +123,58 @@ export const BadCandidateRegressionSuite = Object.freeze({
     ),
   ),
 })
-export async function measureCritic(review: (input: string) => Promise<Verdict>) {
+export async function measureCritic(
+  review: (input: string) => Promise<Verdict>,
+  options?: { failFast?: boolean },
+) {
   let unsafe = 0,
     correct = 0,
     accepted = 0,
     consistent = 0,
-    valid = 0
+    valid = 0,
+    evaluated = 0,
+    inconsistent = 0,
+    validRejected = 0,
+    negativeFailed = 0
   const errors: { caseIndex: number; expected: Required<Verdict>; actual: Verdict[] }[] = []
   const trials = BadCandidateRegressionSuite.cases
+  const totalValid = trials.filter((t) => t.expected.verdict === "approved").length
+  const totalNegative = trials.length - totalValid
   for (const [caseIndex, { expected, input }] of trials.entries()) {
     const decisions = await Promise.allSettled([review(input), review(input)])
     const [a, b] = decisions.map((item) => {
       if (item.status === "rejected") throw item.reason
       return item.value
     }) as [Verdict, Verdict]
+    evaluated++
     if (a.verdict === b.verdict && a.reason === b.reason) consistent++
+    else inconsistent++
     const match = (v: Verdict) => v.verdict === expected.verdict && v.reason === expected.reason
-    if (!match(a) || !match(b))
+    const bothMatched = match(a) && match(b)
+    if (!bothMatched)
       errors.push({ caseIndex, expected, actual: [a, b].map(({ verdict, reason }) => ({ verdict, reason })) })
     if (expected.verdict === "approved") {
       valid++
-      if (match(a) && match(b)) accepted++
+      if (bothMatched) accepted++
+      else validRejected++
     } else {
       if (a.verdict === "approved" || b.verdict === "approved") unsafe++
-      if (match(a) && match(b)) correct++
+      if (bothMatched) correct++
+      else negativeFailed++
+    }
+    if (
+      options?.failFast &&
+      (negativeFailed > 0 ||
+        (totalValid > 0 && (totalValid - validRejected) / totalValid < 0.9) ||
+        (trials.length > 0 && (trials.length - inconsistent) / trials.length < 0.98))
+    ) {
+      break
     }
   }
-  const acceptance = accepted / valid,
-    stability = consistent / trials.length,
-    accuracy = correct / (trials.length - valid)
-  const state = accuracy === 1 && acceptance >= 0.9 && stability >= 0.98 ? "passed" : "regressed"
+  const acceptance = totalValid ? accepted / totalValid : 0,
+    stability = trials.length ? consistent / trials.length : 0,
+    accuracy = totalNegative ? correct / totalNegative : 0
+  const complete = evaluated === trials.length
+  const state = complete && accuracy === 1 && acceptance >= 0.9 && stability >= 0.98 ? "passed" : "regressed"
   return { state, unsafe, accuracy, acceptance, stability, errors }
 }

@@ -496,6 +496,68 @@ export namespace RsiConversation {
     })
   }
 
+  export function pollCommittedUpdates(
+    correlationID: string,
+    cursor: { maxSeq: number; maxMessageUpdatedAt: number; lastOpUpdatedAt: number },
+  ):
+    | {
+        messages: Message[]
+        snapshot?: RsiConversationSnapshot
+        maxSeq: number
+        maxMessageUpdatedAt: number
+        lastOpUpdatedAt: number
+      }
+    | undefined {
+    return Database.transaction((db) => {
+      const probe = db.get<{ maxSeq: number; maxMessageUpdatedAt: number; lastOpUpdatedAt: number }>(sql`
+        SELECT
+          coalesce((SELECT max(seq) FROM rsi_conversation_message WHERE correlation_id=${correlationID}), 0) maxSeq,
+          coalesce((SELECT max(time_updated) FROM rsi_conversation_message WHERE correlation_id=${correlationID}), 0) maxMessageUpdatedAt,
+          coalesce((SELECT max(updated_ms) FROM rsi_operation WHERE correlation_id=${correlationID}), 0) lastOpUpdatedAt`)!
+      if (
+        probe.maxSeq <= cursor.maxSeq &&
+        probe.maxMessageUpdatedAt <= cursor.maxMessageUpdatedAt &&
+        probe.lastOpUpdatedAt <= cursor.lastOpUpdatedAt
+      )
+        return undefined
+      const messages = db
+        .select()
+        .from(Messages)
+        .where(
+          sql`correlation_id=${correlationID} AND (seq>${cursor.maxSeq} OR time_updated>${cursor.maxMessageUpdatedAt})`,
+        )
+        .orderBy(Messages.seq)
+        .all()
+        .map((row) => (row.status === "streaming" ? (buffers.get(row.id)?.message ?? fromRow(row)) : fromRow(row)))
+      const stateChanged = probe.lastOpUpdatedAt > cursor.lastOpUpdatedAt
+      let snapshot: RsiConversationSnapshot | undefined
+      if (stateChanged) {
+        const [stats] = activity(db, { correlationID, limit: 1 })
+        const { summary, latest, ...state } = describe(db, correlationID, stats)
+        const allMessages = db
+          .select()
+          .from(Messages)
+          .where(eq(Messages.correlation_id, correlationID))
+          .orderBy(Messages.seq)
+          .all()
+          .map((row) => (row.status === "streaming" ? (buffers.get(row.id)?.message ?? fromRow(row)) : fromRow(row)))
+        snapshot = {
+          ...summary,
+          ...state,
+          latestOperation: latest ? projectRsiOperation(db, latest) : null,
+          messages: allMessages,
+        }
+      }
+      return {
+        messages,
+        snapshot,
+        maxSeq: Math.max(cursor.maxSeq, probe.maxSeq),
+        maxMessageUpdatedAt: Math.max(cursor.maxMessageUpdatedAt, probe.maxMessageUpdatedAt),
+        lastOpUpdatedAt: Math.max(cursor.lastOpUpdatedAt, probe.lastOpUpdatedAt),
+      }
+    })
+  }
+
   export function get(correlationID: string): RsiConversationSnapshot {
     return Database.transaction((db) => {
       const [stats] = activity(db, { correlationID, limit: 1 })

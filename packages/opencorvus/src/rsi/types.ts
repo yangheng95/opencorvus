@@ -133,8 +133,10 @@ export {
   RsiPolicyUpdateRequestSchema,
   RsiAssetEditRequestSchema,
   RsiSkillActionRequestSchema,
+  RsiBudgetResolveRequestSchema,
   type RsiMutation,
   type RsiEvolveRequest,
   type RsiPolicyUpdateRequest,
   type RsiSkillActionRequest,
+  type RsiBudgetResolveRequest,
 } from "./contracts/mutations"

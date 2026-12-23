@@ -2001,6 +2001,45 @@ export namespace SessionProcessor {
                 part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
               })
             } else {
+              if (
+                !input.assistantMessage.error &&
+                !input.assistantMessage.summary &&
+                !GenomeTreeCache.currentPin()?.replayRunID &&
+                SessionEventLog.list(input.sessionID, {
+                  kinds: ["session_control"],
+                  controlKind: "rsi_workspace",
+                  limit: 1,
+                }).length > 0 &&
+                !SessionEventLog.list(input.sessionID, {
+                  kinds: ["session_control"],
+                  controlKind: "rsi_workspace_final",
+                  refID: input.assistantMessage.id,
+                  limit: 1,
+                }).length
+              ) {
+                try {
+                  const [{ Snapshot }, { freezeTree }] = await Promise.all([
+                    import("@/snapshot"),
+                    import("@/snapshot/materialize"),
+                  ])
+                  const tree = await Snapshot.track()
+                  if (tree) {
+                    const workspace = await freezeTree(tree, input.assistantMessage.id)
+                    SessionEventLog.append({
+                      sessionID: input.sessionID,
+                      kind: "session_control",
+                      refID: input.assistantMessage.id,
+                      payload: { control_kind: "rsi_workspace_final", workspace },
+                    })
+                  }
+                } catch (snapshotError) {
+                  log.warn("failed to capture terminal rsi workspace snapshot", {
+                    sessionID: input.sessionID,
+                    assistantMessageID: input.assistantMessage.id,
+                    error: snapshotError instanceof Error ? snapshotError.message : String(snapshotError),
+                  })
+                }
+              }
               await processorSession.updateMessage(input.assistantMessage)
             }
           }

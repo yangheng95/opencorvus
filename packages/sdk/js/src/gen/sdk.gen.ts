@@ -297,6 +297,8 @@ import type {
   GatewayRsiOverviewResponses,
   GatewayRsiPromoteErrors,
   GatewayRsiPromoteResponses,
+  GatewayRsiResolveBudgetErrors,
+  GatewayRsiResolveBudgetResponses,
   GatewayRsiRevertErrors,
   GatewayRsiRevertResponses,
   GatewayRsiRollbackErrors,
@@ -429,6 +431,8 @@ import type {
   GlobalRsiOverviewResponses,
   GlobalRsiPromoteErrors,
   GlobalRsiPromoteResponses,
+  GlobalRsiResolveBudgetErrors,
+  GlobalRsiResolveBudgetResponses,
   GlobalRsiRevertErrors,
   GlobalRsiRevertResponses,
   GlobalRsiRollbackErrors,
@@ -7406,6 +7410,55 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
+   * RSI resolveBudget
+   */
+  public resolveBudget<ThrowOnError extends boolean = false>(
+    parameters: {
+      action: "settle_uncertain" | "acknowledge_overrun"
+      callID: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      resolvedMicroUsd?: number
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "action" },
+            { in: "body", key: "callID" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
+            { in: "body", key: "resolvedMicroUsd" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GatewayRsiResolveBudgetResponses,
+      GatewayRsiResolveBudgetErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/budget/resolve",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * List Gateway evolution conversations
    */
   public conversations<ThrowOnError extends boolean = false>(
@@ -7714,6 +7767,7 @@ export class Rsi extends HeyApiClient {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
@@ -9558,6 +9612,55 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
+   * RSI resolveBudget
+   */
+  public resolveBudget<ThrowOnError extends boolean = false>(
+    parameters: {
+      action: "settle_uncertain" | "acknowledge_overrun"
+      callID: string
+      expected: RsiDeploymentRef
+      idempotencyKey: string
+      projectID: string | null
+      reason: string
+      resolvedMicroUsd?: number
+      scope: "global" | "project"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "action" },
+            { in: "body", key: "callID" },
+            { in: "body", key: "expected" },
+            { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "projectID" },
+            { in: "body", key: "reason" },
+            { in: "body", key: "resolvedMicroUsd" },
+            { in: "body", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalRsiResolveBudgetResponses,
+      GlobalRsiResolveBudgetErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/budget/resolve",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * List Gateway evolution conversations
    */
   public conversations<ThrowOnError extends boolean = false>(
@@ -9866,6 +9969,7 @@ export class Rsi2 extends HeyApiClient {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       limit?: number
     },
     options?: Options<never, ThrowOnError>,

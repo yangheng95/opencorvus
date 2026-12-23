@@ -27,10 +27,13 @@ import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { PermissionLedgerTable, PermissionPolicyTable } from "@/permission/permission.sql"
 import { QuickNoteTable } from "@/quicknote/quicknote.sql"
 import {
+  RsiActivationTable,
   RsiAuditLogTable,
+  RsiCapsuleRevisionTable,
   RsiFrictionEventTable,
   RsiGenomeGenerationTable,
   RsiGenomePointerTable,
+  RsiOperationTable,
 } from "@/rsi/rsi.sql"
 import { SessionPromptOwnerTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -269,6 +272,24 @@ export namespace ProjectIdentityConvergence {
     duplicateProjectIDs: string[]
     db: Database.TxOrDb
   }): void {
+    const duplicateScopeKeys = input.duplicateProjectIDs.map((id) => "project:" + id)
+    for (const [label, table] of [
+      ["immutable RSI operations", RsiOperationTable],
+      ["immutable RSI activations", RsiActivationTable],
+      ["immutable RSI evaluation revisions", RsiCapsuleRevisionTable],
+    ] as const) {
+      const count = input.db
+        .select({ scopeKey: table.scope_key })
+        .from(table)
+        .where(inArray(table.scope_key, duplicateScopeKeys))
+        .all().length
+      if (count > 0) {
+        conflict({
+          ...input,
+          message: `${label} contains ${count} immutable fact(s) for duplicate Project scope`,
+        })
+      }
+    }
     for (const duplicateProjectID of input.duplicateProjectIDs) {
       if (AttachmentStore.hasProjectIdentityReference(duplicateProjectID)) {
         conflict({

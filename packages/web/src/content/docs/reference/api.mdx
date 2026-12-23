@@ -69,6 +69,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/publication/source` | Read durable publication evidence Errors: `BadRequestError`, `NotFoundError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `global.rsi.editAsset` |
+| POST | `/global/rsi/budget/resolve` | RSI resolveBudget Body: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; Errors: `RsiDomainError`. | `global.rsi.resolveBudget` |
 | GET | `/global/rsi/conversations` | List Gateway evolution conversations Errors: `RsiDomainError`. | `global.rsi.conversations` |
 | GET | `/global/rsi/conversations/{correlationID}` | Read a Gateway evolution conversation and its current deployment actions Errors: `RsiDomainError`. | `global.rsi.conversation` |
 | GET | `/global/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`, `UnknownError`. | `global.rsi.conversationStream` |
@@ -358,6 +359,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `gateway.rsi.editAsset` |
+| POST | `/gateway/rsi/budget/resolve` | RSI resolveBudget Body: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; Errors: `RsiDomainError`. | `gateway.rsi.resolveBudget` |
 | GET | `/gateway/rsi/conversations` | List Gateway evolution conversations Errors: `RsiDomainError`. | `gateway.rsi.conversations` |
 | GET | `/gateway/rsi/conversations/{correlationID}` | Read a Gateway evolution conversation and its current deployment actions Errors: `RsiDomainError`. | `gateway.rsi.conversation` |
 | GET | `/gateway/rsi/conversations/{correlationID}/stream` | Stream a Gateway evolution conversation Errors: `RsiDomainError`, `UnknownError`. | `gateway.rsi.conversationStream` |

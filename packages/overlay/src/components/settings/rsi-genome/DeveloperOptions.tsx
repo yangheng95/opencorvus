@@ -221,8 +221,10 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
               operations={data().operations}
               scope={effectiveScope()}
               busyAction={busyAction()}
-              submit={(qualification) =>
-                runAction("qualify", () => triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }))
+              submit={(qualification, idempotencyKey) =>
+                runAction("qualify", () =>
+                  triggerRsiEvolution({ ...identity(), idempotencyKey, mode: "qualify", qualification }),
+                )
               }
             />
           </Show>

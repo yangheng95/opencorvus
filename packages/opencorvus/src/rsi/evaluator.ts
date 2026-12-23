@@ -34,7 +34,7 @@ export namespace RsiEvaluator {
       !Database.use((db) =>
         db.get(sql`SELECT 1 FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose='qualification'`),
       )
-        ? await EvalBank.checkTransition(key, experiment.request, ctx.signal)
+        ? await EvalBank.checkTransition(key, experiment.request, ctx.signal, ctx.operationID)
         : undefined
     const { plan, completed } = Database.immediateTransaction((db) => {
       Ledger.assertRunning(db, ctx)
@@ -64,7 +64,7 @@ export namespace RsiEvaluator {
           ? experiment.revisionIDs.map((id) => EvalBank.read(db, id))
           : experiment?.purpose === "qualification"
             ? [EvalBank.read(db, EvalBank.fromOccurrence(db, key, experiment.request, transition))]
-            : EvalBank.eligible(db, key, basis.modelFamily)
+            : EvalBank.eligible(db, key, basis.modelFamily, runtimeProfileID())
       const { policy, daily_micro } = pointer(db, key)
       const costCapMicroUsd = Math.min(
         ctx.maxCost ?? daily_micro,

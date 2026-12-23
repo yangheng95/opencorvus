@@ -135,19 +135,50 @@ function runGitPlumbingSync(repoDir: string, args: string[], input?: string | Bu
   return out.trim()
 }
 
-export function pruneOrphanReferences(db: Database.TxOrDb, scopeKey: string, repo: string) {
-  if (!fsSync.existsSync(path.join(repo, ".git"))) return
+export interface CandidateRefEntry {
+  ref: string
+  operationID: string
+  sha: string
+}
+
+export function listCandidateReferences(repo: string): CandidateRefEntry[] {
+  if (!fsSync.existsSync(path.join(repo, ".git"))) return []
   const refs = runGitPlumbingSync(repo, ["for-each-ref", "--format=%(refname)", "refs/rsi/candidates/"])
+  const entries: CandidateRefEntry[] = []
   for (const ref of refs.split("\n")) {
     const match = /^refs\/rsi\/candidates\/([0-9a-f-]{36})\/([a-f0-9]{40})$/.exec(ref)
     if (!match) continue
-    const [, id, sha] = match
-    const retained =
-      db.get(sql`SELECT 1 FROM rsi_operation WHERE id=${id} AND scope_key=${scopeKey} AND state IN ('queued','running','cancelling','reconciling')
- UNION ALL SELECT 1 FROM rsi_genome_generation WHERE scope_key=${scopeKey} AND commit_sha=${sha}
- UNION ALL SELECT 1 FROM rsi_activation WHERE scope_key=${scopeKey} AND commit_sha=${sha} LIMIT 1`)
-    if (!retained) runGitPlumbingSync(repo, ["update-ref", "-d", ref, sha])
+    entries.push({ ref, operationID: match[1]!, sha: match[2]! })
   }
+  return entries
+}
+
+export function findUnretainedCandidateReferences(
+  db: Database.TxOrDb,
+  scopeKey: string,
+  entries: readonly CandidateRefEntry[],
+): CandidateRefEntry[] {
+  const orphan: CandidateRefEntry[] = []
+  for (const entry of entries) {
+    const retained = db.get(sql`SELECT 1 FROM rsi_operation WHERE id=${entry.operationID} AND scope_key=${scopeKey} AND state IN ('queued','running','cancelling','reconciling','staged')
+ UNION ALL SELECT 1 FROM rsi_genome_generation WHERE scope_key=${scopeKey} AND commit_sha=${entry.sha}
+ UNION ALL SELECT 1 FROM rsi_activation WHERE scope_key=${scopeKey} AND commit_sha=${entry.sha} LIMIT 1`)
+    if (!retained) orphan.push(entry)
+  }
+  return orphan
+}
+
+export function deleteCandidateReferences(repo: string, entries: readonly CandidateRefEntry[]): void {
+  if (!entries.length || !fsSync.existsSync(path.join(repo, ".git"))) return
+  const payload = entries.map((entry) => `delete ${entry.ref} ${entry.sha}\n`).join("")
+  runGitPlumbingSync(repo, ["update-ref", "--stdin"], payload)
+}
+
+export function pruneOrphanReferences(db: Database.TxOrDb, scopeKey: string, repo: string) {
+  const entries = listCandidateReferences(repo)
+  if (!entries.length) return
+  const orphan = findUnretainedCandidateReferences(db, scopeKey, entries)
+  deleteCandidateReferences(repo, orphan)
 }
 export function gitTreeOID(repo: string, sha: string) {
   return runGitPlumbingSync(repo, ["rev-parse", "--verify", sha + "^{tree}"])
@@ -742,9 +773,15 @@ export namespace GenomeRepository {
         sql`SELECT id,commit_sha FROM rsi_operation WHERE scope_key=${scopeKey} AND state='staged'`,
       )
       const budget = RsiBudgetLedger.totals(db, { scopeKey, day: new Date().toISOString().slice(0, 10) })
-      const stats = db.get<{ n: number; t: number }>(
-        sql`SELECT count(*) FILTER(WHERE ${completedEvolutionCycle}) n,max(updated_ms) t FROM rsi_operation WHERE scope_key=${scopeKey}`,
+      const cycle = db.get<{ n: number }>(
+        sql`SELECT count(*) n FROM rsi_operation WHERE scope_key=${scopeKey} AND ${completedEvolutionCycle}`,
       )!
+      const latest = db.get<{ t: number }>(sql`SELECT max(
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind NOT IN ('import','observe') ORDER BY updated_ms DESC LIMIT 1), 0),
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='observe' ORDER BY updated_ms DESC LIMIT 1), 0),
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='import' ORDER BY updated_ms DESC LIMIT 1), 0)
+      ) t`)!
+      const stats = { n: cycle.n, t: latest.t ?? 0 }
       const health = healthStats(db, current.activationID)
       return RsiPointerStateSchema.parse({
         scopeKey,

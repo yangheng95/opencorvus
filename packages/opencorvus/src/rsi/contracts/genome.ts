@@ -317,6 +317,7 @@ export const errorStatuses = {
   genome_budget_exhausted: 429,
   operation_cost_cap_exceeded: 429,
   genome_corrupt: 503,
+  genome_size_limit_exceeded: 422,
   sandbox_unavailable: 503,
   pricing_unavailable: 503,
   provider_unavailable: 503,
@@ -331,6 +332,7 @@ export class RsiDomainError extends Error {
       operationID?: string
       correlationID?: string
       scopeKey?: string
+      affectedProjectID?: string
       expected?: DeploymentRef
       actual?: DeploymentRef
       affectedAssets?: string[]

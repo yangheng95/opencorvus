@@ -144,7 +144,11 @@ export namespace RsiOperationStore {
           m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
           JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE p.op_id IN (${chain}) ORDER BY r.rowid`),
         charges: db.all(
-          sql`SELECT r.call_id callID,r.run_id runID,u.usage_id usageID,r.state,u.micro FROM rsi_budget_reservation r LEFT JOIN rsi_usage_link u USING(call_id) WHERE r.op_id IN (${chain}) ORDER BY r.created_ms`,
+          sql`SELECT r.call_id callID,r.run_id runID,u.usage_id usageID,r.state,coalesce(u.micro,res.resolved_micro) micro
+              FROM rsi_budget_reservation r
+              LEFT JOIN rsi_usage_link u USING(call_id)
+              LEFT JOIN rsi_budget_resolution res ON res.call_id=r.call_id AND res.kind='settle_uncertain'
+              WHERE r.op_id IN (${chain}) ORDER BY r.created_ms`,
         ),
         edges: db.all(sql`SELECT src,rel,dst FROM rsi_evidence_edge WHERE op_id IN (${chain})`),
         audits: db.all(
@@ -277,6 +281,7 @@ export namespace RsiOperationStore {
       edit: "asset_edit",
       skill: "skill_action",
       revert: "generation_commit",
+      budget_resolve: "budget_resolution",
     }
     const action =
       actions[op.kind] ??

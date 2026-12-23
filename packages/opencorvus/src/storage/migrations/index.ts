@@ -1,5 +1,6 @@
 import { CHANNEL_DELIVERY_V24_DDL } from "./channel-delivery-v24"
 import { INCIDENT_INDEX_V25_DDL } from "./incident-index-v25"
+import { RSI_CONVERGENCE_SCALABILITY_V26_DDL } from "./rsi-convergence-scalability-v26"
 import {
   INBOX_WAKE_DDL,
   INBOX_CLOSING_DDL,
@@ -149,4 +150,9 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   },
   { version: 24, name: "Persist channel delivery parts and provider receipts", sql: CHANNEL_DELIVERY_V24_DDL },
   { version: 25, name: "Index infrastructure incidents for Task boards", sql: INCIDENT_INDEX_V25_DDL },
+  {
+    version: 26,
+    name: "Add RSI budget resolution ledger and scalability indexes",
+    sql: RSI_CONVERGENCE_SCALABILITY_V26_DDL,
+  },
 ]

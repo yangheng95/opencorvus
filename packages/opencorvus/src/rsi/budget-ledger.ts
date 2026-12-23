@@ -3,8 +3,12 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { Decimal } from "decimal.js"
 import { assertControlLeaseInTransaction, type ControlLeaseFence } from "@/engine/control-lease"
 import type { Provider } from "@/provider/provider"
-import { Database, eq, sql } from "@/storage/db"
-import { RsiBudgetReservationTable as Reservation, RsiUsageLinkTable as Link } from "./rsi.sql"
+import { Database, eq, sql, type SQL } from "@/storage/db"
+import {
+  RsiBudgetReservationTable as Reservation,
+  RsiBudgetResolutionTable as Resolution,
+  RsiUsageLinkTable as Link,
+} from "./rsi.sql"
 import { pointer, toMicroUsd } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
@@ -89,6 +93,15 @@ export namespace RsiBudgetLedger {
     db: Database.TxOrDb,
     filter: { scopeKey?: string; day?: string; operationID?: string; runID?: string; planID?: string },
   ) {
+    const conditions: SQL[] = []
+    if (filter.operationID !== undefined) conditions.push(sql`r.op_id=${filter.operationID}`)
+    if (filter.runID !== undefined) conditions.push(sql`r.run_id=${filter.runID}`)
+    if (filter.planID !== undefined)
+      conditions.push(sql`r.run_id IN (SELECT id FROM rsi_capsule_run WHERE plan_id=${filter.planID})`)
+    if (filter.day !== undefined) conditions.push(sql`r.day=${filter.day}`)
+    if (filter.scopeKey !== undefined) conditions.push(sql`o.scope_key=${filter.scopeKey}`)
+    const joinOp = filter.scopeKey !== undefined ? sql` JOIN rsi_operation o ON o.id=r.op_id` : sql.empty()
+    const whereClause = conditions.length > 0 ? sql` WHERE ${sql.join(conditions, sql` AND `)}` : sql.empty()
     const row = db.get<{
       cost: number
       pending: number
@@ -97,19 +110,16 @@ export namespace RsiBudgetLedger {
       open: number
       blocking: number
     }>(sql`
- SELECT coalesce(sum(CASE WHEN r.state='opening' THEN r.cap_micro WHEN r.state='settled' THEN u.micro ELSE 0 END),0) cost,
+ SELECT coalesce(sum(CASE WHEN r.state='opening' THEN r.cap_micro WHEN r.state='settled' THEN coalesce(u.micro,res.resolved_micro) ELSE 0 END),0) cost,
  coalesce(sum(CASE WHEN r.state IN ('held','sent','uncertain') THEN r.cap_micro ELSE 0 END),0) pending,
  coalesce(sum(CASE WHEN r.state='uncertain' THEN r.cap_micro ELSE 0 END),0) uncertain,
- count(*) FILTER(WHERE r.state='settled' AND u.micro IS NULL) invalid,
+ count(*) FILTER(WHERE r.state='settled' AND coalesce(u.micro,res.resolved_micro) IS NULL) invalid,
  count(*) FILTER(WHERE r.state IN ('held','sent','uncertain')) open,
  count(*) FILTER(WHERE r.state IN ('held','sent') OR
     (r.state='uncertain' AND (r.cap_micro>0 OR json_extract(r.quote,'$.maxMicroUsd') IS NOT 0))) blocking
- FROM rsi_budget_reservation r JOIN rsi_operation o ON o.id=r.op_id LEFT JOIN rsi_usage_link u ON r.call_id=u.call_id
- WHERE (${filter.scopeKey ?? null} IS NULL OR o.scope_key=${filter.scopeKey ?? null})
- AND (${filter.day ?? null} IS NULL OR r.day=${filter.day ?? null})
- AND (${filter.operationID ?? null} IS NULL OR r.op_id=${filter.operationID ?? null})
- AND (${filter.planID ?? null} IS NULL OR r.run_id IN (SELECT id FROM rsi_capsule_run WHERE plan_id=${filter.planID ?? null}))
- AND (${filter.runID ?? null} IS NULL OR r.run_id=${filter.runID ?? null})`)!
+ FROM rsi_budget_reservation r${joinOp}
+ LEFT JOIN rsi_usage_link u ON r.call_id=u.call_id
+ LEFT JOIN rsi_budget_resolution res ON res.call_id=r.call_id AND res.kind='settle_uncertain'${whereClause}`)!
     if (row.invalid) throw new RsiDomainError("budget_ledger_inconsistent")
     return { ...row, committed: row.cost + row.pending }
   }
@@ -147,7 +157,15 @@ export namespace RsiBudgetLedger {
   }
   export function overrun(db: Database.TxOrDb, scopeKey: string) {
     return !!db.get(
-      sql`SELECT 1 FROM rsi_usage_link u JOIN rsi_budget_reservation r USING(call_id) JOIN rsi_operation o ON o.id=r.op_id WHERE o.scope_key=${scopeKey} AND u.micro>r.cap_micro LIMIT 1`,
+      sql`SELECT 1 FROM rsi_budget_reservation r
+          JOIN rsi_operation o ON o.id=r.op_id
+          LEFT JOIN rsi_usage_link u ON u.call_id=r.call_id
+          LEFT JOIN rsi_budget_resolution s ON s.call_id=r.call_id AND s.kind='settle_uncertain'
+          LEFT JOIN rsi_budget_resolution a ON a.call_id=r.call_id AND a.kind='acknowledge_overrun'
+          WHERE o.scope_key=${scopeKey}
+            AND coalesce(u.micro,s.resolved_micro)>r.cap_micro
+            AND a.id IS NULL
+          LIMIT 1`,
     )
   }
   // One task includes its orchestrator, every delegated worker and later wakes.
@@ -199,11 +217,16 @@ export namespace RsiBudgetLedger {
       if (ctx.experiment) {
         const spent = db.get<{
           micro: number
-        }>(sql`SELECT coalesce(sum(CASE WHEN b.state='settled' THEN l.micro ELSE b.cap_micro END),0) micro FROM rsi_budget_reservation b LEFT JOIN rsi_usage_link l USING(call_id)
+        }>(sql`SELECT coalesce(sum(CASE WHEN b.state='settled' THEN coalesce(l.micro,res.resolved_micro) ELSE b.cap_micro END),0) micro
+          FROM rsi_budget_reservation b
+          LEFT JOIN rsi_usage_link l USING(call_id)
+          LEFT JOIN rsi_budget_resolution res ON res.call_id=b.call_id AND res.kind='settle_uncertain'
           WHERE b.op_id=${operationID} AND b.state!='released' AND json_extract(b.quote,'$.metaArm')=${ctx.experiment.arm}`)!.micro
         if (spent + cap > ctx.experiment.cap) throw new RsiDomainError("operation_cost_cap_exceeded")
       }
-      if (ctx.maxCost !== undefined && totals(db, { operationID }).committed + cap > ctx.maxCost)
+      let operationCommitted: number | undefined
+      const committedForOperation = () => (operationCommitted ??= totals(db, { operationID }).committed)
+      if (ctx.maxCost !== undefined && committedForOperation() + cap > ctx.maxCost)
         throw new RsiDomainError("operation_cost_cap_exceeded")
       if (
         ctx.model &&
@@ -232,9 +255,10 @@ export namespace RsiBudgetLedger {
         throw new RsiDomainError("genome_budget_exhausted")
       if (
         cap &&
-        ((policy.operationLimitMicro != null &&
-          totals(db, { operationID }).committed + cap > policy.operationLimitMicro) ||
-          (policy.planLimitMicro != null && totals(db, { operationID, runID }).committed + cap > policy.planLimitMicro))
+        ((policy.operationLimitMicro != null && committedForOperation() + cap > policy.operationLimitMicro) ||
+          (policy.planLimitMicro != null &&
+            (runID !== undefined ? totals(db, { operationID, runID }).committed : committedForOperation()) + cap >
+              policy.planLimitMicro))
       )
         throw new RsiDomainError("operation_cost_cap_exceeded")
       const callID = crypto.randomUUID()
@@ -278,11 +302,50 @@ export namespace RsiBudgetLedger {
     return totals(db, { operationID, runID })
   }
   export function receipt(db: Database.TxOrDb, callID: string) {
-    return db.select().from(Link).where(eq(Link.call_id, callID)).get()
+    return db.get<{ call_id: string; usage_id: string; micro: number | null }>(sql`
+      SELECT coalesce(l.call_id, res.call_id) call_id,
+             coalesce(l.usage_id, res.id) usage_id,
+             coalesce(l.micro, res.resolved_micro) micro
+      FROM rsi_budget_reservation r
+      LEFT JOIN rsi_usage_link l ON l.call_id=r.call_id
+      LEFT JOIN rsi_budget_resolution res ON res.call_id=r.call_id AND res.kind='settle_uncertain'
+      WHERE r.call_id=${callID} AND (l.call_id IS NOT NULL OR res.call_id IS NOT NULL)`)
   }
   export function bindUsageInTransaction(db: Database.TxOrDb, callID: string, usageID: string) {
     const prior = receipt(db, callID)
-    if (prior) return prior
+    if (prior) {
+      if (prior.micro !== null) return prior
+      const existingResolution = db.get<{ resolved_micro: number }>(
+        sql`SELECT resolved_micro FROM rsi_budget_resolution WHERE call_id=${callID} AND kind='settle_uncertain'`,
+      )
+      if (existingResolution) return { ...prior, micro: existingResolution.resolved_micro }
+      const late = db.get<{ billing_status: string; cost_usd: number; scope_key: string }>(
+        sql`SELECT e.billing_status,e.cost_usd,o.scope_key
+            FROM provider_usage_event e
+            JOIN rsi_budget_reservation r ON r.call_id=${callID}
+            JOIN rsi_operation o ON o.id=r.op_id
+            WHERE e.id=${usageID} AND r.state='uncertain'
+              AND e.provider_id=json_extract(r.quote,'$.providerID')
+              AND e.model_id=json_extract(r.quote,'$.modelID')`,
+      )
+      if (!late || late.billing_status !== "priced") return prior
+      const micro = toMicroUsd(late.cost_usd)
+      const now = Date.now()
+      db.insert(Resolution)
+        .values({
+          id: crypto.randomUUID(),
+          call_id: callID,
+          scope_key: late.scope_key,
+          kind: "settle_uncertain",
+          resolved_micro: micro,
+          reason: `late_priced_usage:${usageID}`,
+          actor: "system",
+          created_ms: now,
+        })
+        .run()
+      db.update(Reservation).set({ state: "settled", updated_ms: now }).where(eq(Reservation.call_id, callID)).run()
+      return { call_id: callID, usage_id: usageID, micro }
+    }
     const event = db.get<{ billing_status: string; cost_usd: number }>(
       sql`SELECT e.billing_status,e.cost_usd FROM provider_usage_event e JOIN rsi_budget_reservation r ON r.call_id=${callID} WHERE e.id=${usageID} AND r.state IN ('sent','uncertain') AND e.provider_id=json_extract(r.quote,'$.providerID') AND e.model_id=json_extract(r.quote,'$.modelID')`,
     )
@@ -295,5 +358,80 @@ export namespace RsiBudgetLedger {
       .where(eq(Reservation.call_id, callID))
       .run()
     return link
+  }
+  export function resolveUncertain(
+    db: Database.TxOrDb,
+    input: { scopeKey: string; callID: string; resolvedMicro?: number; reason: string; actor: string },
+  ) {
+    const reason = input.reason.trim()
+    const actor = input.actor.trim()
+    if (!reason || !actor) throw new RsiDomainError("invalid_request")
+    const reservation = db.get<{ op_id: string; state: string; cap_micro: number; scope_key: string }>(
+      sql`SELECT r.op_id,r.state,r.cap_micro,o.scope_key
+          FROM rsi_budget_reservation r JOIN rsi_operation o ON o.id=r.op_id
+          WHERE r.call_id=${input.callID} AND o.scope_key=${input.scopeKey}`,
+    )
+    if (!reservation) throw new RsiDomainError("operation_not_found")
+    if (reservation.state !== "uncertain") throw new RsiDomainError("invalid_request", {}, "Reservation is not uncertain")
+    const micro = input.resolvedMicro ?? reservation.cap_micro
+    if (!Number.isSafeInteger(micro) || micro < 0) throw new RsiDomainError("invalid_request")
+    const now = Date.now()
+    db.insert(Resolution)
+      .values({
+        id: crypto.randomUUID(),
+        call_id: input.callID,
+        scope_key: input.scopeKey,
+        kind: "settle_uncertain",
+        resolved_micro: micro,
+        reason,
+        actor,
+        created_ms: now,
+      })
+      .run()
+    db.update(Reservation)
+      .set({ state: "settled", updated_ms: now })
+      .where(eq(Reservation.call_id, input.callID))
+      .run()
+    return {
+      callID: input.callID,
+      operationID: reservation.op_id,
+      resolvedMicro: micro,
+      blockingRemaining: totals(db, { operationID: reservation.op_id }).blocking,
+    }
+  }
+  export function acknowledgeOverrun(
+    db: Database.TxOrDb,
+    input: { scopeKey: string; callID: string; reason: string; actor: string },
+  ) {
+    const reason = input.reason.trim()
+    const actor = input.actor.trim()
+    if (!reason || !actor) throw new RsiDomainError("invalid_request")
+    const row = db.get<{ op_id: string; cap_micro: number; effective_micro: number | null; ack_id: string | null }>(
+      sql`SELECT r.op_id,r.cap_micro,coalesce(u.micro,s.resolved_micro) effective_micro,a.id ack_id
+          FROM rsi_budget_reservation r
+          JOIN rsi_operation o ON o.id=r.op_id
+          LEFT JOIN rsi_usage_link u ON u.call_id=r.call_id
+          LEFT JOIN rsi_budget_resolution s ON s.call_id=r.call_id AND s.kind='settle_uncertain'
+          LEFT JOIN rsi_budget_resolution a ON a.call_id=r.call_id AND a.kind='acknowledge_overrun'
+          WHERE r.call_id=${input.callID} AND o.scope_key=${input.scopeKey}`,
+    )
+    if (!row) throw new RsiDomainError("operation_not_found")
+    if (row.effective_micro === null || row.effective_micro <= row.cap_micro)
+      throw new RsiDomainError("invalid_request", {}, "Reservation did not exceed its quoted cap")
+    if (!row.ack_id) {
+      db.insert(Resolution)
+        .values({
+          id: crypto.randomUUID(),
+          call_id: input.callID,
+          scope_key: input.scopeKey,
+          kind: "acknowledge_overrun",
+          resolved_micro: null,
+          reason,
+          actor,
+          created_ms: Date.now(),
+        })
+        .run()
+    }
+    return { callID: input.callID, operationID: row.op_id, effectiveMicro: row.effective_micro, capMicro: row.cap_micro }
   }
 }

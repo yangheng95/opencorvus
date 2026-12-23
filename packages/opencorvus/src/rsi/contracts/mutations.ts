@@ -85,7 +85,7 @@ export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
   sessionID: z.string().optional(),
   occurrenceID: z.string().optional(),
   maxTier: RsiTierSchema.default(2),
-  targetModules: z.array(RsiAssetKindSchema).min(1).max(6).optional(),
+  targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
 })
 export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
   targetActivationID: z.string().min(1),
@@ -135,7 +135,14 @@ export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
   action: z.enum(["activate", "promote_global", "archive"]),
   source: DeploymentRefSchema.optional(),
 })
+export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({
+  callID: z.string().min(1),
+  action: z.enum(["settle_uncertain", "acknowledge_overrun"]),
+  resolvedMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  reason: z.string().trim().min(1).max(400),
+})
 export type RsiMutation = z.infer<typeof RsiMutationSchema>
 export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
 export type RsiPolicyUpdateRequest = z.infer<typeof RsiPolicyUpdateRequestSchema>
 export type RsiSkillActionRequest = z.infer<typeof RsiSkillActionRequestSchema>
+export type RsiBudgetResolveRequest = z.infer<typeof RsiBudgetResolveRequestSchema>

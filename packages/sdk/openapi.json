@@ -23209,6 +23209,7 @@
                   "genome_budget_exhausted",
                   "operation_cost_cap_exceeded",
                   "genome_corrupt",
+                  "genome_size_limit_exceeded",
                   "sandbox_unavailable",
                   "pricing_unavailable",
                   "provider_unavailable",
@@ -59405,6 +59406,189 @@
         ]
       }
     },
+    "/gateway/rsi/budget/resolve": {
+      "post": {
+        "operationId": "gateway.rsi.resolveBudget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "settle_uncertain",
+                      "acknowledge_overrun"
+                    ],
+                    "type": "string"
+                  },
+                  "callID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "expected": {
+                    "$ref": "#/components/schemas/RsiDeploymentRef"
+                  },
+                  "idempotencyKey": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "maxLength": 400,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "resolvedMicroUsd": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "scope": {
+                    "enum": [
+                      "global",
+                      "project"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "projectID",
+                  "expected",
+                  "idempotencyKey",
+                  "callID",
+                  "action",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiOperation"
+                }
+              }
+            },
+            "description": "Durable RSI operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "RSI resolveBudget",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.gateway.rsi.resolveBudget({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/gateway/rsi/conversations": {
       "get": {
         "operationId": "gateway.rsi.conversations",
@@ -61371,7 +61555,8 @@
                 "policy_update",
                 "asset_edit",
                 "skill_action",
-                "daemon_maintenance"
+                "daemon_maintenance",
+                "budget_resolution"
               ],
               "type": "string"
             }
@@ -61411,7 +61596,8 @@
                               "policy_update",
                               "asset_edit",
                               "skill_action",
-                              "daemon_maintenance"
+                              "daemon_maintenance",
+                              "budget_resolution"
                             ],
                             "type": "string"
                           },
@@ -62943,7 +63129,8 @@
                               "policy_update",
                               "asset_edit",
                               "skill_action",
-                              "daemon_maintenance"
+                              "daemon_maintenance",
+                              "budget_resolution"
                             ],
                             "type": "string"
                           },
@@ -63086,6 +63273,15 @@
                           "delivery": {
                             "type": "string"
                           },
+                          "finalTree": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hasInitialSessionMemory": {
+                            "type": "boolean"
+                          },
                           "initialTree": {
                             "type": [
                               "string",
@@ -63116,6 +63312,8 @@
                           "time",
                           "kind",
                           "initialTree",
+                          "finalTree",
+                          "hasInitialSessionMemory",
                           "delivery",
                           "agent"
                         ],
@@ -70744,6 +70942,189 @@
         ]
       }
     },
+    "/global/rsi/budget/resolve": {
+      "post": {
+        "operationId": "global.rsi.resolveBudget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "settle_uncertain",
+                      "acknowledge_overrun"
+                    ],
+                    "type": "string"
+                  },
+                  "callID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "expected": {
+                    "$ref": "#/components/schemas/RsiDeploymentRef"
+                  },
+                  "idempotencyKey": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "projectID": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "maxLength": 400,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "resolvedMicroUsd": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "scope": {
+                    "enum": [
+                      "global",
+                      "project"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "projectID",
+                  "expected",
+                  "idempotencyKey",
+                  "callID",
+                  "action",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiOperation"
+                }
+              }
+            },
+            "description": "Durable RSI operation"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "RSI resolveBudget",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.rsi.resolveBudget({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/rsi/conversations": {
       "get": {
         "operationId": "global.rsi.conversations",
@@ -72710,7 +73091,8 @@
                 "policy_update",
                 "asset_edit",
                 "skill_action",
-                "daemon_maintenance"
+                "daemon_maintenance",
+                "budget_resolution"
               ],
               "type": "string"
             }
@@ -72750,7 +73132,8 @@
                               "policy_update",
                               "asset_edit",
                               "skill_action",
-                              "daemon_maintenance"
+                              "daemon_maintenance",
+                              "budget_resolution"
                             ],
                             "type": "string"
                           },
@@ -74282,7 +74665,8 @@
                               "policy_update",
                               "asset_edit",
                               "skill_action",
-                              "daemon_maintenance"
+                              "daemon_maintenance",
+                              "budget_resolution"
                             ],
                             "type": "string"
                           },
@@ -74425,6 +74809,15 @@
                           "delivery": {
                             "type": "string"
                           },
+                          "finalTree": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hasInitialSessionMemory": {
+                            "type": "boolean"
+                          },
                           "initialTree": {
                             "type": [
                               "string",
@@ -74455,6 +74848,8 @@
                           "time",
                           "kind",
                           "initialTree",
+                          "finalTree",
+                          "hasInitialSessionMemory",
                           "delivery",
                           "agent"
                         ],

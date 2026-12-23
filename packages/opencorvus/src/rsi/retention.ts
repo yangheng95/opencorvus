@@ -11,15 +11,24 @@ export async function reclaimReplayWorkspaces(signal?: AbortSignal) {
   for (const item of await fs.readdir(root, { withFileTypes: true })) {
     if (signal?.aborted) return
     if (!item.isDirectory() || item.isSymbolicLink()) continue
-    const id = /^oc-replay-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-[a-zA-Z0-9]{6}$/.exec(item.name)?.[1]
-    if (!id) continue
+    const runMatch = /^oc-replay-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-[a-zA-Z0-9]{6}$/.exec(item.name)
+    const checkMatch = /^oc-replay-check-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-(?:before|after)-[a-zA-Z0-9]{6}$/.exec(
+      item.name,
+    )
+    if (!runMatch && !checkMatch) continue
     const target = path.resolve(root, item.name)
     if (path.dirname(target) !== root) continue
-    const completed = Database.use((db) =>
-      db.get(
-        sql`SELECT 1 FROM rsi_capsule_run WHERE id=${id} AND ended_ms IS NOT NULL AND state IN ('pass','fail','infra','budget','timeout','cancelled')`,
-      ),
-    )
+    const completed = runMatch
+      ? Database.use((db) =>
+          db.get(
+            sql`SELECT 1 FROM rsi_capsule_run WHERE id=${runMatch[1]!} AND ended_ms IS NOT NULL AND state IN ('pass','fail','infra','budget','timeout','cancelled')`,
+          ),
+        )
+      : Database.use((db) =>
+          db.get(
+            sql`SELECT 1 FROM rsi_operation WHERE id=${checkMatch![1]!} AND state NOT IN ('queued','running','cancelling','reconciling')`,
+          ),
+        )
     if (completed) await fs.rm(target, { recursive: true, force: true, maxRetries: 3 })
   }
 }

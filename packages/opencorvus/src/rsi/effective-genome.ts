@@ -278,12 +278,18 @@ export namespace EffectiveGenome {
 
     layer(globalTree, "global")
     layer(projectTree, "project")
+    const scopeKeyFor = (source: "global" | "project") =>
+      source === "project" && pin.projectID ? "project:" + pin.projectID : "global"
     const toolCatalog = new Set(reservedCoreToolIDs())
-    for (const id of merged.keys()) {
-      if (toolCatalog.has(id)) throw new RsiDomainError("invalid_genome")
+    for (const [id, entry] of merged.entries()) {
+      if (toolCatalog.has(id)) throw new RsiDomainError("invalid_genome", { scopeKey: scopeKeyFor(entry.source) })
       toolCatalog.add(id)
     }
-    const dependencies = InvariantVerifier.dependencies(toolCatalog, skills.values(), hooks.values())
+    const dependencies = InvariantVerifier.dependencies(
+      toolCatalog,
+      [...skills.values()].map((skill) => ({ ...skill, scopeKey: scopeKeyFor(skill.source) })),
+      [...hooks.values()].map((hook) => ({ ...hook, scopeKey: scopeKeyFor(hook.source) })),
+    )
     return {
       identity: pin,
       globalTree,

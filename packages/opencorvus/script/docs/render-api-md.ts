@@ -224,6 +224,7 @@ function evolutionSummaries(scope: "global" | "gateway") {
     "rollback": "回滚基因组版本",
     "skills": "列出已提炼和演化的技能及遥测数据",
     "skillAction": "对演化技能执行操作",
+    "resolveBudget": "审计结算不确定费用或确认超报价冻结",
   }
   return Object.fromEntries(Object.entries(actions).map(([id, summary]) => [`${scope}.rsi.${id}`, summary]))
 }

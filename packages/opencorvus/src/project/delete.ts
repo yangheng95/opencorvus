@@ -1,5 +1,6 @@
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { RsiOperationStore } from "@/rsi/operation-store"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -561,6 +562,16 @@ export async function deleteProject(
   const residue = cleanupPlan ? await cleanupCommittedProjectDeletion(cleanupPlan, { directoryAdmissions }) : []
 
   residue.push(...await FileCheckpoints.clearDeletedSessions(deletedSessionIDs))
+  GenomeTreeCache.invalidateScope("project:" + projectID)
+  const genomeRepoDir = GenomeTreeCache.repoPath("project", projectID)
+  try {
+    await fs.rm(genomeRepoDir, { recursive: true, force: true, maxRetries: 3 })
+  } catch (error) {
+    residue.push({
+      path: genomeRepoDir,
+      message: error instanceof Error ? error.message : String(error),
+    })
+  }
   return ProjectDeleteResult.parse({
     ok: true,
     status: residue.length > 0 ? "committed_with_residue" : "committed",

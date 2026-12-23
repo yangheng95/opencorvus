@@ -56,6 +56,7 @@ import {
   type ScopeRef,
   type RsiPolicyUpdateRequest,
   type RsiEvolveRequest,
+  type RsiBudgetResolveRequest,
   type RsiTier,
 } from "./types"
 
@@ -66,6 +67,63 @@ function activation(db: Database.TxOrDb, key: string, id: string) {
 }
 function tree(scope: ScopeRef, commitSha: string) {
   return Repo.readTreeSync({ ...scope, commitSha })
+}
+
+function deployedProjectCommits(db: Database.TxOrDb) {
+  return db.all<{ projectID: string; commitSha: string }>(sql`
+    SELECT p.project_id projectID, a.commit_sha commitSha
+    FROM rsi_genome_pointer p
+    JOIN rsi_activation a ON a.id=p.active_id
+    JOIN project pr ON pr.id=p.project_id
+    WHERE p.project_id IS NOT NULL AND pr.replay_run_id IS NULL AND a.commit_sha!='factory'`)
+}
+
+function warmDeployedProjectTrees() {
+  const projects = Database.use(deployedProjectCommits)
+  for (const { projectID, commitSha } of projects) {
+    GenomeTreeCache.readTreeSync({ scope: "project", projectID, commitSha })
+  }
+}
+
+export function assertGlobalProjectCompatibility(
+  db: Database.TxOrDb,
+  candidateGlobal: ReadonlyMap<string, string>,
+  activeGlobal: ReadonlyMap<string, string>,
+  modelFamily: string,
+) {
+  const delta = computeChangedAssets(activeGlobal, candidateGlobal).changed
+  if (!delta.some((item) => item.kind === "micro_tool" || item.kind === "hook" || item.kind === "skill")) return
+  const projects = deployedProjectCommits(db)
+  const factoryRevision = GenomeTreeCache.factoryRevision()
+  for (const { projectID, commitSha } of projects) {
+    const projectTree = GenomeTreeCache.readTreeSync({ scope: "project", projectID, commitSha })
+    let hasDependentAsset = false
+    for (const key of projectTree.keys()) {
+      if (key.startsWith("skills/") || key === "hooks/hooks.json" || key.startsWith("micro-tools/")) {
+        hasDependentAsset = true
+        break
+      }
+    }
+    if (!hasDependentAsset) continue
+    try {
+      EffectiveGenome.compile(candidateGlobal, projectTree, {
+        globalCommit: "candidate",
+        projectCommit: commitSha,
+        projectID,
+        modelFamily,
+        factoryRevision,
+      })
+    } catch (error) {
+      if (error instanceof RsiDomainError) {
+        throw new RsiDomainError(
+          error.code,
+          { ...error.context, scopeKey: "global", affectedProjectID: projectID },
+          `Global change breaks deployed project ${projectID}: ${error.message}`,
+        )
+      }
+      throw error
+    }
+  }
 }
 
 function activate(
@@ -98,6 +156,17 @@ function activate(
     )
       throw error
   }
+  const breaker = op.kind === "circuit_break"
+  const rollback = op.kind === "rollback" || breaker
+  if (scope.scope === "global" && !rollback && changed) {
+    const published = op.kind === "approve" ? Store.row(db, String(op.request.stagedOperationID)) : op
+    assertGlobalProjectCompatibility(
+      db,
+      destination,
+      tree(scope, prior.commit_sha),
+      typeof published.basis?.modelFamily === "string" ? published.basis.modelFamily : "general",
+    )
+  }
   Store.supersede(db, scopeKey, "revision")
   db.insert(Activation)
     .values({ id: op.id, scope_key: scopeKey, commit_sha: sha, prior_id: prior.id, recovery_id: recovery })
@@ -119,8 +188,6 @@ function activate(
   const published = op.kind === "approve" ? Store.row(db, String(op.request.stagedOperationID)) : op
   const risk = published.basis?.effectiveTier ?? changed.maxRequiredTier
   const modules = [...new Set(changed.changed.map((item) => item.kind))]
-  const breaker = op.kind === "circuit_break"
-  const rollback = op.kind === "rollback" || breaker
   const title = breaker
     ? "circuit_breaker_rollback"
     : rollback
@@ -356,12 +423,44 @@ export namespace RsiPublicationAuthority {
     if (req.automatic === true && (typeof req.maxTier !== "number" || req.maxTier > 2))
       throw new RsiDomainError("tier_exceeded")
     if (Repo.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
-    if (["cancel", "policy", "rollback", "circuit_break", "approve"].includes(op.kind)) {
+    if (["cancel", "policy", "rollback", "circuit_break", "approve", "budget_resolve"].includes(op.kind)) {
       const approvalModel = op.kind === "approve" ? await modelContext(scope) : undefined
+      if (op.kind === "approve" && scope.scope === "global") warmDeployedProjectTrees()
       return publish(ctx, "change", (db, { expected }) => {
         if (op.kind === "cancel") {
           Store.cancel(db, String(req.operationID), scopeKey)
           Store.finish(db, op, "done", "cancel_requested", { details: { operationID: req.operationID } })
+          return
+        }
+        if (op.kind === "budget_resolve") {
+          const resolveReq = req as RsiBudgetResolveRequest
+          const details =
+            resolveReq.action === "settle_uncertain"
+              ? Ledger.resolveUncertain(db, {
+                  scopeKey,
+                  callID: resolveReq.callID,
+                  resolvedMicro: resolveReq.resolvedMicroUsd,
+                  reason: resolveReq.reason,
+                  actor: "user",
+                })
+              : Ledger.acknowledgeOverrun(db, {
+                  scopeKey,
+                  callID: resolveReq.callID,
+                  reason: resolveReq.reason,
+                  actor: "user",
+                })
+          if (resolveReq.action === "settle_uncertain" && "blockingRemaining" in details && details.blockingRemaining === 0) {
+            const targetOp = Store.row(db, details.operationID)
+            if (targetOp.state === "reconciling") {
+              Store.finish(
+                db,
+                targetOp,
+                targetOp.phase === "cancelled" ? "cancelled" : "failed",
+                String(targetOp.result?.reasonCode ?? "budget_resolved"),
+              )
+            }
+          }
+          Store.finish(db, op, "done", resolveReq.action, { details })
           return
         }
         if (op.kind === "policy") {
@@ -645,6 +744,9 @@ export namespace RsiPublicationAuthority {
         assertDeployment(db, globalBase)
         Store.finish(db, op, "noop", "no_changes")
       })
+    }
+    if (scope.scope === "global") {
+      Database.use((db) => assertGlobalProjectCompatibility(db, candidate.tree, active, model.modelFamily))
     }
     ensureGenomeExpertSquadBridge()
     if (candidate.changes.effectiveModules.includes("expert_squad")) {

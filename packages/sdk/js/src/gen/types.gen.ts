@@ -6498,6 +6498,7 @@ export type RsiDomainError = {
       | "genome_budget_exhausted"
       | "operation_cost_cap_exceeded"
       | "genome_corrupt"
+      | "genome_size_limit_exceeded"
       | "sandbox_unavailable"
       | "pricing_unavailable"
       | "provider_unavailable"
@@ -18362,6 +18363,72 @@ export type GatewayRsiEditAssetResponses = {
 
 export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
 
+export type GatewayRsiResolveBudgetData = {
+  body: {
+    action: "settle_uncertain" | "acknowledge_overrun"
+    callID: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
+    resolvedMicroUsd?: number
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: never
+  url: "/gateway/rsi/budget/resolve"
+}
+
+export type GatewayRsiResolveBudgetErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiResolveBudgetError = GatewayRsiResolveBudgetErrors[keyof GatewayRsiResolveBudgetErrors]
+
+export type GatewayRsiResolveBudgetResponses = {
+  /**
+   * Durable RSI operation
+   */
+  200: RsiOperation
+}
+
+export type GatewayRsiResolveBudgetResponse = GatewayRsiResolveBudgetResponses[keyof GatewayRsiResolveBudgetResponses]
+
 export type GatewayRsiConversationsData = {
   body?: never
   path?: never
@@ -18957,6 +19024,7 @@ export type GatewayRsiLogsData = {
       | "asset_edit"
       | "skill_action"
       | "daemon_maintenance"
+      | "budget_resolution"
     limit?: number
   }
   url: "/gateway/rsi/logs"
@@ -19022,6 +19090,7 @@ export type GatewayRsiLogsResponses = {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
       correlationID: string | null
@@ -19419,6 +19488,7 @@ export type GatewayRsiOverviewResponses = {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
       correlationID: string | null
@@ -19442,6 +19512,8 @@ export type GatewayRsiOverviewResponses = {
     replaySources: Array<{
       agent: string
       delivery: string
+      finalTree: string | null
+      hasInitialSessionMemory: boolean
       initialTree: string | null
       kind: "session" | "task" | "mission"
       occurrenceID: string
@@ -22126,6 +22198,72 @@ export type GlobalRsiEditAssetResponses = {
 
 export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
 
+export type GlobalRsiResolveBudgetData = {
+  body: {
+    action: "settle_uncertain" | "acknowledge_overrun"
+    callID: string
+    expected: RsiDeploymentRef
+    idempotencyKey: string
+    projectID: string | null
+    reason: string
+    resolvedMicroUsd?: number
+    scope: "global" | "project"
+  }
+  path?: never
+  query?: never
+  url: "/global/rsi/budget/resolve"
+}
+
+export type GlobalRsiResolveBudgetErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiResolveBudgetError = GlobalRsiResolveBudgetErrors[keyof GlobalRsiResolveBudgetErrors]
+
+export type GlobalRsiResolveBudgetResponses = {
+  /**
+   * Durable RSI operation
+   */
+  200: RsiOperation
+}
+
+export type GlobalRsiResolveBudgetResponse = GlobalRsiResolveBudgetResponses[keyof GlobalRsiResolveBudgetResponses]
+
 export type GlobalRsiConversationsData = {
   body?: never
   path?: never
@@ -22720,6 +22858,7 @@ export type GlobalRsiLogsData = {
       | "asset_edit"
       | "skill_action"
       | "daemon_maintenance"
+      | "budget_resolution"
     limit?: number
   }
   url: "/global/rsi/logs"
@@ -22785,6 +22924,7 @@ export type GlobalRsiLogsResponses = {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
       correlationID: string | null
@@ -23182,6 +23322,7 @@ export type GlobalRsiOverviewResponses = {
         | "asset_edit"
         | "skill_action"
         | "daemon_maintenance"
+        | "budget_resolution"
       actor: "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
       commitSha: string | null
       correlationID: string | null
@@ -23205,6 +23346,8 @@ export type GlobalRsiOverviewResponses = {
     replaySources: Array<{
       agent: string
       delivery: string
+      finalTree: string | null
+      hasInitialSessionMemory: boolean
       initialTree: string | null
       kind: "session" | "task" | "mission"
       occurrenceID: string
