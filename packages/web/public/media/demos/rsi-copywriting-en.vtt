@@ -1,0 +1,244 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Can the next release pass on its first draft?
+
+2
+00:00:03.500 --> 00:00:06.300
+We start in the Nova Studio demo repository.
+
+3
+00:00:06.300 --> 00:00:09.867
+Each release lists its metrics,
+supported systems and limits.
+
+4
+00:00:09.867 --> 00:00:13.300
+It checks wording, title
+length, facts and sections.
+
+5
+00:00:13.300 --> 00:00:14.533
+Open Self-evolution.
+
+6
+00:00:14.533 --> 00:00:16.433
+Open the project settings.
+
+7
+00:00:16.433 --> 00:00:18.567
+Expand Developer options.
+
+8
+00:00:18.567 --> 00:00:21.333
+Defaults are 15 runs, 4 signals and 24 hours.
+
+9
+00:00:21.333 --> 00:00:24.667
+Save 2 runs, 1 signal
+and 0 hours for this demo.
+
+10
+00:00:24.667 --> 00:00:27.600
+Automatic evolution and reminders are on.
+
+11
+00:00:27.600 --> 00:00:31.133
+The rules-first pilot passed on its first try.
+
+12
+00:00:31.133 --> 00:00:35.333
+This time, draft from the facts
+alone, then run the check separately.
+
+13
+00:00:35.333 --> 00:00:38.367
+The model reads the facts
+and writes the v3.2 draft.
+
+14
+00:00:38.367 --> 00:00:41.833
+The first check returns exit code 1.
+
+15
+00:00:41.833 --> 00:00:46.833
+Both links are there. The required
+call-to-action marker is missing.
+
+16
+00:00:46.833 --> 00:00:50.433
+The fix is a level-three Next steps heading.
+
+17
+00:00:50.433 --> 00:00:54.367
+The second check passes
+with three verified figures.
+
+18
+00:00:54.367 --> 00:00:56.533
+Start a new chat in this project.
+
+19
+00:00:56.533 --> 00:01:00.200
+Only the version and file path
+change. The checks stay the same.
+
+20
+00:01:00.200 --> 00:01:03.267
+The v3.3 draft is ready for the same check.
+
+21
+00:01:03.267 --> 00:01:06.300
+The first check returns 1 again.
+
+22
+00:01:06.300 --> 00:01:10.267
+Known limitations need a section
+separate from supported systems.
+
+23
+00:01:10.267 --> 00:01:13.667
+The revision passes. Two
+recoveries are now on record.
+
+24
+00:01:13.667 --> 00:01:16.667
+Both sessions now serve
+as development evidence.
+
+25
+00:01:16.667 --> 00:01:19.467
+A skill suggestion appears in the lower right.
+
+26
+00:01:19.467 --> 00:01:22.633
+Confirm to open the live Gateway conversation.
+
+27
+00:01:22.633 --> 00:01:26.600
+No skill yet. The exit codes
+do not say what changed.
+
+28
+00:01:26.600 --> 00:01:29.133
+We add both error reports.
+
+29
+00:01:29.133 --> 00:01:33.000
+We include the actual edits
+and house rules, then resubmit.
+
+30
+00:01:33.000 --> 00:01:37.767
+The curator links both revisions
+to missing structure in the draft.
+
+31
+00:01:37.767 --> 00:01:41.633
+The new skill starts with a check
+of the rules and current facts.
+
+32
+00:01:41.633 --> 00:01:45.300
+Map each rule to a section,
+then check the completed draft.
+
+33
+00:01:45.300 --> 00:01:48.467
+The boot check passes.
+Replay has no paired cases.
+
+34
+00:01:48.467 --> 00:01:52.133
+Approval failed. We activate
+it manually in the demo only.
+
+35
+00:01:52.133 --> 00:01:54.933
+After restart, the project
+lists the new skill.
+
+36
+00:01:54.933 --> 00:01:58.200
+It is active, pending evaluation,
+with rollback available.
+
+37
+00:01:58.200 --> 00:02:01.400
+Open the commit to inspect the new skill file.
+
+38
+00:02:01.400 --> 00:02:06.667
+Avoid banned phrases, verify figures,
+list limits and include both links.
+
+39
+00:02:06.667 --> 00:02:09.700
+Built-in tool changes remain disabled.
+
+40
+00:02:09.700 --> 00:02:14.267
+A new chat asks only for
+the v3.4 draft and a check.
+
+41
+00:02:14.267 --> 00:02:18.300
+The first tool call loads
+the new project skill.
+
+42
+00:02:18.300 --> 00:02:20.667
+Open the tool card to check the name.
+
+43
+00:02:20.667 --> 00:02:23.733
+The skill calls for fresh
+facts for each release.
+
+44
+00:02:23.733 --> 00:02:27.267
+Plan the limitations and
+action links before drafting.
+
+45
+00:02:27.267 --> 00:02:31.300
+The model reads the rules,
+release facts and project scripts.
+
+46
+00:02:31.300 --> 00:02:34.867
+With three figures checked,
+it writes the draft once.
+
+47
+00:02:34.867 --> 00:02:37.867
+There is just one checker invocation.
+
+48
+00:02:37.867 --> 00:02:39.933
+Open the output from that run.
+
+49
+00:02:39.933 --> 00:02:44.400
+Exit code 0. No banned phrases,
+three verified facts and no rewrites.
+
+50
+00:02:44.400 --> 00:02:47.333
+Open the finished announcement.
+
+51
+00:02:47.333 --> 00:02:52.633
+Startup takes 1.2 seconds. Sync takes
+240 ms. There are 60 free exports a month.
+
+52
+00:02:52.633 --> 00:02:57.633
+Shared projects keep 30 days
+of history. Both links follow.
+
+53
+00:02:57.633 --> 00:03:05.633
+Two drafts needed edits. Both v3.4 and the
+rules-first pilot passed on the first try.

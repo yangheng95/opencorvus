@@ -63,5 +63,7 @@ import `bun:sqlite`. Node can build the static site but cannot serve those devel
 The homepage leads with a video-first hero (`OcLanding.astro`, embedding the YouTube product film via
 a click-to-play `youtube-nocookie.com` facade with local poster `/media/showcase/home-rsi-video-poster.png`
 and chapter jump pills) followed by `OcCaseGallery.astro` (`src/content/case-gallery.ts`) showcasing
-interactive live deliverables without heavy architecture prose. Detailed technical stories and
-benchmarks live under `/blog/` and `/docs/`.
+five 3-minute real self-evolution (RSI) video demos (Engineering, Copywriting, Office & Ops, Research,
+and K-Line Investing) served from `public/media/demos/` with native HTML5 video, chapter seeking, and
+bilingual WebVTT captions. Detailed technical stories, archived outputs, and benchmarks live under
+`/blog/` and `/docs/`.

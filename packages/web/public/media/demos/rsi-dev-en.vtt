@@ -1,0 +1,214 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Can this release pass on the first try?
+
+2
+00:00:03.500 --> 00:00:08.533
+The repository starts with two migrations.
+
+3
+00:00:08.533 --> 00:00:13.833
+No project skills yet.
+Open the project learning settings.
+
+4
+00:00:13.833 --> 00:00:17.067
+Defaults: 15 runs, 4 signals and 24 hours.
+
+5
+00:00:17.067 --> 00:00:22.900
+For this demo, use 2 runs,
+1 signal and a zero-hour window.
+
+6
+00:00:22.900 --> 00:00:27.633
+Enable automatic checks.
+Keep manual approval on.
+
+7
+00:00:27.633 --> 00:00:33.133
+Migration 003 adds an audit table.
+This demo project calls for a preflight.
+
+8
+00:00:33.133 --> 00:00:35.167
+The npm command runs the Node verifier.
+
+9
+00:00:35.167 --> 00:00:41.533
+Open the tool output to see which script ran
+and why it returned exit code 1.
+
+10
+00:00:41.533 --> 00:00:46.267
+Migration 003 is missing from the manifest.
+The latest entry is 002. No bundle yet.
+
+11
+00:00:46.267 --> 00:00:48.700
+Update all four files and check again.
+
+12
+00:00:48.700 --> 00:00:54.167
+All three migrations match. v2.4.0 passes.
+Start a new chat for the next release.
+
+13
+00:00:54.167 --> 00:00:59.333
+Add a refund ledger for v2.4.1.
+
+14
+00:00:59.333 --> 00:01:05.100
+Preflight exits with code 1 again.
+Both lists are missing migration 004.
+
+15
+00:01:05.100 --> 00:01:08.600
+Update the migration list and its digest.
+
+16
+00:01:08.600 --> 00:01:12.600
+The check passes. OpenCorvus now has
+two recorded recoveries.
+
+17
+00:01:12.600 --> 00:01:18.433
+We link both sessions as evidence
+in the demo database. A suggestion appears.
+
+18
+00:01:18.433 --> 00:01:24.167
+Hover to see the numbers.
+Open the project details from the pop-up.
+
+19
+00:01:24.167 --> 00:01:26.767
+Limit the proposed changes to skills.
+
+20
+00:01:26.767 --> 00:01:31.500
+The gateway initially finds
+too little evidence for a new skill.
+
+21
+00:01:31.500 --> 00:01:33.967
+Exit codes alone cannot explain the fix.
+
+22
+00:01:33.967 --> 00:01:38.200
+We supply both errors and describe
+what changed in the four files.
+
+23
+00:01:38.200 --> 00:01:43.500
+The gateway proposes a skill to sync
+migration data before validation.
+
+24
+00:01:43.500 --> 00:01:46.833
+Rebuild the list from the files on disk.
+
+25
+00:01:46.833 --> 00:01:50.300
+The skill is created.
+The candidate passes its boot check.
+
+26
+00:01:50.300 --> 00:01:53.333
+There is too little replay evidence
+for approval.
+
+27
+00:01:53.333 --> 00:01:55.867
+We activate d54358e2 manually
+in the demo database only.
+
+28
+00:01:55.867 --> 00:01:58.467
+The skill appears after a restart.
+
+29
+00:01:58.467 --> 00:02:00.767
+Open the changes from the version history.
+
+30
+00:02:00.767 --> 00:02:04.467
+The new SKILL.md defines the procedure
+and when to use it.
+
+31
+00:02:04.467 --> 00:02:08.433
+Sort migration names and derive
+the current list and digest.
+
+32
+00:02:08.433 --> 00:02:11.867
+Sync all four release files.
+Then verify the bundle independently.
+
+33
+00:02:11.867 --> 00:02:14.467
+The history includes a rollback option.
+
+34
+00:02:14.467 --> 00:02:17.500
+Built-in tools remain protected by default.
+
+35
+00:02:17.500 --> 00:02:22.100
+The v2.5.0 request mentions migration 005
+but does not name a skill.
+
+36
+00:02:22.100 --> 00:02:25.767
+The first tool call loads
+the project release skill.
+
+37
+00:02:25.767 --> 00:02:29.400
+Open the procedure from the active commit.
+
+38
+00:02:29.400 --> 00:02:33.767
+Preflight still exits with code 1.
+The checks pass after the update.
+
+39
+00:02:33.767 --> 00:02:37.000
+The same setup gives the same result again.
+
+40
+00:02:37.000 --> 00:02:43.033
+For comparison, we remove the extra
+preflight instruction and keep final checks.
+
+41
+00:02:43.033 --> 00:02:46.333
+Restore the four v2.4.1 files,
+keep 005 and start a fresh chat.
+
+42
+00:02:46.333 --> 00:02:50.233
+Same request. The assistant loads the skill
+and checks the migration list first.
+
+43
+00:02:50.233 --> 00:02:57.900
+Review the version, manifest,
+latest migration and release bundle.
+
+44
+00:02:57.900 --> 00:03:00.167
+One patch, then three successful checks.
+
+45
+00:03:00.167 --> 00:03:04.167
+This time the first check passes.
+All five migrations are in sync.
+
+46
+00:03:04.167 --> 00:03:12.167
+Only the run without preflight passed on the first try.
+We cannot credit the skill alone.

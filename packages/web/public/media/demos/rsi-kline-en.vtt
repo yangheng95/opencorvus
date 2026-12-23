@@ -1,0 +1,231 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Two drafts fail. Will the
+next chart appear in chat?
+
+2
+00:00:03.500 --> 00:00:07.433
+The project holds three simulated
+data sets and an audit script.
+
+3
+00:00:07.433 --> 00:00:10.633
+Each has 120 daily bars
+with prices and volume.
+
+4
+00:00:10.633 --> 00:00:13.700
+Open the learning panel for this project.
+
+5
+00:00:13.700 --> 00:00:16.867
+Automatic learning and
+proactive alerts are on.
+
+6
+00:00:16.867 --> 00:00:20.300
+Defaults are 15 turns, 4 signals and 24 hours.
+
+7
+00:00:20.300 --> 00:00:24.467
+For this demo, set 2 turns,
+1 signal and zero wait.
+
+8
+00:00:24.467 --> 00:00:28.900
+Backtest a 5/20-day moving
+average crossover on 600519.
+
+9
+00:00:28.900 --> 00:00:32.500
+11.70% gross with zero
+fees. The audit exits 1.
+
+10
+00:00:32.500 --> 00:00:36.067
+Three round trips need six fills,
+each with signal and execution dates.
+
+11
+00:00:36.067 --> 00:00:39.633
+The 120-bar payload for
+the inline chart is missing.
+
+12
+00:00:39.633 --> 00:00:43.200
+Recalculate with 5 basis
+points on buys and 15 on sells.
+
+13
+00:00:43.200 --> 00:00:47.033
+The revision passes with an 11.03% net return.
+
+14
+00:00:47.033 --> 00:00:50.167
+The files are ready. The
+reply still has no chart.
+
+15
+00:00:50.167 --> 00:00:52.733
+Start a fresh chat for the second symbol.
+
+16
+00:00:52.733 --> 00:00:55.467
+Draft first, then audit 300750.
+
+17
+00:00:55.467 --> 00:00:58.900
+The draft returns 9.21%.
+The first audit fails again.
+
+18
+00:00:58.900 --> 00:01:02.633
+Fills are grouped again. The first
+buy should use the next open, 186.46.
+
+19
+00:01:02.633 --> 00:01:05.833
+This draft also lacks the inline chart data.
+
+20
+00:01:05.833 --> 00:01:10.367
+Fractional positions and the
+specified fees pass the audit.
+
+21
+00:01:10.367 --> 00:01:14.000
+Net return is 9.50%. The reply
+still gives text without a chart.
+
+22
+00:01:14.000 --> 00:01:18.033
+Two recoveries are recorded. Both
+requests are linked as evidence.
+
+23
+00:01:18.033 --> 00:01:21.367
+A prompt suggests turning the
+repeated work into a skill.
+
+24
+00:01:21.367 --> 00:01:24.333
+Confirm to open the live Gateway conversation.
+
+25
+00:01:24.333 --> 00:01:27.833
+Exit codes alone do not explain the repairs.
+
+26
+00:01:27.833 --> 00:01:32.133
+I add the two diagnoses and ask
+for an inline chart after a pass.
+
+27
+00:01:32.133 --> 00:01:36.300
+The Curator identifies shared
+gaps in fills and costs.
+
+28
+00:01:36.300 --> 00:01:40.467
+The Crystallizer writes kline-audit.
+
+29
+00:01:40.467 --> 00:01:44.733
+Both replay groups show 0/0. Approval
+is denied for lack of evidence.
+
+30
+00:01:44.733 --> 00:01:48.867
+After the boot check, I activate
+it only in the isolated demo.
+
+31
+00:01:48.867 --> 00:01:52.167
+The commit adds a project skill.
+
+32
+00:01:52.167 --> 00:01:56.567
+Confirm at the close. Trade at the next open.
+
+33
+00:01:56.567 --> 00:02:01.167
+Step seven calls for the
+full chart in the same turn.
+
+34
+00:02:01.167 --> 00:02:06.167
+One request for a review, a backtest
+without look-ahead and an inline chart.
+
+35
+00:02:06.167 --> 00:02:10.567
+The very first tool loads
+kline-audit without being asked.
+
+36
+00:02:10.567 --> 00:02:14.133
+The model also consulted the 300750 script.
+
+37
+00:02:14.133 --> 00:02:18.833
+Before the audit, it corrects the text.
+The close is above the 60-day average.
+
+38
+00:02:18.833 --> 00:02:24.333
+The first audit exits 0. All six
+fills use the next trading day's open.
+
+39
+00:02:24.333 --> 00:02:28.133
+After a final check, the chart
+appears in the same chat turn.
+
+40
+00:02:28.133 --> 00:02:33.333
+The summary below shows two wins
+and one loss in three round trips.
+
+41
+00:02:33.333 --> 00:02:35.900
+All 120 candles, with volume below.
+
+42
+00:02:35.900 --> 00:02:38.700
+April 1 crossover. Buy at 200.57 on April 2.
+
+43
+00:02:38.700 --> 00:02:41.867
+Volume jumps to 90,099,200 on April 3.
+
+44
+00:02:41.867 --> 00:02:45.833
+The May 15 bearish cross leads
+to a sale at 227.27 on May 16.
+
+45
+00:02:45.833 --> 00:02:49.600
+The open, high, low and
+close follow the crosshair.
+
+46
+00:02:49.600 --> 00:02:53.600
+On July 18, a long green candle
+lines up with a volume spike.
+
+47
+00:02:53.600 --> 00:02:57.000
+The last sale is at the
+August 14 open of 232.49.
+
+48
+00:02:57.000 --> 00:03:00.667
+Move out for the latest values.
+Fit the full series in view.
+
+49
+00:03:00.667 --> 00:03:08.667
+Two revisions, then a first-pass audit and an inline chart.
+Manual demo activation. Simulated data, not investment advice.

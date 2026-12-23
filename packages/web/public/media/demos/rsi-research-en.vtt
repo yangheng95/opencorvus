@@ -1,0 +1,237 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Can every figure be traced to a source line?
+
+2
+00:00:03.500 --> 00:00:05.933
+Open the eval-research-brief project.
+
+3
+00:00:05.933 --> 00:00:08.800
+Three simulated logs
+share one citation checker.
+
+4
+00:00:08.800 --> 00:00:12.600
+Warm and cold runs use
+different timing windows.
+
+5
+00:00:12.600 --> 00:00:14.933
+The checker reads each cited line.
+
+6
+00:00:14.933 --> 00:00:17.633
+Open the project learning panel.
+
+7
+00:00:17.633 --> 00:00:21.800
+Learning starts at 15 runs,
+4 signals and 24 hours.
+
+8
+00:00:21.800 --> 00:00:25.967
+Save 2 runs, 1 signal
+and 0 hours for this demo.
+
+9
+00:00:25.967 --> 00:00:29.600
+Draft a cache brief from
+the log, then check it.
+
+10
+00:00:29.600 --> 00:00:32.933
+The first citation check exits with code 1.
+
+11
+00:00:32.933 --> 00:00:36.767
+Throughput and memory
+figures lack line references.
+
+12
+00:00:36.767 --> 00:00:40.467
+The limits table and evidence
+ledger are missing too.
+
+13
+00:00:40.467 --> 00:00:44.633
+The ledger says 40. Only
+38 distinct lines match.
+
+14
+00:00:44.633 --> 00:00:48.967
+Correcting the count clears the third check.
+
+15
+00:00:48.967 --> 00:00:51.433
+New chat, long-context quantization.
+
+16
+00:00:51.433 --> 00:00:54.133
+Same checker, new source log.
+
+17
+00:00:54.133 --> 00:00:58.000
+Three cited lines explain the
+data but contain no figures.
+
+18
+00:00:58.000 --> 00:01:01.433
+The recheck passes alongside two Git commands.
+
+19
+00:01:01.433 --> 00:01:05.633
+32 lines match. The chained
+command yields no recovery signal.
+
+20
+00:01:05.633 --> 00:01:09.433
+Repeat in a fresh chat with standalone checks.
+
+21
+00:01:09.433 --> 00:01:13.867
+Two citations are misplaced.
+The ledger count is off.
+
+22
+00:01:13.867 --> 00:01:17.033
+Separate figures from notes
+and move the citations.
+
+23
+00:01:17.033 --> 00:01:20.900
+The standalone recheck
+matches all 33 source lines.
+
+24
+00:01:20.900 --> 00:01:24.667
+Two real recoveries are
+linked in the demo database.
+
+25
+00:01:24.667 --> 00:01:27.800
+A skill suggestion appears at bottom right.
+
+26
+00:01:27.800 --> 00:01:31.033
+Confirm to open the live gateway conversation.
+
+27
+00:01:31.033 --> 00:01:35.033
+No proposal yet. Exit codes
+alone cannot explain the fix.
+
+28
+00:01:35.033 --> 00:01:40.133
+We add the actual diagnostics and corrections.
+
+29
+00:01:40.133 --> 00:01:44.300
+The Curator identifies a shared
+need for line-level evidence.
+
+30
+00:01:44.300 --> 00:01:48.000
+The Crystallizer encodes
+citations, limits and deduplication.
+
+31
+00:01:48.000 --> 00:01:51.233
+The new skill is research-citations.
+
+32
+00:01:51.233 --> 00:01:56.233
+Replay has no cases. Approval
+fails. We activate only in the demo.
+
+33
+00:01:56.233 --> 00:01:59.667
+The project lists the skill
+as active, pending evaluation.
+
+34
+00:01:59.667 --> 00:02:03.267
+Open the Git diff for the new skill file.
+
+35
+00:02:03.267 --> 00:02:06.267
+Deduplicate, write the brief,
+then check it separately.
+
+36
+00:02:06.267 --> 00:02:09.667
+History offers rollback and
+the original conversation.
+
+37
+00:02:09.667 --> 00:02:13.600
+Scroll back to the
+evidence, decision and model.
+
+38
+00:02:13.600 --> 00:02:16.167
+Start a fresh project chat.
+
+39
+00:02:16.167 --> 00:02:19.767
+The prompt names the unseen log
+and asks for a verified brief.
+
+40
+00:02:19.767 --> 00:02:23.400
+The model calls the skill
+first, without being asked.
+
+41
+00:02:23.400 --> 00:02:26.800
+The tool output confirms
+the new project skill.
+
+42
+00:02:26.800 --> 00:02:30.000
+The reader preserves the
+original line numbers.
+
+43
+00:02:30.000 --> 00:02:34.000
+Line 19 covers retrieval.
+Line 27 covers code repair.
+
+44
+00:02:34.000 --> 00:02:37.500
+The draft compares four benchmarks separately.
+
+45
+00:02:37.500 --> 00:02:40.200
+Each result points to a source line.
+
+46
+00:02:40.200 --> 00:02:45.033
+Routing lifts retrieval to 90.25%
+but cuts code repair to 70.75%.
+
+47
+00:02:45.033 --> 00:02:48.933
+The limits table keeps the
+conflicting results separate.
+
+48
+00:02:48.933 --> 00:02:53.267
+Before the first check,
+deduplication corrects 47 to 46.
+
+49
+00:02:53.267 --> 00:02:56.933
+The ledger counts distinct source lines.
+
+50
+00:02:56.933 --> 00:03:02.900
+All 46 lines match on the
+first run. No later edits.
+
+51
+00:03:02.900 --> 00:03:10.900
+Both topics failed first. The new brief passed.
+Only citations and numbers were checked.

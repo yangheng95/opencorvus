@@ -11,18 +11,20 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
     <div class="case-header">
-      <p class="oc-eyebrow">{zh ? "真实案例 · 点开即验" : "Real Outputs · Try Live"}</p>
+      <p class="oc-eyebrow">{zh ? "五大领域 · 3 分钟自进化实录" : "5 Domains · 3-Minute Self-Evolution Demos"}</p>
       <h2 class="oc-text-h1 oc-cjk-spacing">
-        {zh ? "不止会聊天，直接交出能打开、能交互的成品" : "Not just chat replies — finished work you can open and run"}
+        {zh
+          ? "从第一次踩坑，到自己长出技能与专家团一次过关"
+          : "Watch OpenCorvus turn real mistakes into reusable skills and squads"}
       </h2>
       <p class="oc-text-body oc-text-description case-lead">
         {zh
-          ? "以下三套公开成品全部由 OpenCorvus 从零制作并自查交付，不需要部署环境，点开即可直接体验或下载。"
-          : "Three real deliverables built and checked end-to-end by OpenCorvus. Click straight in to try or download."}
+          ? "覆盖软件开发、营销文案、Office 办公、深度研究与 K 线投资五大真实模拟项目。每部约 3 分钟完整实拍：调低观察窗、两次真实校验报错与返工、主动提醒与 Gateway 流式进化、新任务首次过关。"
+          : "Five full 3-minute live recordings across Engineering, Copywriting, Office & Ops, Research, and K-Line Investing—showing lowered learning thresholds, real audit failures, Gateway skill/squad creation, and first-try execution on unseen tasks."}
       </p>
     </div>
 
-    <div class="case-tabs" role="tablist" aria-label={zh ? "选择真实案例" : "Choose a live case"}>
+    <div class="case-tabs" role="tablist" aria-label={zh ? "选择自进化演示领域" : "Choose a self-evolution domain"}>
       {cases.map((entry, index) => (
         <button
           type="button"
@@ -33,7 +35,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
           tabindex={index === 0 ? 0 : -1}
           data-case-tab={entry.id}
         >
-          <em class="case-badge">{entry.category}</em>
+          <span class="case-tab-top">
+            <em class="case-badge">{entry.mechanism}</em>
+            <span class="case-tab-dur">{entry.duration}</span>
+          </span>
           <span class="case-tab-title">{entry.tabTitle}</span>
           <small>{entry.tabHint}</small>
         </button>
@@ -51,82 +56,77 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         data-active={index === 0 ? "true" : "false"}
       >
         <div class="case-panel-head">
+          <div class="case-panel-meta">
+            <span class="case-meta-chip case-meta-chip--accent">{entry.domain} · {entry.mechanism}</span>
+            <span class="case-meta-chip">{entry.workspace}</span>
+            <span class="case-meta-chip case-meta-chip--mono">
+              {entry.assetKind}: {entry.assetName} · {entry.commitShort}
+            </span>
+            <span class="case-meta-chip case-meta-chip--mono">
+              1080p · {entry.duration} · {zh ? "中英字幕" : "EN / ZH CC"}
+            </span>
+          </div>
+
           <div class="case-panel-copy">
             <h3 class="case-panel-title oc-cjk-spacing">{entry.title}</h3>
             <p class="case-panel-summary">{entry.summary}</p>
           </div>
+        </div>
 
-          <div class="case-stage-actions">
-            {entry.actions.map((action) => (
-              <a
-                class:list={["case-action-btn", action.primary ? "case-action-btn--primary" : "case-action-btn--secondary"]}
-                href={action.href.startsWith("/") ? `${base}${action.href}` : action.href}
-                target={action.external ? "_blank" : undefined}
-                rel={action.external ? "noopener" : undefined}
-              >
-                {action.label} {action.external ? "↗" : "→"}
-              </a>
-            ))}
+        <div class="case-video-stage" data-demo-player>
+          <div class="case-video-frame">
+            <video
+              class="case-video-el"
+              controls
+              playsinline
+              preload="metadata"
+              poster={`${base}${entry.video.poster}`}
+              aria-label={entry.video.ariaLabel}
+              data-demo-video
+            >
+              <source src={`${base}${entry.video.src}`} type="video/mp4" />
+              <track
+                kind="captions"
+                srclang="zh-CN"
+                label="简体中文"
+                src={`${base}${entry.video.zhTrack}`}
+                default={zh ? true : undefined}
+              />
+              <track
+                kind="captions"
+                srclang="en"
+                label="English"
+                src={`${base}${entry.video.enTrack}`}
+                default={!zh ? true : undefined}
+              />
+            </video>
+          </div>
+
+          <div class="case-video-bar">
+            <div
+              class="case-video-chapters"
+              role="group"
+              aria-label={zh ? `${entry.domain}视频章节快速跳转` : `${entry.domain} demo chapters`}
+            >
+              {entry.video.chapters.map((chapter, cIdx) => (
+                <button
+                  type="button"
+                  class="case-chapter-pill"
+                  data-demo-chapter
+                  data-seconds={String(chapter.seconds)}
+                  data-active={cIdx === 0 ? "true" : "false"}
+                >
+                  <span class="case-chapter-time">{chapter.time}</span>
+                  <span>{chapter.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {entry.showcase.length > 0 && (
-          <div class="case-stage" data-case-stage>
-            {entry.showcase.length > 1 && (
-              <div class="case-stage-bar" role="tablist" aria-label={zh ? "切换界面视角" : "Switch capture view"}>
-                {entry.showcase.map((view, vIdx) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    class="case-stage-pill"
-                    id={`capture-tab-${entry.id}-${view.id}`}
-                    aria-controls={`capture-${entry.id}-${view.id}`}
-                    tabindex={vIdx === 0 ? 0 : -1}
-                    data-stage-tab={view.id}
-                    aria-selected={vIdx === 0 ? "true" : "false"}
-                  >
-                    {view.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {entry.showcase.map((view, vIdx) => {
-              const targetHref = view.href ? (view.href.startsWith("/") ? `${base}${view.href}` : view.href) : `${base}${view.image[locale]}`
-              return (
-                <figure
-                  class="case-stage-figure"
-                  role={entry.showcase.length>1 ? "tabpanel" : undefined}
-                  id={`capture-${entry.id}-${view.id}`}
-                  aria-labelledby={entry.showcase.length>1 ? `capture-tab-${entry.id}-${view.id}` : undefined}
-                  data-stage-view={view.id}
-                  data-active={vIdx === 0 ? "true" : "false"}
-                >
-                  <a class="case-stage-link" href={targetHref} target="_blank" rel="noopener">
-                    <img
-                      src={`${base}${view.image[locale]}`}
-                      alt={view.alt}
-                      width="1440"
-                      height="900"
-                      loading={index === 0 && vIdx === 0 ? "eager" : "lazy"}
-                      decoding="async"
-                    />
-                  </a>
-                  <figcaption>
-                    <span>{view.caption}</span>
-                    <a class="oc-link" href={targetHref} target="_blank" rel="noopener">
-                      {view.hrefLabel ?? (zh ? "打开体验" : "Open live")} ↗
-                    </a>
-                  </figcaption>
-                </figure>
-              )
-            })}
-          </div>
-        )}
-
         <div class="case-highlights">
-          {entry.highlights.map((item) => (
-            <div class="case-highlight-cell">
+          {entry.contrast.map((item) => (
+            <div class={`case-highlight-cell case-highlight-cell--${item.tone}`}>
               <strong class="case-highlight-label">{item.label}</strong>
               <p class="case-highlight-text">{item.text}</p>
             </div>
@@ -134,16 +134,28 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         </div>
 
         <div class="case-panel-foot">
-          <a class="oc-link oc-text-xs" href={entry.storyHref.startsWith("/") ? `${base}${entry.storyHref}` : entry.storyHref}>
-            {entry.storyLabel} ↗
+          <a
+            class="oc-link oc-text-xs"
+            href={entry.primaryLink.href.startsWith("/") ? `${base}${entry.primaryLink.href}` : entry.primaryLink.href}
+          >
+            {entry.primaryLink.label} ↗
           </a>
           <span class="case-foot-sep" aria-hidden="true">·</span>
-          <a class="oc-link oc-text-xs" href={entry.archiveHref.startsWith("/") ? `${base}${entry.archiveHref}` : entry.archiveHref}>
-            {entry.archiveLabel} ↗
+          <a
+            class="oc-link oc-text-xs"
+            href={entry.secondaryLink.href.startsWith("/") ? `${base}${entry.secondaryLink.href}` : entry.secondaryLink.href}
+          >
+            {entry.secondaryLink.label} ↗
           </a>
         </div>
       </article>
     ))}
+
+    <p class="case-disclosure oc-text-xs oc-text-description">
+      {zh
+        ? "实录说明：全部 5 段视频均在隔离演示工作区运行真实模型调用（openai/gpt-6.1-sol），仅将演示环境的触发阈值调低至 2 轮 / 1 信号 / 0 小时（产品默认仍为 15 轮 / 4 信号 / 24 小时）；因 Windows 环境缺少 Linux bubblewrap 沙箱，经启动校验的真实 Git 提交仅在各隔离演示库中手动激活以演示完整闭环。模拟项目与行情数据仅用于功能演示。"
+        : "Recording note: All 5 demos run live openai/gpt-6.1-sol calls inside isolated project workspaces with demo thresholds lowered to 2 runs / 1 signal / 0h (product defaults remain 15 runs / 4 signals / 24h). Because Windows lacks Linux bubblewrap for formal 120-run replay, smoke-booted Git commits were activated inside each isolated demo database to verify end-to-end execution. Project datasets and market series are synthetic."}
+    </p>
   </div>
 </section>
 
@@ -160,17 +172,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 
   .case-lead {
     margin: var(--oc-space-1) 0 0;
-    max-width: 62ch;
+    max-width: 72ch;
   }
 
   .case-tabs {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--oc-space-3);
     margin-block: var(--oc-space-6) var(--oc-space-5);
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1080px) {
+    .case-tabs {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 680px) {
     .case-tabs {
       grid-template-columns: 1fr;
     }
@@ -181,7 +199,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     flex-direction: column;
     gap: 6px;
     text-align: left;
-    padding: var(--oc-space-4);
+    padding: 14px 15px;
     border: 1px solid var(--oc-color-border-default);
     border-radius: var(--oc-radius-panel);
     background: var(--oc-color-bg-surface-raised);
@@ -201,11 +219,18 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     box-shadow: inset 0 0 0 1px var(--oc-color-text-primary);
   }
 
+  .case-tab-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .case-badge {
     font-style: normal;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.015em;
     color: #059669;
   }
 
@@ -213,16 +238,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     color: #34d399;
   }
 
+  .case-tab-dur {
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    color: var(--oc-color-text-description);
+    white-space: nowrap;
+  }
+
   .case-tab-title {
     font-size: 15.5px;
     font-weight: 650;
-    line-height: 1.35;
+    line-height: 1.3;
   }
 
   .case-tabs small {
     margin-top: auto;
     padding-top: 2px;
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 1.45;
     color: var(--oc-color-text-description);
   }
@@ -245,7 +277,44 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   .case-panel-head {
     display: flex;
     flex-direction: column;
-    gap: var(--oc-space-4);
+    gap: var(--oc-space-3);
+  }
+
+  .case-panel-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .case-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: var(--oc-radius-pill);
+    border: 1px solid var(--oc-color-border-subtle);
+    background: var(--oc-color-bg-surface-3);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .case-meta-chip--accent {
+    border-color: rgba(16, 185, 129, 0.28);
+    background: rgba(16, 185, 129, 0.1);
+    color: #047857;
+    font-weight: 600;
+  }
+
+  :global(:root[data-theme="dark"]) .case-meta-chip--accent {
+    border-color: rgba(52, 211, 153, 0.3);
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+  }
+
+  .case-meta-chip--mono {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
   }
 
   .case-panel-copy {
@@ -265,65 +334,74 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 
   .case-panel-summary {
     margin: 0;
-    max-width: 76ch;
-    font-size: 15px;
+    max-width: 82ch;
+    font-size: 14.5px;
     line-height: 1.68;
     color: var(--oc-color-text-secondary);
   }
 
-  .case-stage-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--oc-space-2);
-  }
-
-  .case-action-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 9px 16px;
-    border-radius: var(--oc-radius-pill);
-    font-size: 13.5px;
-    font-weight: 600;
-    text-decoration: none;
-    border: 1px solid var(--oc-color-border-default);
-    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
-  }
-
-  .case-action-btn--primary {
-    background: var(--oc-btn-primary-bg);
-    color: var(--oc-btn-primary-text);
-    border-color: var(--oc-btn-primary-bg);
-  }
-
-  .case-action-btn--primary:hover {
-    opacity: 0.92;
-  }
-
-  .case-action-btn--secondary {
-    background: var(--oc-color-bg-overlay);
-    color: var(--oc-color-text-primary);
-  }
-
-  .case-action-btn--secondary:hover {
-    border-color: var(--oc-color-border-strong);
-    background: var(--oc-color-bg-hover);
-  }
-
-  .case-stage {
+  .case-video-stage {
     display: flex;
     flex-direction: column;
     gap: var(--oc-space-3);
   }
 
-  .case-stage-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+  .case-video-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--oc-radius-panel);
+    overflow: hidden;
+    border: 1px solid var(--oc-color-border-default);
+    background: #0d1014;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.05),
+      0 16px 40px rgba(15, 23, 42, 0.1);
   }
 
-  .case-stage-pill {
-    padding: 6px 13px;
+  :global(:root[data-theme="dark"]) .case-video-frame {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 18px 46px rgba(0, 0, 0, 0.48);
+  }
+
+  .case-video-el {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #0d1014;
+  }
+
+  .case-video-el::cue {
+    font-family: var(--oc-font-body);
+    font-size: clamp(14px, 1.35vw, 18px);
+    line-height: 1.45;
+    color: #f8fafc;
+    background-color: rgba(13, 16, 20, 0.78);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+
+  .case-video-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--oc-space-2);
+  }
+
+  .case-video-chapters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .case-chapter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
     border-radius: var(--oc-radius-pill);
     border: 1px solid var(--oc-color-border-default);
     background: var(--oc-color-bg-surface-3);
@@ -335,54 +413,22 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
-  .case-stage-pill:hover {
-    border-color: var(--oc-color-border-strong);
+  .case-chapter-pill:hover,
+  .case-chapter-pill[data-active="true"] {
+    border-color: var(--oc-color-text-primary);
     color: var(--oc-color-text-primary);
+    background: var(--oc-color-bg-overlay);
   }
 
-  .case-stage-pill[aria-selected="true"] {
-    background: var(--oc-color-bg-contrast);
-    color: var(--oc-color-text-inverse);
-    border-color: var(--oc-color-bg-contrast);
+  .case-chapter-time {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #059669;
   }
 
-  [data-stage-ready] .case-stage-figure[data-active="false"] {
-    display: none;
-  }
-
-  .case-stage-figure {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-2);
-  }
-
-  .case-stage-link {
-    display: block;
-    border-radius: var(--oc-radius-panel);
-    overflow: hidden;
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-3);
-  }
-
-  .case-stage-link img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
-    object-position: top center;
-  }
-
-  .case-stage-figure figcaption {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--oc-space-3);
-    font-size: 13px;
-    line-height: 1.55;
-    color: var(--oc-color-text-description);
+  :global(:root[data-theme="dark"]) .case-chapter-time {
+    color: #34d399;
   }
 
   .case-highlights {
@@ -404,7 +450,32 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     padding: var(--oc-space-4);
     border-radius: var(--oc-radius-panel);
     border: 1px solid var(--oc-color-border-subtle);
+    border-top-width: 2.5px;
     background: var(--oc-color-bg-surface-3);
+  }
+
+  .case-highlight-cell--before {
+    border-top-color: #d97706;
+  }
+
+  .case-highlight-cell--evolved {
+    border-top-color: #0d9488;
+  }
+
+  .case-highlight-cell--after {
+    border-top-color: #059669;
+  }
+
+  :global(:root[data-theme="dark"]) .case-highlight-cell--before {
+    border-top-color: #f59e0b;
+  }
+
+  :global(:root[data-theme="dark"]) .case-highlight-cell--evolved {
+    border-top-color: #2dd4bf;
+  }
+
+  :global(:root[data-theme="dark"]) .case-highlight-cell--after {
+    border-top-color: #34d399;
   }
 
   .case-highlight-label {
@@ -416,7 +487,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   .case-highlight-text {
     margin: 0;
     font-size: 13.5px;
-    line-height: 1.6;
+    line-height: 1.62;
     color: var(--oc-color-text-secondary);
   }
 
@@ -432,13 +503,74 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   .case-foot-sep {
     color: var(--oc-color-text-description);
   }
+
+  .case-disclosure {
+    margin: var(--oc-space-4) 0 0;
+    line-height: 1.6;
+  }
 </style>
 
 <script>
-  import {bindTabs} from "../lib/tabs"
+  import { bindTabs } from "../lib/tabs"
+
   for (const gallery of document.querySelectorAll<HTMLElement>("[data-case-gallery]")) {
     gallery.setAttribute("data-gallery-ready", "")
-    for (const stage of gallery.querySelectorAll("[data-case-stage]")) stage.setAttribute("data-stage-ready","")
-    for (const list of gallery.querySelectorAll<HTMLElement>('[role="tablist"]')) bindTabs(list)
+    const tablist = gallery.querySelector<HTMLElement>('[role="tablist"]')
+    if (tablist) bindTabs(tablist)
+
+    const videos = [...gallery.querySelectorAll<HTMLVideoElement>("[data-demo-video]")]
+    const pauseAllExcept = (keep?: HTMLVideoElement) => {
+      for (const video of videos) {
+        if (video !== keep && !video.paused) video.pause()
+      }
+    }
+
+    // Pause inactive players whenever the visitor switches domain tabs.
+    for (const tab of gallery.querySelectorAll<HTMLButtonElement>("[data-case-tab]")) {
+      tab.addEventListener("click", () => pauseAllExcept())
+      tab.addEventListener("keydown", (event) => {
+        if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) pauseAllExcept()
+      })
+    }
+
+    for (const stage of gallery.querySelectorAll<HTMLElement>("[data-demo-player]")) {
+      const video = stage.querySelector<HTMLVideoElement>("[data-demo-video]")
+      const buttons = [...stage.querySelectorAll<HTMLButtonElement>("[data-demo-chapter]")]
+      if (!video) continue
+
+      const markActiveChapter = (seconds: number) => {
+        let activeIdx = 0
+        for (let i = 0; i < buttons.length; i++) {
+          const start = Number(buttons[i]!.dataset.seconds || "0")
+          if (seconds + 0.35 >= start) activeIdx = i
+        }
+        buttons.forEach((btn, idx) => {
+          btn.dataset.active = idx === activeIdx ? "true" : "false"
+        })
+      }
+
+      video.addEventListener("play", () => pauseAllExcept(video))
+      video.addEventListener("timeupdate", () => markActiveChapter(video.currentTime))
+
+      for (const btn of buttons) {
+        btn.addEventListener("click", () => {
+          const target = Number(btn.dataset.seconds || "0")
+          pauseAllExcept(video)
+          const seekAndPlay = () => {
+            try {
+              video.currentTime = target
+            } catch {}
+            markActiveChapter(target)
+            void video.play().catch(() => {})
+          }
+          if (video.readyState >= 1) {
+            seekAndPlay()
+          } else {
+            video.addEventListener("loadedmetadata", seekAndPlay, { once: true })
+            video.load()
+          }
+        })
+      }
+    }
   }
 </script>

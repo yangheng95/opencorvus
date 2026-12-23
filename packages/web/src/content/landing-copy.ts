@@ -124,7 +124,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       description:
         "不再一遍遍从头教 AI。日常习惯一键沉淀为技能，复杂工作自动长出专属专家团，直接交付能打开、能交互的真实成品。",
       ctas: [
-        { label: "看真实案例 ↓", href: "#gallery", variant: "secondary" },
+        { label: "看 5 大领域进化实录 ↓", href: "#gallery", variant: "secondary" },
         { label: "浏览专家团", href: "/market/", variant: "secondary" },
       ],
       download: {
@@ -239,7 +239,7 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       description:
         "Stop teaching the same rules from scratch. Turn everyday habits into reusable skills with one click, and spin up dedicated expert squads to ship finished work.",
       ctas: [
-        { label: "See real outputs ↓", href: "#gallery", variant: "secondary" },
+        { label: "Watch 5 evolution demos ↓", href: "#gallery", variant: "secondary" },
         { label: "Browse Expert Squads", href: "/market/", variant: "secondary" },
       ],
       download: {
