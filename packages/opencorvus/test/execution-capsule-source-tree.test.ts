@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { workspaceTreeDigest } from "@opencorvus-ai/plugin"
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -266,6 +267,34 @@ test("Task source snapshot projects initialized nested repository source bytes",
       secondChildBytes: "child source two\n",
       digests: [firstDigest, expect.stringMatching(/^[0-9a-f]{64}$/)],
     })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("streaming source and runtime tree digests match canonical snapshot digests across multi-chunk files", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-streaming-tree-digest-"))
+  try {
+    await git(root, "init", "--quiet")
+    await mkdir(path.join(root, "nested"), { recursive: true })
+    const multiChunk = Buffer.alloc(600 * 1024)
+    for (let i = 0; i < multiChunk.length; i++) multiChunk[i] = (i * 31 + 7) & 0xff
+    await writeFile(path.join(root, "empty.bin"), Buffer.alloc(0))
+    await writeFile(path.join(root, "nested", "large.bin"), multiChunk)
+    await writeFile(path.join(root, "README.md"), "streaming digest contract\n")
+    await git(root, "add", "empty.bin", "README.md")
+
+    const sourceSnapshot = await executionCapsuleSourceTreeSnapshot(root)
+    const sourceDigest = await executionCapsuleSourceTreeDigest(root)
+    expect(sourceDigest).toBe(workspaceTreeDigest(sourceSnapshot))
+
+    const runtimeDir = path.join(root, "runtime-tree")
+    await mkdir(path.join(runtimeDir, "sub"), { recursive: true })
+    await writeFile(path.join(runtimeDir, "empty.bin"), Buffer.alloc(0))
+    await writeFile(path.join(runtimeDir, "sub", "large.bin"), multiChunk)
+    const runtimeSnapshot = await executionCapsuleTreeSnapshot(runtimeDir)
+    const runtimeDigest = await executionCapsuleTreeDigest(runtimeDir)
+    expect(runtimeDigest).toBe(workspaceTreeDigest(runtimeSnapshot))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

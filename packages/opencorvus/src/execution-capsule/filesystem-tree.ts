@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto"
 import { constants, type Dirent } from "node:fs"
 import { lstat, open, readdir, readlink, realpath } from "node:fs/promises"
 import path from "node:path"
-import { workspaceTreeDigest, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
+import { TaskArtifactRelativePathSchema, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -24,7 +25,7 @@ export const ExecutionCapsuleTreeInspectionConflictError = NamedError.create(
     .strict(),
 )
 
-type StableStat = {
+export type StableStat = {
   dev: bigint
   ino: bigint
   mode: bigint
@@ -36,9 +37,17 @@ type StableStat = {
   isSymbolicLink(): boolean
 }
 
-type StableRoot = {
+export type StableRoot = {
   path: string
   real: string
+  stat: StableStat
+}
+
+export type StableTreeEntry = {
+  path: string
+  kind: "file" | "symlink"
+  root: StableRoot
+  absolute: string
   stat: StableStat
 }
 
@@ -260,10 +269,138 @@ async function filesystemTreeSnapshot(root: string): Promise<WorkspaceTreeSnapsh
   }
 }
 
+const WORKSPACE_TREE_DIGEST_HEADER = "opencorvus/execution-capsule-tree@1\0"
+const STREAM_CHUNK_BYTES = 256 * 1024
+
+export async function streamStableFile(
+  root: StableRoot,
+  pathname: string,
+  expected: StableStat,
+  onHeader: (byteLength: number) => void,
+  onChunk: (chunk: Uint8Array) => void,
+  scratch?: Buffer,
+): Promise<void> {
+  if (!expected.isFile() || expected.isSymbolicLink()) inspectionConflict(pathname, "file_identity_changed")
+  const parent = await captureDirectory(root, path.dirname(pathname))
+  await containedRealPath(root, pathname)
+  const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0
+  let handle
+  try {
+    handle = await open(pathname, constants.O_RDONLY | noFollow)
+  } catch {
+    return inspectionConflict(pathname, "file_identity_changed")
+  }
+  let openedBefore: StableStat
+  let openedAfter: StableStat
+  const buffer = scratch ?? Buffer.allocUnsafe(STREAM_CHUNK_BYTES)
+  try {
+    openedBefore = await handle.stat({ bigint: true })
+    if (!openedBefore.isFile() || !sameEntryState(expected, openedBefore)) {
+      inspectionConflict(pathname, "file_identity_changed")
+    }
+    onHeader(Number(openedBefore.size))
+    let position = 0
+    while (true) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
+      if (bytesRead === 0) break
+      onChunk(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead))
+      position += bytesRead
+    }
+    if (BigInt(position) !== openedBefore.size) inspectionConflict(pathname, "file_identity_changed")
+    openedAfter = await handle.stat({ bigint: true })
+    if (!sameEntryState(openedBefore, openedAfter)) inspectionConflict(pathname, "file_identity_changed")
+  } finally {
+    await handle.close()
+  }
+  const current = await stableLstat(pathname, "file_identity_changed")
+  await containedRealPath(root, pathname)
+  await assertDirectoryStable(root, path.dirname(pathname), parent.stat, parent.real)
+  if (!current.isFile() || !sameEntryState(openedAfter!, current)) {
+    inspectionConflict(pathname, "file_identity_changed")
+  }
+}
+
+export async function streamWorkspaceTreeDigest(entries: readonly StableTreeEntry[]): Promise<string> {
+  const sorted = entries.toSorted((left, right) => canonicalPathOrder(left.path, right.path))
+  const seen = new Set<string>()
+  for (const entry of sorted) {
+    TaskArtifactRelativePathSchema.parse(entry.path)
+    if (seen.has(entry.path)) throw new Error(`Execution Capsule tree contains a duplicate path: ${entry.path}`)
+    seen.add(entry.path)
+  }
+  const digest = createHash("sha256")
+  digest.update(WORKSPACE_TREE_DIGEST_HEADER, "utf8")
+  const scratch = Buffer.allocUnsafe(STREAM_CHUNK_BYTES)
+  for (const entry of sorted) {
+    if (entry.kind === "symlink") {
+      const target = await readStableSymlink(entry.root, entry.absolute, entry.stat)
+      digest.update(`${Buffer.byteLength(entry.path)}:${entry.path}:${target.byteLength}:`, "utf8")
+      digest.update(target)
+      continue
+    }
+    await streamStableFile(
+      entry.root,
+      entry.absolute,
+      entry.stat,
+      (byteLength) => digest.update(`${Buffer.byteLength(entry.path)}:${entry.path}:${byteLength}:`, "utf8"),
+      (chunk) => digest.update(chunk),
+      scratch,
+    )
+  }
+  return digest.digest("hex")
+}
+
+async function filesystemTreeEntries(root: string): Promise<{ stableRoot: StableRoot; entries: StableTreeEntry[] }> {
+  const stableRoot = await captureStableRoot(root)
+  const entriesList: StableTreeEntry[] = []
+  const walk = async (directory: string) => {
+    const captured = await captureDirectory(stableRoot, directory)
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return inspectionConflict(directory, "directory_identity_changed")
+    }
+    entries.sort((left, right) => canonicalPathOrder(left.name, right.name))
+    const initialEntries = entries.map(directoryEntryIdentity)
+    for (const entry of entries) {
+      const absolute = path.join(directory, entry.name)
+      const relative = path.relative(root, absolute).split(path.sep).join("/")
+      const current = await stableLstat(absolute, "file_identity_changed")
+      if (entry.isDirectory() && !current.isDirectory()) {
+        inspectionConflict(absolute, "directory_identity_changed")
+      }
+      if (entry.isFile() && !current.isFile()) inspectionConflict(absolute, "file_identity_changed")
+      if (current.isDirectory()) {
+        await walk(absolute)
+        continue
+      }
+      if (!current.isFile() || current.isSymbolicLink()) {
+        throw new Error(`Execution Capsule tree contains a non-regular entry: ${relative}`)
+      }
+      entriesList.push({ path: relative, kind: "file", root: stableRoot, absolute, stat: current })
+    }
+    let finalEntries
+    try {
+      finalEntries = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return inspectionConflict(directory, "directory_identity_changed")
+    }
+    assertExecutionCapsuleDirectoryEntriesStable(directory, initialEntries, finalEntries.map(directoryEntryIdentity))
+    await assertDirectoryStable(stableRoot, directory, captured.stat, captured.real)
+  }
+  await walk(root)
+  await assertRootStable(stableRoot)
+  return { stableRoot, entries: entriesList }
+}
+
 export async function executionCapsuleTreeSnapshot(root: string): Promise<WorkspaceTreeSnapshot> {
   return filesystemTreeSnapshot(root)
 }
 
 export async function executionCapsuleTreeDigest(root: string) {
-  return workspaceTreeDigest(await executionCapsuleTreeSnapshot(root))
+  const { stableRoot, entries } = await filesystemTreeEntries(root)
+  const digest = await streamWorkspaceTreeDigest(entries)
+  await assertRootStable(stableRoot)
+  return digest
 }

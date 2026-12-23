@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises"
 import path from "node:path"
-import { workspaceTreeDigest, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
+import { type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
 import { EngineGitProcess } from "@/engine/git-process"
 import { joinAll, mapBounded } from "@/util/queue"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -15,6 +15,8 @@ import {
   assertDirectoryStable,
   readStableFile,
   readStableSymlink,
+  streamWorkspaceTreeDigest,
+  type StableTreeEntry,
 } from "./filesystem-tree"
 export {
   ExecutionCapsuleTreeInspectionConflictError,
@@ -109,6 +111,58 @@ export async function executionCapsuleSourceTreeSnapshot(root: string): Promise<
   return snapshot
 }
 
+async function selectedTreeEntries(
+  root: string,
+  relativePaths: readonly string[],
+  prefix = "",
+): Promise<StableTreeEntry[]> {
+  const stableRoot = await captureStableRoot(root)
+  const entries: StableTreeEntry[] = []
+  await mapBounded(relativePaths, prefix ? 1 : SOURCE_READ_CONCURRENCY, async relativePath => {
+    const absolute = path.join(root, ...relativePath.split("/"))
+    if (!pathInside(path.resolve(root), path.resolve(absolute))) inspectionConflict(absolute, "path_outside_root")
+    const stat = await stableLstat(absolute, "file_identity_changed")
+    const projectedPath = prefix ? `${prefix}/${relativePath}` : relativePath
+    if (stat.isSymbolicLink()) {
+      entries.push({ path: projectedPath, kind: "symlink", root: stableRoot, absolute, stat })
+      return
+    }
+    if (stat.isDirectory()) {
+      const captured = await captureDirectory(stableRoot, absolute, stat)
+      const topLevel = await EngineGitProcess.topLevel(absolute)
+      if (topLevel.exitCode !== 0 || !(await sameFilesystemPath(topLevel.text().trim(), absolute))) {
+        await assertDirectoryStable(stableRoot, absolute, captured.stat, captured.real)
+        return
+      }
+      const listed = await EngineGitProcess.sourceSnapshotPaths(absolute)
+      const initialSourcePaths = sourcePaths(listed)
+      const nested = await selectedTreeEntries(absolute, initialSourcePaths, projectedPath)
+      const finalTopLevel = await EngineGitProcess.topLevel(absolute)
+      const finalListed = await EngineGitProcess.sourceSnapshotPaths(absolute)
+      if (finalTopLevel.exitCode !== 0 || !(await sameFilesystemPath(finalTopLevel.text().trim(), absolute))) {
+        inspectionConflict(absolute, "source_enumeration_changed")
+      }
+      assertExecutionCapsuleSourceEnumerationStable(absolute, initialSourcePaths, sourcePaths(finalListed))
+      await assertDirectoryStable(stableRoot, absolute, captured.stat, captured.real)
+      entries.push(...nested)
+      return
+    }
+    if (!stat.isFile()) throw new Error(`Execution Capsule tree contains a non-regular entry: ${relativePath}`)
+    entries.push({ path: projectedPath, kind: "file", root: stableRoot, absolute, stat })
+  })
+  await assertRootStable(stableRoot)
+  return entries
+}
+
 export async function executionCapsuleSourceTreeDigest(root: string) {
-  return workspaceTreeDigest(await executionCapsuleSourceTreeSnapshot(root))
+  const stableRoot = await captureStableRoot(root)
+  const listed = await EngineGitProcess.sourceSnapshotPaths(root)
+  await assertRootStable(stableRoot)
+  const initialSourcePaths = sourcePaths(listed)
+  const entries = await selectedTreeEntries(root, initialSourcePaths)
+  const digest = await streamWorkspaceTreeDigest(entries)
+  const finalListed = await EngineGitProcess.sourceSnapshotPaths(root)
+  await assertRootStable(stableRoot)
+  assertExecutionCapsuleSourceEnumerationStable(root, initialSourcePaths, sourcePaths(finalListed))
+  return digest
 }
