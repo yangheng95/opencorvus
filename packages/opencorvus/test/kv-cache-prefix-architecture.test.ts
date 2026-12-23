@@ -209,15 +209,17 @@ describe("global KV prompt cache prefix architecture", () => {
       "system",
     ])
     const anthropicOut = await ProviderTransform.message(baseMsgs, anthropicDirect)
-    expect(anthropicOut.map((m) => m.role)).toEqual(["system", "user", "assistant", "user", "system"])
-    expect((anthropicOut[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
-      type: "ephemeral",
-      ttl: "1h",
-    })
-    // Breakpoints anchor on conversation[-2] (assistant) and conversation[-1] (user), NOT mutating tail system
-    expect((anthropicOut[2]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({ type: "ephemeral" })
-    expect((anthropicOut[3]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({ type: "ephemeral" })
-    expect((anthropicOut[4]?.providerOptions as any)?.anthropic?.cacheControl).toBeUndefined()
+    expect(anthropicOut.map(({ role, content }) => ({ role, content }))).toEqual(baseMsgs)
+    // Anchor the two leading system segments and the most recent conversation pair.
+    expect(anthropicOut.flatMap((message, index) => {
+      const marker = message.providerOptions?.anthropic?.cacheControl
+      return marker ? [{ index, marker }] : []
+    })).toEqual([
+      { index: 0, marker: { type: "ephemeral", ttl: "1h" } },
+      { index: 1, marker: { type: "ephemeral" } },
+      { index: 3, marker: { type: "ephemeral" } },
+      { index: 4, marker: { type: "ephemeral" } },
+    ])
 
     for (const strictModel of [anthropicProxy, bedrock, google, deepseek]) {
       const transformed = await ProviderTransform.message(baseMsgs, strictModel)

@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { Provider } from "../src/provider/provider"
+import { resolveProtocol } from "../src/provider/protocol-resolver"
 import { Message } from "../src/session/message"
 
 const text = "Exports are complete. Continue by validating and delivering the saved reports."
 const nativeMetadata = { openai: { itemId: "msg_summary_helper", phase: "final_answer" } }
 
 function model(npm = "@ai-sdk/openai", id = "gpt-6.1-sol") {
-  return { id, providerID: "openai", api: { id, npm, url: "https://api.openai.com/v1" } } as Provider.Model
+  const providerID = npm === "@ai-sdk/azure" ? "azure" : npm === "@ai-sdk/anthropic" ? "anthropic" : "openai"
+  return { id, providerID, api: { id, ...resolveProtocol({ providerID, npm }), url: "https://example.invalid/v1" } } as Provider.Model
 }
 
 function history(summary: boolean, phase = "final_answer"): Message.WithParts[] {
@@ -22,6 +24,7 @@ function history(summary: boolean, phase = "final_answer"): Message.WithParts[] 
         agent: summary ? "compaction" : "work",
         modelID: "gpt-6.1-sol",
         providerID: "openai",
+        protocol: "openai-responses",
         summary,
         finish: "stop",
         time: { created: 1, completed: 2 },

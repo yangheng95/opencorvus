@@ -317,7 +317,13 @@ describe.serial("Wave 18 platform contracts", () => {
           raw: undefined,
         },
       })
-    expect(model.cost.experimentalOver200K).toEqual({ input: 3, output: 4, cache: { read: 0.5, write: 1 } })
+    expect(model.cost.experimentalOver200K).toMatchObject({
+      input: 3,
+      output: 4,
+      cache: { read: 0.5, write: 1 },
+      cacheReadAvailable: true,
+      cacheWriteAvailable: true,
+    })
     expect([bill(200_000).cost, bill(200_001).cost]).toEqual([0.2, 0.600003])
   })
 

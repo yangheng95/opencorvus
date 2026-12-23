@@ -419,15 +419,13 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       ],
       model,
     )
-    expect(cachedMsgs.map((m) => m.role)).toEqual(["system", "user", "system"])
-    expect((cachedMsgs[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
-      type: "ephemeral",
-      ttl: "1h",
-    })
-    expect((cachedMsgs[1]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
-      type: "ephemeral",
-    })
-    expect((cachedMsgs[2]?.providerOptions as any)?.anthropic?.cacheControl).toBeUndefined()
+    expect(cachedMsgs.map(({ role, content, providerOptions }) => ({
+      role, content, cache: providerOptions?.anthropic?.cacheControl,
+    }))).toEqual([
+      { role: "system", content: turn1[0], cache: { type: "ephemeral", ttl: "1h" } },
+      { role: "system", content: turn1[1], cache: { type: "ephemeral" } },
+      { role: "user", content: "Inspect repository", cache: { type: "ephemeral" } },
+    ])
 
     // SessionContextDiagnostics reports cacheHealth status accurately.
     const msgs: Message.WithParts[] = [

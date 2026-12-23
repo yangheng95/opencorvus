@@ -172,11 +172,13 @@ test("projects finite values at standard 2019 and 2020 schema positions", () => 
   expect({
     dependent: declaration.dependentSchemas["属性~/"].properties.flag,
     unevaluatedProperties: declaration.unevaluatedProperties,
-    tuple: declaration.allOf[0].properties.tuple,
-    content: declaration.allOf[0].properties.document.contentSchema,
+    required: declaration.required,
+    tuple: declaration.properties.tuple,
+    content: declaration.properties.document.contentSchema,
   }).toEqual({
     dependent: { anyOf: [{ const: true, type: "boolean" }, { type: "null" }] },
     unevaluatedProperties: { const: null, type: "null" },
+    required: ["tuple", "document"],
     tuple: {
       type: "array",
       prefixItems: [{ const: "原始", type: "string" }],

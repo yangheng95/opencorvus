@@ -9,28 +9,29 @@ afterEach(() => {
 
 describe("Provider model billing coverage", () => {
   test("preserves request-time long-context pricing when config overrides only the base rate", () => {
-    const longContext = {
-      input: 2,
-      output: 4,
-      cache: { read: 0.2, write: 0.5 },
-    }
-    expect(
-      Provider.mergeModelCost(
-        {
-          available: true,
-          input: 1,
-          output: 2,
-          cache: { read: 0.1, write: 0.25 },
-          experimentalOver200K: longContext,
-        },
-        { input: 1.5 },
-      ),
-    ).toEqual({
+    const catalog = Provider.mergeModelCost(undefined, {
+      input: 1,
+      output: 2,
+      cache_read: 0.1,
+      cache_write: 0.25,
+      context_over_200k: { input: 2, output: 4, cache_read: 0.2, cache_write: 0.5 },
+    })
+    expect(Provider.mergeModelCost(catalog, { input: 1.5 })).toEqual({
       available: true,
       input: 1.5,
       output: 2,
+      reasoning: undefined,
       cache: { read: 0.1, write: 0.25 },
-      experimentalOver200K: longContext,
+      cacheReadAvailable: true,
+      cacheWriteAvailable: true,
+      experimentalOver200K: {
+        input: 2,
+        output: 4,
+        reasoning: undefined,
+        cache: { read: 0.2, write: 0.5 },
+        cacheReadAvailable: true,
+        cacheWriteAvailable: true,
+      },
     })
   })
 
