@@ -4,13 +4,14 @@
 
 ## 未发布
 
-## 0.3.7 - 2026-12-23
+## 0.3.7 - 2026-12-24
 
 ### zh-CN
 
 #### 升级前请读
 
 - 桌面正式版只接收更高版本的正式版。测试版可以接收更高版本的测试版或正式版。0.3.1-beta 已能直接更新到 0.3.6，本次安装 0.3.7 后会继续跟随正式通道。更新下载完成后，请确认重启以安装。
+- 从 0.3.6 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份数据库并迁移到第 26 版，新增自进化预算结算表与运行索引；原有会话、任务和产物均会保留。
 - 如果你用自定义客户端调用电脑操作接口，请把窗口编号当作十进制字符串传递，避免较大的编号丢失精度。
 - 从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。应用会将旧库归档到 `legacy-backups/` 并创建空库，历史会话不会自动导入。
 
@@ -19,24 +20,29 @@
 - 自定义模型端点可以选择通信协议，也可以为单个模型指定不同协议。重新发现模型时会保留手动配置。
 - 支持通过兼容的 OpenAI Responses 模型执行原生电脑操作。需要确认的操作会逐项请求授权。浏览器扩展尚未安装时，应用会在初始设置后提示安装。
 - 单选问题可以附加文字说明。多工具执行记录支持分两层展开，便于先查看步骤，再阅读具体输入与结果。
+- 自进化预算账本支持补录延迟计费回执与超支确认，资格评估新增初始会话记忆可选项。
 
 #### 调整
 
-- 重新整理右侧工作区、文件标签和底部提醒。窄窗口中的终端搜索、图表和状态提示更易阅读。设置中按 Esc 会先关闭正在编辑的表单。
-- 桌面通知按系统权限及应用设置发送。更新了文件存储、沙箱路径解析和依赖版本。
+- 重新整理右侧工作区、文件标签和底部提醒，统一暗色与亮色主题下输入框、下拉选择、分段控件、开关按压态及禁用按钮的边框与对比度。设置中按 Esc 会先关闭正在编辑的表单。
+- 改进全文搜索与代码审阅体验：长代码行自动围绕首个匹配词窗口化显示，行内操作按钮改为悬停浮层以保留完整匹配与替换预览；对话搜索与文件变更卡片按当前界面语言展示内置角色名称。
+- 优化图表、表格、网络图、地图与三维模型等交互式产物的布局、缩放护栏和滚轮交互；改进 Markdown 任务复选框、引用块与代码差异工具栏样式，以及窄窗口中的终端搜索和悬浮状态栏显示。
+- 桌面通知按系统权限及应用设置发送。更新了文件存储、沙箱路径解析和依赖版本；官网首页更新为多领域自进化演示视频。
 
 #### 修复
 
 - 修复工具返回的图片在部分模型上无法读取、流式回复中断后状态不准确，以及重放会话时部分工具结果关联错误的问题。
 - 修复发送后附件残留、切换会话时提交状态混淆、选择专家团时持续加载，以及 Git 审查中分支和暂存状态显示滞后的问题。
-- 修复 Windows 多个进程同时写入命令历史时，短暂的目录占用导致写入失败的问题。
-- 同一项目的多个任务并行启动时，Git 检查点会在项目锁保护下读取初始文件，减少因另一个任务正在准备检查点而中断的情况。
+- 修复主输入框多行内容滚动到底部时顶部半行裁切、Windows 下读取文件工具行显示反斜杠路径，以及模型服务商展开配置后密钥输入框聚焦边框与「断开连接」危险按钮样式失效的问题。
+- 加固自进化引擎与多标签页同步的可靠性、扩展性及生命周期治理，修复验证器注册表、预算统计与工作区回收中的边界问题。
+- 修复 Windows 多个进程同时写入命令历史时，短暂的目录占用导致写入失败的问题；同一项目的多个任务并行启动时，Git 检查点会在项目锁保护下读取初始文件，减少并行扫描互相中断的情况。
 
 ### en-US
 
 #### Before upgrading
 
 - Stable desktop builds receive only newer stable releases. Beta builds can receive a newer beta or stable release. The 0.3.1-beta client can already update directly to 0.3.6. Installing 0.3.7 keeps you on the stable channel. Confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.6 or an earlier OCV2 release automatically backs up the database and migrates it to schema version 26 with self-evolution budget resolution records and runtime indexes. Existing sessions, tasks, and artifacts are preserved.
 - Custom clients that use the computer control API should pass window identifiers as decimal strings to preserve precision.
 - If you are upgrading from 0.1.63, 0.2.0beta or earlier, back up your data directory and keep the previous version. The app archives the old database in `legacy-backups/` and starts with an empty database. Earlier sessions are not imported automatically.
 
@@ -45,18 +51,22 @@
 - Choose a protocol for a custom model endpoint and override it for individual models. Rediscovering models preserves manual settings.
 - Compatible OpenAI Responses models can use native computer actions. Steps that require approval prompt you individually. After setup, the app can also prompt you to install the browser extension.
 - Add a note to a single-choice answer. Expand a group of tool calls to see the steps, then open a step to inspect its input and result.
+- Self-evolution budget ledgers now support settling late priced receipts and recording audited overrun acknowledgements, and qualification setup adds an opt-in control for initial session memory.
 
 #### Changed
 
-- Reorganized the right dock, file tabs and notices. Terminal search, charts and status messages fit narrower windows. Pressing Esc in Settings dismisses the active form first.
-- Desktop notifications respect system permissions and app settings. Updated file storage, sandbox path handling and dependencies.
+- Reorganized the right dock, file tabs, and notices while aligning resting, hover, focus, active-toggle, and disabled styling across dark and light themes for forms, dialogs, segmented controls, and Settings panels. Pressing Esc in Settings dismisses the active form first.
+- Improved workspace search and change review: long matched lines now window around the first match, row actions reveal on hover without stealing horizontal width from matches or replacement previews, and conversation search and file change cards localize built-in role labels.
+- Refined layout, wheel-zoom guards, and controls for interactive artifacts (charts, spreadsheets, networks, maps, and 3D views), polished Markdown task checkboxes, blockquotes, and diff toolbars, and tightened terminal search and floating status HUD layout for narrow windows.
+- Desktop notifications respect system permissions and app settings. Updated file storage, sandbox path handling, and dependencies, and refreshed the website homepage with multi-domain self-evolution demos.
 
 #### Fixed
 
 - Fixed missing images in tool results for some models, incorrect states after interrupted streams and mismatched tool results during session replay.
 - Fixed lingering attachments after sending, submission state when switching sessions, stalled expert squad selection and stale branch and staging indicators in Git review.
-- Fixed command history writes on Windows when several processes briefly contend for the same lock directory.
-- Tasks starting together in one project now read their initial Git checkpoint under the project lock. This keeps one task’s checkpoint preparation from interrupting another task’s scan.
+- Fixed top-line text clipping when scrolling a multi-line composer draft, Windows backslash paths in `Read file` tool rows, and suppressed focus borders and danger styling on expanded provider configuration rows.
+- Hardened self-evolution reliability, scalability, lifecycle governance, and cross-tab synchronization, fixing edge cases in verifier dispatch, budget accounting, and workspace reclamation.
+- Fixed command history writes on Windows when several processes briefly contend for the same lock directory, and protected initial Git checkpoint scans under the project lock when tasks start concurrently in the same project.
 
 ## 0.3.6 - 2026-12-22
 
