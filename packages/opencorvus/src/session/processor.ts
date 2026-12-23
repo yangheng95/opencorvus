@@ -47,7 +47,7 @@ import {
   type ToolFailureCause,
 } from "./tool-failure-cause"
 import { toolResultDisposition, type ToolResultControl } from "./tool-result-control"
-import { parsePartialJson, ToolChoiceViolationError } from "ai"
+import { parsePartialJson, StreamProviderError, ToolChoiceViolationError } from "ai"
 import {
   abortSpeculativeExecutions,
   executeCollectedToolCalls,
@@ -930,6 +930,7 @@ export namespace SessionProcessor {
                   // The prepared request starts the canonical @/llm/api wrapped stream.
                   observation.start()
                   let missedOutput: ToolChoiceViolationError | undefined
+                  let stepFinishReason: string | undefined
                   for await (const value of stream.stream) {
                     observation.received(value)
                     let semanticChunkAccepted = false
@@ -1390,6 +1391,7 @@ export namespace SessionProcessor {
                         case "start-step": {
                           const prepared = preparedSteps.shift()
                           if (!prepared) throw new Error("Provider step started without its committed Session boundary")
+                          stepFinishReason = undefined
                           stepTimer.ensureStarted()
                           currentStepState = prepared
                           lastStepKey = prepared.stepKey
@@ -1416,7 +1418,8 @@ export namespace SessionProcessor {
                               },
                             })
                           }
-                          input.assistantMessage.finish = missedOutput?.finishReason ?? value.finishReason
+                          stepFinishReason = missedOutput?.finishReason ?? value.finishReason
+                          input.assistantMessage.finish = stepFinishReason
                           missedOutput = undefined
                           input.assistantMessage.cost += usage.cost
                           input.assistantMessage.billing = usage.billing
@@ -1544,6 +1547,21 @@ export namespace SessionProcessor {
                   if (missedOutput) throw missedOutput
                   await settleStreamedPartFlush()
                   await closeOpenParts(run.signal)
+                  if (
+                    !needsCompaction &&
+                    !parkAfterToolResult &&
+                    !requestDeferred &&
+                    !run.signal.aborted &&
+                    (stepFinishReason === "interrupted" || (!attemptEnded && !stepFinishReason))
+                  ) {
+                    pendingBatchToolCalls.clear()
+                    throw new StreamProviderError({
+                      type: "stream_error",
+                      code: "stream_interrupted",
+                      message: "The provider stream ended before emitting a completion event.",
+                      isRetryable: true,
+                    })
+                  }
                 },
                 (event: LLMActivityEvent) => {
                   if (event.type === "started") pendingStart = event
@@ -1598,7 +1616,10 @@ export namespace SessionProcessor {
             }
 
             // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
-            const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
+            const batchCalls =
+              requestDeferred || input.assistantMessage.error || input.assistantMessage.finish === "interrupted"
+                ? []
+                : [...pendingBatchToolCalls.values()]
             if (batchCalls.length === 0) {
               await retireStagedPhase1Calls("Phase-1 stream deferred or produced zero local batch calls")
               await abortSpeculativeExecutions(speculativeStepExecutions)

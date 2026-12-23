@@ -88,12 +88,16 @@ export namespace ProviderSchema {
   ] as const
   const SCHEMA_LIST_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"] as const
 
+  function isRootOrBranchRef(ref: unknown): ref is string {
+    return typeof ref === "string" && (ref === "#" || /^#\/(?:anyOf|oneOf)(?:\/|$)/.test(ref))
+  }
+
   function containsRootRef(node: unknown, seen = new Set<unknown>()): boolean {
     if (!node || typeof node !== "object" || seen.has(node)) return false
     seen.add(node)
     if (Array.isArray(node)) return node.some((item) => containsRootRef(item, seen))
     const record = node as Record<string, unknown>
-    if (record.$ref === "#") return true
+    if (isRootOrBranchRef(record.$ref)) return true
     for (const key of SCHEMA_MAP_KEYS) {
       const map = record[key]
       if (map && typeof map === "object" && !Array.isArray(map)) {
@@ -126,7 +130,12 @@ export namespace ProviderSchema {
     if (Array.isArray(node)) return node.map((item) => rewriteRootRef(item, replacement)) as T
     const record = node as Record<string, unknown>
     const out: Record<string, unknown> = { ...record }
-    if (out.$ref === "#") out.$ref = replacement
+    if (out.$ref === "#") {
+      out.$ref = replacement
+    } else if (typeof out.$ref === "string" && /^#\/(?:anyOf|oneOf)(?:\/|$)/.test(out.$ref)) {
+      const suffix = out.$ref.replace(/^#\/(?:anyOf|oneOf)/, "")
+      out.$ref = `${replacement}/anyOf${suffix}`
+    }
     for (const key of SCHEMA_MAP_KEYS) {
       const map = record[key]
       if (map && typeof map === "object" && !Array.isArray(map)) {

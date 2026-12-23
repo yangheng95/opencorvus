@@ -842,9 +842,13 @@ export class ComputerUseService {
           }
         }
       }
-      for (const action of actions) validateTarget(action)
+      for (const action of actions) {
+        validateDelivery(action)
+        validateTarget(action)
+      }
       const completed: Array<{ index: number; kind: ComputerAction["kind"]; detail: Record<string, unknown> }> = []
       let failed: { index: number; kind: ComputerAction["kind"]; code: string; message: string; details?: Record<string, unknown> } | undefined
+      let deferredTerminalScreenshotIndex: number | undefined
       if (actions.some(action => action.kind !== "wait" && action.kind !== "screenshot")) await versions.dispatch({
         windows, desktop: hasDesktopAction, target: targetKey,
         closingPid: actions.some(action => action.kind === "close_app") ? target?.pid : undefined,
@@ -869,7 +873,10 @@ export class ComputerUseService {
           }
           if (action.kind === "screenshot") {
             // The last capture is also the mandatory post-action observation.
-            if (index === actions.length - 1 && params.return_observe === "screenshot") break
+            if (index === actions.length - 1 && params.return_observe === "screenshot") {
+              deferredTerminalScreenshotIndex = index
+              break
+            }
             const capture = await this.readObservation(entry, {
               session_id: entry.sessionId, mode: hasDesktopAction ? "desktop" : "window",
               pid: target?.pid, window_id: target?.windowId, include_screenshot: true, diff: false,
@@ -964,13 +971,30 @@ export class ComputerUseService {
             this.invalidateObservations(entry)
             const failure = normalizeComputerError(error)
             postObserveError = { code: failure.code, message: failure.message }
+            if (deferredTerminalScreenshotIndex !== undefined && !failed) {
+              failed = {
+                index: deferredTerminalScreenshotIndex,
+                kind: "screenshot",
+                code: failure.code,
+                message: failure.message,
+                ...(Object.keys(failure.details).length ? { details: failure.details } : {}),
+              }
+            }
           }
         }
       }
+      if (deferredTerminalScreenshotIndex !== undefined && !failed && !readback) {
+        failed = {
+          index: deferredTerminalScreenshotIndex,
+          kind: "screenshot",
+          code: signal.aborted ? "COMPUTER_RUN_REVOKED" : "COMPUTER_BACKEND_ERROR",
+          message: signal.aborted ? "Control ended before screenshot capture." : "Requested screenshot capture did not complete.",
+        }
+      }
       const postObserveHeader = readback?.header
-      if (!failed && postObserveHeader && actions.at(-1)?.kind === "screenshot" && completed.length === actions.length - 1) {
+      if (!failed && postObserveHeader && deferredTerminalScreenshotIndex !== undefined && completed.length === deferredTerminalScreenshotIndex) {
         completed.push({
-          index: completed.length,
+          index: deferredTerminalScreenshotIndex,
           kind: "screenshot",
           detail: {
             snapshotId: postObserveHeader.snapshot_id,
@@ -979,8 +1003,16 @@ export class ComputerUseService {
         })
       }
       const postObserveBody = readback?.body
-      const effectiveAttachment = readback?.attachment ?? lastActionCapture?.attachment
-      const effectiveScreenshot = readback?.screenshot ?? lastActionCapture?.screenshot
+      // When return_observe="screenshot" is requested, never mask a failed final
+      // capture with an earlier intermediate screenshot from the same batch.
+      const effectiveAttachment =
+        params.return_observe === "screenshot"
+          ? readback?.attachment
+          : (readback?.attachment ?? lastActionCapture?.attachment)
+      const effectiveScreenshot =
+        params.return_observe === "screenshot"
+          ? readback?.screenshot
+          : (readback?.screenshot ?? lastActionCapture?.screenshot)
       const fencedClipboardBlocks: string[] = []
       const sanitizedCompleted = completed.map((step) => {
         if (step.kind !== "clipboard_read") return step

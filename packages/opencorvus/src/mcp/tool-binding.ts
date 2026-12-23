@@ -31,6 +31,7 @@ import { createHash } from "node:crypto"
 import { canonicalConfigValue } from "./identity"
 import * as PermissionEffects from "@/permission/authority-effects"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
+import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation/types.js"
 
 const appToolResults = new WeakMap<object, CallToolResult>()
 
@@ -48,6 +49,8 @@ export function stableToolUiResourceUri(tool: MCPToolDef): string | undefined {
   return resourceURI
 }
 
+const mcpInputValidator = new AjvJsonSchemaValidator()
+
 // Convert MCP tool definition to AI SDK Tool type
 export function inputSchemaForMcpTool(mcpTool: MCPToolDef): JSONSchema7 {
   const inputSchema = mcpTool.inputSchema
@@ -56,8 +59,25 @@ export function inputSchemaForMcpTool(mcpTool: MCPToolDef): JSONSchema7 {
     ...(inputSchema as JSONSchema7),
     type: "object",
     properties: (inputSchema.properties ?? {}) as JSONSchema7["properties"],
-    additionalProperties: false,
+    ...(inputSchema.additionalProperties === undefined ? { additionalProperties: false } : {}),
   }
+}
+
+export function validatedMcpInputSchema(mcpTool: MCPToolDef) {
+  const schema = inputSchemaForMcpTool(mcpTool)
+  const validate = mcpInputValidator.getValidator(schema as JsonSchemaType)
+  return jsonSchema(schema, {
+    validate(value) {
+      const check = validate(value)
+      if (check.valid) return { success: true, value }
+      return {
+        success: false,
+        error: new Error(
+          `Invalid input for MCP tool ${mcpTool.name}: ${check.errorMessage ?? "schema validation failed"}`,
+        ),
+      }
+    },
+  })
 }
 
 export function convertMcpTool(
@@ -71,11 +91,9 @@ export function convertMcpTool(
     processAuthority: ProcessAuthority
   },
 ): Tool {
-  const schema = inputSchemaForMcpTool(mcpTool)
-
   const tool = dynamicTool({
     description: mcpTool.description ?? "",
-    inputSchema: jsonSchema(schema),
+    inputSchema: validatedMcpInputSchema(mcpTool),
     execute: async (args: unknown, options) => {
       assertMcpCapability(`MCP ${source.serverID}/${mcpTool.name}`, source.type, source.processAuthority)
       return callToolWithTaskRecovery({

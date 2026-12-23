@@ -495,3 +495,61 @@ test("materializeToolExecutionInput strips optional nulls inside nullable array 
     ),
   ).toEqual({ items: null })
 })
+
+test("OpenAI strict mode folds representable allOf constraints and both strict and flat projections rebase #/anyOf/0 refs cleanly", async () => {
+  const strictModel = toolSchemaModel("gpt-6.2-sol")
+  const flatModel = toolSchemaModel("other", "other", "@ai-sdk/openai-compatible")
+
+  // W6A-13: multi-constraint allOf folds into direct scalar bounds in OpenAI strict schema
+  const allOfSchema = {
+    type: "object" as const,
+    properties: {
+      count: {
+        type: "integer" as const,
+        allOf: [{ minimum: 1 }, { maximum: 4 }],
+      },
+    },
+    required: ["count"],
+  }
+  const normalizedStrict = ProviderSchema.normalize(strictModel, allOfSchema)
+  expect(normalizedStrict.properties?.count).toEqual({ type: "integer", minimum: 1, maximum: 4 })
+
+  // W6A-15: root union with descendant branch pointer #/anyOf/0 compiles cleanly in both strict and flat modes
+  const branchRefUnion = {
+    anyOf: [
+      {
+        type: "object" as const,
+        additionalProperties: false,
+        required: ["value"],
+        properties: {
+          value: { type: "string" as const },
+          next: { $ref: "#/anyOf/0" },
+        },
+      },
+      {
+        type: "object" as const,
+        additionalProperties: false,
+        required: ["id"],
+        properties: {
+          id: { type: "number" as const },
+        },
+      },
+    ],
+  }
+  const strictPrepared = asSchema(ProviderSchema.input(strictModel, jsonSchema(branchRefUnion)))
+  const strictValidate = new Ajv({ allErrors: true, strict: false }).compile(strictPrepared.jsonSchema)
+  expect(
+    strictValidate({ operation: { value: "head", next: { value: "tail", next: null } } }),
+    JSON.stringify(strictValidate.errors),
+  ).toBe(true)
+  expect(
+    await strictPrepared.validate!({ operation: { value: "head", next: { value: "tail", next: null } } }),
+  ).toEqual({
+    success: true,
+    value: { value: "head", next: { value: "tail" } },
+  })
+
+  const flatNormalized = ProviderSchema.normalize(flatModel, branchRefUnion)
+  const flatValidate = new Ajv({ allErrors: true, strict: false }).compile(flatNormalized)
+  expect(flatValidate({ value: "head", next: { value: "tail" } }), JSON.stringify(flatValidate.errors)).toBe(true)
+})

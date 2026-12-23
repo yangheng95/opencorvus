@@ -11,10 +11,10 @@ import { withScopedClient } from "./scoped-connections"
 import { SCOPED_INVENTORY_STABILITY_ATTEMPTS, commitConnectionCapabilityInventory } from "./inventory"
 import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
 import { type Tool as MCPToolDef, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
-import { type Tool, dynamicTool, jsonSchema } from "ai"
+import { type Tool, dynamicTool } from "ai"
 import { isToolVisibilityAppOnly } from "@modelcontextprotocol/ext-apps/app-bridge"
 import {
-  inputSchemaForMcpTool,
+  validatedMcpInputSchema,
   toolDefinitionDigest,
   stableToolUiResourceUri,
   bindExactToolAssertion,
@@ -63,10 +63,9 @@ function scopedToolFromDefinition(input: Omit<ScopedToolInput, "toolName">, mcpT
   if (isToolVisibilityAppOnly(mcpTool)) {
     throw new Error(`Scoped MCP tool ${input.key}/${mcpTool.name} is app-only and cannot be projected to the model`)
   }
-  const schema = inputSchemaForMcpTool(mcpTool)
   const tool = dynamicTool({
     description: mcpTool.description ?? "",
-    inputSchema: jsonSchema(schema),
+    inputSchema: validatedMcpInputSchema(mcpTool),
     execute: async (args: unknown, options) =>
       callScopedToolDefinition(input, mcpTool, (args || {}) as Record<string, unknown>, options.abortSignal),
   })

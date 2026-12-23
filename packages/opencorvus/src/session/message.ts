@@ -228,6 +228,7 @@ export namespace Message {
     const pending: { width: number; prepare: () => Promise<void> }[] = []
     const userSegments = new Map<UIMessage, UIMessage["parts"][]>()
     const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
+    let compactionCheckpoint: { id: string; created: number } | undefined
 
     for (const msg of input) {
       const diagnostics = msg.info.role === "assistant" && !coveredDiagnostics.has(msg.info.id)
@@ -330,6 +331,19 @@ export namespace Message {
           })
         }
         const continuation = CompactionHandoff.isValidSummaryMessage(msg.info)
+        if (continuation) {
+          compactionCheckpoint = { id: msg.info.id, created: msg.info.time.created }
+        }
+        // Bedrock Converse requires byte-identical preceding history before any
+        // assistant turn carrying a signed reasoning block. Historical turns
+        // retained after a compaction checkpoint had their prefix rewritten;
+        // fresh turns created after the checkpoint start a valid new chain.
+        const omitCompactedBedrockReasoning =
+          model.api.protocol === "bedrock-converse" &&
+          compactionCheckpoint !== undefined &&
+          !continuation &&
+          (msg.info.time.created < compactionCheckpoint.created ||
+            (msg.info.time.created === compactionCheckpoint.created && msg.info.id < compactionCheckpoint.id))
         const continuationMetadata = continuation
           ? (await import("@/provider/transform")).ProviderTransform.compactionContinuationMetadata(model)
           : undefined
@@ -450,7 +464,7 @@ export namespace Message {
               })
             }
           }
-          if (part.type === "reasoning" && !options.omitAssistantReasoning) {
+          if (part.type === "reasoning" && !options.omitAssistantReasoning && !omitCompactedBedrockReasoning) {
             assistantMessage.parts.push({
               type: "reasoning",
               text: part.text,

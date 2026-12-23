@@ -6,6 +6,8 @@ const ComponentRates = z.object({
   output: z.number(),
   reasoning: z.number().optional(),
   cache: z.object({ read: z.number(), write: z.number() }),
+  cacheReadAvailable: z.boolean().optional(),
+  cacheWriteAvailable: z.boolean().optional(),
 })
 
 export const ProviderModelSchema = z

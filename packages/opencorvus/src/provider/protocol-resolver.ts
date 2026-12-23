@@ -168,6 +168,19 @@ const computerModels = new Set([
   "gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
 ])
 
+export function supportsExplicitPromptCaching(model: ProviderModel): boolean {
+  if (model.api.protocol === "anthropic-messages") return true
+  const lowerID = model.api.id.toLowerCase()
+  if (model.api.protocol === "bedrock-converse") {
+    // AWS Bedrock explicit cachePoint support covers Claude 3.5/3.7/4+ and Nova Pro/Lite/Micro/2-Lite.
+    return /(?:claude-(?:3-[57]|3\.5|3\.7|[4-9]|(?:sonnet|opus|haiku)-[4-9])|nova-(?:pro|lite|micro|2-lite)\b)/.test(lowerID)
+  }
+  if (model.api.npm === "@openrouter/ai-sdk-provider" || model.providerID === "openrouter") {
+    return /anthropic|claude/.test(lowerID)
+  }
+  return false
+}
+
 export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapabilities {
   const { protocol, npm, id } = model.api
   const responses = isResponses(protocol)

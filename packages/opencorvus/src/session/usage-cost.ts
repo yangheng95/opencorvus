@@ -16,7 +16,28 @@ export const getUsage = fn(
       if (!Number.isFinite(value) || Number(value) < 0) return 0
       return Number(value)
     }
-    const measured = [input.usage.inputTokens, input.usage.outputTokens].every(
+    const record = (value: unknown): Record<string, unknown> | undefined =>
+      value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+    const validOptionalCount = (value: unknown) =>
+      value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0)
+    const rawUsage = record((input.usage as { raw?: unknown }).raw)
+    const rawPromptDetails = record(rawUsage?.prompt_tokens_details)
+    const rawCompletionDetails = record(rawUsage?.completion_tokens_details)
+
+    const rawCountsValid = [
+      input.usage.inputTokens,
+      input.usage.outputTokens,
+      input.usage.totalTokens,
+      input.usage.inputTokenDetails?.noCacheTokens,
+      input.usage.inputTokenDetails?.cacheReadTokens,
+      input.usage.inputTokenDetails?.cacheWriteTokens,
+      input.usage.outputTokenDetails?.textTokens,
+      input.usage.outputTokenDetails?.reasoningTokens,
+      rawPromptDetails?.cached_tokens,
+      rawCompletionDetails?.reasoning_tokens,
+    ].every(validOptionalCount)
+
+    const baseMeasured = [input.usage.inputTokens, input.usage.outputTokens].every(
       (count) => typeof count === "number" && Number.isFinite(count) && count >= 0,
     )
     const inputTokens = safe(input.usage.inputTokens)
@@ -36,35 +57,62 @@ export const getUsage = fn(
         0) as number,
     )
 
+    // Gemini Interactions reports tool-use prompt tokens in usage.raw.total_tool_use_tokens
+    // separately from total_input_tokens; include them once when omitted from normalized input.
+    const interactionsToolUseTokens = iife(() => {
+      if (input.model.api.protocol !== "google-interactions") return 0
+      const toolTokens = safe(rawUsage?.total_tool_use_tokens as number | undefined)
+      if (toolTokens <= 0) return 0
+      const rawTotal = safe(rawUsage?.total_tokens as number | undefined)
+      if (rawTotal > 0 && rawTotal >= inputTokens + outputTokens + toolTokens) return toolTokens
+      return 0
+    })
+
     // AI SDK 7 owns the provider-specific input convention and exposes the
     // normalized non-cache count. Only fall back to subtraction for adapters
     // that do not supply that detail.
-    const adjustedInputTokens = safe(
-      input.usage.inputTokenDetails?.noCacheTokens ?? inputTokens - cacheReadInputTokens - cacheWriteInputTokens,
-    )
+    const adjustedInputTokens =
+      safe(input.usage.inputTokenDetails?.noCacheTokens ?? inputTokens - cacheReadInputTokens - cacheWriteInputTokens) +
+      interactionsToolUseTokens
+
+    const parentChildConsistent =
+      reasoningTokens <= outputTokens &&
+      textOutputTokens + reasoningTokens <= outputTokens &&
+      cacheReadInputTokens <= inputTokens + cacheReadInputTokens &&
+      (input.usage.inputTokenDetails?.noCacheTokens === undefined
+        ? cacheReadInputTokens + cacheWriteInputTokens <= inputTokens ||
+          // Some adapters supply inputTokens without cache write tokens (e.g. Anthropic metadata fallback)
+          input.usage.inputTokenDetails?.cacheWriteTokens === undefined
+        : input.usage.inputTokenDetails.noCacheTokens >= 0) &&
+      (input.usage.inputTokenDetails?.cacheReadTokens === undefined ||
+        input.usage.inputTokenDetails.cacheReadTokens <= inputTokens) &&
+      (input.usage.inputTokenDetails?.cacheWriteTokens === undefined ||
+        input.usage.inputTokenDetails.cacheWriteTokens <= inputTokens)
+
+    const measured = baseMeasured && rawCountsValid && parentChildConsistent
 
     const isAnthropicFamily =
       input.model.api.npm === "@ai-sdk/anthropic" ||
       input.model.api.npm === "@ai-sdk/amazon-bedrock" ||
       input.model.api.npm === "@ai-sdk/google-vertex/anthropic"
 
+    const componentTotal =
+      adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens
+
     const total = iife(() => {
       // Anthropic doesn't provide total_tokens, also ai sdk will vastly undercount if we
       // don't compute from components
-      if (isAnthropicFamily) {
-        return adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens
+      if (isAnthropicFamily || interactionsToolUseTokens > 0) {
+        return componentTotal
       }
-      return safe(
-        input.usage.totalTokens ??
-          adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens,
-      )
+      if (input.usage.totalTokens === undefined || input.usage.totalTokens === null) {
+        return componentTotal
+      }
+      return safe(input.usage.totalTokens)
     })
 
     const cacheWrite1hInputTokens = iife(() => {
       if (!isAnthropicFamily || cacheWriteInputTokens <= 0) return 0
-      const record = (value: unknown): Record<string, unknown> | undefined =>
-        value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-      const rawUsage = record((input.usage as { raw?: unknown }).raw)
       const rawCreation = record(rawUsage?.cache_creation)
       if (rawCreation && "ephemeral_1h_input_tokens" in rawCreation) {
         return Math.min(cacheWriteInputTokens, safe(rawCreation.ephemeral_1h_input_tokens as number))
@@ -79,12 +127,30 @@ export const getUsage = fn(
       if (metaCreation && "ephemeral1hInputTokens" in metaCreation) {
         return Math.min(cacheWriteInputTokens, safe(metaCreation.ephemeral1hInputTokens as number))
       }
-      const iterations = Array.isArray(metaUsage?.iterations) ? metaUsage.iterations : undefined
+      const iterations = Array.isArray(anthropicMeta?.iterations)
+        ? anthropicMeta.iterations
+        : Array.isArray(metaUsage?.iterations)
+          ? metaUsage.iterations
+          : undefined
       if (iterations) {
         let sum = 0
         for (const item of iterations) {
-          const creation = record(record(item)?.cacheCreation)
-          sum += safe(creation?.ephemeral1hInputTokens as number)
+          const iter = record(item)
+          if (!iter || iter.type === "advisor") continue
+          const camelCreation = record(iter.cacheCreation)
+          const snakeCreation = record(iter.cache_creation)
+          sum += safe(
+            (camelCreation?.ephemeral1hInputTokens ?? snakeCreation?.ephemeral_1h_input_tokens) as number | undefined,
+          )
+        }
+        return Math.min(cacheWriteInputTokens, sum)
+      }
+      const bedrockDetails = providerUsage("bedrock", "cacheDetails")
+      if (Array.isArray(bedrockDetails)) {
+        let sum = 0
+        for (const entry of bedrockDetails) {
+          const detail = record(entry)
+          if (detail?.ttl === "1h") sum += safe(detail.inputTokens as number | undefined)
         }
         return Math.min(cacheWriteInputTokens, sum)
       }
@@ -106,13 +172,16 @@ export const getUsage = fn(
       input.model.cost?.experimentalOver200K && tokens.input + tokens.cache.read + tokens.cache.write > 200_000
         ? input.model.cost.experimentalOver200K
         : input.model.cost
+    const missingConsumedCacheRate =
+      (tokens.cache.read > 0 && costInfo.cacheReadAvailable === false) ||
+      (tokens.cache.write > 0 && costInfo.cacheWriteAvailable === false)
     const cacheWriteStandardTokens = Math.max(0, tokens.cache.write - cacheWrite1hInputTokens)
     const cacheWrite1hRate = new Decimal(costInfo?.input ?? 0).mul(2)
     return {
-      // An absent measurement is unknown coverage even for a priced
-      // model. A reported zero is a real, billable measurement.
+      // An absent or inconsistent measurement is unknown coverage even for a
+      // priced model. Consuming an unpriced cache category yields unpriced.
       billing: measured
-        ? { status: input.model.cost.available === true ? ("priced" as const) : ("unpriced" as const) }
+        ? { status: input.model.cost.available === true && !missingConsumedCacheRate ? ("priced" as const) : ("unpriced" as const) }
         : undefined,
       cost: safe(
         new Decimal(0)

@@ -16,6 +16,8 @@ import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { Message } from "@/session/message"
 import { SessionStatus } from "@/session/status"
+import { ProviderError } from "@/provider/error"
+import { isCompletedReplyToUserMessage } from "@/session/reply-boundary"
 import { Identifier } from "@/id/id"
 
 const policy = {
@@ -850,5 +852,76 @@ describe("LLM semantic activity", () => {
       outcome: "failed",
       error: { message: "HTTP 401 authorization: <redacted>" },
     })
+  })
+
+  test("collectLLMText emits a failed terminal activity event on incomplete finish and reply boundary rejects interrupted finish", async () => {
+    const events: LLMActivityEvent[] = []
+    const customIncomplete = new Error("truncated at length")
+    await expect(
+      collectLLMText({
+        context: { sessionID: "ses_w6_text", provider: "openai", model: "gpt-5.4" },
+        external: new AbortController().signal,
+        policy: { ...DefaultLLMActivityPolicy, totalMs: 10_000, firstByteMs: 5_000, idleMs: 5_000, maxRetries: { default: 0 } },
+        start: async () => ({
+          stream: (async function* () {
+            yield { type: "start-step" }
+            yield { type: "text-delta", id: "t1", text: "partial" }
+            yield { type: "finish-step", finishReason: "length" }
+          })(),
+        }),
+        sink: (event) => events.push(event),
+        incompleteError: () => customIncomplete,
+      }),
+    ).rejects.toBe(customIncomplete)
+    expect(events.at(-1)).toMatchObject({
+      type: "terminal",
+      outcome: "failed",
+      error: { message: "truncated at length" },
+    })
+
+    // Stream interruption error is retryable before replay-unsafe output
+    expect(
+      ProviderError.parseStreamError({
+        type: "error",
+        error: { type: "stream_error", code: "stream_interrupted", message: "ended early" },
+      }),
+    ).toMatchObject({ type: "api_error", isRetryable: true })
+
+    // Reply boundary excludes interrupted finish from completed replies while accepting stop
+    const makeReply = (finish: string) =>
+      ({
+        info: {
+          id: "msg_a1",
+          sessionID: "ses_1",
+          role: "assistant",
+          parentID: "msg_u1",
+          providerID: "openai",
+          modelID: "gpt-5.4",
+          finish,
+          time: { created: 1, completed: 2 },
+        },
+        parts: [{ id: "prt_1", sessionID: "ses_1", messageID: "msg_a1", type: "text", text: "partial" }],
+      }) as never
+    expect(isCompletedReplyToUserMessage(makeReply("interrupted"), "msg_u1")).toBe(false)
+    expect(isCompletedReplyToUserMessage(makeReply("stop"), "msg_u1")).toBe(true)
+  })
+
+  test("withLLMActivity honors an explicit caller idleMs even when ctx.protocol is set", async () => {
+    const started = Date.now()
+    await expect(
+      withLLMActivity(
+        { sessionID: "ses_w6_idle", provider: "openai", model: "gpt-5.4", protocol: "openai-chat" },
+        { ...DefaultLLMActivityPolicy, idleMs: 60, maxRetries: { default: 0 } },
+        new AbortController().signal,
+        async (run) => {
+          run.bump("text-delta")
+          await new Promise<never>((_, reject) => {
+            run.signal.addEventListener("abort", () => reject(run.signal.reason), { once: true })
+          })
+        },
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ cls: "idle" })
+    expect(Date.now() - started).toBeLessThan(2_000)
   })
 })

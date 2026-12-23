@@ -51,7 +51,7 @@ export function completedReplyPredicateSql(input: {
     ${completedAssistantForInput(input)}
     AND json_type(${input.data},'$.finish')='text' AND length(json_extract(${input.data},'$.finish'))>0
     AND (json_extract(${input.data},'$.finish')<>'tool-calls' OR ${committedControl})
-    ${input.includeFailedReply ? sql`` : sql`AND json_extract(${input.data},'$.finish')<>'error' AND json_type(${input.data},'$.error') IS NULL`}
+    ${input.includeFailedReply ? sql`` : sql`AND json_extract(${input.data},'$.finish') NOT IN ('error','interrupted') AND json_type(${input.data},'$.error') IS NULL`}
   )`
 }
 
@@ -110,6 +110,7 @@ export function isCompletedReplyToUserMessage(
   return (
     isSettledReplyToUserMessage(message, userMessageID) &&
     message.info.finish !== "error" &&
+    message.info.finish !== "interrupted" &&
     message.info.error === undefined
   )
 }

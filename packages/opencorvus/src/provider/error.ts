@@ -598,7 +598,8 @@ export namespace ProviderError {
         (decoded.code === "server_is_overloaded" &&
           (decoded.type === undefined || decoded.type === "service_unavailable_error")) ||
         decoded.type === "overloaded_error" ||
-        decoded.code === "overloaded_error",
+        decoded.code === "overloaded_error" ||
+        decoded.code === "stream_interrupted",
       responseBody,
     }
   }

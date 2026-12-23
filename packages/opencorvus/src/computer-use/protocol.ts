@@ -172,7 +172,7 @@ export const ComputerObserveParamsSchema = z
   .strict()
 export type ComputerObserveParams = z.infer<typeof ComputerObserveParamsSchema>
 
-const DeliveryModeSchema = z.enum(["background", "foreground"]).default("background")
+const DeliveryModeSchema = z.enum(["background", "foreground"])
 const PointSchema = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative() }).strict()
 
 export const ComputerActionSchema = z.discriminatedUnion("kind", [
@@ -339,6 +339,20 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
 export type ComputerAction = z.infer<typeof ComputerActionSchema>
 
 export function validateDelivery(action: ComputerAction, platform = process.platform) {
+  if (action.kind === "move" && action.scope === "window") {
+    throw new ComputerUseError(
+      "COMPUTER_UNSUPPORTED_ACTION",
+      "Window-scoped move only updates the agent cursor overlay and does not deliver real hover input",
+      { operation: action.kind, scope: action.scope },
+    )
+  }
+  if ("scope" in action && action.scope === "desktop" && "delivery_mode" in action && action.delivery_mode === "background") {
+    throw new ComputerUseError(
+      "COMPUTER_BACKGROUND_UNAVAILABLE",
+      'Desktop-scoped input actions require foreground delivery; omit delivery_mode or set delivery_mode: "foreground".',
+      { operation: action.kind, required_delivery_mode: "foreground" },
+    )
+  }
   if ((action.kind === "click" || action.kind === "double_click") && action.modifiers?.length &&
       platform === "win32" && action.delivery_mode !== "foreground") {
     throw new ComputerUseError("COMPUTER_BACKGROUND_UNAVAILABLE", 'Windows modifier clicks require explicit delivery_mode: "foreground".',

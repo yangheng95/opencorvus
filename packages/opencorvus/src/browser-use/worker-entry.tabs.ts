@@ -10,7 +10,7 @@ import {
   DEFAULT_BROWSER_USE_CONFIG,
   browserCancellation,
 } from "./protocol"
-import { assertBrowserUrlAllowed } from "./security"
+import { assertBrowserUrlAllowed, assertBrowserWebSocketAllowed } from "./security"
 import { logStderr, writeMessage } from "./worker-entry.wire"
 import { publishSelectedPage, stopScreencast, tabViewport } from "./worker-entry.cast"
 import { pushBounded, consoleLevel } from "./worker-entry.telemetry"
@@ -161,35 +161,60 @@ function assertSessionUrlAllowed(policy: BrowserNetworkPolicy, rawUrl: string): 
   assertBrowserUrlAllowed(rawUrl, config, { trustedLoopbackOrigins })
 }
 
+function assertSessionWebSocketAllowed(policy: BrowserNetworkPolicy, rawUrl: string): void {
+  const config = {
+    ...DEFAULT_BROWSER_USE_CONFIG,
+    allow_private_network: policy.allow_private_network,
+    allowed_origins: policy.allowed_origins,
+    blocked_origins: policy.blocked_origins,
+  }
+  const trustedLoopbackOrigins = policy.trusted_loopback_origins?.length
+    ? new Set(policy.trusted_loopback_origins)
+    : undefined
+  assertBrowserWebSocketAllowed(rawUrl, config, { trustedLoopbackOrigins })
+}
+
 async function installContextNetworkPolicy(
   target: BrowserContext | Page,
   policy: BrowserNetworkPolicy,
 ): Promise<void> {
-  if (typeof target.route !== "function") return
-  await target.route("**/*", async (route) => {
-    const request = route.request()
-    const url = request.url()
-    let protocol = ""
-    try {
-      protocol = new URL(url).protocol
-    } catch {
-      await route.abort("blockedbyclient").catch(() => {})
-      return
-    }
-    if (
-      protocol === "http:" ||
-      protocol === "https:" ||
-      (request.isNavigationRequest() && url !== "about:blank")
-    ) {
+  if (typeof target.route === "function") {
+    await target.route("**/*", async (route) => {
+      const request = route.request()
+      const url = request.url()
+      let protocol = ""
       try {
-        assertSessionUrlAllowed(policy, url)
+        protocol = new URL(url).protocol
       } catch {
         await route.abort("blockedbyclient").catch(() => {})
         return
       }
-    }
-    await route.continue().catch(() => {})
-  })
+      if (
+        protocol === "http:" ||
+        protocol === "https:" ||
+        (request.isNavigationRequest() && url !== "about:blank")
+      ) {
+        try {
+          assertSessionUrlAllowed(policy, url)
+        } catch {
+          await route.abort("blockedbyclient").catch(() => {})
+          return
+        }
+      }
+      await route.continue().catch(() => {})
+    })
+  }
+  if (typeof target.routeWebSocket === "function") {
+    await target.routeWebSocket("**/*", (ws) => {
+      try {
+        assertSessionWebSocketAllowed(policy, ws.url())
+      } catch {
+        void ws.close({ code: 1008, reason: "Blocked by browser network policy" }).catch(() => {})
+        return
+      }
+      ws.connectToServer()
+    })
+  }
 }
 
 async function installPageRedirectGuard(session: ManagedSession, tab: ManagedTab): Promise<void> {

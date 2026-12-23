@@ -1,4 +1,4 @@
-import { protocolCapabilities } from "./protocol-resolver"
+import { protocolCapabilities, supportsExplicitPromptCaching } from "./protocol-resolver"
 import type { ModelMessage } from "ai"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import {
@@ -35,9 +35,39 @@ function relocateVolatileSystemToTail(msgs: ModelMessage[], model: ProviderModel
   return [msgs[0]!, ...msgs.slice(firstTurn), ...msgs.slice(1, firstTurn)]
 }
 
+function hasExplicitCacheControl(providerOptions: unknown): boolean {
+  if (!providerOptions || typeof providerOptions !== "object" || Array.isArray(providerOptions)) return false
+  const record = providerOptions as Record<string, unknown>
+  const anthropic = record.anthropic as Record<string, unknown> | undefined
+  if (anthropic?.cacheControl !== undefined || anthropic?.cache_control !== undefined) return true
+  const bedrock = record.bedrock as Record<string, unknown> | undefined
+  if (bedrock?.cachePoint !== undefined) return true
+  const openrouter = record.openrouter as Record<string, unknown> | undefined
+  if (openrouter?.cacheControl !== undefined || openrouter?.cache_control !== undefined) return true
+  const compatible = record.openaiCompatible as Record<string, unknown> | undefined
+  if (compatible?.cache_control !== undefined || compatible?.cacheControl !== undefined) return true
+  return false
+}
+
+function countMessageCacheMarkers(msg: ModelMessage): number {
+  let count = hasExplicitCacheControl(msg.providerOptions) ? 1 : 0
+  if (Array.isArray(msg.content)) {
+    for (const part of msg.content) {
+      if (part && typeof part === "object" && "providerOptions" in part && hasExplicitCacheControl(part.providerOptions)) {
+        count++
+      }
+    }
+  }
+  return count
+}
+
 function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
-  // Four breakpoints at most: stable header, final leading update (if
-  // present), and the last two conversation messages.
+  // Four breakpoints at most across the entire request (including any
+  // pre-existing message-level or part-level cache markers).
+  const existingMarkers = msgs.reduce((sum, msg) => sum + countMessageCacheMarkers(msg), 0)
+  let remainingBudget = Math.max(0, 4 - existingMarkers)
+  if (remainingBudget === 0) return msgs
+
   let leadingSystemCount = 0
   while (msgs[leadingSystemCount]?.role === "system") leadingSystemCount++
   const stableSystem: ModelMessage | undefined = leadingSystemCount > 0 ? msgs[0] : undefined
@@ -81,8 +111,12 @@ function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[
 
   const optionsByMessage = new Map<ModelMessage, NonNullable<ModelMessage["providerOptions"]>>()
   for (const msg of unique([...systemEdges, ...final])) {
+    if (remainingBudget <= 0) break
+    if (countMessageCacheMarkers(msg) > 0) continue
     optionsByMessage.set(msg, msg === stableSystem ? systemOptions : tailOptions)
+    remainingBudget--
   }
+  if (optionsByMessage.size === 0) return msgs
 
   return msgs.map((msg) => {
     const opts = optionsByMessage.get(msg)
@@ -330,13 +364,7 @@ export async function message(msgs: ModelMessage[], model: ProviderModel, signal
   signal?.throwIfAborted()
   msgs = normalizeVendorMessages(msgs, model)
   msgs = relocateVolatileSystemToTail(msgs, model)
-  const lowerModelID = model.api.id.toLowerCase()
-  if (
-    model.api.protocol === "anthropic-messages" ||
-    (model.api.protocol === "bedrock-converse" && /anthropic|claude|nova/.test(lowerModelID)) ||
-    ((model.api.npm === "@openrouter/ai-sdk-provider" || model.providerID === "openrouter") &&
-      /anthropic|claude/.test(lowerModelID))
-  ) {
+  if (supportsExplicitPromptCaching(model)) {
     msgs = applyCaching(msgs, model)
   }
 

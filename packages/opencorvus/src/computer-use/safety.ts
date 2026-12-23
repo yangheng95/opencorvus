@@ -107,14 +107,16 @@ export function evaluateWindowPolicy(
         reason: "Target window has no identifiable application name and cannot satisfy computer.app_allowlist.",
       }
     }
-    const strippedApp = normalizeAppIdentifier(normalizedApp)
+    const baseApp = normalizedApp.split(/[\\/]/).at(-1) ?? normalizedApp
+    const strippedApp = normalizeAppIdentifier(baseApp)
     const allowed = config.app_allowlist.some((entry) => {
       const token = entry.trim().toLowerCase()
       if (!token) return false
-      const strippedToken = normalizeAppIdentifier(token)
+      const baseToken = token.split(/[\\/]/).at(-1) ?? token
+      const strippedToken = normalizeAppIdentifier(baseToken)
       return (
-        normalizedApp === token ||
-        normalizedApp.includes(token) ||
+        baseApp === baseToken ||
+        baseApp.includes(baseToken) ||
         (strippedToken.length > 0 && (strippedApp === strippedToken || strippedApp.includes(strippedToken)))
       )
     })

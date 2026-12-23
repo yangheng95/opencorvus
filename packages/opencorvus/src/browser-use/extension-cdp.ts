@@ -128,8 +128,8 @@ export class PhysicalTabPool {
       check()
       let physical = this.physical.get(tabId)
       if (!physical) {
-        await this.request("debugger.attach", { tabId, policy: client.policy })
         try {
+          await this.request("debugger.attach", { tabId, policy: client.policy })
           const { targetInfo } = targetReply.parse(
             await this.request("debugger.sendCommand", {
               tabId,

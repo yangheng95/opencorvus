@@ -5,7 +5,8 @@ import { afterAll, expect, test, spyOn } from "bun:test"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
 import { LanguageProtocol, transportTimeouts } from "@/provider/protocol"
-import { protocolCapabilities, resolveProtocol } from "@/provider/protocol-resolver"
+import { protocolCapabilities, resolveProtocol, supportsExplicitPromptCaching } from "@/provider/protocol-resolver"
+import { composeSystemPrompt } from "@/session/prompt-assembler"
 import { CopilotModels } from "@/plugin/github-copilot/models"
 import { ProviderTransform } from "@/provider/transform"
 import { resetMemoryDatabase } from "../fixture/memory"
@@ -521,4 +522,155 @@ test("applyCaching emits cache breakpoints for OpenRouter openai-compatible Clau
   expect(novaMsgs[1]?.providerOptions).toMatchObject({
     bedrock: { cachePoint: { type: "default" } },
   })
+})
+
+test("Wave 6 caching, volatile turn-instructions, xAI/Gemini Interactions stateless store, and Bedrock compacted reasoning replay", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["xai", "xai-alias", "google", "amazon-bedrock"],
+    provider: {
+      xai: {
+        options: { apiKey: "unit" },
+        models: { "grok-4": { reasoning: true } },
+      },
+      "xai-alias": {
+        npm: "@ai-sdk/xai",
+        protocol: "openai-responses",
+        api: "https://api.x.ai/v1",
+        options: { apiKey: "unit" },
+        models: { "grok-4": { reasoning: true } },
+      },
+      google: {
+        options: { apiKey: "unit" },
+        models: { "gemini-flash-lite-latest": { reasoning: true, provider: { protocol: "google-interactions" } } },
+      },
+      "amazon-bedrock": {
+        options: { apiKey: "unit" },
+        models: {
+          "anthropic.claude-v2": {},
+          "amazon.nova-premier-v1:0": {},
+          "amazon.nova-2-lite-v1:0": {},
+          "anthropic.claude-sonnet-4-5-20250929-v1:0": { reasoning: true },
+        },
+      },
+    },
+  })
+
+  // W6A-18: xAI Responses and Gemini Interactions default to stateless store: false, and aliased @ai-sdk/xai uses xai namespace
+  const xai = await Provider.getModelGlobal("xai", "grok-4", config)
+  const xaiAlias = await Provider.getModelGlobal("xai-alias", "grok-4", config)
+  const interactions = await Provider.getModelGlobal("google", "gemini-flash-lite-latest", config)
+  expect(ProviderTransform.options({ model: xai, sessionID: "s1" })).toMatchObject({ store: false })
+  expect(ProviderTransform.smallOptions(xai)).toMatchObject({ store: false })
+  expect(ProviderTransform.providerOptions(xaiAlias, { store: false })).toEqual({ xai: { store: false } })
+  expect(ProviderTransform.options({ model: interactions, sessionID: "s1" })).toMatchObject({
+    store: false,
+    thinkingSummaries: "auto",
+  })
+  expect(ProviderTransform.smallOptions(interactions)).toEqual({ store: false, thinkingLevel: "low" })
+
+  // W6A-07: Bedrock explicit cache eligibility excludes claude-v2 & nova-premier while admitting nova-2-lite & claude-sonnet-4.5
+  const claudeV2 = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-v2", config)
+  const novaPremier = await Provider.getModelGlobal("amazon-bedrock", "amazon.nova-premier-v1:0", config)
+  const nova2Lite = await Provider.getModelGlobal("amazon-bedrock", "amazon.nova-2-lite-v1:0", config)
+  const bedrockClaude = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", config)
+  expect(supportsExplicitPromptCaching(claudeV2)).toBe(false)
+  expect(supportsExplicitPromptCaching(novaPremier)).toBe(false)
+  expect(supportsExplicitPromptCaching(nova2Lite)).toBe(true)
+  expect(supportsExplicitPromptCaching(bedrockClaude)).toBe(true)
+
+  // W6A-06: applyCaching respects 4-breakpoint budget when messages already contain part-level cachePoint markers
+  const preMarked = await ProviderTransform.message(
+    [
+      { role: "system", content: "Stable system" },
+      { role: "system", content: "Volatile system" },
+      {
+        role: "user",
+        content: [{ type: "text", text: "First", providerOptions: { bedrock: { cachePoint: { type: "default" } } } }],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Reply" }] },
+      { role: "user", content: [{ type: "text", text: "Latest" }] },
+    ],
+    bedrockClaude,
+  )
+  const countBedrockMarkers = (msgs: typeof preMarked) =>
+    msgs.reduce((sum, msg) => {
+      let n = (msg.providerOptions as { bedrock?: { cachePoint?: unknown } } | undefined)?.bedrock?.cachePoint ? 1 : 0
+      if (Array.isArray(msg.content)) {
+        for (const p of msg.content) {
+          if ((p as { providerOptions?: { bedrock?: { cachePoint?: unknown } } }).providerOptions?.bedrock?.cachePoint) n++
+        }
+      }
+      return sum + n
+    }, 0)
+  expect(countBedrockMarkers(preMarked)).toBe(4)
+
+  // W6A-05: turn-instructions routes to volatile system[1], keeping stable system[0] byte-identical
+  const fakeAgent = { id: "helper", name: "Helper", mode: "subagent", prompt: "Static core." } as never
+  const sysA = await composeSystemPrompt({
+    agentID: "helper",
+    agent: fakeAgent,
+    model: xai,
+    system: ["Turn A instruction"],
+    systemLabels: ["turn-instructions"],
+    runtimeSystemMode: "complete",
+  })
+  const sysB = await composeSystemPrompt({
+    agentID: "helper",
+    agent: fakeAgent,
+    model: xai,
+    system: ["Turn B instruction"],
+    systemLabels: ["turn-instructions"],
+    runtimeSystemMode: "complete",
+  })
+  expect(sysA[0]).toBe(sysB[0])
+  expect(sysA[1]).toBe("Turn A instruction")
+  expect(sysB[1]).toBe("Turn B instruction")
+
+  // W6A-03: Bedrock omits pre-compaction signed reasoning after checkpoint while preserving post-compaction reasoning
+  const bedrockBase = {
+    sessionID: "ses_c",
+    providerID: bedrockClaude.providerID,
+    modelID: bedrockClaude.id,
+    protocol: bedrockClaude.api.protocol,
+    agent: "coding",
+    path: { cwd: "/", root: "/" },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  }
+  const projected = await Message.toModelMessages(
+    [
+      {
+        info: { id: "msg_01", sessionID: "ses_c", role: "user", time: { created: 10 }, agent: "coding", model: { providerID: bedrockClaude.providerID, modelID: bedrockClaude.id } } as never,
+        parts: [{ id: "p_01", sessionID: "ses_c", messageID: "msg_01", type: "text", text: "Anchor" }],
+      },
+      {
+        info: { ...bedrockBase, id: "msg_03_sum", role: "assistant", parentID: "msg_01", summary: true, finish: "stop", time: { created: 30, completed: 31 } } as never,
+        parts: [{ id: "p_03", sessionID: "ses_c", messageID: "msg_03_sum", type: "text", text: "Compacted summary" }],
+      },
+      {
+        info: { ...bedrockBase, id: "msg_02_old", role: "assistant", parentID: "msg_01", finish: "stop", time: { created: 20, completed: 21 } } as never,
+        parts: [
+          { id: "p_02r", sessionID: "ses_c", messageID: "msg_02_old", type: "reasoning", text: "old thought", metadata: { bedrock: { signature: "sig_old" } }, time: { start: 20, end: 21 } },
+          { id: "p_02t", sessionID: "ses_c", messageID: "msg_02_old", type: "text", text: "Retained tail text" },
+        ],
+      },
+      {
+        info: { id: "msg_04", sessionID: "ses_c", role: "user", time: { created: 40 }, agent: "coding", model: { providerID: bedrockClaude.providerID, modelID: bedrockClaude.id } } as never,
+        parts: [{ id: "p_04", sessionID: "ses_c", messageID: "msg_04", type: "text", text: "Next question" }],
+      },
+      {
+        info: { ...bedrockBase, id: "msg_05_new", role: "assistant", parentID: "msg_04", finish: "stop", time: { created: 50, completed: 51 } } as never,
+        parts: [
+          { id: "p_05r", sessionID: "ses_c", messageID: "msg_05_new", type: "reasoning", text: "new thought", metadata: { bedrock: { signature: "sig_new" } }, time: { start: 50, end: 51 } },
+          { id: "p_05t", sessionID: "ses_c", messageID: "msg_05_new", type: "text", text: "Fresh post-compaction answer" },
+        ],
+      },
+    ],
+    bedrockClaude,
+  )
+  const assistantParts = projected
+    .filter((m) => m.role === "assistant")
+    .map((m) => (Array.isArray(m.content) ? m.content.map((p) => p.type) : []))
+  // [summary, retained pre-compaction turn (no stale reasoning), fresh post-compaction turn (keeps reasoning)]
+  expect(assistantParts).toEqual([["text"], ["text"], ["reasoning", "text"]])
 })

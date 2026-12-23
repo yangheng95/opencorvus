@@ -232,8 +232,14 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
   const target = action.scope === "desktop"
     ? new sdk.ActionTarget.Desktop({ displayId: input.displayId ?? "primary" })
     : new sdk.ActionTarget.Window({ pid: action.pid!, windowId: nativeWindowId(action.window_id!) })
-  const deliveryMode = "delivery_mode" in action && action.delivery_mode === "foreground"
-    ? sdk.InputDeliveryMode.Foreground : sdk.InputDeliveryMode.Background
+  const effectiveDeliveryMode =
+    action.scope === "desktop" || ("delivery_mode" in action && action.delivery_mode === "foreground")
+      ? "foreground"
+      : "background"
+  const deliveryMode =
+    effectiveDeliveryMode === "foreground"
+      ? sdk.InputDeliveryMode.Foreground
+      : sdk.InputDeliveryMode.Background
   switch (action.kind) {
     case "double_click":
     case "right_click":
@@ -250,7 +256,7 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
           button,
           count,
           modifier: action.modifiers,
-          delivery_mode: action.delivery_mode ?? "background",
+          delivery_mode: effectiveDeliveryMode,
         }))
       }
       const point = { x: action.x!, y: action.y! }
@@ -265,7 +271,7 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
     }
     case "move": return driver.moveCursor({ session, target, x: action.x, y: action.y })
     case "drag":
-      if (action.delivery_mode === "foreground") {
+      if (effectiveDeliveryMode === "foreground") {
         return driver.callTool("drag", commandJSON({
           session,
           target: toolTarget,
@@ -287,7 +293,7 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
           target: toolTarget,
           direction: action.direction,
           amount: action.amount,
-          delivery_mode: action.delivery_mode ?? "background",
+          delivery_mode: effectiveDeliveryMode,
         }))
       }
       if (action.x === undefined || action.y === undefined) {
@@ -298,14 +304,14 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
         direction: { up: Up, down: Down, left: Left, right: Right }[action.direction] })
     }
     case "type_text":
-      if (action.delivery_mode === "foreground") {
+      if (effectiveDeliveryMode === "foreground") {
         return driver.callTool("type_text", commandJSON({
           session, target: toolTarget, text: action.text, literal: true, delivery_mode: "foreground",
         }))
       }
       return driver.typeText({ session, target, text: action.text })
     case "press_key":
-      if (action.delivery_mode === "foreground") {
+      if (effectiveDeliveryMode === "foreground") {
         return driver.callTool("press_key", commandJSON({
           session, target: toolTarget, key: action.key,
           ...(action.modifiers?.length ? { modifiers: action.modifiers } : {}),
@@ -314,7 +320,7 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
       }
       return driver.pressKey({ session, target, key: action.key, modifiers: action.modifiers })
     case "hotkey":
-      if (action.delivery_mode === "foreground") {
+      if (effectiveDeliveryMode === "foreground") {
         return driver.callTool("hotkey", commandJSON({
           session, target: toolTarget, keys: action.keys, delivery_mode: "foreground",
         }))

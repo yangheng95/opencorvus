@@ -155,6 +155,56 @@ function resolveLocalObjectVariant(
   return current as Record<string, unknown>
 }
 
+function collectRootUnionBranchRefs(
+  node: unknown,
+  unionKey: "anyOf" | "oneOf",
+  indices: Set<number>,
+  seen = new Set<unknown>(),
+): void {
+  if (!node || typeof node !== "object" || seen.has(node)) return
+  seen.add(node)
+  if (Array.isArray(node)) {
+    for (const item of node) collectRootUnionBranchRefs(item, unionKey, indices, seen)
+    return
+  }
+  const record = node as Record<string, unknown>
+  if (typeof record.$ref === "string") {
+    const match = new RegExp(`^#/${unionKey}/(\\d+)(?:/|$)`).exec(record.$ref)
+    if (match) indices.add(Number(match[1]))
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "const" || key === "enum" || key === "examples" || key === "default") continue
+    collectRootUnionBranchRefs(value, unionKey, indices, seen)
+  }
+}
+
+function rewriteRootUnionBranchRefs<T>(node: T, unionKey: "anyOf" | "oneOf", map: ReadonlyMap<number, string>): T {
+  if (!node || typeof node !== "object") return node
+  if (Array.isArray(node)) return node.map((item) => rewriteRootUnionBranchRefs(item, unionKey, map)) as T
+  const record = node as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "$ref" && typeof value === "string") {
+      const match = new RegExp(`^#/${unionKey}/(\\d+)(.*)$`).exec(value)
+      if (match) {
+        const defName = map.get(Number(match[1]))
+        if (defName) {
+          out[key] = `#/$defs/${defName}${match[2] ?? ""}`
+          continue
+        }
+      }
+      out[key] = value
+      continue
+    }
+    if (key === "const" || key === "enum" || key === "examples" || key === "default") {
+      out[key] = value
+      continue
+    }
+    out[key] = rewriteRootUnionBranchRefs(value, unionKey, map)
+  }
+  return out as T
+}
+
 function flattenRootObjectUnionSchema(input: unknown): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input
   const schema = input as Record<string, unknown>
@@ -171,9 +221,46 @@ function flattenRootObjectUnionSchema(input: unknown): unknown {
     variants.push(resolved)
   }
 
+  // Rebase any internal pointers targeting #/anyOf/<idx> or #/oneOf/<idx>
+  // into $defs before removing the root union keyword.
+  const referencedIndices = new Set<number>()
+  collectRootUnionBranchRefs(schema, unionKey, referencedIndices)
+  let branchRefMap: Map<number, string> | undefined
+  let hoistedDefs: Record<string, unknown> | undefined
+  if (referencedIndices.size > 0) {
+    const existingDefs =
+      schema.$defs && typeof schema.$defs === "object" && !Array.isArray(schema.$defs)
+        ? { ...(schema.$defs as Record<string, unknown>) }
+        : {}
+    branchRefMap = new Map<number, string>()
+    for (const idx of referencedIndices) {
+      if (idx < 0 || idx >= rawVariants.length) return schema
+      let key = `__opencorvus_union_branch_${idx}`
+      let suffix = 1
+      while (Object.hasOwn(existingDefs, key)) {
+        key = `__opencorvus_union_branch_${idx}_${suffix++}`
+      }
+      branchRefMap.set(idx, key)
+      existingDefs[key] = undefined
+    }
+    for (const [idx, key] of branchRefMap.entries()) {
+      existingDefs[key] = rewriteRootUnionBranchRefs(rawVariants[idx], unionKey, branchRefMap)
+    }
+    for (const [defKey, defVal] of Object.entries(existingDefs)) {
+      if (![...branchRefMap.values()].includes(defKey)) {
+        existingDefs[defKey] = rewriteRootUnionBranchRefs(defVal, unionKey, branchRefMap)
+      }
+    }
+    hoistedDefs = existingDefs
+  }
+
+  const effectiveVariants = branchRefMap
+    ? variants.map((variant) => rewriteRootUnionBranchRefs(variant, unionKey, branchRefMap!))
+    : variants
+
   const propertySchemas = new Map<string, unknown[]>()
   let requiredByEveryVariant: Set<string> | undefined
-  for (const variant of variants) {
+  for (const variant of effectiveVariants) {
     for (const [field, propertySchema] of Object.entries(variant.properties as Record<string, unknown>)) {
       const definitions = propertySchemas.get(field) ?? []
       definitions.push(propertySchema)
@@ -190,9 +277,11 @@ function flattenRootObjectUnionSchema(input: unknown): unknown {
         : new Set([...requiredByEveryVariant].filter((field) => required.has(field)))
   }
 
-  const { anyOf: _anyOf, oneOf: _oneOf, ...root } = schema
+  const { anyOf: _anyOf, oneOf: _oneOf, ...rawRoot } = schema
+  const root = branchRefMap ? rewriteRootUnionBranchRefs(rawRoot, unionKey, branchRefMap) : rawRoot
   return {
     ...root,
+    ...(hoistedDefs ? { $defs: hoistedDefs } : {}),
     type: "object",
     properties: Object.fromEntries(
       [...propertySchemas.entries()].map(([field, definitions]) => [field, mergeVariantPropertySchemas(definitions)]),
@@ -210,6 +299,70 @@ function declareLiteralType(node: Record<string, unknown>) {
   if (types.length && types.every(type => type !== undefined)) {
     node.type = types.length === 1 ? types[0] : types
   }
+}
+
+function mergeRepresentableAllOf(node: Record<string, unknown>): void {
+  if (!Array.isArray(node.allOf) || node.allOf.length === 0) return
+  const branches = node.allOf
+  const disallowed = new Set(["$ref", "allOf", "anyOf", "oneOf", "not", "if", "then", "else"])
+  const lowerBoundKeys = new Set(["minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties"])
+  const upperBoundKeys = new Set(["maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties"])
+  const merged: Record<string, unknown> = { ...node }
+  delete merged.allOf
+
+  for (const rawBranch of branches) {
+    if (!rawBranch || typeof rawBranch !== "object" || Array.isArray(rawBranch)) return
+    const branch = rawBranch as Record<string, unknown>
+    for (const [key, value] of Object.entries(branch)) {
+      if (disallowed.has(key)) return
+      if (key === "type") {
+        if (merged.type !== undefined && merged.type !== value) return
+        merged.type = value
+        continue
+      }
+      if (lowerBoundKeys.has(key) && typeof value === "number") {
+        const existing = merged[key]
+        if (existing !== undefined && typeof existing !== "number") return
+        merged[key] = typeof existing === "number" ? Math.max(existing, value) : value
+        continue
+      }
+      if (upperBoundKeys.has(key) && typeof value === "number") {
+        const existing = merged[key]
+        if (existing !== undefined && typeof existing !== "number") return
+        merged[key] = typeof existing === "number" ? Math.min(existing, value) : value
+        continue
+      }
+      if (key === "required" && Array.isArray(value)) {
+        const existing = Array.isArray(merged.required) ? merged.required : []
+        merged.required = unique([...existing, ...value])
+        continue
+      }
+      if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+        const existing =
+          merged.properties && typeof merged.properties === "object" && !Array.isArray(merged.properties)
+            ? { ...(merged.properties as Record<string, unknown>) }
+            : {}
+        for (const [prop, propSchema] of Object.entries(value as Record<string, unknown>)) {
+          if (Object.hasOwn(existing, prop)) return
+          existing[prop] = propSchema
+        }
+        merged.properties = existing
+        continue
+      }
+      if (JSON_SCHEMA_ANNOTATION_KEYS.has(key)) {
+        if (merged[key] === undefined) merged[key] = value
+        continue
+      }
+      if (merged[key] !== undefined) {
+        if (JSON.stringify(merged[key]) !== JSON.stringify(value)) return
+      } else {
+        merged[key] = value
+      }
+    }
+  }
+
+  delete node.allOf
+  Object.assign(node, merged)
 }
 
 function normalizeOpenAIStrictToolSchema(schema: JSONSchema7): JSONSchema7 {
@@ -255,6 +408,7 @@ function normalizeOpenAIStrictToolSchema(schema: JSONSchema7): JSONSchema7 {
         Object.assign(node, literal)
       }
     }
+    mergeRepresentableAllOf(node)
     declareLiteralType(node)
     const properties = node.properties
     if (!properties || typeof properties !== "object" || Array.isArray(properties)) return
@@ -328,7 +482,8 @@ export function transformSchema(schema: JSONSchema.BaseSchema | JSONSchema7, mod
     // a literal or property map may itself contain enum, type or required.
     current = structuredClone(schema)
     visitSchemaObjects(current, node => {
-      declareLiteralType(node)
+      mergeRepresentableAllOf(node)
+    declareLiteralType(node)
       const types = Array.isArray(node.type) ? node.type : [node.type]
       if (types.includes("array") && node.items === undefined) node.items = {}
       if (types.includes("object")) {

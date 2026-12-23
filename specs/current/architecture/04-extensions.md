@@ -1743,7 +1743,7 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
     - `text` 默认读取当前正文。`text_status` 为 `read` 时返回原始文字及 `truncated`，空字符串也属于已读取。当前目标或属性缺失分别返回 `target_missing`、`attribute_missing`，此时仍交付请求的当前视口图片。等待未来内容使用动作 `wait`。
   - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
   - `browser_act` 成功读回时在目标标签锁内记录 `url`、`origin` 与 `has_snapshot`，包含 `return_snapshot: "none"` 及只取截图的请求。页面事实与可选的新树独立。导航使旧引用失效；没有读回时只保留已执行步骤和实际错误，不能把未知来源标为 `about:blank`。
-  - `browser_eval`（受控页面只读或可写 JavaScript 执行）
+  - `browser_eval`（受控页面 JavaScript 执行；始终归类为 `external_effect`、需智能体控制权、逐次审批且执行前作废当前快照，详见 `security-permission.md`）
 - **项目生命周期**。Browser Use 和 Computer Use 由 `createInstanceState` 分别管理。扩展注册、工具、控制路由和会话删除在当前项目内使用同一服务。释放项目或重载扩展只结束对应实例的资源。不同项目仍可能操作同一台物理桌面。
 - **无障碍树增量**。浏览器与桌面共用有序行差异。移动保留两端之间的行上下文，变更块包含原树和当前树的位置。大范围变更或超出有界编辑距离时直接返回本次完整内容。浏览器导航、交还控制、过滤视图、边界框、深度、局部或框架切换重新建立可比基线。
 - **浏览器工作进程**。每个使用浏览器的项目实例按需启动一个常驻 Node.js 进程（`BrowserRuntimeHost`）。源码模式编译缓存 `worker-entry.ts`，发行包使用 `browser-runtime-node/worker.mjs`。项目内按对话隔离所有权，`disposeConversation` 只关闭该对话对应的上下文与页面。

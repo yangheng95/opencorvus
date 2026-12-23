@@ -153,6 +153,30 @@ export function assertBrowserUrlAllowed(
   return { url: parsed.href, origin }
 }
 
+export function assertBrowserWebSocketAllowed(
+  rawUrl: string,
+  config: BrowserUseConfig,
+  options?: { trustedLoopbackOrigins?: ReadonlySet<string> },
+): { url: string; origin: string } {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new BrowserUseError("BROWSER_ORIGIN_BLOCKED", `Invalid browser WebSocket URL: ${rawUrl}`, { url: rawUrl })
+  }
+  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+    throw new BrowserUseError(
+      "BROWSER_SSRF_BLOCKED",
+      `Blocked disallowed WebSocket scheme ${JSON.stringify(parsed.protocol)}. Only ws: and wss: are permitted.`,
+      { url: rawUrl, protocol: parsed.protocol },
+    )
+  }
+  const normalized = new URL(parsed.href)
+  normalized.protocol = parsed.protocol === "wss:" ? "https:" : "http:"
+  assertBrowserUrlAllowed(normalized.href, config, options)
+  return { url: parsed.href, origin: parsed.origin.toLowerCase() }
+}
+
 const INTERACTIVE_ROLE_PATTERN =
   /^\s*-\s+(?:button|link|textbox|searchbox|combobox|listbox|option|checkbox|radio|switch|tab|menuitem|menuitemcheckbox|menuitemradio|slider|spinbutton|treeitem|gridcell|heading|dialog|alertdialog|navigation|form)\b/i
 

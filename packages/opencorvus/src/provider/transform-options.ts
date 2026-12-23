@@ -28,6 +28,8 @@ function sdkKey(npm: string): string | undefined {
       return "gateway"
     case "@openrouter/ai-sdk-provider":
       return "openrouter"
+    case "@ai-sdk/xai":
+      return "xai"
   }
   return undefined
 }
@@ -65,10 +67,14 @@ export function options(input: {
 
   const protocol = input.model.api.protocol
   const capabilities = protocolCapabilities(input.model)
-  if (isResponses(protocol) && input.model.api.npm !== "@ai-sdk/xai") {
+  if (isResponses(protocol)) {
     result.store = false
-    if (protocol === "open-responses" || capabilities.reasoning.representation === "encrypted")
+    if (
+      input.model.api.npm !== "@ai-sdk/xai" &&
+      (protocol === "open-responses" || capabilities.reasoning.representation === "encrypted")
+    ) {
       result.include = ["reasoning.encrypted_content"]
+    }
   }
   if (protocol === "anthropic-messages") {
     result.toolStreaming = capabilities.tools.streamingInput
@@ -105,7 +111,10 @@ export function options(input: {
     result["promptCacheKey"] = input.sessionID
   }
 
-  if (protocol === "google-interactions") result.thinkingSummaries = "auto"
+  if (protocol === "google-interactions") {
+    result.store = false
+    result.thinkingSummaries = "auto"
+  }
   if (protocol === "google-gemini" && input.model.capabilities.reasoning) {
     result["thinkingConfig"] = {
       includeThoughts: true,
@@ -189,12 +198,15 @@ export function options(input: {
 }
 
 export function smallOptions(model: ProviderModel) {
-  if (isResponses(model.api.protocol) && model.api.npm !== "@ai-sdk/xai") {
+  if (isResponses(model.api.protocol)) {
     const { supportedEfforts } = protocolCapabilities(model).reasoning
     const effort = supportedEfforts.find((value) => value === "minimal" || value === "low")
-    return { store: false, ...(effort ? { reasoningEffort: effort } : {}) }
+    return {
+      store: false,
+      ...(model.api.npm !== "@ai-sdk/xai" && effort ? { reasoningEffort: effort } : {}),
+    }
   }
-  if (model.api.protocol === "google-interactions") return { thinkingLevel: "low" }
+  if (model.api.protocol === "google-interactions") return { store: false, thinkingLevel: "low" }
   if (model.api.protocol === "google-gemini") {
     // gemini-3 uses thinkingLevel, gemini-2.5 uses thinkingBudget
     if (model.api.id.includes("gemini-3")) {

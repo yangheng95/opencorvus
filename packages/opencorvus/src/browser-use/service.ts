@@ -1,7 +1,9 @@
 import { observationGeometry } from "@/computer-use/geometry"
+import fs from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
 import { Config } from "@/config/config"
+import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -38,6 +40,41 @@ import { ExtensionBundle } from "./extension-bundle"
 import { assertBrowserUrlAllowed, isLoopbackHost, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 import { BrowserScreenshotMaterialized } from "./screenshot"
+
+const PROTECTED_DATA_FILES = new Set([
+  "auth.json",
+  "mcp-auth.json",
+  "opencorvus.db",
+  "opencorvus.db-wal",
+  "opencorvus.db-shm",
+  "browser-extension/relay-auth.json",
+  "browser-extension/opencorvus-real-browser/relay-config.json",
+])
+
+async function assertBrowserUploadFileAllowed(file: string): Promise<void> {
+  if (!path.isAbsolute(file)) {
+    throw new BrowserUseError("BROWSER_ACTION_FAILED", `Upload file path must be absolute: ${file}`, { file })
+  }
+  const canonicalFile = await fs.realpath(file).catch(() => path.resolve(file))
+  const canonicalDataDir = await fs.realpath(Global.Path.data).catch(() => path.resolve(Global.Path.data))
+  const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value)
+  const rel = path.relative(normalize(canonicalDataDir), normalize(canonicalFile))
+  if (!rel || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+    const normalizedRel = rel.replaceAll("\\", "/")
+    if (
+      PROTECTED_DATA_FILES.has(normalizedRel) ||
+      normalizedRel.startsWith("browser-extension/") ||
+      normalizedRel.endsWith("/relay-auth.json") ||
+      normalizedRel.endsWith("/relay-config.json")
+    ) {
+      throw new BrowserUseError(
+        "BROWSER_ACTION_FAILED",
+        `Refused to upload protected OpenCorvus credential or runtime state file: ${path.basename(canonicalFile)}`,
+        { code: "protected_opencorvus_file", file: path.basename(canonicalFile) },
+      )
+    }
+  }
+}
 
 export interface BrowserToolExecutionResult {
   title: string
@@ -658,9 +695,7 @@ export class BrowserUseService {
       }
       if (action.kind === "upload") {
         for (const file of action.files) {
-          if (!path.isAbsolute(file)) {
-            throw new BrowserUseError("BROWSER_ACTION_FAILED", `Upload file path must be absolute: ${file}`, { file })
-          }
+          await assertBrowserUploadFileAllowed(file)
         }
       }
     }

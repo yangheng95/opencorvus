@@ -558,11 +558,21 @@ export async function withLLMActivity<T>(
   options: LLMActivityOptions = {},
 ): Promise<T> {
   // SDK stream-start events can precede the physical response headers.
-  // Keep both activity clocks above the configured transport phase.
+  // Align default activity clocks with the configured transport phase while
+  // honoring an explicit caller idle window (such as EngineConfig.activity.session_llm_idle_ms)
+  // unless the provider transport explicitly overrides chunk/request timeout.
   if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
     const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
-    const firstByteMs = headerMs || policy.totalMs
-    const idleMs = Math.max(policy.idleMs, firstByteMs, chunkMs || policy.totalMs)
+    const hasCustomFirstByte = policy.firstByteMs !== DefaultLLMActivityPolicy.firstByteMs
+    const hasCustomIdle = policy.idleMs !== DefaultLLMActivityPolicy.idleMs
+    const hasExplicitTransportChunk =
+      ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined
+    const firstByteMs = hasCustomFirstByte ? policy.firstByteMs : headerMs || policy.totalMs
+    const idleMs = !hasCustomIdle
+      ? Math.max(policy.idleMs, firstByteMs, chunkMs || policy.totalMs)
+      : hasExplicitTransportChunk
+        ? Math.max(policy.idleMs, chunkMs || policy.totalMs)
+        : policy.idleMs
     policy = { ...policy, firstByteMs, idleMs, totalMs: Math.max(policy.totalMs, firstByteMs + idleMs) }
   }
   // Surface bad numeric config loudly. firstByteMs and idleMs intentionally
@@ -884,39 +894,46 @@ export interface CollectLLMTextInput {
  * delta side effects must select NonReplayableLLMActivityPolicy.
  */
 export async function collectLLMText(input: CollectLLMTextInput): Promise<string> {
-  const result = await withLLMActivity(
-    input.context,
-    input.policy ?? DefaultLLMActivityPolicy,
-    input.external,
-    async (run) => {
-      const stream = await input.start(run)
-      let text = ""
-      let finish: string | undefined
-      for await (const chunk of stream.stream) {
-        run.bump("first-byte")
-        run.signal.throwIfAborted()
-        if (chunk.type === "error") throw chunk.error
-        if (chunkRequiresReplayProtection(chunk)) run.markReplayUnsafe()
-        const heartbeat = chunkHeartbeatKind(chunk)
-        if (heartbeat) run.bump(heartbeat)
-        if (chunk.type === "start-step") finish = undefined
-        if (chunk.type === "finish-step") finish = typeof chunk.finishReason === "string" ? chunk.finishReason : undefined
-        if (chunk.type === "reasoning-delta" && typeof chunk.text === "string" && chunk.text.length > 0)
-          await input.onReasoningDelta?.(chunk.text)
-        if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue
-        text += chunk.text
-        await input.onTextDelta?.(chunk.text)
-      }
-      return { text, finish }
-    },
-    input.sink ?? (() => undefined),
-    input.options,
-  )
-  if (result.finish !== "stop") {
-    throw (
-      input.incompleteError?.(result.finish) ??
-      new Error(`Text generation ended with ${result.finish ?? "unknown"}. A complete stop is required.`)
+  let incompleteFailure: Error | undefined
+  try {
+    return await withLLMActivity(
+      input.context,
+      input.policy ?? DefaultLLMActivityPolicy,
+      input.external,
+      async (run) => {
+        const stream = await input.start(run)
+        let text = ""
+        let finish: string | undefined
+        for await (const chunk of stream.stream) {
+          run.bump("first-byte")
+          run.signal.throwIfAborted()
+          if (chunk.type === "error") throw chunk.error
+          if (chunkRequiresReplayProtection(chunk)) run.markReplayUnsafe()
+          const heartbeat = chunkHeartbeatKind(chunk)
+          if (heartbeat) run.bump(heartbeat)
+          if (chunk.type === "start-step") finish = undefined
+          if (chunk.type === "finish-step") finish = typeof chunk.finishReason === "string" ? chunk.finishReason : undefined
+          if (chunk.type === "reasoning-delta" && typeof chunk.text === "string" && chunk.text.length > 0)
+            await input.onReasoningDelta?.(chunk.text)
+          if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue
+          text += chunk.text
+          await input.onTextDelta?.(chunk.text)
+        }
+        if (finish !== "stop") {
+          incompleteFailure =
+            input.incompleteError?.(finish) ??
+            new Error(`Text generation ended with ${finish ?? "unknown"}. A complete stop is required.`)
+          throw incompleteFailure
+        }
+        return text
+      },
+      input.sink ?? (() => undefined),
+      input.options,
     )
+  } catch (error) {
+    if (incompleteFailure && error instanceof LLMActivityError && error.cause === incompleteFailure) {
+      throw incompleteFailure
+    }
+    throw error
   }
-  return result.text
 }

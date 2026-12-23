@@ -5078,11 +5078,15 @@ export type Model = {
       read: number
       write: number
     }
+    cacheReadAvailable?: boolean
+    cacheWriteAvailable?: boolean
     experimentalOver200K?: {
       cache: {
         read: number
         write: number
       }
+      cacheReadAvailable?: boolean
+      cacheWriteAvailable?: boolean
       input: number
       output: number
       reasoning?: number

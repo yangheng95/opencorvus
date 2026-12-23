@@ -358,3 +358,24 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
     await Server.beginRuntimeTransfer(server).quiesced
   }
 }, 60000)
+
+test("PhysicalTabPool sends compensating debugger.detach when debugger.attach fails or times out", async () => {
+  const local = "http://127.0.0.1:7878"
+  const calls: Array<{ method: string; tabId: unknown }> = []
+  const pool = new PhysicalTabPool(local, async (method, params) => {
+    calls.push({ method, tabId: params.tabId })
+    if (method === "debugger.attach") throw new Error("Extension request timed out: debugger.attach")
+    return {}
+  })
+  pool.update(
+    ExtensionTab.array().parse([
+      { id: 21, active: true, title: "Work", url: "https://example.org/work" },
+    ]),
+  )
+  const client = new ExtensionCdpClient(pool, "Chrome/159", DEFAULT_BROWSER_USE_CONFIG, () => {})
+  await expect(pool.acquire(client, 21)).rejects.toThrow("Extension request timed out: debugger.attach")
+  expect(calls).toEqual([
+    { method: "debugger.attach", tabId: 21 },
+    { method: "debugger.detach", tabId: 21 },
+  ])
+})

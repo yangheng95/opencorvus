@@ -71,13 +71,15 @@ The native `builtin:browser-use` (`browser_session`, `browser_observe`, `browser
 `computer_observe`, `computer_act`) Tools execute as first-class `builtin` providers
 with action-granular effect classification: `browser_session(tabs | status)`,
 `computer_discover`, and `computer_session(status | health)` are observation-only
-with no approval prompt; `browser_observe`, read-only navigation/wait/scroll batches
-in `browser_act`, and read-only `browser_eval` classify as `network_read`; window/zoom
-`computer_observe` classifies as `read_local`; interactive mutations classify as
-`external_effect`. Opening a browser scopes the reusable grant to the effective
+with no approval prompt; `browser_observe` and read-only navigation/wait/scroll batches
+in `browser_act` classify as `network_read`; window/zoom
+`computer_observe` classifies as `read_local`; interactive mutations and `browser_eval`
+classify as `external_effect` (`browser_eval` always requires agent ownership, uses
+invocation-specific `grant_pattern: null`, and invalidates snapshots). Opening a browser scopes the reusable grant to the effective
 `mode`, including the configured mode when omitted. Later session mutations bind
-to the existing `session_id`. Only isolated sessions allow storage import or export.
-`computer_session(escalate_desktop)` and foreground/desktop `computer_act` return
+to the existing `session_id` (`attach_tab` uses invocation-specific `grant_pattern: null`). Only isolated sessions allow storage import or export.
+`computer_session(escalate_desktop)` and foreground/desktop/escalated `computer_act`
+(`bring_to_front`, `launch_app`, `set_window_frame`, `clipboard_read`, `clipboard_write`) return
 `grant_pattern: null`. `browser_session(storage_op: "export")` and `browser_act(upload)`
 classify as `credential_release`, `browser_act(download)` as `write_local`, and
 `computer_act(close_app)` as `destructive` (`grant_pattern: null`). Historical

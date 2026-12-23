@@ -87,6 +87,14 @@ export function mergeModelCost(
   configured: Partial<NonNullable<ModelsDev.ModelSnapshot["cost"]>> | undefined,
 ): Model["cost"] {
   const tier = configured?.context_over_200k
+  const cacheReadAvailable =
+    configured?.cache_read !== undefined
+      ? true
+      : existing?.cacheReadAvailable ?? (configured !== undefined ? false : undefined)
+  const cacheWriteAvailable =
+    configured?.cache_write !== undefined
+      ? true
+      : existing?.cacheWriteAvailable ?? (configured !== undefined ? false : undefined)
   return {
     available: configured !== undefined || existing?.available === true,
     input: configured?.input ?? existing?.input ?? 0,
@@ -96,12 +104,16 @@ export function mergeModelCost(
       read: configured?.cache_read ?? existing?.cache.read ?? 0,
       write: configured?.cache_write ?? existing?.cache.write ?? 0,
     },
+    ...(cacheReadAvailable !== undefined ? { cacheReadAvailable } : {}),
+    ...(cacheWriteAvailable !== undefined ? { cacheWriteAvailable } : {}),
     experimentalOver200K: tier
       ? {
           input: tier.input,
           output: tier.output,
           reasoning: tier.reasoning ?? existing?.experimentalOver200K?.reasoning,
           cache: { read: tier.cache_read ?? 0, write: tier.cache_write ?? 0 },
+          cacheReadAvailable: tier.cache_read !== undefined,
+          cacheWriteAvailable: tier.cache_write !== undefined,
         }
       : existing?.experimentalOver200K,
   }

@@ -10,9 +10,12 @@ import {
 } from "@/browser-use/protocol"
 import {
   assertBrowserUrlAllowed,
+  assertBrowserWebSocketAllowed,
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
+import { Global } from "@/global"
+import path from "node:path"
 import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntime } from "@/browser/runtime"
@@ -1356,5 +1359,55 @@ describe("Next-Gen Native Browser Use contract", () => {
         }),
     )
     expect(outcome).toBe("BROWSER_OPERATION_TIMEOUT")
+
+    // W6B-06: WebSocket policy reuses canonical SSRF / origin allowlist rules
+    const restricted = { ...DEFAULT_BROWSER_USE_CONFIG, allow_private_network: false, blocked_origins: ["evil.example"] }
+    expect(() => assertBrowserWebSocketAllowed("ws://127.0.0.1:4096/ws", restricted)).toThrow(BrowserUseError)
+    expect(() => assertBrowserWebSocketAllowed("ws://169.254.169.254/ws", restricted)).toThrow(BrowserUseError)
+    expect(() => assertBrowserWebSocketAllowed("wss://evil.example/ws", restricted)).toThrow(BrowserUseError)
+    expect(assertBrowserWebSocketAllowed("wss://public.example/ws", restricted)).toEqual({
+      url: "wss://public.example/ws",
+      origin: "wss://public.example",
+    })
+    expect(
+      assertBrowserWebSocketAllowed("ws://127.0.0.1:4100/ws", restricted, {
+        trustedLoopbackOrigins: new Set(["http://127.0.0.1:4100"]),
+      }),
+    ).toEqual({
+      url: "ws://127.0.0.1:4100/ws",
+      origin: "ws://127.0.0.1:4100",
+    })
+
+    // W6B-07b: browser_act upload refuses OpenCorvus's own credential and runtime state files
+    const uploadHost = new BrowserRuntimeHost()
+    uploadHost.registerSessionOwnership("bs_upload", "owner", "session:owner")
+    const uploadService = new BrowserUseService(uploadHost)
+    await expect(
+      uploadService.act(
+        "owner",
+        {
+          session_id: "bs_upload",
+          snapshot_id: "snap_1",
+          actions: [{ kind: "upload", ref: "e1", files: [path.join(Global.Path.data, "auth.json")] }],
+          return_snapshot: "none",
+          return_screenshot: false,
+        },
+        { config: {} },
+      ),
+    ).rejects.toMatchObject({ code: "BROWSER_ACTION_FAILED", details: { code: "protected_opencorvus_file" } })
+    await expect(
+      uploadService.act(
+        "owner",
+        {
+          session_id: "bs_upload",
+          snapshot_id: "snap_1",
+          actions: [{ kind: "upload", ref: "e1", files: [path.join(Global.Path.data, "browser-extension", "relay-auth.json")] }],
+          return_snapshot: "none",
+          return_screenshot: false,
+        },
+        { config: {} },
+      ),
+    ).rejects.toMatchObject({ code: "BROWSER_ACTION_FAILED", details: { code: "protected_opencorvus_file" } })
+    await uploadHost.dispose()
   })
 })

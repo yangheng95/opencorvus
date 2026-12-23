@@ -18433,6 +18433,12 @@
                 ],
                 "type": "object"
               },
+              "cacheReadAvailable": {
+                "type": "boolean"
+              },
+              "cacheWriteAvailable": {
+                "type": "boolean"
+              },
               "experimentalOver200K": {
                 "properties": {
                   "cache": {
@@ -18449,6 +18455,12 @@
                       "write"
                     ],
                     "type": "object"
+                  },
+                  "cacheReadAvailable": {
+                    "type": "boolean"
+                  },
+                  "cacheWriteAvailable": {
+                    "type": "boolean"
                   },
                   "input": {
                     "type": "number"

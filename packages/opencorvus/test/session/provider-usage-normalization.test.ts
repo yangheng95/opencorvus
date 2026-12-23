@@ -2,14 +2,20 @@ import { describe, expect, test } from "bun:test"
 import type { LanguageModelUsage } from "ai"
 
 import type { Provider } from "../../src/provider/provider"
+import { mergeModelCost } from "../../src/provider/provider-declarations"
 import { Session } from "../../src/session"
 
-function model(input: { available: boolean; npm?: string }): Provider.Model {
+function model(input: { available: boolean; npm?: string; protocol?: Provider.Model["api"]["protocol"] }): Provider.Model {
   return {
     id: "usage-model",
     providerID: "usage-provider",
     name: "Usage Model",
-    api: { id: "usage-model", npm: input.npm ?? "@ai-sdk/openai", url: "https://provider.test/v1" },
+    api: {
+      id: "usage-model",
+      npm: input.npm ?? "@ai-sdk/openai",
+      protocol: input.protocol ?? "openai-responses",
+      url: "https://provider.test/v1",
+    },
     status: "active",
     headers: {},
     options: {},
@@ -213,5 +219,136 @@ describe("Provider-neutral usage normalization", () => {
     // 0.5M * $6 + 0.5M * $3.75 = $3.00 + $1.875 = $4.875
     expect(fromIterations.cost).toBe(4.875)
     expect(fromIterations.tokens.cache.write).toBe(1_000_000)
+  })
+
+  test("Wave 6 usage accounting: Gemini Interactions tool-use tokens, Anthropic/Bedrock 1h metadata shapes, unpriced missing cache rates, and invalid negative/NaN usage", () => {
+    // W6A-19: Gemini Interactions includes raw total_tool_use_tokens in uncached input and total
+    const interactionsModel = model({ available: true, npm: "@ai-sdk/google", protocol: "google-interactions" })
+    interactionsModel.cost = { available: true, input: 1, output: 3, cache: { read: 0.1, write: 0 } }
+    const interactionsReceipt = Session.getUsage({
+      model: interactionsModel,
+      usage: usage({
+        inputTokens: 100,
+        inputTokenDetails: { noCacheTokens: 70, cacheReadTokens: 30, cacheWriteTokens: 0 },
+        outputTokens: 15,
+        outputTokenDetails: { textTokens: 10, reasoningTokens: 5 },
+        totalTokens: 115,
+        raw: {
+          total_input_tokens: 100,
+          total_cached_tokens: 30,
+          total_tool_use_tokens: 40,
+          total_output_tokens: 10,
+          total_thought_tokens: 5,
+          total_tokens: 155,
+        },
+      }),
+    })
+    expect(interactionsReceipt.tokens).toEqual({
+      total: 155,
+      input: 110,
+      output: 10,
+      reasoning: 5,
+      cache: { read: 30, write: 0 },
+    })
+    expect(interactionsReceipt.cost).toBeCloseTo(0.000158, 9)
+
+    // W6A-20: Anthropic SDK providerMetadata.anthropic.iterations[] (excluding advisor) and Bedrock cacheDetails[]
+    const anthropicModel = model({ available: true, npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" })
+    anthropicModel.cost = { available: true, input: 3, output: 15, cache: { read: 0.3, write: 3.75 } }
+    const fromSdkIterations = Session.getUsage({
+      model: anthropicModel,
+      usage: usage({
+        inputTokens: 1_000_000,
+        inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000 },
+        outputTokens: 1,
+        outputTokenDetails: { textTokens: 1, reasoningTokens: 0 },
+      }),
+      metadata: {
+        anthropic: {
+          iterations: [
+            { type: "message", cacheCreation: { ephemeral1hInputTokens: 500_000, ephemeral5mInputTokens: 500_000 } },
+            { type: "advisor", cacheCreation: { ephemeral1hInputTokens: 500_000, ephemeral5mInputTokens: 0 } },
+          ],
+        },
+      },
+    })
+    expect(fromSdkIterations.cost).toBe(4.875015)
+
+    const bedrockModel = model({ available: true, npm: "@ai-sdk/amazon-bedrock", protocol: "bedrock-converse" })
+    bedrockModel.cost = { available: true, input: 3, output: 15, cache: { read: 0.3, write: 3.75 } }
+    const fromBedrockDetails = Session.getUsage({
+      model: bedrockModel,
+      usage: usage({
+        inputTokens: 1_000_000,
+        inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000 },
+        outputTokens: 0,
+        outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+      }),
+      metadata: {
+        bedrock: {
+          usage: {
+            cacheDetails: [
+              { ttl: "1h", inputTokens: 500_000 },
+              { ttl: "5m", inputTokens: 500_000 },
+            ],
+          },
+        },
+      },
+    })
+    expect(fromBedrockDetails.cost).toBe(4.875)
+
+    // W6A-21: mergeModelCost marks omitted cache_write as unavailable -> unpriced when cache writes are consumed; explicit 0 remains priced
+    const novaModel = model({ available: true, npm: "@ai-sdk/amazon-bedrock", protocol: "bedrock-converse" })
+    novaModel.cost = mergeModelCost(undefined, { input: 0.8, output: 3.2, cache_read: 0.2 })
+    expect(
+      Session.getUsage({
+        model: novaModel,
+        usage: usage({
+          inputTokens: 2048,
+          inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2048 },
+          outputTokens: 10,
+          outputTokenDetails: { textTokens: 10, reasoningTokens: 0 },
+        }),
+      }).billing,
+    ).toEqual({ status: "unpriced" })
+
+    const explicitZeroModel = model({ available: true, npm: "@ai-sdk/amazon-bedrock", protocol: "bedrock-converse" })
+    explicitZeroModel.cost = mergeModelCost(undefined, { input: 0.8, output: 3.2, cache_read: 0, cache_write: 0 })
+    expect(
+      Session.getUsage({
+        model: explicitZeroModel,
+        usage: usage({
+          inputTokens: 2048,
+          inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2048 },
+          outputTokens: 10,
+          outputTokenDetails: { textTokens: 10, reasoningTokens: 0 },
+        }),
+      }).billing,
+    ).toEqual({ status: "priced" })
+
+    // W6A-22: inconsistent negative sub-counts or NaN totalTokens produce undefined billing (invalid accounting evidence)
+    const chatModel = model({ available: true, npm: "@ai-sdk/openai", protocol: "openai-chat" })
+    expect(
+      Session.getUsage({
+        model: chatModel,
+        usage: usage({
+          inputTokens: 100,
+          inputTokenDetails: { noCacheTokens: 112, cacheReadTokens: -12, cacheWriteTokens: 0 },
+          outputTokens: 10,
+          outputTokenDetails: { textTokens: 15, reasoningTokens: -5 },
+          totalTokens: 110,
+        }),
+      }).billing,
+    ).toBeUndefined()
+    expect(
+      Session.getUsage({
+        model: chatModel,
+        usage: usage({
+          inputTokens: 100,
+          outputTokens: 10,
+          totalTokens: Number.NaN,
+        }),
+      }).billing,
+    ).toBeUndefined()
   })
 })
