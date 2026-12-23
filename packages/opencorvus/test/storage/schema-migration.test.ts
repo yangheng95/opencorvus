@@ -9,9 +9,11 @@ import {
   schemaVersion,
   SchemaMigrationError,
   type SchemaMigration,
+  type SchemaMigrationProgress,
 } from "../../src/storage/schema-migration"
 import { readSchemaObjectShape } from "../../src/storage/schema-contract"
 import { Database, DatabaseUnavailableError } from "../../src/storage/db"
+import { extractDatabaseFailureDiagnostics } from "../../src/storage/db-errors"
 import { SCHEMA_DDL } from "../../src/storage/ddl"
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
 import { resetDatabase, createTestDatabase, editTestDatabase } from "../fixture/db"
@@ -110,6 +112,93 @@ test("an invalid preparation boundary returns the explicit registry contract", (
 
 test("the application migration chain constructs the current schema", () => {
   expect(validateMigrationRegistry(DATABASE_MIGRATIONS, SCHEMA_DDL)).toBe(DATABASE_MIGRATIONS.at(-1)!.version)
+})
+
+const writableNotes = `
+  CREATE VIEW notes AS SELECT id, body FROM note;
+  CREATE TRIGGER add_note INSTEAD OF INSERT ON notes BEGIN
+    INSERT INTO note(id,body) VALUES(NEW.id, NEW.body);
+  END;
+`
+
+test("the registry accepts declarative additions at the same version and the opener installs them", () => {
+  const migrations = [{ version: 1, name: "notes", ddl: first }]
+  const currentDDL = first + "CREATE INDEX note_body ON note(body);" + writableNotes
+  expect(validateMigrationRegistry(migrations, currentDDL)).toBe(1)
+  using value = fixture()
+  expect(migrateSchema({ ...value, migrations, currentDDL, validate() {} })).toEqual({
+    action: "validated",
+    from: 1,
+    to: 1,
+    reconciledSchemaObjects: ["index:note_body", "trigger:add_note", "view:notes"],
+  })
+  value.sqlite.exec("INSERT INTO notes VALUES('one', 'written through the view')")
+  expect(read(value.sqlite, "SELECT id,body FROM note INDEXED BY note_body")).toEqual([
+    { id: "one", body: "written through the view" },
+  ])
+})
+
+test("a versioned table rebuild restores the view before its write trigger and enforces uniqueness", () => {
+  const dependencies = "CREATE UNIQUE INDEX note_unique ON note(body);" + writableNotes
+  using value = fixture(first + dependencies)
+  value.sqlite.exec("INSERT INTO notes VALUES('a', 'original')")
+  expect(run(value, [
+    { version: 1, name: "notes", ddl: first + dependencies },
+    { version: 2, name: "priority", ddl: second + dependencies },
+  ])).toMatchObject({ action: "migrated", from: 1, to: 2 })
+  value.sqlite.exec("INSERT INTO notes VALUES('b', 'added')")
+  expect(read(value.sqlite, "SELECT id,body,priority FROM note ORDER BY id")).toEqual([
+    { id: "a", body: "original", priority: 3 },
+    { id: "b", body: "added", priority: 3 },
+  ])
+  expect(() => value.sqlite.exec("INSERT INTO notes VALUES('c', 'original')")).toThrow(
+    expect.objectContaining({ code: "SQLITE_CONSTRAINT_UNIQUE" }),
+  )
+})
+
+test.each([
+  ["CREATE VIEW notes AS SELECT label FROM note", "no such column: label"],
+  ["CREATE TRIGGER edited AFTER UPDATE OF body ON note BEGIN SELECT NEW.label; END", "no such column: NEW.label"],
+])("registry replay resolves deferred references in %s", (declaration, message) => {
+  const migrations = [{ version: 1, name: "notes", ddl: first }]
+  expect(() => validateMigrationRegistry(migrations, first + declaration)).toThrow(
+    expect.objectContaining({ code: "SQLITE_ERROR", message }),
+  )
+})
+
+test.each([
+  ["CREATE TABLE extra(id TEXT)", "missing schema object table:extra"],
+  ["ALTER TABLE note ADD COLUMN updated INTEGER", "schema object table:note differs from current DDL"],
+  ["CREATE UNIQUE INDEX note_unique ON note(body)", "missing schema object index:note_unique"],
+])("the registry requires a migration for %s", (change, drift) => {
+  const migrations = [{ version: 1, name: "notes", ddl: first }]
+  const currentDDL = first + change
+  const failure = expect.objectContaining({
+    code: "SCHEMA_MIGRATION_REQUIRED",
+    message: `The application schema requires a new versioned migration: ${drift}`,
+  })
+  expect(() => validateMigrationRegistry(migrations, currentDDL)).toThrow(failure)
+  using value = fixture(currentDDL)
+  expect(() => migrateSchema({ ...value, migrations, currentDDL, validate() {} })).toThrow(failure)
+})
+
+test("the production fast path checks registry metadata and validates the actual database", () => {
+  using value = fixture()
+  const open = (migrations: SchemaMigration[]) =>
+    migrateSchema({ ...value, migrations, currentDDL: first, skipRegistryReplay: true, validate() {} })
+  const baseline = { version: 1, name: "notes", ddl: first }
+  expect(() => open([baseline, { version: 3, name: "gap" }])).toThrow(
+    "Database migrations must declare a contiguous sequence beginning at version 1.",
+  )
+  expect(() => open([{ version: 1, name: "missing baseline" }])).toThrow(
+    "Database migration version 1 must declare the baseline ddl.",
+  )
+  expect(() => open([baseline, { version: 2, name: "repair", prepare: { beforeVersion: 2, run() {} } }])).toThrow(
+    "Migration 2 preparation must precede an existing earlier migration after its predecessor.",
+  )
+  expect(open([{ ...baseline, ddl: second }])).toEqual({ action: "validated", from: 1, to: 1 })
+  value.sqlite.exec("ALTER TABLE note ADD COLUMN extra TEXT")
+  expect(() => open([baseline])).toThrow(expect.objectContaining({ code: "SCHEMA_MIGRATION_REQUIRED" }))
 })
 
 test("version 11 goals retain their current reply delay and immutable history through upgrade", () => {
@@ -231,11 +320,23 @@ test("incremental sql-only revisions advance schema cleanly without duplicating 
 
 test("the production opener creates and reopens the current database version and identity", async () => {
   await createTestDatabase()
+  const progress: SchemaMigrationProgress[] = []
+  const version = DATABASE_MIGRATIONS.length
+  Database.prepareClient((event) => {
+    progress.push(event)
+    throw new Error("Progress sink unavailable")
+  })
   const identity = Database.Identity()
-  expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: DATABASE_MIGRATIONS.at(-1)!.version }])
+  expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: version }])
   Database.close()
   expect(Database.Identity()).toBe(identity)
+  expect(progress).toEqual([{ stage: "opening_db" }, { stage: "reconciling_schema", from: version, to: version }])
 })
+
+const priorityMigrations = [
+  { version: 1, name: "baseline", ddl: first },
+  { version: 2, name: "priority", ddl: second },
+]
 
 test("a cached WAL reader keeps the original version until its real close permits the upgrade", () => {
   using value = fixture()
@@ -247,28 +348,22 @@ test("a cached WAL reader keeps the original version until its real close permit
       rows: [{ id: "owner", body: "original" }],
     })
     value.sqlite.exec("PRAGMA busy_timeout=20")
-    expect(() =>
-      run(value, [
-        { version: 1, name: "baseline", ddl: first },
-        { version: 2, name: "priority", ddl: second },
-      ]),
-    ).toThrow(expect.objectContaining({ code: "SQLITE_BUSY" }))
+    expect(() => run(value, priorityMigrations)).toThrow(expect.objectContaining({ code: "SQLITE_BUSY" }))
     expect({
       version: schemaVersion(value.sqlite),
       mode: read(value.sqlite, "PRAGMA main.locking_mode"),
+      timeout: read(value.sqlite, "PRAGMA busy_timeout"),
       rows: read(reader, "SELECT id,body FROM note"),
     }).toEqual({
       version: 1,
       mode: [{ locking_mode: "normal" }],
+      timeout: [{ timeout: 20 }],
       rows: [{ id: "owner", body: "original" }],
     })
   } finally {
     reader.close(true)
   }
-  const result = run(value, [
-    { version: 1, name: "baseline", ddl: first },
-    { version: 2, name: "priority", ddl: second },
-  ])
+  const result = run(value, priorityMigrations)
   const reopened = new SQLite(value.databasePath, { readonly: true })
   try {
     expect({
@@ -286,27 +381,194 @@ test("a cached WAL reader keeps the original version until its real close permit
   } finally {
     reopened.close(true)
   }
-})
+}, 35_000)
 
-test("a file in rollback journal mode returns the precise migration maintenance contract", () => {
+test.each(["DELETE", "TRUNCATE", "PERSIST"])(
+  "a %s database and its restored snapshot upgrade under a releasable WAL guard",
+  (mode) => {
+    using value = fixture()
+    value.sqlite.exec(`PRAGMA journal_mode=${mode}; INSERT INTO note(id,body) VALUES('a','one'),('b','two')`)
+    const original = [
+      { id: "a", body: "one" },
+      { id: "b", body: "two" },
+    ]
+    function upgrade(sqlite: SQLite, databasePath: string, timeout: number) {
+      sqlite.exec(`PRAGMA busy_timeout=${timeout}; PRAGMA foreign_keys=ON`)
+      const receipt = migrateSchema({
+        sqlite,
+        databasePath,
+        migrations: priorityMigrations,
+        currentDDL: second,
+        validate() {
+          expect(read(sqlite, "PRAGMA main.locking_mode")).toEqual([{ locking_mode: "exclusive" }])
+          expect(read(sqlite, "PRAGMA busy_timeout")).toEqual([{ timeout: Math.max(15_000, timeout) }])
+        },
+      })
+      expect(receipt).toMatchObject({ action: "migrated", from: 1, to: 2 })
+      expect(read(sqlite, "PRAGMA main.journal_mode")).toEqual([{ journal_mode: "wal" }])
+      expect(read(sqlite, "PRAGMA main.locking_mode")).toEqual([{ locking_mode: "normal" }])
+      expect(read(sqlite, "PRAGMA busy_timeout")).toEqual([{ timeout }])
+      expect(read(sqlite, "PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }])
+      using reader = new SQLite(databasePath, { readonly: true })
+      expect(schemaVersion(reader)).toBe(2)
+      expect(read(reader, "SELECT id,body,priority FROM note ORDER BY id")).toEqual(
+        original.map((row) => ({ ...row, priority: 3 })),
+      )
+      const backupPath = receipt.backupPath!
+      expect(path.dirname(backupPath)).toBe(path.join(value.directory, "migration-backups"))
+      expect([...fs.readFileSync(backupPath).subarray(18, 20)]).toEqual([1, 1])
+      using backup = new SQLite(backupPath, { readonly: true })
+      expect(schemaVersion(backup)).toBe(1)
+      expect(read(backup, "SELECT id,body FROM note ORDER BY id")).toEqual(original)
+      return backupPath
+    }
+    const snapshot = upgrade(value.sqlite, value.databasePath, 57)
+    const restoredPath = path.join(value.directory, "restored.db")
+    fs.copyFileSync(snapshot, restoredPath)
+    using restored = new SQLite(restoredPath)
+    expect(read(restored, "PRAGMA main.journal_mode")).toEqual([{ journal_mode: "delete" }])
+    upgrade(restored, restoredPath, 21_000)
+  },
+)
+
+test("a rollback writer retains ownership and the upgrader reports SQLite busy with its settings restored", () => {
   using value = fixture()
-  value.sqlite.exec("PRAGMA journal_mode=DELETE; INSERT INTO note(id,body) VALUES('rollback','retained')")
-  expect(() =>
-    run(value, [
-      { version: 1, name: "baseline", ddl: first },
-      { version: 2, name: "priority", ddl: second },
-    ]),
-  ).toThrow(expect.objectContaining({ code: "SCHEMA_MIGRATION_REQUIRED" }))
+  value.sqlite.exec(
+    "PRAGMA journal_mode=DELETE; PRAGMA busy_timeout=37; INSERT INTO note(id,body) VALUES('rollback','retained')",
+  )
+  using writer = new SQLite(value.databasePath)
+  writer.exec("BEGIN IMMEDIATE; UPDATE note SET body='in progress'")
+  let error: unknown
+  try {
+    run(value, priorityMigrations)
+  } catch (caught) {
+    error = caught
+  }
+  expect(error).toMatchObject({ code: "SQLITE_BUSY" })
+  expect(extractDatabaseFailureDiagnostics(error)).toEqual({ errorCode: "SQLITE_BUSY" })
+  expect(read(writer, "SELECT body FROM note")).toEqual([{ body: "in progress" }])
+  writer.exec("ROLLBACK")
   expect({
     version: schemaVersion(value.sqlite),
     journal: read(value.sqlite, "PRAGMA journal_mode"),
+    locking: read(value.sqlite, "PRAGMA locking_mode"),
+    timeout: read(value.sqlite, "PRAGMA busy_timeout"),
+    integrity: read(value.sqlite, "PRAGMA integrity_check"),
     rows: read(value.sqlite, "SELECT id,body FROM note"),
   }).toEqual({
     version: 1,
     journal: [{ journal_mode: "delete" }],
+    locking: [{ locking_mode: "normal" }],
+    timeout: [{ timeout: 37 }],
+    integrity: [{ integrity_check: "ok" }],
     rows: [{ id: "rollback", body: "retained" }],
   })
+}, 35_000)
+
+test("migration progress precedes each operation and observer errors leave the transaction intact", () => {
+  using value = fixture()
+  const events: (SchemaMigrationProgress | string)[] = []
+  const receipt = migrateSchema({
+    ...value,
+    migrations: [
+      priorityMigrations[0]!,
+      {
+        ...priorityMigrations[1]!,
+        migrate() {
+          events.push("apply 2")
+        },
+      },
+      {
+        version: 3,
+        name: "final",
+        migrate() {
+          events.push("apply 3")
+        },
+      },
+    ],
+    currentDDL: second,
+    onProgress(event) {
+      events.push(event)
+      throw new Error("Progress sink unavailable")
+    },
+    reconcileDerivedIndexes() {
+      events.push("reconcile")
+      return { rebuilt: [] }
+    },
+    validate() {
+      events.push("validate")
+    },
+  })
+  expect(events).toEqual([
+    { stage: "backing_up", from: 1, to: 3 },
+    { stage: "migrating", from: 1, to: 3, current: 2 },
+    "apply 2",
+    { stage: "migrating", from: 1, to: 3, current: 3 },
+    "apply 3",
+    { stage: "reconciling_schema", from: 1, to: 3 },
+    "reconcile",
+    { stage: "verifying", from: 1, to: 3 },
+    "validate",
+  ])
+  expect({ action: receipt.action, version: schemaVersion(value.sqlite) }).toEqual({ action: "migrated", version: 3 })
 })
+
+test("failed retries retain the last two recoverable snapshots per upgrade tag", () => {
+  using value = fixture()
+  const failedUpgrade = (migrations: SchemaMigration[], body: string) => {
+    value.sqlite.run("INSERT OR REPLACE INTO note(id,body) VALUES('retry',?)", [body])
+    let error: unknown
+    try {
+      run(value, migrations, () => {
+        throw new Error("invalid application fact")
+      })
+    } catch (caught) {
+      error = caught
+    }
+    if (!(error instanceof SchemaMigrationError) || !error.backupPath) throw error
+    const backupPath = error.backupPath
+    expect(extractDatabaseFailureDiagnostics(error)).toEqual({ errorCode: "SCHEMA_MIGRATION_FAILED", backupPath })
+    using backup = new SQLite(backupPath, { readonly: true })
+    expect({ version: schemaVersion(backup), rows: read(backup, "SELECT body FROM note") }).toEqual({
+      version: 1,
+      rows: [{ body }],
+    })
+    return path.basename(backupPath)
+  }
+  const other = failedUpgrade([...priorityMigrations, { version: 3, name: "third", ddl: second }], "other")
+  const directory = path.join(value.directory, "migration-backups")
+  const recent: string[] = []
+  for (const body of ["first", "second", "third", "fourth"]) {
+    recent.push(failedUpgrade(priorityMigrations, body))
+    expect(fs.readdirSync(directory).sort()).toEqual([other, ...recent.slice(-2)].sort())
+  }
+})
+
+test("a blocked production upgrade exposes the source and backup through nested startup errors", async () => {
+  await resetDatabase()
+  const databasePath = Database.Path()
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true })
+  editTestDatabase((sqlite) => {
+    for (const step of DATABASE_MIGRATIONS.slice(0, 20)) sqlite.exec(step.ddl ?? step.sql!)
+    sqlite.exec(`
+      CREATE TABLE retained_note(body TEXT);
+      INSERT INTO retained_note VALUES ('original');
+      PRAGMA application_id = ${DATABASE_APPLICATION_ID};
+      PRAGMA user_version = 20;
+    `)
+  })
+  let error: unknown
+  try {
+    Database.prepareClient()
+  } catch (caught) {
+    error = caught
+  }
+  const diagnostics = extractDatabaseFailureDiagnostics(new AggregateError([error], "startup failed"))
+  expect(diagnostics).toMatchObject({ errorCode: "SCHEMA_MIGRATION_REQUIRED", databasePath })
+  using backup = new SQLite(diagnostics.backupPath!, { readonly: true })
+  expect(schemaVersion(backup)).toBe(20)
+  expect(read(backup, "SELECT body FROM retained_note")).toEqual([{ body: "original" }])
+}, 35_000)
 
 test("the production opener diagnoses a pre-baseline database and retains its physical identity", async () => {
   await createTestDatabase()
@@ -321,6 +583,10 @@ test("the production opener diagnoses a pre-baseline database and retains its ph
   expect(DatabaseUnavailableError.isInstance(error) ? error.data : undefined).toMatchObject({
     code: "SCHEMA_BASELINE_REQUIRED",
     operation: "Database.Client.schemaMigration",
+  })
+  expect(extractDatabaseFailureDiagnostics(error)).toEqual({
+    errorCode: "SCHEMA_BASELINE_REQUIRED",
+    databasePath: Database.Path(),
   })
   editTestDatabase((sqlite) => {
     expect(schemaVersion(sqlite)).toBe(0)

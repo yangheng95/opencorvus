@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 pub(crate) fn deserialize_present_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -15,6 +14,38 @@ include!(concat!(env!("OUT_DIR"), "/server_defaults.rs"));
 
 pub(crate) const LOCAL_SERVER_HOST: &str = DEFAULT_SERVER_HOST;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StartupFailureKind {
+    DatabaseLocked,
+    DatabaseVersionAhead,
+    DatabaseMigrationBlocked,
+    DatabaseCorrupt,
+    StartupTimeout,
+    Other,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StartupFailureDetails {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) failure_kind: Option<StartupFailureKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) database_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) backup_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MigrationStep {
+    pub(crate) from_version: u32,
+    pub(crate) to_version: u32,
+    pub(crate) current_version: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StartupProgress {
@@ -24,6 +55,10 @@ pub(crate) struct StartupProgress {
     pub(crate) message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) log_path: Option<String>,
+    #[serde(flatten)]
+    pub(crate) failure: StartupFailureDetails,
+    #[serde(flatten)]
+    pub(crate) step: Option<MigrationStep>,
 }
 
 impl StartupProgress {
@@ -44,28 +79,32 @@ impl StartupProgress {
                 .text("Preparing embedded backend", "正在准备内置后端")
                 .into(),
             log_path: None,
+            failure: StartupFailureDetails::default(),
+            step: None,
         }
     }
 
     pub(crate) fn starting(total_bytes: u64, locale: NativeLocale) -> Self {
-        Self {
-            phase: "starting".to_string(),
-            completed_bytes: total_bytes,
+        Self::runtime_stage(
             total_bytes,
-            message: locale
-                .text("Starting embedded backend", "正在启动内置后端")
-                .into(),
-            log_path: None,
-        }
+            "starting",
+            locale.text("Starting embedded backend", "正在启动内置后端"),
+        )
     }
 
     pub(crate) fn ready(total_bytes: u64, message: impl Into<String>) -> Self {
+        Self::runtime_stage(total_bytes, "ready", message)
+    }
+
+    pub(crate) fn runtime_stage(total_bytes: u64, phase: &str, message: impl Into<String>) -> Self {
         Self {
-            phase: "ready".to_string(),
+            phase: phase.to_string(),
             completed_bytes: total_bytes,
             total_bytes,
             message: message.into(),
             log_path: None,
+            failure: StartupFailureDetails::default(),
+            step: None,
         }
     }
 
@@ -73,14 +112,19 @@ impl StartupProgress {
         completed_bytes: u64,
         total_bytes: u64,
         message: impl Into<String>,
-        log_path: Option<&Path>,
+        failure: Option<&ManagedStartupFailure>,
     ) -> Self {
         Self {
             phase: "failed".to_string(),
             completed_bytes,
             total_bytes,
             message: message.into(),
-            log_path: log_path.map(|path| path.to_string_lossy().into_owned()),
+            log_path: failure.and_then(|f| f.log_path.clone()),
+            step: None,
+            failure: failure
+                .and_then(|f| f.details())
+                .cloned()
+                .unwrap_or_default(),
         }
     }
 }
@@ -107,14 +151,18 @@ pub(crate) enum ManagedServerOutcome {
     Failed(ManagedStartupFailure),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "stage", rename_all = "camelCase")]
 pub(crate) enum StartupStage {
     Settings,
     Prepare,
     Stop,
     Spawn,
     Health,
+    // A failed readiness check carries the startup receipt. An independent
+    // process exit after admission has the same wire stage but no receipt.
+    #[serde(rename = "health")]
+    HealthFailure(StartupFailureDetails),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -129,11 +177,21 @@ pub(crate) enum StartupRecovery {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ManagedStartupFailure {
     pub(crate) execution_id: String,
+    #[serde(flatten)]
     pub(crate) stage: StartupStage,
     pub(crate) detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) log_path: Option<String>,
     pub(crate) recovery: StartupRecovery,
+}
+
+impl ManagedStartupFailure {
+    pub(crate) fn details(&self) -> Option<&StartupFailureDetails> {
+        match &self.stage {
+            StartupStage::HealthFailure(details) => Some(details),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,7 +215,6 @@ impl NativeLocale {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn startup_progress_extraction_event_serializes_the_actual_total_bytes() {
@@ -184,9 +241,14 @@ mod tests {
     #[test]
     fn startup_progress_runtime_phases_preserve_actual_bytes_and_log() {
         let starting = StartupProgress::starting(4_096, NativeLocale::EnUs);
-        let log_path = PathBuf::from("C:/opencorvus/log/overlay-startup.log");
-        let failed =
-            StartupProgress::failed(2_048, 4_096, "Backend failed", Some(log_path.as_path()));
+        let failure = ManagedStartupFailure {
+            execution_id: "launch".into(),
+            stage: StartupStage::Spawn,
+            detail: "Backend failed".into(),
+            log_path: Some("C:/opencorvus/log/overlay-startup.log".into()),
+            recovery: StartupRecovery::NotRequired,
+        };
+        let failed = StartupProgress::failed(2_048, 4_096, &failure.detail, Some(&failure));
 
         assert_eq!(starting.phase, "starting");
         assert_eq!(starting.completed_bytes, 4_096);
@@ -194,10 +256,7 @@ mod tests {
         assert_eq!(failed.phase, "failed");
         assert_eq!(failed.completed_bytes, 2_048);
         assert_eq!(failed.total_bytes, 4_096);
-        assert_eq!(
-            failed.log_path,
-            Some(log_path.to_string_lossy().into_owned())
-        );
+        assert_eq!(failed.log_path, failure.log_path);
     }
 
     #[test]

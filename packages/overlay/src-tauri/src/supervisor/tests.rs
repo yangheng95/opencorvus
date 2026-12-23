@@ -1,6 +1,6 @@
 use super::{
     admission::with_prepared_server,
-    health::{acknowledged, wait_for_server_health},
+    health::{acknowledged, wait_for_server_health_with_progress},
     observation::{
         managed_backend_terminal_failure, observe_server_process, observe_server_process_with,
         ManagedBackendProcessObservation,
@@ -8,10 +8,12 @@ use super::{
     spawn::{ensure_sidecar_cwd_dir, sidecar_stdio_targets},
     state::{server_info_with_pid_and_log, Server, ServerState, StartupWorker},
     stop::{stop_with_timeout, StopPolicy},
+    wait_for_server_health,
 };
 use crate::{
     contracts::{
-        ManagedServerOutcome, OverlayServerInfo, RootExit, StopReceipt, LOCAL_SERVER_HOST,
+        ManagedServerOutcome, NativeLocale, OverlayServerInfo, RootExit, StartupFailureKind,
+        StartupProgress, StopReceipt, LOCAL_SERVER_HOST,
     },
     occurrence::{
         prepare_managed_process_occurrence, publish_managed_process_occurrence_locator,
@@ -32,7 +34,7 @@ use std::{
     process::{Command, Stdio},
     sync::Mutex,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[test]
@@ -341,6 +343,353 @@ fn readiness_timeout_preserves_database_details_and_the_launch_log() {
     );
 }
 
+fn publish_starting(
+    launch: &ManagedProcessOccurrence,
+    stage: &str,
+    current: Option<u32>,
+    updated: u64,
+) {
+    let mut receipt = serde_json::json!({
+        "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "starting",
+        "stage": stage, "updatedAtMs": updated
+    });
+    if let Some(version) = current {
+        receipt["fromVersion"] = 20.into();
+        receipt["toVersion"] = 26.into();
+        receipt["currentVersion"] = version.into();
+    }
+    fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+}
+
+#[test]
+fn migration_heartbeats_extend_readiness_and_report_localized_steps_until_listening() {
+    for (locale, backup, upgrade) in [
+        (
+            NativeLocale::EnUs,
+            "Backing up database…",
+            "Upgrading database (v20 → v26, applying v21)…",
+        ),
+        (
+            NativeLocale::ZhCn,
+            "正在备份数据库…",
+            "正在升级数据库（v20 → v26，正在应用 v21）…",
+        ),
+    ] {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(
+            listener.local_addr().unwrap().port(),
+            |server, info, launch| {
+                let path = launch.startup_receipt_path();
+                let listening = fs::read(&path).unwrap();
+                publish_starting(launch, "backing_up", None, 1);
+                assert_eq!(acknowledged(launch, &info), Ok(false));
+                let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
+                let mut events = Vec::new();
+                let base = Duration::from_millis(25);
+                let started = Instant::now();
+                let ready = wait_for_server_health_with_progress(
+                    server,
+                    info.clone(),
+                    base,
+                    Duration::from_secs(2),
+                    Duration::from_secs(4),
+                    locale,
+                    4096,
+                    &mut |progress| {
+                        events.push(progress);
+                        // Advance only once the previous receipt has really been observed.
+                        match events.len() {
+                            1 => publish_starting(launch, "migrating", Some(21), 2),
+                            2 => publish_starting(launch, "migrating", Some(22), 2),
+                            3 => publish_starting(launch, "migrating", Some(22), 3),
+                            _ => fs::write(&path, &listening).unwrap(),
+                        }
+                    },
+                )
+                .unwrap();
+                worker.join().unwrap();
+                assert_eq!(ready, info);
+                assert!(started.elapsed() > base);
+                assert_eq!(events.len(), 4);
+                assert_eq!(
+                    events[0],
+                    StartupProgress::runtime_stage(4096, "backing_up", backup)
+                );
+                assert_eq!(
+                    serde_json::to_value(&events[1]).unwrap(),
+                    serde_json::json!({
+                        "phase": "migrating", "completedBytes": 4096, "totalBytes": 4096,
+                        "message": upgrade, "fromVersion": 20, "toVersion": 26, "currentVersion": 21
+                    })
+                );
+                assert_eq!(events[2].message, upgrade.replace("v21", "v22"));
+                assert_eq!(events[3], events[2]);
+            },
+        );
+    }
+}
+
+#[test]
+fn configured_startup_forwards_health_progress_in_the_saved_locale() {
+    use crate::{
+        lifecycle::start_configured_server_with_progress, payload::embedded_payload_total_bytes,
+        settings::tests::overlay_test_settings,
+    };
+    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+    with_live_child(
+        listener.local_addr().unwrap().port(),
+        |server, info, launch| {
+            let mut settings = overlay_test_settings();
+            settings.auto_server = true;
+            settings.locale = NativeLocale::ZhCn;
+            let path = launch.startup_receipt_path();
+            let listening = fs::read(&path).unwrap();
+            let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
+            let mut events = Vec::new();
+            let outcome = start_configured_server_with_progress(
+                server,
+                Ok(Some(settings)),
+                |_, report| {
+                    report(StartupProgress::starting(
+                        embedded_payload_total_bytes(),
+                        NativeLocale::ZhCn,
+                    ));
+                    publish_starting(launch, "preparing_runtime", None, 1);
+                    Ok(info.clone())
+                },
+                |_| Ok(launch.sidecar_log_path.clone()),
+                Some(&mut |progress| {
+                    if progress.phase == "preparing_runtime" {
+                        fs::write(&path, &listening).unwrap();
+                    }
+                    events.push(serde_json::to_value(progress).unwrap());
+                }),
+            )
+            .unwrap();
+            assert_eq!(outcome, ManagedServerOutcome::Ready(info));
+            worker.join().unwrap();
+            let total = embedded_payload_total_bytes();
+            assert_eq!(events[0]["phase"], "starting");
+            assert_eq!(
+                events[1],
+                serde_json::json!({
+                    "phase": "preparing_runtime", "message": "正在准备后端服务…",
+                    "completedBytes": total, "totalBytes": total
+                })
+            );
+        },
+    );
+}
+
+#[test]
+fn startup_deadlines_bound_idle_stages_and_continuous_progress() {
+    let base = Duration::from_millis(40);
+    let stage_limit = Duration::from_millis(180);
+    let total_limit = Duration::from_millis(360);
+    for (stage, active, expected_wait) in [
+        ("opening_db", false, base),
+        ("preparing_runtime", false, base),
+        ("reconciling_schema", false, stage_limit),
+        ("verifying", false, stage_limit),
+        ("migrating", true, total_limit),
+    ] {
+        with_live_child(7878, |server, info, launch| {
+            publish_starting(launch, stage, None, 1);
+            let mut observed = Vec::new();
+            let started = Instant::now();
+            let error = wait_for_server_health_with_progress(
+                server,
+                info,
+                base,
+                stage_limit,
+                total_limit,
+                NativeLocale::EnUs,
+                42,
+                &mut |progress| {
+                    observed.push(progress.phase);
+                    if active && observed.len() <= 8 {
+                        publish_starting(launch, stage, None, observed.len() as u64 + 1);
+                    }
+                },
+            )
+            .unwrap_err();
+            let elapsed = started.elapsed();
+            assert_eq!(error.failure_kind, StartupFailureKind::StartupTimeout);
+            assert_eq!(
+                error.detail,
+                format!(
+                    "startup receipt deadline expired for {}\nsidecar log: {}",
+                    launch.id,
+                    launch.sidecar_log_path.display()
+                )
+            );
+            assert!(
+                elapsed >= expected_wait && elapsed < expected_wait + Duration::from_millis(400),
+                "{stage}: {elapsed:?}"
+            );
+            if active {
+                assert!(observed.len() >= 2);
+            } else {
+                assert_eq!(observed, [stage]);
+            }
+        });
+    }
+}
+
+#[test]
+fn failure_during_backup_reports_structured_diagnostics_immediately() {
+    with_live_child(7878, |server, info, launch| {
+        publish_starting(launch, "backing_up", None, 1);
+        let failed = serde_json::json!({
+            "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "failed",
+            "error": "database is busy", "errorCode": "SQLITE_BUSY",
+            "databasePath": "data/history.db", "backupPath": "migration-backups/history.sqlite"
+        });
+        let started = Instant::now();
+        let error = wait_for_server_health_with_progress(
+            server,
+            info.clone(),
+            Duration::from_secs(1),
+            Duration::from_secs(5),
+            Duration::from_secs(10),
+            NativeLocale::ZhCn,
+            42,
+            &mut |progress| {
+                assert_eq!(progress.phase, "backing_up");
+                fs::write(launch.startup_receipt_path(), failed.to_string()).unwrap();
+            },
+        )
+        .unwrap_err();
+        let expected = concat!(
+            "Managed backend startup failed: database is busy\nerrorCode: SQLITE_BUSY",
+            "\ndatabasePath: data/history.db\nbackupPath: migration-backups/history.sqlite"
+        );
+        assert_eq!(error.failure_kind, StartupFailureKind::DatabaseLocked);
+        assert_eq!(
+            error.detail,
+            format!(
+                "{expected}\nsidecar log: {}",
+                launch.sidecar_log_path.display()
+            )
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(acknowledged(launch, &info), Err(expected.into()));
+    });
+}
+
+#[test]
+fn startup_receipts_carry_database_failures_through_outcome_and_terminal_progress() {
+    use crate::lifecycle::{start_configured_server, terminal_progress};
+    use StartupFailureKind::*;
+
+    for (code, kind, wire_kind) in [
+        (
+            "SCHEMA_VERSION_AHEAD",
+            DatabaseVersionAhead,
+            "databaseVersionAhead",
+        ),
+        ("SQLITE_BUSY", DatabaseLocked, "databaseLocked"),
+        (
+            "SQLITE_LOCKED_SHAREDCACHE",
+            DatabaseLocked,
+            "databaseLocked",
+        ),
+        ("DATABASE_BUSY_LOCKED", DatabaseLocked, "databaseLocked"),
+        (
+            "SCHEMA_MIGRATION_REQUIRED",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        (
+            "SCHEMA_BASELINE_REQUIRED",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        (
+            "SCHEMA_MIGRATION_FAILED",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        (
+            "DATA_INTEGRITY_ERROR",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        (
+            "DATA_MIGRATION_REQUIRED",
+            DatabaseMigrationBlocked,
+            "databaseMigrationBlocked",
+        ),
+        ("SQLITE_CORRUPT", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_NOTADB", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_IOERR_READ", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_FULL", DatabaseCorrupt, "databaseCorrupt"),
+        ("UNCLASSIFIED", Other, "other"),
+    ] {
+        with_live_child(7878, |server, info, launch| {
+            let database = "data/opencorvus.db";
+            let backup = "data/migration-backups/opencorvus.db.v20-to-v26.sqlite";
+            let receipt = serde_json::json!({
+                "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "failed",
+                "error": "startup failed", "errorCode": code,
+                "databasePath": database, "backupPath": backup,
+            });
+            fs::write(launch.startup_receipt_path(), receipt.to_string()).unwrap();
+            if kind == DatabaseVersionAhead {
+                exit_live_child(server);
+            }
+            let outcome = start_configured_server(
+                server,
+                Ok(None),
+                |_| Ok(info),
+                |_| Ok("overlay-startup.log".into()),
+            )
+            .unwrap();
+            let ManagedServerOutcome::Failed(failure) = &outcome else {
+                panic!("expected a failure for {code}")
+            };
+            let progress = terminal_progress(&outcome, NativeLocale::EnUs, 11, 11);
+            assert_eq!(failure.details().unwrap().failure_kind, Some(kind));
+            assert_eq!(&progress.failure, failure.details().unwrap());
+            let outcome = serde_json::to_value(&outcome).unwrap();
+            let event = serde_json::to_value(progress).unwrap();
+            assert_eq!(outcome["value"]["stage"], "health");
+            assert_eq!(event["phase"], "failed");
+            for payload in [&outcome["value"], &event] {
+                assert_eq!(payload["failureKind"], wire_kind);
+                assert_eq!(payload["errorCode"], code);
+                assert_eq!(payload["databasePath"], database);
+                assert_eq!(payload["backupPath"], backup);
+                assert_eq!(payload["logPath"], "overlay-startup.log");
+            }
+        });
+    }
+}
+
+#[test]
+fn process_exit_ends_the_active_migration_wait() {
+    with_live_child(7878, |server, info, launch| {
+        publish_starting(launch, "verifying", None, 1);
+        let error = wait_for_server_health_with_progress(
+            server,
+            info,
+            Duration::from_secs(1),
+            Duration::from_secs(5),
+            Duration::from_secs(10),
+            NativeLocale::EnUs,
+            42,
+            &mut |_| exit_live_child(server),
+        )
+        .unwrap_err();
+        assert_eq!(error.failure_kind, StartupFailureKind::Other);
+        assert!(error.detail.starts_with("managed backend exited:"));
+        let evidence: serde_json::Value =
+            serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+        assert_eq!(evidence["state"], "early_exit");
+        assert_eq!(evidence["exit_code"], 0);
+    });
+}
+
 #[test]
 fn managed_backend_process_observation_returns_terminal_exit_evidence() {
     let root = unique_sidecar_test_dir("oc-sidecar-terminal-observation");
@@ -490,8 +839,8 @@ fn failed_replacement_reports_its_attempt_then_observes_the_original_until_exit(
                     panic!("terminal receipt expected")
                 };
                 assert_eq!(
-                    (&terminal.execution_id, terminal.stage),
-                    (&launch.id, StartupStage::Health)
+                    (&terminal.execution_id, &terminal.stage),
+                    (&launch.id, &StartupStage::Health)
                 );
                 assert_eq!(
                     server.current_outcome(),

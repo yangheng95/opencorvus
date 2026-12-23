@@ -8,7 +8,15 @@ import {
   engineArtifactCatalogMetadataSHA256,
 } from "../../src/engine/artifact-catalog-metadata"
 import { engineArtifactCatalogLabelIndex } from "../../src/engine/artifact-catalog-constants"
-import { readSchemaObjectShape } from "../../src/storage/schema-contract"
+import {
+  findAuthoritativeSchemaDrift,
+  isReconcilableSchemaObject,
+  readSchemaObjects,
+  readSchemaObjectShape,
+  reconcileDeclarativeSchemaObjects,
+  type SchemaObject,
+} from "../../src/storage/schema-contract"
+import { queryAllFinalized } from "../../src/storage/sqlite-statement"
 import { createTestDatabase, editTestDatabase } from "../fixture/db"
 import { canonicalTaskCreationContract, taskCreationContractFingerprint } from "../../src/engine/task-creation-contract"
 import { Identifier } from "../../src/id/id"
@@ -25,6 +33,50 @@ import {
 } from "../../src/engine/task-process-binding-contract"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { memoryProject } from "../fixture/memory"
+
+test("implicit indexes and explicit uniqueness are authoritative", () => {
+  using sqlite = new BunDatabase(":memory:")
+  sqlite.exec("CREATE TABLE item(id TEXT PRIMARY KEY, label TEXT); CREATE UNIQUE INDEX item_label ON item(label)")
+  const indexes = queryAllFinalized<SchemaObject>(
+    sqlite,
+    "SELECT type, name, tbl_name AS table_name, sql FROM sqlite_schema WHERE type='index' ORDER BY name",
+  )
+  expect(indexes.filter((object) => !isReconcilableSchemaObject(object)).map((object) => object.name))
+    .toEqual(["item_label", "sqlite_autoindex_item_1"])
+  expect(findAuthoritativeSchemaDrift(indexes, indexes.slice(0, 1))).toBe(
+    "missing schema object index:sqlite_autoindex_item_1",
+  )
+})
+
+test("replacing a view restores its attached trigger and reconciles only the changed objects", () => {
+  using sqlite = new BunDatabase(":memory:")
+  using target = new BunDatabase(":memory:")
+  const table = "CREATE TABLE item(id INTEGER PRIMARY KEY, label TEXT);"
+  const trigger = `CREATE TRIGGER write_labels INSTEAD OF INSERT ON labels BEGIN
+    INSERT INTO item(label) VALUES(NEW.label);
+  END;`
+  target.exec(table + `
+    CREATE INDEX lookup ON item(label);
+    CREATE VIEW labels AS SELECT label FROM item;
+  ` + trigger)
+  sqlite.exec(table + `
+    CREATE INDEX lookup ON item(id);
+    CREATE INDEX "old""index" ON item(label);
+    CREATE VIEW labels AS SELECT upper(label) AS label FROM item;
+  ` + trigger)
+  sqlite.exec("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE")
+  const expected = readSchemaObjects(target)
+  expect(reconcileDeclarativeSchemaObjects(sqlite, expected)).toEqual({
+    reconciled: ["index:lookup", 'index:old"index', "trigger:write_labels", "view:labels"],
+  })
+  expect(readSchemaObjectShape(sqlite)).toEqual(readSchemaObjectShape(target))
+  sqlite.exec("INSERT INTO labels VALUES('Mixed Case')")
+  expect(queryAllFinalized(sqlite, "SELECT label FROM labels")).toEqual([{ label: "Mixed Case" }])
+  const version = queryAllFinalized(sqlite, "PRAGMA schema_version")
+  expect(reconcileDeclarativeSchemaObjects(sqlite, expected)).toEqual({ reconciled: [] })
+  expect(queryAllFinalized(sqlite, "PRAGMA schema_version")).toEqual(version)
+  sqlite.exec("COMMIT")
+})
 
 test("creates the complete current schema directly from the canonical DDL", () => {
   const sqlite = new BunDatabase(":memory:")
@@ -320,7 +372,12 @@ test("preserves an unknown application table with an explicit migration-required
   }
 })
 
-test("preserves the exact current-version database when its schema needs an undeclared migration", async () => {
+test.each([
+  ['DROP TABLE "project_maintenance_fence"', "missing schema object table:project_maintenance_fence"],
+  ["CREATE TABLE extra_fact(id TEXT)", "unexpected schema object table:extra_fact"],
+  ["ALTER TABLE project ADD COLUMN extra TEXT", "schema object table:project differs from current DDL"],
+  ["DROP INDEX project_generation_idx", "missing schema object index:project_generation_idx"],
+])("preserves the exact current-version database after %s", async (change, drift) => {
   const { Database, DatabaseUnavailableError } = await import("../../src/storage/db")
   try {
     await createTestDatabase()
@@ -330,19 +387,19 @@ test("preserves the exact current-version database when its schema needs an unde
          VALUES('reset-boundary-project','C:/reset-boundary','[]','33333333-3333-4333-8333-333333333333',1,1)`,
       )
       sqlite.run('DROP TRIGGER "session_panel_creation_lineage_insert"')
-      sqlite.run('DROP TABLE "project_maintenance_fence"')
+      sqlite.run("UPDATE database_derived_index SET definition_version='stale' WHERE name='memory_fts'")
+      sqlite.run(change)
     })
-    const before = new BunDatabase(Database.Path(), { readonly: true })
-    const beforeShape = before
-      .query<{ type: string; name: string; tbl_name: string; sql: string | null }, []>(
-        `SELECT type,name,tbl_name,sql FROM sqlite_schema
-         WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name`,
-      )
-      .all()
-    const beforeProject = before
-      .query<{ id: string; worktree: string }, []>(`SELECT id,worktree FROM project WHERE id='reset-boundary-project'`)
-      .get()
-    before.close(false)
+    function snapshot() {
+      using db = new BunDatabase(Database.Path(), { readonly: true })
+      return {
+        shape: readSchemaObjects(db),
+        version: queryAllFinalized(db, "PRAGMA user_version"),
+        project: queryAllFinalized(db, "SELECT * FROM project WHERE id='reset-boundary-project'"),
+        derived: queryAllFinalized(db, "SELECT * FROM database_derived_index ORDER BY name"),
+      }
+    }
+    const before = snapshot()
     let captured: unknown
     try {
       Database.Client()
@@ -355,27 +412,9 @@ test("preserves the exact current-version database when its schema needs an unde
       operation: "Database.Client.schemaMigration",
       code: "SCHEMA_MIGRATION_REQUIRED",
     })
-    expect(captured.data.message).toContain("project_maintenance_fence")
+    expect(captured.data.message).toContain(drift)
     expect(captured.data.message).toContain("versioned migration is required")
-    const after = new BunDatabase(Database.Path(), { readonly: true })
-    try {
-      expect({
-        shape: after
-          .query<{ type: string; name: string; tbl_name: string; sql: string | null }, []>(
-            `SELECT type,name,tbl_name,sql FROM sqlite_schema
-             WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name`,
-          )
-          .all(),
-        project: after
-          .query<
-            { id: string; worktree: string },
-            []
-          >(`SELECT id,worktree FROM project WHERE id='reset-boundary-project'`)
-          .get(),
-      }).toEqual({ shape: beforeShape, project: beforeProject })
-    } finally {
-      after.close(true)
-    }
+    expect(snapshot()).toEqual(before)
   } finally {
     await createTestDatabase()
   }

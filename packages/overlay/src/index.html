@@ -102,7 +102,11 @@
         background: transparent;
       }
 
-      .oc-startup-surface__progress::-webkit-progress-value,
+      .oc-startup-surface__progress::-webkit-progress-value {
+        background: var(--accent);
+        border-radius: inherit;
+      }
+
       .oc-startup-surface__progress::-moz-progress-bar {
         background: var(--accent);
         border-radius: inherit;
@@ -123,8 +127,8 @@
       }
 
       .oc-startup-surface__status {
-        color: var(--text-muted);
-        font-size: var(--ui-font-caption);
+        color: var(--text-soft);
+        font-size: var(--ui-font-secondary);
         grid-column: 2;
         letter-spacing: var(--ui-letter-spacing-normal);
         margin: 0;
@@ -145,37 +149,128 @@
 
       .oc-startup-surface__actions {
         display: flex;
+        flex-wrap: wrap;
         gap: var(--ui-gap-md);
         justify-content: center;
-        margin-top: calc(20px * var(--ui-scale));
+        margin-top: var(--ui-gap-xl);
+      }
+
+      .oc-startup-surface__actions .oc-button {
+        --oc-button-padding-x: var(--ui-gap-xl);
+        font-family: inherit;
+      }
+
+      .oc-startup-surface[data-failed="true"] {
+        --oc-startup-progress-width: min(calc(600px * var(--ui-scale)), 100%);
+        justify-content: safe center;
+        overflow: auto;
+        padding: var(--ui-gap-3xl);
+      }
+
+      .oc-startup-surface[data-failed="true"] > * {
+        flex: none;
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__mark {
-        filter: grayscale(0.55);
+        animation: none;
+        border-radius: var(--oc-radius-large);
+        height: calc(72px * var(--ui-scale));
+        margin-bottom: var(--ui-gap-2xl);
+        width: calc(72px * var(--ui-scale));
+      }
+
+      .oc-startup-surface[data-failed="true"] .oc-startup-surface__mark img {
+        height: calc(46px * var(--ui-scale));
+        width: calc(46px * var(--ui-scale));
+      }
+
+      .oc-startup-surface[data-failed="true"] .oc-startup-surface__title {
+        font-size: var(--ui-font-page);
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__description {
-        max-width: calc(780px * var(--ui-scale));
+        margin-top: var(--ui-gap-md);
+        max-width: var(--oc-startup-progress-width);
+        text-wrap: balance;
+      }
+
+      .oc-startup-surface[data-failed="true"] .oc-startup-surface__feedback {
+        margin-top: var(--ui-gap-3xl);
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__progress,
-      .oc-startup-surface[data-failed="true"] .oc-startup-surface__detail {
+      .oc-startup-surface[data-failed="true"] .oc-startup-surface__progress-meta {
         display: none;
       }
 
-      .oc-startup-surface[data-failed="true"] .oc-startup-surface__progress-meta {
-        display: block;
-        margin-top: calc(18px * var(--ui-scale));
+      .oc-startup-surface__panel {
+        background: var(--surface-inset);
+        border: var(--oc-border-width) solid var(--border);
+        border-radius: var(--oc-radius-medium);
+        text-align: start;
       }
 
-      .oc-startup-surface[data-failed="true"] .oc-startup-surface__status {
-        color: var(--bad);
+      #oc-startup-backup {
+        border-bottom: var(--oc-border-width) solid var(--border);
+        padding: var(--ui-gap-lg) var(--ui-gap-xl);
+      }
+
+      #oc-startup-backup-path,
+      #oc-startup-diagnostic {
+        color: var(--text-soft);
         display: block;
-        font-size: var(--ui-font-body);
-        line-height: var(--ui-line-height-normal);
-        max-height: calc(108px * var(--ui-scale));
+        font-family: var(--mono);
+        font-size: var(--ui-font-secondary);
+        overflow-wrap: anywhere;
+        user-select: text;
+        white-space: pre-wrap;
+      }
+
+      #oc-startup-backup-path {
+        margin-top: var(--ui-gap-xs);
+      }
+
+      #oc-startup-details summary {
+        cursor: pointer;
+        padding: var(--ui-gap-lg) var(--ui-gap-xl);
+      }
+
+      #oc-startup-details summary::marker {
+        color: var(--text-muted);
+      }
+
+      #oc-startup-diagnostic {
+        margin: 0 var(--ui-gap-xl) var(--ui-gap-lg);
+        max-height: min(18vh, calc(144px * var(--ui-scale)));
+        overflow: auto;
+      }
+
+      #oc-startup-archive-confirm {
+        margin-top: var(--ui-gap-xl);
+        padding: var(--ui-gap-xl);
+      }
+
+      #oc-startup-archive-description {
+        color: var(--text-soft);
+        margin-top: var(--ui-gap-xs);
+      }
+
+      #oc-startup-archive-confirm .oc-startup-surface__actions {
+        justify-content: flex-end;
+      }
+
+      .oc-startup-surface__error {
+        color: var(--bad);
+        margin-top: var(--ui-gap-lg);
+        max-height: 10vh;
         overflow: auto;
         overflow-wrap: anywhere;
+        user-select: text;
+        white-space: pre-wrap;
+      }
+
+      .oc-startup-surface__error:empty {
+        display: none;
       }
 
       @media (prefers-reduced-motion: no-preference) {
@@ -187,7 +282,10 @@
           animation: oc-startup-progress var(--ui-duration-loop-progress) var(--ui-timing-standard) infinite;
         }
 
-        .oc-startup-surface__progress::-webkit-progress-value,
+        .oc-startup-surface__progress::-webkit-progress-value {
+          transition: width var(--ui-duration-slow) var(--ui-timing-standard);
+        }
+
         .oc-startup-surface__progress::-moz-progress-bar {
           transition: width var(--ui-duration-slow) var(--ui-timing-standard);
         }
@@ -364,7 +462,7 @@
           <img class="oc-startup-surface__logo-light" src="./opencorvus-logo-light.svg" alt="" />
           <img class="oc-startup-surface__logo-dark" src="./opencorvus-logo-dark.svg" alt="" />
         </div>
-        <h1 class="oc-startup-surface__title" id="oc-startup-title">%OPENCORVUS_STARTUP_preparingTitle%</h1>
+        <h1 class="oc-startup-surface__title" id="oc-startup-title" aria-live="polite">%OPENCORVUS_STARTUP_preparingTitle%</h1>
         <p class="oc-startup-surface__description" id="oc-startup-description">
           %OPENCORVUS_STARTUP_preparingDescription%
         </p>
@@ -375,6 +473,16 @@
           <div class="oc-startup-surface__progress-meta">
             <p class="oc-startup-surface__status" id="oc-startup-status" role="status">%OPENCORVUS_STARTUP_preparingMessage%</p>
             <p class="oc-startup-surface__detail" id="oc-startup-detail"></p>
+          </div>
+          <div class="oc-startup-surface__panel" id="oc-startup-recovery" hidden>
+            <div id="oc-startup-backup" hidden>
+              <strong id="oc-startup-backup-label"></strong>
+              <code id="oc-startup-backup-path"></code>
+            </div>
+            <details id="oc-startup-details">
+              <summary id="oc-startup-summary"></summary>
+              <pre id="oc-startup-diagnostic" tabindex="0"></pre>
+            </details>
           </div>
           <div class="oc-startup-surface__actions" id="oc-startup-actions" hidden>
             <button
@@ -397,7 +505,24 @@
             >
               %OPENCORVUS_STARTUP_viewLog%
             </button>
+            <button class="oc-button" data-variant="outline" data-size="md" data-tone="neutral"
+              id="oc-startup-backups" type="button" hidden></button>
+            <button class="oc-button" data-variant="outline" data-size="md" data-tone="danger"
+              id="oc-startup-archive" type="button" aria-expanded="false" aria-controls="oc-startup-archive-confirm" hidden></button>
           </div>
+          <p class="oc-startup-surface__error" id="oc-startup-open-error" role="alert"></p>
+          <section class="oc-startup-surface__panel" id="oc-startup-archive-confirm"
+            aria-labelledby="oc-startup-archive-title" aria-describedby="oc-startup-archive-description" hidden>
+            <strong id="oc-startup-archive-title"></strong>
+            <p id="oc-startup-archive-description"></p>
+            <p class="oc-startup-surface__error" id="oc-startup-archive-error" role="alert"></p>
+            <div class="oc-startup-surface__actions">
+              <button class="oc-button" data-variant="outline" data-size="md" data-tone="neutral"
+                id="oc-startup-archive-cancel" type="button"></button>
+              <button class="oc-button" data-variant="solid" data-size="md" data-tone="danger"
+                id="oc-startup-archive-action" type="button" aria-live="polite"></button>
+            </div>
+          </section>
         </div>
       </main>
     </div>
@@ -405,19 +530,30 @@
     <script type="module">
       await (async () => {
         const eventName = "overlay:startup-progress"
-        const title = document.getElementById("oc-startup-title")
-        const description = document.getElementById("oc-startup-description")
-        const status = document.getElementById("oc-startup-status")
+        const element = (name) => document.getElementById("oc-startup-" + name)
+        const title = element("title")
+        const description = element("description")
+        const status = element("status")
         const startupSurface = status.closest("main")
-        const progress = document.getElementById("oc-startup-progress")
-        const detail = document.getElementById("oc-startup-detail")
-        const actions = document.getElementById("oc-startup-actions")
-        const retry = document.getElementById("oc-startup-retry")
-        const log = document.getElementById("oc-startup-log")
-        const copyByLocale = JSON.parse(document.getElementById("oc-startup-copy").textContent)
+        const progress = element("progress")
+        const detail = element("detail")
+        const recovery = element("recovery")
+        const details = element("details")
+        const actions = element("actions")
+        const retry = element("retry")
+        const log = element("log")
+        const backups = element("backups")
+        const archive = element("archive")
+        const confirmation = element("archive-confirm")
+        const cancel = element("archive-cancel")
+        const confirm = element("archive-action")
+        const copyByLocale = JSON.parse(element("copy").textContent)
         let locale = document.documentElement.lang
         let copy = copyByLocale[locale]
         let currentProgress = {}
+        let archiving = false
+        let archiveError = ""
+        let openError = ""
         let attemptId
         let generation = 0
         let unlisten
@@ -441,22 +577,80 @@
           resolveApplicationReady(generation)
         }
 
+        const failureCopy = (kind) => {
+          switch (kind) {
+            case "databaseLocked": return [copy.failureLockedTitle, copy.failureLockedDescription]
+            case "databaseVersionAhead": return [copy.failureVersionAheadTitle, copy.failureVersionAheadDescription]
+            case "databaseMigrationBlocked": return [copy.failureMigrationTitle, copy.failureMigrationDescription]
+            case "databaseCorrupt": return [copy.failureCorruptTitle, copy.failureCorruptDescription]
+            case "startupTimeout": return [copy.failureTimeoutTitle, copy.failureTimeoutDescription]
+          }
+        }
+        const stageMessage = (value) => {
+          switch (value.phase) {
+            case "extracting": return copy.extracting
+            case "starting": return copy.starting
+            case "opening_db": return copy.openingDb
+            case "backing_up": return copy.backingUp
+            case "migrating":
+              if (![value.fromVersion, value.toVersion, value.currentVersion].every(Number.isInteger)) return copy.migrating
+              return copy.migratingStep
+                .replace("{{from}}", value.fromVersion)
+                .replace("{{to}}", value.toVersion)
+                .replace("{{current}}", value.currentVersion)
+            case "reconciling_schema": return copy.reconcilingSchema
+            case "verifying": return copy.verifying
+            case "preparing_runtime": return copy.preparingRuntime
+            case "ready": return copy.ready
+            default: return copy.preparingMessage
+          }
+        }
+        const setConfirmation = (visible) => {
+          confirmation.hidden = !visible
+          archive.setAttribute("aria-expanded", String(visible))
+          archiveError = ""
+          element("archive-error").textContent = ""
+        }
+        const renderRecovery = () => {
+          const value = currentProgress
+          const failed = value.phase === "failed"
+          recovery.hidden = actions.hidden = !failed
+          element("backup").hidden = !value.backupPath
+          element("backup-label").textContent = copy.backupLocationLabel
+          element("backup-path").textContent = value.backupPath || ""
+          element("summary").textContent = copy.technicalDetails
+          element("diagnostic").textContent = failed ? value.message || "" : ""
+          retry.textContent = copy.retry
+          log.textContent = copy.viewLog
+          log.hidden = !value.logPath
+          backups.textContent = copy.openBackups
+          backups.hidden = !value.backupPath && !value.databasePath
+          archive.textContent = copy.archiveAndReset
+          archive.hidden = !failed || !["databaseMigrationBlocked", "databaseCorrupt"].includes(value.failureKind)
+          element("archive-title").textContent = copy.archiveConfirmTitle
+          element("archive-description").textContent = copy.archiveConfirmDescription
+          element("open-error").textContent = openError ? copy.openFailed + "\n" + openError : ""
+          element("archive-error").textContent = archiveError ? copy.archiveFailed + "\n" + archiveError : ""
+          cancel.textContent = copy.archiveCancel
+          confirm.textContent = archiving ? copy.archiving : copy.archiveConfirmAction
+          retry.disabled = archive.disabled = cancel.disabled = archiving
+          log.disabled = backups.disabled = confirm.disabled = archiving || !tauri
+        }
         const renderProgress = () => {
           const value = currentProgress
           const total = Number(value.totalBytes) || 0
           const completed = Math.min(Number(value.completedBytes) || 0, total)
           const percent = total > 0 ? Math.round((completed / total) * 100) : 0
           const failed = value.phase === "failed"
-          title.textContent = failed ? copy.failedTitle : copy.preparingTitle
-          description.textContent = failed
-            ? copy.failedDescription
-            : copy.preparingDescription
-          status.textContent = value.message || (failed ? copy.failedTitle : copy.preparingMessage)
-          retry.textContent = copy.retry
-          log.textContent = copy.viewLog
-          progress.textContent = copy.preparingMessage
-          progress.setAttribute("aria-label", copy.preparingMessage)
-          if (total > 0) {
+          const [heading, explanation] = failed
+            ? failureCopy(value.failureKind) ?? [copy.failedTitle, copy.failedDescription]
+            : [copy.preparingTitle, copy.preparingDescription]
+          title.textContent = heading
+          description.textContent = explanation
+          status.textContent = stageMessage(value)
+          progress.textContent = status.textContent
+          progress.setAttribute("aria-label", status.textContent)
+          if (total > 0 && (value.phase === "extracting" || value.phase === "ready")) {
             progress.value = percent
             detail.textContent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(percent / 100)
           } else {
@@ -465,13 +659,14 @@
           }
           startupSurface.dataset.failed = String(failed)
           startupSurface.setAttribute("aria-busy", String(!failed))
-          status.setAttribute("role", failed ? "alert" : "status")
-          actions.hidden = !failed
-          log.hidden = !(typeof value.logPath === "string" && value.logPath)
+          renderRecovery()
         }
         const update = ({ payload }) => {
           const value = payload || {}
           currentProgress = value
+          openError = ""
+          setConfirmation(false)
+          details.open = value.phase === "failed" && !failureCopy(value.failureKind)
           renderProgress()
           if (value.phase === "ready") loadApplication()
         }
@@ -503,8 +698,8 @@
         })
         const invoke = (command, args) => tauri.core.invoke(command, args)
 
-        retry.addEventListener("click", () => {
-          if (frontendFailed) {
+        const restart = () => {
+          if (frontendFailed || !tauri) {
             location.reload()
             return
           }
@@ -513,8 +708,46 @@
           beginAttempt(attemptId).catch((error) => {
             update({ payload: { phase: "failed", message: String(error), logPath } })
           })
+        }
+        retry.addEventListener("click", restart)
+        const openLocation = async (command, path) => {
+          const source = currentProgress
+          openError = ""
+          renderRecovery()
+          try {
+            await invoke(command, { path })
+          } catch (error) {
+            if (source !== currentProgress) return
+            openError = String(error)
+            renderRecovery()
+          }
+        }
+        log.addEventListener("click", () => openLocation("overlay_startup_open_log", currentProgress.logPath))
+        backups.addEventListener("click", () => openLocation("overlay_startup_open_backup_dir", currentProgress.backupPath || null))
+        archive.addEventListener("click", () => {
+          setConfirmation(confirmation.hidden)
+          if (!confirmation.hidden) cancel.focus()
         })
-        log.addEventListener("click", () => invoke("overlay_startup_open_log", { path: currentProgress.logPath }))
+        cancel.addEventListener("click", () => {
+          setConfirmation(false)
+          archive.focus()
+        })
+        confirm.addEventListener("click", async () => {
+          if (archiving || confirmation.hidden || archive.hidden) return
+          archiving = true
+          archiveError = ""
+          renderRecovery()
+          try {
+            await invoke("overlay_startup_archive_database", { attemptId })
+          } catch (error) {
+            archiveError = String(error)
+            return
+          } finally {
+            archiving = false
+            renderRecovery()
+          }
+          restart()
+        })
         if (!tauri) {
           loadApplication()
           return

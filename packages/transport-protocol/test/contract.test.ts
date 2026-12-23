@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { ManagedServerOutcomeSchema } from "../src/native/server"
 import {
   CONVERSATION_AGENT_ACTIVITY_LIMIT,
   STREAM_FAILURE_PROVENANCE,
@@ -524,6 +525,23 @@ describe("native command validation", () => {
       ...["", " space", "tab/", "中", surfaceID + "x"].map((surfaceID) => ({ kind: "browserPreview.destroy", mountGeneration: "mount-1", surfaceID })),
     ]) {
       expect(() => parseNativeCommand(invalid, { notificationReplacementTag: false })).toThrow(new TypeError("Invalid native command payload"))
+    }
+  })
+
+  test("managed startup failures preserve minimal and structured database receipts", () => {
+    const failure = {
+      executionId: "launch-24", stage: "health", detail: "Startup failed", recovery: { kind: "stopped" },
+    }
+    const databaseFailure = {
+      ...failure,
+      failureKind: "databaseMigrationBlocked",
+      errorCode: "SCHEMA_MIGRATION_REQUIRED",
+      databasePath: "data/opencorvus.db",
+      backupPath: "data/migration-backups/opencorvus.db.v20-to-v26.sqlite",
+    }
+    for (const value of [failure, databaseFailure]) {
+      const outcome = { kind: "failed", value }
+      expect(ManagedServerOutcomeSchema.parse(outcome)).toEqual(outcome)
     }
   })
 

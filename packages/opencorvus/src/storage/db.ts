@@ -14,7 +14,14 @@ import * as fsPromises from "fs/promises"
 import { randomUUID } from "crypto"
 import { ApplicationSchema, DatabaseAuthorityTable } from "./schema"
 import { SCHEMA_DDL } from "./ddl"
-import { DATABASE_APPLICATION_ID, migrateSchema, SchemaMigrationError } from "./schema-migration"
+import {
+  DATABASE_APPLICATION_ID,
+  migrateSchema,
+  reportSchemaProgress,
+  SchemaMigrationError,
+  type MigrationReceipt,
+  type SchemaMigrationProgress,
+} from "./schema-migration"
 import { DATABASE_MIGRATIONS } from "./migrations"
 import { rebuildDerivedIndexes as rebuildDerivedIndexesOnSqlite, reconcileDerivedIndexesInTransaction } from "./derived-index"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -59,6 +66,7 @@ export namespace Database {
   const state = {
     sqlite: undefined as BunDatabase | undefined,
     unavailable: undefined as DatabaseUnavailableErrorData | undefined,
+    lastSchemaReceipt: undefined as MigrationReceipt | undefined,
     connectionEpoch: 0,
     retentionAfter: 0,
     nextRetention: 0,
@@ -326,7 +334,10 @@ export namespace Database {
     const sqlite = state.sqlite
     if (!sqlite) {
       stopCheckpoint()
-      if (input.clearUnavailable) state.unavailable = undefined
+      if (input.clearUnavailable) {
+        state.unavailable = undefined
+        state.lastSchemaReceipt = undefined
+      }
       client.reset()
       return
     }
@@ -336,7 +347,10 @@ export namespace Database {
 
     stopCheckpoint()
     state.sqlite = undefined
-    if (input.clearUnavailable) state.unavailable = undefined
+    if (input.clearUnavailable) {
+      state.unavailable = undefined
+      state.lastSchemaReceipt = undefined
+    }
     client.reset()
   }
 
@@ -410,6 +424,10 @@ export namespace Database {
     return state.unavailable ? { ...state.unavailable } : undefined
   }
 
+  export function lastSchemaReceipt(): MigrationReceipt | undefined {
+    return state.lastSchemaReceipt ? { ...state.lastSchemaReceipt } : undefined
+  }
+
   function throwIfUnavailable(): void {
     const error = unavailableError()
     if (error) throw error
@@ -430,12 +448,26 @@ export namespace Database {
     }
   }
 
+  let schemaProgress: ((progress: SchemaMigrationProgress) => void) | undefined
+
+  /** Observe only the synchronous open, without retaining a launch on the cached client. */
+  export function prepareClient(onProgress?: (progress: SchemaMigrationProgress) => void) {
+    const previous = schemaProgress
+    schemaProgress = onProgress
+    try {
+      return Client()
+    } finally {
+      schemaProgress = previous
+    }
+  }
+
   const client = lazy(() => {
     throwIfUnavailable()
     if (state.sqlite) {
       throw new Error("Database.Client cannot replace the SQLite connection retained after an incomplete close")
     }
     const dbPath = Path()
+    reportSchemaProgress(schemaProgress, { stage: "opening_db" })
     log.info("opening database", { path: dbPath })
     // Ensure data dir exists — benchmarks create OPENCORVUS_HOME at runtime,
     // so the data subdirectory may not have been created by global/index.ts
@@ -456,8 +488,10 @@ export namespace Database {
         migration = migrateSchema({
           sqlite,
           databasePath: dbPath,
+          onProgress: schemaProgress,
           migrations: DATABASE_MIGRATIONS,
           currentDDL: SCHEMA_DDL,
+          skipRegistryReplay: true,
           applicationId: DATABASE_APPLICATION_ID,
           rebuildLegacy: true,
           reconcileDerivedIndexes: (txSqlite) => reconcileDerivedIndexesInTransaction(txSqlite),
@@ -468,6 +502,7 @@ export namespace Database {
               () => assertCurrentDataIntegrity(sqlite, integrityDB, dbPath),
             ),
         })
+        state.lastSchemaReceipt = migration
       } catch (cause) {
         if (!(cause instanceof SchemaMigrationError)) throw cause
         throw new DatabaseUnavailableError(

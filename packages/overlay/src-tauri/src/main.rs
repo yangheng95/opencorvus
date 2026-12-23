@@ -106,6 +106,8 @@ fn main() {
         commands::overlay_startup_retry,
         lifecycle::overlay_startup_snapshot,
         commands::overlay_startup_open_log,
+        commands::overlay_startup_open_backup_dir,
+        commands::overlay_startup_archive_database,
         commands::overlay_open_path,
         commands::overlay_open_url,
         commands::overlay_save_file,

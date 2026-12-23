@@ -10,12 +10,27 @@ const OverlayServerInfoSchema = z
   })
   .strict()
 
+export const StartupFailureKindSchema = z.enum([
+  "databaseLocked",
+  "databaseVersionAhead",
+  "databaseMigrationBlocked",
+  "databaseCorrupt",
+  "startupTimeout",
+  "other",
+])
+
+export type StartupFailureKind = z.infer<typeof StartupFailureKindSchema>
+
 const ManagedStartupFailureSchema = z
   .object({
     executionId: z.string().min(1),
     stage: z.enum(["settings", "prepare", "stop", "spawn", "health"]),
     detail: z.string().min(1),
     logPath: z.string().min(1).optional(),
+    failureKind: StartupFailureKindSchema.optional(),
+    errorCode: z.string().min(1).optional(),
+    databasePath: z.string().min(1).optional(),
+    backupPath: z.string().min(1).optional(),
     recovery: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("notRequired") }).strict(),
       z.object({ kind: z.literal("stopped") }).strict(),

@@ -144,7 +144,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 2 版**为消息增加部分表达式索引 `message_activation_idx`，只索引 `json_extract(data, '$.activationID') IS NOT NULL` 的记录。新库的 `SCHEMA_DDL` 与第 1 版升级共用建索引语句。任务恢复按执行编号跨会话核对全部候选，保留冲突事实、原顺序及项目归属校验。首次升级在现有独占备份事务内扫描消息建索引，原表与行号保持不变。
 - **OCV2 第 3 版**对 `session_prompt_owner` 原表增加 `inbox_wake_seq`。该列仅标记当前持有代次获准唤醒时的队列序号，不改变持有代次或进程身份。历史行和普通持有者从 0 开始。由明确唤醒启动的队列执行者在取得持有权时登记本次请求的队列序号，旧代次的序号不继承。旧输入与事件原样保留。第 1 版基线不含该列，新库和升级共用同一增量语句。
 - **OCV2 第 4 版**对 `session_prompt_owner` 增加 `inbox_closing`。旧行默认未关闭，既有游标、进程身份和消息保留。关闭时将该代次的旧唤醒序号清零，关闭后的显式请求仍写入原列。按代次删除持有者并同时读出关闭状态和序号，避免先读后删漏掉其他进程已提交的请求。
-- **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 当前版本，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
+- **旧纪元归档重建**。仅当 `application_id = 0` 且存在用户对象或 `user_version > 0` 时识别为旧库。文件库在独占保护下先发布可独立读取的 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`，重新进入写事务核验版本，再按当前 `SCHEMA_DDL` 原地重建。旧行保留在归档中，新库从空数据开始。重建回执记录 `action: "rebuilt"`、`legacyVersion` 和 `backupPath`。已有 `OCV2` 业务行随版本增量迁移。未知纪元、缺少基线或版本超前时返回明确错误并保留原库。
 - **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts`、`conversation_user_fts` 与 `memory_rollout_fts` 及其相关触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
 - **OCV2 第 6 版**增加部分表达式索引 `permission_auto_reply_idx`，仅收录 `permission.replied` 中 `autoReply` 为布尔真的发布。任务交互按项目和请求编号查找来源，再核对会话、决定与操作方。历史授权、发布内容和交互编号均原样保留。新建与升级使用同一条建索引语句。
@@ -209,16 +209,25 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 正常应用启动的版本化迁移合同保持独立。
 
 `Database.Client` 成功完成开库后只输出一条 `database schema ready` 完成记录，
-包含实际数据库 `path`、迁移事务回执的 `from`/`to` 与存在时的 `backupPath`。
+包含实际数据库 `path`、迁移事务回执的 `from`/`to` 与存在时的 `backupPath`、
+`legacyVersion`、`rebuiltDerivedIndexes` 和按对象键排序的 `reconciledSchemaObjects`。
 `action` 根据同一回执区分 `initialized`（从 0 创建）、`validated`（版本相同的校验）、
 `migrated`（`OCV2` 旧版本增量升级）和 `rebuilt`（历史 pre-`OCV2` 库归档重建），
 不能把当前版本开库校验记为结构升级。
 
-所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
-`OCV2` 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
-EXCLUSIVE 物理锁后进入 `BEGIN IMMEDIATE`，排除持旧语义的空闲只读连接；仅 writer 锁
-不能证明这项排除。未关闭旧连接时保留原库并返回实际 SQLite busy 错误。非 WAL 旧文件
-明确返回 `SCHEMA_MIGRATION_REQUIRED` 的维护说明，不自动切换 journal mode。
+命令行、服务及子执行进程经 `Database.Client` 在业务访问和恢复前进入同一个迁移器。
+生产开库以 `skipRegistryReplay` 跳过历史重放，仍检查注册表连续性、基线、准备步骤和实库结构。
+进程内只缓存一份当前建库语句解析出的目标对象和结构。检查器 `check:database-migrations`
+在内存中从第 1 版逐步重放至当前版本（第 26 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
+另从第 20 版移除全部可协调对象，再走生产升级路径，验证结构收敛和 SQLite 完整性。
+
+`OCV2` 文件升级和旧纪元文件重建共用锁保护。将 `busy_timeout` 临时提高到至少 15 秒，
+在原连接请求 `EXCLUSIVE`。对回滚日志模式文件（包括恢复的独立快照），先执行
+`PRAGMA main.journal_mode = WAL` 切换到预写日志（Write-Ahead Logging，WAL），
+临时恢复 `NORMAL` 读取一次版本以初始化共享索引，再请求 `EXCLUSIVE` 并核验 `wal`。
+这一步在全文索引重建之前完成，以便首次开库就能执行被动检查点。
+切换未生效返回 `SCHEMA_MIGRATION_REQUIRED`。锁冲突保留 SQLite 的忙或锁定错误码。
+在独占物理保护下进入 `BEGIN IMMEDIATE`，排除持旧语义的空闲只读连接。
 事务内重读版本；同库并发开库加入已提交的升级或重建，独立数据库各自处理。若未持物理保护的
 fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不能无保护升级。
 新库直接事务创建当前 schema 和版本。`OCV2` 升级与历史旧库重建持有独占物理锁，
@@ -228,15 +237,48 @@ fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不
 完整快照副本的读写格式
 使用 rollback header，可独立只读开库或反序列化，无需伴随 WAL/SHM；原连接的 WAL 模式
 和物理锁不变。独占临时文件 fsync 后原子重命名，成功后才开始变更。这个备份只覆盖数据库，
-不替代项目文件/附件和配置备份。
+不替代项目文件/附件和配置备份。每次发布迁移备份后，按数据库文件名和相同的
+`v<from>-to-v<to>` 标签尽力保留本次及最近一份旧副本。其他升级区间、旧纪元和手动归档各自独立。
 
 每版可用同步函数转换明确的数据语义，再按目标 schema 更新表、索引、视图和触发器。
 表重建显式复制共同列和 rowid，新增列使用声明的默认值；字段移除、改名、类型或虚拟表
-变化需要显式语义转换，不能猜测丢弃。整条待升级链、最终 schema、外键与当前业务完整性
+变化需要显式语义转换，不能猜测丢弃。待升级链完成后（同版本开库也执行以下检查），先按定义版本
+协调第五代全文检索（Full-Text Search 5，FTS5）索引，再核对表、列、约束、唯一索引和隐式索引。
+权威结构漂移返回 `SCHEMA_MIGRATION_REQUIRED` 并回滚。只有权威结构一致时，才依次移除受影响的
+触发器、视图、显式非唯一索引，按相反顺序补建目标声明，包括随视图删除的关联触发器。
+最终逐项检查所有对象。整条待升级链、最终 schema、外键与当前业务完整性
 校验处于同一事务，完成后提交版本。失败回滚并保留备份路径；进程中断由 SQLite 恢复
-最后已提交状态，再次开库重试。所有保护路径恢复原 foreign_keys 和 NORMAL locking mode，
+最后已提交状态，再次开库重试。所有保护路径恢复原 `busy_timeout`、`foreign_keys` 和 NORMAL locking mode，
 并通过真实 finalized main 访问确认物理解锁后才暴露业务连接；提交后的解锁失败保留已提交
 版本与原备份，不伪称回滚。升级不会自动 reset、执行 Task 或合成历史消息。
+
+`opencorvus db doctor [--json]` 只读诊断，不进入迁移器。WAL 库在私有临时目录检查主文件和已提交日志，
+复制期间源文件变化时提示重试。报告包含路径、文件大小、纪元、版本、日志模式、备份统计和双语建议，
+当前版本另列权威漂移、声明式漂移和过期全文索引。状态为 `missing`、`healthy`、`upgrade_available`、
+`reconcilable_drift`、`legacy_rebuild_available`、`version_ahead`、`authoritative_drift` 或
+`locked_or_unreadable`。`opencorvus db repair [--rebuild-fts] [--json]` 走正式开库路径并返回同一迁移回执，
+显式指定 `--rebuild-fts` 时另行重建全部全文索引并列出结果。
+
+桌面端以 `<occurrenceID>.startup.json` 第 1 版回执绑定本次启动。后端通过临时文件原子替换发布
+`outcome: "starting"`、阶段、`updatedAtMs` 及适用的 `fromVersion`、`toVersion`、`currentVersion`。
+中间进度写入失败不打断迁移。监管器按阶段、当前迁移步或时间戳变化更新本地单调时钟。
+默认等待以及 `opening_db`、`preparing_runtime` 各为 30 秒，`backing_up`、`migrating`、
+`reconciling_schema`、`verifying` 每次进展后可等待 180 秒，有进度的监听前总等待上限为 600 秒。
+`listening` 核对进程与端点后再探测健康状态。启动页仅在解包时按字节展示进度，运行时准备阶段使用动态进度条。
+
+`failed` 回执的 `errorCode`、`databasePath`、`backupPath` 随 `failureKind` 透传到
+`ManagedStartupFailure` 和 `StartupProgress`，字段均可选。按错误码区分锁冲突（`databaseLocked`）、
+版本超前（`databaseVersionAhead`）、迁移或完整性受阻（`databaseMigrationBlocked`）、
+损坏或磁盘读写失败（`databaseCorrupt`），超时为 `startupTimeout`，其余为 `other`。
+主窗口启动页显示本地化说明、备份位置和可展开的原始诊断。仅托盘独立重启失败或主窗口缺失时发送原生提示。
+`overlay-startup.log` 写入前达到 512 KiB 时尽力轮转为 `overlay-startup.prev.log`。
+
+备份目录入口只打开数据目录内经规范化的子目录。未指定路径时优先打开 `migration-backups`，
+缺失时打开数据目录。只有迁移受阻或数据库读写故障可由用户二次确认归档。桌面端串行取得启动和操作锁，
+核对启动轮次并确认托管后端已停止，逐个将现有的 `opencorvus.db`、`-wal`、`-shm` 原样重命名到
+私有的 `recovery-backups/opencorvus.db.archived.<unix_ms>/`，同毫秒冲突时追加序号。
+移动失败时逆序回迁已移动的文件，回迁受阻时保留文件并报告位置。归档成功返回 `archiveDir` 和
+`movedFiles` 后再发起新一轮启动。归档操作不删除数据库文件。
 
 > 本文下方沿用的版本 2 至 21 编号指引入 `OCV2` 前的历史变更。当前纪元的第 2 版仅增加执行编号索引，实际升级顺序以 `src/storage/migrations/index.ts` 为准。
 

@@ -4,9 +4,10 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Database } from "../../src/storage/db"
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
+import { readSchemaObjectShape } from "../../src/storage/schema-contract"
 import { DATABASE_APPLICATION_ID } from "../../src/storage/schema-migration"
 import { Log } from "../../src/util/log"
-import { createTestDatabase, resetDatabase } from "../fixture/db"
+import { createTestDatabase, editTestDatabase, resetDatabase } from "../fixture/db"
 
 afterEach(async () => {
   await Log.close()
@@ -21,7 +22,7 @@ async function completion() {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => JSON.parse(line))
-  return records.find((record) => record.service === "db" && record.message === "database schema ready")
+  return records.findLast((record) => record.service === "db" && record.message === "database schema ready")
 }
 
 test("the production opener records initialization of a fresh database", async () => {
@@ -55,6 +56,40 @@ test("the production opener records current-version validation and retains datab
     data: { path: Database.Path(), action: "validated", from: version, to: version },
   })
   expect(Database.Identity()).toBe(identity)
+})
+
+test("the production opener records current-version repairs and validates the repaired schema on reopen", async () => {
+  await createTestDatabase()
+  const identity = Database.Identity()
+  const canonical = readSchemaObjectShape(Database.Client().$client)
+  editTestDatabase((sqlite) => {
+    sqlite.exec(`
+      DROP INDEX message_summary_idx;
+      DROP TRIGGER project_generation_required_insert;
+      DROP VIEW bus_retirable_projection;
+      CREATE VIEW bus_retirable_projection AS SELECT 1 AS source_position, 'stale' AS occurrence_id;
+    `)
+  })
+  await Log.init({ print: false })
+
+  const repaired = Database.Client()
+  expect((await completion()).data).toEqual({
+    path: Database.Path(), action: "validated", from: version, to: version,
+    reconciledSchemaObjects: [
+      "index:message_summary_idx",
+      "trigger:project_generation_required_insert",
+      "view:bus_retirable_projection",
+    ],
+  })
+  expect(readSchemaObjectShape(repaired.$client)).toEqual(canonical)
+  const schemaVersion = Database.allFinalized("PRAGMA schema_version")
+  Database.close()
+
+  Database.Client()
+  expect((await completion()).data).toEqual({ path: Database.Path(), action: "validated", from: version, to: version })
+  expect(Database.allFinalized("PRAGMA schema_version")).toEqual(schemaVersion)
+  expect(Database.allFinalized("SELECT total_changes() AS writes")).toEqual([{ writes: 0 }])
+  expect(Database.allFinalized("SELECT instance_id FROM database_authority")).toEqual([{ instance_id: identity }])
 })
 
 test("the production opener archives a pre-OCV2 legacy database and records a clean rebuild", async () => {

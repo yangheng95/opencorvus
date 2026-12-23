@@ -1,6 +1,7 @@
 import { Log } from "../util/log"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
+import { SchemaMigrationError } from "./schema-migration"
 
 
 export const NotFoundError = NamedError.create(
@@ -106,6 +107,23 @@ export function errorGraph(input: unknown): unknown[] {
     if (current instanceof AggregateError) pending.push(...current.errors)
   }
   return result
+}
+
+export function extractDatabaseFailureDiagnostics(error: unknown) {
+  const diagnostics: { errorCode?: string; databasePath?: string; backupPath?: string } = {}
+  for (const candidate of errorGraph(error)) {
+    if (DatabaseUnavailableError.isInstance(candidate) && candidate.data) {
+      diagnostics.errorCode ??= candidate.data.code
+      diagnostics.databasePath ??= candidate.data.path
+    } else if (candidate instanceof SchemaMigrationError) {
+      diagnostics.errorCode ??= candidate.code
+      if (candidate.backupPath) diagnostics.backupPath ??= candidate.backupPath
+    } else {
+      const code = stringField(candidate, "code")
+      if (code?.startsWith("SQLITE_")) diagnostics.errorCode ??= code
+    }
+  }
+  return diagnostics
 }
 
 function isSqliteUnavailableCode(code: string): boolean {

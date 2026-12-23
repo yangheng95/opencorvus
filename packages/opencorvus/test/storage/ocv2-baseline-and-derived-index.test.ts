@@ -92,6 +92,75 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     expect(Database.Identity()).toBe(newIdentity)
   })
 
+  test("v20 upgrades with the conversation intact and all three missing query indexes restored", async () => {
+    await resetDatabase()
+    const databasePath = Database.Path()
+    fs.mkdirSync(path.dirname(databasePath), { recursive: true })
+    const history = (db: SQLite) =>
+      ["project", "session", "message", "part"].map((table) =>
+        queryAllFinalized(db, `SELECT rowid, * FROM ${table} ORDER BY rowid`),
+      )
+    const upgrade = (sqlite: SQLite) => migrateSchema({
+      sqlite,
+      databasePath,
+      applicationId: DATABASE_APPLICATION_ID,
+      migrations: DATABASE_MIGRATIONS,
+      currentDDL: SCHEMA_DDL,
+      reconcileDerivedIndexes: reconcileDerivedIndexesInTransaction,
+      validate() {
+        expect(queryAllFinalized(sqlite, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }])
+      },
+    })
+    const db = new SQLite(databasePath)
+    let original: ReturnType<typeof history>
+    try {
+      db.exec("PRAGMA journal_mode=WAL; BEGIN")
+      for (const step of DATABASE_MIGRATIONS.slice(0, 20)) db.exec(step.ddl ?? step.sql!)
+      db.exec(`
+        PRAGMA application_id = ${DATABASE_APPLICATION_ID};
+        PRAGMA user_version = 20;
+        DROP INDEX message_summary_idx;
+        DROP INDEX part_calendar_idx;
+        DROP INDEX tool_part_outcome_calendar_idx;
+        INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
+          VALUES ('p','/project',1,1,'[]','5e570747-cdb9-4b3a-8c07-c5ac6089bf42');
+        INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+          VALUES ('s','p','chat','/project','User history','1','assistant',1,1);
+        INSERT INTO message(id,session_id,time_created,time_updated,data)
+          VALUES ('u','s',2,2,'{"role":"user","author":"user","time":{"created":2}}'),
+                 ('a','s',3,3,'{"role":"assistant","parentID":"u","summary":true,"time":{"created":3}}');
+        INSERT INTO part(id,message_id,time_created,time_updated,data)
+          VALUES ('text','u',2,2,'{"type":"text","text":"Original question"}');
+        COMMIT;
+      `)
+      original = history(db)
+      const receipt = upgrade(db)
+      expect(receipt).toMatchObject({
+        action: "migrated",
+        from: 20,
+        to: currentVersion,
+        reconciledSchemaObjects: [
+          "index:message_summary_idx",
+          "index:part_calendar_idx",
+          "index:tool_part_outcome_calendar_idx",
+        ],
+      })
+      expect(schemaVersion(db)).toBe(currentVersion)
+      expect(history(db)).toEqual(original)
+      using backup = new SQLite(receipt.backupPath!, { readonly: true })
+      expect(schemaVersion(backup)).toBe(20)
+      expect(history(backup)).toEqual(original)
+    } finally {
+      db.close(true)
+    }
+    using reopened = new SQLite(databasePath)
+    expect(upgrade(reopened)).toEqual({ action: "validated", from: currentVersion, to: currentVersion })
+    expect(history(reopened)).toEqual(original)
+    expect(queryAllFinalized(reopened, "SELECT part_id, message_id FROM conversation_user_fts")).toEqual([
+      { part_id: "text", message_id: "u" },
+    ])
+  })
+
   const historicalVersions = DATABASE_MIGRATIONS.slice(0, -1).map(step => step.version)
   test.each(historicalVersions)("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
     await resetDatabase()

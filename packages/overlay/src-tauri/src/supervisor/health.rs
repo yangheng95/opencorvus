@@ -1,10 +1,16 @@
 use super::{
-    constants::SERVER_HEALTH_RETRY_INTERVAL,
+    constants::{
+        SERVER_HEALTH_MIGRATION_MAX_TIMEOUT, SERVER_HEALTH_MIGRATION_STAGE_TIMEOUT,
+        SERVER_HEALTH_RETRY_INTERVAL,
+    },
     observation::{observe_server_process, ManagedBackendProcessObservation, ProcessDiagnostic},
     state::Server,
 };
 use crate::{
-    contracts::{OverlayServerInfo, LOCAL_SERVER_HOST},
+    contracts::{
+        MigrationStep, NativeLocale, OverlayServerInfo, StartupFailureKind, StartupProgress,
+        LOCAL_SERVER_HOST,
+    },
     occurrence::ManagedProcessOccurrence,
     process_http::{
         probe_server_health, server_shutdown_authorization, ServerHealth,
@@ -20,11 +26,85 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Debug)]
+pub(crate) struct StartupHealthFailure {
+    pub(crate) detail: String,
+    pub(crate) failure_kind: StartupFailureKind,
+    pub(crate) error_code: Option<String>,
+    pub(crate) database_path: Option<String>,
+    pub(crate) backup_path: Option<String>,
+}
+
+fn classify_failure_kind(error_code: Option<&str>, timed_out: bool) -> StartupFailureKind {
+    use StartupFailureKind::*;
+    match error_code.unwrap_or_default() {
+        code if code.starts_with("SQLITE_BUSY") || code.starts_with("SQLITE_LOCKED") => {
+            DatabaseLocked
+        }
+        "DATABASE_BUSY_LOCKED" => DatabaseLocked,
+        "SCHEMA_VERSION_AHEAD" => DatabaseVersionAhead,
+        "SCHEMA_MIGRATION_REQUIRED"
+        | "SCHEMA_BASELINE_REQUIRED"
+        | "SCHEMA_MIGRATION_FAILED"
+        | "DATA_INTEGRITY_ERROR"
+        | "DATA_MIGRATION_REQUIRED" => DatabaseMigrationBlocked,
+        code if code.starts_with("SQLITE_CORRUPT") || code.starts_with("SQLITE_IOERR") => {
+            DatabaseCorrupt
+        }
+        "SQLITE_NOTADB" | "SQLITE_FULL" => DatabaseCorrupt,
+        _ if timed_out => StartupTimeout,
+        _ => Other,
+    }
+}
+
+impl From<String> for StartupHealthFailure {
+    fn from(detail: String) -> Self {
+        Self {
+            detail,
+            failure_kind: StartupFailureKind::Other,
+            error_code: None,
+            database_path: None,
+            backup_path: None,
+        }
+    }
+}
+
+impl StartupHealthFailure {
+    fn timeout(detail: String) -> Self {
+        Self {
+            failure_kind: classify_failure_kind(None, true),
+            ..Self::from(detail)
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "outcome", rename_all = "lowercase")]
 enum StartupFact {
-    Listening { pid: u32, url: String },
-    Failed { error: String },
+    Starting {
+        stage: String,
+        #[serde(rename = "fromVersion")]
+        from_version: Option<u32>,
+        #[serde(rename = "toVersion")]
+        to_version: Option<u32>,
+        #[serde(rename = "currentVersion")]
+        current_version: Option<u32>,
+        #[serde(rename = "updatedAtMs")]
+        updated_at_ms: u64,
+    },
+    Listening {
+        pid: u32,
+        url: String,
+    },
+    Failed {
+        error: String,
+        #[serde(default, rename = "errorCode")]
+        error_code: Option<String>,
+        #[serde(default, rename = "databasePath")]
+        database_path: Option<String>,
+        #[serde(default, rename = "backupPath")]
+        backup_path: Option<String>,
+    },
 }
 #[derive(Deserialize)]
 struct StartupReceipt {
@@ -36,13 +116,30 @@ struct StartupReceipt {
     fact: StartupFact,
 }
 
-pub(super) fn acknowledged(
+#[derive(PartialEq, Eq)]
+struct StartupActivity {
+    stage: String,
+    current_version: Option<u32>,
+    updated_at_ms: u64,
+}
+
+enum StartupReceiptObservation {
+    Starting {
+        activity: StartupActivity,
+        from_version: Option<u32>,
+        to_version: Option<u32>,
+    },
+    Listening,
+    Failed(StartupHealthFailure),
+}
+
+fn read_startup_receipt(
     launch: &ManagedProcessOccurrence,
     expected: &OverlayServerInfo,
-) -> Result<bool, String> {
+) -> Result<Option<StartupReceiptObservation>, String> {
     let bytes = match fs::read(launch.startup_receipt_path()) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("Cannot read startup receipt: {error}")),
     };
     let receipt: StartupReceipt = serde_json::from_slice(&bytes)
@@ -57,26 +154,183 @@ pub(super) fn acknowledged(
         ));
     }
     match receipt.fact {
+        StartupFact::Starting {
+            stage,
+            from_version,
+            to_version,
+            current_version,
+            updated_at_ms,
+        } => Ok(Some(StartupReceiptObservation::Starting {
+            activity: StartupActivity {
+                stage,
+                current_version,
+                updated_at_ms,
+            },
+            from_version,
+            to_version,
+        })),
         StartupFact::Listening { pid, url }
             if Some(pid) == launch.pid
                 && pid == expected.pid
                 && url == expected.url
                 && expected.port == launch.port =>
         {
-            Ok(true)
+            Ok(Some(StartupReceiptObservation::Listening))
         }
         StartupFact::Listening { pid, url } => Err(format!(
             "Startup receipt endpoint mismatch for {}: {pid} {url}",
             launch.id
         )),
-        StartupFact::Failed { error } => Err(format!("Managed backend startup failed: {error}")),
+        StartupFact::Failed {
+            error,
+            error_code,
+            database_path,
+            backup_path,
+        } => {
+            let mut detail = format!("Managed backend startup failed: {error}");
+            for (field, value) in [
+                ("errorCode", &error_code),
+                ("databasePath", &database_path),
+                ("backupPath", &backup_path),
+            ] {
+                if let Some(value) = value {
+                    detail.push_str(&format!("\n{field}: {value}"));
+                }
+            }
+            Ok(Some(StartupReceiptObservation::Failed(
+                StartupHealthFailure {
+                    detail,
+                    failure_kind: classify_failure_kind(error_code.as_deref(), false),
+                    error_code,
+                    database_path,
+                    backup_path,
+                },
+            )))
+        }
     }
 }
+
+#[cfg(test)]
+pub(super) fn acknowledged(
+    launch: &ManagedProcessOccurrence,
+    expected: &OverlayServerInfo,
+) -> Result<bool, String> {
+    match read_startup_receipt(launch, expected)? {
+        Some(StartupReceiptObservation::Listening) => Ok(true),
+        Some(StartupReceiptObservation::Failed(failure)) => Err(failure.detail),
+        _ => Ok(false),
+    }
+}
+
+impl StartupActivity {
+    fn progress(
+        &self,
+        locale: NativeLocale,
+        total_bytes: u64,
+        from: Option<u32>,
+        to: Option<u32>,
+    ) -> Result<StartupProgress, String> {
+        let message = match self.stage.as_str() {
+            "opening_db" => locale.text("Opening database…", "正在打开数据库…").into(),
+            "backing_up" => locale
+                .text("Backing up database…", "正在备份数据库…")
+                .into(),
+            "migrating" => match (from, to) {
+                (Some(from), Some(to)) => {
+                    let step =
+                        self.current_version
+                            .map_or_else(String::new, |version| match locale {
+                                NativeLocale::EnUs => format!(", applying v{version}"),
+                                NativeLocale::ZhCn => format!("，正在应用 v{version}"),
+                            });
+                    match locale {
+                        NativeLocale::EnUs => {
+                            format!("Upgrading database (v{from} → v{to}{step})…")
+                        }
+                        NativeLocale::ZhCn => format!("正在升级数据库（v{from} → v{to}{step}）…"),
+                    }
+                }
+                _ => locale.text("Upgrading database…", "正在升级数据库…").into(),
+            },
+            "reconciling_schema" => locale
+                .text(
+                    "Checking database structure and indexes…",
+                    "正在检查数据库结构和索引…",
+                )
+                .into(),
+            "verifying" => locale
+                .text("Verifying database integrity…", "正在验证数据库完整性…")
+                .into(),
+            "preparing_runtime" => locale
+                .text("Preparing backend services…", "正在准备后端服务…")
+                .into(),
+            stage => return Err(format!("Unknown backend startup stage: {stage}")),
+        };
+        let mut progress = StartupProgress::runtime_stage(total_bytes, &self.stage, message);
+        if let (Some(from_version), Some(to_version), Some(current_version)) =
+            (from, to, self.current_version)
+        {
+            progress.step = Some(MigrationStep {
+                from_version,
+                to_version,
+                current_version,
+            });
+        }
+        Ok(progress)
+    }
+}
+
 pub(crate) fn wait_for_server_health(
     server: &Server,
     expected: OverlayServerInfo,
     timeout: Duration,
 ) -> Result<OverlayServerInfo, String> {
+    server
+        .wait_for_startup(expected, timeout, NativeLocale::default(), 0, &mut |_| {})
+        .map_err(|failure| failure.detail)
+}
+
+impl Server {
+    pub(crate) fn wait_for_startup(
+        &self,
+        expected: OverlayServerInfo,
+        timeout: Duration,
+        locale: NativeLocale,
+        total_bytes: u64,
+        report_progress: &mut dyn FnMut(StartupProgress),
+    ) -> Result<OverlayServerInfo, StartupHealthFailure> {
+        let (stage, max) = if timeout.is_zero() {
+            (timeout, timeout)
+        } else {
+            (
+                SERVER_HEALTH_MIGRATION_STAGE_TIMEOUT,
+                SERVER_HEALTH_MIGRATION_MAX_TIMEOUT,
+            )
+        };
+        wait_for_server_health_with_progress(
+            self,
+            expected,
+            timeout,
+            stage,
+            max,
+            locale,
+            total_bytes,
+            report_progress,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn wait_for_server_health_with_progress(
+    server: &Server,
+    expected: OverlayServerInfo,
+    timeout: Duration,
+    migration_stage_timeout: Duration,
+    migration_max_timeout: Duration,
+    locale: NativeLocale,
+    total_bytes: u64,
+    report_progress: &mut dyn FnMut(StartupProgress),
+) -> Result<OverlayServerInfo, StartupHealthFailure> {
     let started = Instant::now();
     let authorization = server_shutdown_authorization();
     let failure = |message: String| {
@@ -86,38 +340,91 @@ pub(crate) fn wait_for_server_health(
         }
         .diagnostic()
     };
+    // Keep the launch identity before observation can settle a fast-exiting child.
+    let launch = server.owner()?.process_occurrence.clone();
+    let receipt_failure = |mut error: StartupHealthFailure| {
+        error.detail = failure(error.detail);
+        error
+    };
     // A concurrent restart may reuse the port. Only the same launch can satisfy this wait.
-    let verify_owner = || match observe_server_process(server) {
-        ManagedBackendProcessObservation::Running(info) if info == expected => Ok(()),
-        ManagedBackendProcessObservation::Running(_) => Err(failure(
-            "managed backend was replaced during health readiness".to_string(),
-        )),
-        ManagedBackendProcessObservation::Terminal(error)
-        | ManagedBackendProcessObservation::Unknown(error) => Err(error.diagnostic()),
-        ManagedBackendProcessObservation::Inactive => Err(failure(
-            "managed backend process is inactive after spawn".to_string(),
-        )),
+    let verify_owner = || -> Result<(), StartupHealthFailure> {
+        match observe_server_process(server) {
+            ManagedBackendProcessObservation::Running(info) if info == expected => Ok(()),
+            ManagedBackendProcessObservation::Running(_) => Err(failure(
+                "managed backend was replaced during health readiness".to_string(),
+            )
+            .into()),
+            ManagedBackendProcessObservation::Terminal(error) => {
+                // The child can publish the failure and exit between two polls.
+                if let Some(launch) = &launch {
+                    if let Ok(Some(StartupReceiptObservation::Failed(fact))) =
+                        read_startup_receipt(launch, &expected)
+                    {
+                        return Err(receipt_failure(fact));
+                    }
+                }
+                Err(error.diagnostic().into())
+            }
+            ManagedBackendProcessObservation::Unknown(error) => Err(error.diagnostic().into()),
+            ManagedBackendProcessObservation::Inactive => {
+                Err(failure("managed backend process is inactive after spawn".to_string()).into())
+            }
+        }
     };
     verify_owner()?;
-    let launch = server
-        .owner()?
-        .process_occurrence
-        .clone()
+    let launch = launch
+        .as_ref()
         .ok_or_else(|| failure("managed backend launch occurrence missing".into()))?;
+    let mut last_activity = started;
+    let mut last_observed = None;
+    let mut stage_timeout = timeout;
     loop {
+        let observation = read_startup_receipt(launch, &expected).map_err(&failure)?;
         verify_owner()?;
-        if acknowledged(&launch, &expected).map_err(&failure)? {
-            break;
+        match observation {
+            Some(StartupReceiptObservation::Listening) => break,
+            Some(StartupReceiptObservation::Failed(error)) => return Err(receipt_failure(error)),
+            Some(StartupReceiptObservation::Starting {
+                activity,
+                from_version,
+                to_version,
+            }) if last_observed.as_ref() != Some(&activity) => {
+                // The receipt clock identifies new work. Only a local monotonic
+                // clock determines how long that work may keep the child alive.
+                last_activity = Instant::now();
+                stage_timeout = match activity.stage.as_str() {
+                    "backing_up" | "migrating" | "reconciling_schema" | "verifying" => {
+                        migration_stage_timeout
+                    }
+                    _ => timeout,
+                };
+                report_progress(
+                    activity
+                        .progress(locale, total_bytes, from_version, to_version)
+                        .map_err(&failure)?,
+                );
+                last_observed = Some(activity);
+            }
+            _ => {}
         }
-        let elapsed = started.elapsed();
-        if elapsed >= timeout {
-            return Err(failure(format!(
+        let mut remaining = stage_timeout.saturating_sub(last_activity.elapsed());
+        if last_observed.is_some() {
+            remaining = remaining.min(migration_max_timeout.saturating_sub(started.elapsed()));
+        }
+        if remaining.is_zero() {
+            return Err(StartupHealthFailure::timeout(failure(format!(
                 "startup receipt deadline expired for {}",
                 launch.id
-            )));
+            ))));
         }
-        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(timeout - elapsed));
+        thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(remaining));
     }
+    // A long migration must leave a readiness window for the actual listener.
+    let health_started = if last_observed.is_some() {
+        Instant::now()
+    } else {
+        started
+    };
     let address = (LOCAL_SERVER_HOST, expected.port)
         .to_socket_addrs()
         .map_err(|err| {
@@ -140,12 +447,12 @@ pub(crate) fn wait_for_server_health(
             }
             Ok(ServerHealth::Unhealthy(detail)) | Err(detail) => detail,
         };
-        let elapsed = started.elapsed();
+        let elapsed = health_started.elapsed();
         if elapsed >= timeout {
-            return Err(failure(format!(
+            return Err(StartupHealthFailure::timeout(failure(format!(
                 "managed backend did not become healthy within {} seconds: {last_observation}",
                 timeout.as_secs()
-            )));
+            ))));
         }
         thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(timeout - elapsed));
     }

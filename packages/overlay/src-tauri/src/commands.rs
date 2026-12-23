@@ -1,9 +1,13 @@
 use crate::{
     contracts::ManagedServerOutcome,
     handoff::PendingExpertSquadInstallHandoff,
-    lifecycle::{begin_document_startup, execute_startup, StartupIntent},
+    lifecycle::{
+        archive_database_files, begin_document_startup, execute_startup, DatabaseArchiveReceipt,
+        StartupIntent, StartupSnapshot,
+    },
     menus::refresh_native_menus,
     os::ProjectEditor,
+    paths::overlay_runtime_paths,
     preview::{
         BrowserPreviewBounds, BrowserPreviewPageInfo, BrowserPreviewSelectionPresentation,
         BrowserPreviewSelectionResult, BrowserPreviewSyncError,
@@ -12,9 +16,10 @@ use crate::{
         load_overlay_settings, mutate_overlay_settings, overlay_settings_path, OverlaySettings,
         OverlaySettingsMutation,
     },
-    supervisor::Server,
+    supervisor::{observe_server_process, stop_server_state, Server, StopPolicy},
     update::{DesktopUpdateCommandError, DesktopUpdateInfo},
 };
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, Runtime};
 
 // Queue command dispatch before entering the blocking pool. The settings file
@@ -182,6 +187,103 @@ pub(crate) fn overlay_startup_open_log<R: Runtime>(
     path: String,
 ) -> Result<bool, String> {
     crate::os::open_path(app, path)
+}
+
+#[tauri::command]
+pub(crate) async fn overlay_startup_archive_database<R: Runtime>(
+    webview: tauri::Webview<R>,
+    attempt_id: u64,
+) -> Result<DatabaseArchiveReceipt, String> {
+    if webview.label() != "main" {
+        return Err("Only the main document can archive the database".into());
+    }
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let server = app.state::<Server>();
+        let _worker = server.worker.acquire()?;
+        let _operation = server.operation()?;
+        app.state::<StartupSnapshot>()
+            .require_archive_attempt(attempt_id)?;
+        // A tray restart may have admitted another backend since the failure was displayed.
+        if observe_server_process(&server)
+            .current_server_info()?
+            .is_some()
+        {
+            return Err("Cannot archive while the managed backend is running".into());
+        }
+        stop_server_state(&server, StopPolicy::FailedStartup)?.require_clean()?;
+        archive_database_files(&overlay_runtime_paths(&app)?.data_dir)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn backup_directory(data_dir: &Path, path: Option<&str>) -> Result<PathBuf, String> {
+    let root = data_dir.canonicalize().map_err(|error| error.to_string())?;
+    let target = match path {
+        Some(path) => {
+            let mut target = data_dir.join(path);
+            let database_file = target.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("sqlite") || ext.eq_ignore_ascii_case("db")
+            });
+            if target.is_file() || (database_file && !target.is_dir()) {
+                target.pop();
+            }
+            target
+        }
+        None => {
+            let backups = data_dir.join("migration-backups");
+            if !backups.is_dir() {
+                return Ok(root);
+            }
+            backups
+        }
+    };
+    let target = target.canonicalize().map_err(|error| error.to_string())?;
+    if target == root || !target.starts_with(&root) || !target.is_dir() {
+        return Err("Backup directory must be inside the data directory".into());
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub(crate) fn overlay_startup_open_backup_dir<R: Runtime>(
+    app: AppHandle<R>,
+    path: Option<String>,
+) -> Result<bool, String> {
+    let paths = overlay_runtime_paths(&app)?;
+    let dir = backup_directory(&paths.data_dir, path.as_deref())?;
+    crate::os::open_path(app, dir.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+#[test]
+fn backup_locations_resolve_to_canonical_private_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    assert_eq!(
+        backup_directory(&data, None).unwrap(),
+        data.canonicalize().unwrap()
+    );
+    let backups = data.join("migration-backups");
+    std::fs::create_dir(&backups).unwrap();
+    let file = backups.join("snapshot.sqlite");
+    for target in [
+        None,
+        backups.to_str(),
+        file.to_str(),
+        Some("migration-backups/snapshot.db"),
+    ] {
+        assert_eq!(
+            backup_directory(&data, target).unwrap(),
+            backups.canonicalize().unwrap()
+        );
+    }
+    assert_eq!(
+        backup_directory(&data, Some("../outside.sqlite")),
+        Err("Backup directory must be inside the data directory".into())
+    );
 }
 
 #[tauri::command]

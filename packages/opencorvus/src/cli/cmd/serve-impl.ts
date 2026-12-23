@@ -2,7 +2,7 @@ import { local } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { Server } from "../../server/server"
 import * as fsp from "node:fs/promises"
-import { writeSync } from "node:fs"
+import { renameSync, rmSync, writeFileSync, writeSync } from "node:fs"
 import path from "node:path"
 import { resolveNetworkOptions, type NetworkOptions } from "../network"
 import { Flag } from "../../flag/flag"
@@ -26,7 +26,12 @@ import { ManagedServerLifecycle } from "../../server/managed-server-lifecycle"
 import { assertStartedTaskProjectRecoverySucceeded, recoverStartedTaskExecutions } from "../../engine/host-recovery"
 import { Instance } from "../../project/instance"
 import type { ArgumentsCamelCase } from "yargs"
-import { listenWithRecoveredServerRuntime, settleRecoveringServerRuntime } from "../server-runtime"
+import { extractDatabaseFailureDiagnostics } from "../../storage/db-errors"
+import {
+  listenWithRecoveredServerRuntime,
+  settleRecoveringServerRuntime,
+  type ServerStartupProgress,
+} from "../server-runtime"
 
 /** Hide the console window on Windows using Win32 API. */
 function hideConsoleWindow() {
@@ -69,9 +74,39 @@ function managedLifecycleInput(args: ArgumentsCamelCase<ServeOptions>) {
   )
 }
 
+function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, progress: ServerStartupProgress) {
+  const target = args["startup-receipt"]
+  const occurrenceID = args["startup-occurrence"]
+  // Only the supervisor's occurrence receipt carries intermediate facts.
+  // Other launchers (including the SDK) settle on the first published fact.
+  if (!target || !occurrenceID || path.basename(target) !== `${occurrenceID}.startup.json`) return
+  const temporary = `${target}.${process.pid}.tmp`
+  try {
+    const body = JSON.stringify({
+      schemaVersion: 1,
+      occurrenceID,
+      outcome: "starting",
+      stage: progress.stage,
+      ...("from" in progress ? { fromVersion: progress.from, toVersion: progress.to } : {}),
+      ...("current" in progress ? { currentVersion: progress.current } : {}),
+      updatedAtMs: Date.now(),
+    })
+    writeFileSync(temporary, body, "utf8")
+    renameSync(temporary, target)
+  } catch {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      // Neither progress publication nor its cleanup can abort startup.
+    }
+  }
+}
+
 async function publishStartupReceipt(
   args: ArgumentsCamelCase<ServeOptions>,
-  fact: { outcome: "listening"; url: string; pid: number } | { outcome: "failed"; error: string },
+  fact:
+    | { outcome: "listening"; url: string; pid: number }
+    | ({ outcome: "failed"; error: string } & ReturnType<typeof extractDatabaseFailureDiagnostics>),
 ) {
   const target = args["startup-receipt"]
   const occurrenceID = args["startup-occurrence"]
@@ -102,6 +137,7 @@ async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, err
     await publishStartupReceipt(args, {
       outcome: "failed",
       error: error instanceof Error ? error.message : String(error),
+      ...extractDatabaseFailureDiagnostics(error),
     })
   } catch (publishError) {
     console.error("[serve] failed to publish the terminal startup receipt:", publishError)
@@ -165,22 +201,24 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   try {
     preparedRuntime = await listenWithRecoveredServerRuntime({
       options: opts,
+      onStartupProgress: (progress) => publishStartupProgressSync(args, progress),
       recover: () => recoverStartedTasks(),
       disposeInstances: () => Instance.disposeAll(),
     })
   } catch (recoveryError) {
     if (childHandoff) {
-      await sendRestartHandoffMessage(
-        { type: "failed", error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError) },
-        childHandoff,
-      )
+      try {
+        await sendRestartHandoffMessage(
+          { type: "failed", error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError) },
+          childHandoff,
+        )
+      } catch (handoffError) {
+        throw new AggregateError([recoveryError, handoffError], "Server startup and restart notification failed", {
+          cause: recoveryError,
+        })
+      }
     }
-    // A launcher waiting on the receipt learns the terminal failure now
-    // instead of waiting out its timeout.
-    await publishStartupReceipt(args, {
-      outcome: "failed",
-      error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
-    })
+    // handleServeCommand publishes the terminal fact for every pre-bind failure.
     throw recoveryError
   }
   const observeStartedTaskRecovery = (recovery: Promise<void>) => {

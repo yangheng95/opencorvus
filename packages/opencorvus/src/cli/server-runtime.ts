@@ -2,6 +2,7 @@ import "@/application/composition"
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
 import { Server } from "@/server/server"
 import { Database } from "@/storage/db"
+import type { SchemaMigrationProgress } from "@/storage/schema-migration"
 import {
   cachedRuntimeProcessOccurrenceObserver,
   currentRuntimeProcessOccurrence,
@@ -19,6 +20,8 @@ import { Log } from "@/util/log"
 import { Workspace } from "@/workspace/workspace"
 
 const log = Log.create({ service: "startup-recovery" })
+
+export type ServerStartupProgress = SchemaMigrationProgress | { stage: "preparing_runtime" }
 
 function reportUnreconciledArtifacts(
   subject: string,
@@ -56,6 +59,7 @@ function reportUnreconciledFailures(subject: string, failures: ReadonlyArray<unk
  * streamed model/tool turns and is owned by the post-bind recovery promise. */
 export async function prepareServerRuntimeForListener(input: {
   disposeInstances(): Promise<void>
+  onStartupProgress?: (progress: ServerStartupProgress) => void
 }): Promise<{ occurrence: RuntimeProcessOccurrenceInfo }> {
   const occurrence = currentRuntimeProcessOccurrence()
   // Resolve the shared definitions alongside their protocol imports. Loading
@@ -65,7 +69,12 @@ export async function prepareServerRuntimeForListener(input: {
 
   // Opening owns its own rollback. Runtime settlement needs the database
   // itself, so entering it on an open failure would retry and mask the cause.
-  Database.Client()
+  Database.prepareClient(input.onStartupProgress)
+  try {
+    input.onStartupProgress?.({ stage: "preparing_runtime" })
+  } catch {
+    // Progress delivery is independent of listener admission.
+  }
   try {
     // Project promotion changes both filesystem and database authority. It is
     // the first recovery owner and must settle before a listener can expose a
@@ -133,6 +142,7 @@ export async function prepareServerRuntimeForListener(input: {
 
 export async function listenWithRecoveredServerRuntime(input: {
   options: Server.ListenOptions
+  onStartupProgress?: (progress: ServerStartupProgress) => void
   recover(): Promise<void>
   disposeInstances(): Promise<void>
 }): Promise<{

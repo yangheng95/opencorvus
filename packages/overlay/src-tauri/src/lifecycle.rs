@@ -1,15 +1,15 @@
 use crate::{
     contracts::{
         ManagedServerOutcome, ManagedStartupFailure, NativeLocale, OverlayServerInfo,
-        StartupProgress, StartupRecovery, StartupStage, STARTUP_PROGRESS_EVENT,
+        StartupFailureDetails, StartupFailureKind, StartupProgress, StartupRecovery, StartupStage,
+        STARTUP_PROGRESS_EVENT,
     },
     paths::overlay_runtime_paths,
     payload::embedded_payload_total_bytes,
     settings::{load_overlay_settings, overlay_settings_path, OverlaySettings},
     supervisor::{
         observe_server_process, prepare_server, start_prepared_server, stop_server_state,
-        wait_for_server_health, with_prepared_server, Server, StopPolicy,
-        SERVER_HEALTH_READINESS_TIMEOUT,
+        with_prepared_server, Server, StopPolicy, SERVER_HEALTH_READINESS_TIMEOUT,
     },
     window::show_window,
 };
@@ -28,19 +28,22 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-fn append_overlay_startup_diagnostic<R: Runtime>(
-    app: &AppHandle<R>,
-    message: &str,
-) -> Result<PathBuf, String> {
-    let paths = overlay_runtime_paths(app)?;
-    let dir = paths.log_dir;
-    crate::paths::ensure_private_dir(&dir).map_err(|err| {
+const OVERLAY_STARTUP_LOG_MAX_BYTES: u64 = 512 * 1024;
+
+fn append_overlay_startup_diagnostic(dir: &Path, message: &str) -> Result<PathBuf, String> {
+    crate::paths::ensure_private_dir(dir).map_err(|err| {
         format!(
             "cannot create overlay startup diagnostic directory {}: {err}",
             dir.to_string_lossy()
         )
     })?;
     let path = dir.join("overlay-startup.log");
+    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= OVERLAY_STARTUP_LOG_MAX_BYTES) {
+        // Replace the previous generation when possible. A locked log must still accept diagnostics.
+        if let Err(error) = fs::rename(&path, dir.join("overlay-startup.prev.log")) {
+            eprintln!("overlay: cannot rotate startup log: {error}");
+        }
+    }
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|err| format!("system clock is before Unix epoch: {err}"))?
@@ -71,6 +74,94 @@ fn append_overlay_startup_diagnostic<R: Runtime>(
     Ok(path)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DatabaseArchiveReceipt {
+    pub(crate) archive_dir: String,
+    pub(crate) moved_files: Vec<String>,
+}
+
+fn create_archive_dir(data_dir: &Path) -> Result<PathBuf, String> {
+    let root = data_dir.join("recovery-backups");
+    match fs::create_dir(&root) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let actual = root.canonicalize().map_err(|error| error.to_string())?;
+            if actual
+                != data_dir
+                    .canonicalize()
+                    .map_err(|error| error.to_string())?
+                    .join("recovery-backups")
+            {
+                return Err("Recovery directory must be inside the data directory".into());
+            }
+        }
+        Err(error) => return Err(format!("Cannot create recovery directory: {error}")),
+    }
+    crate::paths::ensure_private_dir(&root).map_err(|error| error.to_string())?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let name = format!("opencorvus.db.archived.{timestamp}");
+    let mut dir = root.join(&name);
+    for suffix in 1.. {
+        match fs::create_dir(&dir) {
+            Ok(()) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                dir = root.join(format!("{name}.{suffix}"));
+            }
+            Err(error) => return Err(format!("Cannot create database archive: {error}")),
+        }
+    }
+    crate::paths::ensure_private_dir(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+pub(crate) fn archive_database_files(data_dir: &Path) -> Result<DatabaseArchiveReceipt, String> {
+    let mut files = Vec::new();
+    for name in ["opencorvus.db", "opencorvus.db-wal", "opencorvus.db-shm"] {
+        match fs::symlink_metadata(data_dir.join(name)) {
+            Ok(meta) if meta.is_file() => files.push(name),
+            Ok(_) => return Err(format!("Expected a regular database file: {name}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot inspect {name}: {error}")),
+        }
+    }
+    if files.is_empty() {
+        return Err("No database file found to archive".into());
+    }
+    let dir = create_archive_dir(data_dir)?;
+    for (index, name) in files.iter().enumerate() {
+        if let Err(error) = fs::rename(data_dir.join(name), dir.join(name)) {
+            let mut detail = format!("Cannot archive {name}: {error}");
+            for moved in files[..index].iter().rev() {
+                let original = data_dir.join(moved);
+                // Never replace a database recreated by a different process during rollback.
+                let restored = match fs::symlink_metadata(&original) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        fs::rename(dir.join(moved), original)
+                    }
+                    Err(e) => Err(e),
+                    Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
+                };
+                if let Err(error) = restored {
+                    detail.push_str(&format!(
+                        "\nCannot restore {moved} from {}: {error}",
+                        dir.display()
+                    ));
+                }
+            }
+            let _ = fs::remove_dir(&dir);
+            return Err(detail);
+        }
+    }
+    Ok(DatabaseArchiveReceipt {
+        archive_dir: dir.to_string_lossy().into_owned(),
+        moved_files: files.into_iter().map(String::from).collect(),
+    })
+}
+
 fn startup_failure_diagnostic_message(
     locale: NativeLocale,
     failure: &ManagedStartupFailure,
@@ -84,7 +175,9 @@ fn startup_failure_diagnostic_message(
             locale.text("Cannot stop the previous backend", "无法停止上一个后端进程")
         }
         StartupStage::Spawn => locale.text("Cannot start the backend process", "无法启动后端进程"),
-        StartupStage::Health => locale.text("Backend health check failed", "后端健康检查失败"),
+        StartupStage::Health | StartupStage::HealthFailure(_) => {
+            locale.text("Backend health check failed", "后端健康检查失败")
+        }
     };
     let mut details = format!("{stage}\n\n{}", failure.detail);
     if let StartupRecovery::Failed { detail } = &failure.recovery {
@@ -122,7 +215,9 @@ fn surface_startup_failure<R: Runtime>(
         )),
     ) {
         let retry = format!("native notification failed: {err}\n\n{details}");
-        if let Err(write_error) = append_overlay_startup_diagnostic(app, &retry) {
+        if let Err(write_error) = overlay_runtime_paths(app)
+            .and_then(|paths| append_overlay_startup_diagnostic(&paths.log_dir, &retry))
+        {
             eprintln!("overlay: cannot persist notification failure: {write_error}");
         }
     }
@@ -179,11 +274,25 @@ fn startup_locale(settings: &Result<Option<OverlaySettings>, String>) -> NativeL
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub(crate) fn start_configured_server(
     server: &Server,
     settings: Result<Option<OverlaySettings>, String>,
     start: impl FnOnce(&mut StartupStage) -> Result<OverlayServerInfo, String>,
     diagnose: impl FnOnce(&str) -> Result<PathBuf, String>,
+) -> Result<ManagedServerOutcome, String> {
+    start_configured_server_with_progress(server, settings, |stage, _| start(stage), diagnose, None)
+}
+
+pub(crate) fn start_configured_server_with_progress(
+    server: &Server,
+    settings: Result<Option<OverlaySettings>, String>,
+    start: impl FnOnce(
+        &mut StartupStage,
+        &mut dyn FnMut(StartupProgress),
+    ) -> Result<OverlayServerInfo, String>,
+    diagnose: impl FnOnce(&str) -> Result<PathBuf, String>,
+    mut report_progress: Option<&mut dyn FnMut(StartupProgress)>,
 ) -> Result<ManagedServerOutcome, String> {
     static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(1);
     let execution_id = format!(
@@ -196,6 +305,7 @@ pub(crate) fn start_configured_server(
         NEXT_EXECUTION.fetch_add(1, Ordering::Relaxed)
     );
     let mut stage = StartupStage::Settings;
+    let mut health_failure = None;
     let locale = startup_locale(&settings);
     let result = settings.and_then(|settings| {
         if settings.is_some_and(|saved| !saved.auto_server) {
@@ -203,10 +313,31 @@ pub(crate) fn start_configured_server(
             server.retire_for_external()?;
             return Ok(ManagedServerOutcome::External);
         }
-        let info = start(&mut stage)?;
+        let mut report = |progress| {
+            if let Some(report) = &mut report_progress {
+                report(progress);
+            }
+        };
+        let info = start(&mut stage, &mut report)?;
         stage = StartupStage::Health;
-        wait_for_server_health(server, info, SERVER_HEALTH_READINESS_TIMEOUT)
+        server
+            .wait_for_startup(
+                info,
+                SERVER_HEALTH_READINESS_TIMEOUT,
+                locale,
+                embedded_payload_total_bytes(),
+                &mut report,
+            )
             .map(ManagedServerOutcome::Ready)
+            .map_err(|failure| {
+                health_failure = Some(StartupFailureDetails {
+                    failure_kind: Some(failure.failure_kind),
+                    error_code: failure.error_code,
+                    database_path: failure.database_path,
+                    backup_path: failure.backup_path,
+                });
+                failure.detail
+            })
     });
     let outcome = result.unwrap_or_else(|mut detail| {
         let recovery = if stage == StartupStage::Health {
@@ -237,7 +368,9 @@ pub(crate) fn start_configured_server(
         };
         ManagedServerOutcome::Failed(ManagedStartupFailure {
             execution_id,
-            stage,
+            stage: health_failure
+                .map(StartupStage::HealthFailure)
+                .unwrap_or(stage),
             detail,
             log_path,
             recovery,
@@ -265,7 +398,7 @@ pub(crate) fn terminal_progress(
             completed_bytes,
             total_bytes,
             startup_failure_diagnostic_message(locale, failure),
-            failure.log_path.as_deref().map(Path::new),
+            Some(failure),
         ),
     }
 }
@@ -307,6 +440,18 @@ impl StartupSnapshot {
             return Err("Startup attempt superseded".into());
         }
         Ok(current.latest.clone())
+    }
+
+    pub(crate) fn require_archive_attempt(&self, id: u64) -> Result<(), String> {
+        match self
+            .read(id)?
+            .and_then(|event| event.progress.failure.failure_kind)
+        {
+            Some(
+                StartupFailureKind::DatabaseMigrationBlocked | StartupFailureKind::DatabaseCorrupt,
+            ) => Ok(()),
+            _ => Err("This startup attempt is not eligible for database archival".into()),
+        }
     }
 
     fn publish(
@@ -380,19 +525,19 @@ fn run_startup_locked<R: Runtime>(
             }
         })
     };
-    let outcome = start_configured_server(
+    let mut report = |progress: StartupProgress| {
+        if let Some(id) = attempt {
+            show();
+            completed_bytes = progress.completed_bytes;
+            emit_startup_progress(app, id, progress, None);
+        }
+    };
+    let outcome = start_configured_server_with_progress(
         &server,
         settings,
-        |stage| {
-            launch_managed(app, intent, stage, locale, &mut |progress| {
-                if let Some(id) = attempt {
-                    show();
-                    completed_bytes = progress.completed_bytes;
-                    emit_startup_progress(app, id, progress, None);
-                }
-            })
-        },
-        |detail| append_overlay_startup_diagnostic(app, detail),
+        |stage, progress| launch_managed(app, intent, stage, locale, progress),
+        |detail| append_overlay_startup_diagnostic(&overlay_runtime_paths(app)?.log_dir, detail),
+        attempt.map(|_| &mut report as &mut dyn FnMut(StartupProgress)),
     )?;
     if let Some(id) = attempt {
         app.state::<StartupSnapshot>().read(id)?;
@@ -405,7 +550,9 @@ fn run_startup_locked<R: Runtime>(
         );
         emit_startup_progress(app, id, progress, Some(&outcome));
     }
-    if attempt.is_some() || intent == StartupIntent::Tray {
+    if (attempt.is_none() && intent == StartupIntent::Tray)
+        || app.get_webview_window("main").is_none()
+    {
         if let ManagedServerOutcome::Failed(failure) = &outcome {
             surface_startup_failure(app, locale, failure);
         }
@@ -505,6 +652,116 @@ pub(crate) fn install_with_recovery<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_log_rotates_the_full_generation_before_appending() {
+        let dir = tempfile::tempdir().unwrap();
+        let previous = dir.path().join("overlay-startup.prev.log");
+        let current = dir.path().join("overlay-startup.log");
+        fs::write(&previous, b"older generation").unwrap();
+        let full = vec![b'x'; OVERLAY_STARTUP_LOG_MAX_BYTES as usize];
+        fs::write(&current, &full).unwrap();
+        let log = append_overlay_startup_diagnostic(dir.path(), "new failure").unwrap();
+        assert_eq!(log, current);
+        assert_eq!(fs::read(previous).unwrap(), full);
+        let entry = fs::read_to_string(log).unwrap();
+        assert_eq!(entry.split_once("] ").unwrap().1, "new failure\n\n");
+    }
+
+    #[test]
+    fn database_archive_preserves_the_complete_file_set_and_its_contents() {
+        let data = tempfile::tempdir().unwrap();
+        let names = ["opencorvus.db", "opencorvus.db-wal", "opencorvus.db-shm"];
+        for (i, name) in names.iter().enumerate() {
+            fs::write(data.path().join(name), [i as u8, 0, 255]).unwrap();
+        }
+        let receipt = archive_database_files(data.path()).unwrap();
+        let dir = Path::new(&receipt.archive_dir);
+        let root = data.path().join("recovery-backups");
+        assert_eq!(dir.parent().unwrap(), root);
+        let stamp = dir
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_prefix("opencorvus.db.archived.")
+            .unwrap();
+        assert!(stamp.parse::<u128>().unwrap() > 0);
+        assert_eq!(receipt.moved_files, names);
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), [i as u8, 0, 255]);
+        }
+        let inventory: Vec<_> = fs::read_dir(data.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(inventory, [root]);
+        assert_eq!(
+            archive_database_files(data.path()),
+            Err("No database file found to archive".into())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_sidecar_restores_previously_moved_database_files() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let data = tempfile::tempdir().unwrap();
+        let db = data.path().join("opencorvus.db");
+        let wal = data.path().join("opencorvus.db-wal");
+        fs::write(&db, b"original database").unwrap();
+        fs::write(&wal, b"committed frames").unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&wal)
+            .unwrap();
+        let error = archive_database_files(data.path()).unwrap_err();
+        assert!(error.starts_with("Cannot archive opencorvus.db-wal:"));
+        drop(lock);
+        assert_eq!(fs::read(&db).unwrap(), b"original database");
+        assert_eq!(fs::read(&wal).unwrap(), b"committed frames");
+        assert_eq!(
+            fs::read_dir(data.path().join("recovery-backups"))
+                .unwrap()
+                .count(),
+            0
+        );
+        assert_eq!(
+            archive_database_files(data.path()).unwrap().moved_files,
+            ["opencorvus.db", "opencorvus.db-wal"]
+        );
+    }
+
+    #[test]
+    fn database_archival_is_bound_to_the_current_recoverable_attempt() {
+        let snapshot = StartupSnapshot::default();
+        for kind in [
+            StartupFailureKind::DatabaseMigrationBlocked,
+            StartupFailureKind::DatabaseCorrupt,
+        ] {
+            let id = snapshot.begin(None).unwrap();
+            let outcome = ManagedServerOutcome::Failed(ManagedStartupFailure {
+                execution_id: id.to_string(),
+                stage: StartupStage::HealthFailure(StartupFailureDetails {
+                    failure_kind: Some(kind),
+                    ..Default::default()
+                }),
+                detail: "Database unavailable".into(),
+                log_path: None,
+                recovery: StartupRecovery::Stopped,
+            });
+            let progress = terminal_progress(&outcome, NativeLocale::EnUs, 10, 10);
+            snapshot.publish(id, progress, Some(&outcome)).unwrap();
+            assert_eq!(snapshot.require_archive_attempt(id), Ok(()));
+            snapshot.begin(Some(id)).unwrap();
+            assert_eq!(
+                snapshot.require_archive_attempt(id),
+                Err("Startup attempt superseded".into())
+            );
+        }
+    }
 
     #[test]
     fn startup_failure_diagnostic_exposes_log_write_failure() {

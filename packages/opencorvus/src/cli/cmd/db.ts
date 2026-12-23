@@ -1,4 +1,4 @@
-import { local } from "../interactive/i18n"
+import { local, number } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
@@ -87,6 +87,127 @@ const PathCommand = cmd({
   handler: async () => {
     const { Database } = await import("../../storage/db")
     console.log(Database.Path())
+  },
+})
+
+const jsonOption = {
+  type: "boolean",
+  default: false,
+  describe: local("Print the report as JSON", "以 JSON 格式输出报告"),
+} as const
+
+const DoctorCommand = cmd({
+  command: "doctor",
+  describe: local("inspect database health in read-only mode", "只读检查数据库健康状况"),
+  builder: (yargs: Argv) => yargs.option("json", jsonOption),
+  handler: async (args: { json: boolean }) => {
+    const { inspectDatabaseHealth } = await import("../../storage/db-doctor")
+    const report = inspectDatabaseHealth()
+    process.exitCode = ["version_ahead", "authoritative_drift", "locked_or_unreadable"].includes(report.status)
+      ? ExitCode.FAILURE
+      : ExitCode.OK
+    if (args.json) return console.log(JSON.stringify(report, null, 2))
+
+    const status = {
+      missing: local("File missing", "文件缺失"),
+      healthy: local("Healthy", "正常"),
+      upgrade_available: local("Upgrade available", "可以升级"),
+      reconcilable_drift: local("Repairable differences", "存在可修复差异"),
+      legacy_rebuild_available: local("Legacy database", "可归档重建的旧版数据库"),
+      version_ahead: local("Newer database version", "数据库版本超前"),
+      authoritative_drift: local("Incompatible database schema", "数据库结构不兼容"),
+      locked_or_unreadable: local("Locked or unreadable", "数据库被占用或无法读取"),
+    }[report.status]
+    console.log(`${local("Database", "数据库")}  ${report.path}`)
+    console.log(`${local("Status", "状态")}  ${status} (${report.status})`)
+    console.log(`${local("Target version", "目标版本")}  v${report.targetVersion}`)
+    if (report.userVersion !== undefined) {
+      console.log(
+        `${local("Current version", "当前版本")}  ${report.epoch} (${report.applicationId})  v${report.userVersion}  ` +
+          `${local("Schema", "结构版本")} ${report.schemaVersion}  ${local("Journal", "日志模式")} ${report.journalMode}`,
+      )
+    }
+    console.log(
+      `${local("File sizes (bytes)", "文件大小（字节）")}  ${number(report.sizeBytes)}  WAL ${number(report.walSizeBytes)}  SHM ${number(report.shmSizeBytes)}`,
+    )
+    const backups = report.backups
+    console.log(
+      `${local("Backups", "备份")}  ${local("migration", "迁移")} ${number(backups.migration)}  ` +
+        `${local("legacy", "旧版")} ${number(backups.legacy)}  ${local("recovery", "恢复")} ${number(backups.recovery)}`,
+    )
+    if (backups.latestMigrationBackup)
+      console.log(local("Latest migration backup", "最近迁移备份"), backups.latestMigrationBackup)
+    if (report.authoritativeDrift.length)
+      console.log(local("Authoritative drift", "权威结构差异"), report.authoritativeDrift.join(", "))
+    if (report.reconcilableDrift.length)
+      console.log(local("Repairable drift", "可修复结构差异"), report.reconcilableDrift.join(", "))
+    if (report.staleDerivedIndexes.length)
+      console.log(local("Stale indexes", "过期索引"), report.staleDerivedIndexes.join(", "))
+    if (report.errorMessage) console.log(report.errorCode ?? local("Error", "错误"), report.errorMessage)
+    console.log(local(report.recommendation.en, report.recommendation.zh))
+  },
+})
+
+const RepairCommand = cmd({
+  command: "repair",
+  describe: local(
+    "upgrade and repair the database using the normal startup checks",
+    "按启动时的检查流程升级和修复数据库",
+  ),
+  builder: (yargs: Argv) =>
+    yargs.option("json", jsonOption).option("rebuild-fts", {
+      type: "boolean",
+      default: false,
+      describe: local("Rebuild all full-text search indexes", "重建全部全文搜索索引"),
+    }),
+  handler: async (args: { json: boolean; rebuildFts: boolean }) => {
+    const { Database } = await import("../../storage/db")
+    const { repairDatabase } = await import("../../storage/db-doctor")
+    const { extractDatabaseFailureDiagnostics } = await import("../../storage/db-errors")
+    let result
+    try {
+      result = repairDatabase({ rebuildFts: args.rebuildFts })
+    } catch (error) {
+      // Startup configuration or a forced search rebuild may fail after the
+      // migration committed. Capture its receipt before close clears it.
+      const receipt = Database.lastSchemaReceipt()
+      if (!args.json) {
+        if (receipt?.backupPath) {
+          UI.error(
+            local("Schema change committed. Backup saved at ", "数据库结构变更已提交，备份保存在 ") +
+              receipt.backupPath,
+          )
+        }
+        throw error
+      }
+      process.exitCode = ExitCode.FAILURE
+      const failure = {
+        path: Database.Path(),
+        receipt,
+        ...extractDatabaseFailureDiagnostics(error),
+        errorMessage: error instanceof Error ? error.message : String(error),
+      }
+      console.log(JSON.stringify(failure, null, 2))
+      return
+    } finally {
+      Database.close()
+    }
+    if (args.json) return console.log(JSON.stringify(result, null, 2))
+
+    const { receipt } = result
+    const none = local("none", "无")
+    const action = {
+      initialized: local("Initialized", "已初始化"),
+      validated: local("Validated", "已校验"),
+      migrated: local("Upgraded", "已升级"),
+      rebuilt: local("Archived legacy database and created a new one", "旧库已归档，已创建新库"),
+    }[receipt.action]
+    console.log(`${local("Database", "数据库")}  ${result.path}`)
+    console.log(`${local("Action", "操作")}  ${action} (${receipt.action})  v${receipt.from} → v${receipt.to}`)
+    console.log(local("Backup", "备份"), receipt.backupPath ?? none)
+    console.log(local("Repaired objects", "已修复对象"), receipt.reconciledSchemaObjects?.join(", ") || none)
+    const rebuilt = result.rebuiltDerivedIndexes ?? receipt.rebuiltDerivedIndexes
+    console.log(local("Rebuilt search indexes", "已重建的搜索索引"), rebuilt?.join(", ") || none)
   },
 })
 
@@ -194,6 +315,8 @@ export const DbCommand = cmd({
     return yargs
       .command(QueryCommand)
       .command(PathCommand)
+      .command(DoctorCommand)
+      .command(RepairCommand)
       .command(ResetCommand)
       .command(ConvergeProjectIdentitiesCommand)
       .demandCommand()
