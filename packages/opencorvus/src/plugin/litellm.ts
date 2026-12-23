@@ -179,8 +179,10 @@ export async function LiteLLMAuthPlugin(input: PluginInput): Promise<Hooks> {
           apiKey: OAUTH_DUMMY_KEY,
           ...(baseRoot ? { baseURL: `${baseRoot}/v1` } : {}),
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
-            let current = (await getAuth()) as OAuthCred
-            if (current.type !== "oauth") throw new Error("LiteLLM OAuth credential was removed during a request")
+            const loaded = (await getAuth()) as OAuthCred | undefined
+            if (!loaded || loaded.type !== "oauth")
+              throw new Error("LiteLLM OAuth credential was removed during a request")
+            let current: OAuthCred = loaded
             if (ProviderCredentialExchange.needsRefresh(current)) {
               const meta = SignInMetadataSchema.safeParse(current.metadata)
               if (!meta.success) throw new Error("LiteLLM sign-in metadata is missing; sign in again.")

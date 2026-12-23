@@ -557,7 +557,7 @@ export async function CodexAuthPlugin(
       },
       async loader(getAuth) {
         const auth = await getAuth()
-        if (auth.type !== "oauth") return {}
+        if (!auth || auth.type !== "oauth") return {}
 
         // Codex routing belongs to one turn. A helper can share both the
         // session and the triggering user message with the main tool loop.

@@ -84,6 +84,7 @@ export function mapActionCoordinates(action: ComputerAction, observation: Comput
   if (action.kind === "click" || action.kind === "double_click" || action.kind === "right_click" ||
       action.kind === "scroll" || action.kind === "move") {
     if ("element_token" in action && action.element_token && action.x === undefined && action.y === undefined) return action
+    if (action.kind === "scroll" && action.scope === "window" && action.x === undefined && action.y === undefined) return action
     if (action.x === undefined || action.y === undefined || ("element_token" in action && action.element_token)) throw boundsError()
     return { ...action, ...map({ x: action.x, y: action.y }) }
   }

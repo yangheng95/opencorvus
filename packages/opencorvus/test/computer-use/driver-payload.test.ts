@@ -198,7 +198,10 @@ test("the driver preserves explicit refusal, foreground modifiers, foreground ke
   await executeNativeAction(callToolDriver as never, sdk, {
     ...input, action: ComputerActionSchema.parse({ kind: "hotkey", ...target, keys: ["ctrl", "a"], delivery_mode: "foreground" }),
   })
-  expect(toolCalls.map((call) => call.name)).toEqual(["click", "type_text", "press_key", "hotkey"])
+  await executeNativeAction(callToolDriver as never, sdk, {
+    ...input, action: ComputerActionSchema.parse({ kind: "scroll", ...target, direction: "down", amount: 6, delivery_mode: "foreground" }),
+  })
+  expect(toolCalls.map((call) => call.name)).toEqual(["click", "type_text", "press_key", "hotkey", "scroll"])
   for (const call of toolCalls) {
     expect(call.rawArgs).toContain(`"window_id":${target.window_id}`)
     expect(call.rawArgs).toContain('"delivery_mode":"foreground"')
@@ -209,6 +212,18 @@ test("the driver preserves explicit refusal, foreground modifiers, foreground ke
   expect(JSON.parse(toolCalls[1]!.rawArgs)).toMatchObject({ session, text: "hi", literal: true, delivery_mode: "foreground" })
   expect(JSON.parse(toolCalls[2]!.rawArgs)).toMatchObject({ session, key: "enter", modifiers: ["ctrl"], delivery_mode: "foreground" })
   expect(JSON.parse(toolCalls[3]!.rawArgs)).toMatchObject({ session, keys: ["ctrl", "a"], delivery_mode: "foreground" })
+  expect(JSON.parse(toolCalls[4]!.rawArgs)).toEqual({
+    session,
+    target: { kind: "window", pid: target.pid, window_id: JSON.parse(target.window_id) },
+    direction: "down",
+    amount: 6,
+    delivery_mode: "foreground",
+  })
+  await expect(
+    executeNativeAction(callToolDriver as never, sdk, {
+      ...input, action: ComputerActionSchema.parse({ kind: "scroll", ...target, x: 10, direction: "down", amount: 3 }),
+    }),
+  ).rejects.toMatchObject({ code: "COMPUTER_INPUT_OUT_OF_BOUNDS" })
   expect(ComputerActionSchema.safeParse({ kind: "scroll", ...target, direction: "down", amount: 50 }).success).toBe(true)
   expect(ComputerActionSchema.safeParse({ kind: "scroll", ...target, direction: "down", amount: 51 }).success).toBe(false)
   const broken = { click: async () => { throw new Error("lost response") } }

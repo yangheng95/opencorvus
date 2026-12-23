@@ -78,9 +78,9 @@ test("the serialized Provider projection preserves SDK model identity and declar
   const readAPI = (provider: Provider.Info) =>
     Provider.Info.parse(JSON.parse(JSON.stringify(provider))).models.reasoning.api
   expect([sdkManaged, providerAddress, modelAddress].map(readAPI)).toEqual([
-    { id: "reasoning", npm: "@ai-sdk/cerebras" },
-    { id: "reasoning", npm: "@ai-sdk/cerebras", url: "https://projection.invalid/v1" },
-    { id: "reasoning", npm: "@ai-sdk/cerebras", url: "https://model.projection.invalid/v1" },
+    { id: "reasoning", npm: "@ai-sdk/cerebras", protocol: "openai-chat" },
+    { id: "reasoning", npm: "@ai-sdk/cerebras", protocol: "openai-chat", url: "https://projection.invalid/v1" },
+    { id: "reasoning", npm: "@ai-sdk/cerebras", protocol: "openai-chat", url: "https://model.projection.invalid/v1" },
   ])
 })
 

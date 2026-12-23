@@ -2,6 +2,7 @@
 // OpenCorvus adaptation: package/client names and explicit fail-fast behavior replace upstream discovery/request fallbacks.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
+import { gunzipSync } from "node:zlib"
 import { OAUTH_DUMMY_KEY } from "../../auth"
 import { Installation } from "../../installation"
 import { providerRequestContext, providerRequestOrigin } from "@/util/provider-response-observation"
@@ -14,6 +15,37 @@ const USER_API_VERSION = "2025-04-01"
 // Add a small safety buffer when polling to avoid hitting the server
 // slightly too early due to clock skew / timer drift.
 const OAUTH_POLLING_SAFETY_MARGIN_MS = 3000 // 3 seconds
+function decodeCopilotRequestBody(raw: RequestInit["body"], headers: Headers): unknown {
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return raw
+    }
+  }
+  const bytes =
+    raw instanceof Uint8Array
+      ? raw
+      : ArrayBuffer.isView(raw)
+        ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+        : raw instanceof ArrayBuffer
+          ? new Uint8Array(raw)
+          : undefined
+  if (!bytes) return raw
+  const encoding = headers.get("content-encoding")?.trim().toLowerCase()
+  try {
+    const decoded =
+      encoding === "gzip"
+        ? gunzipSync(bytes)
+        : encoding === "zstd" && typeof Bun.zstdDecompressSync === "function"
+          ? Bun.zstdDecompressSync(bytes)
+          : bytes
+    return JSON.parse(new TextDecoder().decode(decoded))
+  } catch {
+    return raw
+  }
+}
+
 export function isCopilotVisionRequest(url: string, body: unknown): boolean {
   function record(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -109,7 +141,8 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
       provider: "github-copilot",
       async loader(getAuth) {
         const info = await getAuth()
-        if (info.type !== "oauth" && info.type !== "api") throw new Error("Copilot requires an API key or OAuth grant")
+        if (!info || (info.type !== "oauth" && info.type !== "api"))
+          throw new Error("Copilot requires an API key or OAuth grant")
         const endpoint = info.type === "oauth" ? base(info.enterpriseUrl, info.metadata) : undefined
         return {
           apiKey: OAUTH_DUMMY_KEY,
@@ -128,10 +161,10 @@ export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & Ph
             }
             const origin = providerRequestOrigin(init)
             if (!origin) throw new Error("Copilot request requires a physical request origin")
-            const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
+            const headers = new Headers(init?.headers)
+            const body = decodeCopilotRequestBody(init?.body, headers)
             const isVision = isCopilotVisionRequest(url, body)
 
-            const headers = new Headers(init?.headers)
             headers.delete("x-api-key")
             headers.set("X-Initiator", origin)
             const caller = providerRequestContext(init)

@@ -330,8 +330,8 @@ function googleHooks(input: PluginInput, providerID: string, options: GoogleAIPl
           headerTimeout: planTimeouts.headerMs,
           chunkTimeout: planTimeouts.chunkMs,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
-            const current = (await getAuth()) as OAuthCred
-            if (current.type !== "oauth") {
+            const current = (await getAuth()) as OAuthCred | undefined
+            if (!current || current.type !== "oauth") {
               throw new Error("Google OAuth credential was removed during a request")
             }
             const send = async (cred: OAuthCred) => {
@@ -531,7 +531,7 @@ export async function classifyPlanResponse(response: Response): Promise<Response
     violations.some((v) => /Month|Per30Days|Week|PerDay/.test(v.quotaId ?? "")) ||
     /monthly allowance|per (day|month)/i.test(message)
   const code = ineligible ? "subscription_ineligible" : exhausted ? "quota_exhausted" : "rate_limit"
-  await response.body?.cancel()
+  await response.body?.cancel?.().catch(() => undefined)
   if (code !== "rate_limit")
     return Response.json(
       {

@@ -2,7 +2,7 @@ import { Auth } from "@/auth"
 import { discoverProviderModels } from "@/provider/operations"
 import { DigitalOceanAuthPlugin } from "@/plugin/digitalocean"
 import { afterAll, expect, spyOn, test } from "bun:test"
-import { gunzipSync } from "node:zlib"
+import { gunzipSync, gzipSync } from "node:zlib"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { streamText, type ModelMessage } from "ai"
 import { Config } from "@/config/config"
@@ -14,6 +14,10 @@ import { type LanguageProtocol, type ProviderTransportOptions } from "@/provider
 import { isResponses } from "@/provider/protocol-resolver"
 import { GoogleAIPlanAuthPlugin, classifyPlanResponse } from "@/plugin/google-ai-plan"
 import { CopilotAuthPlugin } from "@/plugin/github-copilot/copilot"
+import { SnowflakeCortexAuthPlugin } from "@/plugin/snowflake-cortex"
+import { LiteLLMAuthPlugin } from "@/plugin/litellm"
+import { CodexAuthPlugin } from "@/plugin/openai/codex"
+import { XaiAuthPlugin } from "@/plugin/xai"
 import { bindProviderRequestContext } from "@/util/provider-response-observation"
 import { resetMemoryDatabase } from "../fixture/memory"
 
@@ -530,4 +534,109 @@ test("Copilot account endpoints survive provider-level base URL settings on the 
   } finally {
     await Auth.remove(providerID)
   }
+})
+
+test.each(["gzip", "zstd"] as const)(
+  "Copilot detects vision payloads through %s compressed request bodies",
+  async (encoding) => {
+    const hook = await CopilotAuthPlugin({} as never)
+    const options = await hook.auth!.loader!(async () => ({ type: "api", key: "unit" }), {} as never)
+    using network = spyOn(globalThis, "fetch").mockImplementation((async (_, init) =>
+      Response.json(Object.fromEntries(new Headers(init?.headers)))) as typeof fetch)
+    const raw = JSON.stringify({ input: [{ type: "function_call_output", output: [{ type: "input_image" }] }] })
+    const body = encoding === "gzip" ? gzipSync(raw) : Bun.zstdCompressSync(raw)
+    const init: RequestInit = {
+      method: "POST",
+      headers: { "content-encoding": encoding, "content-type": "application/json" },
+      body,
+    }
+    bindProviderRequestContext(init, { origin: "agent" })
+    const response = await (options.fetch as typeof fetch)("https://copilot.invalid/responses", init)
+    expect(await response.json()).toMatchObject({
+      "content-encoding": encoding,
+      "copilot-vision-request": "true",
+      "x-initiator": "agent",
+    })
+  },
+)
+
+test("OAuth plugin loaders and fetches report explicit domain errors when credentials are missing", async () => {
+  const missing = async () => undefined as never
+  const codex = await CodexAuthPlugin({} as never)
+  const xai = await XaiAuthPlugin({} as never)
+  const snowflake = await SnowflakeCortexAuthPlugin({} as never)
+  const digitalocean = await DigitalOceanAuthPlugin({} as never)
+  const copilot = await CopilotAuthPlugin({} as never)
+  const google = await GoogleAIPlanAuthPlugin({} as never)
+  const litellm = await LiteLLMAuthPlugin({} as never)
+
+  expect(await codex.auth!.loader!(missing, {} as never)).toEqual({})
+  expect(await xai.auth!.loader!(missing, {} as never)).toEqual({})
+  expect(await snowflake.auth!.loader!(missing, {} as never)).toEqual({})
+  expect(await digitalocean.auth!.loader!(missing, {} as never)).toEqual({})
+  await expect(copilot.auth!.loader!(missing, {} as never)).rejects.toThrow("Copilot requires an API key or OAuth grant")
+
+  const oauthCred = { type: "oauth" as const, access: "unit", refresh: "unit", expires: Date.now() + 900_000 }
+  for (const [plugin, expected] of [
+    [google, "Google OAuth credential was removed during a request"],
+    [xai, "xAI OAuth credential was removed during a request"],
+    [snowflake, "Snowflake OAuth credential was removed during a request"],
+    [litellm, "LiteLLM OAuth credential was removed during a request"],
+  ] as const) {
+    let active: typeof oauthCred | undefined = oauthCred
+    const loaded = await plugin.auth!.loader!(async () => active as never, {} as never)
+    active = undefined
+    await expect((loaded.fetch as typeof fetch)("https://example.invalid/v1/responses", {})).rejects.toThrow(expected)
+  }
+})
+
+test("provider stream releases header phase and honors caller abort during body streaming", async () => {
+  const controller = new AbortController()
+  const config = Config.Info.parse({
+    enabled_providers: ["cancel-body"],
+    provider: {
+      "cancel-body": {
+        protocol: "openai-chat",
+        api: "https://cancel-body.invalid/v1",
+        models: { fixture: {} },
+        options: {
+          headerTimeout: 5_000,
+          chunkTimeout: 5_000,
+          fetch: async () =>
+            new Response(
+              new ReadableStream({
+                start(streamController) {
+                  streamController.enqueue(
+                    new TextEncoder().encode('data: {"choices":[{"index":0,"delta":{"content":"hello"}}]}\n\n'),
+                  )
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            ),
+        },
+      },
+    },
+  })
+  const model = await Provider.getModelGlobal("cancel-body", "fixture", config)
+  const language = await Provider.getLanguageGlobal(model, config, { origin: "agent" })
+  if (typeof language === "string" || language.specificationVersion !== "v4") throw new Error("Requires V4")
+  const { stream } = await language.doStream({
+    abortSignal: controller.signal,
+    prompt: [{ role: "user", content: [{ type: "text", text: "stream" }] }],
+  })
+  const reader = stream.getReader()
+  const first = await reader.read()
+  expect(first.done).toBe(false)
+  const reason = new DOMException("caller aborted mid-body", "AbortError")
+  controller.abort(reason)
+  let caught: unknown
+  try {
+    while (true) {
+      const next = await reader.read()
+      if (next.done) break
+    }
+  } catch (error) {
+    caught = error
+  }
+  expect(caught).toBe(reason)
 })

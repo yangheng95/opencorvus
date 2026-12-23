@@ -268,8 +268,20 @@ async function dispatch(driver: CuaDriverLike, sdk: CuaSdk, input: ActionInput):
       return driver.drag({ session, target, fromX: action.from.x, fromY: action.from.y,
         toX: action.to.x, toY: action.to.y, durationMs: BigInt(action.duration_ms), modifier: action.modifiers })
     case "scroll": {
+      if (action.x === undefined && action.y === undefined) {
+        return driver.callTool("scroll", commandJSON({
+          session,
+          target: toolTarget,
+          direction: action.direction,
+          amount: action.amount,
+          delivery_mode: action.delivery_mode ?? "background",
+        }))
+      }
+      if (action.x === undefined || action.y === undefined) {
+        throw new ComputerUseError("COMPUTER_INPUT_OUT_OF_BOUNDS", "Scroll coordinates require both x and y.")
+      }
       const { Up, Down, Left, Right } = sdk.ScrollDirection
-      return driver.scroll({ session, target, deliveryMode, x: action.x!, y: action.y!, amount: BigInt(action.amount),
+      return driver.scroll({ session, target, deliveryMode, x: action.x, y: action.y, amount: BigInt(action.amount),
         direction: { up: Up, down: Down, left: Left, right: Right }[action.direction] })
     }
     case "type_text":

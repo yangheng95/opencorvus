@@ -423,7 +423,7 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
       },
       async loader(getAuth) {
         const auth = await getAuth()
-        if (auth.type !== "oauth") return {}
+        if (!auth || auth.type !== "oauth") return {}
 
         return {
           // Dummy bearer keeps the AI SDK from bailing on "missing apiKey"; the
@@ -434,7 +434,8 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
           apiKey: OAUTH_DUMMY_KEY,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
             let currentAuth = await getAuth()
-            if (currentAuth.type !== "oauth") throw new Error("xAI OAuth credential was removed during a request")
+            if (!currentAuth || currentAuth.type !== "oauth")
+              throw new Error("xAI OAuth credential was removed during a request")
 
             // Refresh either when the stored expires timestamp is within the
             // skew window, or — for JWT access tokens — when the JWT exp

@@ -281,13 +281,14 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
       provider: "snowflake-cortex",
       async loader(getAuth, _provider) {
         const auth = await getAuth()
-        if (auth.type !== "oauth") return {}
+        if (!auth || auth.type !== "oauth") return {}
 
         return {
           apiKey: OAUTH_DUMMY_KEY,
           async fetch(requestInput: RequestInfo | URL, init?: RequestInit) {
             let currentAuth = await getAuth()
-            if (currentAuth.type !== "oauth") throw new Error("Snowflake OAuth credential was removed during a request")
+            if (!currentAuth || currentAuth.type !== "oauth")
+              throw new Error("Snowflake OAuth credential was removed during a request")
             let currentOauth = currentAuth as typeof currentAuth & {
               refresh: string
               access: string

@@ -17,6 +17,7 @@ import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Message } from "./message"
 import { Session } from "./index"
+import { Identifier } from "@/id/id"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt, type ComposeSystemPromptInput } from "./prompt-assembler"
 import { SystemPrompt } from "./system"
@@ -212,8 +213,14 @@ export namespace LLM {
       .tag("sessionID", input.sessionID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
-    const current = input.globalScope ? undefined : await Session.get(input.sessionID).catch(() => undefined)
-    const parent = current?.parentID ? await Session.get(current.parentID).catch(() => undefined) : undefined
+    const current =
+      input.globalScope || !Identifier.isCanonical("session", input.sessionID)
+        ? undefined
+        : await Session.get(input.sessionID).catch(() => undefined)
+    const parent =
+      current?.parentID && Identifier.isCanonical("session", current.parentID)
+        ? await Session.get(current.parentID).catch(() => undefined)
+        : undefined
     const cacheSessionID = current ? Session.cacheAffinityKey(current, parent) : input.sessionID
     const requestContext: ProviderRequestContext = {
       affinity: cacheSessionID,

@@ -113,13 +113,14 @@ async function getSDK(
         limit: await globalExecutionCapacity("provider"),
         signal: opts.signal ?? undefined,
       })
-      opts.signal = opts.signal ? AbortSignal.any([opts.signal, capacity.signal]) : capacity.signal
+      const baseSignal = opts.signal ? AbortSignal.any([opts.signal, capacity.signal]) : capacity.signal
+      opts.signal = baseSignal
 
       const { headerMs, chunkMs } = transportTimeouts(model.providerID, options, model.api.protocol)
       const headerActivity = headerMs
         ? withStreamActivity({
             idleMs: headerMs,
-            signal: opts.signal,
+            signal: baseSignal,
             label: `provider:${model.providerID}:headers`,
           })
         : undefined
@@ -136,10 +137,11 @@ async function getSDK(
         response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
         headerActivity?.dispose()
         opts.signal.throwIfAborted()
+        opts.signal = baseSignal
         if (chunkMs) {
           fetchActivity = withStreamActivity({
             idleMs: chunkMs,
-            signal: opts.signal,
+            signal: baseSignal,
             label: `provider:${model.providerID}`,
           })
           opts.signal = fetchActivity.signal

@@ -78,6 +78,22 @@ test("native actions map two-point drags and wheel-tick scrolls while rejecting 
   }
 })
 
+test("nativeComputerParams accepts a 15-action batch containing diagonal scrolls that expands beyond 15 driver actions", async () => {
+  const actions = Array.from({ length: 15 }, (_, index) =>
+    index < 10
+      ? { type: "scroll" as const, x: 10, y: 20, scrollX: 80, scrollY: 120 }
+      : { type: "wait" as const },
+  )
+  const call = await parseComputerCall(
+    { ...metadata("diag").computerBinding, target },
+    { actions, status: "completed", pendingSafetyChecks: [] },
+  )
+  const params = nativeComputerParams(call)
+  expect(params.actions).toHaveLength(25)
+  expect(params.actions[0]).toMatchObject({ kind: "scroll", direction: "down", amount: 3 })
+  expect(params.actions[1]).toMatchObject({ kind: "scroll", direction: "right", amount: 2 })
+})
+
 test("desktop screenshot starts the session observation, ordered input and abortable wait preserve a takeover prefix", async () => {
   await using project = await memoryProject()
   await Instance.provide({

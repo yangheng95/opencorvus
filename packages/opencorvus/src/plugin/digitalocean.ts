@@ -260,7 +260,7 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
       provider: "digitalocean",
       async loader(getAuth) {
         const auth = await getAuth()
-        if (auth.type !== "oauth") return {}
+        if (!auth || auth.type !== "oauth") return {}
         if (auth.expires <= Date.now()) throw new Error("DigitalOcean authorization expired. Sign in again.")
         return { apiKey: auth.access }
       },
