@@ -10313,43 +10313,47 @@ single cancelled presentation in group counts, expanded rows and detail cards.
 Their summary keeps the invocation identity and the localized status. The
 original cancellation reason remains available in the diagnostic details.
 
-### Local Provider and credential auto-discovery presentation
+### Unified bottom-left rail notice card system (Provider discovery & real browser extension)
 
-`ProviderDiscoveryBanner` renders as a compact floating bubble notification
-anchored in the bottom-left corner (resting above the sidebar footer within the
-left rail width, tucking directly into the bottom-left corner when the sidebar
-is collapsed, and hiding while Settings is open) so Home, active Conversations,
-Composer, and Mission Board stay completely unobstructed. Clicking the bubble
-opens an upward non-modal Kobalte `Popover` (`placement="top-start"`) listing
-all actionable undismissed local Provider discovery entries, newly connected
-model receipts, and external MCP discovery summaries with one-click connect,
-model selection, authentication, Settings jump, and dismissal controls, while a
-quick close button on the bubble dismisses all current prompts in one click.
-After healthy connection establishment and on Provider mutations or scope
-transitions, Overlay reads the scoped `/provider/discovery` or
-`/global/providers/discovery` report under `ApiAuthority` and directory
-ownership. Dismissals persist by server-owned fingerprint; Providers Settings
-separately lists the complete discovered local inventory with an explicit
-rescan control.
+`#providerDiscoveryBubbleHost` mounts a single shared `RailNoticeTray`
+(`.rail-notice-tray`, defined in `components/ui/RailNoticeCard.tsx`) anchored in
+the bottom-left corner above the sidebar footer (aligning to the expanded left
+rail footprint, compacting horizontally into a single bottom-left floating
+capsule when the sidebar is collapsed, hiding cleanly when empty or while
+Settings is open, and reserving exact vertical scroll clearance in
+`.work-ledger-projects-scroll` and `.mailbox-panel__body` by active item count).
+Both `BrowserExtensionInstallPrompt` and `ProviderDiscoveryBanner` render
+through the same `RailNoticeItem` primitive with unified single-row trigger
+anatomy (icon, semantic status dot `accent | ok | warn | error`, concise label,
+optional trailing status/count badge, and sibling quick-dismiss button) and a
+unified upward non-modal Kobalte `Popover` (`.rail-notice-popover`,
+`placement="top-start"`, anchored via `getAnchorRect` to `.rail-notice-tray` so
+opening one notice never covers its sibling row, with a shared icon + title +
+badge + action header).
 
-### Proactive real browser extension installation prompt
-
-`#providerDiscoveryBubbleHost` owns one shared bottom-left floating notification
-stack (`.discovery-bubble-stack`) that stacks `BrowserExtensionInstallPrompt`
-and `ProviderDiscoveryBanner` vertically inside the left sidebar rail above the
-footer when expanded, compacts both into single-row pills side by side in the
-bottom-left corner when the sidebar is collapsed, and hides both while Settings
-is open. When connected to a local OpenCorvus server and not previously
-dismissed, `BrowserExtensionInstallPrompt` subscribes to the shared
-reference-counted `createBrowserExtensionMonitor` feed and surfaces proactively
-whenever the Real Browser plugin state is `not_installed` or
-`waiting_connection`. One-click installation runs through the feed's single
-authoritative install path (`POST /global/browser-extension/install`, config
-mode sync, and folder path copy) and opens an upward non-modal Kobalte
-`Popover` (`placement="top-start"`) hosting `<BrowserExtensionCard variant="prompt" />`
-plus a shortcut to Settings → Browser & Computer (`openConfigDialog("browser-computer")`).
-Explicit dismissal persists in `localStorage` and immediately disposes the
-prompt's monitor subscription; once the extension connects and the popover is
-closed, or when initial status probing fails on a remote server where local
-extension management is unavailable, the prompt automatically retires with zero
-idle background polling.
+- **Local Provider and external MCP auto-discovery (`ProviderDiscoveryBanner`)**:
+  After healthy connection establishment and on Provider mutations or scope
+  transitions, Overlay reads the scoped `/provider/discovery` or
+  `/global/providers/discovery` report under `ApiAuthority` and directory
+  ownership, plus external MCP discovery summaries. Clicking its tray row opens
+  the unified popover listing actionable undismissed entries and newly connected
+  model receipts in shared `.rail-notice-row` tonal cards with one-click connect,
+  model selection, authentication, Settings jump (`View all`), and dismissal
+  controls; dismissals persist by server-owned fingerprint, while Providers
+  Settings separately lists the complete local inventory with an explicit rescan
+  control.
+- **Proactive real browser extension prompt (`BrowserExtensionInstallPrompt`)**:
+  When connected to a local OpenCorvus server and not previously dismissed,
+  subscribes to the shared reference-counted `createBrowserExtensionMonitor`
+  feed and surfaces proactively in the unified tray whenever the Real Browser
+  plugin state is `not_installed` or `waiting_connection`. Clicking its tray row
+  opens the unified popover hosting `<BrowserExtensionCard variant="prompt" hideHeader />`
+  with unified header actions (Settings shortcut to `browser-computer`, refresh,
+  and dismiss) and runs one-click installation through the feed's single
+  authoritative install path (`POST /global/browser-extension/install`, config
+  mode sync, and folder path copy), transitioning live in-place to setup steps
+  and waiting-connection state. Explicit dismissal persists in `localStorage`
+  and immediately disposes the monitor subscription; once the extension connects
+  and the popover is closed, or when initial status probing fails on a remote
+  server where local extension management is unavailable, the prompt
+  automatically retires with zero idle background polling.

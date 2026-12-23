@@ -31,7 +31,7 @@ import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
-import { Popover } from "./ui/Popover"
+import { RailNoticeItem, type RailNoticeTone } from "./ui/RailNoticeCard"
 
 function itemLeadIcon(entry: BannerDiscoveryEntry): IconName {
   if (entry.entryKind === "just_activated") return "status-completed"
@@ -146,18 +146,18 @@ export function ProviderDiscoveryBanner() {
     ),
   )
 
-  const triggerTone = createMemo<"error" | "ready" | "activatable" | "auth">(() => {
+  const triggerTone = createMemo<RailNoticeTone>(() => {
     if (combinedError()) return "error"
-    if (justActivatedEntry()) return "ready"
+    if (justActivatedEntry()) return "ok"
     const entries = bannerView().visible
-    if (entries.some((entry) => entry.entryKind === "discovered" && entry.item.status === "ready")) return "ready"
+    if (entries.some((entry) => entry.entryKind === "discovered" && entry.item.status === "ready")) return "ok"
     if (
       mcpSummary() ||
       entries.some((entry) => entry.entryKind === "discovered" && entry.item.status === "activatable")
     ) {
-      return "activatable"
+      return "accent"
     }
-    return "auth"
+    return "warn"
   })
 
   const triggerLabel = createMemo(() => {
@@ -214,399 +214,349 @@ export function ProviderDiscoveryBanner() {
 
   return (
     <Show when={showTrigger()}>
-      <div
-        class="discovery-bubble-host"
-        data-ui="provider-discovery-bubble-host"
-        role="region"
-        aria-label={t("discovery.banner.aria_label")}
+      <RailNoticeItem
+        open={open()}
+        onOpenChange={setOpen}
+        tone={triggerTone()}
+        icon="inspect"
+        label={bubbleText()}
+        badge={totalBannerCount() > 0 && !justActivatedEntry() ? totalBannerCount() : undefined}
+        triggerAriaLabel={triggerLabel()}
+        triggerTitle={triggerLabel()}
+        dismissAriaLabel={t("discovery.banner.dismiss_all")}
+        onDismiss={handleDismissAll}
+        regionAriaLabel={t("discovery.banner.aria_label")}
+        popoverAriaLabel={t("discovery.banner.aria_label")}
+        popoverTitle={t("discovery.banner.title")}
+        popoverBadge={totalBannerCount() > 0 ? { label: totalBannerCount(), tone: "neutral" } : undefined}
+        hostDataUi="provider-discovery-bubble-host"
+        triggerDataUi="provider-discovery-trigger"
+        dismissDataUi="provider-discovery-bubble-dismiss"
+        popoverDataUi="provider-discovery-banner"
+        popoverActions={
+          <>
+            <Show when={bannerView().totalCount > 0}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="provider-discovery-view-all"
+                onClick={() => {
+                  setOpen(false)
+                  openConfigDialog("providers")
+                }}
+              >
+                {t("discovery.banner.view_all", { count: String(bannerView().totalCount) })}
+              </Button>
+            </Show>
+            <Show when={hasEntries()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="provider-discovery-dismiss-all"
+                onClick={handleDismissAll}
+              >
+                {t("discovery.banner.dismiss_all")}
+              </Button>
+            </Show>
+          </>
+        }
       >
-        <Popover.Root
-          open={open()}
-          onOpenChange={setOpen}
-          placement="top-start"
-          gutter={8}
-          fitViewport
-        >
-          <div
-            class="discovery-bubble-pill"
-            data-tone={triggerTone()}
-            data-open={open() ? "true" : "false"}
-          >
-            <Popover.Trigger
-              as="button"
-              type="button"
-              class="discovery-bubble-trigger"
-              data-ui="provider-discovery-trigger"
-              data-tone={triggerTone()}
-              title={triggerLabel()}
-              aria-label={triggerLabel()}
-            >
-              <span class="discovery-bubble-trigger__icon" aria-hidden="true">
-                <Icon name="inspect" size="compact" />
-              </span>
-              <span class="discovery-bubble-trigger__dot" aria-hidden="true" />
-              <span class="discovery-bubble-trigger__text">{bubbleText()}</span>
-              <Show when={totalBannerCount() > 0 && !justActivatedEntry()}>
-                <span class="discovery-bubble-trigger__count">{totalBannerCount()}</span>
-              </Show>
-            </Popover.Trigger>
+        <Show when={hasEntries()}>
+          <div class="rail-notice-list" role="list">
+            <For each={bannerView().visible}>
+              {(entry) => {
+                const providerID = () =>
+                  entry.entryKind === "just_activated" ? entry.providerID : entry.item.providerID
+                const busy = () => isDiscoveryProviderBusy(providerID())
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="discovery-bubble-dismiss"
-              data-chrome="icon-action"
-              data-ui="provider-discovery-bubble-dismiss"
-              aria-label={t("discovery.banner.dismiss_all")}
-              title={t("discovery.banner.dismiss_all")}
-              onClick={handleDismissAll}
-            >
-              <Icon name="close" size="compact" />
-            </Button>
-          </div>
+                return (
+                  <div
+                    class="rail-notice-row"
+                    role="listitem"
+                    data-ui="provider-discovery-row"
+                    data-provider-id={providerID()}
+                    data-entry-kind={
+                      entry.entryKind === "just_activated" ? "just_activated" : entry.item.status
+                    }
+                  >
+                    <div class="rail-notice-row__main">
+                      <span
+                        class="rail-notice-row__icon"
+                        data-tone={
+                          entry.entryKind === "just_activated" ||
+                          (entry.entryKind === "discovered" && entry.item.status === "ready")
+                            ? "ok"
+                            : entry.entryKind === "discovered" && entry.item.status === "activatable"
+                              ? "accent"
+                              : "warn"
+                        }
+                      >
+                        <Icon name={itemLeadIcon(entry)} size="standard" />
+                      </span>
+                      <div class="rail-notice-row__copy">
+                        <div class="rail-notice-row__title-line">
+                          <strong class="rail-notice-row__title">
+                            {entry.entryKind === "just_activated"
+                              ? entry.providerName
+                              : entry.item.providerName}
+                          </strong>
+                          <Badge
+                            tone={
+                              entry.entryKind === "just_activated" ||
+                              (entry.entryKind === "discovered" && entry.item.status === "ready")
+                                ? "ok"
+                                : entry.entryKind === "discovered" && entry.item.status === "activatable"
+                                  ? "accent"
+                                  : "warn"
+                            }
+                          >
+                            {entry.entryKind === "just_activated"
+                              ? t("discovery.status.just_activated")
+                              : entry.item.status === "ready"
+                                ? t("discovery.status.ready")
+                                : entry.item.status === "activatable"
+                                  ? t("discovery.status.activatable")
+                                  : t("discovery.status.auth_required")}
+                          </Badge>
+                        </div>
+                        <span class="rail-notice-row__detail">
+                          {entry.entryKind === "just_activated"
+                            ? t("discovery.banner.just_activated_detail", {
+                                count: tc("provider.models.count", entry.modelCount),
+                                model: entry.defaultModelName,
+                              })
+                            : describeDiscoveredSource(entry.item)}
+                        </span>
+                      </div>
+                    </div>
 
-          <Popover.Portal>
-            <Popover.Content
-              class="discovery-popover"
-              data-ui="provider-discovery-banner"
-              aria-label={t("discovery.banner.aria_label")}
-            >
-              <div class="discovery-banner__header">
-                <div class="discovery-banner__heading">
-                  <Icon name="inspect" size="standard" />
-                  <strong class="discovery-banner__title">{t("discovery.banner.title")}</strong>
-                  <Show when={totalBannerCount() > 0}>
-                    <Badge tone="neutral">{totalBannerCount()}</Badge>
-                  </Show>
-                </div>
-                <div class="discovery-banner__header-actions">
-                  <Show when={bannerView().totalCount > 0}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      tone="neutral"
-                      data-ui="provider-discovery-view-all"
-                      onClick={() => {
-                        setOpen(false)
-                        openConfigDialog("providers")
-                      }}
-                    >
-                      {t("discovery.banner.view_all", { count: String(bannerView().totalCount) })}
-                    </Button>
-                  </Show>
-                  <Show when={hasEntries()}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      tone="neutral"
-                      data-ui="provider-discovery-dismiss-all"
-                      onClick={handleDismissAll}
-                    >
-                      {t("discovery.banner.dismiss_all")}
-                    </Button>
-                  </Show>
-                </div>
-              </div>
-
-              <Show when={hasEntries()}>
-                <div class="discovery-banner__list" role="list">
-                  <For each={bannerView().visible}>
-                    {(entry) => {
-                      const providerID = () =>
-                        entry.entryKind === "just_activated" ? entry.providerID : entry.item.providerID
-                      const busy = () => isDiscoveryProviderBusy(providerID())
-
-                      return (
-                        <div
-                          class="discovery-banner__row"
-                          role="listitem"
-                          data-ui="provider-discovery-row"
-                          data-provider-id={providerID()}
-                          data-entry-kind={
-                            entry.entryKind === "just_activated" ? "just_activated" : entry.item.status
+                    <div class="rail-notice-row__actions">
+                      {entry.entryKind === "just_activated" ? (
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          disabled={busy()}
+                          data-ui="provider-discovery-use-model"
+                          onClick={() =>
+                            void useDiscoveredModel({
+                              providerID: entry.providerID,
+                              modelID: entry.defaultModelID,
+                              fingerprint: entry.fingerprint,
+                            })
                           }
                         >
-                          <div class="discovery-banner__row-main">
-                            <span
-                              class="discovery-banner__row-icon"
-                              data-tone={
-                                entry.entryKind === "just_activated" ||
-                                (entry.entryKind === "discovered" && entry.item.status === "ready")
-                                  ? "ready"
-                                  : entry.entryKind === "discovered" && entry.item.status === "activatable"
-                                    ? "activatable"
-                                    : "auth"
-                              }
-                            >
-                              <Icon name={itemLeadIcon(entry)} size="standard" />
-                            </span>
-                            <div class="discovery-banner__row-copy">
-                              <div class="discovery-banner__row-title-line">
-                                <strong class="discovery-banner__provider-name">
-                                  {entry.entryKind === "just_activated"
-                                    ? entry.providerName
-                                    : entry.item.providerName}
-                                </strong>
-                                <Badge
-                                  tone={
-                                    entry.entryKind === "just_activated" ||
-                                    (entry.entryKind === "discovered" && entry.item.status === "ready")
-                                      ? "ok"
-                                      : entry.entryKind === "discovered" && entry.item.status === "activatable"
-                                        ? "accent"
-                                        : "warn"
-                                  }
-                                >
-                                  {entry.entryKind === "just_activated"
-                                    ? t("discovery.status.just_activated")
-                                    : entry.item.status === "ready"
-                                      ? t("discovery.status.ready")
-                                      : entry.item.status === "activatable"
-                                        ? t("discovery.status.activatable")
-                                        : t("discovery.status.auth_required")}
-                                </Badge>
-                              </div>
-                              <span class="discovery-banner__row-detail">
-                                {entry.entryKind === "just_activated"
-                                  ? t("discovery.banner.just_activated_detail", {
-                                      count: tc("provider.models.count", entry.modelCount),
-                                      model: entry.defaultModelName,
-                                    })
-                                  : describeDiscoveredSource(entry.item)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div class="discovery-banner__row-actions">
-                            {entry.entryKind === "just_activated" ? (
-                              <Button
-                                type="button"
-                                variant="solid"
-                                size="sm"
-                                tone="accent"
-                                disabled={busy()}
-                                data-ui="provider-discovery-use-model"
-                                onClick={() =>
-                                  void useDiscoveredModel({
-                                    providerID: entry.providerID,
-                                    modelID: entry.defaultModelID,
-                                    fingerprint: entry.fingerprint,
-                                  })
-                                }
-                              >
-                                <Icon name={busy() ? "loading" : "check"} size="compact" />
-                                {t("discovery.action.use_model", { model: entry.defaultModelName })}
-                              </Button>
-                            ) : entry.item.action.kind === "use_model" ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                tone="neutral"
-                                disabled={busy()}
-                                data-ui="provider-discovery-use-model"
-                                onClick={() => {
-                                  if (entry.item.action.kind !== "use_model") return
-                                  void useDiscoveredModel({
-                                    providerID: entry.item.providerID,
-                                    modelID: entry.item.action.defaultModelID,
-                                    fingerprint: entry.item.fingerprint,
-                                  })
-                                }}
-                              >
-                                <Icon name={busy() ? "loading" : "check"} size="compact" />
-                                {t("discovery.action.use_model", {
-                                  model: entry.item.action.defaultModelName,
-                                })}
-                              </Button>
-                            ) : entry.item.action.kind === "activate" ? (
-                              <Button
-                                type="button"
-                                variant="solid"
-                                size="sm"
-                                tone="accent"
-                                disabled={busy()}
-                                data-ui="provider-discovery-activate"
-                                onClick={() => void activateDiscoveredProvider(entry.item)}
-                              >
-                                <Icon name={busy() ? "loading" : "plus"} size="compact" />
-                                {busy()
-                                  ? t("discovery.action.activating")
-                                  : entry.item.sourceKind === "local_runtime"
-                                    ? t("discovery.action.connect_local")
-                                    : t("discovery.action.activate")}
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                tone="neutral"
-                                disabled={busy()}
-                                data-ui="provider-discovery-auth"
-                                onClick={() => {
-                                  setOpen(false)
-                                  void authenticateDiscoveredProvider(entry.item)
-                                }}
-                              >
-                                <Icon name={busy() ? "loading" : "interaction-permission"} size="compact" />
-                                {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
-                              </Button>
-                            )}
-
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              tone="neutral"
-                              data-chrome="icon-action"
-                              data-ui="provider-discovery-dismiss-item"
-                              aria-label={t("discovery.action.dismiss_item", {
-                                provider:
-                                  entry.entryKind === "just_activated"
-                                    ? entry.providerName
-                                    : entry.item.providerName,
-                              })}
-                              title={t("discovery.action.dismiss")}
-                              onClick={() => {
-                                if (entry.entryKind === "just_activated") {
-                                  void dismissDiscoveryFingerprints(
-                                    entry.fingerprint ? [entry.fingerprint] : [],
-                                    { clearReceiptProviders: [entry.providerID] },
-                                  )
-                                } else {
-                                  void dismissDiscoveryFingerprints([entry.item.fingerprint])
-                                }
-                              }}
-                            >
-                              <Icon name="close" size="compact" />
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    }}
-                  </For>
-
-                  <Show when={mcpSummary()}>
-                    {(mcp) => {
-                      const busy = () => isExternalMcpTargetBusy()
-                      return (
-                        <div
-                          class="discovery-banner__row"
-                          role="listitem"
-                          data-ui="external-mcp-discovery-row"
-                          data-entry-kind="external_mcp"
+                          <Icon name={busy() ? "loading" : "check"} size="compact" />
+                          {t("discovery.action.use_model", { model: entry.defaultModelName })}
+                        </Button>
+                      ) : entry.item.action.kind === "use_model" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          disabled={busy()}
+                          data-ui="provider-discovery-use-model"
+                          onClick={() => {
+                            if (entry.item.action.kind !== "use_model") return
+                            void useDiscoveredModel({
+                              providerID: entry.item.providerID,
+                              modelID: entry.item.action.defaultModelID,
+                              fingerprint: entry.item.fingerprint,
+                            })
+                          }}
                         >
-                          <div class="discovery-banner__row-main">
-                            <span class="discovery-banner__row-icon" data-tone="activatable">
-                              <Icon name="config-mcp" size="standard" />
-                            </span>
-                            <div class="discovery-banner__row-copy">
-                              <div class="discovery-banner__row-title-line">
-                                <strong class="discovery-banner__provider-name">
-                                  {t("discovery.mcp.banner_title", { ecosystems: mcp().ecosystemsLabel })}
-                                </strong>
-                                <Badge tone="accent">
-                                  {t("discovery.mcp.banner_badge", { count: String(mcp().items.length) })}
-                                </Badge>
-                              </div>
-                              <span class="discovery-banner__row-detail">
-                                {t("discovery.mcp.banner_detail", { samples: mcp().sampleNames })}
-                              </span>
-                            </div>
-                          </div>
+                          <Icon name={busy() ? "loading" : "check"} size="compact" />
+                          {t("discovery.action.use_model", {
+                            model: entry.item.action.defaultModelName,
+                          })}
+                        </Button>
+                      ) : entry.item.action.kind === "activate" ? (
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          disabled={busy()}
+                          data-ui="provider-discovery-activate"
+                          onClick={() => void activateDiscoveredProvider(entry.item)}
+                        >
+                          <Icon name={busy() ? "loading" : "plus"} size="compact" />
+                          {busy()
+                            ? t("discovery.action.activating")
+                            : entry.item.sourceKind === "local_runtime"
+                              ? t("discovery.action.connect_local")
+                              : t("discovery.action.activate")}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          disabled={busy()}
+                          data-ui="provider-discovery-auth"
+                          onClick={() => {
+                            setOpen(false)
+                            void authenticateDiscoveredProvider(entry.item)
+                          }}
+                        >
+                          <Icon name={busy() ? "loading" : "interaction-permission"} size="compact" />
+                          {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                        </Button>
+                      )}
 
-                          <div class="discovery-banner__row-actions">
-                            <Button
-                              type="button"
-                              variant="solid"
-                              size="sm"
-                              tone="accent"
-                              disabled={busy()}
-                              data-ui="external-mcp-discovery-import-all"
-                              onClick={() =>
-                                void importDiscoveredExternalMcp({
-                                  items: mcp().items.map((item) => ({
-                                    targetID: item.id,
-                                    ...(item.status === "name_conflict"
-                                      ? { targetName: item.suggestedTargetName }
-                                      : {}),
-                                  })),
-                                })
-                              }
-                            >
-                              <Icon name={busy() ? "loading" : "plus"} size="compact" />
-                              {busy()
-                                ? t("discovery.mcp.action_importing")
-                                : t("discovery.mcp.action_import_all", { count: String(mcp().items.length) })}
-                            </Button>
-
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              tone="neutral"
-                              disabled={busy()}
-                              data-ui="external-mcp-discovery-manage"
-                              onClick={() => {
-                                setOpen(false)
-                                void openConfigDialog("mcp")
-                              }}
-                            >
-                              {t("discovery.mcp.action_manage")}
-                            </Button>
-
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              tone="neutral"
-                              data-chrome="icon-action"
-                              data-ui="external-mcp-discovery-dismiss"
-                              aria-label={t("discovery.mcp.action_dismiss")}
-                              title={t("discovery.action.dismiss")}
-                              onClick={() => void dismissExternalMcpFingerprints(mcp().fingerprints)}
-                            >
-                              <Icon name="close" size="compact" />
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    }}
-                  </Show>
-                </div>
-              </Show>
-
-              <Show when={combinedError()}>
-                {(err) => (
-                  <Feedback
-                    tone="error"
-                    class="discovery-banner__error"
-                    details={err()}
-                    actions={
                       <Button
                         type="button"
                         variant="ghost"
+                        size="icon"
+                        tone="neutral"
+                        data-chrome="icon-action"
+                        data-ui="provider-discovery-dismiss-item"
+                        aria-label={t("discovery.action.dismiss_item", {
+                          provider:
+                            entry.entryKind === "just_activated"
+                              ? entry.providerName
+                              : entry.item.providerName,
+                        })}
+                        title={t("discovery.action.dismiss")}
+                        onClick={() => {
+                          if (entry.entryKind === "just_activated") {
+                            void dismissDiscoveryFingerprints(
+                              entry.fingerprint ? [entry.fingerprint] : [],
+                              { clearReceiptProviders: [entry.providerID] },
+                            )
+                          } else {
+                            void dismissDiscoveryFingerprints([entry.item.fingerprint])
+                          }
+                        }}
+                      >
+                        <Icon name="close" size="compact" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              }}
+            </For>
+
+            <Show when={mcpSummary()}>
+              {(mcp) => {
+                const busy = () => isExternalMcpTargetBusy()
+                return (
+                  <div
+                    class="rail-notice-row"
+                    role="listitem"
+                    data-ui="external-mcp-discovery-row"
+                    data-entry-kind="external_mcp"
+                  >
+                    <div class="rail-notice-row__main">
+                      <span class="rail-notice-row__icon" data-tone="accent">
+                        <Icon name="config-mcp" size="standard" />
+                      </span>
+                      <div class="rail-notice-row__copy">
+                        <div class="rail-notice-row__title-line">
+                          <strong class="rail-notice-row__title">
+                            {t("discovery.mcp.banner_title", { ecosystems: mcp().ecosystemsLabel })}
+                          </strong>
+                          <Badge tone="accent">
+                            {t("discovery.mcp.banner_badge", { count: String(mcp().items.length) })}
+                          </Badge>
+                        </div>
+                        <span class="rail-notice-row__detail">
+                          {t("discovery.mcp.banner_detail", { samples: mcp().sampleNames })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="rail-notice-row__actions">
+                      <Button
+                        type="button"
+                        variant="solid"
+                        size="sm"
+                        tone="accent"
+                        disabled={busy()}
+                        data-ui="external-mcp-discovery-import-all"
+                        onClick={() =>
+                          void importDiscoveredExternalMcp({
+                            items: mcp().items.map((item) => ({
+                              targetID: item.id,
+                              ...(item.status === "name_conflict"
+                                ? { targetName: item.suggestedTargetName }
+                                : {}),
+                            })),
+                          })
+                        }
+                      >
+                        <Icon name={busy() ? "loading" : "plus"} size="compact" />
+                        {busy()
+                          ? t("discovery.mcp.action_importing")
+                          : t("discovery.mcp.action_import_all", { count: String(mcp().items.length) })}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
                         size="sm"
                         tone="neutral"
-                        onClick={handleClearCombinedError}
+                        disabled={busy()}
+                        data-ui="external-mcp-discovery-manage"
+                        onClick={() => {
+                          setOpen(false)
+                          void openConfigDialog("mcp")
+                        }}
                       >
-                        {t("discovery.action.dismiss")}
+                        {t("discovery.mcp.action_manage")}
                       </Button>
-                    }
-                  >
-                    {t("discovery.error.action_failed")}
-                  </Feedback>
-                )}
-              </Show>
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      </div>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        tone="neutral"
+                        data-chrome="icon-action"
+                        data-ui="external-mcp-discovery-dismiss"
+                        aria-label={t("discovery.mcp.action_dismiss")}
+                        title={t("discovery.action.dismiss")}
+                        onClick={() => void dismissExternalMcpFingerprints(mcp().fingerprints)}
+                      >
+                        <Icon name="close" size="compact" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              }}
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={combinedError()}>
+          {(err) => (
+            <Feedback
+              tone="error"
+              class="rail-notice-error"
+              details={err()}
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  onClick={handleClearCombinedError}
+                >
+                  {t("discovery.action.dismiss")}
+                </Button>
+              }
+            >
+              {t("discovery.error.action_failed")}
+            </Feedback>
+          )}
+        </Show>
+      </RailNoticeItem>
     </Show>
   )
 }

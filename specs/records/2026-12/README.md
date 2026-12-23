@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [统一左下角 Provider 发现提醒与浏览器插件安装提醒为单一卡片体系方案](2026-12-23-unified-bottom-left-notice-card-system.md)
 - [OpenCorvus CUA 对齐 Codex 短板与全协议 LLM Provider（含 OpenCode `46db28b` 对齐）架构升级方案](2026-12-23-cua-codex-parity-and-protocol-first-provider-architecture.md)
 - [安装 OpenCorvus 后主动提示用户安装真实浏览器插件方案](2026-12-23-proactive-browser-extension-install-prompt.md)
 - [DeepSeek Flash（`deepseek/deepseek-flash`）工具结果多模态图片传输根因修复与 Browser / Desktop Use 端到端实测方案](2026-12-23-deepseek-flash-multimodal-tool-images.md)

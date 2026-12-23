@@ -183,6 +183,7 @@ export function createBrowserExtensionMonitor(enabled: () => boolean = () => tru
 
 interface CardProps {
   variant?: "settings" | "dock" | "prompt"
+  hideHeader?: boolean
   monitor?: ReturnType<typeof createBrowserExtensionMonitor>
   disabled?: boolean
   onModeChanged?: () => void
@@ -298,52 +299,82 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
 
   return (
     <>
-      <div class="browser-extension__header">
-        <div class="browser-extension__row" role="status">
-          <strong>{t("browser_extension.title")}</strong>
-          <Show when={!feed.failed() && status()}>
-            {(info) =>
-            <Badge tone={state() === "connected" ? "ok" : state() === "paused" ? "warn" : "neutral"}>
-              {state() === "connected"
-                ? tc("browser_extension.connected", info().tabCount, {
-                    browser: info().browserName || t("browser.live.browser"),
-                    count: info().tabCount.toLocaleString(localeTag()),
-                  })
-                : t(`browser_extension.${state()}`)}
-            </Badge>}
-          </Show>
+      <Show when={!props.hideHeader}>
+        <div class="browser-extension__header">
+          <div class="browser-extension__row" role="status">
+            <strong>{t("browser_extension.title")}</strong>
+            <Show when={!feed.failed() && status()}>
+              {(info) =>
+              <Badge tone={state() === "connected" ? "ok" : state() === "paused" ? "warn" : "neutral"}>
+                {state() === "connected"
+                  ? tc("browser_extension.connected", info().tabCount, {
+                      browser: info().browserName || t("browser.live.browser"),
+                      count: info().tabCount.toLocaleString(localeTag()),
+                    })
+                  : t(`browser_extension.${state()}`)}
+              </Badge>}
+            </Show>
+          </div>
+          <div class="browser-extension__header-actions">
+            <Show when={props.onOpenSettings}>
+              {(openSettings) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="browser-extension-open-settings-btn"
+                  onClick={() => openSettings()()}
+                >
+                  {t("browser_extension.prompt.open_settings")}
+                </Button>
+              )}
+            </Show>
+            <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={disabled()}
+              aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
+              <Icon name="refresh" size="compact" />
+            </Button>
+          </div>
         </div>
-        <div class="browser-extension__header-actions">
-          <Show when={props.onOpenSettings}>
-            {(openSettings) => (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                data-ui="browser-extension-open-settings-btn"
-                onClick={() => openSettings()()}
-              >
-                {t("browser_extension.prompt.open_settings")}
-              </Button>
-            )}
-          </Show>
-          <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={disabled()}
-            aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
-            <Icon name="refresh" size="compact" />
-          </Button>
-        </div>
-      </div>
-      <span class="browser-extension__hint">{t("browser_extension.safety")}</span>
+      </Show>
+      <Show when={!(props.variant === "prompt" && state() === "not_installed")}>
+        <span class="browser-extension__hint">{t("browser_extension.safety")}</span>
+      </Show>
       <Show when={feed.failed()}><span role="alert">{t("browser_extension.read_failed")}</span></Show>
       <Show when={feed.configFailed()}><span role="alert">{t("browser_extension.config_failed")}</span></Show>
       <Show when={status()} fallback={<Show when={!feed.failed()}>{t("browser.live.loading")}</Show>}>
         {(info) => <>
           <Show when={state() === "not_installed"}>
-            <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
-              data-ui="browser-extension-install-btn" onClick={() => void install(true)}>
-              <Icon name="download" size="compact" />{t("browser_extension.install")}
-            </Button>
+            <Show
+              when={props.variant === "prompt"}
+              fallback={
+                <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
+                  data-ui="browser-extension-install-btn" onClick={() => void install(true)}>
+                  <Icon name={feed.busy() ? "loading" : "download"} size="compact" />{t("browser_extension.install")}
+                </Button>
+              }
+            >
+              <div class="rail-notice-row" data-ui="browser-extension-prompt-install-row">
+                <div class="rail-notice-row__main">
+                  <span class="rail-notice-row__icon" data-tone="accent">
+                    <Icon name="web-search" size="standard" />
+                  </span>
+                  <div class="rail-notice-row__copy">
+                    <strong class="rail-notice-row__title">{t("browser_extension.prompt.title")}</strong>
+                    <span class="rail-notice-row__detail rail-notice-row__detail--wrap">
+                      {t("browser_extension.safety")}
+                    </span>
+                  </div>
+                </div>
+                <div class="rail-notice-row__actions">
+                  <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
+                    data-ui="browser-extension-install-btn" onClick={() => void install(true)}>
+                    <Icon name={feed.busy() ? "loading" : "download"} size="compact" />
+                    {feed.busy() ? t("browser_extension.prompt.badge_installing") : t("browser_extension.prompt.badge_install")}
+                  </Button>
+                </div>
+              </div>
+            </Show>
           </Show>
           <Show when={visibleNotice()}>{(key) => <span class="browser-extension__success" role="status">{t(key())}</span>}</Show>
           <Show when={visibleError()}>{(key) => <span role="alert">{t(key())}</span>}</Show>

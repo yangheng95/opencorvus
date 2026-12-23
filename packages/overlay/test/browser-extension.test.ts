@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import {
   BROWSER_EXTENSION_PROMPT_DISMISSED_KEY,
+  browserExtensionNoticePresentation,
   browserExtensionPage,
   browserExtensionPath,
   browserExtensionTabs,
@@ -136,4 +137,32 @@ test("computes proactive prompt monitoring and visibility across installation li
   const offline = { ...active, connected: false, state: "not_installed" as const }
   expect(shouldMonitorBrowserExtensionPrompt(offline)).toBe(false)
   expect(shouldShowBrowserExtensionPrompt(offline)).toBe(false)
+})
+
+test("projects unified rail notice tone, badge and title keys across extension states", () => {
+  expect(browserExtensionNoticePresentation("not_installed", false)).toEqual({
+    tone: "accent",
+    badgeKey: "browser_extension.prompt.badge_install",
+    titleKey: "browser_extension.prompt.title",
+  })
+  expect(browserExtensionNoticePresentation("not_installed", true)).toEqual({
+    tone: "accent",
+    badgeKey: "browser_extension.prompt.badge_installing",
+    titleKey: "browser_extension.prompt.title",
+  })
+  expect(browserExtensionNoticePresentation("waiting_connection", false)).toEqual({
+    tone: "warn",
+    badgeKey: "browser_extension.prompt.badge_waiting",
+    titleKey: "browser_extension.prompt.title_waiting",
+  })
+  expect(browserExtensionNoticePresentation("paused", false)).toEqual({
+    tone: "warn",
+    badgeKey: "browser_extension.prompt.badge_waiting",
+    titleKey: "browser_extension.prompt.title_waiting",
+  })
+  expect(browserExtensionNoticePresentation("connected", false)).toEqual({
+    tone: "ok",
+    badgeKey: "browser_extension.prompt.badge_connected",
+    titleKey: "browser_extension.prompt.title_connected",
+  })
 })

@@ -125,100 +125,117 @@
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Bottom-Left Notification Stack
-   (.discovery-bubble-stack / .browser-ext-prompt-* / .discovery-bubble-*)
-   Stacks proactive browser-extension setup and local discovery
-   prompts inside the left rail footprint above the sidebar footer,
-   and compacts both into single-row pills side by side when the
-   sidebar is collapsed without obstructing Home, Conversation,
-   Composer, or Mission Board.
+   Unified Bottom-Left Rail Notice System
+   (.rail-notice-tray / .rail-notice-item* / .rail-notice-popover*)
+   Single shared floating card container and popover grammar for
+   proactive left-rail notices (real browser plugin setup, local
+   Provider/MCP discovery, and future rail notices). Rests inside
+   the left rail above the footer when expanded, compacts into a
+   horizontal bottom-left capsule when the sidebar is collapsed,
+   and hides cleanly when empty.
+   Component: src/components/ui/RailNoticeCard.tsx.
    ───────────────────────────────────────────────────────────── */
 
-.discovery-bubble-stack {
+.rail-notice-tray {
   position: fixed;
   inset-inline-start: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
   bottom: calc(48px * var(--ui-scale));
   z-index: var(--ui-z-toast);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--ui-gap-xs);
+  align-items: stretch;
+  gap: var(--ui-gap-3xs);
   width: min(calc(220px * var(--ui-scale)), calc(100vw - calc(36px * var(--ui-scale))));
   max-width: calc(100vw - calc(36px * var(--ui-scale)));
-  pointer-events: none;
-  transition: bottom var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.discovery-bubble-host {
-  max-width: 100%;
-  pointer-events: none;
-}
-
-.browser-ext-prompt-host {
-  width: 100%;
-  max-width: 100%;
-  pointer-events: none;
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]) .discovery-bubble-stack {
-  bottom: var(--ui-gap-sm);
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  width: auto;
-  max-width: calc(100vw - calc(36px * var(--ui-scale)));
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-host {
-  width: auto;
-}
-
-/* Reserve bottom clearance for collapsed bottom-left notification bubbles so
-   they never overlap FloatingStatusHud or the global dock on narrow viewports. */
-body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host, .browser-ext-prompt-host)
-  .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
-  #solidChatComposer {
-  padding-block-end: calc(44px * var(--ui-scale));
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host, .browser-ext-prompt-host)
-  .oc-global-dock-layer {
-  bottom: calc(52px * var(--ui-scale));
-}
-
-.browser-ext-prompt-card {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-xs);
-  width: 100%;
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  padding: var(--ui-gap-xs);
   border: 0;
   border-radius: var(--oc-radius-medium);
   background: var(--surface-satin);
   color: var(--text-strong);
   box-shadow: var(--shadow-md);
   box-sizing: border-box;
+  pointer-events: auto;
   transition:
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    bottom var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.browser-ext-prompt-card:hover,
-.browser-ext-prompt-card:focus-within,
-.browser-ext-prompt-card[data-open="true"] {
+.rail-notice-tray:not(:has(.rail-notice-item)) {
+  display: none;
+}
+
+.rail-notice-tray:hover,
+.rail-notice-tray:focus-within,
+.rail-notice-tray:has(.rail-notice-item[data-open="true"]) {
   box-shadow: var(--ui-focused-popup-shadow);
 }
 
-.browser-ext-prompt-card__head {
+body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-tray {
+  bottom: var(--ui-gap-sm);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  width: auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  gap: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+}
+
+/* Reserve bottom clearance for collapsed bottom-left notice tray so
+   it never overlaps FloatingStatusHud or the global dock on narrow viewports. */
+body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
+  .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
+  #solidChatComposer {
+  padding-block-end: calc(44px * var(--ui-scale));
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
+  .oc-global-dock-layer {
+  bottom: calc(52px * var(--ui-scale));
+}
+
+/* Reserve bottom space above the expanded left-rail notice tray so
+   scroll containers end cleanly above the card instead of letting list rows
+   bleed behind the floating surface. */
+body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item)
+  :is(.work-ledger-projects-scroll, .mailbox-panel__body) {
+  margin-block-end: calc(48px * var(--ui-scale));
+  padding-block-end: var(--ui-gap-xs);
+}
+
+body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item + .rail-notice-item)
+  :is(.work-ledger-projects-scroll, .mailbox-panel__body) {
+  margin-block-end: calc(86px * var(--ui-scale));
+  padding-block-end: var(--ui-gap-xs);
+}
+
+.rail-notice-item {
   display: flex;
   align-items: center;
   gap: var(--ui-gap-3xs);
-  min-width: 0;
   width: 100%;
+  min-width: 0;
+  min-height: calc(30px * var(--ui-scale));
 }
 
-.browser-ext-prompt-card__trigger {
+.rail-notice-item + .rail-notice-item {
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  padding-top: var(--ui-gap-3xs);
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item {
+  width: auto;
+  min-height: calc(28px * var(--ui-scale));
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item + .rail-notice-item {
+  border-top: 0;
+  padding-top: 0;
+  border-inline-start: var(--oc-border-width) solid var(--divider-soft);
+  padding-inline-start: var(--ui-gap-xs);
+}
+
+.rail-notice-item__trigger {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -228,147 +245,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.discovery-bubble-host, 
   height: calc(28px * var(--ui-scale));
   padding: 0 var(--ui-gap-xs);
   border: 0;
-  border-radius: var(--oc-radius-pill);
-  background: transparent;
-  color: var(--text-strong);
-  font-family: var(--font);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-strong);
-  line-height: var(--ui-line-height-flat);
-  white-space: nowrap;
-  cursor: pointer;
-  outline: none;
-  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.browser-ext-prompt-card__trigger:hover,
-.browser-ext-prompt-card__trigger:focus-visible {
-  background: var(--hover-wash);
-}
-
-.browser-ext-prompt-card__trigger:focus-visible {
-  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
-}
-
-.browser-ext-prompt-card__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--accent-fg);
-}
-
-.browser-ext-prompt-card__dot {
-  width: calc(6px * var(--ui-scale));
-  height: calc(6px * var(--ui-scale));
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--accent-fg);
-}
-
-.browser-ext-prompt-card__trigger[data-tone="waiting"] .browser-ext-prompt-card__dot {
-  background: var(--warn);
-}
-
-.browser-ext-prompt-card__trigger[data-tone="ready"] .browser-ext-prompt-card__dot {
-  background: var(--good);
-}
-
-.browser-ext-prompt-card__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browser-ext-prompt-card__desc {
-  margin: 0;
-  padding-inline: var(--ui-gap-xs);
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-body);
-  line-height: var(--ui-line-height-tight);
-}
-
-.browser-ext-prompt-card__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-gap-xs);
-  padding-block-start: var(--ui-gap-3xs);
-}
-
-.browser-ext-prompt-card__primary.oc-button {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card {
-  width: auto;
-  min-height: calc(34px * var(--ui-scale));
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
-  border-radius: var(--oc-radius-pill);
-  justify-content: center;
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__trigger {
-  padding: 0 var(--ui-gap-xs) 0 var(--ui-gap-sm);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__desc,
-body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__actions {
-  display: none;
-}
-
-.oc-popover.browser-extension-popover {
-  z-index: var(--ui-z-toast);
-  display: flex;
-  flex-direction: column;
-  width: min(calc(420px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
-  max-height: min(calc(460px * var(--ui-scale)), 68vh);
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  color: var(--text);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  transform-origin: bottom left;
-}
-
-.discovery-bubble-pill {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-height: calc(34px * var(--ui-scale));
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) var(--ui-gap-xs);
-  gap: var(--ui-gap-3xs);
-  border: 0;
-  border-radius: var(--oc-radius-pill);
-  background: var(--surface-satin);
-  color: var(--text-strong);
-  box-shadow: var(--shadow-md);
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.discovery-bubble-pill:hover,
-.discovery-bubble-pill:focus-within,
-.discovery-bubble-pill[data-open="true"] {
-  box-shadow: var(--ui-focused-popup-shadow);
-}
-
-.discovery-bubble-trigger {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-xs);
-  min-width: 0;
-  flex: 1 1 auto;
-  height: calc(28px * var(--ui-scale));
-  padding: 0 var(--ui-gap-xs) 0 var(--ui-gap-sm);
-  border: 0;
-  border-radius: var(--oc-radius-pill);
+  border-radius: var(--oc-radius-soft);
   background: transparent;
   color: var(--text-strong);
   font-family: var(--font);
@@ -382,16 +259,25 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.discovery-bubble-trigger:hover,
-.discovery-bubble-trigger:focus-visible {
+body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {
+  padding: 0 var(--ui-gap-xs) 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+}
+
+.rail-notice-item__trigger:hover,
+.rail-notice-item__trigger:focus-visible {
   background: var(--hover-wash);
 }
 
-.discovery-bubble-trigger:focus-visible {
+.rail-notice-item[data-open="true"] .rail-notice-item__trigger {
+  background: var(--subtle-2);
+}
+
+.rail-notice-item__trigger:focus-visible {
   box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
 }
 
-.discovery-bubble-trigger__icon {
+.rail-notice-item__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -399,7 +285,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   color: var(--text-soft);
 }
 
-.discovery-bubble-trigger__dot {
+.rail-notice-item__dot {
   width: calc(6px * var(--ui-scale));
   height: calc(6px * var(--ui-scale));
   border-radius: 50%;
@@ -407,26 +293,28 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   background: var(--accent-fg);
 }
 
-.discovery-bubble-trigger[data-tone="ready"] .discovery-bubble-trigger__dot {
+.rail-notice-item__trigger[data-tone="ok"] .rail-notice-item__dot {
   background: var(--good);
 }
 
-.discovery-bubble-trigger[data-tone="auth"] .discovery-bubble-trigger__dot {
+.rail-notice-item__trigger[data-tone="warn"] .rail-notice-item__dot {
   background: var(--warn);
 }
 
-.discovery-bubble-trigger[data-tone="error"] .discovery-bubble-trigger__dot {
+.rail-notice-item__trigger[data-tone="error"] .rail-notice-item__dot {
   background: var(--bad);
 }
 
-.discovery-bubble-trigger__text {
+.rail-notice-item__label {
   min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: start;
 }
 
-.discovery-bubble-trigger__count {
+.rail-notice-item__badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -437,11 +325,12 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   background: var(--subtle-2);
   color: var(--text-strong);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-strong);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-flat);
   flex-shrink: 0;
 }
 
-.discovery-bubble-dismiss.oc-button {
+.rail-notice-item__dismiss.oc-button {
   --oc-button-height: calc(24px * var(--ui-scale));
   --oc-button-padding-x: 0;
 
@@ -452,25 +341,25 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   flex-shrink: 0;
 }
 
-.discovery-bubble-dismiss.oc-button:hover,
-.discovery-bubble-dismiss.oc-button:focus-visible {
+.rail-notice-item__dismiss.oc-button:hover,
+.rail-notice-item__dismiss.oc-button:focus-visible {
   color: var(--text-strong);
 }
 
-.oc-popover.discovery-popover {
+.oc-popover.rail-notice-popover {
   z-index: var(--ui-z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);
   width: min(calc(448px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
-  max-height: min(calc(380px * var(--ui-scale)), 62vh);
+  max-height: min(calc(440px * var(--ui-scale)), 66vh);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   color: var(--text);
   transform-origin: bottom left;
 }
 
-.discovery-banner__header {
+.rail-notice-popover__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -479,7 +368,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   flex-shrink: 0;
 }
 
-.discovery-banner__heading {
+.rail-notice-popover__heading {
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-sm);
@@ -487,36 +376,45 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   color: var(--text-strong);
 }
 
-.discovery-banner__title {
+.rail-notice-popover__title {
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-strong);
   line-height: var(--ui-line-height-tight);
   color: var(--text-strong);
 }
 
-.discovery-banner__header-actions {
+.rail-notice-popover__actions {
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-xs);
   flex-shrink: 0;
 }
 
-.discovery-banner__list {
+.rail-notice-popover__body {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-xs);
+  gap: var(--ui-gap-sm);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.discovery-banner__row {
+.rail-notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.rail-notice-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-sm) var(--ui-gap-md);
   flex-wrap: wrap;
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border: 0;
   border-radius: var(--oc-radius-soft);
@@ -524,12 +422,12 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.discovery-banner__row:hover,
-.discovery-banner__row:focus-within {
+.rail-notice-row:hover,
+.rail-notice-row:focus-within {
   background: var(--subtle-2);
 }
 
-.discovery-banner__row-main {
+.rail-notice-row__main {
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
@@ -537,7 +435,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   min-width: 0;
 }
 
-.discovery-banner__row-icon {
+.rail-notice-row__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -545,19 +443,19 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   color: var(--text-soft);
 }
 
-.discovery-banner__row-icon[data-tone="ready"] {
+.rail-notice-row__icon[data-tone="ok"] {
   color: var(--good);
 }
 
-.discovery-banner__row-icon[data-tone="activatable"] {
+.rail-notice-row__icon[data-tone="accent"] {
   color: var(--accent-fg);
 }
 
-.discovery-banner__row-icon[data-tone="auth"] {
+.rail-notice-row__icon[data-tone="warn"] {
   color: var(--warn);
 }
 
-.discovery-banner__row-copy {
+.rail-notice-row__copy {
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-3xs);
@@ -565,7 +463,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   flex: 1 1 auto;
 }
 
-.discovery-banner__row-title-line {
+.rail-notice-row__title-line {
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
@@ -573,7 +471,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   min-width: 0;
 }
 
-.discovery-banner__provider-name {
+.rail-notice-row__title {
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
@@ -583,7 +481,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   white-space: nowrap;
 }
 
-.discovery-banner__row-detail {
+.rail-notice-row__detail {
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-normal);
@@ -593,7 +491,13 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   white-space: nowrap;
 }
 
-.discovery-banner__row-actions {
+.rail-notice-row__detail--wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.rail-notice-row__actions {
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-xs);
@@ -601,7 +505,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .browser-ext-prompt-card__ac
   margin-inline-start: auto;
 }
 
-.discovery-banner__error.oc-feedback {
+.rail-notice-error.oc-feedback {
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
   border-radius: var(--oc-radius-medium);

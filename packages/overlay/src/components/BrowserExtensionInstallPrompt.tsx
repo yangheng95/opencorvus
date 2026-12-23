@@ -3,16 +3,18 @@ import { captureApiAuthority } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { appStore } from "../store/app"
 import {
+  browserExtensionNoticePresentation,
   dismissBrowserExtensionPrompt,
   readBrowserExtensionPromptDismissed,
   shouldMonitorBrowserExtensionPrompt,
   shouldShowBrowserExtensionPrompt,
 } from "../utils/browser-extension"
-import { t } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { BrowserExtensionCard, createBrowserExtensionMonitor } from "./BrowserExtensionCard"
+import type { BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
-import { Popover } from "./ui/Popover"
+import { RailNoticeItem } from "./ui/RailNoticeCard"
 
 export function BrowserExtensionInstallPrompt() {
   const [dismissed, setDismissed] = createSignal(readBrowserExtensionPromptDismissed())
@@ -38,6 +40,7 @@ export function BrowserExtensionInstallPrompt() {
   )
   const monitor = createBrowserExtensionMonitor(monitorEnabled)
   const state = createMemo(() => monitor()?.state())
+  const status = createMemo(() => monitor()?.status())
   const busy = createMemo(() => monitor()?.busy() ?? false)
 
   createEffect(() => {
@@ -66,48 +69,32 @@ export function BrowserExtensionInstallPrompt() {
     }),
   )
 
-  const tone = createMemo<"install" | "waiting" | "ready">(() => {
+  const presentation = createMemo(() => browserExtensionNoticePresentation(state(), busy()))
+
+  const popoverBadge = createMemo<{ label: string; tone: BadgeTone } | undefined>(() => {
+    const feed = monitor()
+    const info = status()
     const currentState = state()
-    if (currentState === "connected") return "ready"
-    if (currentState === "waiting_connection") return "waiting"
-    return "install"
-  })
-
-  const title = createMemo(() => {
-    const currentState = state()
-    if (currentState === "waiting_connection") return t("browser_extension.prompt.title_waiting")
-    if (currentState === "connected") return t("browser_extension.prompt.title_connected")
-    return t("browser_extension.prompt.title")
-  })
-
-  const description = createMemo(() =>
-    state() === "waiting_connection"
-      ? t("browser_extension.prompt.desc_waiting")
-      : t("browser_extension.prompt.desc"),
-  )
-
-  const primaryLabel = createMemo(() => {
-    if (busy()) return t("browser_extension.prompt.installing")
-    return state() === "waiting_connection"
-      ? t("browser_extension.prompt.finish_setup")
-      : t("browser_extension.prompt.install_now")
+    if (!feed || feed.failed() || !info || !currentState) return undefined
+    if (currentState === "connected") {
+      return {
+        tone: "ok",
+        label: tc("browser_extension.connected", info.tabCount, {
+          browser: info.browserName || t("browser.live.browser"),
+          count: info.tabCount.toLocaleString(localeTag()),
+        }),
+      }
+    }
+    return {
+      tone: currentState === "waiting_connection" || currentState === "paused" ? "warn" : "neutral",
+      label: t(`browser_extension.${currentState}`),
+    }
   })
 
   function handleDismiss(): void {
     dismissBrowserExtensionPrompt()
     setDismissed(true)
     setOpen(false)
-  }
-
-  async function handlePrimaryAction(): Promise<void> {
-    const feed = monitor()
-    if (!feed || busy()) return
-    if (state() === "not_installed") {
-      await feed.install(true)
-      if (!dismissed()) setOpen(true)
-      return
-    }
-    setOpen(true)
   }
 
   function handleOpenSettings(): void {
@@ -117,109 +104,68 @@ export function BrowserExtensionInstallPrompt() {
 
   return (
     <Show when={visible()}>
-      <div
-        class="browser-ext-prompt-host"
-        data-ui="browser-extension-prompt-host"
-        role="region"
-        aria-label={t("browser_extension.prompt.aria_label")}
-      >
-        <Popover.Root
-          open={open()}
-          onOpenChange={setOpen}
-          placement="top-start"
-          gutter={8}
-          fitViewport
-        >
-          <Popover.Anchor
-            as="div"
-            class="browser-ext-prompt-card"
-            data-ui="browser-extension-prompt-card"
-            data-tone={tone()}
-            data-open={open() ? "true" : "false"}
-          >
-            <div class="browser-ext-prompt-card__head">
-              <Popover.Trigger
-                as="button"
-                type="button"
-                class="browser-ext-prompt-card__trigger"
-                data-ui="browser-extension-prompt-trigger"
-                data-tone={tone()}
-                aria-label={title()}
-                title={title()}
-              >
-                <span class="browser-ext-prompt-card__icon" aria-hidden="true">
-                  <Icon name="web-search" size="compact" />
-                </span>
-                <span class="browser-ext-prompt-card__dot" aria-hidden="true" />
-                <span class="browser-ext-prompt-card__title">{title()}</span>
-              </Popover.Trigger>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                class="discovery-bubble-dismiss"
-                data-chrome="icon-action"
-                data-ui="browser-extension-prompt-dismiss"
-                aria-label={t("browser_extension.prompt.dismiss")}
-                title={t("browser_extension.prompt.dismiss")}
-                onClick={handleDismiss}
-              >
-                <Icon name="close" size="compact" />
-              </Button>
-            </div>
-
-            <p class="browser-ext-prompt-card__desc">{description()}</p>
-
-            <div class="browser-ext-prompt-card__actions">
-              <Button
-                type="button"
-                variant="solid"
-                size="sm"
-                tone="accent"
-                class="browser-ext-prompt-card__primary"
-                disabled={busy()}
-                data-ui="browser-extension-prompt-install"
-                onClick={() => void handlePrimaryAction()}
-              >
-                <Icon
-                  name={busy() ? "loading" : state() === "waiting_connection" ? "web-search" : "download"}
-                  size="compact"
-                />
-                {primaryLabel()}
-              </Button>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                data-ui="browser-extension-prompt-details"
-                onClick={() => (state() === "waiting_connection" ? handleOpenSettings() : setOpen(true))}
-              >
-                {state() === "waiting_connection"
-                  ? t("browser_extension.prompt.open_settings")
-                  : t("browser_extension.prompt.details")}
-              </Button>
-            </div>
-          </Popover.Anchor>
-
-          <Popover.Portal>
-            <Popover.Content
-              class="browser-extension-popover"
-              data-ui="browser-extension-prompt-popover"
-              aria-label={t("browser_extension.prompt.aria_label")}
+      <RailNoticeItem
+        open={open()}
+        onOpenChange={setOpen}
+        tone={presentation().tone}
+        icon="web-search"
+        label={t("browser_extension.prompt.label")}
+        badge={t(presentation().badgeKey)}
+        triggerAriaLabel={t(presentation().titleKey)}
+        triggerTitle={t(presentation().titleKey)}
+        dismissAriaLabel={t("browser_extension.prompt.dismiss")}
+        onDismiss={handleDismiss}
+        regionAriaLabel={t("browser_extension.prompt.aria_label")}
+        popoverAriaLabel={t("browser_extension.prompt.aria_label")}
+        popoverTitle={t("browser_extension.title")}
+        popoverBadge={popoverBadge()}
+        hostDataUi="browser-extension-prompt-host"
+        triggerDataUi="browser-extension-prompt-trigger"
+        dismissDataUi="browser-extension-prompt-dismiss"
+        popoverDataUi="browser-extension-prompt-popover"
+        popoverActions={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="browser-extension-open-settings-btn"
+              onClick={handleOpenSettings}
             >
-              <BrowserExtensionCard
-                variant="prompt"
-                monitor={monitor}
-                onOpenSettings={handleOpenSettings}
-              />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      </div>
+              {t("browser_extension.prompt.open_settings")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              disabled={busy()}
+              aria-label={t("common.refresh")}
+              title={t("common.refresh")}
+              onClick={() => void monitor()?.refresh()}
+            >
+              <Icon name="refresh" size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="browser-extension-prompt-dismiss-popover"
+              onClick={handleDismiss}
+            >
+              {t("browser_extension.prompt.dismiss_short")}
+            </Button>
+          </>
+        }
+      >
+        <BrowserExtensionCard
+          variant="prompt"
+          hideHeader
+          monitor={monitor}
+        />
+      </RailNoticeItem>
     </Show>
   )
 }

@@ -108,3 +108,41 @@ export function shouldShowBrowserExtensionPrompt(input: BrowserExtensionPromptVi
   if (input.retiredAfterConnect || input.statusUnavailable) return false
   return input.state === "not_installed" || input.state === "waiting_connection"
 }
+
+export interface BrowserExtensionNoticePresentation {
+  tone: "accent" | "warn" | "ok"
+  badgeKey:
+    | "browser_extension.prompt.badge_installing"
+    | "browser_extension.prompt.badge_install"
+    | "browser_extension.prompt.badge_waiting"
+    | "browser_extension.prompt.badge_connected"
+  titleKey:
+    | "browser_extension.prompt.title"
+    | "browser_extension.prompt.title_waiting"
+    | "browser_extension.prompt.title_connected"
+}
+
+export function browserExtensionNoticePresentation(
+  state: BrowserExtensionState | undefined,
+  busy: boolean,
+): BrowserExtensionNoticePresentation {
+  if (state === "connected") {
+    return {
+      tone: "ok",
+      badgeKey: "browser_extension.prompt.badge_connected",
+      titleKey: "browser_extension.prompt.title_connected",
+    }
+  }
+  if (state === "waiting_connection" || state === "paused") {
+    return {
+      tone: "warn",
+      badgeKey: "browser_extension.prompt.badge_waiting",
+      titleKey: "browser_extension.prompt.title_waiting",
+    }
+  }
+  return {
+    tone: "accent",
+    badgeKey: busy ? "browser_extension.prompt.badge_installing" : "browser_extension.prompt.badge_install",
+    titleKey: "browser_extension.prompt.title",
+  }
+}

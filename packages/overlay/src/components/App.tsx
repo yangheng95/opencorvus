@@ -9,6 +9,7 @@ import { FloatingStatusHud } from "./FloatingStatusHud"
 import { ProjectMemoryBanner } from "./ProjectMemoryBanner"
 import { BrowserExtensionInstallPrompt } from "./BrowserExtensionInstallPrompt"
 import { ProviderDiscoveryBanner } from "./ProviderDiscoveryBanner"
+import { RailNoticeTray } from "./ui/RailNoticeCard"
 import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
 import { ChatHeaderRsiDockToggle } from "./ChatHeaderRsiDockToggle"
 import { RsiRightDock } from "./RsiRightDock"
@@ -660,12 +661,15 @@ export function App(props: AppProps) {
       <div id="connectionBannerHost">
         <ConnectionBanner />
       </div>
-      <div id="providerDiscoveryBubbleHost" class="discovery-bubble-stack">
+      <RailNoticeTray
+        id="providerDiscoveryBubbleHost"
+        ariaLabel={t("rail_notice.tray_aria_label")}
+      >
         <Show when={!dialogStore.config.open}>
           <BrowserExtensionInstallPrompt />
           <ProviderDiscoveryBanner />
         </Show>
-      </div>
+      </RailNoticeTray>
       <div id="commandPaletteHost">
         <CommandPalette
           onNewChat={props.onNewChat}

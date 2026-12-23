@@ -1,0 +1,154 @@
+import { Show, type JSX } from "solid-js"
+import { Badge, type BadgeTone } from "./Badge"
+import { Button } from "./Button"
+import { Icon, type IconName } from "./Icon"
+import { Popover } from "./Popover"
+
+export type RailNoticeTone = "accent" | "ok" | "warn" | "error"
+
+export interface RailNoticeTrayProps {
+  id?: string
+  ariaLabel?: string
+  children: JSX.Element
+}
+
+/**
+ * Unified bottom-left floating card container for proactive left-rail notices
+ * (e.g., local Provider/MCP discovery and real browser plugin installation).
+ * Automatically hides via CSS when empty and compacts into a horizontal
+ * floating capsule when the left sidebar is collapsed.
+ */
+export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
+  return (
+    <div
+      id={props.id}
+      class="rail-notice-tray"
+      role="group"
+      aria-label={props.ariaLabel}
+    >
+      {props.children}
+    </div>
+  )
+}
+
+export interface RailNoticeItemProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  tone: RailNoticeTone
+  icon: IconName
+  label: string
+  badge?: string | number
+  triggerAriaLabel: string
+  triggerTitle?: string
+  dismissAriaLabel: string
+  dismissTitle?: string
+  onDismiss: () => void
+  regionAriaLabel: string
+  popoverAriaLabel: string
+  popoverTitle: string
+  popoverIcon?: IconName
+  popoverBadge?: {
+    label: string | number
+    tone?: BadgeTone
+  }
+  popoverActions?: JSX.Element
+  hostDataUi?: string
+  triggerDataUi?: string
+  dismissDataUi?: string
+  popoverDataUi?: string
+  children: JSX.Element
+}
+
+function resolveTrayAnchorRect(anchor?: HTMLElement) {
+  const target = anchor?.closest<HTMLElement>(".rail-notice-tray") ?? anchor
+  const rect = target?.getBoundingClientRect()
+  if (!rect) return undefined
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+}
+
+/**
+ * Canonical single-row trigger + unified upward Popover shell shared by every
+ * bottom-left left-rail reminder. Anchors its Popover to the owning
+ * `.rail-notice-tray` so opening one notice never covers a sibling notice row.
+ */
+export function RailNoticeItem(props: RailNoticeItemProps): JSX.Element {
+  return (
+    <div
+      class="rail-notice-item"
+      data-ui={props.hostDataUi}
+      data-tone={props.tone}
+      data-open={props.open ? "true" : "false"}
+      role="region"
+      aria-label={props.regionAriaLabel}
+    >
+      <Popover.Root
+        open={props.open}
+        onOpenChange={props.onOpenChange}
+        placement="top-start"
+        gutter={8}
+        fitViewport
+        getAnchorRect={resolveTrayAnchorRect}
+      >
+        <Popover.Trigger
+          as="button"
+          type="button"
+          class="rail-notice-item__trigger"
+          data-ui={props.triggerDataUi}
+          data-tone={props.tone}
+          title={props.triggerTitle ?? props.triggerAriaLabel}
+          aria-label={props.triggerAriaLabel}
+        >
+          <span class="rail-notice-item__icon" aria-hidden="true">
+            <Icon name={props.icon} size="compact" />
+          </span>
+          <span class="rail-notice-item__dot" aria-hidden="true" />
+          <span class="rail-notice-item__label">{props.label}</span>
+          <Show when={props.badge !== undefined && props.badge !== ""}>
+            <span class="rail-notice-item__badge" data-tone={props.tone}>
+              {props.badge}
+            </span>
+          </Show>
+        </Popover.Trigger>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          tone="neutral"
+          class="rail-notice-item__dismiss"
+          data-chrome="icon-action"
+          data-ui={props.dismissDataUi}
+          aria-label={props.dismissAriaLabel}
+          title={props.dismissTitle ?? props.dismissAriaLabel}
+          onClick={props.onDismiss}
+        >
+          <Icon name="close" size="compact" />
+        </Button>
+
+        <Popover.Portal>
+          <Popover.Content
+            class="rail-notice-popover"
+            data-ui={props.popoverDataUi}
+            aria-label={props.popoverAriaLabel}
+          >
+            <div class="rail-notice-popover__header">
+              <div class="rail-notice-popover__heading">
+                <Icon name={props.popoverIcon ?? props.icon} size="standard" />
+                <strong class="rail-notice-popover__title">{props.popoverTitle}</strong>
+                <Show when={props.popoverBadge}>
+                  {(badge) => (
+                    <Badge tone={badge().tone ?? "neutral"}>{badge().label}</Badge>
+                  )}
+                </Show>
+              </div>
+              <Show when={props.popoverActions}>
+                <div class="rail-notice-popover__actions">{props.popoverActions}</div>
+              </Show>
+            </div>
+            <div class="rail-notice-popover__body">{props.children}</div>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  )
+}
