@@ -7,6 +7,7 @@ import { createAutomationDraft } from "../src/components/settings/scheduled-auto
 import { createTerminalInput } from "../src/components/terminal/input"
 import { createReplacementPreview } from "../src/components/WorkspaceSearchPanel.preview"
 import { captureApiAuthority } from "../src/services/api"
+import { providerFormValues } from "../src/services/provider-form"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { searchMatchKey } from "../src/utils/workspace-search-filter"
@@ -36,13 +37,21 @@ test("provider edits invalidate discovery against the old values and keep a sepa
     try {
       const observations: string[] = []
       const draft = createProviderFields(() => observations.push(draft.currentFormValues().models))
-      const initial = { name: "local", api: "https://example.org/v1", npm: "@ai-sdk/openai", env: "", models: "a" }
+      const initial = providerFormValues({
+        name: "local",
+        api: "https://example.org/v1",
+        protocol: "openai-responses",
+        models: { a: { provider: { protocol: "openai-chat" } } },
+        options: { headerTimeout: 4500 },
+      })
       draft.loadFields("local", initial)
       draft.fields.edit.models("a,b")
       draft.fields.edit.name("renamed")
       expect(observations).toEqual(["a", "a,b"])
       expect(draft.formInitialValues()).toEqual(initial)
       expect(draft.currentFormValues()).toEqual({ ...initial, models: "a,b", name: "renamed" })
+      expect(draft.currentFormValues().modelProtocols.get("a")).toBe("openai-chat")
+      expect(draft.currentFormValues().transport.headerTimeout).toBe("4500")
     } finally {
       dispose()
     }
