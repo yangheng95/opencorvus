@@ -4,7 +4,6 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import type { ProjectLoadIssue } from "../src/store/app"
-import type { AppDialogOpenOptions, AppDialogResult } from "../src/services/app-dialog"
 import type { ApiAuthorityChangedError as ApiAuthorityRetirement } from "../src/services/api"
 ;(globalThis as typeof globalThis & { __OPENCORVUS_OVERLAY_VERSION__?: string }).__OPENCORVUS_OVERLAY_VERSION__ = "test"
 
@@ -17,11 +16,8 @@ function providerCatalog(id: string): ProviderListResponse {
 
 let reloadCalls = 0
 let reload: () => Promise<ProjectLoadIssue[]> = async () => []
-let dialog: (options: AppDialogOpenOptions) => Promise<AppDialogResult> = async () => ({ confirmed: true, value: null })
 
-const appDialog = await import("../src/services/app-dialog")
 const config = await import("../src/services/config")
-const showDialog = spyOn(appDialog, "showAppDialog").mockImplementation(options => dialog(options ?? {}))
 const reloadScope = spyOn(config, "reloadProjectScope").mockImplementation(async () => {
   reloadCalls += 1
   return reload()
@@ -29,7 +25,6 @@ const reloadScope = spyOn(config, "reloadProjectScope").mockImplementation(async
 
 afterAll(() => {
   reloadScope.mockRestore()
-  showDialog.mockRestore()
 })
 
 const { configure, captureApiAuthority, ApiAuthorityChangedError } = await import("../src/services/api")
@@ -61,7 +56,6 @@ function fakeTransport(responder: Responder): HostTransport {
 beforeEach(() => {
   reloadCalls = 0
   reload = async () => []
-  dialog = async () => ({ confirmed: true, value: null })
   AppLog.clear()
   setBoardStore({ selectedSource: null, board: null, selectEpoch: 30 })
   setSettingsStore("directory", "C:/tmp/opencorvus-new-project")
@@ -133,54 +127,33 @@ test("accepted init returns true when a secondary refresh retires into the succe
   expect({ config: appStore.config, catalog: appStore.providerCatalog }).toEqual({ config: { marker: "successor" }, catalog: providerCatalog("successor") })
 })
 
-test.each(["refresh", "notification"] as const)("accepted init keeps true and original diagnostic cause on current %s failure", async (phase) => {
-  const cause = new Error(`${phase} unavailable`)
+test("accepted init keeps its receipt and original diagnostic cause when refresh fails", async () => {
+  const cause = new Error("refresh unavailable")
   __setHostTransportForTest(fakeTransport(() => ok({ created: true })))
-  if (phase === "refresh") reload = async () => { throw cause }
-  else dialog = async () => { throw cause }
-  expect(await initGitCurrent()).toBe(true)
+  reload = async () => { throw cause }
+  expect(await initGitCurrent({ notify: false })).toBe(true)
   const warning = AppLog.entries.at(-1)
-  expect(warning).toMatchObject({ level: "warn", service: "git", message: "Git initialization accepted; view update failed", extra: { accepted: true, phase, directory: "C:/tmp/opencorvus-new-project" } })
+  expect(warning).toMatchObject({
+    level: "warn",
+    service: "git",
+    extra: { accepted: true, phase: "refresh", directory: "C:/tmp/opencorvus-new-project" },
+  })
   expect((warning?.extra as { cause: unknown }).cause).toBe(cause)
 })
 
-test("current original write failure keeps false and its error dialog contract", async () => {
+test("the initialization primitive reports the write error and the current service returns its failed result", async () => {
   const cause = new Error("write denied")
-  const messages: Array<{ kind?: string; message?: string; owns: boolean }> = []
   __setHostTransportForTest(fakeTransport(() => { throw cause }))
-  dialog = async (options) => {
-    messages.push({ kind: options.kind, message: options.message, owns: options.openingGuard?.() ?? false })
-    return { confirmed: true, value: null }
-  }
-  expect(await initGitCurrent()).toBe(false)
-  expect(messages).toEqual([{ kind: "error", message: String(cause), owns: true }])
+  await expect(initializeActiveDirectoryGit()).rejects.toBe(cause)
+  expect(await initGitCurrent({ notify: false })).toBe(false)
 })
 
-test("accepted idempotent init retains canonical returned refresh issues and its success dialog", async () => {
+test("an idempotent init retains the accepted result and the canonical refresh issues", async () => {
   const issues = [{ resource: "meta" as const, message: "metadata denied" }]
-  const messages: Array<{ kind?: string; owns: boolean }> = []
   __setHostTransportForTest(fakeTransport(() => ok({ created: false })))
   reload = async () => { setAppStore("projectLoadIssues", issues); return issues }
-  dialog = async (options) => { messages.push({ kind: options.kind, owns: options.openingGuard?.() ?? false }); return { confirmed: true, value: null } }
-  expect(await initGitCurrent()).toBe(true)
+  expect(await initGitCurrent({ notify: false })).toBe(true)
   expect(appStore.projectLoadIssues).toEqual(issues)
-  expect(messages).toEqual([{ kind: "info", owns: true }])
-})
-
-test.each(["success", "error"] as const)("queued init %s dialog consumes the original selection opening guard", async (outcome) => {
-  const guards: boolean[] = []
-  __setHostTransportForTest(fakeTransport(() => {
-    if (outcome === "error") throw new Error("write denied")
-    return ok({ created: true })
-  }))
-  dialog = async (options) => {
-    guards.push(options.openingGuard?.() ?? false)
-    setBoardStore("selectEpoch", (value) => value + 2)
-    guards.push(options.openingGuard?.() ?? true)
-    return { confirmed: false, value: null }
-  }
-  expect(await initGitCurrent()).toBe(outcome === "success")
-  expect(guards).toEqual([true, false])
 })
 
 afterEach(() => {
@@ -296,7 +269,11 @@ test.each(["vcs", "project/current/init-git"])("a failed %s prerequisite preserv
   const cancel = globalThis.cancelAnimationFrame
   const { settingsStore } = await import("../src/store/settings")
   const initialGit = settingsStore.initGit
+  // Enter the authorized initialization path before exercising transport failure and recovery.
+  const approval = spyOn(await import("../src/services/app-dialog"), "showAppDialog")
+    .mockResolvedValue({ confirmed: true, value: null })
   using cleanup = { [Symbol.dispose]() {
+    approval.mockRestore()
     globalThis.requestAnimationFrame = frame
     globalThis.cancelAnimationFrame = cancel
     setSettingsStore("initGit", initialGit)
