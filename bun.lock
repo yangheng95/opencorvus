@@ -35,7 +35,7 @@
     },
     "packages/channel-config": {
       "name": "@opencorvus-ai/channel-config",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "zod": "catalog:",
       },
@@ -46,7 +46,7 @@
     },
     "packages/channel-runtime": {
       "name": "@opencorvus-ai/channel-runtime",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@opencorvus-ai/channel-config": "workspace:*",
         "@opencorvus-ai/sdk": "workspace:*",
@@ -75,7 +75,7 @@
     },
     "packages/opencorvus": {
       "name": "opencorvus",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@actions/core": "1.11.1",
         "@actions/github": "6.0.1",
@@ -210,7 +210,7 @@
     },
     "packages/overlay": {
       "name": "@opencorvus-ai/overlay",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@codemirror/autocomplete": "^6.20.3",
         "@codemirror/commands": "^6.10.4",
@@ -295,7 +295,7 @@
     },
     "packages/plugin": {
       "name": "@opencorvus-ai/plugin",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@opencorvus-ai/sdk": "workspace:*",
         "@opencorvus-ai/util": "workspace:*",
@@ -318,7 +318,7 @@
     },
     "packages/sdk/js": {
       "name": "@opencorvus-ai/sdk",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@opencorvus-ai/util": "workspace:*",
         "zod": "catalog:",
@@ -333,7 +333,7 @@
     },
     "packages/transport-protocol": {
       "name": "@opencorvus-ai/transport-protocol",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@opencorvus-ai/util": "workspace:*",
         "zod": "catalog:",
@@ -345,7 +345,7 @@
     },
     "packages/util": {
       "name": "@opencorvus-ai/util",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@types/node": "catalog:",
         "content-type": "3.1.1",

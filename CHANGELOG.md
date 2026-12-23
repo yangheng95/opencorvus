@@ -4,17 +4,57 @@
 
 ## 未发布
 
+## 0.3.7 - 2026-12-23
+
 ### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版。测试版可以接收更高版本的测试版或正式版。0.3.1-beta 已能直接更新到 0.3.6，本次安装 0.3.7 后会继续跟随正式通道。更新下载完成后，请确认重启以安装。
+- 如果你用自定义客户端调用电脑操作接口，请把窗口编号当作十进制字符串传递，避免较大的编号丢失精度。
+- 从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。应用会将旧库归档到 `legacy-backups/` 并创建空库，历史会话不会自动导入。
+
+#### 新增
+
+- 自定义模型端点可以选择通信协议，也可以为单个模型指定不同协议。重新发现模型时会保留手动配置。
+- 支持通过兼容的 OpenAI Responses 模型执行原生电脑操作。需要确认的操作会逐项请求授权。浏览器扩展尚未安装时，应用会在初始设置后提示安装。
+- 单选问题可以附加文字说明。多工具执行记录支持分两层展开，便于先查看步骤，再阅读具体输入与结果。
+
+#### 调整
+
+- 重新整理右侧工作区、文件标签和底部提醒。窄窗口中的终端搜索、图表和状态提示更易阅读。设置中按 Esc 会先关闭正在编辑的表单。
+- 桌面通知按系统权限及应用设置发送。更新了文件存储、沙箱路径解析和依赖版本。
 
 #### 修复
 
-- 桌面测试版现在会收到版本号更高的测试版或正式版。0.3.1-beta 用户可以直接升级到 0.3.6。安装正式版后，后续自动更新只会提供正式版。
+- 修复工具返回的图片在部分模型上无法读取、流式回复中断后状态不准确，以及重放会话时部分工具结果关联错误的问题。
+- 修复发送后附件残留、切换会话时提交状态混淆、选择专家团时持续加载，以及 Git 审查中分支和暂存状态显示滞后的问题。
+- 修复 Windows 多个进程同时写入命令历史时，短暂的目录占用导致写入失败的问题。
 
 ### en-US
 
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases. Beta builds can receive a newer beta or stable release. The 0.3.1-beta client can already update directly to 0.3.6. Installing 0.3.7 keeps you on the stable channel. Confirm the restart after the download finishes to install the update.
+- Custom clients that use the computer control API should pass window identifiers as decimal strings to preserve precision.
+- If you are upgrading from 0.1.63, 0.2.0beta or earlier, back up your data directory and keep the previous version. The app archives the old database in `legacy-backups/` and starts with an empty database. Earlier sessions are not imported automatically.
+
+#### Added
+
+- Choose a protocol for a custom model endpoint and override it for individual models. Rediscovering models preserves manual settings.
+- Compatible OpenAI Responses models can use native computer actions. Steps that require approval prompt you individually. After setup, the app can also prompt you to install the browser extension.
+- Add a note to a single-choice answer. Expand a group of tool calls to see the steps, then open a step to inspect its input and result.
+
+#### Changed
+
+- Reorganized the right dock, file tabs and notices. Terminal search, charts and status messages fit narrower windows. Pressing Esc in Settings dismisses the active form first.
+- Desktop notifications respect system permissions and app settings. Updated file storage, sandbox path handling and dependencies.
+
 #### Fixed
 
-- Desktop beta builds now receive newer beta or stable releases. Users on 0.3.1-beta can update directly to 0.3.6. After installing a stable build, automatic updates offer only stable releases.
+- Fixed missing images in tool results for some models, incorrect states after interrupted streams and mismatched tool results during session replay.
+- Fixed lingering attachments after sending, submission state when switching sessions, stalled expert squad selection and stale branch and staging indicators in Git review.
+- Fixed command history writes on Windows when several processes briefly contend for the same lock directory.
 
 ## 0.3.6 - 2026-12-22
 
