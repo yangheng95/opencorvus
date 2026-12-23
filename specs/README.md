@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 0.3.7 正式发布](records/2026-12/2026-12-23-release-0.3.7.md)
 - [统一左下角 Provider 发现提醒与浏览器插件安装提醒为单一卡片体系方案](records/2026-12/2026-12-23-unified-bottom-left-notice-card-system.md)
 - [OpenCorvus 第三轮文献对标深度审计与根因修复方案（Wave 6：流截断终态收敛 / 重放与缓存 / MCP 校验 / 无状态隐私 / 计费一致性 + 桌面与浏览器安全加固）](records/2026-12/2026-12-23-wave6-literature-audit-remediation.md)
 - [OpenCorvus 第二轮文献对标深度审计与根因修复方案（Wave 5：Schema / 缓存 / 错误语义 + 浏览器网络与沙箱 / 帧隔离 / 桌面执行安全）](records/2026-12/2026-12-23-wave5-literature-audit-remediation.md)
