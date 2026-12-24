@@ -597,13 +597,14 @@ p.provider-form-hint {
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 .provider-catalog-row .provider-row-key .provider-api-key-row {
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .provider-catalog-row .provider-row-key .oc-text-field {
   --oc-text-field-border: var(--border);
   --oc-text-field-border-hover: var(--border-hover);
-  --oc-text-field-surface: var(--surface-inset);
+  --oc-text-field-surface: var(--surface);
 }
 .provider-catalog-row .provider-row-key :is(.oc-text-field__input, input) {
   border-radius: var(--oc-radius-xs);

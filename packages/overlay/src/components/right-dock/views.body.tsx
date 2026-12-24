@@ -45,9 +45,9 @@ export function renderDockBody(controller: DockController, props: RightDockProps
     >
       <Show when={props.open()}>
         <div class="right-dock-empty" data-active={String(props.tabs().length === 0)}>
-          <div class="right-dock-empty__launcher" aria-label={t("right_dock.open_tools")}>
+          <div class="right-dock-empty__launcher" aria-label={t("right_dock.empty_title")}>
             <div class="right-dock-empty__hero">
-              <div class="right-dock-empty__head oc-section-heading">{t("right_dock.open_tools")}</div>
+              <div class="right-dock-empty__head oc-section-heading">{t("right_dock.empty_title")}</div>
               <p class="right-dock-empty__subtitle">{t("right_dock.empty_subtitle")}</p>
             </div>
             <Show when={props.onQuickOpenFile}>

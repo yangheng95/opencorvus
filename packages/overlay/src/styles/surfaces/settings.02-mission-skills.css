@@ -74,7 +74,7 @@
 
 :is(.mission-skill-filter, .expert-squad-market-filter, .expert-squad-filter-chip).oc-button[data-selected="true"] {
   --oc-button-bg: var(--surface-pill-active);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
   --oc-button-color: var(--text-strong);
   --oc-button-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 
@@ -152,8 +152,8 @@ button.mission-skill-item:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .mission-skill-detail-head {
@@ -258,7 +258,7 @@ button.mission-skill-item:focus-visible {
 .mission-skill-directories-disclosure {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface);
+  background: var(--subtle-1);
   box-shadow: none;
 }
 

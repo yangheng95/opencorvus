@@ -2,8 +2,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .automation-run-row {
@@ -65,8 +65,8 @@
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .automation-field-wide {
@@ -313,7 +313,7 @@
   padding: var(--ui-gap-sm);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
+  background: var(--subtle-1);
 }
 
 .automation-project-target.oc-listbox-item {

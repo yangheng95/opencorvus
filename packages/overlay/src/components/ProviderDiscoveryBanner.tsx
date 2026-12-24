@@ -2,6 +2,7 @@ import { captureApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { appStore } from "../store/app"
+import { settingsStore } from "../store/settings"
 import { openConfigDialog } from "../services/config-dialog-control"
 import {
   activateDiscoveredProvider,
@@ -114,6 +115,7 @@ export function ProviderDiscoveryBanner() {
   createEffect(() => {
     captureApiAuthority()
     activeProjectDirectory()
+    void settingsStore.directoryEpoch
     setOpen(false)
   })
 

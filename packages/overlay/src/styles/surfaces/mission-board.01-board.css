@@ -81,11 +81,22 @@ body {
   --oc-text-field-border: var(--border);
   --oc-text-field-border-hover: var(--border-hover);
 
-  width: min(100%, calc(320px * var(--ui-scale)));
+  flex: 1 1 calc(220px * var(--ui-scale));
+  min-width: calc(160px * var(--ui-scale));
+  max-width: calc(320px * var(--ui-scale));
 }
 
 .mission-board__project-filter {
-  width: calc(190px * var(--ui-scale));
+  flex: 0 1 calc(190px * var(--ui-scale));
+  min-width: calc(136px * var(--ui-scale));
+}
+
+.mission-board__view-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  margin-inline-start: auto;
 }
 
 .mission-board__project-filter .oc-combobox-control {
@@ -620,7 +631,6 @@ body {
 
 .mission-board__layout {
   flex: 0 0 auto;
-  margin-inline-start: auto;
 }
 
 .mission-board__status-navigation {

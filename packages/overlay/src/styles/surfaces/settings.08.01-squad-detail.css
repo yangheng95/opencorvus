@@ -39,7 +39,7 @@
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-inset);
+  background: var(--subtle-1);
   box-shadow: none;
 }
 
@@ -138,8 +138,8 @@
 .expert-squad-market-empty {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .expert-squad-market-more {
@@ -162,7 +162,7 @@
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface);
+  background: var(--subtle-1);
   box-shadow: none;
   transition:
     background-color var(--ui-duration-fast) var(--ui-timing-standard),
@@ -287,8 +287,8 @@
   min-width: 0;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -501,7 +501,7 @@
 }
 
 .expert-squad-detail-tablist > [role="tab"][aria-selected="true"] {
-  border-color: var(--border);
+  border-color: var(--border-strong);
   background: var(--surface-pill-active);
   color: var(--text-strong);
   box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
@@ -519,8 +519,8 @@
   padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .expert-squad-overview-list > div {

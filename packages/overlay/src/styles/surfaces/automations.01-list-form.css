@@ -98,8 +98,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .automation-list-row {
@@ -239,7 +239,7 @@
 }
 
 .automation-suggestion.oc-button {
-  --oc-button-bg: var(--surface-satin);
+  --oc-button-bg: var(--subtle-1);
   --oc-button-border: var(--oc-border-width) solid var(--border);
 
   display: grid;
@@ -376,12 +376,12 @@
 .automation-metadata-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--oc-border-width);
+  gap: 0;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--border);
-  box-shadow: var(--shadow-canvas);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .automation-metadata-grid > div {
@@ -389,7 +389,10 @@
   min-width: 0;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-lg);
-  background: var(--surface);
+  background: transparent;
+  box-shadow:
+    calc(-1 * var(--oc-border-width)) 0 0 0 var(--border),
+    0 calc(-1 * var(--oc-border-width)) 0 0 var(--border);
 }
 
 .automation-metadata-grid > div:last-child:nth-child(3n + 1) {
@@ -450,8 +453,8 @@
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--subtle-1);
+  box-shadow: none;
   color: var(--text);
   line-height: var(--ui-line-height-normal);
   white-space: pre-wrap;
@@ -482,7 +485,7 @@
   list-style: none;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
+  background: var(--subtle-1);
 }
 
 .automation-target-summary-list li {

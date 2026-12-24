@@ -435,6 +435,10 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {
   min-width: 0;
 }
 
+.rail-notice-row[data-entry-kind="external_mcp"] .rail-notice-row__main {
+  flex-basis: calc(220px * var(--ui-scale));
+}
+
 .rail-notice-row__icon {
   display: inline-flex;
   align-items: center;

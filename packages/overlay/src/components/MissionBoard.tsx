@@ -376,30 +376,32 @@ export function MissionBoard(props: MissionBoardProps) {
           ariaDescribedBy={projectDirectory() ? projectContextID : undefined}
           disallowEmptySelection
         />
-        <SegmentedControl<"list" | "board">
-          class="mission-board__layout"
-          size="sm"
-          ariaLabel={t("mission_board.layout_label")}
-          value={layout()}
-          options={[
-            { value: "list", label: t("mission_board.layout.list") },
-            { value: "board", label: t("mission_board.layout.board") },
-          ]}
-          onChange={changeLayout}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          tone="neutral"
-          title={t("mission_board.refresh")}
-          aria-label={t("mission_board.refresh")}
-          aria-disabled={readBusy() || undefined}
-          aria-busy={readBusy() || undefined}
-          onClick={refreshRead}
-        >
-          <Icon name={missionBoardStore.loading ? "loading" : "refresh"} size="medium" />
-        </Button>
+        <div class="mission-board__view-actions">
+          <SegmentedControl<"list" | "board">
+            class="mission-board__layout"
+            size="sm"
+            ariaLabel={t("mission_board.layout_label")}
+            value={layout()}
+            options={[
+              { value: "list", label: t("mission_board.layout.list") },
+              { value: "board", label: t("mission_board.layout.board") },
+            ]}
+            onChange={changeLayout}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            tone="neutral"
+            title={t("mission_board.refresh")}
+            aria-label={t("mission_board.refresh")}
+            aria-disabled={readBusy() || undefined}
+            aria-busy={readBusy() || undefined}
+            onClick={refreshRead}
+          >
+            <Icon name={missionBoardStore.loading ? "loading" : "refresh"} size="medium" />
+          </Button>
+        </div>
         <p class="mission-board__search-hint" id={searchHintID}>
           {t("mission_board.search_hint")}
           <Show when={canBrowseSearchResults()}>

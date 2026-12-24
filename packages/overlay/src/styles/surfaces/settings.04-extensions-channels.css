@@ -243,8 +243,8 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface);
-  box-shadow: var(--shadow-canvas);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 .skill-installed-item + .skill-installed-item {
   border-top: var(--oc-border-width) solid var(--border);

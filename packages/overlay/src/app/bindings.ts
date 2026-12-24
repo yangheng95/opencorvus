@@ -163,7 +163,12 @@ export function installWorkspaceBindings() {
       })
       createEffect(
         on(
-          () => [appStore.connected, activeDirectory().trim(), captureApiAuthority().revision] as const,
+          () => [
+            appStore.connected,
+            activeDirectory().trim(),
+            captureApiAuthority().revision,
+            settingsStore.directoryEpoch,
+          ] as const,
           ([connected, directory]) => {
             if (!connected) return
             void scanLocalProviders({ directory })

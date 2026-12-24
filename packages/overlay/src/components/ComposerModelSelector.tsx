@@ -347,6 +347,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       modelLoading: modelLoading(),
     }),
   )
+  const effectiveModel = createMemo(() => modelState().effectiveModel)
   const groups = createMemo(mirrorProviderGroups)
   const modelLabel = createMemo(() => {
     const state = modelState()
@@ -360,12 +361,12 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       ?.models.find((option) => option.id === state.effectiveModel)
     return option?.displayModelID ?? option?.label ?? state.effectiveModel
   })
-  const accountUsage = createProviderAccountUsageState(selectedModel, taskID)
+  const accountUsage = createProviderAccountUsageState(effectiveModel, taskID)
   const catalogIssue = createMemo(() => appStore.providerLoadIssues.find((issue) => issue.resource === "catalog"))
   const retainedModelList = () => groups().length > 0 && (providerLoading() || Boolean(catalogIssue()))
   const filteredGroups = createMemo(() => {
     const search = query()
-    const currentProvider = splitModelID(modelState().effectiveModel).provider
+    const currentProvider = splitModelID(effectiveModel()).provider
     const matched = groups()
       .map((group) => ({
         ...group,
@@ -523,12 +524,12 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               tone="neutral"
               disabled={props.disabled}
               data-ui="composer-model-selector-trigger"
-              title={t("model_selector.model_chip_title", { model: selectedModel() || modelLabel() })}
-              aria-label={t("model_selector.model_chip_aria", { model: selectedModel() || modelLabel() })}
+              title={t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })}
+              aria-label={t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })}
             >
               <Icon class="composer-model-selector-icon" name="config-agent-models" size="compact" />
               <span class="composer-model-selector-copy">
-                <span class="composer-model-selector-value" title={selectedModel() || modelLabel()}>
+                <span class="composer-model-selector-value" title={effectiveModel() || modelLabel()}>
                   {modelLabel()}
                 </span>
               </span>
@@ -538,7 +539,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
           <Tooltip.Portal>
             <Tooltip.Content class="card-meta-tooltip composer-model-usage-tooltip">
               <ProviderAccountUsageTooltip
-                providerID={splitModelID(selectedModel()).provider}
+                providerID={splitModelID(effectiveModel()).provider}
                 response={accountUsage.accountUsage()}
                 loading={accountUsage.loading()}
                 error={accountUsage.accountUsage.error}
@@ -626,7 +627,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
             >
               <div class="model-selector-popover-body" ref={modelListRef}>
                 <For each={filteredGroups()}>
-                  {(group) => <ProviderModelGroup group={group} currentModel={selectedModel()} onPick={pickModel} />}
+                  {(group) => <ProviderModelGroup group={group} currentModel={effectiveModel()} onPick={pickModel} />}
                 </For>
               </div>
             </Show>

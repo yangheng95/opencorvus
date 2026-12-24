@@ -151,13 +151,23 @@
 
 .mission-create-form .mission-create-form__context .mission-create-form__mission-type .oc-segmented {
   --oc-segmented-surface: var(--surface);
-  --oc-segmented-border: var(--border);
+  --oc-segmented-border: var(--border-strong);
 
   width: 100%;
 }
 
 .mission-create-form__mission-type .oc-segmented__item {
   flex: 1;
+}
+
+.mission-create-form__mission-type .oc-segmented__item:not([data-checked]) + .oc-segmented__item:not([data-checked])::after {
+  position: absolute;
+  inset-block: var(--ui-gap-xs);
+  inset-inline-start: calc(-1 * var(--ui-gap-3xs) / 2);
+  width: var(--oc-border-width);
+  background: var(--border-strong);
+  content: "";
+  pointer-events: none;
 }
 
 .mission-create-form__expert-squad .oc-text-field__label {
