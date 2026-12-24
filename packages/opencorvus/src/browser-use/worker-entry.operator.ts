@@ -67,11 +67,11 @@ async function handleOperatorInput(
 async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input: unknown, signal: AbortSignal) {
   const request = BrowserOperatorViewport.parse(input)
   const viewport =
-    session.mode === "extension" || "reset" in request
+    session.mode === "extension" || session.mode === "remote_debugging" || "reset" in request
       ? await realViewport(tab.page, request)
       : await configureTabViewport(tab.page, { requested: request, required: true })
   tab.viewport = viewport
-  session.viewport = session.mode === "extension" || "reset" in request ? undefined : viewport
+  session.viewport = session.mode === "extension" || session.mode === "remote_debugging" || "reset" in request ? undefined : viewport
   invalidateSnapshot(tab)
   if (session.screencast?.tab === tab) await startScreencast(session, tab, session.screencast.occurrence)
   signal.throwIfAborted()
@@ -103,11 +103,19 @@ async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
       const page: Page = tab.page
       const navigation = tab.navigation
       switch (req.method) {
-        case "operator_input":
+        case "operator_input": {
+          if (session.networkPolicy && Array.isArray(params._trustedLoopbackOrigins)) {
+            const merged = new Set(session.networkPolicy.trusted_loopback_origins ?? [])
+            for (const origin of params._trustedLoopbackOrigins) {
+              if (typeof origin === "string" && origin.trim()) merged.add(origin)
+            }
+            session.networkPolicy.trusted_loopback_origins = [...merged]
+          }
           return {
             ...identity,
             ...(await handleOperatorInput(session, tab, BrowserOperatorInputActionSchema.parse(params.action), signal)),
           }
+        }
         case "set_viewport":
           return { ...identity, ...(await handleSetViewport(session, tab, params.viewport, signal)) }
         case "capture_screenshot":

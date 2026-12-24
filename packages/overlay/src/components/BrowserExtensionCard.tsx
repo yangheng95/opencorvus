@@ -9,8 +9,9 @@ import {
   uninstallBrowserExtension,
 } from "../services/browser-extension"
 import { copyText } from "../services/clipboard"
-import { patchGlobalConfig } from "../services/config"
+import { patchConfig, patchGlobalConfig } from "../services/config"
 import { loadConfigInfo } from "../services/config-load"
+import { activeProjectDirectory } from "../services/project-directory"
 import { downloadZipArchive } from "../services/project-archive"
 import {
   browserExtensionPath, browserExtensionTabs, browserExtensionTargets, deriveBrowserExtensionState,
@@ -41,7 +42,14 @@ function extensionFeed(authority: ApiAuthority) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let revision = 0
   let reading = false
+  const pausePollers = new Set<() => boolean>()
   const current = () => shared === feed && isApiAuthorityCurrent(authority)
+  const pollingPaused = () => {
+    for (const check of pausePollers) {
+      if (check()) return true
+    }
+    return false
+  }
 
   function clearInstallFeedback() {
     batch(() => {
@@ -52,6 +60,10 @@ function extensionFeed(authority: ApiAuthority) {
 
   function schedule() {
     clearTimeout(timer)
+    if (pollingPaused()) {
+      timer = setTimeout(schedule, 1000)
+      return
+    }
     const currentState = state()
     const nativeActive = isNativeRemoteDebuggingActive(status())
     const delay =
@@ -110,6 +122,10 @@ function extensionFeed(authority: ApiAuthority) {
   }
 
   function refresh() {
+    if (pollingPaused()) {
+      schedule()
+      return Promise.resolve()
+    }
     return readStatus(true)
   }
 
@@ -136,6 +152,7 @@ function extensionFeed(authority: ApiAuthority) {
   const feed = {
     authority, status, state, failed, configFailed, syncMode, busy, setBusy, install,
     installNotice, installError, clearInstallFeedback, publish, refresh, current, subscribers: 0,
+    pausePollers,
     refreshAfterChange({ observeModeChange = false } = {}) {
       reading = false
       return readStatus(observeModeChange)
@@ -159,7 +176,10 @@ export function refreshBrowserExtensionTabs() {
   void shared?.refreshAfterChange({ observeModeChange: true })
 }
 
-export function createBrowserExtensionMonitor(enabled: () => boolean = () => true) {
+export function createBrowserExtensionMonitor(
+  enabled: () => boolean = () => true,
+  options?: { pausePolling?: () => boolean },
+) {
   const [monitor, setMonitor] = createSignal<Feed>()
   createEffect(() => {
     if (!enabled() || !appStore.connected) return
@@ -169,9 +189,12 @@ export function createBrowserExtensionMonitor(enabled: () => boolean = () => tru
       shared = extensionFeed(authority)
     }
     const feed = shared
+    const pauseCheck = options?.pausePolling
+    if (pauseCheck) feed.pausePollers.add(pauseCheck)
     setMonitor(feed)
     if (++feed.subscribers === 1) void feed.refresh()
     onCleanup(() => {
+      if (pauseCheck) feed.pausePollers.delete(pauseCheck)
       setMonitor(undefined)
       if (--feed.subscribers === 0 && shared === feed) {
         feed.dispose()
@@ -185,12 +208,14 @@ export function createBrowserExtensionMonitor(enabled: () => boolean = () => tru
 interface CardProps {
   variant?: "settings" | "dock" | "prompt"
   hideHeader?: boolean
+  initialMethod?: "native" | "extension"
   monitor?: ReturnType<typeof createBrowserExtensionMonitor>
   disabled?: boolean
   onModeChanged?: () => void
   onConnect?: () => void
   onConnectNative?: () => void
   onConnectTab?: (browserTabId: number) => void
+  onFallbackIsolated?: () => void
   onOpenSettings?: () => void
 }
 
@@ -227,7 +252,10 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   const [notice, setNotice] = createSignal("")
   const [error, setError] = createSignal("")
   const [selectedBrowserId, setSelectedBrowserId] = createSignal<BrowserExtensionBrowserId>()
-  const [setupMethod, setSetupMethod] = createSignal<"native" | "extension">()
+  const [setupMethod, setSetupMethod] = createSignal<"native" | "extension" | undefined>(props.initialMethod)
+  createEffect(() => {
+    if (props.initialMethod) setSetupMethod(props.initialMethod)
+  })
   const [nativeInspectCopiedUrl, setNativeInspectCopiedUrl] = createSignal("")
   const [step1CopiedUrl, setStep1CopiedUrl] = createSignal("")
   const [step3PathCopied, setStep3PathCopied] = createSignal(false)
@@ -244,9 +272,12 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   const selectedBrowser = createMemo(() => resolveBrowserExtensionTarget(browserTargets(), selectedBrowserId()))
   const nativeReady = createMemo(() => isNativeRemoteDebuggingReady(status()))
   const nativeActive = createMemo(() => isNativeRemoteDebuggingActive(status()))
+  const nativeBrowserLabel = () => status()?.nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser")
   const activeMethod = createMemo<"native" | "extension">(() => {
     const explicit = setupMethod()
     if (explicit) return explicit
+    if (nativeActive()) return "native"
+    if (state() === "connected" || state() === "paused") return "extension"
     if (status()?.installed && !nativeReady()) return "extension"
     return "native"
   })
@@ -315,10 +346,38 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     }
   }
 
-  async function enableNativeRemoteDebugging() {
-    await patchGlobalConfig({ browser: { mode: "remote_debugging" } }, { authority })
+  async function persistBrowserMode(nextMode: "remote_debugging" | "extension") {
+    await patchGlobalConfig({ browser: { mode: nextMode } }, { authority })
+    // Reconcile active project override so the effective browser mode switches immediately.
+    const activeDir = activeProjectDirectory().trim()
+    if (activeDir && appStore.config?.browser?.mode && appStore.config.browser.mode !== nextMode) {
+      await patchConfig({ browser: { mode: nextMode } }, { authority, directory: activeDir }).catch(() => undefined)
+    }
     await Promise.all([syncMode(), feed.refreshAfterChange()])
+  }
+
+  async function enableNativeRemoteDebugging() {
+    await persistBrowserMode("remote_debugging")
     if (active()) setNotice("browser_extension.native.enabled_notice")
+  }
+
+  async function connectNativeInOneClick() {
+    if (disabled() || !active()) return
+    const needsEnable = !nativeActive() || appStore.config?.browser?.mode !== "remote_debugging"
+    if (needsEnable) {
+      feed.setBusy(true)
+      feed.clearInstallFeedback()
+      setNotice("")
+      setError("")
+      try {
+        await persistBrowserMode("remote_debugging")
+      } catch {
+        // Still allow explicit direct session open even if config persistence failed.
+      } finally {
+        feed.setBusy(false)
+      }
+    }
+    if (active()) props.onConnectNative?.()
   }
 
   async function handleStep1OpenOrCopy() {
@@ -377,8 +436,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   }
 
   async function switchMode() {
-    await patchGlobalConfig({ browser: { mode: "extension" } }, { authority })
-    await Promise.all([syncMode(), feed.refreshAfterChange()])
+    await persistBrowserMode("extension")
   }
 
   async function uninstall() {
@@ -458,74 +516,88 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
       <Show when={feed.configFailed()}><span role="alert">{t("browser_extension.config_failed")}</span></Show>
       <Show when={status()} fallback={<Show when={!feed.failed()}>{t("browser.live.loading")}</Show>}>
         {(info) => <>
-          <Show when={nativeActive()}>
-            <div class="browser-extension__ready" data-ui="browser-native-ready">
-              <div class="browser-extension__ready-copy">
-                <strong>{t("browser_extension.native.ready_title")}</strong>
-                <span class="browser-extension__hint">
-                  {t("browser_extension.native.ready_hint", {
-                    browser: info().nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser"),
-                  })}
-                </span>
-              </div>
-              <Show when={props.variant === "dock" && props.onConnectNative}>
-                <Button
-                  type="button"
-                  variant="solid"
-                  size="sm"
-                  tone="accent"
-                  disabled={disabled() || feed.failed()}
-                  data-ui="browser-native-connect-live-btn"
-                  onClick={() => props.onConnectNative?.()}
+          <Show when={activeMethod() === "native" && nativeReady()}>
+            <Show
+              when={props.variant === "dock" && props.onConnectNative}
+              fallback={
+                <Show
+                  when={nativeActive()}
+                  fallback={
+                    <div class="browser-extension__ready" data-ui="browser-native-detected">
+                      <div class="browser-extension__ready-copy">
+                        <strong>
+                          {t("browser_extension.native.detected_title", { browser: nativeBrowserLabel() })}
+                        </strong>
+                        <span class="browser-extension__hint">{t("browser_extension.native.detected_hint")}</span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="solid"
+                        size="sm"
+                        tone="accent"
+                        disabled={disabled()}
+                        data-ui="browser-native-enable-btn"
+                        onClick={() => void run(enableNativeRemoteDebugging)}
+                      >
+                        <Icon name="check" size="compact" />
+                        {t("browser_extension.native.enable")}
+                      </Button>
+                    </div>
+                  }
                 >
-                  <Icon name="web-search" size="compact" />
-                  {t("browser_extension.native.open_live")}
-                </Button>
-              </Show>
-            </div>
-          </Show>
-
-          <Show when={!nativeActive() && state() !== "connected" && state() !== "paused"}>
-            <div class="browser-extension__method-switch" data-ui="browser-real-method-picker">
-              <SegmentedControl<"native" | "extension">
-                size="sm"
-                value={activeMethod()}
-                ariaLabel={t("browser_extension.method.label")}
-                options={[
-                  { value: "native", label: t("browser_extension.method.native"), tone: "ok" },
-                  { value: "extension", label: t("browser_extension.method.extension"), tone: "accent" },
-                ]}
-                onChange={(next) => setSetupMethod(next)}
-              />
-            </div>
-
-            <Show when={activeMethod() === "native" && nativeReady()}>
-              <div class="browser-extension__ready" data-ui="browser-native-detected">
+                  <div class="browser-extension__ready" data-ui="browser-native-ready">
+                    <div class="browser-extension__ready-copy">
+                      <strong>{t("browser_extension.native.ready_title")}</strong>
+                      <span class="browser-extension__hint">
+                        {t("browser_extension.native.ready_hint", { browser: nativeBrowserLabel() })}
+                      </span>
+                    </div>
+                  </div>
+                </Show>
+              }
+            >
+              <div class="browser-extension__dock-ready" data-ui="browser-native-ready">
+                <Badge tone="ok">{t("browser_extension.native.connected_badge", { browser: nativeBrowserLabel() })}</Badge>
                 <div class="browser-extension__ready-copy">
-                  <strong>
-                    {t("browser_extension.native.detected_title", {
-                      browser: info().nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser"),
-                    })}
-                  </strong>
-                  <span class="browser-extension__hint">{t("browser_extension.native.detected_hint")}</span>
+                  <strong>{t("browser_extension.native.connect_browser", { browser: nativeBrowserLabel() })}</strong>
+                  <span class="browser-extension__hint">{t("browser_extension.native.dock_hint")}</span>
                 </div>
-                <Button
-                  type="button"
-                  variant="solid"
-                  size="sm"
-                  tone="accent"
-                  disabled={disabled()}
-                  data-ui="browser-native-enable-btn"
-                  onClick={() => void run(enableNativeRemoteDebugging)}
-                >
-                  <Icon name="check" size="compact" />
-                  {t("browser_extension.native.enable")}
-                </Button>
+                <div class="browser-extension__dock-ready-actions">
+                  <Button
+                    type="button"
+                    variant="solid"
+                    size="sm"
+                    tone="accent"
+                    disabled={disabled() || feed.failed()}
+                    data-ui="browser-native-connect-live-btn"
+                    onClick={() => void connectNativeInOneClick()}
+                  >
+                    <Icon name={feed.busy() ? "loading" : "web-search"} size="compact" />
+                    {t("browser_extension.native.connect_browser", { browser: nativeBrowserLabel() })}
+                  </Button>
+                  <Show when={props.onFallbackIsolated}>
+                    {(fallbackIsolated) => (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        disabled={disabled()}
+                        data-ui="browser-fallback-isolated-btn"
+                        onClick={() => fallbackIsolated()()}
+                      >
+                        {t("browser_extension.fallback_isolated")}
+                      </Button>
+                    )}
+                  </Show>
+                </div>
               </div>
             </Show>
+          </Show>
 
-            <Show when={activeMethod() === "native" && !nativeReady()}>
-              <div class="browser-extension__wizard" data-ui="browser-native-setup">
+          <Show when={activeMethod() === "native" && !nativeReady()}>
+            <div class="browser-extension__wizard" data-ui="browser-native-setup">
+              <Show when={browserTargets().length > 1}>
                 <div class="browser-extension__picker" data-ui="browser-native-browser-picker">
                   <span class="browser-extension__picker-label">{t("browser_extension.picker_label")}</span>
                   <SegmentedControl<BrowserExtensionBrowserId>
@@ -539,79 +611,79 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                     }}
                   />
                 </div>
+              </Show>
 
-                <ol class="browser-extension__steps">
-                  <li
-                    class="browser-extension__step"
-                    data-ui="browser-native-step-1"
-                    data-done={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl ? "true" : undefined}
-                  >
-                    <span class="browser-extension__step-num" aria-hidden="true">
-                      <Show when={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl} fallback="1">
-                        <Icon name="check" size="compact" />
-                      </Show>
+              <ol class="browser-extension__steps">
+                <li
+                  class="browser-extension__step"
+                  data-ui="browser-native-step-1"
+                  data-done={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl ? "true" : undefined}
+                >
+                  <span class="browser-extension__step-num" aria-hidden="true">
+                    <Show when={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl} fallback="1">
+                      <Icon name="check" size="compact" />
+                    </Show>
+                  </span>
+                  <div class="browser-extension__step-body">
+                    <strong class="browser-extension__step-title">
+                      {t("browser_extension.native.step1_title", { browser: selectedBrowser().name })}
+                    </strong>
+                    <span class="browser-extension__step-desc">
+                      {t(
+                        shortcutPlatform === "mac"
+                          ? "browser_extension.native.step1_desc_mac"
+                          : "browser_extension.native.step1_desc",
+                        { browser: selectedBrowser().name },
+                      )}
                     </span>
-                    <div class="browser-extension__step-body">
-                      <strong class="browser-extension__step-title">
-                        {t("browser_extension.native.step1_title", { browser: selectedBrowser().name })}
-                      </strong>
-                      <span class="browser-extension__step-desc">
-                        {t(
-                          shortcutPlatform === "mac"
-                            ? "browser_extension.native.step1_desc_mac"
-                            : "browser_extension.native.step1_desc",
-                          { browser: selectedBrowser().name },
-                        )}
-                      </span>
-                      <div class="browser-extension__step-actions">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="solid"
-                          tone="accent"
-                          disabled={disabled()}
-                          data-ui="browser-native-open-btn"
-                          aria-label={t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
-                          onClick={() => void handleNativeOpenOrCopy()}
-                        >
-                          <Icon name={selectedBrowser().detected ? "open-external" : "copy"} size="compact" />
-                          {selectedBrowser().detected
-                            ? t("browser_extension.native.open_and_copy", { browser: selectedBrowser().name })
-                            : t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
-                        </Button>
-                        <Show when={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl}>
-                          <span class="browser-extension__step-feedback" role="status">
-                            <Icon name="check" size="compact" />
-                            {t("browser_extension.page_copied", { url: selectedBrowser().inspectUrl })}
-                          </span>
-                        </Show>
-                      </div>
+                    <div class="browser-extension__step-actions">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="solid"
+                        tone="accent"
+                        disabled={disabled()}
+                        data-ui="browser-native-open-btn"
+                        aria-label={t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
+                        onClick={() => void handleNativeOpenOrCopy()}
+                      >
+                        <Icon name={selectedBrowser().detected ? "open-external" : "copy"} size="compact" />
+                        {selectedBrowser().detected
+                          ? t("browser_extension.native.open_and_copy", { browser: selectedBrowser().name })
+                          : t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
+                      </Button>
+                      <Show when={nativeInspectCopiedUrl() === selectedBrowser().inspectUrl}>
+                        <span class="browser-extension__step-feedback" role="status">
+                          <Icon name="check" size="compact" />
+                          {t("browser_extension.page_copied", { url: selectedBrowser().inspectUrl })}
+                        </span>
+                      </Show>
                     </div>
-                  </li>
+                  </div>
+                </li>
 
-                  <li class="browser-extension__step" data-ui="browser-native-step-2">
-                    <span class="browser-extension__step-num" aria-hidden="true">2</span>
-                    <div class="browser-extension__step-body">
-                      <strong class="browser-extension__step-title">{t("browser_extension.native.step2_title")}</strong>
-                      <span class="browser-extension__step-desc">{t("browser_extension.native.step2_desc")}</span>
-                    </div>
-                  </li>
-                </ol>
+                <li class="browser-extension__step" data-ui="browser-native-step-2">
+                  <span class="browser-extension__step-num" aria-hidden="true">2</span>
+                  <div class="browser-extension__step-body">
+                    <strong class="browser-extension__step-title">{t("browser_extension.native.step2_title")}</strong>
+                    <span class="browser-extension__step-desc">{t("browser_extension.native.step2_desc")}</span>
+                  </div>
+                </li>
+              </ol>
 
-                <div class="browser-extension__waiting-bar" role="status">
-                  <StatusIndicator
-                    status="running"
-                    appearance="dot"
-                    label={t("browser_extension.native.waiting")}
-                    aria-hidden="true"
-                  />
-                  <span>{t("browser_extension.native.waiting")}</span>
-                </div>
+              <div class="browser-extension__waiting-bar" role="status">
+                <StatusIndicator
+                  status="running"
+                  appearance="dot"
+                  label={t("browser_extension.native.waiting")}
+                  aria-hidden="true"
+                />
+                <span>{t("browser_extension.native.waiting")}</span>
               </div>
-            </Show>
+            </div>
           </Show>
 
-          <Show when={!nativeActive() && activeMethod() === "extension" && state() === "not_installed"}>
+          <Show when={activeMethod() === "extension" && state() === "not_installed"}>
             <Show
               when={props.variant === "prompt"}
               fallback={
@@ -677,7 +749,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
             <span class="browser-extension__warning">{t("browser_extension.resume")}</span>
           </Show>
 
-          <Show when={!nativeActive() && activeMethod() === "extension" && state() === "waiting_connection"}>
+          <Show when={activeMethod() === "extension" && state() === "waiting_connection"}>
             <div class="browser-extension__wizard" data-ui="browser-extension-wizard">
               <div class="browser-extension__picker" data-ui="browser-extension-browser-picker">
                 <span class="browser-extension__picker-label">{t("browser_extension.picker_label")}</span>
@@ -825,7 +897,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
             </div>
           </Show>
 
-          <Show when={state() === "connected"}>
+          <Show when={activeMethod() === "extension" && state() === "connected"}>
             <Show
               when={props.variant === "dock"}
               fallback={
@@ -880,7 +952,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
             </ul>
           </Show>
 
-          <Show when={state() !== "not_installed"}>
+          <Show when={activeMethod() === "extension" && state() !== "not_installed"}>
             <Disclosure.Root
               class="browser-extension__advanced"
               variant="plain"
@@ -942,6 +1014,48 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
               </Disclosure.Content>
             </Disclosure.Root>
           </Show>
+
+          <div class="browser-extension__footer-links">
+            <Show
+              when={activeMethod() === "native"}
+              fallback={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="browser-switch-to-native-btn"
+                  onClick={() => setSetupMethod("native")}
+                >
+                  <Icon name="nav-back" size="compact" />
+                  {t("browser_extension.native.back_to_native")}
+                </Button>
+              }
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="browser-switch-to-extension-btn"
+                onClick={() => setSetupMethod("extension")}
+              >
+                {t("browser_extension.native.switch_to_plugin")}
+              </Button>
+            </Show>
+            <Show when={props.variant === "dock" && !nativeReady() && props.onFallbackIsolated}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="browser-fallback-isolated-btn"
+                onClick={() => props.onFallbackIsolated?.()}
+              >
+                {t("browser_extension.fallback_isolated")}
+              </Button>
+            </Show>
+          </div>
         </>}
       </Show>
     </>

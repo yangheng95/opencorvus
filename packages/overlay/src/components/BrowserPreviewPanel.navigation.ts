@@ -10,13 +10,18 @@ import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/com
 import { getHostTransport } from "../services/host-transport-runtime"
 import { detectedPortsForDirectory } from "../services/detected-ports"
 import { captureApiAuthority } from "../services/api"
+import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { nativeOpen } from "../utils/native"
 import { createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
 import { createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionCard"
 import { browserExtensionTabs, isNativeRemoteDebuggingReady } from "../utils/browser-extension"
 import {
-  isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
+  isBrowserUrlBookmarked, normalizeBookmarkUrl, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
 } from "../utils/browser-bookmarks"
+import {
+  resolveDockTargetMode, resolveLiveDockStage,
+  type BrowserDockBucket, type BrowserDockMode, type BrowserRealTransport,
+} from "../utils/browser-dock"
 import {
   clampCustomBrowserViewport, clampWebEmbedZoom, mergeBrowserQuickUrls, readRecentBrowserUrls,
   recordRecentBrowserUrl, resolveWebEmbedViewportSize, WEB_EMBED_ZOOM_MAX, WEB_EMBED_ZOOM_MIN,
@@ -40,9 +45,11 @@ import type { createBrowserNativeLease } from "./BrowserPreviewPanel.native-leas
 export function createBrowserNavigationState(props: BrowserPreviewPanelProps) {
   const [viewportID, setViewportID] = createSignal<BrowserPreviewViewportID>("desktop")
   const [browserMenuOpen, setBrowserMenuOpen] = createSignal(false)
+  const [modeMenuOpen, setModeMenuOpen] = createSignal(false)
   const [menuFailure, setBrowserMenuError] = createSignal<string | LocalizedFeedback>("")
   const browserMenuError = () => feedbackText(menuFailure())
   const browserMenuOwner = `browser-menu:${props.tabID}`
+  const modeMenuOwner = `browser-mode-menu:${props.tabID}`
   const [browserTabRequested, setBrowserTabRequested] = createSignal(false)
   const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{ id: number; url: string }>()
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
@@ -51,7 +58,8 @@ export function createBrowserNavigationState(props: BrowserPreviewPanelProps) {
   return {
     setBrowserMenuError, viewportID, browserTabRequested, manualNavigationRequest, webHistory,
     webPreviewNonce, setWebHistory, setWebPreviewNonce, setBrowserTabRequested, setManualNavigationRequest,
-    setViewportID, browserMenuOpen, browserMenuOwner, setBrowserMenuOpen, browserMenuError,
+    setViewportID, browserMenuOpen, browserMenuOwner, setBrowserMenuOpen, modeMenuOpen, modeMenuOwner,
+    setModeMenuOpen, browserMenuError,
   }
 }
 
@@ -65,7 +73,7 @@ export function createBrowserNavigation(
   const {
     setBrowserMenuError, setWebHistory, setWebPreviewNonce, setBrowserTabRequested,
     setManualNavigationRequest, setViewportID, viewportID, webHistory, manualNavigationRequest,
-    browserMenuOpen, browserMenuOwner, setBrowserMenuOpen,
+    browserMenuOpen, browserMenuOwner, setBrowserMenuOpen, modeMenuOpen, modeMenuOwner, setModeMenuOpen,
   } = intent
   const {
     configuredBrowserMode, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
@@ -90,22 +98,40 @@ export function createBrowserNavigation(
   const [addressExternalOpening, setAddressExternalOpening] = createSignal(false)
   const [addressFeedback, setAddressFeedback] = createSignal<BrowserPreviewAddressFeedback>()
 
-  const [chosenTarget, setChosenTarget] = createSignal<BrowserTargetMode>()
-  const targetMode = createMemo<BrowserTargetMode>(() => {
-    const explicit = chosenTarget()
+  const [chosenBucket, setChosenBucket] = createSignal<BrowserDockBucket>()
+  const [preferredRealTransport, setPreferredRealTransport] = createSignal<BrowserRealTransport>()
+  const [realSetupMethod, setRealSetupMethod] = createSignal<"native" | "extension">()
+  const [viewportBarOpen, setViewportBarOpen] = createSignal(false)
+  const [lastLiveUrl, setLastLiveUrl] = createSignal<string>()
+  const targetBucket = createMemo<BrowserDockBucket>(() => {
+    const explicit = chosenBucket()
     if (explicit) return explicit
     const configured = configuredBrowserMode()
-    if (configured === "remote_debugging") return "remote_debugging"
-    if (configured === "extension") return "extension"
-    return "isolated"
+    return configured === "remote_debugging" || configured === "extension" ? "real" : "isolated"
   })
-  const extension = createBrowserExtensionMonitor(() => isLive() && panelActive())
+  const dockMode = createMemo<BrowserDockMode>(() => (isLive() ? targetBucket() : "embed"))
+  // Pause TCP DevToolsActivePort probing while a live connection handshake is in flight.
+  let pauseExtensionPolling = false
+  const extension = createBrowserExtensionMonitor(
+    () => panelActive() && (isLive() || modeMenuOpen()),
+    { pausePolling: () => pauseExtensionPolling },
+  )
   const extensionConnected = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
   const nativeRemoteReady = createMemo(() => isNativeRemoteDebuggingReady(extension()?.status()) && !extension()?.failed())
-  const extensionReady = createMemo(() =>
-    extensionConnected() || (nativeRemoteReady() && (targetMode() === "remote_debugging" || configuredBrowserMode() === "remote_debugging")),
+  const nativeBrowserName = createMemo(
+    () => extension()?.status()?.nativeRemoteDebugging?.activeBrowser?.name || t("browser.live.browser"),
   )
-  const isRealBrowser = () => isLive() && (targetMode() === "extension" || targetMode() === "remote_debugging")
+  const targetMode = createMemo<BrowserTargetMode>(() =>
+    resolveDockTargetMode({
+      bucket: targetBucket(),
+      configuredMode: configuredBrowserMode(),
+      preferredReal: preferredRealTransport(),
+      nativeRemoteReady: nativeRemoteReady(),
+      extensionConnected: extensionConnected(),
+    }),
+  )
+  const extensionReady = createMemo(() => extensionConnected() || nativeRemoteReady())
+  const isRealBrowser = () => isLive() && targetBucket() === "real"
   const realTabs = () => {
     const status = extension()?.status()
     return targetMode() === "extension" && extensionConnected() && status ? browserExtensionTabs(status) : []
@@ -119,6 +145,9 @@ export function createBrowserNavigation(
   const live = createDockBrowser({
     sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: liveEnabled, targetMode,
     onExtensionActivity: refreshBrowserExtensionTabs,
+  })
+  createEffect(() => {
+    pauseExtensionPolling = live.opening()
   })
   // Pausing or replacing the extension ends the relay's existing debugging connection.
   let connectedAt: number | null = null
@@ -221,25 +250,37 @@ export function createBrowserNavigation(
     else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
     else evidence.refs.addressInput?.focus()
   }
-  function chooseTarget(next: BrowserTargetMode) {
-    setAddressDirty(false)
+  function selectDockMode(next: BrowserDockMode) {
+    const currentUrl = displayedAddress()
     setAddressFeedback(undefined)
-    if (next === "extension" && !extensionConnected() && (configuredBrowserMode() === "remote_debugging" || nativeRemoteReady())) {
-      setChosenTarget("remote_debugging")
+    setAddressDirty(false)
+    setRealSetupMethod(undefined)
+    setPreferredRealTransport(undefined)
+    if (next === "embed") {
+      setBrowserEngine("embed")
+      live.disconnect()
       return
     }
-    setChosenTarget(next)
+    const switchingBucket = targetBucket() !== next
+    if (switchingBucket && (live.state() || live.opening() || live.error())) live.disconnect()
+    setChosenBucket(next)
+    setBrowserEngine("live")
+    if (next === "isolated") {
+      if (currentUrl) requestAddressNavigation(currentUrl)
+      else evidence.refs.addressInput?.focus()
+    }
   }
   function attachAgent(agent: { sessionId: string; mode?: string }) {
     setAddressDirty(false)
     setAddressFeedback(undefined)
-    setChosenTarget(
-      agent.mode === "extension"
-        ? "extension"
-        : agent.mode === "remote_debugging"
-          ? "remote_debugging"
-          : "isolated",
-    )
+    setRealSetupMethod(undefined)
+    if (agent.mode === "extension" || agent.mode === "remote_debugging") {
+      setChosenBucket("real")
+      setPreferredRealTransport(agent.mode)
+    } else {
+      setChosenBucket("isolated")
+      setPreferredRealTransport(undefined)
+    }
     setBrowserEngine("live")
     setCustomViewport(undefined)
     setViewportPreset("custom")
@@ -249,7 +290,9 @@ export function createBrowserNavigation(
     const agent = live.agent()
     if (browserTabId === undefined && agent?.mode === "extension") return attachAgent(agent)
     setChosenEngine("live")
-    setChosenTarget("extension")
+    setChosenBucket("real")
+    setPreferredRealTransport("extension")
+    setRealSetupMethod(undefined)
     setAddressDirty(false)
     setAddressFeedback(undefined)
     setCustomViewport(undefined)
@@ -257,17 +300,51 @@ export function createBrowserNavigation(
     setViewportRotated(false)
     void live.openRealBrowser({ browserTabId })
   }
-  function connectNativeRemoteBrowser() {
+  function connectNativeRemoteBrowser(url?: string) {
     const agent = live.agent()
-    if (agent?.mode === "remote_debugging") return attachAgent(agent)
+    if (!url && agent?.mode === "remote_debugging") return attachAgent(agent)
     setChosenEngine("live")
-    setChosenTarget("remote_debugging")
+    setChosenBucket("real")
+    setPreferredRealTransport("remote_debugging")
+    setRealSetupMethod(undefined)
     setAddressDirty(false)
     setAddressFeedback(undefined)
     setCustomViewport(undefined)
     setViewportPreset("responsive")
     setViewportRotated(false)
-    void live.openRealBrowser()
+    if (url) setLastLiveUrl(url)
+    void live.openRealBrowser(url ? { url } : {})
+  }
+  function cancelLiveConnection() {
+    live.disconnect()
+  }
+  function retryLiveConnection() {
+    if (targetBucket() === "real") {
+      if (targetMode() === "extension") connectRealBrowser()
+      else connectNativeRemoteBrowser(lastLiveUrl())
+      return
+    }
+    requestAddressNavigation(lastLiveUrl() || displayedAddress() || "about:blank")
+  }
+  function fallbackToIsolated() {
+    const url = lastLiveUrl() || displayedAddress() || undefined
+    live.disconnect()
+    setPreferredRealTransport(undefined)
+    setRealSetupMethod(undefined)
+    setChosenBucket("isolated")
+    setBrowserEngine("live")
+    if (url) requestAddressNavigation(url)
+    else evidence.refs.addressInput?.focus()
+  }
+  function fallbackToExtensionSetup() {
+    live.disconnect()
+    setPreferredRealTransport("extension")
+    setRealSetupMethod("extension")
+    setChosenBucket("real")
+    setBrowserEngine("live")
+  }
+  function dismissLiveError() {
+    live.disconnect()
   }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
@@ -285,7 +362,7 @@ export function createBrowserNavigation(
     setViewportPreset(next)
     if (next === "responsive") setViewportRotated(false)
     if (!isLive()) return
-    if (next === "responsive" && targetMode() === "extension") void live.resetViewport()
+    if (next === "responsive" && (targetMode() === "extension" || targetMode() === "remote_debugging")) void live.resetViewport()
     else if (next !== "responsive" || !live.owned()) void live.resize(requestedViewport())
   }
   const adjustWebZoom = (delta: number) => {
@@ -355,6 +432,8 @@ export function createBrowserNavigation(
     | { kind: "evidence"; evidence: BrowserPreviewRenderedEvidence }
     | { kind: "native-preview"; scope: BrowserPreviewNativeScope }
     | { kind: "live" }
+    | { kind: "live-connecting" }
+    | { kind: "live-error" }
     | { kind: "extension" }
     | { kind: "web-loading" }
     | { kind: "web-iframe"; probe: WebEmbedProbeResult }
@@ -363,8 +442,14 @@ export function createBrowserNavigation(
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
     if (isLive()) {
-      if (live.state() || live.opening()) return { kind: "live" }
-      return { kind: targetMode() === "extension" || targetMode() === "remote_debugging" ? "extension" : "empty" }
+      return {
+        kind: resolveLiveDockStage({
+          hasState: Boolean(live.state()),
+          opening: live.opening(),
+          hasError: Boolean(live.error()),
+          bucket: targetBucket(),
+        }),
+      }
     }
     if (canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
@@ -553,7 +638,8 @@ export function createBrowserNavigation(
     setRecentUrls(recordRecentBrowserUrl(url))
     if (isLive()) {
       setAddressSubmitting(false)
-      const native = targetMode() === "extension" && resolvedSize().widthPx === null
+      setLastLiveUrl(url)
+      const native = (targetMode() === "extension" || targetMode() === "remote_debugging") && resolvedSize().widthPx === null
       void live.navigate(url, native ? undefined : requestedViewport()).then(() => {
         if (addressDraft() === url && !live.error()) setAddressDirty(false)
       })
@@ -633,6 +719,68 @@ export function createBrowserNavigation(
     setManualNavigationRequest(undefined)
   })
 
+  async function openModeMenu(anchor: HTMLElement): Promise<void> {
+    if (modeMenuOpen()) {
+      await closeCommandMenuSurface(modeMenuOwner)
+      return
+    }
+    setBrowserMenuError("")
+    setModeMenuOpen(true)
+    const active = dockMode()
+    const realReady = extensionReady()
+    const realLabel = realReady
+      ? `${t("browser_extension.real")} · ${t("browser_preview.mode.ready")}`
+      : t("browser_extension.real")
+    try {
+      await openCommandMenuSurface({
+        owner: modeMenuOwner,
+        anchor,
+        variant: "compact-list",
+        groups: [
+          {
+            heading: t("browser_preview.mode.label"),
+            items: [
+              {
+                id: "mode-embed",
+                label: t(webEmbedHostMode() ? "browser_preview.mode.embed_short" : "browser_preview.engine.native"),
+                description: t("browser_preview.mode.embed_desc"),
+                icon: "web-search",
+                checked: active === "embed",
+                enabled: true,
+              },
+              {
+                id: "mode-isolated",
+                label: t("browser_extension.isolated"),
+                description: t("browser_preview.mode.isolated_desc"),
+                icon: "permission-workspace-auto",
+                checked: active === "isolated",
+                enabled: true,
+              },
+              {
+                id: "mode-real",
+                label: realLabel,
+                description: t("browser_preview.mode.real_desc"),
+                icon: "channel-link",
+                checked: active === "real",
+                enabled: true,
+              },
+            ],
+          },
+        ],
+        onDismiss: () => setModeMenuOpen(false),
+        onError: (error) => setBrowserMenuError(browserPreviewErrorMessage(error)),
+        onAction: (itemID) => {
+          if (itemID === "mode-embed") selectDockMode("embed")
+          else if (itemID === "mode-isolated") selectDockMode("isolated")
+          else if (itemID === "mode-real") selectDockMode("real")
+        },
+      })
+    } catch (error) {
+      setModeMenuOpen(false)
+      setBrowserMenuError(browserPreviewErrorMessage(error))
+    }
+  }
+
   async function openBrowserMenu(anchor: HTMLElement): Promise<void> {
     if (browserMenuOpen()) {
       await closeCommandMenuSurface(browserMenuOwner)
@@ -646,6 +794,9 @@ export function createBrowserNavigation(
     const maxZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MAX : WEB_EMBED_ZOOM_MAX
     const zoomLabel = nativeActionsAvailable ? zoomPercentLabel() : webZoomPercentLabel()
     const currentUrl = displayedAddress() || addressDraft().trim()
+    const canBookmark = Boolean(normalizeBookmarkUrl(displayedAddress()))
+    const liveConnected = isLive() && Boolean(live.state())
+    const viewportAvailable = stageKind() === "web-iframe" || liveConnected
     setBrowserMenuError("")
     setBrowserMenuOpen(true)
     try {
@@ -653,55 +804,124 @@ export function createBrowserNavigation(
         owner: browserMenuOwner,
         anchor,
         groups: [
+          ...(zoomAvailable
+            ? [
+                {
+                  heading: t("browser_preview.zoom.label"),
+                  layout: "toolbar" as const,
+                  items: [
+                    {
+                      id: "zoom-out",
+                      label: t("browser_preview.zoom.out_title"),
+                      ariaLabel: t("browser_preview.zoom.out_title"),
+                      icon: "zoom-out" as const,
+                      iconOnly: true,
+                      enabled: currentZoom > minZoom,
+                    },
+                    {
+                      id: "zoom-reset",
+                      label: zoomLabel,
+                      ariaLabel: t("browser_preview.zoom.reset_title"),
+                      enabled: true,
+                    },
+                    {
+                      id: "zoom-in",
+                      label: t("browser_preview.zoom.in_title"),
+                      ariaLabel: t("browser_preview.zoom.in_title"),
+                      icon: "zoom-in" as const,
+                      iconOnly: true,
+                      enabled: currentZoom < maxZoom,
+                    },
+                  ],
+                },
+              ]
+            : []),
           {
-            heading: t("browser_preview.zoom.label"),
-            layout: "toolbar",
             items: [
               {
-                id: "zoom-out",
-                label: t("browser_preview.zoom.out_title"),
-                ariaLabel: t("browser_preview.zoom.out_title"),
-                icon: "zoom-out",
-                iconOnly: true,
-                enabled: zoomAvailable && currentZoom > minZoom,
+                id: "bookmark",
+                label: t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add"),
+                icon: "pin",
+                checked: bookmarked(),
+                enabled: canBookmark,
               },
-              {
-                id: "zoom-reset",
-                label: zoomLabel,
-                ariaLabel: t("browser_preview.zoom.reset_title"),
-                enabled: zoomAvailable,
-              },
-              {
-                id: "zoom-in",
-                label: t("browser_preview.zoom.in_title"),
-                ariaLabel: t("browser_preview.zoom.in_title"),
-                icon: "zoom-in",
-                iconOnly: true,
-                enabled: zoomAvailable && currentZoom < maxZoom,
-              },
-            ],
-          },
-          {
-            items: [
+              ...(liveConnected
+                ? [
+                    {
+                      id: "screenshot",
+                      label: t("browser_preview.live.capture"),
+                      icon: "screenshots" as const,
+                      enabled: true,
+                    },
+                  ]
+                : []),
               {
                 id: "copy-url",
                 label: t("browser_preview.web.copy_url"),
                 icon: "copy",
                 enabled: Boolean(currentUrl),
               },
-              ...(nativeActionsAvailable
-                ? [
-                    {
-                      id: "select-element",
-                      label: t("browser_preview.selection.title"),
-                      icon: "message" as const,
-                      checked: nodeSelectionEnabled(),
-                      enabled: nativeActionsAvailable,
-                    },
-                  ]
-                : []),
+              {
+                id: "send-chat",
+                label: t("browser_preview.send_url_to_chat"),
+                icon: "quotation",
+                enabled: Boolean(currentUrl),
+              },
+              {
+                id: "open-external",
+                label: t("browser_preview.address.open"),
+                icon: "open-external",
+                enabled: addressExternalOpenAvailable() && Boolean(currentUrl),
+              },
             ],
           },
+          ...(viewportAvailable || nativeActionsAvailable || liveConnected
+            ? [
+                {
+                  items: [
+                    ...(viewportAvailable
+                      ? [
+                          {
+                            id: "toggle-viewport",
+                            label: t("browser_preview.viewport.toggle"),
+                            icon: "runtime-environment" as const,
+                            checked: viewportBarOpen(),
+                            enabled: true,
+                          },
+                        ]
+                      : []),
+                    ...(liveConnected
+                      ? [
+                          {
+                            id: "toggle-devtools",
+                            label: t("browser_devtools.toggle"),
+                            icon: "terminal" as const,
+                            checked: live.devtools.open(),
+                            enabled: true,
+                          },
+                          {
+                            id: "disconnect-live",
+                            label: t("browser_extension.disconnect"),
+                            icon: "close" as const,
+                            enabled: true,
+                          },
+                        ]
+                      : []),
+                    ...(nativeActionsAvailable
+                      ? [
+                          {
+                            id: "select-element",
+                            label: t("browser_preview.selection.title"),
+                            icon: "message" as const,
+                            checked: nodeSelectionEnabled(),
+                            enabled: nativeActionsAvailable,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ]
+            : []),
         ],
         onDismiss: () => setBrowserMenuOpen(false),
         onError: (error) => setBrowserMenuError(browserPreviewErrorMessage(error)),
@@ -716,7 +936,21 @@ export function createBrowserNavigation(
               nativeActionsAvailable
                 ? adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
                 : adjustWebZoom(WEB_EMBED_ZOOM_STEP),
+            bookmark: () => updateBookmarks(displayedAddress()),
+            screenshot: () => void live.screenshot(),
             "copy-url": () => void chromeUrlCopy.copy(),
+            "send-chat": () => {
+              const url = displayedAddress() || addressDraft().trim()
+              if (!url) return
+              const formatted = formatBrowserUrlForChat({ url, title: pageTitle() })
+              if (formatted && !sendContextToChat(formatted)) {
+                setBrowserMenuError({ key: "browser_preview.live.chat_unavailable" })
+              }
+            },
+            "open-external": () => void openAddressInDefaultBrowser(),
+            "toggle-viewport": () => setViewportBarOpen((open) => !open),
+            "toggle-devtools": () => live.devtools.toggle(),
+            "disconnect-live": () => live.disconnect(),
             "select-element": () => nodeSelectionEnabled() ? clearNodeSelection() : startNodeSelection(),
           }
           const action = actions[itemID]
@@ -732,7 +966,9 @@ export function createBrowserNavigation(
 
   onCleanup(() => {
     setBrowserMenuOpen(false)
+    setModeMenuOpen(false)
     void closeCommandMenuSurface(browserMenuOwner)
+    void closeCommandMenuSurface(modeMenuOwner)
   })
 
   const taskScopeKey = createMemo(() => {
@@ -760,14 +996,16 @@ export function createBrowserNavigation(
 
   return {
     addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening,
-    setAddressFeedback, addressFeedback, targetMode, extension, extensionReady, isRealBrowser, realTabs,
+    setAddressFeedback, addressFeedback, targetMode, dockMode, modeMenuOpen, nativeBrowserName, extension,
+    extensionReady, isRealBrowser, realTabs, realSetupMethod, viewportBarOpen, setViewportBarOpen,
     live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
-    shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-    connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
-    resetWebZoom, webZoomPercentLabel, webCardUrlCopy, stageKind, canNavigateBack, canNavigateForward,
-    navigatePreview, pageTitle, displayedAddress, chromeUrlCopy, addressNavigationSupported,
-    addressActionBusy, addressInputAvailable, addressNavigationAvailable, addressExternalOpenAvailable,
-    readAddressInput, requestAddressNavigation, openExternalUrl, openAddressInDefaultBrowser,
-    openBrowserMenu, refs,
+    shownViewport, commitDimension, rotateViewport, switchEngine, selectDockMode, attachAgent,
+    connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection,
+    fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
+    quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
+    stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
+    chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
+    addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
+    openExternalUrl, openAddressInDefaultBrowser, openModeMenu, openBrowserMenu, refs,
   }
 }

@@ -504,6 +504,9 @@ export function BrowserLiveChrome(props: {
   hasConversation: boolean
   isExtension?: boolean
   realTabs?: BrowserExtensionTabItem[]
+  viewportBarOpen?: boolean
+  onToggleViewportBar?: () => void
+  onDisconnect?: () => void
 }) {
   const live = props.live
   const tools = live.devtools
@@ -577,17 +580,54 @@ export function BrowserLiveChrome(props: {
                   </span>
                 </Show>
               </Button>
-              <span class="browser-preview-viewport-bar__badge">{state().viewport.width} × {state().viewport.height}</span>
+              <Show
+                when={props.onToggleViewportBar}
+                fallback={
+                  <span class="browser-preview-viewport-bar__badge">
+                    {state().viewport.width} × {state().viewport.height}
+                  </span>
+                }
+              >
+                {(toggleViewportBar) => (
+                  <Button
+                    type="button"
+                    tone="neutral"
+                    size="mini"
+                    variant="ghost"
+                    class="browser-live-viewport-btn"
+                    data-ui="browser-live-viewport-toggle"
+                    aria-pressed={props.viewportBarOpen}
+                    title={t("browser_preview.viewport.toggle")}
+                    onClick={() => toggleViewportBar()()}
+                  >
+                    {state().viewport.width} × {state().viewport.height}
+                  </Button>
+                )}
+              </Show>
+              <Show when={props.onDisconnect}>
+                {(disconnect) => (
+                  <Button
+                    type="button"
+                    tone="neutral"
+                    size="icon"
+                    variant="ghost"
+                    data-ui="browser-live-disconnect-btn"
+                    title={t("browser_extension.disconnect")}
+                    aria-label={t("browser_extension.disconnect")}
+                    onClick={() => disconnect()()}
+                  >
+                    <Icon name="close" size="compact" />
+                  </Button>
+                )}
+              </Show>
             </div>
           </>
         )}
       </Show>
-      <Show when={live.error()}>
+      <Show when={live.state() && live.error()}>
         {(error) => <div class="browser-live-row browser-live-feedback" role="alert">
           <span>{t("browser_preview.live.failure", { error: error() })}</span>
-          <Show when={live.state()}>
-            <Button type="button" tone="neutral" size="sm" variant="outline" onClick={live.reconnect}>{t("common.retry")}</Button>
-          </Show>
+          <Button type="button" tone="neutral" size="sm" variant="outline" onClick={live.reconnect}>{t("common.retry")}</Button>
         </div>}
       </Show>
       <Show when={live.capture()}>

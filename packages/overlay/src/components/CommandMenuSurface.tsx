@@ -91,6 +91,7 @@ export function CommandMenuSurface(props: CommandMenuSurfaceProps) {
                           type="button"
                           class="native-menu-item"
                           data-icon-only={String(item.iconOnly === true)}
+                          data-has-icon={String(Boolean(item.icon))}
                           data-has-description={String(Boolean(item.description))}
                           data-checked={String(item.checked === true)}
                           role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}

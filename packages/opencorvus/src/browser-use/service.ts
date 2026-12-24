@@ -436,7 +436,8 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig()
     this.assertEnabled(config)
     if (params.action === "attach_tab") this.assertAttach(id, params.browser_tab_id, config)
-    if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins: operatorOrigins(url) })
+    const trustedLoopbackOrigins = url ? operatorOrigins(url) : undefined
+    if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins })
     const state = this.host.getOwnership(id)
     if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
@@ -446,7 +447,11 @@ export class BrowserUseService {
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
     const signal = this.host.bindSession(id, state.ownerSessionID, false, requestSignal)
-    const raw = await this.host.request(key, method, { session_id: id, ...params }, signal)
+    const requestParams =
+      trustedLoopbackOrigins?.size
+        ? { session_id: id, ...params, _trustedLoopbackOrigins: [...trustedLoopbackOrigins] }
+        : { session_id: id, ...params }
+    const raw = await this.host.request(key, method, requestParams, signal)
     if (raw.closed === true) this.host.unregisterSessionOwnership(id)
     else signal.throwIfAborted()
     return { raw, signal }

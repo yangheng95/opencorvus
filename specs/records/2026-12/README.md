@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [真实浏览器免插件直连卡死根因修复（过滤式 `NativeCdpBridge`）与右侧「浏览器」面板按需显示重构方案](2026-12-24-native-cdp-bridge-and-browser-panel-redesign.md)
 - [OpenCorvus 0.3.10 正式版发布](2026-12-24-release-0.3.10.md)
 - [自定义模型上下文/输出上限配置、发现提取与输出截断修复方案](2026-12-24-custom-model-limits-and-output-cap.md)
 - [未声明上下文长度自定义模型的 Memory Organizer 与 HUD 运行预算回退修复方案](2026-12-24-unknown-model-context-budget-fallback.md)

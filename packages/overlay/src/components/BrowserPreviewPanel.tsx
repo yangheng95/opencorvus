@@ -2,12 +2,9 @@ import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
-import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { BrowserLiveCanvas, BrowserLiveChrome, type BrowserTargetMode } from "./BrowserDockLive"
+import { BrowserLiveCanvas, BrowserLiveChrome } from "./BrowserDockLive"
 import { BrowserExtensionCard } from "./BrowserExtensionCard"
-import { StatusIndicator } from "./ui/StatusIndicator"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
-import { normalizeBookmarkUrl } from "../utils/browser-bookmarks"
 import {
   WEB_EMBED_VIEWPORT_PRESETS, WEB_EMBED_ZOOM_MAX, WEB_EMBED_ZOOM_MIN, WEB_EMBED_ZOOM_STEP,
   type WebEmbedViewportPresetID,
@@ -41,13 +38,15 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
   const {
     browser: {
       nativePreviewError, nativePreviewCleanupError, nativePreviewSyncing, nodeSelectionEnabled, panelActive,
-      browserEngine, isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl, addressDraft,
-      setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening, setAddressFeedback,
-      addressFeedback, browserMenuOpen, browserMenuError, setBrowserMenuError, targetMode, extension, extensionReady,
-      isRealBrowser, realTabs, live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated,
-      resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-      connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
-      resetWebZoom,
+      isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl, addressDraft,
+      setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, setAddressFeedback,
+      addressFeedback, browserMenuOpen, modeMenuOpen, browserMenuError, targetMode, dockMode,
+      nativeBrowserName, extension, extensionReady, isRealBrowser, realTabs, realSetupMethod,
+      viewportBarOpen, setViewportBarOpen, live, bookmarks, updateBookmarks, viewportPreset,
+      viewportRotated, resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine,
+      attachAgent, connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection,
+      retryLiveConnection, fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError,
+      webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom,
     },
     preview: {
       webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, refetchWebProbe, acceptedWebProbe, webCardUrlCopy,
@@ -56,13 +55,27 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     },
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
-      clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
-      chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
-      addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
-      openExternalUrl, openAddressInDefaultBrowser, openBrowserMenu,
+      clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
+      addressNavigationSupported, addressActionBusy, addressInputAvailable, addressNavigationAvailable,
+      readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu, openBrowserMenu,
     },
     refs,
   }: BrowserPreviewPanelController = createBrowserPreviewPanelController(props, props.transitions)
+
+  const modePillLabel = () => {
+    const mode = dockMode()
+    if (mode === "real") return t("browser_extension.real")
+    if (mode === "isolated") return t("browser_extension.isolated")
+    return t(webEmbedHostMode() ? "browser_preview.mode.embed_short" : "browser_preview.engine.native")
+  }
+
+  const modePillState = () => {
+    if (isLive() && live.error() && !live.state()) return "error"
+    if (isLive() && live.opening()) return "connecting"
+    if (isLive() && live.state()) return "connected"
+    if (dockMode() === "real" && extensionReady()) return "ready"
+    return "idle"
+  }
   return (
     <section
       ref={refs.panelElement}
@@ -107,125 +120,6 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               {error()}
             </code>
           )}
-        </Show>
-        <div class="browser-live-row browser-preview-engine">
-          <div data-ui="browser-preview-engine-toggle">
-            <SegmentedControl<"embed" | "live"> size="sm" value={browserEngine()}
-              ariaLabel={t("browser_preview.engine.label")}
-              options={[
-                { value: "embed", label: t(webEmbedHostMode() ? "browser_preview.engine.embed" : "browser_preview.engine.native") },
-                { value: "live", label: t("browser_preview.engine.live") },
-              ]}
-              onChange={(value) => switchEngine(value)}
-            />
-          </div>
-          <div class="browser-preview-chrome-actions" data-ui="browser-preview-chrome-actions">
-            <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="browser-preview-bookmark-toggle"
-              disabled={!normalizeBookmarkUrl(displayedAddress())} aria-pressed={bookmarked()}
-              title={t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add")}
-              aria-label={t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add")}
-              onClick={() => updateBookmarks(displayedAddress())}>
-              <span aria-hidden="true" class="browser-bookmark-star">{bookmarked() ? "★" : "☆"}</span>
-            </Button>
-            <Show when={isLive()}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="browser-preview-screenshot"
-                disabled={!live.state()} title={t("browser_preview.live.capture")} aria-label={t("browser_preview.live.capture")}
-                onClick={() => void live.screenshot()}>
-                <Icon name="screenshots" size="compact" />
-              </Button>
-            </Show>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone={chromeUrlCopy.copied() ? "accent" : "neutral"}
-              data-ui="browser-preview-copy-url"
-              data-copied={chromeUrlCopy.copied() ? "true" : undefined}
-              disabled={!(displayedAddress() || addressDraft().trim()) || chromeUrlCopy.pending()}
-              title={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
-              aria-label={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
-              onClick={() => void chromeUrlCopy.copy()}
-            >
-              <Icon name={chromeUrlCopy.copied() ? "check" : "copy"} size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="browser-preview-send-chat"
-              disabled={!(displayedAddress() || addressDraft().trim())}
-              title={t("browser_preview.send_url_to_chat")}
-              aria-label={t("browser_preview.send_url_to_chat")}
-              onClick={() => {
-                const url = displayedAddress() || addressDraft().trim()
-                if (!url) return
-                const title = pageTitle()
-                const formatted = formatBrowserUrlForChat({ url, title })
-                if (formatted && !sendContextToChat(formatted)) setBrowserMenuError({ key: "browser_preview.live.chat_unavailable" })
-              }}
-            >
-              <Icon name="quotation" size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="browser-preview-address-open-external"
-              disabled={!addressExternalOpenAvailable() || !addressDraft().trim()}
-              title={t("browser_preview.address.open")}
-              aria-label={t("browser_preview.address.open")}
-              onClick={() => void openAddressInDefaultBrowser()}
-            >
-              <Show when={!addressExternalOpening()} fallback={<span class="card__spinner" aria-hidden="true" />}>
-                <Icon name="open-external" />
-              </Show>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="browser-preview-more-button"
-              title={t("browser_preview.more")}
-              aria-label={t("browser_preview.more")}
-              aria-haspopup="menu"
-              aria-expanded={browserMenuOpen()}
-              onClick={(event) => void openBrowserMenu(event.currentTarget)}
-            >
-              <Icon name="more-vertical" />
-            </Button>
-          </div>
-        </div>
-        <Show when={isLive()}>
-          <div class="browser-live-row browser-extension-target">
-            <SegmentedControl<"isolated" | "extension"> size="sm" value={targetMode() === "isolated" ? "isolated" : "extension"}
-              ariaLabel={t("browser_extension.target")}
-              options={[
-                { value: "isolated", label: t("browser_extension.isolated") },
-                { value: "extension", label: <>
-                  <Show when={extensionReady()}>
-                    <StatusIndicator appearance="dot" status="completed" label={t("browser_preview.live.connected")} />
-                  </Show>
-                  {t("browser_extension.real")}
-                </> },
-              ]}
-              itemAttributes={({ value }) => ({ "data-ui": `browser-preview-target-${value}` })}
-              onChange={chooseTarget}
-            />
-            <Show when={(targetMode() === "extension" || targetMode() === "remote_debugging") && live.state()}>
-              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => live.disconnect()}>
-                {t("browser_extension.disconnect")}
-              </Button>
-            </Show>
-          </div>
-        </Show>
-        <Show when={live.agent()}>
-          {(agent) => <Button type="button" size="sm" tone="neutral" variant="outline" data-ui="browser-preview-agent-session-banner"
-            title={agent().title || agent().url} onClick={() => attachAgent(agent())}>
-            {t("browser_preview.live.view_agent")}
-          </Button>}
         </Show>
         <div class="browser-preview-chrome" data-ui="browser-preview-chrome">
           <div class="browser-preview-browser-controls" data-ui="browser-preview-navigation-controls">
@@ -338,22 +232,50 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             </Button>
           </form>
 
-        </div>
-        <Show when={activePorts().length}>
-          <div class="browser-live-row browser-active-ports" data-ui="browser-preview-active-ports">
-            <span>{t("browser_preview.active_ports")}</span>
-            <For each={activePorts()}>
-              {entry => (
-                <button type="button" class="browser-preview-quick-url-chip" data-live-port="true"
-                  title={entry.terminalTitle + " · " + entry.url} onClick={() => requestAddressNavigation(entry.url)}>
-                  <span class="local-server-dot" aria-hidden="true" />
-                  <span>{entry.host}:{entry.port}</span>
-                </button>
-              )}
-            </For>
+          <div class="browser-preview-chrome-actions" data-ui="browser-preview-chrome-actions">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              class="browser-mode-pill"
+              data-ui="browser-preview-mode-trigger"
+              data-mode={dockMode()}
+              data-state={modePillState()}
+              aria-label={t("browser_preview.mode.label")}
+              title={t("browser_preview.mode.label")}
+              aria-haspopup="menu"
+              aria-expanded={modeMenuOpen()}
+              onClick={(event) => void openModeMenu(event.currentTarget)}
+            >
+              <span class="browser-mode-pill__dot" aria-hidden="true" />
+              <span class="browser-mode-pill__label">{modePillLabel()}</span>
+              <Icon name="chevron-down" size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              class="browser-preview-more-button"
+              data-ui="browser-preview-more-trigger"
+              title={t("browser_preview.more")}
+              aria-label={t("browser_preview.more")}
+              aria-haspopup="menu"
+              aria-expanded={browserMenuOpen()}
+              onClick={(event) => void openBrowserMenu(event.currentTarget)}
+            >
+              <Icon name="more-vertical" />
+            </Button>
           </div>
+        </div>
+        <Show when={live.agent()}>
+          {(agent) => <Button type="button" size="sm" tone="neutral" variant="outline" data-ui="browser-preview-agent-session-banner"
+            title={agent().title || agent().url} onClick={() => attachAgent(agent())}>
+            {t("browser_preview.live.view_agent")}
+          </Button>}
         </Show>
-        <Show when={bookmarks().length}>
+        <Show when={bookmarks().length > 0 && (stageKind() === "empty" || stageKind() === "web-iframe")}>
           <div class="browser-live-row browser-bookmarks" data-ui="browser-preview-bookmarks-bar">
             <For each={bookmarks()}>
               {(item) => <div class="browser-live-tab">
@@ -364,9 +286,16 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             </For>
           </div>
         </Show>
-        <Show when={isLive()}>
-          <BrowserLiveChrome live={live} hasConversation={live.belongsToConversation()}
-            isExtension={targetMode() === "extension"} realTabs={realTabs()} />
+        <Show when={isLive() && (live.state() || live.capture())}>
+          <BrowserLiveChrome
+            live={live}
+            hasConversation={live.belongsToConversation()}
+            isExtension={targetMode() === "extension"}
+            realTabs={realTabs()}
+            viewportBarOpen={viewportBarOpen()}
+            onToggleViewportBar={() => setViewportBarOpen((open) => !open)}
+            onDisconnect={() => live.disconnect()}
+          />
         </Show>
         <Switch>
           <Match when={addressFeedback()?.key === "use_external"}>
@@ -387,7 +316,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
         </Show>
       </div>
 
-      <Show when={stageKind() === "web-iframe" || (isLive() && live.state())}>
+      <Show when={viewportBarOpen() && (stageKind() === "web-iframe" || (isLive() && live.state()))}>
         <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
           <SegmentedControl<WebEmbedViewportPresetID | "custom">
             size="sm"
@@ -520,8 +449,67 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           }
         >
           <Match when={stageKind() === "extension"}>
-            <BrowserExtensionCard variant="dock" monitor={extension} onConnect={connectRealBrowser}
-              onConnectNative={connectNativeRemoteBrowser} onConnectTab={(id) => connectRealBrowser(id)} />
+            <BrowserExtensionCard
+              variant="dock"
+              hideHeader
+              initialMethod={realSetupMethod()}
+              monitor={extension}
+              onConnect={connectRealBrowser}
+              onConnectNative={() => connectNativeRemoteBrowser()}
+              onConnectTab={(id) => connectRealBrowser(id)}
+              onFallbackIsolated={fallbackToIsolated}
+            />
+          </Match>
+          <Match when={stageKind() === "live-connecting"}>
+            <div class="browser-live-state-card" data-status="loading" data-ui="browser-live-connecting" role="status" aria-live="polite">
+              <span class="card__spinner" aria-hidden="true" />
+              <strong>
+                {isRealBrowser()
+                  ? t("browser_preview.live.connecting_real", { browser: nativeBrowserName() })
+                  : t("browser_preview.live.connecting_isolated")}
+              </strong>
+              <Show when={targetMode() === "remote_debugging"}>
+                <p>{t("browser_preview.live.allow_prompt_hint", { browser: nativeBrowserName() })}</p>
+              </Show>
+              <div class="browser-live-state-card__actions">
+                <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-cancel-btn" onClick={cancelLiveConnection}>
+                  {t("common.cancel")}
+                </Button>
+                <Show when={isRealBrowser()}>
+                  <Button type="button" size="sm" variant="ghost" tone="neutral" data-ui="browser-live-connecting-fallback-btn" onClick={fallbackToIsolated}>
+                    {t("browser_extension.fallback_isolated")}
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          </Match>
+          <Match when={stageKind() === "live-error"}>
+            <div class="browser-live-state-card" data-status="failed" data-ui="browser-live-error" role="alert">
+              <Icon name="status-failed" size="medium" />
+              <strong>
+                {t(isRealBrowser() ? "browser_preview.live.error_real_title" : "browser_preview.live.error_isolated_title")}
+              </strong>
+              <code class="browser-live-state-card__detail">{live.error()}</code>
+              <div class="browser-live-state-card__actions">
+                <Button type="button" size="sm" variant="solid" tone="accent" data-ui="browser-live-retry-btn" onClick={retryLiveConnection}>
+                  <Icon name="refresh" size="compact" />
+                  {t("browser_preview.live.retry_connect")}
+                </Button>
+                <Show when={isRealBrowser()}>
+                  <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-error-fallback-isolated" onClick={fallbackToIsolated}>
+                    {t("browser_extension.fallback_isolated")}
+                  </Button>
+                </Show>
+                <Show when={targetMode() === "remote_debugging"}>
+                  <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-error-fallback-plugin" onClick={fallbackToExtensionSetup}>
+                    {t("browser_preview.live.use_plugin")}
+                  </Button>
+                </Show>
+                <Button type="button" size="sm" variant="ghost" tone="neutral" data-ui="browser-live-error-dismiss" onClick={dismissLiveError}>
+                  {t("browser_preview.live.back_setup")}
+                </Button>
+              </div>
+            </div>
           </Match>
           <Match when={stageKind() === "live"}>
             <BrowserLiveCanvas live={live} />

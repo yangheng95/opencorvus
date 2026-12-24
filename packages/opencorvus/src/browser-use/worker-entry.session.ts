@@ -81,7 +81,7 @@ async function handleSession(
   rawParams: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, ...publicParams } = rawParams
+  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, _trustedLoopbackOrigins, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
   const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
   const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
@@ -247,6 +247,13 @@ async function handleSession(
   }
 
   if (params.action === "new_tab") {
+    if (session.networkPolicy && Array.isArray(_trustedLoopbackOrigins)) {
+      const merged = new Set(session.networkPolicy.trusted_loopback_origins ?? [])
+      for (const origin of _trustedLoopbackOrigins) {
+        if (typeof origin === "string" && origin.trim()) merged.add(origin)
+      }
+      session.networkPolicy.trusted_loopback_origins = [...merged]
+    }
     return openTab(session, params, signal)
   }
 

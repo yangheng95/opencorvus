@@ -15,7 +15,7 @@ export function createBrowserPreviewPanelController(
   const navigation = createBrowserNavigation(props, intent, evidence, native, capture.evidenceForDisplay)
   native.observeNativeSurface()
 
-  const { browserMenuOpen, browserMenuError, setBrowserMenuError } = intent
+  const { browserMenuOpen, modeMenuOpen, browserMenuError, setBrowserMenuError } = intent
   const {
     panelActive, browserEngine, isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl,
     webEmbedHostMode, activeWebPreviewUrl, refetchWebProbe, acceptedWebProbe, currentLatestEvidenceError,
@@ -28,15 +28,17 @@ export function createBrowserPreviewPanelController(
   const { evidenceForDisplay, currentCaptureImage, currentCaptureImageError } = capture
   const {
     addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening,
-    setAddressFeedback, addressFeedback, targetMode, extension, extensionReady, isRealBrowser, realTabs,
+    setAddressFeedback, addressFeedback, targetMode, dockMode, nativeBrowserName, extension, extensionReady,
+    isRealBrowser, realTabs, realSetupMethod, viewportBarOpen, setViewportBarOpen,
     live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
-    shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-    connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
-    resetWebZoom, webZoomPercentLabel, webCardUrlCopy, stageKind, canNavigateBack, canNavigateForward,
-    navigatePreview, pageTitle, displayedAddress, chromeUrlCopy, addressNavigationSupported,
-    addressActionBusy, addressInputAvailable, addressNavigationAvailable, addressExternalOpenAvailable,
-    readAddressInput, requestAddressNavigation, openExternalUrl, openAddressInDefaultBrowser,
-    openBrowserMenu,
+    shownViewport, commitDimension, rotateViewport, switchEngine, selectDockMode, attachAgent,
+    connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection,
+    fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
+    quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
+    stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
+    chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
+    addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
+    openExternalUrl, openAddressInDefaultBrowser, openModeMenu, openBrowserMenu,
   } = navigation
 
   return {
@@ -44,11 +46,13 @@ export function createBrowserPreviewPanelController(
       nativePreviewError, nativePreviewCleanupError, nativePreviewSyncing, nodeSelectionEnabled, panelActive,
       browserEngine, isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl, addressDraft,
       setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening, setAddressFeedback,
-      addressFeedback, browserMenuOpen, browserMenuError, setBrowserMenuError, targetMode, extension, extensionReady,
-      isRealBrowser, realTabs, live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated,
-      resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-      connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
-      resetWebZoom,
+      addressFeedback, browserMenuOpen, modeMenuOpen, browserMenuError, setBrowserMenuError, targetMode, dockMode,
+      nativeBrowserName, extension, extensionReady, isRealBrowser, realTabs, realSetupMethod, viewportBarOpen,
+      setViewportBarOpen, live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated,
+      resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine, selectDockMode, attachAgent,
+      connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection,
+      fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts, quickUrlEntries,
+      selectViewportPreset, adjustWebZoom, resetWebZoom,
     },
     preview: {
       webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, refetchWebProbe, acceptedWebProbe, webCardUrlCopy,
@@ -60,7 +64,7 @@ export function createBrowserPreviewPanelController(
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
       chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
       addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
-      openExternalUrl, openAddressInDefaultBrowser, openBrowserMenu,
+      openExternalUrl, openAddressInDefaultBrowser, openModeMenu, openBrowserMenu,
     },
     refs: {
       get panelElement() { return native.refs.panelElement },

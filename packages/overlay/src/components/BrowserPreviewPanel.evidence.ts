@@ -32,7 +32,8 @@ export function createBrowserEvidence(
   )
   const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
   const browserEngine = createMemo<"embed" | "live">(() =>
-    chosenEngine() ?? (configuredBrowserMode() === "extension" ? "live" : "embed"),
+    chosenEngine() ??
+    (configuredBrowserMode() === "extension" || configuredBrowserMode() === "remote_debugging" ? "live" : "embed"),
   )
   const setBrowserEngine = (next: "embed" | "live") => setChosenEngine(next)
   const isLive = () => browserEngine() === "live"

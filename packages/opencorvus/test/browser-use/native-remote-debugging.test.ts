@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test"
+import crypto from "node:crypto"
 import fs from "node:fs/promises"
+import http from "node:http"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { BrowserRuntime } from "../../src/browser/runtime"
+import { connectLoopbackWebSocket, openNativeRemoteDebuggingBridge } from "../../src/browser/runtime/native-cdp-bridge"
 import { BrowserModeSchema } from "../../src/browser-use/protocol"
 import { Server } from "../../src/server/server"
 
@@ -27,7 +30,7 @@ function closeTcpServer(server: net.Server): Promise<void> {
   return new Promise((resolve) => server.close(() => resolve()))
 }
 
-test("parseDevToolsActivePort parses Chrome 144+ WebSocket paths and rejects malformed content", () => {
+test("parseDevToolsActivePort parses Chrome 144+ 1-line and 2-line formats and rejects malformed content", () => {
   expect(BrowserRuntime.parseDevToolsActivePort("9222\n/devtools/browser/5b7a-1234_xy\n")).toEqual({
     port: 9222,
     browserPath: "/devtools/browser/5b7a-1234_xy",
@@ -38,22 +41,33 @@ test("parseDevToolsActivePort parses Chrome 144+ WebSocket paths and rejects mal
     browserPath: "/devtools/browser",
     endpointURL: "ws://127.0.0.1:9333/devtools/browser",
   })
+  expect(BrowserRuntime.parseDevToolsActivePort("9444\n", "[::1]")).toEqual({
+    port: 9444,
+    browserPath: "/devtools/browser",
+    endpointURL: "ws://[::1]:9444/devtools/browser",
+  })
   expect(BrowserRuntime.parseDevToolsActivePort("0\n/devtools/browser/abc")).toBeUndefined()
   expect(BrowserRuntime.parseDevToolsActivePort("9222\n/json/version")).toBeUndefined()
   expect(BrowserRuntime.parseDevToolsActivePort("9222\n/devtools/browser/abc\nextra")).toBeUndefined()
 })
 
-test("resolveDefaultBrowserUserDataDirs maps Chrome, Edge, Brave, and Chromium across platforms and env override", () => {
+test("resolveDefaultBrowserUserDataDirs maps Chrome/Edge channels, Brave, and Chromium across platforms and env override", () => {
   const win = BrowserRuntime.resolveDefaultBrowserUserDataDirs({
     platform: "win32",
     env: { LOCALAPPDATA: "C:\\Users\\demo\\AppData\\Local" },
     homeDir: "C:\\Users\\demo",
   })
-  expect(win.map((item) => [item.id, item.inspectUrl, item.userDataDir])).toEqual([
-    ["chrome", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Google\\Chrome\\User Data"],
-    ["edge", "edge://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Microsoft\\Edge\\User Data"],
-    ["brave", "brave://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data"],
-    ["chromium", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Chromium\\User Data"],
+  expect(win.map((item) => [item.id, item.name, item.inspectUrl, item.userDataDir])).toEqual([
+    ["chrome", "Google Chrome", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Google\\Chrome\\User Data"],
+    ["chrome", "Google Chrome Beta", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Google\\Chrome Beta\\User Data"],
+    ["chrome", "Google Chrome Dev", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Google\\Chrome Dev\\User Data"],
+    ["chrome", "Google Chrome Canary", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Google\\Chrome SxS\\User Data"],
+    ["edge", "Microsoft Edge", "edge://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Microsoft\\Edge\\User Data"],
+    ["edge", "Microsoft Edge Beta", "edge://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Microsoft\\Edge Beta\\User Data"],
+    ["edge", "Microsoft Edge Dev", "edge://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Microsoft\\Edge Dev\\User Data"],
+    ["edge", "Microsoft Edge Canary", "edge://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Microsoft\\Edge SxS\\User Data"],
+    ["brave", "Brave", "brave://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data"],
+    ["chromium", "Chromium", "chrome://inspect/#remote-debugging", "C:\\Users\\demo\\AppData\\Local\\Chromium\\User Data"],
   ])
 
   const mac = BrowserRuntime.resolveDefaultBrowserUserDataDirs({
@@ -63,7 +77,13 @@ test("resolveDefaultBrowserUserDataDirs maps Chrome, Edge, Brave, and Chromium a
   })
   expect(mac.map((item) => [item.id, item.userDataDir])).toEqual([
     ["chrome", "/Users/demo/Library/Application Support/Google/Chrome"],
+    ["chrome", "/Users/demo/Library/Application Support/Google/Chrome Beta"],
+    ["chrome", "/Users/demo/Library/Application Support/Google/Chrome Dev"],
+    ["chrome", "/Users/demo/Library/Application Support/Google/Chrome Canary"],
     ["edge", "/Users/demo/Library/Application Support/Microsoft Edge"],
+    ["edge", "/Users/demo/Library/Application Support/Microsoft Edge Beta"],
+    ["edge", "/Users/demo/Library/Application Support/Microsoft Edge Dev"],
+    ["edge", "/Users/demo/Library/Application Support/Microsoft Edge Canary"],
     ["brave", "/Users/demo/Library/Application Support/BraveSoftware/Brave-Browser"],
     ["chromium", "/Users/demo/Library/Application Support/Chromium"],
   ])
@@ -75,7 +95,11 @@ test("resolveDefaultBrowserUserDataDirs maps Chrome, Edge, Brave, and Chromium a
   })
   expect(linux.map((item) => [item.id, item.userDataDir])).toEqual([
     ["chrome", "/home/demo/.xdg/google-chrome"],
+    ["chrome", "/home/demo/.xdg/google-chrome-beta"],
+    ["chrome", "/home/demo/.xdg/google-chrome-unstable"],
     ["edge", "/home/demo/.xdg/microsoft-edge"],
+    ["edge", "/home/demo/.xdg/microsoft-edge-beta"],
+    ["edge", "/home/demo/.xdg/microsoft-edge-dev"],
     ["brave", "/home/demo/.xdg/BraveSoftware/Brave-Browser"],
     ["chromium", "/home/demo/.xdg/chromium"],
   ])
@@ -176,5 +200,168 @@ test("discoverNativeRemoteDebugging distinguishes live TCP listeners from stale 
     await server.stop(true)
     await closeTcpServer(live.server)
     await fs.rm(tempRoot, { recursive: true, force: true })
+  }
+})
+
+function encodeServerWsTextFrame(text: string): Buffer {
+  const payload = Buffer.from(text, "utf8")
+  if (payload.length < 126) return Buffer.concat([Buffer.from([0x81, payload.length]), payload])
+  const header = Buffer.alloc(4)
+  header[0] = 0x81
+  header[1] = 126
+  header.writeUInt16BE(payload.length, 2)
+  return Buffer.concat([header, payload])
+}
+
+function startMockCdpServer(
+  handler: (msg: Record<string, unknown>, send: (payload: Record<string, unknown>) => void, closeSocket: () => void) => void,
+): Promise<{ endpointURL: string; close: () => Promise<void> }> {
+  const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+  const server = http.createServer((_req, res) => {
+    res.writeHead(404)
+    res.end()
+  })
+  const sockets = new Set<net.Socket>()
+  server.on("upgrade", (req, socket: net.Socket, head) => {
+    sockets.add(socket)
+    const key = req.headers["sec-websocket-key"]
+    const accept = crypto.createHash("sha1").update(String(key) + WS_GUID).digest("base64")
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    )
+    let buf = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0)
+    const send = (payload: Record<string, unknown>) => {
+      if (!socket.destroyed) socket.write(encodeServerWsTextFrame(JSON.stringify(payload)))
+    }
+    const closeSocket = () => {
+      if (!socket.destroyed) socket.end()
+    }
+    const drain = () => {
+      while (buf.length >= 2) {
+        const opcode = buf[0]! & 0x0f
+        const masked = (buf[1]! & 0x80) !== 0
+        let len = buf[1]! & 0x7f
+        let offset = 2
+        if (len === 126) {
+          if (buf.length < 4) return
+          len = buf.readUInt16BE(2)
+          offset = 4
+        }
+        const maskLen = masked ? 4 : 0
+        if (buf.length < offset + maskLen + len) return
+        const mask = masked ? buf.subarray(offset, offset + 4) : undefined
+        const payload = Buffer.from(buf.subarray(offset + maskLen, offset + maskLen + len))
+        buf = buf.subarray(offset + maskLen + len)
+        if (mask) {
+          for (let i = 0; i < payload.length; i++) payload[i] = payload[i]! ^ mask[i & 3]!
+        }
+        if (opcode === 0x8) {
+          socket.end()
+          return
+        }
+        if (opcode === 0x1) handler(JSON.parse(payload.toString("utf8")), send, closeSocket)
+      }
+    }
+    socket.on("data", (chunk: Buffer) => {
+      buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk])
+      drain()
+    })
+    socket.once("close", () => sockets.delete(socket))
+  })
+  return new Promise((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address()
+      if (!addr || typeof addr === "string") {
+        server.close()
+        reject(new Error("Expected IPv4 address"))
+        return
+      }
+      resolve({
+        endpointURL: `ws://127.0.0.1:${addr.port}/devtools/browser/mock-id`,
+        close: async () => {
+          for (const socket of sockets) socket.destroy()
+          await new Promise<void>((done) => server.close(() => done()))
+        },
+      })
+    })
+  })
+}
+
+test("openNativeRemoteDebuggingBridge isolates created targets and popups from pre-existing tabs and surfaces approval errors", async () => {
+  await expect(connectLoopbackWebSocket("ws://example.com:9222/devtools/browser/abc")).rejects.toThrow(/loopback/)
+
+  const upstreamMethods: string[] = []
+  const cdp = await startMockCdpServer((msg, send) => {
+    const id = msg.id as number | undefined
+    const method = msg.method as string | undefined
+    if (method) upstreamMethods.push(method)
+    if (method === "Browser.getVersion") {
+      send({ id, result: { product: "Chrome/159.0.0.0" } })
+      return
+    }
+    if (method === "Target.setDiscoverTargets") {
+      send({ id, result: {} })
+      send({ method: "Target.targetCreated", params: { targetInfo: { targetId: "existing-frozen-tab", type: "page" } } })
+      return
+    }
+    if (method === "Target.createTarget") {
+      send({ id, result: { targetId: "owned-tab-1" } })
+      return
+    }
+    if (method === "Target.attachToTarget") {
+      const targetId = (msg.params as { targetId: string }).targetId
+      const sessionId = `session-${targetId}`
+      send({ method: "Target.attachedToTarget", params: { sessionId, targetInfo: { targetId, type: "page" }, waitingForDebugger: false } })
+      send({ id, result: { sessionId } })
+      if (targetId === "owned-tab-1") {
+        // Emit one unrelated user tab and one popup opened by owned-tab-1.
+        send({ method: "Target.targetCreated", params: { targetInfo: { targetId: "user-tab-2", type: "page" } } })
+        send({ method: "Target.targetCreated", params: { targetInfo: { targetId: "owned-popup-1", openerId: "owned-tab-1", type: "page" } } })
+      }
+      return
+    }
+    if (typeof id === "number") send({ id, result: {} })
+  })
+
+  try {
+    const bridge = await openNativeRemoteDebuggingBridge({ endpointURL: cdp.endpointURL, timeoutMs: 5_000 })
+    expect(bridge.browserProduct).toBe("Chrome/159.0.0.0")
+    const client = await connectLoopbackWebSocket(bridge.endpointURL, 5_000)
+    const received: Array<Record<string, unknown>> = []
+    client.onMessage = (raw) => received.push(JSON.parse(raw))
+
+    // Browser-level Target.setAutoAttach is answered locally without reaching upstream.
+    client.send(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } }))
+    await Bun.sleep(40)
+    expect(received).toContainEqual({ id: 1, result: {} })
+    expect(upstreamMethods).toEqual(["Browser.getVersion", "Target.setDiscoverTargets"])
+
+    // Creating a target attaches the owned tab and its popup, while ignoring existing/unrelated tabs.
+    client.send(JSON.stringify({ id: 2, method: "Target.createTarget", params: { url: "about:blank" } }))
+    await Bun.sleep(80)
+    const attachedTargets = received
+      .filter((item) => item.method === "Target.attachedToTarget")
+      .map((item) => ((item.params as Record<string, unknown>).targetInfo as Record<string, unknown>).targetId)
+    expect(attachedTargets).toEqual(["owned-tab-1", "owned-popup-1"])
+    expect(received).toContainEqual({ id: 2, result: { targetId: "owned-tab-1" } })
+
+    client.close()
+    await bridge.close()
+  } finally {
+    await cdp.close()
+  }
+
+  // Closing upstream before Browser.getVersion resolves surfaces an actionable approval diagnostic.
+  const denied = await startMockCdpServer((msg, _send, closeSocket) => {
+    if (msg.method === "Browser.getVersion") closeSocket()
+  })
+  try {
+    await expect(openNativeRemoteDebuggingBridge({ endpointURL: denied.endpointURL, timeoutMs: 3_000 })).rejects.toThrow(
+      /Allow remote debugging/i,
+    )
+  } finally {
+    await denied.close()
   }
 })

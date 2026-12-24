@@ -45,6 +45,14 @@
   border-top: var(--oc-border-width) solid var(--border);
 }
 
+.native-menu-group[data-layout="menu"] .native-menu-group__heading {
+  display: block;
+  padding: var(--ui-gap-3xs) var(--ui-gap-md) var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .native-menu-group__items {
   display: flex;
   flex-direction: column;
@@ -66,6 +74,10 @@
   background: transparent;
   text-align: start;
   cursor: default;
+}
+
+.native-menu-item[data-has-icon="false"] {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .native-menu-item:is(:hover, :focus-visible) {
@@ -103,6 +115,11 @@
 .native-menu-item__description {
   color: var(--text-muted);
   font-size: var(--ui-font-secondary);
+}
+
+.native-menu-shell[data-variant="compact-list"] .native-menu-item__description {
+  white-space: normal;
+  line-height: var(--ui-line-height-normal);
 }
 
 .native-menu-item__check {

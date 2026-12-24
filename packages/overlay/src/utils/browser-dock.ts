@@ -33,3 +33,51 @@ export function browserDockOpenInput(
     ...(input.browserTabId === undefined ? {} : { browserTabId: input.browserTabId }),
   }
 }
+
+export type BrowserDockBucket = "isolated" | "real"
+export type BrowserDockMode = "embed" | "isolated" | "real"
+export type BrowserRealTransport = "remote_debugging" | "extension"
+export type BrowserLiveStageKind = "live" | "live-connecting" | "live-error" | "extension" | "empty"
+
+/**
+ * Resolves the concrete live browser transport for a user-selected dock bucket.
+ * Choosing "real" never locks onto an unready transport when the other real
+ * browser path becomes ready.
+ */
+export function resolveDockTargetMode(input: {
+  bucket: BrowserDockBucket
+  configuredMode?: string
+  preferredReal?: BrowserRealTransport
+  nativeRemoteReady: boolean
+  extensionConnected: boolean
+}): "isolated" | BrowserRealTransport {
+  if (input.bucket === "isolated") return "isolated"
+  if (input.preferredReal === "extension" && input.extensionConnected) return "extension"
+  if (input.preferredReal === "remote_debugging" && input.nativeRemoteReady) return "remote_debugging"
+  if (input.configuredMode === "remote_debugging" && input.nativeRemoteReady) return "remote_debugging"
+  if (input.configuredMode === "extension" && input.extensionConnected) return "extension"
+  if (input.nativeRemoteReady) return "remote_debugging"
+  if (input.extensionConnected) return "extension"
+  if (input.preferredReal) return input.preferredReal
+  return input.configuredMode === "extension" ? "extension" : "remote_debugging"
+}
+
+/**
+ * Explicit stage display priority for live browser modes:
+ * 1. Connected live stream (`live`)
+ * 2. Active connection handshake (`live-connecting`)
+ * 3. Actionable failure with retry & fallback (`live-error`)
+ * 4. Real browser setup / one-click connect (`extension`)
+ * 5. Empty quick-URL landing (`empty`)
+ */
+export function resolveLiveDockStage(input: {
+  hasState: boolean
+  opening: boolean
+  hasError: boolean
+  bucket: BrowserDockBucket
+}): BrowserLiveStageKind {
+  if (input.hasState) return "live"
+  if (input.opening) return "live-connecting"
+  if (input.hasError) return "live-error"
+  return input.bucket === "real" ? "extension" : "empty"
+}
