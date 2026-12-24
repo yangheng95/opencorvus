@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 0.3.8 正式版发布](2026-12-24-release-0.3.8.md)
 - [数据库升级防卡死、声明式派生自愈与用户友好恢复体系架构改造方案（Astra 分里程碑实施与验收）](2026-12-24-database-upgrade-resilience-and-recovery-astra.md)
 - [官网 Demo 全面替换为多领域真实自进化（RSI）视频演示方案](2026-12-23-website-rsi-domain-demos.md)
 - [OpenCorvus 自进化（RSI）二期根因修复方案：大规模吞吐、大候选审查闭环、生命周期治理与跨端一致性（Wave 2）](2026-12-23-rsi-wave2-scalability-reliability-review-fixes.md)

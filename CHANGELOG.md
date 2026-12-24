@@ -4,6 +4,64 @@
 
 ## 未发布
 
+## 0.3.8 - 2026-12-24
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.8 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.7 或更早的第二代数据库（OCV2）版本升级时（包括此前因缺少非唯一查询索引而受阻的 v20 至 v26 数据库），应用会自动备份原库、补齐可重建的查询索引/视图/触发器并平滑完成升级，原有会话、任务与产物全部保留。
+- 从 0.1.63、0.2.0beta 或更早版本升级前，请先备份数据目录并保留旧版。应用会将旧库归档到 `legacy-backups/` 并创建空库，历史会话不会自动导入。
+
+#### 新增
+
+- 新增只读数据库健康诊断命令 `opencorvus db doctor` 与非破坏性修复升级命令 `opencorvus db repair`（支持 `--rebuild-fts` 重建全部全文检索索引）。
+- 桌面端启动页新增实时数据库升级阶段进度展示（备份、逐版本迁移、结构与索引检查、完整性校验），以及按故障类型区分的双语恢复卡片（进程占用、版本超前、升级受阻、读写异常、启动超时）。
+- 桌面端失败恢复卡片新增“打开备份目录”与需二次确认的“归档旧库并全新启动”入口：归档仅将原库及日志原样移动至 `recovery-backups/`，不删除用户数据。
+
+#### 调整
+
+- 将 SQLite 数据库结构校验拆分为权威对象（表、列、唯一索引）与可声明式自愈对象（非唯一查询索引、视图、触发器），派生查询索引差异可在启动与升级时自动修复；同时缓存目标结构快照并跳过冷启动冗余内存重放以缩短启动耗时。
+- 桌面监管器在数据库备份与迁移活跃期间由固定 30 秒超时改为动态看门狗（空闲 30 秒、活跃数据库阶段单步 180 秒、总计上限 600 秒）；升级独占锁超时临时提升至 15 秒，允许回滚日志模式数据库（含从备份恢复的文件）安全切入 WAL 模式后完成升级，并按升级标签将 `migration-backups/` 限制为保留最新 2 份以防止磁盘堆积。
+- 主窗口已展示启动恢复卡片时不再重复弹出原生系统错误框与通知；`overlay-startup.log` 超过 512 KiB 自动轮转至 `overlay-startup.prev.log`。
+- 将依赖覆盖中的 `axios` 更新至 `1.23.0`，修复安全公告 `GHSA-26pv-57r2-4g6r`。
+
+#### 修复
+
+- 修复从较早 OCV2 版本（如缺少新增查询索引的 v20）升级时反复回滚失败的问题，以及回滚日志模式旧库重建后立即执行检查点触发锁冲突的问题。
+- 修复 Windows 下后端更新启动回执与桌面监管器高频轮询并发导致的共享冲突（`EPERM`/`EACCES`/`EBUSY` 与文件共享锁），避免打断正在升级或刚监听成功的服务。
+- 修复独占锁争用时迁移清理误报为 `SCHEMA_MIGRATION_FAILED` 并额外等待 15 秒的问题；升级期间发生只读、磁盘空间或 I/O 等物理存储异常时保留真实 SQLite 错误码与备份路径，为锁占用诊断补全数据库路径，在安全归档中一并移动 `opencorvus.db-journal`，为同版本大修补发校验心跳，并清理失败启动页隐藏状态的无障碍朗读残留。
+- 修复执行胶囊对大型工作区计算 SHA-256 树摘要时内存占用过高的问题，改为 `O(256 KiB)` 固定分块流式计算。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.8 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.7 or an earlier OCV2 release—including databases previously blocked by missing non-unique query indexes between versions 20 and 26—now automatically backs up the database, heals reconcilable indexes, views, and triggers, and completes the upgrade while preserving existing sessions, tasks, and artifacts.
+- If you are upgrading from 0.1.63, 0.2.0beta, or earlier, back up your data directory and keep the previous version. The app archives the legacy database in `legacy-backups/` and starts with an empty database; earlier sessions are not imported automatically.
+
+#### Added
+
+- Added `opencorvus db doctor` for read-only database health and schema diagnostics, and `opencorvus db repair` (with `--rebuild-fts`) for non-destructive upgrades and index repairs.
+- Added live startup and database migration stage progress on the desktop splash screen (backup, per-version upgrade step, schema check, integrity verification) along with structured bilingual recovery cards for locked databases, newer versions, blocked migrations, read/write failures, and startup timeouts.
+- Added an "Open backups" action and a confirmation-gated "Archive and start fresh" recovery flow that moves database files intact into `recovery-backups/` without deleting user data.
+
+#### Changed
+
+- Split SQLite schema verification into authoritative objects (tables, columns, unique indexes) and reconcilable declarative objects (non-unique indexes, views, triggers) so derived index drift self-heals during startup and upgrades; cached the target schema snapshot and skipped redundant cold-start memory replays.
+- Replaced the fixed 30-second startup readiness limit during active database migrations with a dynamic watchdog (30s idle, 180s per active database stage, 600s total cap), raised the temporary upgrade lock timeout to 15 seconds, automatically transitioned rollback-journal databases (including restored backups) into WAL mode before upgrading, and capped `migration-backups/` retention to the latest 2 snapshots per upgrade tag.
+- Suppressed duplicate native OS error dialogs and notifications when the in-window recovery screen is already visible, and rotated `overlay-startup.log` at 512 KiB into `overlay-startup.prev.log`.
+- Updated the `axios` dependency override to `1.23.0` to resolve security advisory `GHSA-26pv-57r2-4g6r`.
+
+#### Fixed
+
+- Fixed repeated upgrade rollbacks from earlier OCV2 versions (such as v20 databases missing newly added non-unique query indexes) and fixed rollback-mode legacy database rebuilds failing on immediate WAL checkpointing.
+- Fixed Windows concurrent startup-receipt replacement and polling sharing violations (`EPERM`/`EACCES`/`EBUSY` and file sharing locks) that could abort healthy startups or in-progress migrations.
+- Fixed exclusive-lock contention during upgrade cleanup being misclassified as `SCHEMA_MIGRATION_FAILED` or stalling an additional 15 seconds, preserved physical SQLite read-only/disk/I/O error codes alongside pre-upgrade backup paths, attached the database path to raw busy-lock diagnostics, included `opencorvus.db-journal` during database archival, emitted verification heartbeats after heavy current-version repairs, and cleared hidden status text from failed-screen accessibility descriptions.
+- Fixed high memory usage when computing SHA-256 tree digests for large execution-capsule workspaces by streaming files in bounded 256 KiB chunks.
+
 ## 0.3.7 - 2026-12-24
 
 ### zh-CN

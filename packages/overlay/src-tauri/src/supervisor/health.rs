@@ -246,7 +246,6 @@ fn read_startup_receipt(
     }
 }
 
-#[cfg(test)]
 pub(super) fn acknowledged(
     launch: &ManagedProcessOccurrence,
     expected: &OverlayServerInfo,
@@ -316,6 +315,7 @@ impl StartupActivity {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn wait_for_server_health(
     server: &Server,
     expected: OverlayServerInfo,
