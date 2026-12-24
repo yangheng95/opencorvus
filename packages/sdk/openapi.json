@@ -68070,6 +68070,20 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "authoritative": {
+                                "type": "string"
+                              },
+                              "authoritativeScope": {
+                                "enum": [
+                                  "builtin",
+                                  "canonical",
+                                  "project"
+                                ],
+                                "type": "string"
+                              },
+                              "detail": {
+                                "type": "string"
+                              },
                               "kind": {
                                 "enum": [
                                   "invalid_external_skill",
@@ -68084,10 +68098,35 @@
                                 ],
                                 "type": "string"
                               },
+                              "locations": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
                               "message": {
                                 "type": "string"
                               },
                               "path": {
+                                "type": "string"
+                              },
+                              "scanScope": {
+                                "enum": [
+                                  "project",
+                                  "global"
+                                ],
+                                "type": "string"
+                              },
+                              "skillName": {
+                                "type": "string"
+                              },
+                              "sourceKind": {
+                                "enum": [
+                                  "opencorvus",
+                                  "configured",
+                                  "configured_not_dir",
+                                  "remote"
+                                ],
                                 "type": "string"
                               }
                             },
@@ -109179,6 +109218,20 @@
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "authoritative": {
+                        "type": "string"
+                      },
+                      "authoritativeScope": {
+                        "enum": [
+                          "builtin",
+                          "canonical",
+                          "project"
+                        ],
+                        "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
                       "kind": {
                         "enum": [
                           "invalid_external_skill",
@@ -109193,10 +109246,35 @@
                         ],
                         "type": "string"
                       },
+                      "locations": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
                       "message": {
                         "type": "string"
                       },
                       "path": {
+                        "type": "string"
+                      },
+                      "scanScope": {
+                        "enum": [
+                          "project",
+                          "global"
+                        ],
+                        "type": "string"
+                      },
+                      "skillName": {
+                        "type": "string"
+                      },
+                      "sourceKind": {
+                        "enum": [
+                          "opencorvus",
+                          "configured",
+                          "configured_not_dir",
+                          "remote"
+                        ],
                         "type": "string"
                       }
                     },

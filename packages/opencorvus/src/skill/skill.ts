@@ -108,6 +108,13 @@ export namespace Skill {
       ]),
       path: z.string(),
       message: z.string(),
+      skillName: z.string().optional(),
+      locations: z.array(z.string()).optional(),
+      authoritative: z.string().optional(),
+      authoritativeScope: z.enum(["builtin", "canonical", "project"]).optional(),
+      scanScope: z.enum(["project", "global"]).optional(),
+      sourceKind: z.enum(["opencorvus", "configured", "configured_not_dir", "remote"]).optional(),
+      detail: z.string().optional(),
     })
     .strict()
   export type Warning = z.infer<typeof Warning>
@@ -568,6 +575,7 @@ export namespace Skill {
           kind: "invalid_explicit_skill",
           path: invalidPath,
           message: `Explicit Skill at ${invalidPath} was ignored: ${detail}`,
+          detail,
         })
         return
       }
@@ -579,6 +587,8 @@ export namespace Skill {
           kind: "duplicate_explicit_skill",
           path: skill.location,
           message: `Explicit Skill name ${JSON.stringify(skill.name)} is duplicated by ${duplicateLocations.join(" and ")}. Every explicit definition was ignored.`,
+          skillName: skill.name,
+          locations: [...duplicateLocations],
         })
         return
       }
@@ -588,6 +598,9 @@ export namespace Skill {
           kind: "explicit_skill_shadowed",
           path: skill.location,
           message: `Explicit Skill ${JSON.stringify(skill.name)} at ${skill.location} was ignored because built-in Skill ${existing.location} is authoritative.`,
+          skillName: skill.name,
+          authoritative: existing.location,
+          authoritativeScope: "builtin",
         })
         return
       }
@@ -604,6 +617,8 @@ export namespace Skill {
           kind: "duplicate_explicit_skill",
           path: skill.location,
           message: `Explicit Skill name ${JSON.stringify(skill.name)} is duplicated by ${locations.join(" and ")}. Every explicit definition was ignored.`,
+          skillName: skill.name,
+          locations: [...locations],
         })
         return
       }
@@ -632,6 +647,7 @@ export namespace Skill {
           kind: "invalid_external_skill",
           path: invalidPath,
           message: `Automatically discovered Skill at ${invalidPath} was ignored: ${detail}`,
+          detail,
         })
         return undefined
       }
@@ -659,6 +675,8 @@ export namespace Skill {
           kind: "external_skill_scan_failed",
           path: root,
           message: `Automatic ${scope} Skill discovery at ${root} was ignored: ${detail}`,
+          scanScope: scope,
+          detail,
         })
         return
       }
@@ -686,10 +704,13 @@ export namespace Skill {
           }),
         )
       } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
         warn({
           kind: "explicit_skill_scan_failed",
           path: dir,
-          message: `Explicit OpenCorvus Skill discovery at ${dir} was ignored: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Explicit OpenCorvus Skill discovery at ${dir} was ignored: ${detail}`,
+          sourceKind: "opencorvus",
+          detail,
         })
         continue
       }
@@ -708,6 +729,7 @@ export namespace Skill {
           kind: "explicit_skill_scan_failed",
           path: resolved,
           message: `Configured Skill path was ignored because it is not a directory: ${resolved}`,
+          sourceKind: "configured_not_dir",
         })
         continue
       }
@@ -723,10 +745,13 @@ export namespace Skill {
           }),
         )
       } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
         warn({
           kind: "explicit_skill_scan_failed",
           path: resolved,
-          message: `Configured Skill discovery at ${resolved} was ignored: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Configured Skill discovery at ${resolved} was ignored: ${detail}`,
+          sourceKind: "configured",
+          detail,
         })
         continue
       }
@@ -749,10 +774,13 @@ export namespace Skill {
           ),
         )
       } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
         warn({
           kind: "skill_source_failed",
           path: url,
-          message: `Remote Skill source ${url} was ignored: ${error instanceof Error ? error.message : String(error)}`,
+          message: `Remote Skill source ${url} was ignored: ${detail}`,
+          sourceKind: "remote",
+          detail,
         })
         continue
       }
@@ -768,10 +796,13 @@ export namespace Skill {
             symlink: true,
           })
         } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error)
           warn({
             kind: "explicit_skill_scan_failed",
             path: dir,
-            message: `Remote Skill directory ${dir} was ignored: ${error instanceof Error ? error.message : String(error)}`,
+            message: `Remote Skill directory ${dir} was ignored: ${detail}`,
+            sourceKind: "remote",
+            detail,
           })
           continue
         }
@@ -814,6 +845,8 @@ export namespace Skill {
           kind: "duplicate_external_skill",
           path: location,
           message: `Automatically discovered Skill name ${JSON.stringify(name)} is duplicated by ${locations.join(" and ")}. Every automatic definition in that scope was ignored.`,
+          skillName: name,
+          locations: [...locations],
         })
       }
 
@@ -827,6 +860,9 @@ export namespace Skill {
           kind: "external_skill_shadowed",
           path: location,
           message: `Automatically discovered Skill ${JSON.stringify(name)} at ${location} was ignored because ${source} Skill ${owner} is authoritative.`,
+          skillName: name,
+          authoritative: owner,
+          authoritativeScope: source,
         })
       }
       for (const name of new Set([...resolvedProject.keys(), ...resolvedGlobal.keys()])) {

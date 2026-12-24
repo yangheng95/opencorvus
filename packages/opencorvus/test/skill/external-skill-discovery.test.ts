@@ -296,11 +296,19 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
           expect.objectContaining({
             kind: "external_skill_shadowed",
             path: globalShadowed.filepath,
+            skillName: "team-linter",
+            authoritative: projectOverride.filepath,
+            authoritativeScope: "project",
           }),
         ])
 
         const duplicateWarnings = warnings.filter((w) => w.kind === "duplicate_external_skill")
         expect(duplicateWarnings).toHaveLength(1)
+        expect(duplicateWarnings[0]).toMatchObject({
+          kind: "duplicate_external_skill",
+          skillName: "divergent-skill",
+        })
+        expect(duplicateWarnings[0]?.locations).toEqual(expect.arrayContaining([conflictA.filepath, conflictB.filepath]))
         expect(duplicateWarnings[0]?.message).toContain(conflictA.filepath)
         expect(duplicateWarnings[0]?.message).toContain(conflictB.filepath)
       },

@@ -21008,6 +21008,9 @@ export type GlobalComposerReferencesResponses = {
     }
     skills: {
       issues: Array<{
+        authoritative?: string
+        authoritativeScope?: "builtin" | "canonical" | "project"
+        detail?: string
         kind:
           | "invalid_external_skill"
           | "duplicate_external_skill"
@@ -21018,8 +21021,12 @@ export type GlobalComposerReferencesResponses = {
           | "explicit_skill_shadowed"
           | "explicit_skill_scan_failed"
           | "skill_source_failed"
+        locations?: Array<string>
         message: string
         path: string
+        scanScope?: "project" | "global"
+        skillName?: string
+        sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
       }>
       skills: Array<{
         description: string
@@ -34993,6 +35000,9 @@ export type SkillIssuesResponses = {
    * Skill catalog issues
    */
   200: Array<{
+    authoritative?: string
+    authoritativeScope?: "builtin" | "canonical" | "project"
+    detail?: string
     kind:
       | "invalid_external_skill"
       | "duplicate_external_skill"
@@ -35003,8 +35013,12 @@ export type SkillIssuesResponses = {
       | "explicit_skill_shadowed"
       | "explicit_skill_scan_failed"
       | "skill_source_failed"
+    locations?: Array<string>
     message: string
     path: string
+    scanScope?: "project" | "global"
+    skillName?: string
+    sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
   }>
 }
 
