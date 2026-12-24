@@ -13,7 +13,7 @@ export function withPreparedRequest<T extends TurnStepAdapter>(adapter: T): T {
       return {
         ...prepared,
         async executeProviderStep(request) {
-          const maxOutputTokens = ProviderTransform.maxOutputTokens(input.turnConfig.model)
+          const maxOutputTokens = ProviderTransform.maxOutputTokens(input.turnConfig.model, input.turnConfig.config)
           const send = await request.beforeRequest({
             system: request.system,
             messages: request.modelMessages,

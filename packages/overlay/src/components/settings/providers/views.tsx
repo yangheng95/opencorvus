@@ -132,7 +132,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
     providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog, retryProviderInfo,
     handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formEnvKey,
-    formApiKey, formModels, modelIDs, edit, formApiValidation, apiInvalid, transportError, startAdd, startEdit, formProviderId,
+    formApiKey, formModels, modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiInvalid,
+    transportError, startAdd, startEdit, formProviderId,
     handleDiscoverModels, handleSave, apiKeyPlaceholder, handleDelete, closeProviderForm, providerEntries,
     catalogEntries, filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch,
     configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
@@ -800,41 +801,87 @@ export function ProvidersView(props: { controller: ProvidersController }) {
               <p class="provider-form-hint">{t("provider.form.model_test_hint")}</p>
               <div class="provider-model-list" role="group" aria-label={t("provider.form.model_protocols")}>
                 <For each={modelIDs()}>
-                  {(id) => (
-                    <div class="provider-model-row">
-                      <span class="provider-model-id" title={id}>{id}</span>
-                      <ProtocolSelect modelID={id} />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        tone="neutral"
-                        disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
-                        title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
-                        aria-label={t("provider.form.model_test", { id })}
-                        onClick={() => void handleTest(editing(), id)}
-                      >
-                        {t(testing().get(editing()) === id ? "provider.test.testing" : "provider.test.button")}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        tone="neutral"
-                        disabled={saving()}
-                        aria-label={t("provider.form.model_remove", { id })}
-                        title={t("provider.form.model_remove", { id })}
-                        onClick={() => edit.models(modelIDs().filter((item) => item !== id).join("\n"))}
-                      >
-                        <Icon name="close" size="compact" />
-                      </Button>
-                      <Show when={testResults().get(editing())?.targetModelID === id && testResults().get(editing())}>
-                        {(result) => <ConnectionFeedback observation={result()} />}
-                      </Show>
-                    </div>
-                  )}
+                  {(id) => {
+                    const limits = () => modelLimits().get(id) ?? { context: "", output: "" }
+                    const limitErr = () => modelLimitError()
+                    return (
+                      <div class="provider-model-row" data-testid={`provider-model-row-${id}`}>
+                        <span class="provider-model-id" title={id}>{id}</span>
+                        <ProtocolSelect modelID={id} />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
+                          title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
+                          aria-label={t("provider.form.model_test", { id })}
+                          onClick={() => void handleTest(editing(), id)}
+                        >
+                          {t(testing().get(editing()) === id ? "provider.test.testing" : "provider.test.button")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          tone="neutral"
+                          disabled={saving()}
+                          aria-label={t("provider.form.model_remove", { id })}
+                          title={t("provider.form.model_remove", { id })}
+                          onClick={() => edit.models(modelIDs().filter((item) => item !== id).join("\n"))}
+                        >
+                          <Icon name="close" size="compact" />
+                        </Button>
+                        <div class="provider-model-limits">
+                          <TextField.Root
+                            as="label"
+                            class="provider-model-limit-field"
+                            invalid={limitErr()?.modelID === id && limitErr()?.field === "context"}
+                          >
+                            <TextField.Label>{t("provider.form.model_limits_context")}</TextField.Label>
+                            <TextField.Input
+                              disabled={saving()}
+                              inputmode="numeric"
+                              aria-label={t("provider.form.model_limits_context_aria", { id })}
+                              placeholder={t("provider.form.model_limits_context_placeholder")}
+                              value={limits().context}
+                              data-testid={`provider-model-context-${id}`}
+                              onInput={(event) => edit.modelLimit(id, "context", event.currentTarget.value)}
+                            />
+                          </TextField.Root>
+                          <TextField.Root
+                            as="label"
+                            class="provider-model-limit-field"
+                            invalid={limitErr()?.modelID === id && limitErr()?.field === "output"}
+                          >
+                            <TextField.Label>{t("provider.form.model_limits_output")}</TextField.Label>
+                            <TextField.Input
+                              disabled={saving()}
+                              inputmode="numeric"
+                              aria-label={t("provider.form.model_limits_output_aria", { id })}
+                              placeholder={t("provider.form.model_limits_output_placeholder")}
+                              value={limits().output}
+                              data-testid={`provider-model-output-${id}`}
+                              onInput={(event) => edit.modelLimit(id, "output", event.currentTarget.value)}
+                            />
+                          </TextField.Root>
+                        </div>
+                        <Show when={testResults().get(editing())?.targetModelID === id && testResults().get(editing())}>
+                          {(result) => <ConnectionFeedback observation={result()} />}
+                        </Show>
+                      </div>
+                    )
+                  }}
                 </For>
               </div>
+            </Show>
+
+            <Show when={modelLimitError()}>
+              {(err) => (
+                <Feedback tone="error">
+                  {t(`provider.form.model_limits_invalid.${err().field}`, { id: err().modelID })}
+                </Feedback>
+              )}
             </Show>
 
             <Show when={formError()}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
@@ -849,7 +896,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 size="md"
                 tone="accent"
                 onClick={handleSave}
-                disabled={saving() || !formProviderId() || !formApiValidation().ok || !!transportError()}
+                disabled={saving() || !formProviderId() || !formApiValidation().ok || !!transportError() || !!modelLimitError()}
               >
                 {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
               </Button>

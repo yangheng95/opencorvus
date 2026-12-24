@@ -1453,6 +1453,22 @@ export type DiscordChannelConfig = {
   token?: string
 }
 
+export type DiscoverProviderModelsResult = {
+  count: number
+  error?: string
+  modelMetadata?: {
+    [key: string]: {
+      limit?: {
+        context?: number
+        input?: number
+        output?: number
+      }
+    }
+  }
+  models: Array<string>
+  ok: boolean
+}
+
 export type DiscoveredProject = {
   directory: string
   id?: string
@@ -5828,9 +5844,9 @@ export type ProviderConfig = {
             field: "reasoning_content" | "reasoning_details"
           }
       limit?: {
-        context: number
+        context?: number
         input?: number
-        output: number
+        output?: number
       }
       modalities?: {
         input: Array<"text" | "audio" | "image" | "video" | "pdf">
@@ -21454,12 +21470,7 @@ export type GlobalProvidersDiscoverModelsResponses = {
   /**
    * Discovered model identifiers
    */
-  200: {
-    count: number
-    error?: string
-    models: Array<string>
-    ok: boolean
-  }
+  200: DiscoverProviderModelsResult
 }
 
 export type GlobalProvidersDiscoverModelsResponse =
@@ -29306,12 +29317,7 @@ export type ProviderDiscoverModelsResponses = {
   /**
    * Discovered model IDs
    */
-  200: {
-    count: number
-    error?: string
-    models: Array<string>
-    ok: boolean
-  }
+  200: DiscoverProviderModelsResult
 }
 
 export type ProviderDiscoverModelsResponse = ProviderDiscoverModelsResponses[keyof ProviderDiscoverModelsResponses]

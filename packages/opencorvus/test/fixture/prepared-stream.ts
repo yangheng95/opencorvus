@@ -7,7 +7,7 @@ import { Config } from "../../src/config/config"
 export type LocalStream = (input: LLM.StreamInput) => Promise<LLM.StreamResult>
 
 function localPreparedRequest(input: LLM.StreamInput): LLM.PreparedRequest {
-  const maxOutputTokens = ProviderTransform.maxOutputTokens(input.model)
+  const maxOutputTokens = ProviderTransform.maxOutputTokens(input.model, input.config)
   return {
     system: input.system,
     messages: input.messages,

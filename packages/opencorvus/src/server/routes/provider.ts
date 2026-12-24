@@ -7,7 +7,12 @@ import { Config } from "../../config/config"
 import { publicProviderCatalog } from "../provider-catalog"
 import { Provider } from "../../provider/provider"
 import { ProviderDiscovery } from "../../provider/discovery"
-import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
+import {
+  discoverProviderModels,
+  DiscoverProviderModelsResult,
+  ProviderConnectionTestResult,
+  testProviderConnection,
+} from "../../provider/operations"
 import { ProviderAuth } from "../../provider/auth"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
@@ -279,14 +284,7 @@ export const ProviderRoutes = lazy(() =>
             description: "Discovered model IDs",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    ok: z.boolean(),
-                    models: z.array(z.string()),
-                    count: z.number(),
-                    error: z.string().optional(),
-                  }),
-                ),
+                schema: resolver(DiscoverProviderModelsResult),
               },
             },
           },

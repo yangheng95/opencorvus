@@ -765,7 +765,7 @@ export namespace Orchestrator {
           kind: "orchestrator",
           agentName: "orchestrator",
           finalMessage,
-          effectiveOutputLimit: ProviderTransform.maxOutputTokens(model),
+          effectiveOutputLimit: ProviderTransform.maxOutputTokens(model, schedulerConfig),
         })
         if (hardError) throw hardError
       }

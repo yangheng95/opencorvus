@@ -24,6 +24,7 @@ import {
 } from "../../../services/provider-mutation"
 import {
   applyProviderForm,
+  mergeDiscoveredProviderModelLimits,
   mergeDiscoveredProviderModels,
   modelTestTarget,
   ProviderFormApiError,
@@ -472,9 +473,10 @@ export function createProviderConnections() {
 
   // Form state for add/edit
   const {
-    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels, fields,
+    formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
+    setModelLimits, fields,
   } = createProviderFields(invalidateDiscovery)
-  const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, transportError } = fields
+  const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, transportError, modelLimitError } = fields
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
@@ -608,6 +610,9 @@ export function createProviderConnections() {
         return
       }
       setFormModels((existing) => mergeDiscoveredProviderModels(existing, result.models))
+      if (result.modelMetadata) {
+        setModelLimits((existing) => mergeDiscoveredProviderModelLimits(existing, result.modelMetadata))
+      }
       setDiscoveredModelCount(result.count)
     } catch (e) {
       if (ownsResponse()) setFormError(feedback("provider.form.discover.failed", formatErrorDetails(e)))
@@ -618,7 +623,7 @@ export function createProviderConnections() {
   }
 
   async function handleSave() {
-    if (saving() || transportError()) return
+    if (saving() || transportError() || modelLimitError()) return
     setFormError(null)
     setDiscoveredModelCount(null)
     const directory = formDirectory()

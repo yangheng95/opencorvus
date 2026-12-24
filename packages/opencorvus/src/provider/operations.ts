@@ -34,6 +34,32 @@ export type DiscoverProviderModelsInput = {
   protocol?: LanguageProtocol
 }
 
+export const DiscoveredProviderModelLimit = z
+  .object({
+    context: z.number().int().positive().optional(),
+    input: z.number().int().positive().optional(),
+    output: z.number().int().positive().optional(),
+  })
+  .strict()
+
+export const DiscoveredProviderModelMetadata = z
+  .object({
+    limit: DiscoveredProviderModelLimit.optional(),
+  })
+  .strict()
+
+export const DiscoverProviderModelsResult = z
+  .object({
+    ok: z.boolean(),
+    models: z.array(z.string()),
+    count: z.number(),
+    modelMetadata: z.record(z.string(), DiscoveredProviderModelMetadata).optional(),
+    error: z.string().optional(),
+  })
+  .meta({ ref: "DiscoverProviderModelsResult" })
+
+export type DiscoverProviderModelsResult = z.infer<typeof DiscoverProviderModelsResult>
+
 export type ProviderOperationResult<T> = {
   body: T
   status: 200 | 400
@@ -102,10 +128,62 @@ async function scopedLanguage(model: Provider.Model, scope: ProviderOperationSco
     : Provider.getLanguage(model, { config, requestContext })
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+function extractDiscoveredModelLimit(
+  record: Record<string, unknown>,
+  google: boolean,
+): z.infer<typeof DiscoveredProviderModelLimit> | undefined {
+  const limitObj = asRecord(record.limit)
+  const limitsObj = asRecord(record.limits)
+  const capabilitiesLimits = asRecord(asRecord(record.capabilities)?.limits)
+  const topProvider = asRecord(record.top_provider)
+
+  const context =
+    positiveInteger(record.loaded_context_length) ??
+    positiveInteger(record.context_length) ??
+    positiveInteger(record.max_context_length) ??
+    positiveInteger(record.max_model_len) ??
+    positiveInteger(record.context_window) ??
+    positiveInteger(limitObj?.context) ??
+    positiveInteger(limitsObj?.max_context_window_tokens) ??
+    positiveInteger(capabilitiesLimits?.max_context_window_tokens) ??
+    positiveInteger(topProvider?.context_length) ??
+    (google ? positiveInteger(record.inputTokenLimit) : undefined)
+
+  const input =
+    positiveInteger(record.max_input_tokens) ??
+    positiveInteger(limitObj?.input) ??
+    positiveInteger(limitsObj?.max_prompt_tokens) ??
+    positiveInteger(capabilitiesLimits?.max_prompt_tokens)
+
+  const output =
+    positiveInteger(record.max_output_tokens) ??
+    positiveInteger(record.max_completion_tokens) ??
+    positiveInteger(limitObj?.output) ??
+    positiveInteger(limitsObj?.max_output_tokens) ??
+    positiveInteger(capabilitiesLimits?.max_output_tokens) ??
+    positiveInteger(topProvider?.max_completion_tokens) ??
+    (google ? positiveInteger(record.outputTokenLimit) : undefined)
+
+  if (context === undefined && input === undefined && output === undefined) return undefined
+  return {
+    ...(context !== undefined ? { context } : {}),
+    ...(input !== undefined ? { input } : {}),
+    ...(output !== undefined ? { output } : {}),
+  }
+}
+
 export async function discoverProviderModels(
   input: DiscoverProviderModelsInput,
   scope: ProviderOperationScope,
-): Promise<ProviderOperationResult<{ ok: boolean; models: string[]; count: number; error?: string }>> {
+): Promise<ProviderOperationResult<DiscoverProviderModelsResult>> {
   scope.signal?.throwIfAborted()
   const explicitKey = input.apiKey?.trim()
   const requestedApi = normalizeApiBaseURL(input.api)
@@ -242,28 +320,55 @@ export async function discoverProviderModels(
         },
       }
     }
-    const models = Array.from(
-      new Set(
-        rawItems
-          .map((item) => {
-            if (!item || typeof item !== "object") return undefined
-            const record = item as { id?: unknown; name?: unknown }
-            if (typeof record.id === "string" && record.id.trim()) return record.id.trim()
-            if (google && typeof record.name === "string" && record.name.trim()) {
-              return record.name.trim().replace(/^models\//, "")
-            }
-            return undefined
-          })
-          .filter((id): id is string => typeof id === "string" && id.length > 0),
-      ),
-    ).sort((a, b) => a.localeCompare(b))
+    const metadataByID = new Map<string, z.infer<typeof DiscoveredProviderModelMetadata>>()
+    const ids = new Set<string>()
+    for (const item of rawItems) {
+      const record = asRecord(item)
+      if (!record) continue
+      const id =
+        typeof record.id === "string" && record.id.trim()
+          ? record.id.trim()
+          : google && typeof record.name === "string" && record.name.trim()
+            ? record.name.trim().replace(/^models\//, "")
+            : undefined
+      if (!id) continue
+      ids.add(id)
+      const limit = extractDiscoveredModelLimit(record, google)
+      if (limit) {
+        const previous = metadataByID.get(id)?.limit
+        metadataByID.set(id, {
+          limit: {
+            ...limit,
+            ...previous,
+          },
+        })
+      }
+    }
+    const models = Array.from(ids).sort((a, b) => a.localeCompare(b))
     if (models.length === 0) {
       return {
         status: 200,
         body: { ok: false, models: [], count: 0, error: `GET ${modelsURL} returned no model ids.` },
       }
     }
-    return { status: 200, body: { ok: true, models, count: models.length } }
+    const modelMetadata =
+      metadataByID.size > 0
+        ? Object.fromEntries(
+            models.flatMap((id) => {
+              const meta = metadataByID.get(id)
+              return meta ? [[id, meta] as const] : []
+            }),
+          )
+        : undefined
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        models,
+        count: models.length,
+        ...(modelMetadata ? { modelMetadata } : {}),
+      },
+    }
   } catch (error) {
     scope.signal?.throwIfAborted()
     const message = error instanceof Error ? error.message : String(error)

@@ -498,6 +498,20 @@ p.provider-form-hint {
   font-size: var(--ui-font-code);
   overflow-wrap: anywhere;
 }
+.provider-model-limits {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-gap-sm);
+}
+.provider-model-limit-field {
+  min-width: 0;
+}
+.provider-model-limit-field .oc-text-field__input {
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+  font-variant-numeric: tabular-nums;
+}
 .provider-model-row .provider-connection-feedback {
   grid-area: auto / 1 / auto / -1;
 }

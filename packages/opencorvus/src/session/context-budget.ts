@@ -16,7 +16,10 @@ export namespace ContextBudget {
   export function capacity(input: { config: Config.Info; model: Provider.Model; effectiveOutputTokens?: number }) {
     const context = input.model.limit.context
     const prompt = input.model.limit.input
-    const rawOutput = input.effectiveOutputTokens ?? ProviderTransform.maxOutputTokens(input.model)
+    const rawOutput =
+      input.effectiveOutputTokens ??
+      ProviderTransform.maxOutputTokens(input.model, input.config) ??
+      ProviderTransform.OUTPUT_TOKEN_MAX
     const defaultReserved =
       context > 0
         ? Math.min(rawOutput, DEFAULT_OUTPUT_RESERVE_CAP, Math.floor(context * DEFAULT_OUTPUT_RESERVE_MAX_RATIO))

@@ -230,7 +230,7 @@ export async function completeProjectedWorkerTurn<C>(input: {
   finalMessage: Message.WithParts
   streamErrors: Array<{ reason: string; name?: string }>
   model: { providerID: string; modelID: string }
-  effectiveOutputLimit: number
+  effectiveOutputLimit?: number
   agentID: string
   kind: SessionKind
   coordinationHandoffToolID?: string

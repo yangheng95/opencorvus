@@ -674,3 +674,56 @@ test("Wave 6 caching, volatile turn-instructions, xAI/Gemini Interactions statel
   // [summary, retained pre-compaction turn (no stale reasoning), fresh post-compaction turn (keeps reasoning)]
   expect(assistantParts).toEqual([["text"], ["text"], ["reasoning", "text"]])
 })
+
+test("maxOutputTokens honors explicit config limit.output, caps catalog limits, and omits undeclared non-Anthropic output limits", async () => {
+  const config = Config.Info.parse({
+    enabled_providers: ["custom-gw", "custom-claude"],
+    provider: {
+      "custom-gw": {
+        protocol: "openai-chat",
+        api: "https://gateway.example/v1",
+        options: { apiKey: "unit" },
+        models: {
+          "astra-128k": {
+            name: "Astra 128K",
+            tool_call: true,
+            limit: { context: 1_050_000, output: 128_000 },
+          },
+          "astra-context-only": {
+            name: "Astra Context Only",
+            tool_call: true,
+            limit: { context: 1_050_000 },
+          },
+          "astra-undeclared": {
+            name: "Astra Undeclared",
+            tool_call: true,
+          },
+        },
+      },
+      "custom-claude": {
+        protocol: "anthropic-messages",
+        api: "https://anthropic-proxy.example/v1",
+        options: { apiKey: "unit" },
+        models: {
+          "claude-undeclared": {
+            name: "Claude Undeclared",
+            tool_call: true,
+          },
+        },
+      },
+    },
+  })
+  const explicit128k = await Provider.getModelGlobal("custom-gw", "astra-128k", config)
+  const contextOnly = await Provider.getModelGlobal("custom-gw", "astra-context-only", config)
+  const undeclaredOpenAI = await Provider.getModelGlobal("custom-gw", "astra-undeclared", config)
+  const undeclaredAnthropic = await Provider.getModelGlobal("custom-claude", "claude-undeclared", config)
+
+  // Explicit user-configured limit.output is preserved without being silently truncated to 64,000.
+  expect(ProviderTransform.maxOutputTokens(explicit128k, config)).toBe(128_000)
+  // Catalog-only models without explicit config override remain capped at OUTPUT_TOKEN_MAX.
+  expect(ProviderTransform.maxOutputTokens(explicit128k)).toBe(ProviderTransform.OUTPUT_TOKEN_MAX)
+  // Undeclared output limits omit max_tokens for OpenAI-compatible/Google protocols, while keeping Anthropic fallback.
+  expect(ProviderTransform.maxOutputTokens(contextOnly, config)).toBeUndefined()
+  expect(ProviderTransform.maxOutputTokens(undeclaredOpenAI, config)).toBeUndefined()
+  expect(ProviderTransform.maxOutputTokens(undeclaredAnthropic, config)).toBe(ProviderTransform.OUTPUT_TOKEN_MAX)
+})

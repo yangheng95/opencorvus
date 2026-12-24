@@ -1,13 +1,16 @@
 import { createMemo, createSignal } from "solid-js"
 import {
   DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
+  parseProviderModelLimits,
   parseProviderTransport,
   providerFormValues,
   providerModelIDs,
+  ProviderModelLimitError,
   ProviderTransportError,
   validateProviderFormApi,
   type LanguageProtocol,
   type ProviderFormValues,
+  type ProviderModelLimitFields,
   type ProviderTransportFields,
 } from "../../../services/provider-form"
 
@@ -21,6 +24,16 @@ export function createProviderFields(invalidateDiscovery: () => void) {
   const [formModels, setFormModels] = createSignal("")
   const modelIDs = createMemo(() => providerModelIDs(formModels()))
   const [modelProtocols, setModelProtocols] = createSignal<ProviderFormValues["modelProtocols"]>(new Map())
+  const [modelLimits, setModelLimits] = createSignal<ProviderFormValues["modelLimits"]>(new Map())
+  const modelLimitError = createMemo(() => {
+    try {
+      parseProviderModelLimits(modelIDs(), modelLimits())
+      return undefined
+    } catch (error) {
+      if (error instanceof ProviderModelLimitError) return { modelID: error.modelID, field: error.field }
+      throw error
+    }
+  })
   const [transport, setTransport] = createSignal(providerFormValues({}).transport)
   const transportError = createMemo(() => {
     try {
@@ -45,7 +58,7 @@ export function createProviderFields(invalidateDiscovery: () => void) {
   function currentFormValues(): ProviderFormValues {
     return {
       name: formName(), api: formApi(), protocol: formProtocol(), env: formEnvKey(), models: formModels(),
-      modelProtocols: modelProtocols(), transport: transport(),
+      modelProtocols: modelProtocols(), modelLimits: modelLimits(), transport: transport(),
     }
   }
 
@@ -65,6 +78,7 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     setFormEnvKey(values.env)
     setFormModels(values.models)
     setModelProtocols(values.modelProtocols)
+    setModelLimits(values.modelLimits)
     setTransport(values.transport)
   }
 
@@ -84,6 +98,15 @@ export function createProviderFields(invalidateDiscovery: () => void) {
       else next.delete(id)
       setModelProtocols(next)
     },
+    modelLimit(id: string, field: keyof ProviderModelLimitFields, value: string) {
+      invalidateDiscovery()
+      const next = new Map(modelLimits())
+      const current = next.get(id) ?? { context: "", output: "" }
+      const updated = { ...current, [field]: value }
+      if (updated.context || updated.output) next.set(id, updated)
+      else next.delete(id)
+      setModelLimits(next)
+    },
     transport<K extends keyof ProviderTransportFields>(field: K, value: ProviderTransportFields[K]) {
       invalidateDiscovery()
       setTransport((previous) => ({ ...previous, [field]: value }))
@@ -95,9 +118,10 @@ export function createProviderFields(invalidateDiscovery: () => void) {
 
   return {
     formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
+    setModelLimits,
     fields: {
       formId, formName, formApi, formProtocol, formEnvKey, formApiKey, formModels, modelIDs, modelProtocols,
-      transport, transportError, edit, formApiValidation, apiInvalid, canTestModel,
+      modelLimits, modelLimitError, transport, transportError, edit, formApiValidation, apiInvalid, canTestModel,
     },
   }
 }

@@ -418,8 +418,29 @@ function hasBedrockManualReasoningToolChoiceConflict(model: ProviderModel, optio
   )
 }
 
-export function maxOutputTokens(model: ProviderModel): number {
-  return Math.min(model.limit.output, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX
+type OutputLimitConfig = {
+  provider?: Record<string, { models?: Record<string, { limit?: { output?: number } }> } | undefined>
+}
+
+export function maxOutputTokens(model: ProviderModel, config?: OutputLimitConfig): number | undefined {
+  const configuredOutput = config?.provider?.[model.providerID]?.models?.[model.id]?.limit?.output
+  if (typeof configuredOutput === "number" && Number.isFinite(configuredOutput) && configuredOutput > 0) {
+    return Flag.OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX
+      ? Math.min(configuredOutput, Flag.OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX)
+      : configuredOutput
+  }
+  if (model.limit.output > 0) {
+    return Math.min(model.limit.output, OUTPUT_TOKEN_MAX)
+  }
+  if (Flag.OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX) {
+    return Flag.OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX
+  }
+  // Anthropic Messages requires max_tokens in the wire payload, and @ai-sdk/anthropic
+  // silently caps unknown models to 4,096 tokens when maxOutputTokens is omitted.
+  if (model.api.protocol === "anthropic-messages") {
+    return OUTPUT_TOKEN_MAX
+  }
+  return undefined
 }
 
 /**

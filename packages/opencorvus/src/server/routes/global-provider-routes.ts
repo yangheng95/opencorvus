@@ -12,7 +12,12 @@ import { ProviderDiscovery } from "../../provider/discovery"
 import { McpDiscovery } from "../../mcp/discovery"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
-import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
+import {
+  discoverProviderModels,
+  DiscoverProviderModelsResult,
+  ProviderConnectionTestResult,
+  testProviderConnection,
+} from "../../provider/operations"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
 import {
@@ -461,14 +466,7 @@ export const GlobalProviderRoutes = lazy(() =>
             description: "Discovered model identifiers",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.object({
-                    ok: z.boolean(),
-                    models: z.array(z.string()),
-                    count: z.number(),
-                    error: z.string().optional(),
-                  }),
-                ),
+                schema: resolver(DiscoverProviderModelsResult),
               },
             },
           },

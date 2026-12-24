@@ -964,3 +964,73 @@ test("Bedrock Converse projects historical tool calls and results when toolChoic
   const autoPrompt = seenPrompts[1] as Array<{ role: string }>
   expect(autoPrompt.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user"])
 })
+
+test("discoverProviderModels extracts context and output limits from OpenAI-compatible and Google /models payloads", async () => {
+  const openaiApi = "https://gateway-limits.invalid/v1"
+  const openaiConfig = Config.Info.parse({
+    enabled_providers: ["gw"],
+    provider: {
+      gw: {
+        api: openaiApi,
+        options: {
+          fetch: async () =>
+            Response.json({
+              data: [
+                { id: "openrouter-model", context_length: 1_050_000, top_provider: { max_completion_tokens: 128_000 } },
+                { id: "vllm-model", max_model_len: 131_072, max_output_tokens: 32_768 },
+                { id: "lmstudio-model", loaded_context_length: 65_536, max_context_length: 131_072 },
+                { id: "plain-model" },
+              ],
+            }),
+        },
+      },
+    },
+  })
+  const openaiResult = await discoverProviderModels(
+    { api: openaiApi, providerID: "gw", protocol: "openai-chat" },
+    { global: true, config: async () => openaiConfig },
+  )
+  expect(openaiResult.status).toBe(200)
+  expect(openaiResult.body).toEqual({
+    ok: true,
+    models: ["lmstudio-model", "openrouter-model", "plain-model", "vllm-model"],
+    count: 4,
+    modelMetadata: {
+      "lmstudio-model": { limit: { context: 65_536 } },
+      "openrouter-model": { limit: { context: 1_050_000, output: 128_000 } },
+      "vllm-model": { limit: { context: 131_072, output: 32_768 } },
+    },
+  })
+
+  const googleApi = "https://gemini-limits.invalid/v1beta"
+  const googleConfig = Config.Info.parse({
+    enabled_providers: ["gem"],
+    provider: {
+      gem: {
+        api: googleApi,
+        protocol: "google-gemini",
+        options: {
+          fetch: async () =>
+            Response.json({
+              models: [
+                { name: "models/gemini-2.5-pro", inputTokenLimit: 1_048_576, outputTokenLimit: 65_536 },
+              ],
+            }),
+        },
+      },
+    },
+  })
+  const googleResult = await discoverProviderModels(
+    { api: googleApi, providerID: "gem", protocol: "google-gemini" },
+    { global: true, config: async () => googleConfig },
+  )
+  expect(googleResult.status).toBe(200)
+  expect(googleResult.body).toEqual({
+    ok: true,
+    models: ["gemini-2.5-pro"],
+    count: 1,
+    modelMetadata: {
+      "gemini-2.5-pro": { limit: { context: 1_048_576, output: 65_536 } },
+    },
+  })
+})

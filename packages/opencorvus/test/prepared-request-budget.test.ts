@@ -551,3 +551,33 @@ for (const mode of ["cancel", "resume"] as const) {
     },
   )
 }
+
+test("explicit config limit.output=128000 is sent verbatim on the wire without being capped at 64,000", async () => {
+  await withProvider({ context: 1_050_000, output: 128_000, budget: 256_000, threshold: 0.9 }, async ({ requests }) => {
+    const session = await Session.create({ kind: "assistant", title: "Explicit 128k output cap" })
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id,
+      agent: "chat",
+      author: "user",
+      model: target,
+      parts: [{ type: "text", text: "Reply briefly." }],
+    })
+    expect(reply.info).toMatchObject({ finish: "stop" })
+    expect(requests[0]?.max_tokens).toBe(128_000)
+  })
+}, 30_000)
+
+test("undeclared custom limit.output omits max_tokens on the wire for OpenAI-compatible gateways", async () => {
+  await withProvider({ context: 0, output: 0, budget: 256_000, threshold: 0.9 }, async ({ requests }) => {
+    const session = await Session.create({ kind: "assistant", title: "Undeclared custom output cap" })
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id,
+      agent: "chat",
+      author: "user",
+      model: target,
+      parts: [{ type: "text", text: "Reply briefly." }],
+    })
+    expect(reply.info).toMatchObject({ finish: "stop" })
+    expect(requests[0]?.max_tokens).toBeUndefined()
+  })
+}, 30_000)

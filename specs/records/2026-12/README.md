@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [自定义模型上下文/输出上限配置、发现提取与输出截断修复方案](2026-12-24-custom-model-limits-and-output-cap.md)
 - [未声明上下文长度自定义模型的 Memory Organizer 与 HUD 运行预算回退修复方案](2026-12-24-unknown-model-context-budget-fallback.md)
 - [Chrome / Edge 144+ 原生免插件直连、主线 CI 失败根因修复与 OpenCorvus 0.3.9 正式版发布](2026-12-24-native-remote-debugging-ci-fixes-and-release-0.3.9.md)
 - [真实浏览器插件傻瓜式安装、零学习成本使用与安装路径可靠性根因修复方案](2026-12-24-foolproof-browser-extension-install-and-usage.md)

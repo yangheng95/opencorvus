@@ -4799,6 +4799,64 @@
         },
         "type": "object"
       },
+      "DiscoverProviderModelsResult": {
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "modelMetadata": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "limit": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "context": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "input": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "output": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "models",
+          "count"
+        ],
+        "type": "object"
+      },
       "DiscoveredProject": {
         "properties": {
           "directory": {
@@ -21072,10 +21130,6 @@
                       "type": "number"
                     }
                   },
-                  "required": [
-                    "context",
-                    "output"
-                  ],
                   "type": "object"
                 },
                 "modalities": {
@@ -68978,29 +69032,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "count": {
-                      "type": "number"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "models": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "models",
-                    "count"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscoverProviderModelsResult"
                 }
               }
             },
@@ -92091,29 +92123,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "count": {
-                      "type": "number"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "models": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "models",
-                    "count"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscoverProviderModelsResult"
                 }
               }
             },

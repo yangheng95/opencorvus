@@ -377,6 +377,7 @@ export const Provider = ModelsDev.Provider.partial()
       .record(
         z.string(),
         ModelsDev.Model.partial().extend({
+          limit: ModelsDev.Model.shape.limit.partial().optional(),
           status: z.enum(["alpha", "beta"]).optional(),
           variants: z
             .record(

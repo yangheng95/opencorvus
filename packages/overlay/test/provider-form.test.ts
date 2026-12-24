@@ -3,12 +3,15 @@ import { readProviderTestResult } from "../src/services/llm"
 import {
   applyProviderForm,
   CUSTOM_PROVIDER_PROTOCOLS,
+  mergeDiscoveredProviderModelLimits,
   mergeDiscoveredProviderModels,
   modelTestTarget,
+  parseProviderModelLimits,
   parseProviderTransport,
   providerFormID,
   providerFormValues,
   providerModelIDs,
+  ProviderModelLimitError,
   validateProviderFormApi,
 } from "../src/services/provider-form"
 
@@ -523,6 +526,7 @@ describe("provider declaration edits", () => {
       env: "LOCAL_MODEL_KEY, ALTERNATE_MODEL_KEY",
       models: "qwen3-next:80b",
       modelProtocols: new Map(),
+      modelLimits: new Map([["qwen3-next:80b", { context: "123456", output: "4096" }]]),
       transport: {
         headerTimeout: "", chunkTimeout: "", encoding: "", supportsMultiPartToolContent: "",
         headers: '{\n  "x-local-route": "audit"\n}', body: "",
@@ -672,5 +676,108 @@ describe("provider declaration edits", () => {
       }
       expect(outcome).toMatchObject({ name: "ProviderFormConflictError", code })
     }
+  })
+
+  test("round-trips per-model context/output limits, preserves untouched limit.input, merges discovery metadata, and validates positive integers", () => {
+    const initial = providerFormValues({
+      ...original,
+      models: {
+        "astra-1m": {
+          name: "Astra 1M",
+          tool_call: true,
+          limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+        },
+        "custom-bare": {
+          name: "Custom Bare",
+          tool_call: true,
+        },
+      },
+    })
+    expect(initial.modelLimits.get("astra-1m")).toEqual({ context: "1050000", output: "128000" })
+    expect(initial.modelLimits.get("custom-bare")).toBeUndefined()
+
+    // Discovery populates blank fields without overwriting existing saved limits.
+    const mergedLimits = mergeDiscoveredProviderModelLimits(initial.modelLimits, {
+      "astra-1m": { limit: { context: 200_000, output: 16_000 } },
+      "custom-bare": { limit: { context: 131_072, output: 32_768 } },
+      "discovered-new": { limit: { input: 64_000, output: 8_192 } },
+    })
+    expect(mergedLimits.get("astra-1m")).toEqual({ context: "1050000", output: "128000" })
+    expect(mergedLimits.get("custom-bare")).toEqual({ context: "131072", output: "32768" })
+    expect(mergedLimits.get("discovered-new")).toEqual({ context: "64000", output: "8192" })
+
+    const current = {
+      ...original,
+      models: {
+        "astra-1m": {
+          name: "Astra 1M",
+          tool_call: true,
+          limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+        },
+        "custom-bare": {
+          name: "Custom Bare",
+          tool_call: true,
+        },
+      },
+    }
+    const saved = applyProviderForm({
+      id: "local",
+      initial,
+      current,
+      values: {
+        ...initial,
+        models: "astra-1m\ncustom-bare\ndiscovered-new",
+        modelLimits: new Map([
+          ["astra-1m", { context: "1050000", output: "65536" }],
+          ["custom-bare", { context: "131072", output: "" }],
+          ["discovered-new", { context: "64000", output: "8192" }],
+        ]),
+      },
+    })
+    expect(saved.models).toEqual({
+      "astra-1m": {
+        name: "Astra 1M",
+        tool_call: true,
+        limit: { context: 1_050_000, input: 922_000, output: 65_536 },
+      },
+      "custom-bare": {
+        name: "Custom Bare",
+        tool_call: true,
+        limit: { context: 131_072 },
+      },
+      "discovered-new": {
+        name: "discovered-new",
+        tool_call: true,
+        limit: { context: 64_000, output: 8_192 },
+      },
+    })
+
+    // Clearing both limits deletes the empty limit object cleanly.
+    const reloaded = providerFormValues(saved)
+    const cleared = applyProviderForm({
+      id: "local",
+      initial: reloaded,
+      current: saved,
+      values: {
+        ...reloaded,
+        modelLimits: new Map([
+          ["astra-1m", { context: "1050000", output: "65536" }],
+          ["custom-bare", { context: "", output: "" }],
+          ["discovered-new", { context: "", output: "" }],
+        ]),
+      },
+    })
+    expect(cleared.models?.["custom-bare"]?.limit).toBeUndefined()
+    expect(cleared.models?.["discovered-new"]?.limit).toBeUndefined()
+
+    // Invalid positive integer input maps to a typed ProviderModelLimitError.
+    let err: unknown
+    try {
+      parseProviderModelLimits(["custom-bare"], new Map([["custom-bare", { context: "0", output: "" }]]))
+    } catch (error) {
+      err = error
+    }
+    expect(err).toBeInstanceOf(ProviderModelLimitError)
+    expect(err).toMatchObject({ modelID: "custom-bare", field: "context" })
   })
 })

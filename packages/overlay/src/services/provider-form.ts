@@ -46,6 +46,19 @@ export interface ProviderTransportFields {
   body: string
 }
 
+export interface ProviderModelLimitFields {
+  context: string
+  output: string
+}
+
+export interface DiscoveredModelLimitMetadata {
+  limit?: {
+    context?: number
+    input?: number
+    output?: number
+  }
+}
+
 export interface ProviderFormValues {
   name: string
   api: string
@@ -53,6 +66,7 @@ export interface ProviderFormValues {
   env: string
   models: string
   modelProtocols: ReadonlyMap<string, LanguageProtocol>
+  modelLimits: ReadonlyMap<string, ProviderModelLimitFields>
   transport: ProviderTransportFields
 }
 
@@ -141,6 +155,30 @@ export function mergeDiscoveredProviderModels(existing: string, discovered: read
   return providerModelIDs([existing, ...discovered].join("\n")).join("\n")
 }
 
+function positiveLimitText(value: unknown): string {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : ""
+}
+
+export function mergeDiscoveredProviderModelLimits(
+  existing: ReadonlyMap<string, ProviderModelLimitFields>,
+  discovered: Readonly<Record<string, DiscoveredModelLimitMetadata>> | undefined,
+): Map<string, ProviderModelLimitFields> {
+  const next = new Map(existing)
+  if (!discovered) return next
+  for (const [id, meta] of Object.entries(discovered)) {
+    const limit = meta?.limit
+    if (!limit) continue
+    const discoveredContext = positiveLimitText(limit.context ?? limit.input)
+    const discoveredOutput = positiveLimitText(limit.output)
+    if (!discoveredContext && !discoveredOutput) continue
+    const current = next.get(id) ?? { context: "", output: "" }
+    const context = current.context.trim() ? current.context : discoveredContext
+    const output = current.output.trim() ? current.output : discoveredOutput
+    if (context || output) next.set(id, { context, output })
+  }
+  return next
+}
+
 export function modelTestTarget(values: ProviderFormValues, modelID: string) {
   return { modelID, protocol: values.modelProtocols.get(modelID) ?? values.protocol }
 }
@@ -166,8 +204,12 @@ export function providerFormValues(
 ): ProviderFormValues {
   const options = config.options ?? {}
   const modelProtocols = new Map<string, LanguageProtocol>()
+  const modelLimits = new Map<string, ProviderModelLimitFields>()
   for (const [id, model] of Object.entries(config.models ?? {})) {
     if (model?.provider?.protocol) modelProtocols.set(id, model.provider.protocol)
+    const context = positiveLimitText(model?.limit?.context)
+    const output = positiveLimitText(model?.limit?.output)
+    if (context || output) modelLimits.set(id, { context, output })
   }
   return {
     name: typeof config.name === "string" ? config.name : "",
@@ -176,6 +218,7 @@ export function providerFormValues(
     env: Array.isArray(config.env) ? config.env.filter((value) => typeof value === "string").join(", ") : "",
     models: record(config.models) ? Object.keys(config.models).join("\n") : "",
     modelProtocols,
+    modelLimits,
     transport: {
       headerTimeout: timeoutField(options.headerTimeout),
       chunkTimeout: timeoutField(options.chunkTimeout),
@@ -186,6 +229,51 @@ export function providerFormValues(
       body: options.body ? JSON.stringify(options.body, null, 2) : "",
     },
   }
+}
+
+export class ProviderModelLimitError extends Error {
+  constructor(
+    readonly modelID: string,
+    readonly field: keyof ProviderModelLimitFields,
+  ) {
+    super(`${modelID}.${field}`)
+    this.name = "ProviderModelLimitError"
+  }
+}
+
+function parseModelLimitField(
+  modelID: string,
+  field: keyof ProviderModelLimitFields,
+  raw: string | undefined,
+): number | undefined {
+  const text = (raw ?? "").trim()
+  if (!text) return undefined
+  const value = Number(text)
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(value) || value < 1) {
+    throw new ProviderModelLimitError(modelID, field)
+  }
+  return value
+}
+
+export function parseProviderModelLimits(
+  modelIDs: Iterable<string>,
+  limits: ReadonlyMap<string, ProviderModelLimitFields> | undefined,
+): Map<string, { context?: number; output?: number }> {
+  const parsed = new Map<string, { context?: number; output?: number }>()
+  if (!limits) return parsed
+  for (const modelID of modelIDs) {
+    const entry = limits.get(modelID)
+    if (!entry) continue
+    const context = parseModelLimitField(modelID, "context", entry.context)
+    const output = parseModelLimitField(modelID, "output", entry.output)
+    if (context !== undefined || output !== undefined) {
+      parsed.set(modelID, {
+        ...(context !== undefined ? { context } : {}),
+        ...(output !== undefined ? { output } : {}),
+      })
+    }
+  }
+  return parsed
 }
 
 export class ProviderTransportError extends Error {
@@ -307,17 +395,23 @@ export function applyProviderForm(input: {
 
   const initialIDs = new Set(initial ? providerModelIDs(initial.models) : [])
   const selectedIDs = new Set(providerModelIDs(values.models))
+  const initialLimits = parseProviderModelLimits(initialIDs, initial?.modelLimits)
+  const submittedLimits = parseProviderModelLimits(selectedIDs, values.modelLimits)
   const changedModels =
     !initial || initialIDs.size !== selectedIDs.size || [...selectedIDs].some((modelID) =>
-      !initialIDs.has(modelID) || initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID))
+      !initialIDs.has(modelID) ||
+      initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID) ||
+      initialLimits.get(modelID)?.context !== submittedLimits.get(modelID)?.context ||
+      initialLimits.get(modelID)?.output !== submittedLimits.get(modelID)?.output)
   if (changedModels) {
     const models = next.models ?? {}
     for (const modelID of initialIDs) {
       if (!selectedIDs.has(modelID)) delete models[modelID]
     }
     for (const modelID of selectedIDs) {
+      const isNewModel = !initialIDs.has(modelID)
       // An unchanged ID removed by a concurrent writer remains removed.
-      if (!initialIDs.has(modelID) && !Object.hasOwn(models, modelID)) {
+      if (isNewModel && !Object.hasOwn(models, modelID)) {
         Object.defineProperty(models, modelID, {
           value: { name: modelID, tool_call: true },
           enumerable: true,
@@ -325,18 +419,37 @@ export function applyProviderForm(input: {
           writable: true,
         })
       }
-      const protocol = values.modelProtocols.get(modelID)
-      if (protocol === initial?.modelProtocols.get(modelID) || !Object.hasOwn(models, modelID)) continue
+      if (!Object.hasOwn(models, modelID)) continue
       const model = models[modelID]
-      const provider = model.provider ?? {}
-      if (protocol) {
-        provider.protocol = protocol
-        if (!npmSupportsProtocol(provider.npm, protocol)) delete provider.npm
-      } else {
-        delete provider.protocol
+      const protocol = values.modelProtocols.get(modelID)
+      if (protocol !== initial?.modelProtocols.get(modelID)) {
+        const provider = model.provider ?? {}
+        if (protocol) {
+          provider.protocol = protocol
+          if (!npmSupportsProtocol(provider.npm, protocol)) delete provider.npm
+        } else {
+          delete provider.protocol
+        }
+        if (Object.keys(provider).length) model.provider = provider
+        else delete model.provider
       }
-      if (Object.keys(provider).length) model.provider = provider
-      else delete model.provider
+      const prevLimit = initialLimits.get(modelID)
+      const nextLimit = submittedLimits.get(modelID)
+      const contextChanged = isNewModel ? nextLimit?.context !== undefined : prevLimit?.context !== nextLimit?.context
+      const outputChanged = isNewModel ? nextLimit?.output !== undefined : prevLimit?.output !== nextLimit?.output
+      if (contextChanged || outputChanged) {
+        const limit: Record<string, number | undefined> = { ...(model.limit ?? {}) }
+        if (contextChanged) {
+          if (nextLimit?.context !== undefined) limit.context = nextLimit.context
+          else delete limit.context
+        }
+        if (outputChanged) {
+          if (nextLimit?.output !== undefined) limit.output = nextLimit.output
+          else delete limit.output
+        }
+        if (Object.keys(limit).length) model.limit = limit as NonNullable<typeof model.limit>
+        else delete model.limit
+      }
     }
     next.models = models
   }

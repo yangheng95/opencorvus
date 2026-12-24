@@ -487,14 +487,14 @@ export type TurnRequestBudgetEstimate = {
   mediaCount: number
   mediaCounts: ReturnType<typeof RequestBudget.estimateModelMessagePayload>["mediaCounts"]
   totalTokensEst: number
-  effectiveOutputLimit: number
+  effectiveOutputLimit: number | undefined
 }
 
 export function estimateTurnRequestBudget(input: {
   system: readonly string[]
   modelMessages: ModelMessage[]
   tools: Record<string, AITool>
-  maxOutputTokens: number
+  maxOutputTokens: number | undefined
 }): TurnRequestBudgetEstimate {
   const { chars: systemChars, tokensEst: systemTokensEst } = RequestBudget.estimateSystemPayload(input.system)
   const toolKeys = Object.keys(input.tools)

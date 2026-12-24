@@ -40,7 +40,7 @@ export namespace LLM {
     system: string[]
     tools: Record<string, Tool>
     contextBudget: ContextBudget.Request
-    maxOutputTokens: number
+    maxOutputTokens: number | undefined
     /** Record a pre-validated total token estimate computed over this exact prepared request so step-0 `prepareStep` avoids a redundant full scan. */
     recordValidatedBudget?: (estimate: {
       totalTokensEst: number
@@ -272,7 +272,7 @@ export namespace LLM {
       options: pipe(base, mergeDeep(input.model.options), mergeDeep(agent.options), mergeDeep(variant)),
     })
 
-    const maxOutputTokens = ProviderTransform.maxOutputTokens(input.model)
+    const maxOutputTokens = ProviderTransform.maxOutputTokens(input.model, config)
     const baseParams = {
       temperature: input.model.capabilities.temperature
         ? (agent.temperature ?? ProviderTransform.temperature(input.model))
@@ -366,7 +366,7 @@ export namespace LLM {
       system,
       tools,
       contextBudget,
-      maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
+      maxOutputTokens: params.maxOutputTokens,
       recordValidatedBudget(estimate) {
         prevalidatedBudget = estimate
       },

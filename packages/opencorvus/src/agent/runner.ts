@@ -1054,7 +1054,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       finalMessage,
       streamErrors,
       model: resolvedModelRef,
-      effectiveOutputLimit: ProviderTransform.maxOutputTokens(model),
+      effectiveOutputLimit: ProviderTransform.maxOutputTokens(model, effectiveConfig),
       agentID,
       kind,
       coordinationHandoffToolID,
