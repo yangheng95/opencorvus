@@ -13,6 +13,20 @@ function PopoverContent(props: PopoverContentProps): JSX.Element {
   )
 }
 
+/** Focus the popover container itself (tabIndex=-1, outline:none) instead of the
+ *  first inner tabbable control so pointer-opened non-modal popovers clear stale
+ *  focus from sibling triggers while keeping Tab and Escape scoped to the dialog. */
+export function focusPopoverContainer(event: Event): void {
+  event.preventDefault()
+  const target =
+    event.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : event.target instanceof HTMLElement
+        ? event.target
+        : null
+  target?.focus({ preventScroll: true })
+}
+
 /** Canonical accessible non-modal disclosure surface. */
 export const Popover = {
   Root: KobaltePopover.Root,

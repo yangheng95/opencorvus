@@ -74,6 +74,39 @@ test.skipIf(process.platform !== "win32")(
   30_000,
 )
 
+test.skipIf(process.platform !== "win32")(
+  "observes a stale owner whose PID is reused by an access-denied Windows system process as dead_or_reused",
+  () => {
+    const kernel32 = dlopen("kernel32.dll", {
+      OpenProcess: { args: [FFIType.u32, FFIType.u32, FFIType.u32], returns: FFIType.ptr },
+      CloseHandle: { args: [FFIType.ptr], returns: FFIType.u32 },
+    })
+    try {
+      // PID 4 is the Windows System process: always live on Windows and inaccessible via OpenProcess for non-system callers.
+      const systemHandle = kernel32.symbols.OpenProcess(0x1000 | 0x00100000, 0, 4)
+      if (systemHandle) kernel32.symbols.CloseHandle(systemHandle)
+      const identity = ProcessInstanceIDTestHooks.require(4)
+      expect(identity).toMatch(/^win32:\d+$/)
+      expect(
+        observeRuntimeProcessOccurrence({
+          pid: 4,
+          processInstanceID: identity,
+          occurrenceID: "windows-system-live-match",
+        }),
+      ).toBe("exact_live")
+      expect(
+        observeRuntimeProcessOccurrence({
+          pid: 4,
+          processInstanceID: "win32:1",
+          occurrenceID: "windows-system-pid-reused",
+        }),
+      ).toBe("dead_or_reused")
+    } finally {
+      kernel32.close()
+    }
+  },
+)
+
 afterEach(async () => {
   await Promise.all(cleanupRoots.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })))
 })

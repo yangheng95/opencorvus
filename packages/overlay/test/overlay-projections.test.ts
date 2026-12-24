@@ -6,10 +6,15 @@ import {
   activateDiscoveredProvider,
   currentActivationReceipts,
   currentDiscoveryReport,
+  discoveryAuthMethodLabel,
   dismissDiscoveryFingerprints,
   isDiscoveryProviderBusy,
   type ProviderDiscoveryItem,
 } from "../src/services/provider-discovery"
+import { GOOGLE_AI_PLAN } from "../src/services/llm"
+import enUS from "../src/i18n/en-US.json"
+import zhCN from "../src/i18n/zh-CN.json"
+import { setLocale, setLocaleData } from "../src/utils/i18n"
 import { discoverySignal, updateDismissal } from "../src/services/discovery-state"
 import { latestGlobalMemory, rolloutScope } from "../src/services/project-memory"
 import { collectProjectLoadIssues } from "../src/services/project-load-issues"
@@ -180,4 +185,44 @@ test("a failed desktop update retry publishes a dated failure", async () => {
   expect(desktopUpdateCheck()).toMatchObject({ status: "latest", checkedAt: expect.any(Number) })
   await checkDesktopUpdate()
   expect(desktopUpdateCheck()).toMatchObject({ status: "failed", checkedAt: expect.any(Number) })
+})
+
+test("discoveryAuthMethodLabel localizes structured auth method types across en-US and zh-CN", async () => {
+  setLocaleData("en-US", enUS as Record<string, unknown>)
+  setLocaleData("zh-CN", zhCN as Record<string, unknown>)
+  try {
+    await setLocale("zh-CN")
+    expect(discoveryAuthMethodLabel({
+      providerID: "anthropic",
+      action: { kind: "provider_auth", methodType: "api", methodLabel: "API key" },
+    })).toBe(zhCN["discovery.auth_method.api"])
+    expect(discoveryAuthMethodLabel({
+      providerID: "github-copilot",
+      action: { kind: "provider_auth", methodType: "oauth", methodLabel: "Login with GitHub Copilot" },
+    })).toBe(zhCN["discovery.auth_method.oauth"])
+    expect(discoveryAuthMethodLabel({
+      providerID: "azure",
+      action: { kind: "provider_auth", methodType: "external", methodLabel: "Microsoft Entra ID (Azure CLI)" },
+    })).toBe(zhCN["discovery.auth_method.external"])
+    expect(discoveryAuthMethodLabel({
+      providerID: GOOGLE_AI_PLAN,
+      action: { kind: "provider_auth", methodType: "oauth", methodLabel: "Sign in with Google (AI Ultra)" },
+    })).toBe(zhCN["provider.google_ai_plan.hint"])
+    expect(discoveryAuthMethodLabel({
+      providerID: "openai",
+      action: { kind: "use_model", defaultModelID: "gpt-6.1-sol", defaultModelName: "GPT-6.1 Sol", modelCount: 1, sampleModels: [] },
+    })).toBe("")
+
+    await setLocale("en-US")
+    expect(discoveryAuthMethodLabel({
+      providerID: "anthropic",
+      action: { kind: "provider_auth", methodType: "api", methodLabel: "API key" },
+    })).toBe(enUS["discovery.auth_method.api"])
+    expect(discoveryAuthMethodLabel({
+      providerID: "github-copilot",
+      action: { kind: "provider_auth", methodType: "oauth", methodLabel: "Login with GitHub Copilot" },
+    })).toBe(enUS["discovery.auth_method.oauth"])
+  } finally {
+    await setLocale("en-US")
+  }
 })

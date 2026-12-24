@@ -352,7 +352,7 @@
 .pdf-toolbar-toggle.oc-button[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
 }
 
 .msg-artifact-file__preview-filename {

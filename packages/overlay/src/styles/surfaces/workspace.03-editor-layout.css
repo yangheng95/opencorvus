@@ -119,7 +119,7 @@
 .file-editor-toolbar-toggle.oc-button[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-border: var(--oc-border-width) solid transparent;
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
 }
 
 .file-editor-table-preview {
@@ -455,9 +455,23 @@
 }
 
 .file-editor-status-toggle[aria-pressed="true"] {
-  border-color: transparent;
+  border-color: var(--border-strong);
   background: var(--surface-pill-active);
   color: var(--text-strong);
+}
+
+@container file-editor-pane (width < 480px) {
+  .file-editor-language {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+    column-gap: var(--ui-gap-3xs);
+  }
+
+  .file-editor-status-cursor,
+  .file-editor-status-eol,
+  .file-editor-status-indent,
+  .file-editor-status-toggle {
+    padding-inline: var(--ui-gap-3xs);
+  }
 }
 
 .file-editor-status-toggle:disabled {

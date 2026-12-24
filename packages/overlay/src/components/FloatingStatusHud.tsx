@@ -28,7 +28,7 @@ import {
   tc,
 } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
-import { Popover } from "./ui/Popover"
+import { Popover, focusPopoverContainer } from "./ui/Popover"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import {
   formatCompactTokens,
@@ -287,7 +287,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             </span>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content class="oc-stat-dialog" data-ui="floating-status-hud-activity-popover">
+            <Popover.Content
+              class="oc-stat-dialog"
+              data-ui="floating-status-hud-activity-popover"
+              onOpenAutoFocus={focusPopoverContainer}
+            >
               <div class="oc-stat-dialog__title">
                 <span class="oc-stat-dialog__title-label">
                   <Icon name="gauge" size="standard" />
@@ -440,7 +444,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <Popover.Content
               class="oc-stat-dialog"
               data-ui="floating-status-hud-popover"
-              onOpenAutoFocus={(event) => event.preventDefault()}
+              onOpenAutoFocus={focusPopoverContainer}
             >
               <div class="oc-stat-dialog__title">
                 <span class="oc-stat-dialog__title-label">
@@ -598,7 +602,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <Popover.Content
               class="oc-ctx-dialog"
               data-ui="floating-status-hud-context-popover"
-              onOpenAutoFocus={(event) => event.preventDefault()}
+              onOpenAutoFocus={focusPopoverContainer}
             >
               <div class="oc-ctx-dialog__header">
                 <span class="oc-ctx-dialog__headline">

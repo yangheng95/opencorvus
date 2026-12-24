@@ -59,9 +59,49 @@ export type RuntimeProcessOccurrenceObserver = (
 let runtimeProcessOccurrence: RuntimeProcessOccurrenceInfo | undefined
 
 const DOTNET_EPOCH_OFFSET_TICKS = 504_911_232_000_000_000n
-const WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-const WINDOWS_SYNCHRONIZE = 0x00100000
-const WINDOWS_WAIT_TIMEOUT = 0x00000102
+const WINDOWS_SYSTEM_PROCESS_INFORMATION_CLASS = 5
+const WINDOWS_STATUS_SUCCESS = 0
+const WINDOWS_STATUS_INFO_LENGTH_MISMATCH = -1073741820
+const WINDOWS_SPI_INITIAL_BUFFER_BYTES = 512 * 1024
+const WINDOWS_SPI_MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const WINDOWS_SPI_MAX_ATTEMPTS = 8
+// 64-bit Windows (x64 / arm64) SYSTEM_PROCESS_INFORMATION fixed-header offsets:
+// NextEntryOffset (+0, u32), NumberOfThreads (+4, u32), CreateTime (+32, u64 FILETIME), UniqueProcessId (+80, u64).
+const WINDOWS_SPI_MIN_ENTRY_BYTES = 88
+const WINDOWS_SPI_OFFSET_NUMBER_OF_THREADS = 4
+const WINDOWS_SPI_OFFSET_CREATE_TIME = 32
+const WINDOWS_SPI_OFFSET_UNIQUE_PROCESS_ID = 80
+
+type WindowsNtdllBinding = {
+  symbols: {
+    NtQuerySystemInformation(
+      systemInformationClass: number,
+      systemInformation: unknown,
+      systemInformationLength: number,
+      returnLength: unknown,
+    ): number
+  }
+}
+
+let cachedWindowsNtdll: WindowsNtdllBinding | undefined
+
+function windowsNtdll(): WindowsNtdllBinding {
+  if (!cachedWindowsNtdll) {
+    const { dlopen, FFIType } = require("bun:ffi") as typeof import("bun:ffi")
+    cachedWindowsNtdll = dlopen("ntdll.dll", {
+      NtQuerySystemInformation: {
+        args: [FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr],
+        returns: FFIType.i32,
+      },
+    }) as unknown as WindowsNtdllBinding
+  }
+  return cachedWindowsNtdll
+}
+
+type WindowsProcessQueryResult =
+  | { kind: "live"; identity: string }
+  | { kind: "absent" }
+  | { kind: "failed"; cause: Error }
 
 function windowsProcessInstanceIDFromFiletime(filetimeTicks: bigint): string {
   return `win32:${filetimeTicks + DOTNET_EPOCH_OFFSET_TICKS}`
@@ -90,44 +130,83 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-function windowsProcessInstanceID(pid: number): string | undefined {
-  const { dlopen, FFIType, ptr } = require("bun:ffi") as typeof import("bun:ffi")
-  const kernel32 = dlopen("kernel32.dll", {
-    OpenProcess: { args: [FFIType.u32, FFIType.u32, FFIType.u32], returns: FFIType.ptr },
-    GetProcessTimes: {
-      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
-      returns: FFIType.u32,
-    },
-    WaitForSingleObject: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.u32 },
-    CloseHandle: { args: [FFIType.ptr], returns: FFIType.u32 },
-  })
-  const processHandle = kernel32.symbols.OpenProcess(
-    WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION | WINDOWS_SYNCHRONIZE,
-    0,
-    pid,
-  )
-  if (!processHandle) {
-    kernel32.close()
-    return undefined
+function queryWindowsProcessInstance(pid: number): WindowsProcessQueryResult {
+  if (!Number.isInteger(pid) || pid <= 0) return { kind: "absent" }
+  if (process.arch !== "x64" && process.arch !== "arm64") {
+    return {
+      kind: "failed",
+      cause: new Error(`Unsupported Windows architecture for SystemProcessInformation: ${process.arch}`),
+    }
   }
   try {
-    const creationTime = Buffer.alloc(8)
-    const exitTime = Buffer.alloc(8)
-    const kernelTime = Buffer.alloc(8)
-    const userTime = Buffer.alloc(8)
-    const succeeded = kernel32.symbols.GetProcessTimes(
-      processHandle,
-      ptr(creationTime),
-      ptr(exitTime),
-      ptr(kernelTime),
-      ptr(userTime),
-    )
-    if (!succeeded || kernel32.symbols.WaitForSingleObject(processHandle, 0) !== WINDOWS_WAIT_TIMEOUT) return undefined
-    return windowsProcessInstanceIDFromFiletime(creationTime.readBigUInt64LE())
-  } finally {
-    kernel32.symbols.CloseHandle(processHandle)
-    kernel32.close()
+    const { ptr } = require("bun:ffi") as typeof import("bun:ffi")
+    const ntdll = windowsNtdll()
+    const returnLength = Buffer.alloc(4)
+    let size = WINDOWS_SPI_INITIAL_BUFFER_BYTES
+    let buffer = Buffer.alloc(size)
+    let status = WINDOWS_STATUS_INFO_LENGTH_MISMATCH
+    for (let attempt = 0; attempt < WINDOWS_SPI_MAX_ATTEMPTS; attempt++) {
+      status = ntdll.symbols.NtQuerySystemInformation(
+        WINDOWS_SYSTEM_PROCESS_INFORMATION_CLASS,
+        ptr(buffer),
+        size,
+        ptr(returnLength),
+      )
+      if (status === WINDOWS_STATUS_SUCCESS) break
+      if (status !== WINDOWS_STATUS_INFO_LENGTH_MISMATCH) {
+        return {
+          kind: "failed",
+          cause: new Error(`NtQuerySystemInformation(SystemProcessInformation) failed with NTSTATUS ${status}`),
+        }
+      }
+      const hinted = returnLength.readUInt32LE(0)
+      const nextSize = Math.max(size * 2, hinted + 65_536)
+      if (nextSize > WINDOWS_SPI_MAX_BUFFER_BYTES) {
+        return {
+          kind: "failed",
+          cause: new Error(`NtQuerySystemInformation buffer exceeded ${WINDOWS_SPI_MAX_BUFFER_BYTES} bytes`),
+        }
+      }
+      size = nextSize
+      buffer = Buffer.alloc(size)
+    }
+    if (status !== WINDOWS_STATUS_SUCCESS) {
+      return {
+        kind: "failed",
+        cause: new Error(`NtQuerySystemInformation(SystemProcessInformation) exhausted buffer retries`),
+      }
+    }
+    const target = BigInt(pid)
+    let offset = 0
+    while (offset + WINDOWS_SPI_MIN_ENTRY_BYTES <= buffer.length) {
+      const nextOffset = buffer.readUInt32LE(offset)
+      const uniqueProcessID = buffer.readBigUInt64LE(offset + WINDOWS_SPI_OFFSET_UNIQUE_PROCESS_ID)
+      if (uniqueProcessID === target) {
+        const threadCount = buffer.readUInt32LE(offset + WINDOWS_SPI_OFFSET_NUMBER_OF_THREADS)
+        const createTime = buffer.readBigUInt64LE(offset + WINDOWS_SPI_OFFSET_CREATE_TIME)
+        if (threadCount === 0 || createTime === 0n) return { kind: "absent" }
+        return { kind: "live", identity: windowsProcessInstanceIDFromFiletime(createTime) }
+      }
+      if (nextOffset === 0) return { kind: "absent" }
+      if (nextOffset < WINDOWS_SPI_MIN_ENTRY_BYTES || offset + nextOffset + WINDOWS_SPI_MIN_ENTRY_BYTES > buffer.length) {
+        return {
+          kind: "failed",
+          cause: new Error(`Malformed SYSTEM_PROCESS_INFORMATION NextEntryOffset ${nextOffset} at offset ${offset}`),
+        }
+      }
+      offset += nextOffset
+    }
+    return { kind: "absent" }
+  } catch (error) {
+    return { kind: "failed", cause: error instanceof Error ? error : new Error(String(error)) }
   }
+}
+
+function windowsProcessInstanceID(pid: number): string | undefined {
+  const queried = queryWindowsProcessInstance(pid)
+  if (queried.kind === "live") return queried.identity
+  if (queried.kind === "failed") throw queried.cause
+  return undefined
 }
 
 /** Physical containment of this process, never a launcher-name heuristic. */
@@ -254,6 +333,14 @@ export function observedProcessOccurrence(pid: number): RuntimeProcessOccurrence
 export function observeRuntimeProcessOccurrence(
   owner: RuntimeProcessOccurrenceInfo,
 ): RuntimeProcessOccurrenceObservation {
+  if (process.platform === "win32") {
+    const queried = queryWindowsProcessInstance(owner.pid)
+    if (queried.kind === "live") {
+      return queried.identity === owner.processInstanceID ? "exact_live" : "dead_or_reused"
+    }
+    if (queried.kind === "absent") return "dead_or_reused"
+    return "unknown_live"
+  }
   const observedInstanceID = processInstanceID(owner.pid)
   if (observedInstanceID === owner.processInstanceID) return "exact_live"
   if (observedInstanceID !== undefined) return "dead_or_reused"

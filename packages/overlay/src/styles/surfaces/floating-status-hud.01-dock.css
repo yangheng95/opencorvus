@@ -302,9 +302,9 @@
 .oc-stat-dialog__route {
   justify-self: end;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   overflow-wrap: anywhere;
@@ -318,9 +318,9 @@
 dt.oc-stat-dialog__mono {
   justify-self: start;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
   color: var(--text);
 }
 
@@ -349,9 +349,9 @@ dt.oc-stat-dialog__mono {
   align-items: center;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-3xs);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
 }
 
 .oc-stat-dialog__scope-btn {
@@ -379,7 +379,10 @@ dt.oc-stat-dialog__mono {
   background: var(--surface-pill-active);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
-  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+  box-shadow:
+    var(--shadow-pill),
+    var(--surface-highlight-bevel),
+    inset 0 0 0 var(--oc-border-width) var(--border-strong);
 }
 
 .oc-stat-dialog__scope-btn:focus-visible,

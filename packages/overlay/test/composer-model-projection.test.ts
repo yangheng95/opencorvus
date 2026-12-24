@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import {
   clearComposerModelProjection,
+  orderProviderModelGroups,
   projectComposerModelFromSession,
   refreshActiveComposerModelFromSession,
   resolveComposerModelState,
@@ -348,4 +349,34 @@ test("resolveComposerModelState reports exact readiness across new-draft and sel
     available: false,
     requiresSelection: true,
   })
+})
+
+test("orderProviderModelGroups pins the active model's provider first while sorting remaining providers alphabetically", () => {
+  const input = [
+    { providerID: "openai", providerName: "OpenAI" },
+    { providerID: "deepseek", providerName: "DeepSeek" },
+    { providerID: "huggingface", providerName: "Hugging Face" },
+    { providerID: "moonshotai", providerName: "Moonshot AI" },
+  ]
+
+  expect(orderProviderModelGroups(input, "openai").map((g) => g.providerID)).toEqual([
+    "openai",
+    "deepseek",
+    "huggingface",
+    "moonshotai",
+  ])
+
+  expect(orderProviderModelGroups(input, "").map((g) => g.providerID)).toEqual([
+    "deepseek",
+    "huggingface",
+    "moonshotai",
+    "openai",
+  ])
+
+  expect(orderProviderModelGroups(input, "moonshotai").map((g) => g.providerID)).toEqual([
+    "moonshotai",
+    "deepseek",
+    "huggingface",
+    "openai",
+  ])
 })

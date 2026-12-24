@@ -616,8 +616,6 @@ p.provider-form-hint {
 
 .config-content .extension-head:hover,
 .config-content .extension-head:focus-within,
-.config-content .channel-doc-card:hover,
-.config-content .channel-doc-card:focus-within,
 .config-content .knowledge-item:hover,
 .config-content .knowledge-item:focus-within {
   border-color: transparent;

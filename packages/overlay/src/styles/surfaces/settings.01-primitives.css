@@ -206,6 +206,7 @@
 }
 
 .s-group:has(> .s-section-head) > .s-group-body {
+  --s-row-wash-inset-x: calc(-1 * var(--ui-gap-md));
   padding-inline: var(--ui-gap-xl);
   border: 0;
   border-radius: var(--oc-radius-large);
@@ -315,11 +316,54 @@ button.s-row:focus-visible {
   align-items: center;
 }
 
-/* Hover wash is opt-in via `data-interactive="true"` so static info rows
- * (e.g. About panel runtime grid lines) do not pick up a hover glow on
- * an inert region. */
-.s-row[data-interactive="true"]:not(:disabled):hover,
-.s-row[data-interactive="true"]:not(:disabled):focus-within {
+/* Hover and keyboard-focus wash is opt-in via `data-interactive="true"` so
+ * static info rows (e.g. About panel runtime grid lines) do not pick up a hover
+ * glow on an inert region, and pointer clicks on inner action buttons do not
+ * leave a stale highlight behind once the pointer moves away. */
+.s-row[data-interactive="true"]:not(:disabled):is(:hover, :focus-visible, :has(:focus-visible)) {
+  background: var(--ui-list-hover-bg);
+}
+
+/* Rows inside padded settings cards have 0 inline padding, so paint the hover/focus
+ * wash on a concentric ::before layer that bleeds into the card's horizontal padding
+ * without shifting layout or curving hairline dividers. */
+:is(
+  .s-group:has(> .s-section-head):not(.about-update-group):not(.extension-settings-group) > .s-group-body,
+  .general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body,
+  .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface
+) .s-row[data-interactive="true"]:not(.automation-list-item):not(.expert-squad-installed-row):not(.expert-squad-master-row) {
+  position: relative;
+  z-index: var(--ui-z-base);
+}
+
+:is(
+  .s-group:has(> .s-section-head):not(.about-update-group):not(.extension-settings-group) > .s-group-body,
+  .general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body,
+  .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface
+) .s-row[data-interactive="true"]:not(.automation-list-item):not(.expert-squad-installed-row):not(.expert-squad-master-row)::before {
+  content: "";
+  position: absolute;
+  inset: calc(2px * var(--ui-scale)) var(--s-row-wash-inset-x, calc(-1 * var(--ui-gap-md)));
+  border-radius: var(--oc-radius-medium);
+  background: transparent;
+  pointer-events: none;
+  z-index: var(--ui-z-below);
+  transition: background var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+:is(
+  .s-group:has(> .s-section-head):not(.about-update-group):not(.extension-settings-group) > .s-group-body,
+  .general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body,
+  .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface
+) .s-row[data-interactive="true"]:not(.automation-list-item):not(.expert-squad-installed-row):not(.expert-squad-master-row):not(:disabled):is(:hover, :focus-visible, :has(:focus-visible)) {
+  background: transparent;
+}
+
+:is(
+  .s-group:has(> .s-section-head):not(.about-update-group):not(.extension-settings-group) > .s-group-body,
+  .general-panel:not(.provider-panel) > .s-group:not(.provider-settings-flat) > .s-group-body,
+  .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface
+) .s-row[data-interactive="true"]:not(.automation-list-item):not(.expert-squad-installed-row):not(.expert-squad-master-row):not(:disabled):is(:hover, :focus-visible, :has(:focus-visible))::before {
   background: var(--ui-list-hover-bg);
 }
 

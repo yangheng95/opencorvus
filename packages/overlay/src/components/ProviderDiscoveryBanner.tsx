@@ -10,6 +10,7 @@ import {
   currentActivationReceipts,
   currentDiscoveryError,
   currentDiscoveryReport,
+  discoveryAuthMethodLabel,
   dismissDiscoveryFingerprints,
   isDiscoveryProviderBusy,
   selectBannerDiscoveryItems,
@@ -101,7 +102,7 @@ function describeDiscoveredSource(item: ProviderDiscoveryItem): string {
         })
   }
 
-  const methodLabel = item.action.kind === "provider_auth" ? item.action.methodLabel : ""
+  const methodLabel = discoveryAuthMethodLabel(item)
   return t("discovery.banner.cli_auth_available", {
     source: item.sourceName,
     method: methodLabel,

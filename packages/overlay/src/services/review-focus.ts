@@ -18,6 +18,7 @@ export type ReviewFocusFailure = Readonly<{
 
 let nextRequestID = 0
 let presentReviewPanel: (() => void) | undefined
+const [sessionScopeRequestID, setSessionScopeRequestID] = createSignal(0)
 const [pending, setPending] = createSignal<ReviewFocusRequest>()
 const [failure, setFailure] = createSignal<ReviewFocusFailure>()
 
@@ -29,8 +30,13 @@ export function registerReviewPanelPresenter(presenter: () => void): () => void 
   }
 }
 
+export function reviewPanelSessionRequestID(): number {
+  return sessionScopeRequestID()
+}
+
 export function requestReviewPanel(): void {
   if (!presentReviewPanel) throw new Error("Review panel presenter is not registered")
+  setSessionScopeRequestID((value) => value + 1)
   presentReviewPanel()
 }
 

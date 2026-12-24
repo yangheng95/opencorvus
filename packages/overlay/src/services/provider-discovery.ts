@@ -131,6 +131,19 @@ export interface SelectedBannerDiscoveryView {
   overflowCount: number
 }
 
+export function discoveryAuthMethodLabel(item: Pick<ProviderDiscoveryItem, "providerID" | "action">): string {
+  if (item.action.kind !== "provider_auth") return ""
+  if (item.providerID === GOOGLE_AI_PLAN) return t("provider.google_ai_plan.hint")
+  switch (item.action.methodType) {
+    case "api":
+      return t("discovery.auth_method.api")
+    case "oauth":
+      return t("discovery.auth_method.oauth")
+    case "external":
+      return t("discovery.auth_method.external")
+  }
+}
+
 const DEFAULT_BANNER_VISIBLE_LIMIT = 3
 
 /**

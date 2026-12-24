@@ -2,8 +2,8 @@
   --oc-text-field-height: var(--oc-density-control-height);
   --oc-text-field-padding-x: var(--ui-gap-lg);
   --oc-text-field-surface: var(--surface-inset);
-  --oc-text-field-border: transparent;
-  --oc-text-field-border-hover: var(--border);
+  --oc-text-field-border: var(--border);
+  --oc-text-field-border-hover: var(--border-hover);
 
   display: flex;
   min-width: 0;

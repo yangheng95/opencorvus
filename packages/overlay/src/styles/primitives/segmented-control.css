@@ -2,7 +2,7 @@
   --oc-segmented-height: var(--oc-density-control-height);
   --oc-segmented-gap: calc(2px * var(--ui-scale));
   --oc-segmented-surface: var(--surface-inset);
-  --oc-segmented-border: transparent;
+  --oc-segmented-border: var(--border);
 
   display: inline-flex;
   align-items: center;

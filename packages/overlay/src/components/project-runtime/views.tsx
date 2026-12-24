@@ -1,4 +1,4 @@
-import { Popover } from "../ui/Popover"
+import { Popover, focusPopoverContainer } from "../ui/Popover"
 import { For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { Icon } from "../ui/Icon"
@@ -66,7 +66,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               id="projectRuntimeStatusPanel"
               data-expanded={String(panelExpanded())}
               aria-label={triggerTitle()}
-              onOpenAutoFocus={(event) => event.preventDefault()}
+              onOpenAutoFocus={focusPopoverContainer}
             >
               <PanelShell />
             </Popover.Content>

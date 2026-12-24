@@ -49,7 +49,6 @@
 
 .config-search.search-field {
   margin-bottom: var(--ui-gap-lg);
-  border-color: transparent;
   background: var(--subtle-2);
 }
 
@@ -349,9 +348,9 @@
   justify-content: space-between;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-inset);
+  background: var(--dialog-inset);
 }
 
 .channel-public-url-field {
@@ -487,6 +486,7 @@
 }
 
 .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface {
+  --s-row-wash-inset-x: calc(-1 * var(--ui-gap-sm));
   padding-inline: var(--ui-gap-lg);
   border: 0;
   border-radius: var(--oc-radius-large);

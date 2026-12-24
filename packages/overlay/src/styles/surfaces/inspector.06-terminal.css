@@ -408,6 +408,10 @@
   font-size: var(--ui-font-caption);
 }
 
+.terminal-panel__search-flag.oc-button[aria-pressed="false"] {
+  --oc-button-color: var(--text-muted);
+}
+
 .terminal-panel__search-status {
   flex: 0 0 auto;
   font-size: var(--ui-font-caption);

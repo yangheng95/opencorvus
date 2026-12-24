@@ -72,10 +72,8 @@
   justify-content: flex-end;
 }
 
-/* Channel-doc card: borderless inset card carrying the channel's
-   docs link + credit + CTA button. The transition declaration
-   that previously lived in a late-tail dupe at the styles.css
-   tail is folded into the canonical here per rule 8. */
+/* Channel-doc card: inset card carrying the channel's docs link,
+   credit, and CTA button. Owns resting and hover states cleanly. */
 .channel-doc-card {
   display: flex;
   align-items: center;
@@ -90,6 +88,11 @@
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.channel-doc-card:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
 }
 
 .channel-doc-copy {
@@ -189,8 +192,9 @@
   font-weight: var(--ui-font-weight-strong);
 }
 .skill-load-issue.oc-feedback[data-tone="warning"] {
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-color: var(--border);
+  padding-block: var(--ui-gap-md);
+  padding-inline-end: var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 .skill-load-issue .oc-feedback__copy {

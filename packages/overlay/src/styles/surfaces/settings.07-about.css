@@ -154,7 +154,7 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-2xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-inset);
+  background: var(--subtle-1);
   box-shadow: none;
 }
 
@@ -283,8 +283,8 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-sm) 0;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .about-runtime__summary > div {
@@ -326,8 +326,8 @@ button.release-notes-row:focus-visible {
   padding-inline: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--subtle-1);
+  box-shadow: none;
 }
 
 .about-disclosure {
@@ -335,7 +335,7 @@ button.release-notes-row:focus-visible {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface);
+  background: var(--subtle-1);
   box-shadow: none;
 }
 
@@ -412,7 +412,7 @@ button.release-notes-row:focus-visible {
   padding-inline: 0;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface);
+  background: var(--subtle-1);
   box-shadow: none;
 }
 
@@ -431,7 +431,7 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-inset);
+  background: var(--surface);
   box-shadow: none;
 }
 

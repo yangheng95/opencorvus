@@ -26,7 +26,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
-import { resolveComposerModelState, selectComposerModel } from "../services/composer-model"
+import { orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
 
 interface ModelParts {
   provider: string
@@ -365,7 +365,8 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   const retainedModelList = () => groups().length > 0 && (providerLoading() || Boolean(catalogIssue()))
   const filteredGroups = createMemo(() => {
     const search = query()
-    return groups()
+    const currentProvider = splitModelID(modelState().effectiveModel).provider
+    const matched = groups()
       .map((group) => ({
         ...group,
         models: group.models.filter((option) =>
@@ -373,6 +374,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
         ),
       }))
       .filter((group) => group.models.length > 0)
+    return search.trim() ? matched : orderProviderModelGroups(matched, currentProvider)
   })
 
   createEffect(() => {
@@ -466,6 +468,13 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
     openRefreshFrame = window.requestAnimationFrame(() => {
       openRefreshFrame = 0
       if (!disclosure.open()) return
+      const activeID = modelState().effectiveModel
+      if (activeID && modelListRef) {
+        const activeOption = modelListRef.querySelector<HTMLElement>(
+          `.model-selector-option[data-model-value="${CSS.escape(activeID)}"]`,
+        )
+        activeOption?.scrollIntoView({ block: "nearest" })
+      }
       runModelSelectorAction("composer-provider-info", () => readProviderInfo(false))
     })
   }

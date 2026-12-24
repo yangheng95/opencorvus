@@ -34,9 +34,10 @@ export function latestPromptUsage(current?: PromptUsage, candidate?: PromptUsage
 /** Compact usage in the caller's current locale; inspection retains exact counts. */
 export function formatTokenCount(n: number, locale: string): string {
   if (!Number.isFinite(n) || n < 0) return "—"
-  return formatNumber(n, {
+  return formatNumber(Math.round(n), {
     notation: "compact",
     compactDisplay: "short",
+    useGrouping: true,
     maximumFractionDigits: 1,
   }, locale)
 }

@@ -26,6 +26,7 @@ import {
   clearDiscoveryError,
   currentDiscoveryError,
   currentDiscoveryReport,
+  discoveryAuthMethodLabel,
   isDiscoveryProviderBusy,
   isDiscoveryScanning,
   scanLocalProviders,
@@ -452,8 +453,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                 </span>
                               )}
                             </Show>
-                            <Show when={item.action.kind === "provider_auth" ? item.action.methodLabel : ""}>
-                              {(method) => <span>{item.providerID === GOOGLE_AI_PLAN ? t("provider.google_ai_plan.hint") : method()}</span>}
+                            <Show when={discoveryAuthMethodLabel(item)}>
+                              {(method) => <span>{method()}</span>}
                             </Show>
                             <Show when={modelCountLabel()}>
                               {(label) => <span class="provider-model-count">{label()}</span>}

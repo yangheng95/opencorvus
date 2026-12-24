@@ -21,7 +21,7 @@
   background: var(--surface-inset);
   border-radius: var(--oc-radius-medium);
   color: var(--text-soft);
-  border: 0;
+  border: var(--oc-border-width) solid var(--border);
 }
 .quotation-chip__content {
   flex: 1;
@@ -67,15 +67,6 @@
 .side-chat-panel__header > :first-child {
   flex: 1;
   min-width: 0;
-}
-.side-chat-panel__header .oc-select-trigger {
-  border-color: transparent;
-  background: var(--surface-inset);
-  box-shadow: none;
-}
-.side-chat-panel__header .oc-select-trigger:hover:not([data-disabled]):not(:disabled) {
-  border-color: transparent;
-  background: var(--surface-hover);
 }
 .side-chat-panel__header .oc-select-trigger:is([data-expanded], :focus-visible) {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border));

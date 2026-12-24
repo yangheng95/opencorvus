@@ -3,7 +3,7 @@
 // Clicking a row resolves the same shared diff data that the workspace preview uses;
 // FileChangesView renders the result inline below the row.
 
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { GitDrawers, type GitMutation } from "./GitDrawers"
 import { showAppDialog } from "../services/app-dialog"
 import { stageVcs, unstageVcs, discardVcs, createVcsBranch, loadVcsStatus } from "../services/meta"
@@ -36,6 +36,7 @@ import { FileChangesView } from "./FileChangesView"
 import { ApiError, captureApiAuthority } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
 import { activeProjectDirectory } from "../services/project-directory"
+import { reviewPanelSessionRequestID } from "../services/review-focus"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -373,11 +374,36 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return groups().some((group) => group.changes.length > 0)
   })
 
+  // Explicit requests to review conversation changes (from the chat artifact summary or
+  // runtime panel) must restore the Session scope even if Git or Branch was previously active.
+  createEffect(
+    on(
+      reviewPanelSessionRequestID,
+      () => {
+        git.close()
+        setUserPickedScope(false)
+        setScopeMode("session")
+      },
+      { defer: true },
+    ),
+  )
+
   // When opening Review on a conversation with no edits yet in a dirty Git repo,
   // automatically present live Git working-tree changes unless the user explicitly chose a scope.
   createEffect(() => {
     if (!panelActive() || userPickedScope() || scopeMode() !== "session") return
-    if (resolvedGroups.loading) return
+    if (boardStore.taskSwitching || boardStore.loading) return
+    const selected = boardStore.selectedSource
+    if (selected) {
+      const board = boardStore.board
+      const matchesBoard =
+        selected.kind === "session"
+          ? board?.kind === "session" && board.sessionID === selected.id
+          : board?.task?.id === selected.id
+      if (!matchesBoard) return
+    }
+    const requestKey = sessionRequestKey()
+    if (!requestKey || resolvedGroups.loading || resolvedGroups.latest?.key !== requestKey) return
     if (groups().length > 0) return
     const dir = projectDirectory()
     if (!dir || boardStore.vcsDirectory !== dir) return

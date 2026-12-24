@@ -112,25 +112,33 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
 
   onCleanup(
     subscribeWorkLedgerChanges((event) => {
-      if (event.type === "work-ledger.connected" ||
-          (event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) invalidateVcsBranches()
+      if (
+        event.type === "work-ledger.connected" ||
+        (event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")
+      ) {
+        invalidateVcsBranches()
+        freshness.metaOpenedKey = ""
+        freshness.metaOpenedAt = 0
+      }
       if (
         event.type === "work-ledger.connected" ||
         (event.type === "work-ledger.changed" && event.sourceType === "project.updated")
       ) {
-        if (!runtimePanelOpen() || !canReadWorktrees()) return
         const directory = dir().trim()
         const changedDirectory = event.type === "work-ledger.connected" ? directory : event.directory
         if (!changedDirectory) return
         const key = projectDirectoryKey(changedDirectory)
+        const matchesActiveProject = !!directory && matchesWorktreeProject(key, directory, worktrees())
+        if (matchesActiveProject) freshness.worktreeLoadedAt = 0
+        if (!runtimePanelOpen() || !canReadWorktrees()) return
         if (worktreeRead().loading) {
           pendingWorktreeRefresh.add(key)
-        } else if (matchesWorktreeProject(key, directory, worktrees())) {
+        } else if (matchesActiveProject) {
           void syncWorktrees()
         }
         return
       }
-      if (event.type !== "work-ledger.file-changed" || !showingGitMetadata() || !appStore.connected) return
+      if (event.type !== "work-ledger.file-changed" || !appStore.connected) return
       const directory = dir().trim()
       if (
         !directory ||
@@ -138,6 +146,11 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
         lastVcs()?.initialized === false
       )
         return
+      // Invalidate the metadata freshness window even while the popover is closed so the
+      // next open always fetches fresh Git counts instead of reusing pre-edit VCS state.
+      freshness.metaOpenedKey = ""
+      freshness.metaOpenedAt = 0
+      if (!showingGitMetadata()) return
       setPendingFileMetadata({
         directory,
         authority: captureApiAuthority(),

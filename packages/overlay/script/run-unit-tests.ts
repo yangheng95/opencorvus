@@ -17,6 +17,7 @@ const REACTIVE_SERVICE_TESTS = new Set([
   "project-composer-preferences.test.ts",
   "project-configuration-ownership.test.ts",
   "quick-open-query.test.ts",
+  "review-focus-session-scope.test.ts",
   "session-inbox-state.test.ts",
   "vcs-commit-controller.test.ts",
   "wave44-overlay-coherence.test.ts",

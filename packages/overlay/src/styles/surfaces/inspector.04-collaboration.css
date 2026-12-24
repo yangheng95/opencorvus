@@ -16,18 +16,10 @@
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Task-scope list-row variants (extracted 2026-05-04): channel
-   document hover, gwg list + priority badge, goalsSection scroll
-   override. Memory and settings card chrome is owned by
-   the settings surface.
+   Task-scope list-row variants (extracted 2026-05-04): gwg list
+   + priority badge, goalsSection scroll override. Memory and
+   settings card chrome is owned by the settings surface.
    ───────────────────────────────────────────────────────────── */
-
-.channel-doc-card:hover {
-  background: var(--surface-hover);
-  border-color: transparent;
-  box-shadow: none;
-  transform: none;
-}
 
 #goalsSection > .oc-section__body {
   max-height: none;

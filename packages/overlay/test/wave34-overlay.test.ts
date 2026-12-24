@@ -12,7 +12,8 @@ import { acknowledgeProjectMemoryNotice, refreshProjectMemory } from "../src/ser
 import { appStore, setAppStore } from "../src/store/app"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
 import { formatNumber, formatPercent, setLocale } from "../src/utils/i18n"
-import { formatCostUSD, formatDetailedCostUSD } from "../src/utils/format-usage"
+import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../src/utils/format-usage"
+import { formatCompactTokens } from "../src/utils/floating-status-telemetry"
 import { createWelcomeSuggestionsController, refreshWelcomeSuggestions } from "../src/services/welcome-suggestions"
 import { performSseReconnect } from "../src/services/sse"
 import {
@@ -203,4 +204,15 @@ test("refreshWelcomeSuggestions uses server-settled settlement instead of the 15
     path: "global/welcome-suggestions/refresh",
     timeoutMilliseconds: null,
   })
+})
+
+test("formatTokenCount and formatCompactTokens round fractional token averages and keep locale grouping below compact thresholds", () => {
+  expect(formatTokenCount(9303.125, "en-US")).toBe("9.3K")
+  expect(formatTokenCount(9303.125, "zh-CN")).toBe("9,303")
+  expect(formatTokenCount(74425, "en-US")).toBe("74.4K")
+  expect(formatTokenCount(74425, "zh-CN")).toBe("7.4万")
+  expect(formatTokenCount(42.6, "en-US")).toBe("43")
+  expect(formatTokenCount(42.6, "zh-CN")).toBe("43")
+  expect(formatCompactTokens(9303.125, "zh-CN")).toBe("9,303")
+  expect(formatCompactTokens(74425, "zh-CN")).toBe("7.4万")
 })

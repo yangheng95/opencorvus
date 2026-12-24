@@ -282,3 +282,21 @@ export async function selectComposerModel(model: string): Promise<void> {
   }
   await rememberComposerModel(savedModel, selectionGeneration, authority)
 }
+
+/** Order connected provider model groups alphabetically while pinning the
+ *  currently active model's provider first so users immediately see their
+ *  selected model without scrolling past large sibling catalogs. */
+export function orderProviderModelGroups<T extends { providerID: string; providerName: string }>(
+  groups: readonly T[],
+  currentProviderID?: string,
+): T[] {
+  const active = currentProviderID?.trim() ?? ""
+  return [...groups].sort((left, right) => {
+    if (active) {
+      const leftActive = left.providerID === active
+      const rightActive = right.providerID === active
+      if (leftActive !== rightActive) return leftActive ? -1 : 1
+    }
+    return left.providerName.localeCompare(right.providerName) || left.providerID.localeCompare(right.providerID)
+  })
+}

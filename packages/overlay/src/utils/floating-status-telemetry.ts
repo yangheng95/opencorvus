@@ -17,7 +17,7 @@ import type {
   SubagentContextBreakdown,
 } from "../services/session-context"
 import { distinctIdentitySuffix } from "./identity-suffix"
-import { latestPromptUsage, promptTokenCount, type PromptUsage, type UsageAggregate } from "./format-usage"
+import { formatTokenCount, latestPromptUsage, promptTokenCount, type PromptUsage, type UsageAggregate } from "./format-usage"
 
 export type TelemetryScope = "session" | "global"
 export type ContextPressureTone = "normal" | "warn" | "bad"
@@ -273,8 +273,7 @@ export function formatCacheHitPercent(
 
 /** Use the locale's compact thresholds, including Chinese ten-thousands. */
 export function formatCompactTokens(value: number, locale: string): string {
-  const n = Math.round(finiteNonNegative(value))
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n)
+  return formatTokenCount(finiteNonNegative(value), locale)
 }
 
 export function createContextRefreshQueue(

@@ -13,8 +13,8 @@
 .oc-select-trigger,
 .oc-combobox-control {
   --oc-select-surface: var(--surface-inset);
-  --oc-select-border: transparent;
-  --oc-select-border-hover: transparent;
+  --oc-select-border: var(--border);
+  --oc-select-border-hover: var(--border-hover);
   appearance: none;
   display: flex;
   align-items: center;

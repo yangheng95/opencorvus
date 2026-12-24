@@ -283,7 +283,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   width: calc(12px * var(--ui-scale));
   height: calc(12px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 34%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 48%, transparent);
   flex-shrink: 0;
   display: inline-block;
 }

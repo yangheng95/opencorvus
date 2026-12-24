@@ -999,10 +999,11 @@ Cancellation during preparation settles the actual error before a deferred hando
 Budget failure persists its error, finish, completed time and original source identity; its visible error
 projection does not require an additional host-authored assistant TextPart. Existing historical Parts
 remain immutable. This boundary adds no persistent state or database schema.
-Windows 进程对象即使在退出后仍可能因外部 query handle 而保持可查询；只有持有 `SYNCHRONIZE` 权限的
-process handle 经零时长 `WaitForSingleObject` 返回 `WAIT_TIMEOUT`，才可结合匹配的 creation FILETIME 证明
-`exact_live`。已 signaled 的 process object 必须投影为 `dead_or_reused`；`GetProcessTimes` 在未退出时的 exit
-FILETIME 内容未定义，不能作为存活或死亡判据。否则 peer Prompt 会永久等待已经退出但 kernel object 尚未释放的 owner。
+Windows 物理进程存活权威通过内核 `NtQuerySystemInformation(SystemProcessInformation)` 活跃进程表快照读取：
+只有目标 PID 仍在活跃进程表中、`NumberOfThreads > 0` 且 creation FILETIME 与持久化 `win32:<ticks>` 完全匹配时
+才投影为 `exact_live`。即使外部仍持有已退出进程的 kernel handle，或旧 PID 被系统/高权限/PPL 等 `OpenProcess`
+无法打开句柄的进程复用，只要活跃进程表中缺失该 PID、线程数为 0 或创建时间戳不一致，均必须投影为 `dead_or_reused`；
+仅当系统调用本身失败或不可观测时才 fail-closed 投影为 `unknown_live`，防止 peer Prompt 或原生控制代理被过期 owner 永久阻塞。
 
 跨进程调度准入不能读取进程内 `SessionStatus` 作为共享 busy 权威。一个 Session 的当前
 共享执行事实要求同一数据库快照中 `session_prompt_owner` 的精确进程 occurrence 仍为

@@ -5,8 +5,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
-  background: var(--chat-canvas);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--subtle-1);
 }
 
 .markdown-outline ol {
