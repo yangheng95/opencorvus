@@ -4,6 +4,56 @@
 
 ## 未发布
 
+## 0.3.10 - 2026-12-24
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.10 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.9 或更早的第二代数据库（OCV2）版本升级时，原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 新增
+
+- 设置页「模型服务商」支持为自定义模型直接配置与编辑上下文长度（`limit.context`）和最大输出上限（`limit.output`），提供正整数校验与补丁式保存（保留未触及的 `limit.input` 与其他扩展字段）。
+- 模型发现接口（`/models`）新增对上游网关已声明上限元数据的自动提取，兼容 OpenAI 兼容端点与 Google Gemini 返回的上下文与最大输出字段，并在设置页点击「发现模型」时自动回填当前为空的模型上限字段（不覆盖用户已手填或已保存的值）。
+
+#### 调整
+
+- 统一设置页、任务技能、专家团市场、归档与定时任务面板的卡片平面样式与选中筛选/页签边框对比度，去除服务商密钥输入区冗余嵌套边框，并拓宽左下角外部 MCP 提示行布局。
+- 优化任务看板顶栏的响应式排布，将「列表 / 看板」切换与刷新按钮收归独立操作组，并增强新建任务弹窗中工作类型分段控件的边框与分隔线辨识度。
+- 修正右侧工具栏空状态标题（区分「打开工具」与「已打开的工具」），同步更新任务验收说明与 Multica 专家团导入确认弹窗的本地化表述。
+
+#### 修复
+
+- 修复自定义模型显式配置大于 `64,000` 的输出上限（如 `128,000`）时仍被客户端硬截断至 `64,000` 的问题，以及未声明 `limit.output` 的非 Anthropic 自定义模型被错误发送硬编码 `max_tokens: 64000` 导致小窗口网关拒收的问题（内置目录模型与 Anthropic Messages 仍保留安全上限保护）。
+- 修复任务进程恢复（`mission.process_recovery`）与调度消息唤醒恢复（`SchedulerMessageDeliveryService`）在并发恢复与关闭边界下的双主竞态：排除由活跃未答复调度唤醒接管的未完成助手记录，加入事务内提示所有权复核与有界冲突重试，并在命中恢复围栏或关闭态时平滑让渡收敛。
+- 修复输入框模型选择器在未显式选中覆盖模型时，按钮提示、账号用量浮层与下拉列表高亮未对齐当前生效模型（`effectiveModel`）的问题，以及切换项目目录周期（`directoryEpoch`）后本地服务商发现状态与提示弹层未同步刷新关闭的问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.10 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.9 or an earlier OCV2 release preserves existing sessions, tasks, provider configurations, and artifacts with no manual data cleanup required.
+
+#### Added
+
+- Added per-model context window (`limit.context`) and max output token (`limit.output`) editing in Settings → Providers for custom endpoints, with positive-integer validation and patch-only saves that preserve untouched `limit.input` and extra metadata.
+- Extended `/models` discovery to extract declared context, input, and output token limits from OpenAI-compatible and Google Gemini gateways into `modelMetadata`, automatically filling blank limit fields on discovery without overwriting saved or user-entered values.
+
+#### Changed
+
+- Unified flat card surfaces and crisper active filter/tab border contrast across Settings, Mission Skills, Squad Market, Archive, and Scheduled Tasks, removed redundant nested borders around provider API key inputs, and widened external MCP rail notice items.
+- Improved Mission Board toolbar responsiveness by grouping the List/Board toggle with the refresh action, and strengthened border and divider contrast on the Create Mission work-type segmented control.
+- Separated the empty Right Dock launcher title from the active tools header and refined localized copy for task acceptance guidance and Multica squad imports.
+
+#### Fixed
+
+- Fixed explicit custom model `limit.output` values above `64,000` (such as `128,000`) being silently capped to `64,000`, and stopped sending hardcoded `max_tokens: 64000` for undeclared non-Anthropic custom models while preserving catalog caps and Anthropic Messages fallback safety.
+- Fixed dual-owner recovery races between Mission process recovery and `SchedulerMessageDeliveryService`: excluded unfinished assistant messages owned by active unanswered `scheduler.message` wakes from process recovery, added bounded transactional owner/frontier conflict retries, and gracefully settled closing occurrences and recovery fences.
+- Fixed the composer model selector chip title, account usage tooltip, and active option highlight not tracking the resolved `effectiveModel`, and refreshed local provider discovery and banner state across project `directoryEpoch` changes.
+
 ## 0.3.9 - 2026-12-24
 
 ### zh-CN
