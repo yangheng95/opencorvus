@@ -1,6 +1,73 @@
 import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
 
 export type BrowserExtensionState = "not_installed" | "waiting_connection" | "paused" | "connected"
+export type BrowserExtensionBrowserId = "chrome" | "edge" | "brave" | "chromium" | "arc"
+export type BrowserExtensionShortcutPlatform = "mac" | "other"
+
+export interface BrowserExtensionTarget {
+  id: BrowserExtensionBrowserId
+  name: string
+  extensionsUrl: string
+  detected: boolean
+  toggleLocation: "top_right" | "sidebar"
+}
+
+const FALLBACK_BROWSER_TARGETS: readonly Omit<BrowserExtensionTarget, "detected">[] = [
+  { id: "chrome", name: "Chrome", extensionsUrl: "chrome://extensions", toggleLocation: "top_right" },
+  { id: "edge", name: "Edge", extensionsUrl: "edge://extensions", toggleLocation: "sidebar" },
+]
+
+function shortBrowserLabel(id: BrowserExtensionBrowserId, name: string): string {
+  if (id === "chrome") return "Chrome"
+  if (id === "edge") return "Edge"
+  return name.trim() || id
+}
+
+function isBrowserId(value: string): value is BrowserExtensionBrowserId {
+  return value === "chrome" || value === "edge" || value === "brave" || value === "chromium" || value === "arc"
+}
+
+export function browserExtensionTargets(
+  detected?: ReadonlyArray<{ id: string; name: string; extensionsUrl: string }>,
+): BrowserExtensionTarget[] {
+  const result: BrowserExtensionTarget[] = []
+  const seen = new Set<BrowserExtensionBrowserId>()
+  for (const item of detected ?? []) {
+    if (!isBrowserId(item.id) || seen.has(item.id)) continue
+    seen.add(item.id)
+    result.push({
+      id: item.id,
+      name: shortBrowserLabel(item.id, item.name),
+      extensionsUrl: item.extensionsUrl,
+      detected: true,
+      toggleLocation: item.id === "edge" ? "sidebar" : "top_right",
+    })
+  }
+  for (const fallback of FALLBACK_BROWSER_TARGETS) {
+    if (seen.has(fallback.id)) continue
+    seen.add(fallback.id)
+    result.push({ ...fallback, detected: false })
+  }
+  return result
+}
+
+export function resolveBrowserExtensionTarget(
+  targets: readonly BrowserExtensionTarget[],
+  selectedId?: BrowserExtensionBrowserId,
+): BrowserExtensionTarget {
+  if (selectedId) {
+    const matched = targets.find((item) => item.id === selectedId)
+    if (matched) return matched
+  }
+  return targets[0] ?? { ...FALLBACK_BROWSER_TARGETS[0], detected: false }
+}
+
+export function detectBrowserExtensionShortcutPlatform(platformHint?: string): BrowserExtensionShortcutPlatform {
+  const value =
+    platformHint ??
+    (typeof navigator !== "undefined" ? `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}` : "")
+  return /mac|darwin|iphone|ipad/i.test(value) ? "mac" : "other"
+}
 
 export function deriveBrowserExtensionState(
   status: Pick<BrowserExtensionStatus, "connected" | "paused" | "installed">,

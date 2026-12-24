@@ -370,6 +370,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 async function wake() {
   if (!(await chrome.storage.session.get("replaced")).replaced && !socket) await connect()
 }
+chrome.runtime.onInstalled.addListener(() => {
+  void chrome.storage.session
+    .remove("replaced")
+    .catch(() => {})
+    .then(() => {
+      attempts = 0
+      return connect()
+    })
+})
 chrome.runtime.onStartup.addListener(wake)
 chrome.alarms.onAlarm.addListener(({ name }) => {
   if (name === "relay") void wake()

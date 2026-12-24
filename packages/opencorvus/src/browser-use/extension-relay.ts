@@ -164,6 +164,7 @@ export class BrowserExtensionRelay {
 
   constructor(readonly port: number) {
     this.bundle = new ExtensionBundle(port)
+    void this.bundle.syncPortIfInstalled().catch(() => {})
   }
 
   static available(policy: OriginPolicy) {

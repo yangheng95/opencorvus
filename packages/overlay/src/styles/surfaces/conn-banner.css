@@ -351,8 +351,8 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);
-  width: min(calc(448px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
-  max-height: min(calc(440px * var(--ui-scale)), 66vh);
+  width: min(calc(468px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  max-height: min(calc(560px * var(--ui-scale)), 76vh);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   color: var(--text);

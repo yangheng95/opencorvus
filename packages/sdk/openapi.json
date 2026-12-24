@@ -1063,6 +1063,33 @@
         ],
         "type": "object"
       },
+      "BrowserExtensionDetectedBrowser": {
+        "additionalProperties": false,
+        "properties": {
+          "extensionsUrl": {
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "chrome",
+              "edge",
+              "brave",
+              "chromium",
+              "arc"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "extensionsUrl"
+        ],
+        "type": "object"
+      },
       "BrowserExtensionStatus": {
         "additionalProperties": false,
         "properties": {
@@ -1092,6 +1119,12 @@
               "cdp_endpoint"
             ],
             "type": "string"
+          },
+          "detectedBrowsers": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserExtensionDetectedBrowser"
+            },
+            "type": "array"
           },
           "extensionVersion": {
             "type": "string"
@@ -1189,7 +1222,8 @@
           "tabs",
           "relayUrl",
           "storeUrl",
-          "currentMode"
+          "currentMode",
+          "detectedBrowsers"
         ],
         "type": "object"
       },
@@ -66962,6 +66996,86 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.install({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/open-browser": {
+      "post": {
+        "operationId": "global.browserExtension.openBrowser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "browser": {
+                    "enum": [
+                      "chrome",
+                      "edge",
+                      "brave",
+                      "chromium",
+                      "arc"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "browser": {
+                      "$ref": "#/components/schemas/BrowserExtensionDetectedBrowser"
+                    },
+                    "opened": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "opened",
+                    "browser"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Supported browser launched"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Launch or focus a local Chromium browser for extension setup",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.openBrowser({\n  ...\n})"
           }
         ]
       }

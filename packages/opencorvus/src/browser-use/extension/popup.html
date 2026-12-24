@@ -17,13 +17,17 @@
         <label class="control"
           ><b data-i="control"></b><input type="checkbox" role="switch" id="control" disabled
         /></label>
-        <p data-i="hint"></p>
-        <div class="endpoint"><code id="server"></code><button id="reconnect" data-i="reconnect"></button></div>
+        <p id="hint"></p>
+        <div class="endpoint">
+          <button type="button" id="openApp" class="primary" data-i="openApp"></button>
+          <button type="button" id="reconnect" data-i="reconnect"></button>
+        </div>
       </section>
       <h2><span data-i="tabs"></span><span id="count"></span></h2>
       <ul id="tabs"></ul>
       <details>
         <summary data-i="advanced"></summary>
+        <div class="meta-row"><span data-i="serverLabel"></span><code id="server"></code></div>
         <form>
           <label><span data-i="address"></span><input id="address" type="url" required spellcheck="false" /></label>
           <label><span data-i="token"></span><input id="token" type="password" required autocomplete="off" /></label>

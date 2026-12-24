@@ -5,9 +5,12 @@ import {
   browserExtensionPage,
   browserExtensionPath,
   browserExtensionTabs,
+  browserExtensionTargets,
   deriveBrowserExtensionState,
+  detectBrowserExtensionShortcutPlatform,
   dismissBrowserExtensionPrompt,
   readBrowserExtensionPromptDismissed,
+  resolveBrowserExtensionTarget,
   shouldMonitorBrowserExtensionPrompt,
   shouldShowBrowserExtensionPrompt,
 } from "../src/utils/browser-extension"
@@ -165,4 +168,30 @@ test("projects unified rail notice tone, badge and title keys across extension s
     badgeKey: "browser_extension.prompt.badge_connected",
     titleKey: "browser_extension.prompt.title_connected",
   })
+})
+
+test("projects adaptive browser setup targets and platform shortcuts with detected browsers first", () => {
+  const targets = browserExtensionTargets([
+    { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions" },
+    { id: "brave", name: "Brave", extensionsUrl: "brave://extensions" },
+  ])
+  expect(targets).toEqual([
+    { id: "edge", name: "Edge", extensionsUrl: "edge://extensions", detected: true, toggleLocation: "sidebar" },
+    { id: "brave", name: "Brave", extensionsUrl: "brave://extensions", detected: true, toggleLocation: "top_right" },
+    { id: "chrome", name: "Chrome", extensionsUrl: "chrome://extensions", detected: false, toggleLocation: "top_right" },
+  ])
+  expect(resolveBrowserExtensionTarget(targets).id).toBe("edge")
+  expect(resolveBrowserExtensionTarget(targets, "chrome").id).toBe("chrome")
+  expect(resolveBrowserExtensionTarget(targets, "arc").id).toBe("edge")
+
+  const fallbackTargets = browserExtensionTargets([])
+  expect(fallbackTargets.map((item) => [item.id, item.detected, item.toggleLocation])).toEqual([
+    ["chrome", false, "top_right"],
+    ["edge", false, "sidebar"],
+  ])
+
+  expect(detectBrowserExtensionShortcutPlatform("MacIntel")).toBe("mac")
+  expect(detectBrowserExtensionShortcutPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("mac")
+  expect(detectBrowserExtensionShortcutPlatform("Win32")).toBe("other")
+  expect(detectBrowserExtensionShortcutPlatform("Linux x86_64")).toBe("other")
 })

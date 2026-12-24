@@ -4,7 +4,13 @@ import path from "node:path"
 import { Script } from "node:vm"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { parsePngDimensions } from "@/browser-use/execution"
-import { extensionTabAllowed } from "@/browser-use/extension-bundle"
+import {
+  ExtensionBundle,
+  detectInstalledBrowsers,
+  extensionTabAllowed,
+  openInstalledBrowser,
+  revealExtensionFolderCommand,
+} from "@/browser-use/extension-bundle"
 import { ExtensionCdpClient, ExtensionTab, PhysicalTabPool, controllable } from "@/browser-use/extension-cdp"
 import { browserOriginDecision } from "@/browser-use/security"
 import { DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
@@ -287,9 +293,15 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
         "relayUrl",
         "storeUrl",
         "currentMode",
+        "detectedBrowsers",
       ].sort(),
     )
     expect(status).toMatchObject({ installed: true, connected: false, currentMode: "extension" })
+    expect(Array.isArray(status.detectedBrowsers)).toBe(true)
+    expect((await fs.stat(status.installDir)).isDirectory()).toBe(true)
+    expect((await fs.stat(path.join(status.installDir, "manifest.json"))).isFile()).toBe(true)
+    expect((await fs.stat(path.join(status.installDir, "relay-config.json"))).isFile()).toBe(true)
+    expect((await post("open-browser", { browser: "invalid_browser" })).status).toBe(400)
     const pairing = await post("pairing-token")
     expect(pairing.headers.get("cache-control")).toBe("no-store")
     const { token, relayUrl } = await pairing.json()
@@ -311,6 +323,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
       extensionVersion: status.extensionVersion,
       storeUrl: status.storeUrl,
       currentMode: "extension",
+      detectedBrowsers: status.detectedBrowsers,
     })
     const authFile = path.join(Global.Path.data, "browser-extension", "relay-auth.json")
     if (process.platform !== "win32") expect((await fs.stat(authFile)).mode & 0o777).toBe(0o600)
@@ -378,4 +391,87 @@ test("PhysicalTabPool sends compensating debugger.detach when debugger.attach fa
     { method: "debugger.attach", tabId: 21 },
     { method: "debugger.detach", tabId: 21 },
   ])
+})
+
+test("ExtensionBundle resolves active runtime root, syncs relay port on restart, and highlights folder on reveal", async () => {
+  const customRoot = await Global.createTemporaryDirectory("ext-bundle-port-sync-")
+  try {
+    await Global.provideRoot(customRoot, async () => {
+      const initial = new ExtensionBundle(7878)
+      expect(initial.installDir).toBe(path.join(customRoot, "data", "browser-extension", "opencorvus-browser-extension"))
+      expect(await ExtensionBundle.installed()).toBe(false)
+
+      const paired = await initial.exclusive(() => initial.pair(false, true))
+      expect(await ExtensionBundle.installed()).toBe(true)
+      const before = JSON.parse(await fs.readFile(path.join(initial.installDir, "relay-config.json"), "utf8"))
+      expect(before).toEqual({
+        serverUrl: "http://127.0.0.1:7878",
+        relayUrl: "ws://127.0.0.1:7878/global/browser-extension/ws",
+        token: paired.token,
+      })
+
+      // A restarted server on a different port automatically updates relay-config.json while preserving the token.
+      const restarted = new ExtensionBundle(7891)
+      expect(await restarted.syncPortIfInstalled()).toBe(true)
+      expect(await restarted.syncPortIfInstalled()).toBe(false)
+      const after = JSON.parse(await fs.readFile(path.join(restarted.installDir, "relay-config.json"), "utf8"))
+      expect(after).toEqual({
+        serverUrl: "http://127.0.0.1:7891",
+        relayUrl: "ws://127.0.0.1:7891/global/browser-extension/ws",
+        token: paired.token,
+      })
+
+      // Removing relay-config.json invalidates installation readiness until regenerated.
+      await fs.rm(path.join(restarted.installDir, "relay-config.json"))
+      expect(await ExtensionBundle.installed()).toBe(false)
+      await restarted.exclusive(() => restarted.pair(false, true))
+      expect(await ExtensionBundle.installed()).toBe(true)
+    })
+  } finally {
+    await fs.rm(customRoot, { recursive: true, force: true })
+  }
+
+  expect(revealExtensionFolderCommand("C:/Users/demo/AppData/Local/opencorvus/data/browser-extension/opencorvus-browser-extension", "win32")).toEqual({
+    executable: "explorer.exe",
+    args: ['/select,"C:\\Users\\demo\\AppData\\Local\\opencorvus\\data\\browser-extension\\opencorvus-browser-extension"'],
+    windowsVerbatimArguments: true,
+  })
+  expect(revealExtensionFolderCommand("/Users/demo/Library/Application Support/opencorvus/data/browser-extension/opencorvus-browser-extension", "darwin")).toEqual({
+    executable: "open",
+    args: ["-R", "/Users/demo/Library/Application Support/opencorvus/data/browser-extension/opencorvus-browser-extension"],
+    windowsVerbatimArguments: false,
+  })
+  expect(revealExtensionFolderCommand("/home/demo/.local/share/opencorvus/data/browser-extension/opencorvus-browser-extension", "linux")).toEqual({
+    executable: "xdg-open",
+    args: ["/home/demo/.local/share/opencorvus/data/browser-extension"],
+    windowsVerbatimArguments: false,
+  })
+})
+
+test("detectInstalledBrowsers and openInstalledBrowser discover and launch Chromium targets per OS", async () => {
+  const winDetected = await detectInstalledBrowsers({
+    platform: "win32",
+    env: { PROGRAMFILES: "C:\\Program Files", "PROGRAMFILES(X86)": "C:\\Program Files (x86)", LOCALAPPDATA: "C:\\Users\\demo\\AppData\\Local" },
+    homeDir: "C:\\Users\\demo",
+    exists: async (candidate) =>
+      candidate === "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" ||
+      candidate === "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  })
+  expect(winDetected).toEqual([
+    { id: "chrome", name: "Google Chrome", extensionsUrl: "chrome://extensions" },
+    { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions" },
+  ])
+
+  const launched: Array<{ executable: string; args: string[] }> = []
+  const openedMac = await openInstalledBrowser("brave", {
+    platform: "darwin",
+    env: {},
+    homeDir: "/Users/demo",
+    exists: async (candidate) => candidate === "/Applications/Brave Browser.app",
+    spawn: async (command) => {
+      launched.push(command)
+    },
+  })
+  expect(openedMac).toEqual({ id: "brave", name: "Brave", extensionsUrl: "brave://extensions" })
+  expect(launched).toEqual([{ executable: "open", args: ["-a", "/Applications/Brave Browser.app"] }])
 })

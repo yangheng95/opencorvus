@@ -48,7 +48,7 @@ const PROTECTED_DATA_FILES = new Set([
   "opencorvus.db-wal",
   "opencorvus.db-shm",
   "browser-extension/relay-auth.json",
-  "browser-extension/opencorvus-real-browser/relay-config.json",
+  "browser-extension/opencorvus-browser-extension/relay-config.json",
 ])
 
 async function assertBrowserUploadFileAllowed(file: string): Promise<void> {

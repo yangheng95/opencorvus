@@ -73,6 +73,10 @@
   gap: var(--ui-gap-sm);
 }
 
+.browser-extension[data-variant="prompt"] .browser-extension__step {
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+}
+
 .browser-extension__row,
 .browser-extension__tabs li,
 .browser-extension__tab-btn {
@@ -129,6 +133,7 @@
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
+  box-sizing: border-box;
 }
 
 .browser-extension__value code {
@@ -136,23 +141,212 @@
   min-inline-size: 0;
   white-space: pre-wrap;
   user-select: all;
-  font: var(--ui-font-secondary) / var(--ui-line-height-normal) var(--mono);
-}
-
-.browser-extension__steps {
-  margin: 0;
-  padding-inline-start: var(--ui-gap-2xl);
+  font: var(--ui-font-caption) / var(--ui-line-height-normal) var(--mono);
   color: var(--text-soft);
 }
 
-.browser-extension__steps li + li,
-.browser-extension__steps .browser-extension__row {
-  margin-block-start: var(--ui-gap-sm);
+.browser-extension__hero,
+.browser-extension__ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  inline-size: 100%;
+  padding: var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-1);
+  box-sizing: border-box;
 }
 
-.browser-extension__steps li::marker {
+.browser-extension__ready {
+  background: color-mix(in srgb, var(--good) 9%, var(--surface-inset));
+}
+
+.browser-extension__hero-copy,
+.browser-extension__ready-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  flex: 1 1 calc(180px * var(--ui-scale));
+  min-inline-size: 0;
+}
+
+.browser-extension__hero-copy strong,
+.browser-extension__ready-copy strong {
   color: var(--text-strong);
+  font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
+}
+
+.browser-extension__hero-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  flex-shrink: 0;
+}
+
+.browser-extension__wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  inline-size: 100%;
+}
+
+.browser-extension__picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  inline-size: 100%;
+}
+
+.browser-extension__picker-label {
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+}
+
+.browser-extension__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browser-extension__step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-gap-sm);
+  inline-size: 100%;
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-1);
+  box-sizing: border-box;
+}
+
+.browser-extension__step[data-done="true"] {
+  background: color-mix(in srgb, var(--good) 8%, var(--subtle-1));
+}
+
+.browser-extension__step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: calc(20px * var(--ui-scale));
+  height: calc(20px * var(--ui-scale));
+  margin-block-start: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-pill);
+  background: var(--subtle-2);
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-extension__step[data-done="true"] .browser-extension__step-num {
+  background: var(--good);
+  color: var(--text-on-accent);
+}
+
+.browser-extension__step-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.browser-extension__step-title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.browser-extension__step-desc {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
+.browser-extension__step-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.browser-extension__step-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  color: var(--good);
+}
+
+.browser-extension__toggle-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  align-self: flex-start;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.browser-extension__toggle-track {
+  position: relative;
+  display: inline-block;
+  width: calc(24px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--accent);
+}
+
+.browser-extension__toggle-thumb {
+  position: absolute;
+  top: calc(2px * var(--ui-scale));
+  inset-inline-end: calc(2px * var(--ui-scale));
+  width: calc(10px * var(--ui-scale));
+  height: calc(10px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
+}
+
+.browser-extension__waiting-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  inline-size: 100%;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  box-sizing: border-box;
+}
+
+.browser-extension__advanced {
+  inline-size: 100%;
+  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  padding-block-start: var(--ui-gap-xs);
+}
+
+.browser-extension__advanced .oc-disclosure__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding-block-start: var(--ui-gap-sm);
 }
 
 .browser-extension__tabs {

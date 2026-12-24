@@ -290,12 +290,19 @@ export type BillingCoverage = {
   status: "priced" | "unpriced"
 }
 
+export type BrowserExtensionDetectedBrowser = {
+  extensionsUrl: string
+  id: "chrome" | "edge" | "brave" | "chromium" | "arc"
+  name: string
+}
+
 export type BrowserExtensionStatus = {
   attachedTabCount: number
   browserName: string | null
   connected: boolean
   connectedAt: number | null
   currentMode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+  detectedBrowsers: Array<BrowserExtensionDetectedBrowser>
   extensionVersion: string
   installDir: string
   installed: boolean
@@ -20574,6 +20581,42 @@ export type GlobalBrowserExtensionInstallResponses = {
 
 export type GlobalBrowserExtensionInstallResponse =
   GlobalBrowserExtensionInstallResponses[keyof GlobalBrowserExtensionInstallResponses]
+
+export type GlobalBrowserExtensionOpenBrowserData = {
+  body?: {
+    browser?: "chrome" | "edge" | "brave" | "chromium" | "arc"
+  }
+  path?: never
+  query?: never
+  url: "/global/browser-extension/open-browser"
+}
+
+export type GlobalBrowserExtensionOpenBrowserErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionOpenBrowserError =
+  GlobalBrowserExtensionOpenBrowserErrors[keyof GlobalBrowserExtensionOpenBrowserErrors]
+
+export type GlobalBrowserExtensionOpenBrowserResponses = {
+  /**
+   * Supported browser launched
+   */
+  200: {
+    browser: BrowserExtensionDetectedBrowser
+    opened: true
+  }
+}
+
+export type GlobalBrowserExtensionOpenBrowserResponse =
+  GlobalBrowserExtensionOpenBrowserResponses[keyof GlobalBrowserExtensionOpenBrowserResponses]
 
 export type GlobalBrowserExtensionPairingTokenData = {
   body?: {

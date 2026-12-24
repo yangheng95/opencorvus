@@ -30,6 +30,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/automations/{id}/runs` | 列出定时任务的目标执行记录 错误: `BadRequestError`, `NotFoundError`. | `global.automations.runs` |
 | GET | `/global/browser-extension/download` | 下载已配对的私有浏览器扩展压缩包 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.download` |
 | POST | `/global/browser-extension/install` | 安装已配对的浏览器扩展文件 请求体: `enableMode`, `rotateToken`; 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.install` |
+| POST | `/global/browser-extension/open-browser` | 打开本机受支持的浏览器以便加载扩展 请求体: `browser`; 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.openBrowser` |
 | POST | `/global/browser-extension/pairing-token` | 读取或轮换本地浏览器配对令牌 请求体: `rotate`; 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.pairingToken` |
 | POST | `/global/browser-extension/reveal` | 在文件管理器中显示已解压的扩展 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.reveal` |
 | GET | `/global/browser-extension/status` | 读取本地浏览器扩展状态 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.status` |

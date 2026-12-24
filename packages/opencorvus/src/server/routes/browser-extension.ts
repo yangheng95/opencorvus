@@ -1,13 +1,23 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
-import { EXTENSION_NAME, EXTENSION_VERSION, ExtensionBundle, extensionAddresses } from "@/browser-use/extension-bundle"
+import {
+  DetectedBrowser,
+  DetectedBrowserId,
+  EXTENSION_NAME,
+  EXTENSION_VERSION,
+  ExtensionBundle,
+  detectInstalledBrowsers,
+  extensionAddresses,
+  openInstalledBrowser,
+} from "@/browser-use/extension-bundle"
 import { ExtensionTab } from "@/browser-use/extension-cdp"
 import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
 import { BrowserModeSchema } from "@/browser-use/protocol"
 import { Config } from "@/config/config"
 import { updateGlobalConfigPatch, updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { Flag } from "@/flag/flag"
+import { Filesystem } from "@/util/filesystem"
 import { isDesktopOrigin } from "../cors"
 import { badRequestBody, errors } from "../error"
 import { validator } from "../validator"
@@ -28,22 +38,28 @@ const Status = z
     relayUrl: z.string(),
     storeUrl: z.string().nullable(),
     currentMode: BrowserModeSchema,
+    detectedBrowsers: DetectedBrowser.array(),
   })
   .meta({ ref: "BrowserExtensionStatus" })
 
 async function status(relay: BrowserExtensionRelay) {
-  const config = await Config.getGlobal()
-  const installed = await ExtensionBundle.installed()
+  const [config, installed, detectedBrowsers] = await Promise.all([
+    Config.getGlobal(),
+    ExtensionBundle.installed(),
+    detectInstalledBrowsers(),
+  ])
   const current = relay.status(config.browser)
   const store = Flag.OPENCORVUS_BROWSER_EXTENSION_STORE_URL
+  const installDir = installed ? Filesystem.normalizePath(relay.bundle.installDir) : relay.bundle.installDir
   return Status.parse({
     ...current,
     extensionVersion: current.extensionVersion ?? EXTENSION_VERSION,
     installed,
-    installDir: relay.bundle.installDir,
+    installDir,
     relayUrl: extensionAddresses(relay.port).relayUrl,
     storeUrl: store && URL.canParse(store) && new URL(store).protocol === "https:" ? store : null,
     currentMode: config.browser?.mode ?? "isolated",
+    detectedBrowsers,
   })
 }
 
@@ -143,6 +159,30 @@ export function BrowserExtensionRoutes() {
         if (!(await c.env.extensionRelay.bundle.reveal()))
           return c.json(badRequestBody("Install the browser extension first."), 400)
         return c.json({ opened: true as const })
+      },
+    )
+    .post(
+      "/open-browser",
+      describeRoute({
+        summary: "Launch or focus a local Chromium browser for extension setup",
+        operationId: "global.browserExtension.openBrowser",
+        responses: {
+          200: {
+            description: "Supported browser launched",
+            content: {
+              "application/json": {
+                schema: resolver(z.strictObject({ opened: z.literal(true), browser: DetectedBrowser })),
+              },
+            },
+          },
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ browser: DetectedBrowserId.optional() }).optional()),
+      async (c) => {
+        const browser = await openInstalledBrowser(c.req.valid("json")?.browser)
+        if (!browser) return c.json(badRequestBody("No supported Chromium browser was found on this machine."), 400)
+        return c.json({ opened: true as const, browser })
       },
     )
     .post(

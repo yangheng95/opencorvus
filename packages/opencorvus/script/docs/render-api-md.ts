@@ -245,6 +245,7 @@ const chineseReference: Record<string, { title: string; summaries: Record<string
       "global.automations.runs": "列出定时任务的目标执行记录",
       "global.browserExtension.download": "下载已配对的私有浏览器扩展压缩包",
       "global.browserExtension.install": "安装已配对的浏览器扩展文件",
+      "global.browserExtension.openBrowser": "打开本机受支持的浏览器以便加载扩展",
       "global.browserExtension.pairingToken": "读取或轮换本地浏览器配对令牌",
       "global.browserExtension.reveal": "在文件管理器中显示已解压的扩展",
       "global.browserExtension.status": "读取本地浏览器扩展状态",

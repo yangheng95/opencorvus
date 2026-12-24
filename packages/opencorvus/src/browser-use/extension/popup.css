@@ -21,6 +21,7 @@ body {
 }
 header,
 .endpoint,
+.meta-row,
 h2,
 .control,
 li,
@@ -70,8 +71,18 @@ section {
 }
 .control,
 .endpoint,
+.meta-row,
 .actions {
   justify-content: space-between;
+}
+.endpoint {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.meta-row {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--sub);
 }
 .control {
   cursor: pointer;
@@ -120,11 +131,21 @@ form input {
   padding: 6px 10px;
   font: 600 12px system-ui;
 }
+button.primary,
+.actions button:last-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 button,
 summary {
   cursor: pointer;
 }
-button:hover {
+button:enabled:hover {
   border-color: var(--brand);
 }
 h2 {
@@ -194,10 +215,6 @@ form label {
 .actions {
   margin-top: 10px;
   flex-wrap: wrap;
-}
-.actions button:last-child {
-  background: var(--accent);
-  color: white;
 }
 #error:empty {
   display: none;

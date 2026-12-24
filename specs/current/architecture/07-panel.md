@@ -10349,10 +10349,15 @@ badge + action header).
   plugin state is `not_installed` or `waiting_connection`. Clicking its tray row
   opens the unified popover hosting `<BrowserExtensionCard variant="prompt" hideHeader />`
   with unified header actions (Settings shortcut to `browser-computer`, refresh,
-  and dismiss) and runs one-click installation through the feed's single
-  authoritative install path (`POST /global/browser-extension/install`, config
-  mode sync, and folder path copy), transitioning live in-place to setup steps
-  and waiting-connection state. Explicit dismissal persists in `localStorage`
+  and dismiss) and runs one-click preparation through the feed's single
+  authoritative install path (`POST /global/browser-extension/install` with
+  post-write disk verification and config mode sync), transitioning live
+  in-place into an adaptive 3-step setup wizard (auto-detected Chromium browser
+  picker, Step 1 copy/open browser via `POST /global/browser-extension/open-browser`,
+  Step 2 browser-specific Developer Mode cue, and Step 3 isolated folder-path
+  copy + highlighted folder reveal so Step 1 never clobbers the folder path on
+  the clipboard; advanced download/rebuild/pairing-token/uninstall controls stay
+  collapsed inside `Disclosure`). Explicit dismissal persists in `localStorage`
   and immediately disposes the monitor subscription; once the extension connects
   and the popover is closed, or when initial status probing fails on a remote
   server where local extension management is unavailable, the prompt

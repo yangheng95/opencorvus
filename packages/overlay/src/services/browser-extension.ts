@@ -1,6 +1,8 @@
 import type {
   BrowserExtensionStatus,
   GlobalBrowserExtensionInstallData,
+  GlobalBrowserExtensionOpenBrowserData,
+  GlobalBrowserExtensionOpenBrowserResponse,
   GlobalBrowserExtensionPairingTokenData,
   GlobalBrowserExtensionPairingTokenResponse,
   GlobalBrowserExtensionRevealResponse,
@@ -39,6 +41,13 @@ export function uninstallBrowserExtension(
 
 export function revealBrowserExtensionFolder(authority = captureApiAuthority()) {
   return post<GlobalBrowserExtensionRevealResponse>("reveal", authority)
+}
+
+export function openBrowserExtensionTarget(
+  input: GlobalBrowserExtensionOpenBrowserData["body"] = {},
+  authority = captureApiAuthority(),
+) {
+  return post<GlobalBrowserExtensionOpenBrowserResponse>("open-browser", authority, input)
 }
 
 export function requestBrowserExtensionPairingToken(

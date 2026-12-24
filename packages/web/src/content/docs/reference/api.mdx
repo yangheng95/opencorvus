@@ -30,6 +30,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/automations/{id}/runs` | List scheduled automation target executions Errors: `BadRequestError`, `NotFoundError`. | `global.automations.runs` |
 | GET | `/global/browser-extension/download` | Download the private pre-paired browser extension ZIP Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.download` |
 | POST | `/global/browser-extension/install` | Install the pre-paired browser extension files Body: `enableMode`, `rotateToken`; Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.install` |
+| POST | `/global/browser-extension/open-browser` | Launch or focus a local Chromium browser for extension setup Body: `browser`; Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.openBrowser` |
 | POST | `/global/browser-extension/pairing-token` | Read or rotate the local browser pairing token Body: `rotate`; Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.pairingToken` |
 | POST | `/global/browser-extension/reveal` | Show the unpacked extension in the local file manager Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.reveal` |
 | GET | `/global/browser-extension/status` | Read local browser extension status Errors: `BadRequestError`, `UnknownError`. | `global.browserExtension.status` |

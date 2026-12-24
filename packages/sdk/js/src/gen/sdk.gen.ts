@@ -330,6 +330,8 @@ import type {
   GlobalBrowserExtensionDownloadResponses,
   GlobalBrowserExtensionInstallErrors,
   GlobalBrowserExtensionInstallResponses,
+  GlobalBrowserExtensionOpenBrowserErrors,
+  GlobalBrowserExtensionOpenBrowserResponses,
   GlobalBrowserExtensionPairingTokenErrors,
   GlobalBrowserExtensionPairingTokenResponses,
   GlobalBrowserExtensionRevealErrors,
@@ -8544,6 +8546,32 @@ export class BrowserExtension extends HeyApiClient {
       ThrowOnError
     >({
       url: "/global/browser-extension/install",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Launch or focus a local Chromium browser for extension setup
+   */
+  public openBrowser<ThrowOnError extends boolean = false>(
+    parameters?: {
+      browser?: "chrome" | "edge" | "brave" | "chromium" | "arc"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "browser" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalBrowserExtensionOpenBrowserResponses,
+      GlobalBrowserExtensionOpenBrowserErrors,
+      ThrowOnError
+    >({
+      url: "/global/browser-extension/open-browser",
       ...options,
       ...params,
       headers: {
