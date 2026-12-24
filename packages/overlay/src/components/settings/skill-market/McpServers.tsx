@@ -3,6 +3,7 @@ import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { t } from "../../../utils/i18n"
+import { guardImeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import {
   externalMcpScanError,
@@ -134,6 +135,7 @@ export function McpServers(input: { model: McpModel }) {
               title={t("mcp.discovery.scan_title")}
               aria-label={t("mcp.discovery.scan_title")}
               disabled={isExternalMcpScanning()}
+              aria-busy={isExternalMcpScanning() || undefined}
               onClick={() => void scanExternalMcp({ refresh: true, directory: selectedDirectory() })}
             >
               <Icon name={isExternalMcpScanning() ? "loading" : "inspect"} />
@@ -185,9 +187,13 @@ export function McpServers(input: { model: McpModel }) {
             <form
               id={mcpAddFormID}
               class="config-inline-form"
+              data-ui="mcp-add-form"
               spellcheck={false}
               noValidate
-              onKeyDown={(event) => handleInlineFormEscape(event, dismissMcpAddForm, loading())}
+              onKeyDown={(event) => {
+                if (guardImeFormEnter(event)) return
+                handleInlineFormEscape(event, dismissMcpAddForm, loading())
+              }}
               onSubmit={(event) => {
                 event.preventDefault()
                 void handleAddMcp()
@@ -201,6 +207,10 @@ export function McpServers(input: { model: McpModel }) {
                     refs.mcpAddNameInput = node
                   }}
                   type="text"
+                  data-ui="mcp-add-name"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  readOnly={loading()}
                   value={mcpForm.name}
                   placeholder="exa"
                   onInput={(e) => setMcpForm("name", e.currentTarget.value)}
@@ -214,6 +224,7 @@ export function McpServers(input: { model: McpModel }) {
                 <SelectField<FormSelectOption>
                   value={mcpForm.type}
                   options={mcpTypeOptions()}
+                  disabled={loading()}
                   ariaLabel={t("mcp.type")}
                   onChange={(value) => {
                     setMcpDraftError(undefined)
@@ -228,6 +239,7 @@ export function McpServers(input: { model: McpModel }) {
                   <SelectField<FormSelectOption>
                     value={mcpForm.transport}
                     options={mcpTransportOptions()}
+                    disabled={loading()}
                     ariaLabel={t("mcp.transport")}
                     onChange={(value) => setMcpForm("transport", value as RemoteMcpTransport)}
                     optionData={(option) => ({ "data-value": option.value })}
@@ -241,7 +253,11 @@ export function McpServers(input: { model: McpModel }) {
                       refs.mcpRemoteUrlInput = node
                     }}
                     class="mcp-mono-input"
+                    data-ui="mcp-add-url"
                     type="url"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    readOnly={loading()}
                     value={mcpForm.url}
                     placeholder="https://example.com/mcp"
                     onInput={(e) => {
@@ -258,6 +274,7 @@ export function McpServers(input: { model: McpModel }) {
                   <SelectField<FormSelectOption>
                     value={mcpForm.credentialType}
                     options={mcpCredentialOptions()}
+                    disabled={loading()}
                     ariaLabel={t("mcp.credential.type")}
                     onChange={(value) => setMcpForm("credentialType", value as RemoteMcpCredentialType)}
                     optionData={(option) => ({ "data-value": option.value })}
@@ -269,6 +286,9 @@ export function McpServers(input: { model: McpModel }) {
                     <TextField.Input
                       class="mcp-mono-input"
                       type="text"
+                      autocomplete="off"
+                      autocapitalize="off"
+                      readOnly={loading()}
                       value={mcpForm.credentialName}
                       placeholder={mcpForm.credentialType === "query" ? "token" : "X-API-Key"}
                       onInput={(event) => setMcpForm("credentialName", event.currentTarget.value)}
@@ -281,6 +301,7 @@ export function McpServers(input: { model: McpModel }) {
                     <TextField.Input
                       class="mcp-mono-input"
                       type="password"
+                      readOnly={loading()}
                       value={mcpForm.credentialSecret}
                       autocomplete="off"
                       placeholder={t("mcp.credential.secret_placeholder")}
@@ -295,7 +316,11 @@ export function McpServers(input: { model: McpModel }) {
                   {/* Fixed command example. */}
                   <TextField.Input
                     class="mcp-mono-input"
+                    data-ui="mcp-add-command"
                     type="text"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    readOnly={loading()}
                     value={mcpForm.command}
                     placeholder="npx"
                     onInput={(e) => setMcpForm("command", e.currentTarget.value)}
@@ -309,7 +334,11 @@ export function McpServers(input: { model: McpModel }) {
                       refs.mcpArgumentsInput = node
                     }}
                     class="mcp-mono-input"
+                    data-ui="mcp-add-args"
                     type="text"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    readOnly={loading()}
                     value={mcpForm.args}
                     placeholder="-y @modelcontextprotocol/server-filesystem C:\repo"
                     onInput={(e) => {
@@ -328,7 +357,15 @@ export function McpServers(input: { model: McpModel }) {
               </Show>
               <PanelFeedback model={input.model} location="mcp-add" />
               <div class="dialog-actions compact">
-                <Button type="button" variant="outline" size="md" tone="neutral" onClick={dismissMcpAddForm}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  tone="neutral"
+                  data-ui="mcp-add-cancel"
+                  disabled={loading()}
+                  onClick={dismissMcpAddForm}
+                >
                   {t("common.cancel")}
                 </Button>
                 <Button
@@ -336,6 +373,7 @@ export function McpServers(input: { model: McpModel }) {
                   variant="solid"
                   size="md"
                   tone="accent"
+                  data-ui="mcp-add-submit"
                   disabled={!mcpDraftValid()}
                   aria-disabled={loading() || undefined}
                   aria-busy={loading() || undefined}
@@ -370,6 +408,7 @@ export function McpServers(input: { model: McpModel }) {
                     tone="accent"
                     data-ui="mcp-discovery-import-all"
                     disabled={isExternalMcpTargetBusy()}
+                    aria-busy={isExternalMcpTargetBusy() || undefined}
                     onClick={() => void handleImportDiscoveredMcp(actionableExternalMcpItems())}
                   >
                     <Icon name={isExternalMcpTargetBusy() ? "loading" : "plus"} size="compact" />
@@ -439,6 +478,7 @@ export function McpServers(input: { model: McpModel }) {
                                 size="sm"
                                 tone={item.status === "importable" ? "accent" : "neutral"}
                                 disabled={busy()}
+                                aria-busy={busy() || undefined}
                                 data-ui="mcp-discovery-import-item"
                                 onClick={() => void handleImportDiscoveredMcp([item])}
                               >

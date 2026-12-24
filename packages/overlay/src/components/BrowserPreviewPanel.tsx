@@ -2,6 +2,7 @@ import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
+import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { BrowserLiveCanvas, BrowserLiveChrome } from "./BrowserDockLive"
 import { BrowserExtensionCard } from "./BrowserExtensionCard"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
@@ -56,7 +57,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
-      addressNavigationSupported, addressActionBusy, addressInputAvailable, addressNavigationAvailable,
+      chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable, addressNavigationAvailable,
       readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu, openBrowserMenu,
     },
     refs,
@@ -121,6 +122,13 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             </code>
           )}
         </Show>
+        <Show when={chromeUrlCopy.failure()}>
+          {(failure) => (
+            <Feedback tone="error" details={failure().details}>
+              {failure().message}
+            </Feedback>
+          )}
+        </Show>
         <div class="browser-preview-chrome" data-ui="browser-preview-chrome">
           <div class="browser-preview-browser-controls" data-ui="browser-preview-navigation-controls">
             <Button
@@ -179,7 +187,12 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               if (url) requestAddressNavigation(url)
             }}
           >
-            <TextField.Root class="browser-preview-address-field" size="sm" disabled={!addressInputAvailable()}>
+            <TextField.Root
+              class="browser-preview-address-field"
+              size="sm"
+              disabled={!addressInputAvailable()}
+              invalid={Boolean(addressFeedback() && addressFeedback()?.key !== "use_external")}
+            >
               <TextField.Input
                 ref={refs.addressInput}
                 class="browser-preview-address-input"
@@ -194,13 +207,14 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                 aria-label={t("browser_preview.address.label")}
                 value={addressDraft()}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return
-                  if (event.key === "Escape" && (addressDirty() || addressFeedback())) {
+                  if (guardImeFormEnter(event)) return
+                  if (isPlainEscapeKey(event) && (addressDirty() || addressFeedback())) {
                     event.preventDefault()
                     event.stopPropagation()
                     setAddressFeedback(undefined)
                     setAddressDirty(false)
-                  } else if (event.key === "Enter" && !addressNavigationSupported()) {
+                    setAddressDraft(displayedAddress())
+                  } else if (isFormSubmitShortcut(event, false) && !addressNavigationSupported()) {
                     event.preventDefault()
                     event.currentTarget.form?.requestSubmit()
                   }
@@ -223,6 +237,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               tone="neutral"
               data-ui="browser-preview-address-submit"
               disabled={!addressNavigationAvailable() || !addressDraft().trim()}
+              aria-busy={addressSubmitting() || undefined}
               title={t("browser_preview.address.navigate")}
               aria-label={t("browser_preview.address.navigate")}
             >
@@ -354,11 +369,18 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                 {(dimension) => <>
                   <Show when={dimension === "height"}><span aria-hidden="true">×</span></Show>
                   <TextField.Root size="sm" class="browser-viewport-custom__field">
-                    <TextField.Input type="number" step="1" data-ui={`browser-viewport-custom-${dimension}`}
+                    <TextField.Input type="number" step="1" spellcheck={false} autocomplete="off" data-ui={`browser-viewport-custom-${dimension}`}
                       aria-label={t(dimension === "width" ? "browser_preview.viewport.width" : "browser_preview.viewport.height")}
                       value={shownViewport()[dimension]}
                       onKeyDown={(event) => {
-                        if (event.key !== "Enter") return
+                        if (isPlainEscapeKey(event)) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          event.currentTarget.value = String(shownViewport()[dimension])
+                          event.currentTarget.blur()
+                          return
+                        }
+                        if (!isFormSubmitShortcut(event, false)) return
                         event.preventDefault()
                         event.currentTarget.blur()
                       }}

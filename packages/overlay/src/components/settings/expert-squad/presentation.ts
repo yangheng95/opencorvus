@@ -31,6 +31,18 @@ export function hasBuiltinMarketSource(squad: ExpertSquadDetail, market: ExpertS
   return market.some((item) => item.id === squad.id && item.namespace === namespace)
 }
 
+export function canManageInstalledSquadPackage(
+  squad: Pick<ExpertSquadDetail, "built_in" | "source">,
+): boolean {
+  return !squad.built_in && squad.source.kind === "installed_package"
+}
+
+export function hasAvailablePackageActions(
+  squad: Pick<ExpertSquadDetail, "built_in" | "source" | "configuration">,
+): boolean {
+  return canManageInstalledSquadPackage(squad) || Boolean(squad.configuration)
+}
+
 export function installedPackageScope(squad: ExpertSquadDetail): ExpertSquadInstallationScope | "" {
   return squad.source.kind === "installed_package" ? squad.source.installation_scope : ""
 }

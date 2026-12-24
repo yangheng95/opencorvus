@@ -12,11 +12,13 @@ import {
   formatProblemsSummaryForChat,
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
+import { formatErrorDetails } from "../utils/error-details"
 import { filterWorkspaceProblems, type ProblemSeverity } from "../utils/lsp-diagnostics"
 import { localeTag, t } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
-import { SearchField } from "./ui/SearchField"
+import { Feedback } from "./ui/Feedback"
+import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { SegmentedControl } from "./ui/SegmentedControl"
 
 export function ProblemsPanel(props: {
@@ -28,11 +30,23 @@ export function ProblemsPanel(props: {
   const [query, setQuery] = createSignal("")
   const [refresh, setRefresh] = createSignal(0)
   const [loading, setLoading] = createSignal(false)
-  const [failed, setFailed] = createSignal(false)
+  const [loadError, setLoadError] = createSignal<unknown>()
+  let searchInput: HTMLInputElement | undefined
+  let listElement: HTMLDivElement | undefined
   const directory = () => props.directory().trim()
   const problems = createMemo(() => workspaceProblems(directory()))
   const visible = createMemo(() => filterWorkspaceProblems(problems(), filter(), query()))
   const count = (n: number) => n.toLocaleString(localeTag())
+  const hasVisibleProblems = () => visible().files.length > 0
+  const problemNavigation = createSearchResultNavigation(
+    () => Array.from(listElement?.querySelectorAll<HTMLButtonElement>('[data-ui="problems-item"]:enabled') ?? []),
+    {
+      homeEnd: true,
+      returnToSearch: () => searchInput,
+      pageViewport: (action) => action.closest<HTMLElement>(".problems-list"),
+      pageRow: (action) => action.closest<HTMLElement>(".problem-row"),
+    },
+  )
 
   createEffect(() => {
     const dir = directory()
@@ -46,13 +60,13 @@ export function ProblemsPanel(props: {
       )
       .slice(0, 200)
     setLoading(true)
-    setFailed(false)
+    setLoadError(undefined)
     void fetchWorkspaceProblems(dir, { paths }, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) publishWorkspaceProblems(scope, result)
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true)
+      .catch((error) => {
+        if (!controller.signal.aborted) setLoadError(error)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -99,6 +113,13 @@ export function ProblemsPanel(props: {
             size="sm"
             clearable
             class="problems-search"
+            inputRef={(el) => {
+              searchInput = el
+            }}
+            inputDataUI="problems-search-input"
+            clearDataUI="problems-search-clear"
+            ariaKeyShortcuts={hasVisibleProblems() ? "ArrowUp ArrowDown" : undefined}
+            resultFocusTarget={problemNavigation.resultFocusTarget}
             placeholder={t("problems.search")}
             ariaLabel={t("problems.search")}
             value={query()}
@@ -119,17 +140,41 @@ export function ProblemsPanel(props: {
           </Button>
         </div>
       </div>
-      <Show when={failed()}>
-        <p class="empty-hint" role="alert">
-          {t("problems.failed")}
-        </p>
+      <Show when={loadError()}>
+        {(cause) => (
+          <Feedback
+            tone="error"
+            data-ui="problems-load-error"
+            details={formatErrorDetails(cause())}
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                disabled={loading() || !directory()}
+                onClick={() => setRefresh((n) => n + 1)}
+              >
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {t("problems.failed")}
+          </Feedback>
+        )}
       </Show>
-      <div class="problems-list" aria-busy={loading()}>
-        <Show when={!visible().files.length && !failed()}>
+      <div
+        ref={(el) => {
+          listElement = el
+        }}
+        class="problems-list"
+        aria-busy={loading()}
+      >
+        <Show when={!visible().files.length && !loadError()}>
           <p class="empty-hint" role="status">
             {t(
               !directory()
-                ? "files.select_target"
+                ? "problems.select_project"
                 : loading()
                   ? "common.loading"
                   : problems().files.length
@@ -154,6 +199,8 @@ export function ProblemsPanel(props: {
                       type="button"
                       data-ui="problems-item"
                       class="problem-link"
+                      aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End Escape"
+                      onKeyDown={problemNavigation.handleResultKeyDown}
                       onClick={() =>
                         props.onNavigateToLocation({ path: file.path, line: item.line, character: item.character })
                       }

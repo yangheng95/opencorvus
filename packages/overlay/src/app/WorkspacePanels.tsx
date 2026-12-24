@@ -77,6 +77,7 @@ import { problemCountLabel } from "../utils/problem-label"
 import { t } from "../utils/i18n"
 import { currentConversationFileChangeSource, reduceToolFileChangeGroups } from "../utils/file-change-summary"
 import { currentChangeGroups } from "../services/diff"
+import { activeReviewTabBadge } from "../services/review-focus"
 import { boardStore, activeSessionID, activeBrowserPreviewTaskID } from "../store/board"
 import { currentConversationDeliveryCount, ProjectDeliveriesPanel } from "../components/ProjectDeliveries"
 import { cardTreeStore } from "../store/card-tree"
@@ -229,13 +230,22 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           return { dot: "muted", title: t("terminal.status.exited") }
         }
         if (tab.panel === "diff") {
+          const dir = activeDirectory().trim()
+          const activeBadge = activeReviewTabBadge()
+          if (
+            activeBadge &&
+            activeBadge.directory === dir &&
+            activeBadge.authorityRevision === captureApiAuthority().revision &&
+            activeBadge.selectEpoch === boardStore.selectEpoch
+          ) {
+            return activeBadge.count > 0 ? { text: String(activeBadge.count) } : undefined
+          }
           const source = currentConversationFileChangeSource()
           const agentChanges = source ? reduceToolFileChangeGroups(source.inputs, source.facts, source.directory) : []
           const files = new Set(
             [...agentChanges, ...currentChangeGroups()].flatMap((group) => group.changes.map((c) => c.file)),
           )
           if (files.size > 0) return { text: String(files.size) }
-          const dir = activeDirectory().trim()
           if (dir && boardStore.vcsDirectory === dir && boardStore.vcs?.initialized) {
             const vcs = boardStore.vcs
             const dirtyCount = (vcs.modified ?? 0) + (vcs.staged ?? 0) + (vcs.untracked ?? 0) + (vcs.conflicts ?? 0)

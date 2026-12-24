@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js"
 import { localeTag, t, tc } from "../../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -79,6 +80,9 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
               <SearchField
                 size="sm"
                 clearable
+                spellcheck={false}
+                autocomplete="off"
+                autocapitalize="off"
                 inputRef={(element) => {
                   bindings.tabSwitcherInputEl = element
                 }}
@@ -89,7 +93,7 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                 onValueChange={setTabSwitcherQuery}
                 onClear={() => setTabSwitcherQuery("")}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") {
+                  if (isPlainEscapeKey(event)) {
                     if (tabSwitcherQuery()) {
                       event.preventDefault()
                       event.stopPropagation()
@@ -97,7 +101,7 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                     }
                     return
                   }
-                  if (event.key === "Enter") {
+                  if (isFormSubmitShortcut(event, false)) {
                     const first = filteredSwitcherTabs()[0]
                     if (first) {
                       event.preventDefault()
@@ -106,7 +110,13 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                     }
                     return
                   }
-                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+                  const unmodifiedArrow =
+                    (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey
+                  if (!unmodifiedArrow) {
                     event.stopPropagation()
                   }
                 }}

@@ -9,6 +9,7 @@ import type { PanelKnowledgeMemoryGetResponse, PanelKnowledgeMemoryListResponse,
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { nativeMessage } from "../services/app-dialog"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { syncActiveDirectoryApiContext } from "../services/workspace"
 import { Button } from "./ui/Button"
 import { ArmedConfirmButton } from "./ui/ArmedConfirmButton"
@@ -63,7 +64,7 @@ function knowledgeSourceLabel(source: MemoryFile["source"]): string {
 }
 
 function memoryDialogErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return formatErrorSummary(error)
 }
 
 async function showMemoryMessage(
@@ -309,7 +310,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
       })
     } catch (err) {
       if (!sourceMatches(source)) return
-      const msg = err instanceof Error ? err.message : String(err)
+      const msg = memoryDialogErrorMessage(err)
       console.error("[MemoryPanel] inline delete failed", err)
       await showMemoryMessage(
         "delete-failed",
@@ -424,7 +425,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
     return Array.from(listElement.querySelectorAll<HTMLButtonElement>('[data-ui="memory-row-main"]:enabled'))
   }, {
     returnToSearch: () => searchInput,
-    pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
+    pageViewport: (action) => action.closest<HTMLElement>(".config-content") ?? listElement,
     pageRow: (action) => action.closest<HTMLElement>(".knowledge-item-row"),
   })
 
@@ -445,20 +446,25 @@ export function MemoryPanel(props: MemoryPanelProps) {
   })
 
   const ordinaryEmptyState = () => {
-    if (props.compact) return <div class="empty-hint">{emptyHint()}</div>
-    if (loading()) return <SettingsEmpty>{emptyHint()}</SettingsEmpty>
+    const empty = () => (props.compact ? <div class="empty-hint">{emptyHint()}</div> : <SettingsEmpty>{emptyHint()}</SettingsEmpty>)
+    if (loading()) return empty()
     const currentFailure = failure()
     if (currentFailure) {
-      return <Feedback tone="error" details={formatErrorDetails(currentFailure.cause)}>{emptyHint()}</Feedback>
+      return (
+        <Feedback tone="error" data-ui="memory-panel-error" details={formatErrorDetails(currentFailure.cause)}>
+          {emptyHint()}
+        </Feedback>
+      )
     }
-    return <SettingsEmpty>{emptyHint()}</SettingsEmpty>
+    return empty()
   }
 
   const emptyState = () => (
-    <Show when={!props.compact && listFailure()} fallback={ordinaryEmptyState()}>
+    <Show when={listFailure()} fallback={ordinaryEmptyState()}>
       {(current) => (
         <Feedback
           tone="error"
+          data-ui="memory-panel-error"
           details={formatErrorDetails(current().cause)}
           actions={(
             <Button
@@ -466,6 +472,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
               variant="outline"
               size="sm"
               tone="neutral"
+              data-ui="memory-panel-retry"
               aria-disabled={loading() || undefined}
               onClick={(event) => {
                 if (!loading()) void loadMemory(captureSource(), event.currentTarget)

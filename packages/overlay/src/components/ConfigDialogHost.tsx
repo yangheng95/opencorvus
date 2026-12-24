@@ -489,6 +489,9 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   let page: HTMLElement | undefined
   useHotkey({
     key: "Escape",
+    cmdOrCtrl: false,
+    alt: false,
+    shift: false,
     target: "window",
     when: () => dialogStore.config.open,
     run: (event) => {

@@ -353,11 +353,10 @@
 
 .file-editor-language {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-start;
   flex-shrink: 0;
-  row-gap: var(--ui-gap-3xs);
   column-gap: var(--ui-gap-xs);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-top: var(--oc-border-width) solid var(--divider-soft);
@@ -365,6 +364,16 @@
   color: var(--text-muted);
   font-family: var(--font);
   font-size: var(--ui-font-caption);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.file-editor-language::-webkit-scrollbar {
+  display: none;
+}
+
+.file-editor-language > * {
+  flex-shrink: 0;
 }
 
 .file-editor-status-item {
@@ -463,7 +472,7 @@
 @container file-editor-pane (width < 480px) {
   .file-editor-language {
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
-    column-gap: var(--ui-gap-3xs);
+    column-gap: var(--ui-gap-xs);
   }
 
   .file-editor-status-cursor,
@@ -471,6 +480,21 @@
   .file-editor-status-indent,
   .file-editor-status-toggle {
     padding-inline: var(--ui-gap-3xs);
+  }
+
+  .file-editor-language .editor-problem-count {
+    padding-inline: 0;
+  }
+
+  .file-editor-language [data-ui="code-editor-whitespace"],
+  .file-editor-language .file-editor-font-controls {
+    display: none;
+  }
+}
+
+@container file-editor-pane (width < 340px) {
+  .file-editor-language .file-editor-status-eol {
+    display: none;
   }
 }
 
@@ -487,10 +511,13 @@
 }
 
 .file-editor-language-name {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-inline-start: auto;
   font-family: var(--mono);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-editor-search-feedback {

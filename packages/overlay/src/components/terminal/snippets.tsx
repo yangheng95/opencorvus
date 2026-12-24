@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
+import { guardImeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../../utils/keyboard"
 import { addTerminalSnippet, readTerminalSnippets, removeTerminalSnippet } from "../../utils/terminal-snippets"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -32,7 +33,21 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
       <form
         class="terminal-panel__snippet-form"
         data-ui="terminal-snippet-form"
-        onKeyDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (guardImeFormEnter(event)) {
+            event.stopPropagation()
+            return
+          }
+          if (isPlainEscapeKey(event) && (label() || command())) {
+            event.preventDefault()
+            event.stopPropagation()
+            setLabel("")
+            setCommand("")
+            setFailed(false)
+            return
+          }
+          if (shouldStopDropdownFormKeyDown(event)) event.stopPropagation()
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           if (command().trim()) update()
@@ -41,6 +56,7 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
         <TextField.Root size="sm">
           <TextField.Input
             data-ui="terminal-snippet-label-input"
+            autocomplete="off"
             aria-label={t("terminal.snippet_label")}
             placeholder={t("terminal.snippet_label")}
             value={label()}
@@ -50,6 +66,9 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
         <TextField.Root size="sm">
           <TextField.Input
             data-ui="terminal-snippet-command-input"
+            spellcheck={false}
+            autocomplete="off"
+            autocapitalize="off"
             aria-label={t("terminal.snippet_command")}
             placeholder={t("terminal.snippet_command")}
             value={command()}

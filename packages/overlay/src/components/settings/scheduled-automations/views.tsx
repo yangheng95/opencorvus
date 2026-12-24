@@ -6,6 +6,7 @@ import {
   type AutomationWeekday,
 } from "../../../services/automation-recurrence"
 import { localeTag, t } from "../../../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Badge } from "../../ui/Badge"
@@ -28,6 +29,7 @@ import {
   outcomeTone, modelOptionLabel,
 } from "./model"
 import { createAutomationViewModel } from "./automation-view-model"
+import { canSubmitAutomationDraft } from "./draft"
 
 export function ScheduledAutomationsView(props: { controller: ScheduledAutomationsController }) {
   const controller = props.controller
@@ -38,7 +40,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
     selectedReasoningOption, selectedTimeZoneOption, validSessionTarget, projectReadFeedback,
   } = createAutomationViewModel(controller)
   const {
-    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, displayedError,
+    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, editDirty, displayedError,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
     automationsByID, selectedID, selected, selectedRunState, filteredAutomations, filtersActive, search, setSearch,
     filter, setFilter, scopeFilter, setScopeFilter, clearFilters, targetLabel, runProjectLabel, deletionLabel,
@@ -268,7 +270,17 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                     }
                   >
                     {(automation) => (
-                      <div class="automation-detail-view">
+                      <div
+                        class="automation-detail-view"
+                        data-ui="automation-detail-view"
+                        onKeyDown={(event) =>
+                          handleInlineFormEscape(
+                            event,
+                            () => returnToList(automation().id),
+                            Boolean(busyAction()) || checkingStatus(),
+                          )
+                        }
+                      >
                       <div class="settings-detail-toolbar automation-detail-toolbar">
                         <Button
                           ref={(element) => { refs.detailBackButton = element }}
@@ -304,6 +316,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             data-ui="automation-run-now"
                             disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id) ||
                               (selectedPending() && !hasUnconfirmedRun(automation().id))}
+                            aria-busy={runningAutomationID() === automation().id || undefined}
                             title={hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
                             onClick={() => void performRun(automation().id)}
                           >
@@ -540,7 +553,12 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
               >
                 <form
                   class="automation-form"
-                  onKeyDown={(event) => handleInlineFormEscape(event, cancelForm, Boolean(busyAction()))}
+                  data-ui="automation-form"
+                  noValidate
+                  onKeyDown={(event) => {
+                    if (guardImeFormEnter(event)) return
+                    handleInlineFormEscape(event, cancelForm, Boolean(busyAction()))
+                  }}
                   onSubmit={(event) => void submitForm(event)}
                 >
                 <Button
@@ -576,12 +594,20 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                       variant="solid"
                       size="md"
                       tone="accent"
+                      data-ui="automation-form-save"
+                      aria-busy={saving() || undefined}
                       disabled={
-                        Boolean(busyAction()) ||
-                        !name().trim() ||
-                        !prompt().trim() ||
-                        (scope() === "session" && !sessionTargetID()) ||
-                        (scope() === "project" && selectedProjectTargets().length === 0)
+                        !canSubmitAutomationDraft({
+                          busy: Boolean(busyAction()),
+                          name: name(),
+                          prompt: prompt(),
+                          scope: scope(),
+                          sessionTargetID: sessionTargetID(),
+                          selectedProjectCount: selectedProjectTargets().length,
+                          preset: preset(),
+                          advancedRule: advancedRule().text,
+                          dirty: creating() || editDirty(),
+                        })
                       }
                     >
                       {saving() ? t("common.saving") : t("common.save")}
@@ -595,6 +621,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                     <TextField.Input
                       ref={(element) => { refs.formNameInput = element }}
                       data-ui="automation-name"
+                      autocomplete="off"
                       value={name()}
                       required
                       onInput={(event) => edit.name(event.currentTarget.value)}
@@ -643,11 +670,22 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         clearable
                         value={projectSearch()}
                         inputRef={(element) => (refs.projectSearchInput = element)}
+                        inputDataUI="automation-project-search-input"
+                        clearDataUI="automation-project-search-clear"
+                        ariaKeyShortcuts={visibleProjects().length > 0 ? "ArrowUp ArrowDown" : undefined}
                         placeholder={t("automations.project_search")}
                         onValueChange={setProjectSearch}
                         disabled={Boolean(busyAction())}
                         onKeyDown={(event) => {
-                          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+                          if (
+                            (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+                            event.altKey ||
+                            event.ctrlKey ||
+                            event.metaKey ||
+                            event.shiftKey
+                          ) {
+                            return
+                          }
                           const options = projectListElement?.isConnected
                             ? projectListElement.querySelectorAll<HTMLElement>('[role="option"]:not([aria-disabled="true"])')
                             : undefined
@@ -683,6 +721,14 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         value={visibleSelectedProjects()}
                         selectionMode="multiple"
                         selectionBehavior="toggle"
+                        onKeyDown={(event) => {
+                          if (event.defaultPrevented || !isPlainEscapeKey(event)) return
+                          const searchInput = refs.projectSearchInput
+                          if (!searchInput?.isConnected || searchInput.disabled) return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          searchInput.focus()
+                        }}
                         onChange={applyProjectSelection}
                         renderItem={(node) => {
                           const option = node.rawValue
@@ -822,6 +868,9 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         class="automation-advanced-rule-input"
                         rows={4}
                         maxLines={8}
+                        spellcheck={false}
+                        autocomplete="off"
+                        autocapitalize="off"
                         value={advancedRule().text}
                         data-ui="automation-advanced-rule"
                         required
@@ -915,6 +964,26 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                       required
                       placeholder={t("automations.prompt_placeholder")}
                       onInput={(event) => edit.prompt(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (!isFormSubmitShortcut(event, true)) return
+                        if (
+                          !canSubmitAutomationDraft({
+                            busy: Boolean(busyAction()),
+                            name: name(),
+                            prompt: prompt(),
+                            scope: scope(),
+                            sessionTargetID: sessionTargetID(),
+                            selectedProjectCount: selectedProjectTargets().length,
+                            preset: preset(),
+                            advancedRule: advancedRule().text,
+                            dirty: creating() || editDirty(),
+                          })
+                        ) {
+                          return
+                        }
+                        event.preventDefault()
+                        event.currentTarget.form?.requestSubmit()
+                      }}
                     />
                   </TextField.Root>
                 </fieldset>

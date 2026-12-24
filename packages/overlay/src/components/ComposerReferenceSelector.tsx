@@ -16,6 +16,8 @@ import {
 import { fuzzySearch } from "../services/fuzzy-search"
 import { matchesSearchTerms } from "../services/text-search"
 import { t } from "../utils/i18n"
+import { formatErrorSummary } from "../utils/error-details"
+import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 import { Button } from "./ui/Button"
@@ -288,7 +290,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
         searchInputRef.focus()
       }
     } catch (error) {
-      if (owns()) setMarketActionError(error instanceof Error ? error.message : String(error))
+      if (owns()) setMarketActionError(formatErrorSummary(error))
     } finally {
       setMarketInstall((current) => current === attempt ? undefined : current)
     }
@@ -330,7 +332,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
   }
 
   function handleReferenceEscape(event: KeyboardEvent): boolean {
-    if (event.key !== "Escape") return false
+    if (event.defaultPrevented || !isPlainEscapeKey(event)) return false
     event.preventDefault()
     event.stopPropagation()
     updateOpen(false)
@@ -508,6 +510,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
             <div class="composer-reference-search">
                   <SearchField
                     clearable
+                    autocomplete="off"
                     value={query()}
                     onValueChange={(value) => {
                       setQuery(value)
@@ -519,8 +522,20 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                       searchInputRef = element
                     }}
                     onKeyDown={(event) => {
-                      if (handleReferenceEscape(event)) return
-                      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+                      if (isPlainEscapeKey(event)) {
+                        if (resolveClearableSearchEscape(query()) === "clear") return
+                        handleReferenceEscape(event)
+                        return
+                      }
+                      if (
+                        (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey
+                      ) {
+                        return
+                      }
                       const options = listboxElement?.querySelectorAll<HTMLElement>(
                         '[role="option"]:not([aria-disabled="true"])',
                       )
@@ -616,7 +631,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                       <ExpertSquadMarketSearchFeedback failure={market.failure()} loading={market.loading()} onRetry={market.retry} />
                       <ExpertSquadMarketInstallFeedback outcome={marketInstallOutcome()} />
                       <Show when={marketActionError()}>
-                        <div class="composer-reference-market-error">{marketActionError()}</div>
+                        <div class="composer-reference-market-error" role="alert">{marketActionError()}</div>
                       </Show>
                       <For each={marketItems()}>
                         {(item) => (

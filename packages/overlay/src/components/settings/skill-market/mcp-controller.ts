@@ -24,6 +24,7 @@ import {
   deleteAllMcp,
   isMcpConfigurationProjectionError,
   isMcpConnectionConfigurationChanged,
+  isValidRemoteMcpUrl,
   startMcpAuthorization,
   McpArgumentQuoteError,
   type RemoteMcpCredentialType,
@@ -473,6 +474,7 @@ export function createMcpController(scope: ResourceScope) {
 
   function dismissMcpAddForm() {
     refs.mcpAddTrigger?.focus()
+    setMcpDraftError(undefined)
     setShowAddMcp(false)
   }
 
@@ -510,9 +512,9 @@ export function createMcpController(scope: ResourceScope) {
 
   async function handleAddMcp() {
     if (loading() || !mcpDraftValid()) return
-    if (mcpForm.type === "remote" && refs.mcpRemoteUrlInput?.validity.typeMismatch) {
+    if (mcpForm.type === "remote" && !isValidRemoteMcpUrl(mcpForm.url)) {
       setMcpDraftError({ field: "remote-url" })
-      refs.mcpRemoteUrlInput.focus()
+      refs.mcpRemoteUrlInput?.focus()
       return
     }
     const directory = currentDirectory()

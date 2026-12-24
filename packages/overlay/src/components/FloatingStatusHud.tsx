@@ -102,13 +102,13 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     if (!tput) return ""
     if (tput.isLive) {
       return t("floating_hud.throughput.live_detail", {
-        tokens: formatCompactTokens(tput.liveEstimatedTokens),
+        tokens: formatTokenCountCompact(tput.liveEstimatedTokens),
         duration: formatDurationCompact(tput.liveElapsedMs),
       })
     }
     if (!tput.latest) return ""
     return t("floating_hud.throughput.step_detail", {
-      tokens: formatExactTokens(tput.latest.outputTokens, locale()),
+      tokens: formatTokenCountExact(tput.latest.outputTokens, locale()),
       duration: formatDurationCompact(tput.latest.generationMs),
     })
   })
@@ -134,9 +134,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     const tput = snapshot().throughput
     if (!tput || tput.averageTokensPerSec === null || tput.measuredSteps < 2) return ""
     return t("floating_hud.throughput.avg_detail", {
-      tokens: formatCompactTokens(tput.totalOutputTokens),
+      tokens: formatTokenCountCompact(tput.totalOutputTokens),
       duration: formatDurationCompact(tput.totalGenerationMs),
-      steps: tput.measuredSteps.toLocaleString(locale()),
+      steps: tc("floating_hud.steps_count", tput.measuredSteps, {
+        count: tput.measuredSteps.toLocaleString(locale()),
+      }),
     })
   })
 

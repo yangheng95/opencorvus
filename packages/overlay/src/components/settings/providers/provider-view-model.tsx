@@ -1,6 +1,7 @@
 import { Feedback } from "../../ui/Feedback"
 import { createMemo, createUniqueId, For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { preciseStamp } from "../../../utils/time"
 import { useNowTick } from "../../../services/clock"
 import { CUSTOM_PROVIDER_PROTOCOLS, type LanguageProtocol } from "../../../services/provider-form"
@@ -11,6 +12,7 @@ import { createSearchResultNavigation } from "../../ui/SearchField"
 import { SelectField, type SelectFieldOption } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
 import { Tooltip } from "../../ui/Tooltip"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import {
   type ProviderFeedback, formatRelative, protocolDisplayLabel, type ProvidersController,
   connectionDetails, connectionResult, connectionSummary, type ProviderTestObservation,
@@ -123,15 +125,31 @@ export function createProviderViewModel(controller: ProvidersController) {
         </p>
       )
     }
+    const busy = () => savingKey().has(id())
+    const canSaveKey = () => !busy() && Boolean(apiKeyInput(id()).trim())
     return (
       <div class="provider-api-key-row">
         <TextField.Root as="label" class="provider-api-key-field">
           <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
           <TextField.Input
             type="password"
+            spellcheck={false}
             autocomplete="off"
+            disabled={busy()}
             placeholder={apiKeyPlaceholder(id())}
             value={apiKeyInput(id())}
+            onKeyDown={(event) => {
+              if (
+                (apiKeyInput(id()).length > 0 || busy()) &&
+                handleInlineFormEscape(event, () => setApiKeyInput(id(), ""), busy())
+              ) {
+                return
+              }
+              if (isFormSubmitShortcut(event, false)) {
+                event.preventDefault()
+                if (canSaveKey()) void handleSaveApiKey(id())
+              }
+            }}
             onInput={(e) => setApiKeyInput(id(), e.currentTarget.value)}
             data-testid={`provider-api-key-input-${id()}`}
           />
@@ -142,10 +160,11 @@ export function createProviderViewModel(controller: ProvidersController) {
           size="control"
           tone="neutral"
           onClick={() => void handleSaveApiKey(id())}
-          disabled={savingKey().has(id()) || !apiKeyInput(id()).trim()}
+          disabled={!canSaveKey()}
+          aria-busy={busy() || undefined}
           data-testid={`provider-api-key-save-${id()}`}
         >
-          {savingKey().has(id()) ? t("common.loading") : t("provider.api_key.save")}
+          {busy() ? t("common.loading") : t("provider.api_key.save")}
         </Button>
       </div>
     )

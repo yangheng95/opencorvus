@@ -10,6 +10,7 @@ import { Button } from "./ui/Button"
 import { t } from "../utils/i18n"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { currentPermissionMode, setPermissionMode, type PermissionMode } from "../services/permission-mode"
 
 interface PermissionModeOption {
@@ -72,7 +73,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
       reportError({
         id: "composer-permission-control:open-settings",
         title: t("permissions.title"),
-        message: error instanceof Error ? error.message : String(error),
+        message: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     })

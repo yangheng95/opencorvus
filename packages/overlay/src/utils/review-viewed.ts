@@ -5,6 +5,32 @@ const MAX_STORED_SCOPES = 40
 
 type StoredViewedIndex = Record<string, Record<string, string>>
 
+export type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
+
+export const CHANGE_STATUS_FILTERS: readonly ChangeStatusFilter[] = [
+  "all",
+  "modified",
+  "added",
+  "deleted",
+  "changed",
+]
+
+export function visibleChangeStatusFilters(
+  counts: Readonly<Record<ChangeStatusFilter, number>>,
+  activeFilter: ChangeStatusFilter,
+): ChangeStatusFilter[] {
+  return CHANGE_STATUS_FILTERS.filter(
+    (status) => status !== "changed" || counts.changed > 0 || activeFilter === "changed",
+  )
+}
+
+export function reviewEntryKey(file: string, groupScope?: string): string {
+  const normalizedFile = file.trim()
+  if (!normalizedFile) return ""
+  const normalizedScope = groupScope?.trim()
+  return normalizedScope ? `${normalizedScope}\0${normalizedFile}` : normalizedFile
+}
+
 export type ReviewFingerprintInput = Pick<FileChange, "status" | "additions" | "deletions" | "previousPath">
 
 export function reviewItemFingerprint(item: ReviewFingerprintInput): string {

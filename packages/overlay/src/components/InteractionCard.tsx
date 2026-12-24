@@ -15,6 +15,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { questionDraft } from "../store/question-draft"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
+import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { boardStore, loadBoard } from "../store/board"
@@ -110,6 +111,7 @@ export function InteractionCard(props: InteractionCardProps) {
   const filledQuestionCount = createMemo(() => questions().filter((_, index) =>
     getSelected(index).length > 0 || !!(customText()[index] ?? "").trim(),
   ).length)
+  const incompleteQuestions = () => questions().length > 0 && filledQuestionCount() < questions().length
 
   function toggleOption(qIdx: number, value: string, multiple: boolean) {
     draftOwner()?.write((prev) => {
@@ -177,7 +179,7 @@ export function InteractionCard(props: InteractionCardProps) {
         await loadBoard({ authority })
       }
     } catch (err: unknown) {
-      setError(err instanceof Error && err.message ? err.message : String(err))
+      setError(formatErrorSummary(err) || String(err))
       queueMicrotask(() => (errorElement ?? cardElement)?.focus())
     } finally {
       setBusy(false)
@@ -228,7 +230,10 @@ export function InteractionCard(props: InteractionCardProps) {
           </div>
         </Show>
         <Show when={isPermission()}>
-          <PermissionRequestContent interaction={props.interaction} />
+          <PermissionRequestContent
+            interaction={props.interaction}
+            revealRegion={isDialogSurface() ? undefined : () => cardElement}
+          />
         </Show>
         <Show when={error()}>
           <div
@@ -403,7 +408,7 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone="accent"
                 data-action="answer"
-                disabled={busy() || automaticExpired()}
+                disabled={busy() || automaticExpired() || incompleteQuestions()}
                 onClick={submitAnswers}
               >
                 {t("interaction.answer")}

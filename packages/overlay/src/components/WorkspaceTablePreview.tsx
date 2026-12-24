@@ -9,6 +9,7 @@ import {
 } from "../utils/delimited-text-edit"
 import { graphemePrefix } from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
+import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
 import { TableArtifact, type TableEditor } from "./interactive-artifact/TableArtifact"
 import { Button } from "./ui/Button"
@@ -147,19 +148,23 @@ export function WorkspaceTablePreview(props: {
           onCompositionStart={() => { composing = true }}
           onCompositionEnd={() => { composing = false; setFailure("") }}
           onKeyDown={event => {
-            if (event.isComposing || composing || event.keyCode === 229) return
-            if (event.key !== "Enter" && event.key !== "Tab" && event.key !== "Escape") return
+            if (isImeKeyboardEvent(event) || composing) return
+            const isEscape = isPlainEscapeKey(event)
+            const isTab = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey
+            const isNewline = event.key === "Enter" && !event.ctrlKey && !event.metaKey && (event.shiftKey || event.altKey)
+            const isCommitEnter = isFormSubmitShortcut(event, false)
+            if (!isEscape && !isTab && !isNewline && !isCommitEnter) return
             event.preventDefault()
             event.stopPropagation()
             const el = event.currentTarget
-            if (event.key === "Enter" && (event.shiftKey || event.altKey)) {
+            if (isNewline) {
               el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end")
               buffer = cellInputValue(buffer, el.value)
               return
             }
             const td = el.closest("td")
             const region = td?.closest<HTMLElement>('[role="region"]')
-            if (event.key === "Escape") cancel()
+            if (isEscape) cancel()
             else if (!commit()) return
             if (td && region) {
               const selector = 'td[data-source-record="' + td.dataset.sourceRecord + '"][data-column="' + td.dataset.column + '"]'

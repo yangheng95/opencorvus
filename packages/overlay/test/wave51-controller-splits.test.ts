@@ -3,7 +3,10 @@ import { createEffect, createRoot, createSignal } from "solid-js"
 import { createLocalEnvironment } from "../src/components/project-runtime/environment"
 import { removeDisabledProvider, removeProjectApiKeyOverride } from "../src/components/settings/providers/config-edits"
 import { createProviderFields } from "../src/components/settings/providers/fields"
-import { createAutomationDraft } from "../src/components/settings/scheduled-automations/draft"
+import {
+  canSubmitAutomationDraft,
+  createAutomationDraft,
+} from "../src/components/settings/scheduled-automations/draft"
 import { createTerminalInput } from "../src/components/terminal/input"
 import { createReplacementPreview } from "../src/components/WorkspaceSearchPanel.preview"
 import { captureApiAuthority } from "../src/services/api"
@@ -86,6 +89,29 @@ test("an automation snapshot preserves selected projects across filtering and la
       dispose()
     }
   })
+})
+
+test("scheduled automation submit readiness validates required targets and custom recurrence rules", () => {
+  const base = {
+    busy: false,
+    name: "Daily brief",
+    prompt: "Summarize project status",
+    scope: "global" as const,
+    sessionTargetID: "",
+    selectedProjectCount: 0,
+    preset: "daily" as const,
+    advancedRule: "",
+  }
+  expect(canSubmitAutomationDraft(base)).toBe(true)
+  expect(canSubmitAutomationDraft({ ...base, name: "   " })).toBe(false)
+  expect(canSubmitAutomationDraft({ ...base, prompt: "   " })).toBe(false)
+  expect(canSubmitAutomationDraft({ ...base, scope: "session", sessionTargetID: "" })).toBe(false)
+  expect(canSubmitAutomationDraft({ ...base, scope: "session", sessionTargetID: "ses_123" })).toBe(true)
+  expect(canSubmitAutomationDraft({ ...base, scope: "project", selectedProjectCount: 0 })).toBe(false)
+  expect(canSubmitAutomationDraft({ ...base, scope: "project", selectedProjectCount: 1 })).toBe(true)
+  expect(canSubmitAutomationDraft({ ...base, preset: "custom", advancedRule: "   " })).toBe(false)
+  expect(canSubmitAutomationDraft({ ...base, preset: "custom", advancedRule: "RRULE:FREQ=DAILY" })).toBe(true)
+  expect(canSubmitAutomationDraft({ ...base, busy: true })).toBe(false)
 })
 
 test("environment validation reports the exact duplicate key before saving the draft", async () => {

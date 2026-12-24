@@ -24,6 +24,27 @@ export interface ConnectionSettingsInput {
   password: string
 }
 
+export function isServerConnectionDraftDirty(
+  draft: Readonly<ConnectionSettingsInput>,
+  saved: Readonly<ConnectionSettingsInput>,
+): boolean {
+  return (
+    draft.serverUrl.trim() !== saved.serverUrl.trim() ||
+    draft.username.trim() !== saved.username.trim() ||
+    draft.password !== saved.password
+  )
+}
+
+export function canSaveServerConnection(
+  draft: Readonly<ConnectionSettingsInput>,
+  saved: Readonly<ConnectionSettingsInput>,
+  connected: boolean,
+  saving: boolean,
+): boolean {
+  if (saving) return false
+  return !connected || isServerConnectionDraftDirty(draft, saved)
+}
+
 export interface ConnectionSettingsSaveReceipt {
   readonly authority: ApiAuthority
   readonly retiredReferences: boolean
@@ -47,10 +68,11 @@ function retainedServerUrl(requested: string, applied: string): string {
 /** One admitted durable transaction for an operator's Connection Save. */
 export async function saveConnectionSettings(input: ConnectionSettingsInput): Promise<ConnectionSettingsSaveReceipt> {
   const applied = settingsStore.serverUrl
-  const serverUrl = retainedServerUrl(input.serverUrl, applied)
+  const serverUrl = retainedServerUrl(input.serverUrl.trim(), applied)
+  const username = input.username.trim()
   const authority = captureApiAuthority()
   const endpointChanged = serverUrl !== applied
-  const requested = { ...input, serverUrl, autoServer: !endpointChanged && settingsStore.autoServer }
+  const requested = { ...input, serverUrl, username, autoServer: !endpointChanged && settingsStore.autoServer }
   const prepareDeparture = endpointChanged ? createWorkspaceDepartureIntent() : undefined
   const draftKey = workspaceComposerDraftKey(activeTaskID(), activeSessionID(), activeDirectory())
   let receipt: ConnectionSettingsSaveReceipt | undefined

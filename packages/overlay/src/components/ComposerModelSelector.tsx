@@ -20,6 +20,7 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { activeDirectory } from "../services/workspace"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { connectedModelOptions, providerAccountUsageCapability, providerLabel } from "../services/llm"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -79,8 +80,7 @@ function splitModelID(modelID: string): ModelParts {
 }
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return String(error || "")
+  return formatErrorSummary(error)
 }
 
 function runModelSelectorAction(label: string, action: () => void | Promise<void>): void {
@@ -145,8 +145,7 @@ function formatUsageAmount(value: number): string {
 }
 
 function usageErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return String(error || "")
+  return error ? formatErrorSummary(error) : ""
 }
 
 function parseResourceKey(value: string, label: string): Record<string, unknown> {
@@ -333,7 +332,10 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   const searchKeyboardHintID = createUniqueId()
   const modelNavigation = createSearchResultNavigation(() =>
     Array.from(modelListRef?.querySelectorAll<HTMLElement>(".model-selector-option") ?? []),
-  )
+  {
+    returnToSearch: () => searchInputRef,
+    pageViewport: () => modelListRef,
+  })
   const taskID = createMemo(() => activeTaskID().trim())
   const selectedModel = createMemo(() => appStore.composerModel)
   const modelLoading = createMemo(
@@ -553,6 +555,9 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
           <div class="model-selector-search">
             <SearchField
               clearable
+              spellcheck={false}
+              autocomplete="off"
+              autocapitalize="off"
               value={query()}
               onValueChange={setQuery}
               placeholder={t("model_selector.search_placeholder")}
@@ -625,7 +630,11 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
                 </div>
               }
             >
-              <div class="model-selector-popover-body" ref={modelListRef}>
+              <div
+                class="model-selector-popover-body"
+                ref={modelListRef}
+                onKeyDown={modelNavigation.handleResultKeyDown}
+              >
                 <For each={filteredGroups()}>
                   {(group) => <ProviderModelGroup group={group} currentModel={effectiveModel()} onPick={pickModel} />}
                 </For>

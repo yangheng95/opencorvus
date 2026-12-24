@@ -272,7 +272,7 @@ export function MissionBoard(props: MissionBoardProps) {
     } catch (nextError) {
       if (nextError instanceof DOMException && nextError.name === "AbortError") return
       if (generation === actionGeneration) {
-        setActionError(nextError instanceof Error ? nextError.message : String(nextError))
+        setActionError(formatErrorDetails(nextError))
       }
     } finally {
       if (generation === actionGeneration) setPendingAction(null)
@@ -301,7 +301,7 @@ export function MissionBoard(props: MissionBoardProps) {
         if (generation === actionGeneration) setPendingAction(null)
       }
     } catch (error) {
-      if (current()) setActionError(error instanceof Error ? error.message : String(error))
+      if (current()) setActionError(formatErrorDetails(error))
     } finally {
       deletion = undefined
     }

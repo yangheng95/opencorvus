@@ -14,6 +14,7 @@ import { createExpertSquadMarketRecommendations } from "../services/expert-squad
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
 import { formatNumber, localeTag, t } from "../utils/i18n"
+import { formatErrorSummary } from "../utils/error-details"
 import { randomUUID } from "../utils/random-id"
 import type { SegmentedControlOption } from "./ui/SegmentedControl"
 import { createSearchResultNavigation } from "./ui/SearchField"
@@ -517,7 +518,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         market.refresh(),
       ])
     } catch (nextError) {
-      if (owns()) setMarketActionError(nextError instanceof Error ? nextError.message : String(nextError))
+      if (owns()) setMarketActionError(formatErrorSummary(nextError))
     } finally {
       if (lifecycle === installLifecycleSequence) setMarketInstallingID("")
     }
@@ -529,7 +530,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     try {
       await props.onOpenMarketExpertSquad(item)
     } catch (nextError) {
-      setMarketActionError(nextError instanceof Error ? nextError.message : String(nextError))
+      setMarketActionError(formatErrorSummary(nextError))
     }
   }
 

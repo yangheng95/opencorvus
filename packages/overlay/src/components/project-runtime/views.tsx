@@ -1,6 +1,7 @@
 import { Popover, focusPopoverContainer } from "../ui/Popover"
 import { For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { VcsCommitForm } from "../VcsCommitForm"
@@ -103,6 +104,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                         size="sm"
                         tone="neutral"
                         disabled={localEnvironmentBusy()}
+                        aria-busy={localEnvironmentPending() === "checking" || undefined}
                         ref={(element) => {
                           bindings.localEnvironmentCheckControl = element
                         }}
@@ -144,6 +146,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                 bindings.localEnvironmentPrimaryControl = element
               }}
               disabled={localEnvironmentBusy()}
+              aria-busy={localEnvironmentPending() === "saving" || undefined}
               onClick={(event) => {
                 if (!localEnvironmentFinished()) return
                 event.preventDefault()
@@ -165,6 +168,10 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
           id={localEnvironmentFormID}
           class="project-runtime-local-environment-dialog"
           data-ui="project-runtime-local-environment-dialog"
+          noValidate
+          onKeyDown={(event) => {
+            guardImeFormEnter(event)
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             void saveLocalEnvironment()
@@ -177,6 +184,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
             <TextField.Label>{t("project_runtime.local_environment_name")}</TextField.Label>
             <TextField.Input
               data-ui="project-runtime-local-environment-name"
+              autocomplete="off"
               ref={(element) => {
                 bindings.localEnvironmentNameInput = element
               }}
@@ -221,6 +229,9 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                         <TextField.Label>{t("project_runtime.local_environment_key")}</TextField.Label>
                         <TextField.Input
                           data-ui="project-runtime-local-environment-key"
+                          spellcheck={false}
+                          autocomplete="off"
+                          autocapitalize="off"
                           value={variable.key}
                           disabled={localEnvironmentBusy()}
                           onInput={(event) =>
@@ -232,6 +243,9 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                         <TextField.Label>{t("project_runtime.local_environment_value")}</TextField.Label>
                         <TextField.Input
                           data-ui="project-runtime-local-environment-value"
+                          spellcheck={false}
+                          autocomplete="off"
+                          autocapitalize="off"
                           value={variable.value}
                           disabled={localEnvironmentBusy()}
                           onInput={(event) =>
@@ -263,11 +277,19 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
             <TextField.TextArea
               data-ui="project-runtime-local-environment-setup-script"
               rows={5}
+              spellcheck={false}
+              autocomplete="off"
+              autocapitalize="off"
               value={localEnvironmentSetupScript()}
               disabled={localEnvironmentBusy()}
               onInput={(event) => {
                 setLocalEnvironmentSetupScript(event.currentTarget.value)
                 setLocalEnvironmentFeedback(undefined)
+              }}
+              onKeyDown={(event) => {
+                if (!isFormSubmitShortcut(event, true) || localEnvironmentBusy() || localEnvironmentFinished()) return
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
               }}
             />
             <TextField.Description>{t("project_runtime.local_environment_setup_script_hint")}</TextField.Description>

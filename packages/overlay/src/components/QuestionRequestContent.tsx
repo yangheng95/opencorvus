@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js"
 import type { InteractionData } from "./InteractionCard"
+import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { localeTag, t, tc } from "../utils/i18n"
 import { TextPart } from "./TextPart"
 import { Disclosure } from "./ui/Disclosure"
@@ -7,6 +8,8 @@ import { Icon } from "./ui/Icon"
 
 /** Retained requests stay readable without filling the completed conversation. */
 export function QuestionRequestContent(props: { interaction: InteractionData }) {
+  let rootElement: HTMLDetailsElement | undefined
+  let triggerElement: HTMLElement | undefined
   const [open, setOpen] = createSignal(false)
   const questions = () => props.interaction.payload?.questions ?? []
   const count = () => questions().length
@@ -20,8 +23,16 @@ export function QuestionRequestContent(props: { interaction: InteractionData }) 
     ].filter(Boolean).join("\n\n")
   }
   return (
-    <Disclosure.Root class="question-request-history" open={open()} onOpenChange={setOpen}>
-      <Disclosure.Trigger>
+    <Disclosure.Root
+      ref={rootElement}
+      class="question-request-history"
+      open={open()}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next && triggerElement) pauseAutoScrollForReading(triggerElement, rootElement)
+      }}
+    >
+      <Disclosure.Trigger ref={triggerElement}>
         <Icon name="interaction-question" size="compact" decorative />
         <span>{t("interaction.question_details")}</span>
         <Show when={count() > 0}>

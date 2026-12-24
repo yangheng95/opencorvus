@@ -4,6 +4,7 @@ import { formatErrorDetails } from "../services/diagnostics"
 import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
 import { t } from "../utils/i18n"
+import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
 import { Badge } from "./ui/Badge"
@@ -73,17 +74,24 @@ export function MailboxPanel(props: MailboxPanelProps) {
           <div class="mailbox-panel__toolbar">
             <div class="mailbox-panel__search-shell">
               <SearchField
+                clearable
+                autocomplete="off"
                 class="mailbox-panel__search"
                 value={query()}
                 size="sm"
                 placeholder={t("mailbox.search")}
                 inputRef={(element) => (refs.searchInput = element)}
+                inputDataUI="mailbox-search-input"
+                clearDataUI="mailbox-search-clear"
                 ariaDescribedBy={canBrowseSearchResults() ? searchKeyboardHintID : undefined}
+                ariaKeyShortcuts={canBrowseSearchResults() ? "ArrowUp ArrowDown" : undefined}
                 resultFocusTarget={canBrowseSearchResults() ? messageNavigation.resultFocusTarget : undefined}
                 onValueChange={setQuery}
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape") return
+                  if (!isPlainEscapeKey(event)) return
+                  if (resolveClearableSearchEscape(query()) === "clear") return
                   event.preventDefault()
+                  event.stopPropagation()
                   closeSearch()
                 }}
                 dataUI="mailbox-search"
@@ -127,6 +135,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                   aria-label={t("mailbox.delete_selected", { count: selectedCount() })}
                   title={t("mailbox.delete_selected", { count: selectedCount() })}
                   disabled={deletePending() || loading() || !appStore.connected}
+                  aria-busy={deletePending() || undefined}
                   onClick={deleteSelectedMessages}
                 >
                   <Icon name="delete" size="compact" />
@@ -141,6 +150,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 aria-label={t("mailbox.mark_all_read")}
                 title={t("mailbox.mark_all_read")}
                 disabled={counts().unread === 0 || markAllReadPending() || loading() || !appStore.connected}
+                aria-busy={markAllReadPending() || undefined}
                 onClick={() => void markAllAsRead()}
               >
                 <Icon name="mail-check" />

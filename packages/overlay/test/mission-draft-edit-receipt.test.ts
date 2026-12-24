@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, configure } from "../src/services/api"
-import { editMissionDraft, loadEditableMissionDraft, MissionDraftEditUnconfirmedError } from "../src/services/mission"
+import {
+  canSaveMissionDraftEdit,
+  editMissionDraft,
+  isMissionDraftEditDirty,
+  loadEditableMissionDraft,
+  MISSION_DRAFT_MAX_LENGTH,
+  MissionDraftEditUnconfirmedError,
+} from "../src/services/mission"
 
 const target = {
   missionID: "draft-owned",
@@ -118,4 +125,28 @@ test("draft review reads the exact saved request for the selected Mission sessio
   pendingPromptText = "Another editor updated the request.\n记录原交接内容。"
   expect(await loadEditableMissionDraft(target)).toBe(pendingPromptText)
   expect(operations[0]).toEqual({ method: "GET", path: "/work-ledger/selection/session/ses_owned", directory: target.directory })
+})
+
+test("canSaveMissionDraftEdit requires a real non-blank change within the length limit", () => {
+  const base = {
+    request: "Keep the original request.",
+    expectedRequest: "Keep the original request.",
+    saving: false,
+    connectionChanged: false,
+    requiresReview: false,
+  }
+
+  expect(isMissionDraftEditDirty("Keep the original request.", "Keep the original request.")).toBe(false)
+  expect(isMissionDraftEditDirty("  Keep the original request.  ", "Keep the original request.")).toBe(false)
+  expect(isMissionDraftEditDirty("Revised request.", "Keep the original request.")).toBe(true)
+
+  expect(canSaveMissionDraftEdit(base)).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "  Keep the original request.  " })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "   " })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "Revised request." })).toBe(true)
+  expect(canSaveMissionDraftEdit({ ...base, request: "Revised request.", saving: true })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "Revised request.", connectionChanged: true })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "Revised request.", requiresReview: true })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "a".repeat(MISSION_DRAFT_MAX_LENGTH + 1) })).toBe(false)
+  expect(canSaveMissionDraftEdit({ ...base, request: "a".repeat(MISSION_DRAFT_MAX_LENGTH) })).toBe(true)
 })

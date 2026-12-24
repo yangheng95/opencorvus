@@ -212,6 +212,12 @@ export async function organizeGlobalUserMemory(
   })
 }
 
+export function isGlobalMemoryDraftDirty(draft: string, initial: string): boolean {
+  if (draft === initial) return false
+  if (!initial.trim() && !draft.trim()) return false
+  return true
+}
+
 export async function updateGlobalUserMemory(
   content: string,
   expectedRevision: number,

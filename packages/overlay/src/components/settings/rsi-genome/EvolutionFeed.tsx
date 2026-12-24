@@ -1,4 +1,5 @@
 import { createMemo, For, Show } from "solid-js"
+import { formatErrorDetails } from "../../../services/diagnostics"
 import { openConfigDialog } from "../../../services/config-dialog-control"
 import {
   applyRsiSkillAction,
@@ -347,7 +348,11 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
             </Show>
           </div>
           <Show when={historyError()}>
-            <Feedback tone="warning">{t("rsi.chat.history_error")}</Feedback>
+            {(cause) => (
+              <Feedback tone="warning" details={formatErrorDetails(cause())}>
+                {t("rsi.chat.history_error")}
+              </Feedback>
+            )}
           </Show>
           <Show when={!data().recentGenerations.length && conversations()[0]}>
             {(latest) => (

@@ -4,6 +4,7 @@ import { RsiInfoIcon } from "../RsiInfoIcon"
 import { t } from "../../../utils/i18n"
 import { Button } from "../../ui/Button"
 import { Feedback } from "../../ui/Feedback"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { type GenomeModel } from "./controller"
 import { shortSha } from "./presentation"
 
@@ -24,7 +25,12 @@ export function DiffDrawer(input: { model: GenomeModel }) {
     return state.status === "error" ? state : undefined
   })
   return (
-    <div class="rsi-genome-drawer" data-ui="rsi-diff-viewer">
+    <div
+      class="rsi-genome-drawer"
+      data-ui="rsi-diff-viewer"
+      tabIndex={-1}
+      onKeyDown={(event) => handleInlineFormEscape(event, closeDiff)}
+    >
       <div class="rsi-genome-drawer-head">
         <div class="rsi-genome-item-title">
           <strong>{title() || t("rsi.generation.diff_heading")}</strong>

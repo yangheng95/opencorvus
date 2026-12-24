@@ -5,6 +5,7 @@ import { appStore } from "../../store/app"
 import { browseDirectory, openDirectory } from "../../services/workspace"
 import { loadMeta } from "../../services/meta"
 import { formatNumber, t, tc } from "../../utils/i18n"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { AppLog } from "../../utils/log"
 import { canInitGit } from "../../utils/git"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
@@ -229,7 +230,7 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                   aria-expanded={branchMenuOpen()}
                   aria-busy={branchMenuReading() || undefined}
                   onKeyDown={(event) => {
-                    if (event.key !== "Escape" || event.isComposing || !branchMenuReading()) return
+                    if (!isPlainEscapeKey(event) || !branchMenuReading()) return
                     event.preventDefault()
                     event.stopPropagation()
                     closeBranchMenu()

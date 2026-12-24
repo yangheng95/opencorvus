@@ -4,7 +4,7 @@ import { directoryOwnedPath } from "./task-path"
 // DOM-rendering is handled by declarative Solid.js components.
 
 import type { McpStatus } from "@opencorvus-ai/sdk"
-import { externalUrl } from "../utils/external-url"
+import { externalUrl, isHttpUrl } from "../utils/external-url"
 import { localeTag } from "../utils/i18n"
 import { isMcpConnectionStatus } from "../utils/settings-status-labels"
 import { apiJson, ApiError, type ApiAuthority } from "./api"
@@ -31,6 +31,10 @@ export type AddMcpInput = {
 )
 
 const remoteMcpTransports = new Set<RemoteMcpTransport>(["streamable-http", "sse"])
+
+export function isValidRemoteMcpUrl(raw: string): boolean {
+  return isHttpUrl(raw)
+}
 
 function requireRemoteMcpTransport(transport: unknown): RemoteMcpTransport {
   if (remoteMcpTransports.has(transport as RemoteMcpTransport)) return transport as RemoteMcpTransport

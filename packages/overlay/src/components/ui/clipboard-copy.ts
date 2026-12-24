@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js"
 import { copyText } from "../../services/clipboard"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
+import { formatErrorSummary } from "../../utils/error-details"
 import { t } from "../../utils/i18n"
 
 type CopyState =
@@ -50,7 +51,7 @@ export function createClipboardCopy(input: {
       }, 2000)
     } catch (error) {
       if (!current()) return
-      const message = error instanceof Error ? error.message : String(error)
+      const message = formatErrorSummary(error)
       const details = formatErrorDetails(error)
       setState({ kind: "error", message, details })
       reportError({ id: `clipboard:${input.diagnosticID}`, title: t("clipboard.copy_failed"), message, details })

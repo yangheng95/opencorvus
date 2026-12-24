@@ -12,6 +12,34 @@ import { formatErrorDetails, formatErrorSummary } from "./error-details"
 
 // ── Git Init Utilities ──
 
+const GIT_BRANCH_FORBIDDEN_CHAR = /[\x00-\x1f\x7f\s~^:?*[\]\\]/
+
+/**
+ * Pure client-side mirror of `git check-ref-format --branch` rules so invalid
+ * branch names are rejected before firing a doomed write request.
+ */
+export function isValidGitBranchName(value: string): boolean {
+  const name = value.trim()
+  if (!name || name === "@") return false
+  if (name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false
+  if (name.includes("//") || name.includes("..") || name.includes("@{")) return false
+  if (GIT_BRANCH_FORBIDDEN_CHAR.test(name)) return false
+  for (const segment of name.split("/")) {
+    if (!segment || segment.startsWith(".") || segment.endsWith(".lock")) return false
+  }
+  return true
+}
+
+/**
+ * Formats a Git commit/stash ISO timestamp for the active UI locale while
+ * preserving the original string if the timestamp cannot be parsed.
+ */
+export function formatGitTimestamp(stamp: string, locale: string): string {
+  const parsed = new Date(stamp)
+  if (Number.isNaN(parsed.getTime())) return stamp
+  return parsed.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })
+}
+
 /**
  * Returns true when the current directory is set, the overlay is connected,
  * and the directory has no git VCS branch yet (i.e. git is not initialised).

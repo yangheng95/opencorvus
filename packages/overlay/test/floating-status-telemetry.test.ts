@@ -534,3 +534,45 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
   expect(configuredBudgetSnapshot.context.occupancyPct).toBe(20)
   expect(configuredBudgetSnapshot.context.freeTokens).toBe(102_400)
 })
+
+test("formatCategoryMeta formats tool definition and call counts with locale-aware singular/plural rules", async () => {
+  const { setLocale } = await import("../src/utils/i18n")
+  const { formatCategoryMeta, formatTokenCountCompact, formatTokenCountExact } = await import(
+    "../src/components/FloatingStatusHud.format"
+  )
+  const toolCat = { key: "tool" as const, tokens: 1200, sharePct: 10, windowPct: 1, itemCount: 1 }
+  const makeComp = (exposedTools: number, activeToolCalls: number) => ({
+    totalTokens: 1200,
+    modelLimitTokens: 100000,
+    usableLimitTokens: 90000,
+    categories: [],
+    systemDetail: { coreTokens: 0, memoryTokens: 0, runtimeTokens: 0 },
+    userDetail: { activeMessages: 0, mediaParts: 0, textTokens: 0, mediaTokens: 0 },
+    assistantDetail: { activeSteps: 0, textTokens: 0, reasoningTokens: 0 },
+    skillDetail: { mountedSkills: 0, loadedSkillsCount: 0, catalogTokens: 0, schemaTokens: 0, skills: [] },
+    toolDetail: { exposedTools, activeToolCalls, schemaTokens: 0, tools: [] },
+    subagentDetail: { totalSubagents: 0, runningSubagents: 0, schemaTokens: 0, subagents: [] },
+  })
+
+  try {
+    await setLocale("en-US")
+    expect(formatCategoryMeta(toolCat, makeComp(22, 5), "en-US")).toBe("22 defs · 5 calls")
+    expect(formatCategoryMeta(toolCat, makeComp(22, 1), "en-US")).toBe("22 defs · 1 call")
+    expect(formatCategoryMeta(toolCat, makeComp(1, 1), "en-US")).toBe("1 def · 1 call")
+    expect(formatCategoryMeta(toolCat, makeComp(1, 0), "en-US")).toBe("1 def")
+    expect(formatCategoryMeta(toolCat, makeComp(0, 2), "en-US")).toBe("2 calls")
+    expect(formatCategoryMeta(toolCat, makeComp(0, 0), "en-US")).toBe("")
+    expect(formatTokenCountExact(1, "en-US")).toBe("1 token")
+    expect(formatTokenCountExact(39, "en-US")).toBe("39 tokens")
+    expect(formatTokenCountCompact(1)).toBe("1 token")
+    expect(formatTokenCountCompact(1200)).toBe("1.2K tokens")
+
+    await setLocale("zh-CN")
+    expect(formatCategoryMeta(toolCat, makeComp(1, 1), "zh-CN")).toBe("1 定义 · 1 调用")
+    expect(formatCategoryMeta(toolCat, makeComp(0, 3), "zh-CN")).toBe("3 调用")
+    expect(formatTokenCountExact(1, "zh-CN")).toBe("1 词元")
+    expect(formatTokenCountCompact(12000)).toBe("1.2万 词元")
+  } finally {
+    await setLocale("en-US")
+  }
+})

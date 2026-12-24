@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
+import { formatErrorSummary } from "../../utils/error-details"
 import { browseDirectory } from "../../services/workspace"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -21,7 +22,7 @@ export function createSettingsProjectFolderPicker(options: {
       reportError({
         id: "settings-project-folder",
         title: t("common.error"),
-        message: error instanceof Error ? error.message : String(error),
+        message: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     } finally {

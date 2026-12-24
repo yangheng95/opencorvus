@@ -2,6 +2,7 @@ import { allowsMotion } from "../utils/motion"
 import { createEffect, createSignal, For, on, Show, type JSX } from "solid-js"
 import { VList } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import {
   LONG_DIFF_RUN,
   resolveUnifiedDiffLineCells,
@@ -74,11 +75,11 @@ function InlineCommentComposer(props: {
         aria-label={t("diff.comment_placeholder")}
         onInput={(event) => setDraft(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          if (isPlainEscapeKey(event)) {
             event.preventDefault()
             event.stopPropagation()
             props.onCancel()
-          } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          } else if (isFormSubmitShortcut(event, true)) {
             event.preventDefault()
             event.stopPropagation()
             submit()

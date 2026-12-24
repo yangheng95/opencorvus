@@ -32,6 +32,7 @@ import {
   type ComposerDraftRevision,
 } from "../services/composer-draft"
 import { quotedPrompt, type Quotation } from "../services/quotation"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import type { SubagentConversationTranscript, SubagentTranscriptMessage } from "../services/subagent-conversation"
 import { formatErrorDetails } from "../services/diagnostics"
 import { subscribeWorkLedgerChanges } from "../services/sse"
@@ -721,7 +722,7 @@ export function SideChatPanel(props: {
                 if (!fileEditorReserved() && !creating()) setComposerDraft(key(), event.currentTarget.value)
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+                if (isFormSubmitShortcut(event, false)) {
                   event.preventDefault()
                   void send()
                 }
@@ -771,7 +772,8 @@ export function SideChatPanel(props: {
                   size="icon"
                   class="side-chat-composer__send"
                   data-ui="side-chat-send"
-                  disabled={fileEditorReserved() || creating() || !connected() || !composerDraftText(key()).trim()}
+                  disabled={fileEditorReserved() || creating() || sending() || !connected() || !composerDraftText(key()).trim()}
+                  aria-busy={creating() || sending() || undefined}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}
                   title={goalCommand() ? t("continuous_goal.open") : undefined}
                 >

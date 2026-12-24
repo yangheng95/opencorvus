@@ -15,7 +15,8 @@ import { useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { fileIconName } from "../utils/file-icon"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
+import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
   parseQuickOpenQuery,
@@ -30,6 +31,8 @@ import { SearchField } from "./ui/SearchField"
 
 const QUICK_OPEN_FILE_LIMIT = 80
 const QUICK_OPEN_DEBOUNCE_MS = 90
+const QUICK_OPEN_LISTBOX_ID = "quickOpenListbox"
+const quickOpenOptionID = (index: number) => `quickOpenOption-${index}`
 
 export function openQuickOpenDialog(): void {
   window.dispatchEvent(new CustomEvent("oc:open-quick-open"))
@@ -103,6 +106,7 @@ export function QuickOpenDialog() {
       directory: current.target.directory,
       fileName: current.target.path.replace(/\\/g, "/").split("/").at(-1) || current.target.path,
       draft,
+      lineCount: Math.max(1, draft.split(/\r\n|\r|\n/).length),
     }
   })
 
@@ -133,6 +137,9 @@ export function QuickOpenDialog() {
     if (mode === "line") return activeTextFile() && parsedQuery().line ? 1 : 0
     return candidates().length
   })
+  const activeOptionID = createMemo(() =>
+    visibleItemCount() > 0 ? quickOpenOptionID(Math.min(selectedIndex(), visibleItemCount() - 1)) : undefined,
+  )
 
   createEffect(() => {
     const count = visibleItemCount()
@@ -244,11 +251,20 @@ export function QuickOpenDialog() {
         <SearchField
           class="quick-open-input"
           clearable
+          clearDataUI="quick-open-clear"
+          spellcheck={false}
+          autocomplete="off"
+          autocapitalize="off"
           size="md"
           inputRef={(el) => {
             inputRef = el
           }}
           inputDataUI="quick-open-input"
+          inputRole="combobox"
+          ariaExpanded={disclosure.open()}
+          ariaControls={QUICK_OPEN_LISTBOX_ID}
+          ariaActiveDescendant={activeOptionID()}
+          ariaAutocomplete="list"
           value={rawQuery()}
           placeholder={t("quick_open.placeholder")}
           onValueChange={(value) => {
@@ -257,13 +273,15 @@ export function QuickOpenDialog() {
           }}
           onKeyDown={(event) => {
             const count = visibleItemCount()
-            if (event.key === "Escape") {
+            if (isPlainEscapeKey(event)) {
+              if (resolveClearableSearchEscape(rawQuery()) === "clear") return
               event.preventDefault()
               event.stopPropagation()
               close()
               return
             }
-            if (event.key === "ArrowDown") {
+            const plainNav = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+            if (plainNav && event.key === "ArrowDown") {
               event.preventDefault()
               if (count === 0) return
               const next = (selectedIndex() + 1) % count
@@ -271,7 +289,7 @@ export function QuickOpenDialog() {
               scrollActiveIntoView(next)
               return
             }
-            if (event.key === "ArrowUp") {
+            if (plainNav && event.key === "ArrowUp") {
               event.preventDefault()
               if (count === 0) return
               const next = (selectedIndex() - 1 + count) % count
@@ -279,15 +297,24 @@ export function QuickOpenDialog() {
               scrollActiveIntoView(next)
               return
             }
-            if (event.key === "Enter") {
+            if (plainNav && (event.key === "PageDown" || event.key === "PageUp")) {
+              event.preventDefault()
+              if (count === 0) return
+              const delta = event.key === "PageDown" ? 8 : -8
+              const next = Math.max(0, Math.min(count - 1, selectedIndex() + delta))
+              setSelectedIndex(next)
+              scrollActiveIntoView(next)
+              return
+            }
+            if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
               event.preventDefault()
               selectActiveIndex(event.altKey)
             }
           }}
         />
-        <Show when={parsedQuery().line}>
+        <Show when={parsedQuery().mode === "file" ? parsedQuery().line : undefined}>
           {(line) => (
-            <div class="quick-open-line-hint">
+            <div class="quick-open-line-hint" data-ui="quick-open-line-hint">
               {parsedQuery().column
                 ? t("quick_open.jump_line_col", { line: line(), column: parsedQuery().column })
                 : t("quick_open.jump_line", { line: line() })}
@@ -300,6 +327,7 @@ export function QuickOpenDialog() {
           </Feedback>
         </Show>
         <div
+          id={QUICK_OPEN_LISTBOX_ID}
           ref={(el) => {
             listRef = el
           }}
@@ -337,6 +365,7 @@ export function QuickOpenDialog() {
                             onMouseEnter={() => setSelectedIndex(index())}
                           >
                             <button
+                              id={quickOpenOptionID(index())}
                               type="button"
                               role="option"
                               aria-selected={isSelected()}
@@ -419,6 +448,7 @@ export function QuickOpenDialog() {
                         const isSelected = () => index() === selectedIndex()
                         return (
                           <button
+                            id={quickOpenOptionID(index())}
                             type="button"
                             role="option"
                             aria-selected={isSelected()}
@@ -442,32 +472,55 @@ export function QuickOpenDialog() {
             }
           >
             <Show
-              when={activeTextFile() && parsedQuery().line}
+              when={activeTextFile()}
               fallback={
                 <div class="quick-open-empty" role="status">
                   {t("quick_open.no_active_file")}
                 </div>
               }
             >
-              <button
-                type="button"
-                role="option"
-                aria-selected="true"
-                class="quick-open-item"
-                data-ui="quick-open-line-item"
-                data-quick-open-index={0}
-                data-selected="true"
-                onClick={() => jumpInActiveFile(parsedQuery().line!, parsedQuery().column)}
-              >
-                <Icon name="locate-current" size="compact" />
-                <span class="quick-open-item__name">
-                  {t("quick_open.jump_active_file", {
-                    file: activeTextFile()!.fileName,
-                    line: parsedQuery().line!,
-                  })}
-                </span>
-                <span class="quick-open-item__dir">{activeTextFile()!.path}</span>
-              </button>
+              {(file) => (
+                <Show
+                  when={parsedQuery().line}
+                  fallback={
+                    <div class="quick-open-empty" data-ui="quick-open-line-prompt" role="status">
+                      {t("quick_open.enter_line_number", {
+                        file: file().fileName,
+                        max: file().lineCount.toLocaleString(localeTag()),
+                      })}
+                    </div>
+                  }
+                >
+                  {(line) => (
+                    <button
+                      id={quickOpenOptionID(0)}
+                      type="button"
+                      role="option"
+                      aria-selected="true"
+                      class="quick-open-item"
+                      data-ui="quick-open-line-item"
+                      data-quick-open-index={0}
+                      data-selected="true"
+                      onClick={() => jumpInActiveFile(line(), parsedQuery().column)}
+                    >
+                      <Icon name="locate-current" size="compact" />
+                      <span class="quick-open-item__name">
+                        {parsedQuery().column
+                          ? t("quick_open.jump_active_file_col", {
+                              file: file().fileName,
+                              line: line(),
+                              column: parsedQuery().column!,
+                            })
+                          : t("quick_open.jump_active_file", {
+                              file: file().fileName,
+                              line: line(),
+                            })}
+                      </span>
+                      <span class="quick-open-item__dir">{file().path}</span>
+                    </button>
+                  )}
+                </Show>
+              )}
             </Show>
           </Show>
         </div>

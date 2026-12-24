@@ -14,6 +14,7 @@ import {
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
   searchPathKey,
+  validateWorkspaceSearchRegex,
 } from "../utils/workspace-search-filter"
 import {
   formatFileContextForChat,
@@ -27,6 +28,7 @@ import {
 } from "../services/workspace-search"
 import { localeTag, t, tc } from "../utils/i18n"
 import { createClipboardCopy } from "./ui/clipboard-copy"
+import { createSearchResultNavigation } from "./ui/SearchField"
 import { SEARCH_HISTORY_LIMIT, readSearchHistory, writeSearchHistory } from "./WorkspaceSearchPanel.history"
 import { SEARCH_DEBOUNCE_MS, type ReplaceSummaryFeedback } from "./WorkspaceSearchPanel.model"
 import { createReplacementPreview } from "./WorkspaceSearchPanel.preview"
@@ -53,6 +55,7 @@ type ReplaceFeedbackState =
 
 export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const refs: {
+    searchInput?: HTMLInputElement
     resultsEl?: HTMLDivElement
   } = {}
   let activeController: AbortController | undefined
@@ -136,6 +139,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
+  const regexError = createMemo(() => validateWorkspaceSearchRegex(query(), regex()))
   const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
   const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
 
@@ -213,7 +217,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     const request = snapshot()
     const { directory, pattern, authority } = request
     setAccepted(undefined)
-    if (!directory || !pattern.trim()) {
+    if (!directory || !pattern.trim() || validateWorkspaceSearchRegex(pattern, request.regex)) {
       setLoading(false)
       setHasSearchError(false)
       setErrorDetails("")
@@ -401,25 +405,15 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     setQuery(next >= 0 ? (list[next] ?? "") : "")
   }
 
-  function focusMatchByOffset(currentButton: HTMLButtonElement | null, delta: -1 | 1 | "first" | "last") {
-    const buttons = Array.from(refs.resultsEl?.querySelectorAll<HTMLButtonElement>('[data-ui="workspace-search-match"]') ?? [])
-    if (buttons.length === 0) return
-    if (delta === "first") {
-      buttons[0]?.focus()
-      return
-    }
-    if (delta === "last") {
-      buttons[buttons.length - 1]?.focus()
-      return
-    }
-    const index = currentButton ? buttons.indexOf(currentButton) : -1
-    if (index < 0) {
-      buttons[0]?.focus()
-      return
-    }
-    const next = Math.max(0, Math.min(buttons.length - 1, index + delta))
-    buttons[next]?.focus()
-  }
+  const matchNavigation = createSearchResultNavigation(
+    () => Array.from(refs.resultsEl?.querySelectorAll<HTMLButtonElement>('[data-ui="workspace-search-match"]') ?? []),
+    {
+      homeEnd: true,
+      returnToSearch: () => refs.searchInput,
+      pageViewport: (action) => action.closest<HTMLElement>(".workspace-search-panel__body"),
+      pageRow: (action) => action.closest<HTMLElement>(".workspace-search-match-row"),
+    },
+  )
 
   const { preview, previewLines, previewError } = createReplacementPreview({
     current, visibleGroups, replaceOpen, dismissedMatchKeys, replaceText, preserveCase,
@@ -511,10 +505,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
     includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen, loading, replacing,
-    errorSummary, errorDetails, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
+    errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
-    stepSearchHistory, focusMatchByOffset, preview, previewLines, previewError, executeReplaceForPaths,
+    stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
     replaceAllVisible, summaryText,
   }
 }

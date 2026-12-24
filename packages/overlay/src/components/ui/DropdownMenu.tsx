@@ -1,5 +1,6 @@
 import * as KobalteDropdownMenu from "@kobalte/core/dropdown-menu"
 import { splitProps, type ComponentProps, type JSX } from "solid-js"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 
 function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
@@ -16,13 +17,37 @@ function MenuRoot(props: ComponentProps<typeof KobalteDropdownMenu.Root>): JSX.E
 }
 
 function MenuContent(props: ComponentProps<typeof KobalteDropdownMenu.Content>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
-  return <KobalteDropdownMenu.Content {...rest} class={classes("oc-menu", local.class)} />
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  return (
+    <KobalteDropdownMenu.Content
+      {...rest}
+      onEscapeKeyDown={(event) => {
+        if (!isPlainEscapeKey(event)) {
+          event.preventDefault()
+          return
+        }
+        local.onEscapeKeyDown?.(event)
+      }}
+      class={classes("oc-menu", local.class)}
+    />
+  )
 }
 
 function MenuSubContent(props: ComponentProps<typeof KobalteDropdownMenu.SubContent>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
-  return <KobalteDropdownMenu.SubContent {...rest} class={classes("oc-menu", local.class)} />
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  return (
+    <KobalteDropdownMenu.SubContent
+      {...rest}
+      onEscapeKeyDown={(event) => {
+        if (!isPlainEscapeKey(event)) {
+          event.preventDefault()
+          return
+        }
+        local.onEscapeKeyDown?.(event)
+      }}
+      class={classes("oc-menu", local.class)}
+    />
+  )
 }
 
 function MenuItem(props: ComponentProps<typeof KobalteDropdownMenu.Item>): JSX.Element {

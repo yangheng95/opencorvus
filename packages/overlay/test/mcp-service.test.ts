@@ -12,6 +12,7 @@ import {
   InvalidMcpConnectionReceiptError,
   InvalidMcpRemovalReceiptError,
   isMcpConnectionConfigurationChanged,
+  isValidRemoteMcpUrl,
   McpArgumentQuoteError,
   parseMcpArguments,
   removeMcpAuth,
@@ -455,4 +456,14 @@ describe("MCP overlay service", () => {
       })
     },
   )
+
+  test("isValidRemoteMcpUrl accepts http/https endpoints and rejects other schemes or bare hosts", () => {
+    expect(isValidRemoteMcpUrl("https://mcp.example.com/api")).toBe(true)
+    expect(isValidRemoteMcpUrl("  http://127.0.0.1:8080/mcp  ")).toBe(true)
+    expect(isValidRemoteMcpUrl("ftp://mcp.example.com/api")).toBe(false)
+    expect(isValidRemoteMcpUrl("javascript:alert(1)")).toBe(false)
+    expect(isValidRemoteMcpUrl("http://")).toBe(false)
+    expect(isValidRemoteMcpUrl("mcp.example.com/api")).toBe(false)
+    expect(isValidRemoteMcpUrl("   ")).toBe(false)
+  })
 })

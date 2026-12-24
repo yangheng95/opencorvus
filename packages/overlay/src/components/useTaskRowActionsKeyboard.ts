@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js"
 import type { Accessor } from "solid-js"
 import { workLedgerSummaryAnchorRect } from "../utils/work-ledger-summary-anchor"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 
 export function useTaskRowActionsKeyboard(hasActions: Accessor<boolean>) {
   const [actionsKeyboardOpen, setActionsKeyboardOpen] = createSignal(false)
@@ -27,7 +28,17 @@ export function useTaskRowActionsKeyboard(hasActions: Accessor<boolean>) {
   }
 
   function openActionsFromKeyboard(event: KeyboardEvent): void {
-    if (event.key !== "ArrowRight") return
+    if (
+      event.defaultPrevented ||
+      isImeKeyboardEvent(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.key !== "ArrowRight"
+    ) {
+      return
+    }
     if (!hasActions()) return
     event.preventDefault()
     event.stopPropagation()
@@ -41,7 +52,15 @@ export function useTaskRowActionsKeyboard(hasActions: Accessor<boolean>) {
   }
 
   function closeActionsFromKeyboardEvent(event: KeyboardEvent): void {
-    if (event.key !== "Escape" && event.key !== "ArrowLeft") return
+    if (event.defaultPrevented) return
+    const unmodifiedArrowLeft =
+      event.key === "ArrowLeft" &&
+      !isImeKeyboardEvent(event) &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    if (!isPlainEscapeKey(event) && !unmodifiedArrowLeft) return
     const container = event.currentTarget
     const target = event.target
     // Portaled menu keys belong to the menu, even when Solid bubbles through this row.

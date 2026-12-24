@@ -19,6 +19,7 @@ import { appStore } from "../store/app"
 import { resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
   ComposerMentionDirectiveError, composerMentionQueryKey, resolveComposerMentionDirectives,
@@ -320,19 +321,21 @@ export function createComposerSubmission(
     if (isComposerImeKeyboardEvent(e)) return
     if (mentionMenuOpen()) {
       const query = activeMentionQuery()
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const unmodified = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+      if (unmodified && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault()
         moveMentionHighlight(e.key === "ArrowDown" ? 1 : -1)
         return
       }
       const confirmOption = selectedMentionOption()
-      if ((e.key === "Enter" || e.key === "Tab") && confirmOption) {
+      if (unmodified && (e.key === "Enter" || e.key === "Tab") && confirmOption) {
         e.preventDefault()
         selectMentionOption(confirmOption)
         return
       }
-      if (e.key === "Escape") {
+      if (isPlainEscapeKey(e)) {
         e.preventDefault()
+        e.stopPropagation()
         if (query) setDismissedMentionQueryKey(composerMentionQueryKey(query))
         return
       }

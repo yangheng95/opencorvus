@@ -24,6 +24,7 @@ import {
   setMissionArchived,
 } from "../services/mission"
 import { runPostCommitUiEffect, formatErrorDetails, reportWarning, reportSuccess } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { boardStore } from "../store/board"
 import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
@@ -235,7 +236,7 @@ export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promi
           reportWarning({
             id: `mission:archive-selection-cleanup:${row.missionID}`,
             title: t("common.error"),
-            message: error instanceof Error ? error.message : String(error),
+            message: formatErrorSummary(error),
             details: formatErrorDetails(error),
           }),
       )

@@ -51,7 +51,7 @@ import {
   recurrenceSummary,
   automationFailure,
 } from "./model"
-import { createAutomationDraft } from "./draft"
+import { createAutomationDraft, isAutomationEditDirty } from "./draft"
 
 const DUE_REFRESH_GRACE_MS = 1_500
 const DUE_REFRESH_RETRY_MS = 1_000
@@ -239,6 +239,10 @@ export function createScheduledAutomationsController(
     return automationTimeZoneOptions(savedTimeZone)
   })
   const showForm = createMemo(() => editing() || creating())
+  const editDirty = createMemo(() => {
+    const current = editOwner()?.definition
+    return current ? isAutomationEditDirty(current, snapshot(sessionTargetID())) : true
+  })
   const [providerError, setProviderError] = createSignal<AutomationError | null>(null)
   let providerGeneration = 0
   const displayedError = createMemo((): AutomationError | null => {
@@ -479,6 +483,7 @@ export function createScheduledAutomationsController(
       showFormError({ messageKey: "automations.error.edit_target_missing" })
       return
     }
+    if (current && !editDirty()) return
     if (!current && !requestID) {
       showFormError({ messageKey: "automations.error.edit_target_missing" })
       return
@@ -917,7 +922,7 @@ export function createScheduledAutomationsController(
   })
 
   return {
-    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, displayedError,
+    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, editDirty, displayedError,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
     automationsByID, selectedID, selected, selectedRunState, filteredAutomations, filtersActive, search,
     setSearch, filter, setFilter, scopeFilter, setScopeFilter, clearFilters, targetLabel, runProjectLabel,

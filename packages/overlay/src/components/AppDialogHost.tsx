@@ -2,6 +2,8 @@ import { Show, createEffect, createSignal, on } from "solid-js"
 import { dialogStore, setDialogStore } from "../store/dialog"
 import { dismissAppDialog, settleAppDialog } from "../services/app-dialog"
 import { t } from "../utils/i18n"
+import { formatErrorSummary } from "../utils/error-details"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { nativeOpen } from "../utils/native"
 import { Dialog } from "./ui/Dialog"
 import { Button } from "./ui/Button"
@@ -59,6 +61,7 @@ export function AppDialogHost() {
     setDialogStore("app", "selectValue", option.value)
     setDialogStore("app", { submitError: "", submitErrorDetails: "" })
   }
+  const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || dialogStore.app.submitError)
   const confirm = async () => {
     const epoch = dialogStore.app.epoch
     const settled = await settleAppDialog(true, epoch)
@@ -76,7 +79,7 @@ export function AppDialogHost() {
       title={<span id="appDialogTitle">{dialogStore.app.title || t("dialog.notice")}</span>}
       overlayClass="app-dialog-overlay"
       formClass="app-dialog-form"
-      aria-describedby="appDialogBody"
+      aria-describedby={hasBody() ? "appDialogBody" : undefined}
       aria-busy={dialogStore.app.submitting}
       returnFocusTarget={dialogStore.app.returnFocusTarget}
       onOpenAutoFocus={(event) => {
@@ -105,7 +108,7 @@ export function AppDialogHost() {
                   // flow opening the URL by itself. Attaching .catch() does not
                   // change that: nativeOpen(url) is evaluated first.
                   void nativeOpen(link().url).catch((error) => {
-                    setLinkError(error instanceof Error ? error.message : String(error))
+                    setLinkError(formatErrorSummary(error))
                   })
                 }}
               >
@@ -137,6 +140,7 @@ export function AppDialogHost() {
             size="md"
             tone={dialogStore.app.okTone || "accent"}
             disabled={dialogStore.app.submitting}
+            aria-busy={dialogStore.app.submitting || undefined}
             onClick={() => {
               void confirm()
             }}
@@ -148,20 +152,22 @@ export function AppDialogHost() {
         </>
       }
     >
-      <div class="app-dialog-body" id="appDialogBody" data-kind={dialogStore.app.kind || undefined}>
-        {dialogStore.app.message || ""}
-        <Show when={dialogStore.app.details}>
-          <Disclosure.Root open={detailsOpen()} onOpenChange={setDetailsOpen}>
-            <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
-            <Disclosure.Content class="oc-feedback__diagnostic">{dialogStore.app.details}</Disclosure.Content>
-          </Disclosure.Root>
-        </Show>
-        <Show when={dialogStore.app.submitError}>
-          <Feedback tone="error" details={dialogStore.app.submitErrorDetails}>
-            {dialogStore.app.submitError}
-          </Feedback>
-        </Show>
-      </div>
+      <Show when={hasBody()}>
+        <div class="app-dialog-body" id="appDialogBody" data-kind={dialogStore.app.kind || undefined}>
+          {dialogStore.app.message || ""}
+          <Show when={dialogStore.app.details}>
+            <Disclosure.Root open={detailsOpen()} onOpenChange={setDetailsOpen}>
+              <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
+              <Disclosure.Content class="oc-feedback__diagnostic">{dialogStore.app.details}</Disclosure.Content>
+            </Disclosure.Root>
+          </Show>
+          <Show when={dialogStore.app.submitError}>
+            <Feedback tone="error" details={dialogStore.app.submitErrorDetails}>
+              {dialogStore.app.submitError}
+            </Feedback>
+          </Show>
+        </div>
+      </Show>
       <Show when={linkError()}>
         <p class="app-dialog-link-error" data-ui="app-dialog-link-error" role="alert">
           {linkError()}
@@ -182,6 +188,7 @@ export function AppDialogHost() {
           id="appDialogInput"
           aria-labelledby="appDialogInputLabel"
           type={dialogStore.app.inputType === "password" ? "password" : "text"}
+          autocomplete="off"
           disabled={dialogStore.app.submitting}
           placeholder={dialogStore.app.inputPlaceholder || ""}
           value={dialogStore.app.inputValue || ""}
@@ -194,11 +201,9 @@ export function AppDialogHost() {
             if (dialogStore.app.submitError) setDialogStore("app", { submitError: "", submitErrorDetails: "" })
           }}
           onKeyDown={(event) => {
-            if (event.isComposing) return
-            if (event.key === "Enter") {
-              event.preventDefault()
-              void confirm()
-            }
+            if (!isFormSubmitShortcut(event, false)) return
+            event.preventDefault()
+            if (!dialogStore.app.submitting) void confirm()
           }}
         />
         <Show when={dialogStore.app.inputError}>

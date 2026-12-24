@@ -4,6 +4,24 @@ import { createMemo, createSignal } from "solid-js"
 import { terminalSearchDecorations } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
 
+/**
+ * Validate regular expression syntax using the exact JavaScript RegExp flags
+ * that `@xterm/addon-search` compiles at search time.
+ */
+export function validateTerminalSearchRegex(
+  query: string,
+  regexEnabled: boolean,
+  caseSensitive = false,
+): string | null {
+  if (!regexEnabled || !query) return null
+  try {
+    new RegExp(query, caseSensitive ? "g" : "gi")
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
 export function createTerminalSearch(options: {
   viewport: () => HTMLDivElement | undefined
   addon: () => SearchAddon | undefined
@@ -19,8 +37,13 @@ export function createTerminalSearch(options: {
     resultCount: 0,
   })
 
+  const searchRegexError = createMemo(() =>
+    validateTerminalSearchRegex(searchQuery(), searchRegex(), searchCaseSensitive()),
+  )
+
   const searchStatusText = createMemo(() => {
     if (!searchQuery()) return ""
+    if (searchRegexError()) return t("workspace_search.invalid_regex")
     const { resultIndex, resultCount } = searchResults()
     if (!resultCount) return t("artifact.terminal.no_matches")
     const formatter = new Intl.NumberFormat(localeTag())
@@ -41,18 +64,32 @@ export function createTerminalSearch(options: {
     return { ...base, decorations: terminalSearchDecorations(viewportHost) }
   }
 
+  function resetSearchMatches() {
+    options.addon()?.clearDecorations()
+    setSearchResults({ resultIndex: -1, resultCount: 0 })
+  }
+
   function runSearch(direction: "next" | "previous", incremental = false) {
     const query = searchQuery()
     const searchAddon = options.addon()
     if (!query || !searchAddon) return
+    if (searchRegexError()) {
+      resetSearchMatches()
+      return
+    }
     const opts = searchOptions(incremental)
     try {
       if (direction === "next") searchAddon.findNext(query, opts)
       else searchAddon.findPrevious(query, opts)
     } catch {
-      searchAddon.clearDecorations()
-      setSearchResults({ resultIndex: -1, resultCount: 0 })
+      resetSearchMatches()
     }
+  }
+
+  function updateSearchQuery(value: string) {
+    setSearchQuery(value)
+    if (!value) resetSearchMatches()
+    else runSearch("next", true)
   }
 
   function toggleSearch() {
@@ -71,10 +108,12 @@ export function createTerminalSearch(options: {
     searchOpen,
     searchQuery,
     setSearchQuery,
+    updateSearchQuery,
     searchCaseSensitive,
     setSearchCaseSensitive,
     searchRegex,
     setSearchRegex,
+    searchRegexError,
     searchStatusText,
     runSearch,
     toggleSearch,

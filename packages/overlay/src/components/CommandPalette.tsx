@@ -21,6 +21,7 @@ import { batch, Show, createEffect, createMemo, createSignal, on, onCleanup, onM
 import { unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { applyLocalePreference } from "../services/locale-preference"
 import { hasBlockingModalLayer } from "../utils/top-layer"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { applyThemePreference } from "../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
@@ -168,6 +169,7 @@ export function CommandPalette(props: {
   const [query, setQuery] = createSignal("")
   const [ledgerCursor, setLedgerCursor] = createSignal<WorkLedgerCursor | null>(null)
   const [ledgerLoading, setLedgerLoading] = createSignal(false)
+  const [initialLedgerPending, setInitialLedgerPending] = createSignal(false)
   const [ledgerError, setLedgerError] = createSignal<string>()
   let inputRef: HTMLInputElement | undefined
   let ledgerActionButton: HTMLButtonElement | undefined
@@ -566,6 +568,7 @@ export function CommandPalette(props: {
         setLedgerRows(search.query ? [...rows.values()] : [...rows.values()].slice(0, RECENT_COMMAND_LIMIT))
         setLedgerCursor(search.query ? cursor : null)
         setLedgerError(undefined)
+        if (mode === "initial") setInitialLedgerPending(false)
       })
     } catch (error) {
       if (!ownsSearch(search) || error instanceof ApiAuthorityChangedError) return
@@ -574,6 +577,7 @@ export function CommandPalette(props: {
       setLedgerError(formatErrorDetails(error))
     } finally {
       if (ownsSearch(search)) {
+        if (mode === "initial") setInitialLedgerPending(false)
         if (search.refreshPending) void loadLedger(search, "refresh")
         else setLedgerLoading(false)
         if (action && !action.isConnected && document.activeElement === document.body) {
@@ -599,6 +603,7 @@ export function CommandPalette(props: {
         setLedgerCursor(null)
         setLedgerError(undefined)
         setLedgerLoading(open)
+        setInitialLedgerPending(open)
         if (!open) {
           setQuery("")
           return
@@ -681,6 +686,8 @@ export function CommandPalette(props: {
   useHotkey({
     key: "k",
     cmdOrCtrl: true,
+    alt: false,
+    shift: false,
     target: "window",
     capture: true,
     when: () => palette.open() || !hasBlockingModalLayer(),
@@ -760,6 +767,7 @@ export function CommandPalette(props: {
         optionDescriptionClass="cmdk-item-hint"
         inputID={COMMAND_PALETTE_INPUT_ID}
         listboxID={COMMAND_PALETTE_LISTBOX_ID}
+        spellcheck={false}
         inputRef={(el) => {
           inputRef = el
         }}
@@ -774,13 +782,16 @@ export function CommandPalette(props: {
         noResetInputOnBlur
         preserveListFocusOnTab
         onInputKeyDown={(event) => {
-          if (event.key !== "Escape" || event.isComposing) return
+          if (!isPlainEscapeKey(event)) return
           event.preventDefault()
           event.stopPropagation()
           close()
         }}
         onInputChange={(value) => setQuery(normalizeWorkLedgerSearch(value))}
+        clearable
+        clearDataUI="cmdk-clear"
         preserveFocusedOptionOnInputChange={(value) => normalizeWorkLedgerSearch(value) === query()}
+        loadingLeadingOptions={initialLedgerPending()}
         defaultFilter={() => true}
         allowsEmptyCollection
         closeOnSelection

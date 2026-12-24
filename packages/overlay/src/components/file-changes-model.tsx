@@ -10,6 +10,7 @@ import {
 } from "../services/diff"
 import { matchesSearchTerms } from "../services/text-search"
 import { formatNumber, t } from "../utils/i18n"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { changeGroupLabel } from "../utils/file-change-summary"
 import { renderedListPageIndex } from "../utils/rendered-list-navigation"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -30,14 +31,17 @@ import {
   isReviewItemViewed,
   loadReviewedMap,
   markAllReviewItemsViewed,
+  reviewEntryKey,
   reviewItemFingerprint,
   saveReviewedMap,
   sortReviewEntries,
   toggleReviewItemViewed,
+  visibleChangeStatusFilters,
+  type ChangeStatusFilter,
   type ReviewSortMode,
 } from "../utils/review-viewed"
 import {
-  type ChangeStatusFilter, CHANGE_STATUS_FILTERS, type ChangeRowModel, type ChangeSelection, type VisibleGroup,
+  type ChangeRowModel, type ChangeSelection, type VisibleGroup,
   fileSearchText, splitFilePath, groupTitle, diffTargetFromRow,
 } from "./FileChangesView.rows"
 import { VIRTUAL_CHANGE_ROW_THRESHOLD } from "./FileChangesView.virtual"
@@ -176,11 +180,12 @@ export function createFileChangesModel(props: FileChangesViewProps) {
       })
     })
   })
+  const rowReviewKey = (row: ChangeRowModel) => reviewEntryKey(row.item.file, row.group.gitScope ?? row.group.id)
   const rowFingerprint = (row: ChangeRowModel) => reviewItemFingerprint(row.item)
-  const isRowViewed = (row: ChangeRowModel) => isReviewItemViewed(reviewedMap(), row.item.file, rowFingerprint(row))
+  const isRowViewed = (row: ChangeRowModel) => isReviewItemViewed(reviewedMap(), rowReviewKey(row), rowFingerprint(row))
   const reviewedCount = createMemo(() =>
     countReviewedItems(
-      allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) })),
+      allRows().map((row) => ({ key: rowReviewKey(row), fingerprint: rowFingerprint(row) })),
       reviewedMap(),
     ),
   )
@@ -193,7 +198,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     const matched = allRows().filter((row) => {
       if (status !== "all" && (row.item.status ?? "changed") !== status) return false
       if (hideNonTextFiles() && row.item.isText === false) return false
-      if (hideDone && isReviewItemViewed(reviewed, row.item.file, rowFingerprint(row))) return false
+      if (hideDone && isReviewItemViewed(reviewed, rowReviewKey(row), rowFingerprint(row))) return false
       if (query && !matchesSearchTerms(query, [row.searchText])) return false
       return true
     })
@@ -212,7 +217,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   })
 
   const markAllReviewed = () => {
-    const targets = allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) }))
+    const targets = allRows().map((row) => ({ key: rowReviewKey(row), fingerprint: rowFingerprint(row) }))
     if (targets.length === 0) return
     const nextMap = markAllReviewItemsViewed(reviewedMap(), targets)
     setReviewedMap(nextMap)
@@ -220,7 +225,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   }
 
   const resetAllReviewed = () => {
-    const keys = allRows().map((row) => row.item.file)
+    const keys = allRows().map((row) => rowReviewKey(row))
     if (keys.length === 0) return
     const nextMap = clearReviewItemsViewed(reviewedMap(), keys)
     setReviewedMap(nextMap)
@@ -228,17 +233,18 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   }
 
   const toggleRowViewed = (row: ChangeRowModel, advanceOnMark = false) => {
+    const key = rowReviewKey(row)
     const fp = rowFingerprint(row)
     const currentMap = reviewedMap()
-    const wasViewed = isReviewItemViewed(currentMap, row.item.file, fp)
-    const nextMap = toggleReviewItemViewed(currentMap, row.item.file, fp)
+    const wasViewed = isReviewItemViewed(currentMap, key, fp)
+    const nextMap = toggleReviewItemViewed(currentMap, key, fp)
     setReviewedMap(nextMap)
     saveReviewedMap(props.scopeKey || "", nextMap)
     if (!wasViewed && advanceOnMark) {
       const nextKey = findNextUnviewedRowKey(
         filteredRows().map((candidate) => ({
           rowKey: candidate.key,
-          fileKey: candidate.item.file,
+          fileKey: rowReviewKey(candidate),
           fingerprint: rowFingerprint(candidate),
         })),
         row.key,
@@ -301,7 +307,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   const statusFilterLabel = (status: ChangeStatusFilter): string =>
     status === "all" ? t("files.status.all") : changeStatusLabel(status === "changed" ? undefined : status)
   const statusFilterOptions = createMemo<SegmentedControlOption<ChangeStatusFilter>[]>(() =>
-    CHANGE_STATUS_FILTERS.map((status) => ({
+    visibleChangeStatusFilters(statusCounts(), statusFilter()).map((status) => ({
       value: status,
       label: (
         <>
@@ -456,7 +462,8 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   }
 
   const onListShortcutKeyDown = (event: KeyboardEvent) => {
-    if (!event.defaultPrevented && !event.isComposing && event.target === refs.listEl && (event.key === "Enter" || event.key === " ")) {
+    if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+    if (event.target === refs.listEl && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "Enter" || event.key === " ")) {
       const request = currentVirtualRowFocus()
       if (request) {
         event.preventDefault()
@@ -464,7 +471,9 @@ export function createFileChangesModel(props: FileChangesViewProps) {
         return
       }
     }
-    if (event.key === "/" || (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey))) {
+    const slash = event.key === "/" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    const findShortcut = event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+    if (slash || findShortcut) {
       if (focusFilterInput()) event.preventDefault()
     }
   }
@@ -492,7 +501,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   }
 
   const onFilterKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return
+    if (event.defaultPrevented || !isPlainEscapeKey(event)) return
     event.preventDefault()
     if (filterQuery()) {
       setFilterQuery("")

@@ -88,7 +88,7 @@
 
 .permission-records-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
@@ -110,13 +110,8 @@
 }
 
 .permission-project {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-family: var(--mono);
-  font-size: var(--ui-font-caption);
 }
 
 .permission-grants {

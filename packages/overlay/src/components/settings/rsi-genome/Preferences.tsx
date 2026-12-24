@@ -3,6 +3,7 @@ import { rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabled } from "../..
 import { rollbackRsiGenome, updateRsiPolicy } from "../../../services/rsi-genome"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import { localeTag, t } from "../../../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { Button } from "../../ui/Button"
 import { Icon } from "../../ui/Icon"
 import { Switch } from "../../ui/Switch"
@@ -22,9 +23,24 @@ export function Preferences(input: { model: GenomeModel }) {
     budgetKey,
     usd,
     budgetValue,
+    budgetDirty,
     pointer,
     data,
   } = input.model
+  const saveBudget = () => {
+    if (Boolean(busyAction()) || !budgetDirty()) return
+    void runAction("save-budget", async () => {
+      const key = budgetKey()
+      const parsed = budgetValue()
+      if (parsed === undefined) return
+      const op = await updateRsiPolicy({
+        ...identity(effectiveScope()),
+        dailyBudgetUsd: parsed,
+      })
+      if (op.state === "done") setBudget(key, undefined)
+      return op
+    })
+  }
   return (
     <>
       <SettingsSurface>
@@ -141,10 +157,25 @@ export function Preferences(input: { model: GenomeModel }) {
                 <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
                   <TextField.Input
                     inputMode="decimal"
+                    spellcheck={false}
+                    autocomplete="off"
+                    data-ui="rsi-budget-input"
                     disabled={busyAction() === "save-budget"}
                     value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
                     aria-label={t("rsi.settings.budget_label")}
                     onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (isFormSubmitShortcut(event, false)) {
+                        event.preventDefault()
+                        saveBudget()
+                        return
+                      }
+                      if (isPlainEscapeKey(event) && (busyAction() === "save-budget" || budgets[budgetKey()] !== undefined)) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (busyAction() !== "save-budget") setBudget(budgetKey(), undefined)
+                      }
+                    }}
                   />
                 </TextField.Root>
                 <Button
@@ -152,21 +183,10 @@ export function Preferences(input: { model: GenomeModel }) {
                   size="sm"
                   variant="outline"
                   tone="neutral"
-                  disabled={Boolean(busyAction()) || budgetValue() === undefined}
+                  disabled={Boolean(busyAction()) || !budgetDirty()}
+                  aria-busy={busyAction() === "save-budget" || undefined}
                   data-ui="rsi-save-budget"
-                  onClick={() =>
-                    void runAction("save-budget", async () => {
-                      const key = budgetKey()
-                      const parsed = budgetValue()
-                      if (parsed === undefined) return
-                      const op = await updateRsiPolicy({
-                        ...identity(effectiveScope()),
-                        dailyBudgetUsd: parsed,
-                      })
-                      if (op.state === "done") setBudget(key, undefined)
-                      return op
-                    })
-                  }
+                  onClick={saveBudget}
                 >
                   {t("common.save")}
                 </Button>

@@ -16,11 +16,20 @@ export type ReviewFocusFailure = Readonly<{
   target: ReviewFocusTarget
 }>
 
+export type ReviewTabBadgeSnapshot = Readonly<{
+  authorityRevision: number
+  selectEpoch: number
+  directory: string
+  scope: "git" | "branch"
+  count: number
+}>
+
 let nextRequestID = 0
 let presentReviewPanel: (() => void) | undefined
 const [sessionScopeRequestID, setSessionScopeRequestID] = createSignal(0)
 const [pending, setPending] = createSignal<ReviewFocusRequest>()
 const [failure, setFailure] = createSignal<ReviewFocusFailure>()
+const [tabBadgeSnapshot, setTabBadgeSnapshot] = createSignal<ReviewTabBadgeSnapshot>()
 
 export function registerReviewPanelPresenter(presenter: () => void): () => void {
   if (presentReviewPanel) throw new Error("Review panel presenter is already registered")
@@ -32,6 +41,14 @@ export function registerReviewPanelPresenter(presenter: () => void): () => void 
 
 export function reviewPanelSessionRequestID(): number {
   return sessionScopeRequestID()
+}
+
+export function activeReviewTabBadge(): ReviewTabBadgeSnapshot | undefined {
+  return tabBadgeSnapshot()
+}
+
+export function setActiveReviewTabBadge(snapshot: ReviewTabBadgeSnapshot | undefined): void {
+  setTabBadgeSnapshot(snapshot)
 }
 
 export function requestReviewPanel(): void {

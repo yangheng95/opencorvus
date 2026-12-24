@@ -9,9 +9,12 @@ import { Button } from "../../ui/Button"
 import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
 import { Icon } from "../../ui/Icon"
-import { SearchField } from "../../ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "../../ui/SearchField"
 import { TextField } from "../../ui/TextField"
+import { handleInlineFormEscape } from "../inline-form-escape"
+import { SettingsEmpty } from "../layout"
 import { type GenomeModel } from "./controller"
+import { canCommitRsiAssetDraft } from "./model"
 import { shortSha, formatBytes, tierLabel, assetSourceLabel, revealSection } from "./presentation"
 
 export function AssetEditor(input: { model: GenomeModel }) {
@@ -37,6 +40,12 @@ export function AssetEditor(input: { model: GenomeModel }) {
     pointer,
     data,
   } = input.model
+  let searchInput: HTMLInputElement | undefined
+  let listElement: HTMLDivElement | undefined
+  const assetNavigation = createSearchResultNavigation(
+    () => Array.from(listElement?.querySelectorAll<HTMLButtonElement>('[data-ui="rsi-asset-edit-btn"]:enabled') ?? []),
+    { returnToSearch: () => searchInput },
+  )
   return (
     <Disclosure.Root
       variant="surface"
@@ -60,9 +69,16 @@ export function AssetEditor(input: { model: GenomeModel }) {
             <SearchField
               clearable
               size="sm"
+              inputRef={(el) => {
+                searchInput = el
+              }}
+              inputDataUI="rsi-assets-search-input"
+              clearDataUI="rsi-assets-search-clear"
               value={assetFilter()}
               placeholder={t("rsi.assets.search_placeholder")}
               ariaLabel={t("rsi.assets.search_placeholder")}
+              ariaKeyShortcuts={filteredAssets().length > 0 ? "ArrowUp ArrowDown" : undefined}
+              resultFocusTarget={assetNavigation.resultFocusTarget}
               onValueChange={setAssetFilter}
             />
           </div>
@@ -74,45 +90,62 @@ export function AssetEditor(input: { model: GenomeModel }) {
           </Show>
         </div>
 
-        <div class="rsi-genome-asset-list" data-ui="rsi-assets-list">
-          <For each={filteredAssets()}>
-            {(entry: RsiAssetFileEntry) => (
-              <div class="rsi-genome-asset-row" data-asset-path={entry.path}>
-                <div class="rsi-genome-asset-meta">
-                  <code>{entry.path}</code>
-                  <Show when={entry.effectiveSource !== "factory"}>
-                    <Badge tone="accent" size="sm">
-                      {assetSourceLabel(entry.effectiveSource)}
-                    </Badge>
-                  </Show>
+        <Show
+          when={filteredAssets().length > 0}
+          fallback={
+            <SettingsEmpty data-ui="rsi-assets-empty">
+              {t(assetFilter().trim() ? "rsi.assets.no_matches" : "rsi.assets.empty")}
+            </SettingsEmpty>
+          }
+        >
+          <div class="rsi-genome-asset-list" ref={listElement} data-ui="rsi-assets-list">
+            <For each={filteredAssets()}>
+              {(entry: RsiAssetFileEntry) => (
+                <div class="rsi-genome-asset-row" data-asset-path={entry.path}>
+                  <div class="rsi-genome-asset-meta">
+                    <code>{entry.path}</code>
+                    <Show when={entry.effectiveSource !== "factory"}>
+                      <Badge tone="accent" size="sm">
+                        {assetSourceLabel(entry.effectiveSource)}
+                      </Badge>
+                    </Show>
+                  </div>
+                  <div class="rsi-clean-item__meta">
+                    <RsiInfoIcon
+                      label={t("rsi.info.asset_details")}
+                      heading={entry.path}
+                      entries={[
+                        { label: t("rsi.info.scope"), value: assetSourceLabel(entry.effectiveSource) },
+                        { label: t("rsi.info.tier"), value: tierLabel(entry.tier) },
+                        { label: t("rsi.info.size"), value: formatBytes(entry.bytes) },
+                      ]}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      tone="neutral"
+                      data-ui="rsi-asset-edit-btn"
+                      aria-keyshortcuts="ArrowUp ArrowDown Escape"
+                      onKeyDown={assetNavigation.handleResultKeyDown}
+                      onClick={() => openAssetEditor(entry.path)}
+                    >
+                      {t("rsi.assets.inspect_edit")}
+                    </Button>
+                  </div>
                 </div>
-                <div class="rsi-clean-item__meta">
-                  <RsiInfoIcon
-                    label={t("rsi.info.asset_details")}
-                    heading={entry.path}
-                    entries={[
-                      { label: t("rsi.info.scope"), value: assetSourceLabel(entry.effectiveSource) },
-                      { label: t("rsi.info.tier"), value: tierLabel(entry.tier) },
-                      { label: t("rsi.info.size"), value: formatBytes(entry.bytes) },
-                    ]}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    tone="neutral"
-                    onClick={() => openAssetEditor(entry.path)}
-                  >
-                    {t("rsi.assets.inspect_edit")}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </For>
-        </div>
+              )}
+            </For>
+          </div>
+        </Show>
 
         <Show when={assetState().status !== "idle"}>
-          <div class="rsi-genome-drawer" ref={revealSection} data-ui="rsi-asset-editor">
+          <div
+            class="rsi-genome-drawer"
+            ref={revealSection}
+            data-ui="rsi-asset-editor"
+            onKeyDown={(event) => handleInlineFormEscape(event, closeEditor, Boolean(saving()))}
+          >
             <Show when={assetState().status === "loading"}>
               <Feedback>{t("rsi.loading")}</Feedback>
             </Show>
@@ -184,6 +217,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
 
                     <textarea
                       readOnly={protectedBuiltinPrompt()}
+                      spellcheck={false}
                       class="rsi-genome-textarea"
                       aria-label={asset().path}
                       value={assetDraftContent()}
@@ -237,11 +271,15 @@ export function AssetEditor(input: { model: GenomeModel }) {
                         variant="solid"
                         tone="accent"
                         disabled={
-                          !!busyAction() ||
-                          !!conflict() ||
-                          !!saving() ||
-                          protectedBuiltinPrompt() ||
-                          !assetCommitTitle().trim()
+                          !canCommitRsiAssetDraft({
+                            draftContent: assetDraftContent(),
+                            baseContent: asset().content,
+                            commitTitle: assetCommitTitle(),
+                            busy: Boolean(busyAction()),
+                            hasConflict: Boolean(conflict()),
+                            saving: Boolean(saving()),
+                            protectedBuiltinPrompt: protectedBuiltinPrompt(),
+                          })
                         }
                         data-ui="rsi-commit-asset"
                         onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}

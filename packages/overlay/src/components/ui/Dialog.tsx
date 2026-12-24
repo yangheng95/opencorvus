@@ -7,6 +7,7 @@ import {
 } from "@kobalte/core/dialog"
 import { createEffect, createSignal, mergeProps, onCleanup, splitProps, type JSX } from "solid-js"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { closeArtifactWorkspace } from "../../utils/top-layer"
 import type { DialogProps } from "./Dialog.types"
 import { ResolvedSlot } from "./ResolvedSlot"
@@ -221,6 +222,10 @@ export function Dialog(rawProps: DialogProps) {
 
   function handleEscapeKeyDown(event: KeyboardEvent) {
     if (event.defaultPrevented) return
+    if (!isPlainEscapeKey(event)) {
+      event.preventDefault()
+      return
+    }
     const workspace = event.target instanceof Element
       ? event.target.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
       : undefined

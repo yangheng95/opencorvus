@@ -38,6 +38,7 @@ import { type ResourceScope } from "./scope"
 import { type SkillItem, type SkillLibraryRead, type FormSelectOption } from "./model"
 import { fileToBase64, droppedSkillPayload } from "./file-import"
 import { isRemoteUrl } from "./presentation"
+import { isHttpUrl } from "../../../utils/external-url"
 
 export function createSkillController(scope: ResourceScope) {
   const {
@@ -325,6 +326,7 @@ export function createSkillController(scope: ResourceScope) {
     policy: "allow" as "allow" | "deny",
   }
   const [skillForm, setSkillForm] = createStore({ ...initialSkillForm })
+  const [skillUrlError, setSkillUrlError] = createSignal(false)
   let pickerSequence = 0
   const [marketQuery, setMarketQuery] = createSignal("")
   const [marketSearchResult, setMarketSearchResult] = createSignal<{ query: string; items: SkillMarketCandidate[] }>()
@@ -364,6 +366,7 @@ export function createSkillController(scope: ResourceScope) {
     const hadFocus = restoreFocus && refs.skillInstallForm?.contains(document.activeElement)
     pickerSequence++
     clearSkillInstallNotice()
+    setSkillUrlError(false)
     setShowAddSkill(false)
     if (hadFocus) {
       queueMicrotask(() => {
@@ -483,6 +486,12 @@ export function createSkillController(scope: ResourceScope) {
     if (!showAddSkill() || skillInstallPending()) return
     const value = skillForm.value.trim()
     if (!value) return
+    if (skillForm.type === "url" && !isHttpUrl(value)) {
+      setSkillUrlError(true)
+      refs.skillInstallValueInput?.focus()
+      return
+    }
+    setSkillUrlError(false)
     const directory = currentDirectory()
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
@@ -634,6 +643,9 @@ export function createSkillController(scope: ResourceScope) {
     skillInstallPending,
     skillForm,
     setSkillForm,
+    skillUrlError,
+    setSkillUrlError,
+    clearSkillInstallNotice,
     marketQuery,
     setMarketQuery,
     marketSearchResult,

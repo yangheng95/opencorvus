@@ -1,8 +1,10 @@
 import { createMemo, createSignal } from "solid-js"
 import {
   DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
+  isProviderFormDirty,
   parseProviderModelLimits,
   parseProviderTransport,
+  providerFormID,
   providerFormValues,
   providerModelIDs,
   ProviderModelLimitError,
@@ -46,7 +48,13 @@ export function createProviderFields(invalidateDiscovery: () => void) {
   const [formDirectory, setFormDirectory] = createSignal<string | null>(null)
   const [formInitialValues, setFormInitialValues] = createSignal<ProviderFormValues | null>(null)
   const formApiValidation = createMemo(() => validateProviderFormApi(formApi(), formInitialValues()?.api))
-  const apiInvalid = () => Boolean(formApi().trim()) && !formApiValidation().ok
+  const apiErrorKey = createMemo<"provider.form.api_invalid" | "provider.form.error.api_required" | undefined>(() => {
+    const result = formApiValidation()
+    if (result.ok !== false) return undefined
+    if (result.code === "PROVIDER_API_INVALID") return "provider.form.api_invalid"
+    return formInitialValues()?.api.trim() ? "provider.form.error.api_required" : undefined
+  })
+  const apiInvalid = () => Boolean(apiErrorKey())
   const savedModels = createMemo(() => new Set(providerModelIDs(formInitialValues()?.models ?? "")))
   const savedConnection = createMemo(() => {
     const initial = formInitialValues()
@@ -61,6 +69,18 @@ export function createProviderFields(invalidateDiscovery: () => void) {
       modelProtocols: modelProtocols(), modelLimits: modelLimits(), transport: transport(),
     }
   }
+
+  const formDirty = createMemo(() => {
+    const initial = formInitialValues()
+    if (!initial) return true
+    const id = formId() || providerFormID({ id: formId(), name: formName(), api: formApi() })
+    return isProviderFormDirty({
+      id,
+      initial,
+      values: currentFormValues(),
+      apiKey: formApiKey(),
+    })
+  })
 
   function resetFields() {
     loadFields("", providerFormValues({}))
@@ -121,7 +141,8 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     setModelLimits,
     fields: {
       formId, formName, formApi, formProtocol, formEnvKey, formApiKey, formModels, modelIDs, modelProtocols,
-      modelLimits, modelLimitError, transport, transportError, edit, formApiValidation, apiInvalid, canTestModel,
+      modelLimits, modelLimitError, transport, transportError, edit, formApiValidation, apiErrorKey, apiInvalid,
+      formDirty, canTestModel,
     },
   }
 }

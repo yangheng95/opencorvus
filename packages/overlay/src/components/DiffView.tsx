@@ -9,6 +9,8 @@ import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { localeTag, t, tc } from "../utils/i18n"
+import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { downloadBlob } from "../services/file-download"
 import { reportError } from "../services/diagnostics"
 import { compareText } from "../utils/text-comparison"
@@ -161,7 +163,7 @@ export function TextDiffView(props: {
     setReaderOpen(true)
   }
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return
+    if (event.defaultPrevented || isImeKeyboardEvent(event)) return
     if (!event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault()
       event.stopPropagation()
@@ -559,7 +561,8 @@ export function TextDiffView(props: {
                   reportError({
                     id: "diff-version-download",
                     title: t("common.error"),
-                    message: error instanceof Error ? error.message : String(error),
+                    message: formatErrorSummary(error),
+                    details: formatErrorDetails(error),
                   })
                 })}>
                 <Icon name="download" size="compact" decorative />

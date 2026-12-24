@@ -25,8 +25,14 @@ describe("quick open query parser and ranker", () => {
       line: 88,
       column: 5,
     })
+    expect(parseQuickOpenQuery(":")).toEqual({ mode: "line", pathQuery: "" })
+    expect(parseQuickOpenQuery(":0")).toEqual({ mode: "line", pathQuery: "" })
+    expect(parseQuickOpenQuery(":abc")).toEqual({ mode: "line", pathQuery: "" })
+    expect(parseQuickOpenQuery(":0:8")).toEqual({ mode: "line", pathQuery: "" })
     expect(parseQuickOpenQuery(":42")).toEqual({ mode: "line", pathQuery: "", line: 42 })
+    expect(parseQuickOpenQuery(":42:")).toEqual({ mode: "line", pathQuery: "", line: 42 })
     expect(parseQuickOpenQuery(":42:8")).toEqual({ mode: "line", pathQuery: "", line: 42, column: 8 })
+    expect(parseQuickOpenQuery("src/main.tsx:0:5")).toEqual({ mode: "file", pathQuery: "src/main.tsx" })
     expect(parseQuickOpenQuery("@renderPane")).toEqual({ mode: "symbol", pathQuery: "", symbolQuery: "renderPane" })
   })
 
@@ -188,7 +194,14 @@ describe("quick open query parser and ranker", () => {
       expect(calls.length).toBe(2)
       expect(search.workspacePaths()).toEqual(["docs/guide.md", "README.md", "src/math.ts"])
 
-      // Switching directory isolates project results cleanly.
+      // Switching to bare ":" enters active-file line mode cleanly without firing a file search.
+      setRawQuery(":")
+      await new Promise((resolve) => setTimeout(resolve, 45))
+      expect(calls.length).toBe(2)
+      expect(search.loading()).toBe(false)
+
+      // Returning to file mode and switching directory isolates project results cleanly.
+      setRawQuery("guide:10")
       setDirectory("/repo-b")
       await new Promise((resolve) => setTimeout(resolve, 45))
       expect(search.workspacePaths()).toEqual(["other/app.ts"])

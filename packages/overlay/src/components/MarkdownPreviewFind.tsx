@@ -116,8 +116,13 @@ export function MarkdownPreviewFind(props: {
       <SearchField
         size="sm"
         clearable
+        spellcheck={false}
+        autocomplete="off"
+        autocapitalize="off"
         class="document-tools__search"
         inputRef={el => { input = el }}
+        inputDataUI="document-find-input"
+        clearDataUI="document-find-clear"
         value={query()}
         ariaLabel={t("artifact.file.find")}
         placeholder={t("artifact.file.find")}
@@ -130,7 +135,7 @@ export function MarkdownPreviewFind(props: {
         : t("artifact.file.find_empty")}</span>
       <div class="document-tools__actions">
         <DocumentMatchButtons step={step} disabled={!results().length} />
-        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("artifact.file.find_close")} title={t("artifact.file.find_close")} onClick={close}>
+        <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="document-find-close" aria-label={t("artifact.file.find_close")} title={t("artifact.file.find_close")} onClick={close}>
           <Icon name="close" size="compact" />
         </Button>
       </div>

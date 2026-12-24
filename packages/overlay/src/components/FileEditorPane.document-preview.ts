@@ -511,6 +511,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const toggleDocumentOutline = () => {
     if (!textContent()) return
     const next = !outlineOpen()
+    if (next) setMarkdownOutlineOpen(false)
     setOutlineOpen(next)
     if (next) {
       setOutlineQuery("")

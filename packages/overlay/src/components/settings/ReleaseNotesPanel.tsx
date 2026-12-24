@@ -13,6 +13,7 @@ import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { LinkButton } from "../ui/LinkButton"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsEmpty, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 
 const history = parseChangelog(changelog)
@@ -81,7 +82,13 @@ export default function ReleaseNotesPanel() {
   }
 
   return (
-    <SettingsPanel class="release-notes-panel" ref={panel}>
+    <SettingsPanel
+      class="release-notes-panel"
+      ref={panel}
+      onKeyDown={(event) => {
+        if (selected()) handleInlineFormEscape(event, () => select(null))
+      }}
+    >
       <p class="release-notes-intro">{t("releases.description")}</p>
       <Show
         when={selected()}
@@ -90,10 +97,14 @@ export default function ReleaseNotesPanel() {
             <div class="release-notes-toolbar">
               <SearchField
                 clearable
+                dataUI="release-notes-search"
+                inputDataUI="release-notes-search-input"
+                clearDataUI="release-notes-search-clear"
                 inputRef={(element) => (historySearchInput = element)}
                 value={query()}
                 placeholder={t("releases.search")}
                 ariaDescribedBy={hasVersions() ? "release-notes-search-keyboard-hint" : undefined}
+                ariaKeyShortcuts={hasVersions() ? "ArrowUp ArrowDown" : undefined}
                 onValueChange={setQuery}
                 resultFocusTarget={historyNavigation.resultFocusTarget}
                 size="md"
@@ -150,7 +161,7 @@ export default function ReleaseNotesPanel() {
         {(entry) => (
           <>
             <div class="release-notes-toolbar settings-detail-toolbar">
-              <Button variant="ghost" size="sm" tone="neutral" onClick={() => select(null)}>
+              <Button variant="ghost" size="sm" tone="neutral" data-ui="release-notes-back" onClick={() => select(null)}>
                 <Icon name="nav-back" size="compact" />
                 {t("releases.history")}
               </Button>
@@ -166,7 +177,7 @@ export default function ReleaseNotesPanel() {
                 {t("releases.website")}
               </LinkButton>
             </div>
-            <article class="release-notes-detail" lang={locale()}>
+            <article class="release-notes-detail" data-ui="release-notes-detail" lang={locale()}>
               <header class="release-notes-heading">
                 <div class="release-notes-version">
                   <h2 ref={versionHeading} tabIndex={-1}>v{entry().displayVersion}</h2>

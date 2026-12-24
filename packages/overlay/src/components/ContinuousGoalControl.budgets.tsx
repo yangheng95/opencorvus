@@ -1,6 +1,12 @@
 import { Show } from "solid-js"
 import type { ContinuousGoal } from "../services/continuous-goal"
 import { t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
+import {
+  parseContinuousGoalBudget,
+  resolveContinuousGoalBudgetEscape,
+  validateContinuousGoalBudget,
+} from "../utils/continuous-goal-submit"
 import { Button } from "./ui/Button"
 import { Checkbox } from "./ui/Checkbox"
 import { Disclosure } from "./ui/Disclosure"
@@ -11,8 +17,8 @@ import { needsBudgetIncrease, goalNumber } from "./ContinuousGoalControl.model"
 const budgetSummaryValue = (input: string) => {
   const value = input.trim()
   if (!value) return t("continuous_goal.unlimited")
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) ? goalNumber(parsed) : value
+  const parsed = parseContinuousGoalBudget(value)
+  return parsed !== undefined ? goalNumber(parsed) : value
 }
 
 export function CurrentGoalLimits(props: { current: () => ContinuousGoal }) {
@@ -63,6 +69,31 @@ export function renderGoalBudgets(form: {
     editing, isHud, readOnly, disabled, busy, creating, notice, budgetOptionsOpen, setBudgetOptionsOpen,
     tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus, openCompletion,
   } = form
+  const requireAboveUsed = () => {
+    const active = editing()
+    if (!active || active.status === "complete") return false
+    return resume() || active.status === "active"
+  }
+  const tokenError = () => {
+    const active = editing()
+    if (active?.status === "complete") return null
+    return validateContinuousGoalBudget({
+      raw: tokens(),
+      previous: active?.tokenBudget,
+      used: active?.tokensUsed,
+      requireAboveUsed: requireAboveUsed(),
+    })
+  }
+  const turnError = () => {
+    const active = editing()
+    if (active?.status === "complete") return null
+    return validateContinuousGoalBudget({
+      raw: turns(),
+      previous: active?.turnBudget,
+      used: active?.turnsAccepted,
+      requireAboveUsed: requireAboveUsed(),
+    })
+  }
   return (
     <>
       <Show when={editing()}>
@@ -150,10 +181,13 @@ export function renderGoalBudgets(form: {
         </Disclosure.Trigger>
         <Disclosure.Content>
           <div class="continuous-goal__budgets">
-            <TextField.Root as="label">
+            <TextField.Root as="label" invalid={Boolean(tokenError())}>
               <TextField.Label>{t("continuous_goal.token_budget")}</TextField.Label>
               <TextField.Input
                 type="number"
+                data-ui="continuous-goal-token-budget"
+                spellcheck={false}
+                autocomplete="off"
                 min="1"
                 max={Number.MAX_SAFE_INTEGER}
                 step="1"
@@ -172,14 +206,34 @@ export function renderGoalBudgets(form: {
                   setValidation("")
                   setTokens(e.currentTarget.value)
                 }}
+                onKeyDown={(event) => {
+                  if (event.defaultPrevented || !isPlainEscapeKey(event)) return
+                  const reverted = resolveContinuousGoalBudgetEscape(tokens(), editing()?.tokenBudget)
+                  if (reverted === null) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  event.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setTokens(reverted)
+                }}
                 placeholder={t("continuous_goal.unlimited")}
               />
+              <Show when={tokenError()}>
+                {(key) => (
+                  <TextField.ErrorMessage role="alert">
+                    {t(key(), { max: goalNumber(Number.MAX_SAFE_INTEGER) })}
+                  </TextField.ErrorMessage>
+                )}
+              </Show>
               <TextField.Description>{t("continuous_goal.token_hint")}</TextField.Description>
             </TextField.Root>
-            <TextField.Root as="label">
+            <TextField.Root as="label" invalid={Boolean(turnError())}>
               <TextField.Label>{t("continuous_goal.turn_budget")}</TextField.Label>
               <TextField.Input
                 type="number"
+                data-ui="continuous-goal-turn-budget"
+                spellcheck={false}
+                autocomplete="off"
                 min="1"
                 max={Number.MAX_SAFE_INTEGER}
                 step="1"
@@ -198,8 +252,25 @@ export function renderGoalBudgets(form: {
                   setValidation("")
                   setTurns(e.currentTarget.value)
                 }}
+                onKeyDown={(event) => {
+                  if (event.defaultPrevented || !isPlainEscapeKey(event)) return
+                  const reverted = resolveContinuousGoalBudgetEscape(turns(), editing()?.turnBudget)
+                  if (reverted === null) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  event.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setTurns(reverted)
+                }}
                 placeholder={t("continuous_goal.unlimited")}
               />
+              <Show when={turnError()}>
+                {(key) => (
+                  <TextField.ErrorMessage role="alert">
+                    {t(key(), { max: goalNumber(Number.MAX_SAFE_INTEGER) })}
+                  </TextField.ErrorMessage>
+                )}
+              </Show>
               <TextField.Description>{t("continuous_goal.turn_hint")}</TextField.Description>
             </TextField.Root>
           </div>

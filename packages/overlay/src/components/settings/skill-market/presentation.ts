@@ -1,6 +1,7 @@
 import { t } from "../../../utils/i18n"
 import { ApiError } from "../../../services/api"
 import { formatErrorDetails, reportError } from "../../../services/diagnostics"
+import { formatErrorSummary } from "../../../utils/error-details"
 import { type ExternalMcpDiscoveryStatus } from "../../../services/external-mcp-discovery"
 import { type SkillItem, type ProjectMcpConnection } from "./model"
 
@@ -86,7 +87,7 @@ export function runPanelAction(label: string, action: () => void | Promise<void>
       reportError({
         id: `skill-panel-action:${label}`,
         title: t("common.error"),
-        message: error instanceof Error ? error.message : String(error),
+        message: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     })
@@ -94,7 +95,7 @@ export function runPanelAction(label: string, action: () => void | Promise<void>
     reportError({
       id: `skill-panel-action:${label}`,
       title: t("common.error"),
-      message: error instanceof Error ? error.message : String(error),
+      message: formatErrorSummary(error),
       details: formatErrorDetails(error),
     })
   }

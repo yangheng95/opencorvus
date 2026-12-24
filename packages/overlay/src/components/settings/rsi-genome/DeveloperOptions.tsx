@@ -3,6 +3,7 @@ import { triggerRsiEvolution, updateRsiPolicy } from "../../../services/rsi-geno
 import RsiLineageView from "../RsiLineageView"
 import RsiQualification from "../RsiQualification"
 import { localeTag, t } from "../../../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { Button } from "../../ui/Button"
 import { Disclosure } from "../../ui/Disclosure"
 import { Icon } from "../../ui/Icon"
@@ -27,12 +28,14 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
     maxTier,
     setMaxTier,
     selectedModules,
+    triggerDrafts,
     setTriggerDrafts,
     triggerKey,
     toggleTargetModule,
     triggerText,
     triggerAmount,
     triggerValues,
+    triggerDirty,
     inspectGenerationDiff,
     currentReadiness,
     pointer,
@@ -42,6 +45,22 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
   const unavailable = () => {
     const state = currentReadiness()?.state
     return !!busyAction() || state === "locked" || state === "staged" || state === "running"
+  }
+  const saveTriggerPolicy = () => {
+    if (Boolean(busyAction()) || !triggerDirty()) return
+    void runAction("save-trigger-policy", async () => {
+      const key = triggerKey()
+      const parsed = triggerValues()
+      if (!parsed) return
+      const op = await updateRsiPolicy({
+        ...identity(effectiveScope()),
+        minTriggerOccurrences: parsed.minOccurrences,
+        minTriggerSignals: parsed.minSignals,
+        cooldownHours: parsed.cooldownHours,
+      })
+      if (op.state === "done") setTriggerDrafts(key, undefined)
+      return op
+    })
   }
   return (
     <Disclosure.Root
@@ -164,11 +183,28 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
                   <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerAmount(field.key) === undefined}>
                     <TextField.Input
                       inputMode="numeric"
+                      spellcheck={false}
+                      autocomplete="off"
                       disabled={busyAction() === "save-trigger-policy"}
                       value={triggerText(field.key)}
                       aria-label={t(field.label)}
                       data-ui={field.control}
                       onInput={(e) => setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })}
+                      onKeyDown={(event) => {
+                        if (isFormSubmitShortcut(event, false)) {
+                          event.preventDefault()
+                          saveTriggerPolicy()
+                          return
+                        }
+                        if (
+                          isPlainEscapeKey(event) &&
+                          (busyAction() === "save-trigger-policy" || triggerDrafts[triggerKey()] !== undefined)
+                        ) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          if (busyAction() !== "save-trigger-policy") setTriggerDrafts(triggerKey(), undefined)
+                        }
+                      }}
                     />
                   </TextField.Root>
                 </label>
@@ -179,23 +215,10 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
               size="sm"
               variant="outline"
               tone="neutral"
-              disabled={Boolean(busyAction()) || triggerValues() === undefined}
+              disabled={Boolean(busyAction()) || !triggerDirty()}
+              aria-busy={busyAction() === "save-trigger-policy" || undefined}
               data-ui="rsi-save-trigger-policy"
-              onClick={() =>
-                void runAction("save-trigger-policy", async () => {
-                  const key = triggerKey()
-                  const parsed = triggerValues()
-                  if (!parsed) return
-                  const op = await updateRsiPolicy({
-                    ...identity(effectiveScope()),
-                    minTriggerOccurrences: parsed.minOccurrences,
-                    minTriggerSignals: parsed.minSignals,
-                    cooldownHours: parsed.cooldownHours,
-                  })
-                  if (op.state === "done") setTriggerDrafts(key, undefined)
-                  return op
-                })
-              }
+              onClick={saveTriggerPolicy}
             >
               {t("common.save")}
             </Button>

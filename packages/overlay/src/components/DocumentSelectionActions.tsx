@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from
 import { documentChatTarget, formatDocumentContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import type { DocumentSelection } from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
+import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { TextField } from "./ui/TextField"
@@ -77,12 +78,20 @@ export function createDocumentSelection(owner: () => unknown) {
       else if (!snap.region.contains(node) || locked) clear()
     }, options)
     doc.addEventListener("keydown", event => {
-      if (event.isComposing || event.defaultPrevented) return
-      if (event.key === "Tab" && !locked && (snap.region.contains(event.target as Node) || event.target === doc.body)) {
+      if (isImeKeyboardEvent(event) || event.defaultPrevented) return
+      if (
+        event.key === "Tab" &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !locked &&
+        (snap.region.contains(event.target as Node) || event.target === doc.body)
+      ) {
         lock()
         event.preventDefault()
         controls?.querySelector("button")?.focus()
-      } else if (event.key === "Escape" && (locked || snap.region.contains(event.target as Node))) {
+      } else if (isPlainEscapeKey(event) && (locked || snap.region.contains(event.target as Node))) {
         event.preventDefault()
         event.stopPropagation()
         clear(true)
@@ -125,13 +134,14 @@ export function DocumentSelectionActions(props: { controller: DocumentSelectionC
             <TextField.Root size="sm" class="document-tools__field">
               <TextField.Input
                 data-ui="document-selection-comment-input"
+                autocomplete="off"
                 value={state.comment()}
                 aria-label={t("document.comment")}
                 placeholder={t("document.comment")}
                 ref={el => queueMicrotask(() => el.isConnected && el.focus())}
                 onInput={event => state.setComment(event.currentTarget.value)}
                 onKeyDown={event => {
-                  if (!event.isComposing && event.key === "Enter" && state.comment().trim()) {
+                  if (isFormSubmitShortcut(event, false) && state.comment().trim()) {
                     event.preventDefault()
                     state.send(true)
                   }

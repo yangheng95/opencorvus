@@ -1,8 +1,9 @@
 import { Show } from "solid-js"
 import type { createVcsCommitController } from "../services/vcs-commit-controller"
 import { isVcsBranchChange, VcsCommitMessageError } from "../services/meta"
-import { formatErrorDetails } from "../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -51,7 +52,9 @@ export function VcsCommitForm(props: {
           </Show>
           <Button type="button" variant="ghost" tone="neutral" size="sm"
             data-ui={drawer ? "changes-commit-generate" : "project-runtime-regenerate-commit-message"}
-            disabled={!git.generating() && (!git.ready() || !git.scope() || git.scopeChanged())} onClick={git.generate}>
+            disabled={!git.generating() && (!git.ready() || !git.scope() || git.scopeChanged())}
+            aria-busy={git.generating() || undefined}
+            onClick={git.generate}>
             <Icon name={git.generating() ? "loading" : "refresh"} size="compact" />
             <span>{t(git.generating() ? "common.stop" : "diff.commit.generate")}</span>
           </Button>
@@ -67,12 +70,12 @@ export function VcsCommitForm(props: {
               : t("project_runtime.commit_message_placeholder")
           }
           aria-label={t("project_runtime.commit_message")}
-          readOnly={git.generating()}
+          readOnly={git.generating() || git.busy()}
           onInput={(event) => git.edit(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return
+            if (!isFormSubmitShortcut(event, true)) return
             event.preventDefault()
-            void git.run("commit")
+            if (git.canCommit()) void git.run("commit")
           }}
         />
       </Show>
@@ -86,6 +89,7 @@ export function VcsCommitForm(props: {
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui={drawer ? "changes-commit-submit" : "project-runtime-commit"}
             disabled={!git.canCommit()}
+            aria-busy={git.busy() || undefined}
             onClick={() => void git.run("commit")}
           >
             <Icon name="git-compare" size="medium" />
@@ -101,6 +105,7 @@ export function VcsCommitForm(props: {
               class={drawer ? undefined : "project-runtime-git-dialog-action"}
               data-ui={drawer ? "changes-commit-push" : "project-runtime-commit-and-push"}
               disabled={!git.canCommit()}
+              aria-busy={git.busy() || undefined}
               onClick={() => void git.run("commitAndPush")}
             >
               <Icon name="upload" size="medium" />
@@ -117,6 +122,7 @@ export function VcsCommitForm(props: {
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui="project-runtime-push"
             disabled={!git.ready() || git.generating()}
+            aria-busy={git.busy() || undefined}
             onClick={() => void git.run("push")}
           >
             <Icon name="upload" size="medium" />
@@ -148,7 +154,7 @@ export function VcsCommitForm(props: {
       <Show when={git.pushResult()} keyed>
         {(result) => !("error" in result) ? <Feedback tone="success">{t("project_runtime.push_success")}</Feedback> :
           <Feedback tone="error" details={formatErrorDetails(result.error)}>
-            {t("project_runtime.git_action_failed", { error: String(result.error) })}
+            {t("project_runtime.git_action_failed", { error: formatErrorSummary(result.error) })}
           </Feedback>}
       </Show>
       <Show when={isVcsBranchChange(failure()) && !git.branchChanged()}>
@@ -164,7 +170,7 @@ export function VcsCommitForm(props: {
               : "project_runtime.commit_message_failed"
           return (
             <Feedback tone={noModel ? "info" : "warning"} details={noModel ? undefined : formatErrorDetails(error)}>
-              {t(messageKey, { error: error.message })}
+              {t(messageKey, { error: formatErrorSummary(error) })}
             </Feedback>
           )
         }}

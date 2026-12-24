@@ -5,6 +5,7 @@ import {
 } from "../../../services/expert-squad-selection"
 import { batch } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { formatErrorSummary } from "../../../utils/error-details"
 import {
   clearSessionExpertSquadOverride,
   exportExpertSquadArchive,
@@ -23,6 +24,11 @@ import { showAppDialog } from "../../../services/app-dialog"
 import { type SquadCatalog } from "./catalog"
 import { type MarketInstallation, type InstalledSquadSection } from "./model"
 import { saveBase64Archive } from "./presentation"
+import {
+  canSaveSquadConfiguration,
+  collectSquadConfigurationUpdates,
+  isSquadConfigurationInvalid,
+} from "./configuration-draft"
 
 export function createSquadActions(scope: SquadCatalog) {
   const {
@@ -66,7 +72,7 @@ export function createSquadActions(scope: SquadCatalog) {
     try {
       await fn()
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = formatErrorSummary(error)
       if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
     } finally {
       setBusy((current) => (current?.key === key && current.scopeIdentity === expectedScopeIdentity ? null : current))
@@ -87,7 +93,7 @@ export function createSquadActions(scope: SquadCatalog) {
     try {
       await fn()
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = formatErrorSummary(error)
       if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
     } finally {
       setMarketBusy((current) =>
@@ -369,15 +375,11 @@ export function createSquadActions(scope: SquadCatalog) {
   }
 
   function configurationInvalid(): boolean {
-    const current = configuration()
-    if (!current) return true
-    return current.fields.some((field) => {
-      if (!field.required || field.type === "boolean") return false
-      if (configurationClears()[field.key] === true) return false
-      const value = configurationValues()[field.key]
-      if (field.type === "secret") return !field.configured && value === ""
-      return value === ""
-    })
+    return isSquadConfigurationInvalid(configuration(), configurationValues(), configurationClears())
+  }
+
+  function canSaveConfiguration(): boolean {
+    return canSaveSquadConfiguration(configuration(), configurationValues(), configurationClears(), configurationBusy())
   }
 
   async function saveConfiguration(): Promise<void> {
@@ -390,8 +392,7 @@ export function createSquadActions(scope: SquadCatalog) {
       !scope ||
       !selectedInstallation ||
       squadSelectionKey(selectedInstallation) !== configurationInstallation ||
-      configurationBusy() ||
-      configurationInvalid()
+      !canSaveConfiguration()
     ) {
       return
     }
@@ -402,19 +403,7 @@ export function createSquadActions(scope: SquadCatalog) {
       scope.current() &&
       selectedDetailKey() === selection &&
       Boolean(currentSquad())
-    const updates: Record<string, string | boolean | null> = {}
-    for (const field of current.fields) {
-      const value = configurationValues()[field.key]
-      if (configurationClears()[field.key]) {
-        updates[field.key] = null
-      } else if (field.type === "secret") {
-        if (typeof value === "string" && value.length > 0) updates[field.key] = value
-      } else if (field.type === "boolean") {
-        if (value !== field.value) updates[field.key] = Boolean(value)
-      } else if (value !== field.value) {
-        updates[field.key] = typeof value === "string" && value.length > 0 ? value : null
-      }
-    }
+    const updates = collectSquadConfigurationUpdates(current.fields, configurationValues(), configurationClears())
     setConfigurationSaving(true)
     setConfigurationFeedback(undefined)
     try {
@@ -449,6 +438,7 @@ export function createSquadActions(scope: SquadCatalog) {
     updateConfigurationValue,
     toggleConfigurationClear,
     configurationInvalid,
+    canSaveConfiguration,
     saveConfiguration,
   }
 }

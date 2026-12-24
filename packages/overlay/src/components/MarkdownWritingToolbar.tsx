@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js"
 import { Bold, Italic, Code, CodeXml, Link, ImagePlus, List, ListOrdered, ListChecks, Table, Quote } from "lucide-solid"
 import { t } from "../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { markdownLink, type MarkdownCommand } from "../utils/markdown-edits"
 import { topLayerPortalMount } from "../utils/top-layer"
 import { Button } from "./ui/Button"
@@ -48,6 +49,7 @@ export function MarkdownWritingToolbar(props: {
     if (linkTrigger?.isConnected) linkTrigger.focus({ preventScroll: true })
   }
   const insertLink = () => {
+    if (props.disabled) return
     try {
       const href = markdownLink(link() ?? "")
       setLink(undefined)
@@ -99,11 +101,19 @@ export function MarkdownWritingToolbar(props: {
               tone="neutral"
               variant="ghost"
               class="markdown-writing__action"
+              data-ui={`markdown-writing-${kind}`}
+              aria-expanded={kind === "link" ? link() !== undefined : undefined}
               title={t("markdown." + kind)}
               aria-label={t("markdown." + kind)}
               disabled={props.disabled || (kind === "image" && props.uploading)}
+              aria-busy={kind === "image" && props.uploading ? true : undefined}
               onClick={(event) => {
                 if (kind === "link") {
+                  if (link() !== undefined) {
+                    setLink(undefined)
+                    setInvalid(false)
+                    return
+                  }
                   linkTrigger = event.currentTarget
                   setInvalid(false)
                   setLink("")
@@ -125,27 +135,40 @@ export function MarkdownWritingToolbar(props: {
       <Show when={props.uploading}><span class="markdown-writing__status" role="status">{t("markdown.uploading")}</span></Show>
     </div>
     <Show when={link() !== undefined}>
-      <div class="document-tools document-tools--inline" onKeyDown={(event) => {
-        if (!event.isComposing && event.key === "Escape") cancelLink(event)
-      }}>
+      <div
+        class="document-tools document-tools--inline"
+        data-ui="markdown-link-bar"
+        onKeyDown={(event) => {
+          if (!event.defaultPrevented && isPlainEscapeKey(event)) {
+            cancelLink(event)
+          }
+        }}
+      >
         <TextField.Root size="sm" class="document-tools__field" invalid={invalid()}>
           <TextField.Input
             ref={el => queueMicrotask(() => el.focus())}
+            data-ui="markdown-link-input"
+            spellcheck={false}
+            autocomplete="off"
+            autocapitalize="off"
+            disabled={props.disabled}
             aria-label={t("markdown.link")}
             placeholder={t("markdown.destination")}
             value={link()}
             onInput={e => { setLink(e.currentTarget.value); setInvalid(false) }}
             onKeyDown={e => {
-              if (e.isComposing) return
-              if (e.key === "Enter") { e.preventDefault(); insertLink() }
+              if (isFormSubmitShortcut(e, false)) {
+                e.preventDefault()
+                insertLink()
+              }
             }}
           />
         </TextField.Root>
-        <Button type="button" variant="outline" size="sm" tone="accent" disabled={props.disabled} onClick={insertLink}>{t("markdown.link")}</Button>
-        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={cancelLink}>
+        <Button type="button" variant="outline" size="sm" tone="accent" data-ui="markdown-link-submit" disabled={props.disabled} onClick={insertLink}>{t("markdown.link")}</Button>
+        <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="markdown-link-cancel" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={cancelLink}>
           <Icon name="close" size="compact" />
         </Button>
-        <Show when={invalid()}><span class="document-tools__alert" role="alert">{t("markdown.destination")}</span></Show>
+        <Show when={invalid()}><span class="document-tools__alert" data-ui="markdown-link-error" role="alert">{t("markdown.destination")}</span></Show>
       </div>
     </Show>
   </>

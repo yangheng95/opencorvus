@@ -16,11 +16,11 @@ import { formatPercent, localeTag, t, tc } from "../utils/i18n"
 export const formatCompactTokens = (value: number) => compactTokens(value, localeTag())
 
 export function formatTokenCountCompact(value: number): string {
-  return t("floating_hud.token_count", { count: formatCompactTokens(value) })
+  return tc("floating_hud.token_count", Math.round(value), { count: formatCompactTokens(value) })
 }
 
 export function formatTokenCountExact(value: number, locale: string): string {
-  return t("floating_hud.token_count", { count: formatExactTokens(value, locale) })
+  return tc("floating_hud.token_count", Math.round(value), { count: formatExactTokens(value, locale) })
 }
 
 export function formatCompactChars(chars: number): string {
@@ -207,18 +207,22 @@ export function formatCategoryMeta(
     }
     case "tool": {
       const { exposedTools, activeToolCalls } = comp.toolDetail
-      if (activeToolCalls > 0) {
-        return t("floating_hud.ctx.meta.tools_defs_calls", {
-          defs: exposedTools.toLocaleString(locale),
-          calls: activeToolCalls.toLocaleString(locale),
-        })
-      }
+      const parts: string[] = []
       if (exposedTools > 0) {
-        return t("floating_hud.ctx.meta.tools_defs_only", {
-          defs: exposedTools.toLocaleString(locale),
-        })
+        parts.push(
+          tc("floating_hud.ctx.meta.tool_defs", exposedTools, {
+            count: exposedTools.toLocaleString(locale),
+          }),
+        )
       }
-      return ""
+      if (activeToolCalls > 0) {
+        parts.push(
+          tc("floating_hud.ctx.meta.tool_calls", activeToolCalls, {
+            count: activeToolCalls.toLocaleString(locale),
+          }),
+        )
+      }
+      return parts.join(" · ")
     }
     case "subagent": {
       const { totalSubagents, runningSubagents } = comp.subagentDetail

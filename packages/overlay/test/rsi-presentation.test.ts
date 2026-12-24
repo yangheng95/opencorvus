@@ -14,6 +14,12 @@ import {
   resolveDockTarget,
   summarizeRsiReadiness,
 } from "../src/components/settings/rsi-presentation"
+import {
+  canCommitRsiAssetDraft,
+  isAssetDraftDirty,
+  isBudgetDraftDirty,
+  isTriggerPolicyDirty,
+} from "../src/components/settings/rsi-genome/model"
 
 function basePointer(overrides: Partial<RsiPointerSummary> = {}): RsiPointerSummary {
   return {
@@ -422,5 +428,40 @@ describe("rsi-presentation", () => {
     expect(findConversationForGeneration({ activationID: null, commitSha: "abc" }, conversations)?.correlationID).toBe(
       "stage",
     )
+  })
+
+  test("marks evolution budget and trigger policy drafts dirty only when valid values differ from saved policy", () => {
+    expect(isBudgetDraftDirty(2, 2)).toBe(false)
+    expect(isBudgetDraftDirty(undefined, 2)).toBe(false)
+    expect(isBudgetDraftDirty(2, undefined)).toBe(false)
+    expect(isBudgetDraftDirty(3.5, 2)).toBe(true)
+
+    const saved = { minOccurrences: 15, minSignals: 4, cooldownHours: 24 }
+    expect(isTriggerPolicyDirty({ ...saved }, saved)).toBe(false)
+    expect(isTriggerPolicyDirty(undefined, saved)).toBe(false)
+    expect(isTriggerPolicyDirty({ ...saved, minSignals: 5 }, saved)).toBe(true)
+    expect(isTriggerPolicyDirty({ ...saved, cooldownHours: 12 }, saved)).toBe(true)
+  })
+
+  test("canCommitRsiAssetDraft requires real content changes and non-blank commit title", () => {
+    const base = {
+      draftContent: "line 1\nline 2",
+      baseContent: "line 1\nline 2",
+      commitTitle: "Edit prompts/system.txt",
+      busy: false,
+      hasConflict: false,
+      saving: false,
+      protectedBuiltinPrompt: false,
+    }
+    expect(isAssetDraftDirty(base.draftContent, base.baseContent)).toBe(false)
+    expect(isAssetDraftDirty("line 1\nline 2 updated", base.baseContent)).toBe(true)
+
+    expect(canCommitRsiAssetDraft(base)).toBe(false)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "line 1\nline 2 updated" })).toBe(true)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "changed", commitTitle: "   " })).toBe(false)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "changed", protectedBuiltinPrompt: true })).toBe(false)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "changed", hasConflict: true })).toBe(false)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "changed", busy: true })).toBe(false)
+    expect(canCommitRsiAssetDraft({ ...base, draftContent: "changed", saving: true })).toBe(false)
   })
 })

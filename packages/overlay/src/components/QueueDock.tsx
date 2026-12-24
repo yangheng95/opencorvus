@@ -26,6 +26,7 @@ import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { duplicateAttachmentLabel, FilePart, isImageFilePart } from "./FilePart"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Icon, type IconName } from "./ui/Icon"
@@ -439,12 +440,13 @@ export function QueueDock(props: QueueDockProps) {
                 sizeChat(event.currentTarget)
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                if (isFormSubmitShortcut(event, false)) {
                   event.preventDefault()
-                  if (!conflict()) void saveEdit(editing())
-                } else if (event.key === "Escape") {
+                  if (!conflict() && !anyActionBusy() && editing()?.text.trim()) void saveEdit(editing())
+                } else if (isPlainEscapeKey(event)) {
                   event.preventDefault()
-                  cancelEdit()
+                  event.stopPropagation()
+                  if (!anyActionBusy()) cancelEdit()
                 }
               }}
             />

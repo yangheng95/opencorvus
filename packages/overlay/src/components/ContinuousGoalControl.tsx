@@ -2,6 +2,7 @@ import { createMemo, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
@@ -24,7 +25,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     refs, reviewCurrentRevision, isHud, formID, source, projection, refetch, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, pendingComposerContext,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,
     hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
   } = createGoalEditor(props)
 
@@ -72,6 +73,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
         <form
           id={formID}
           class="continuous-goal__form"
+          noValidate
+          onKeyDown={(event) => {
+            guardImeFormEnter(event)
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             save()
@@ -120,12 +125,19 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
               <TextField.Label>{t("continuous_goal.objective")}</TextField.Label>
               <AutoGrowTextarea
                 ref={(element) => { refs.objectiveField = element }}
+                data-ui="continuous-goal-objective"
                 value={objective()}
                 onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.objective"))}
                 onInput={(e) => {
                   e.currentTarget.setCustomValidity("")
                   setValidation("")
                   setObjective(e.currentTarget.value)
+                }}
+                onKeyDown={(event) => {
+                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
+                    event.preventDefault()
+                    save()
+                  }
                 }}
                 required
                 maxLength={OBJECTIVE_MAX_LENGTH}
@@ -157,12 +169,19 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
               <TextField.Label>{t("continuous_goal.evidence")}</TextField.Label>
               <AutoGrowTextarea
                 ref={(element) => { refs.completionField = element }}
+                data-ui="continuous-goal-completion-reason"
                 value={reason()}
                 onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.reason"))}
                 onInput={(e) => {
                   e.currentTarget.setCustomValidity("")
                   setValidation("")
                   setReason(e.currentTarget.value)
+                }}
+                onKeyDown={(event) => {
+                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
+                    event.preventDefault()
+                    save()
+                  }
                 }}
                 required
                 maxLength={4000}
@@ -382,7 +401,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 </Show>
                 <Show when={!props.readOnly && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                   <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
-                    disabled={disabled()}>
+                    data-ui="continuous-goal-submit"
+                    disabled={submitDisabled()}
+                    aria-busy={busy() || undefined}>
                     {t(
                       busy()
                         ? "continuous_goal.saving"
@@ -624,7 +645,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     </Show>
                     <Show when={!props.readOnly && !hudLoadError() && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                       <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
-                        disabled={disabled()}>
+                        data-ui="continuous-goal-submit"
+                        disabled={submitDisabled()}
+                        aria-busy={busy() || undefined}>
                         {t(
                           busy()
                             ? "continuous_goal.saving"

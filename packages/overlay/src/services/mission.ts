@@ -125,6 +125,25 @@ type MissionDraftTarget = MissionActionTarget & { sessionID: string }
 
 export type MissionDraftEditInput = MissionEditDraftData["body"] & MissionDraftTarget
 
+export const MISSION_DRAFT_MAX_LENGTH = 32_000
+
+export function isMissionDraftEditDirty(request: string, expectedRequest: string | undefined): boolean {
+  return request.trim() !== (expectedRequest ?? "").trim()
+}
+
+export function canSaveMissionDraftEdit(input: {
+  request: string
+  expectedRequest: string | undefined
+  saving: boolean
+  connectionChanged: boolean
+  requiresReview: boolean
+}): boolean {
+  if (input.saving || input.connectionChanged || input.requiresReview) return false
+  const trimmed = input.request.trim()
+  if (!trimmed || trimmed.length > MISSION_DRAFT_MAX_LENGTH) return false
+  return isMissionDraftEditDirty(input.request, input.expectedRequest)
+}
+
 export class MissionDraftEditUnconfirmedError extends AggregateError {
   override readonly name = "MissionDraftEditUnconfirmedError"
 

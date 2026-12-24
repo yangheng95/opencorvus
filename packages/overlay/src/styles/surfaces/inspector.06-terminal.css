@@ -420,6 +420,10 @@
   padding: 0 var(--ui-gap-xs);
 }
 
+.terminal-panel__search-status[data-invalid="true"] {
+  color: var(--bad);
+}
+
 .terminal-panel__feedback {
   padding: var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);

@@ -13,6 +13,7 @@
 import { acquireOperatorSteer } from "../store/operator-steer"
 import { createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { Icon } from "./ui/Icon"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Button } from "./ui/Button"
@@ -183,7 +184,7 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
             disabled={props.controller.sending()}
             onInput={(event) => props.controller.setText(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
+              if (isFormSubmitShortcut(event, false)) {
                 event.preventDefault()
                 void props.controller.submit(event)
               }
@@ -196,6 +197,7 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
             tone="accent"
             data-ui="agent-reply-send"
             disabled={!props.controller.canSend()}
+            aria-busy={props.controller.sending() || undefined}
             aria-label={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
           >
             <Icon name="send" />

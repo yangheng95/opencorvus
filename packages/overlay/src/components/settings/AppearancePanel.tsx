@@ -1,10 +1,9 @@
 import { formatErrorSummary } from "../../utils/error-details"
 import { Feedback } from "../ui/Feedback"
 import { For, createMemo, createSignal, createUniqueId } from "solid-js"
-import type { PersistedOverlaySettings } from "../../services/persisted-overlay-settings"
-import { saveSettings, setSettingsStore, settingsStore } from "../../store/settings"
-import { applyZoom, sanitizeZoom } from "../../services/theme"
+import { settingsStore } from "../../store/settings"
 import { applyThemePreference } from "../../services/theme-preference"
+import { applyZoomPreference } from "../../services/zoom-preference"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { localeOptions, t } from "../../utils/i18n"
 import { applyLocalePreference } from "../../services/locale-preference"
@@ -64,25 +63,11 @@ export default function AppearancePanel() {
 
   async function handleZoomChange(value: ScalePresetValue): Promise<void> {
     const generation = ++operationGeneration
-    const next = sanitizeZoom(value)
-    let confirmed: Readonly<PersistedOverlaySettings> | undefined
     setPendingPreference("zoom")
-    setSettingsStore("zoom", next)
-    applyZoom(next)
     try {
-      await saveSettings({
-        overrides: { zoom: next },
-        onFailure(failure) {
-          confirmed = failure.confirmed
-        },
-      })
-      if (generation === operationGeneration) setError("")
+      if (await applyZoomPreference(value)) setError("")
     } catch (nextError) {
       if (generation !== operationGeneration) return
-      if (confirmed) {
-        setSettingsStore("zoom", confirmed.zoom)
-        applyZoom(confirmed.zoom)
-      }
       setError(formatErrorSummary(nextError))
       requestAnimationFrame(() =>
         document

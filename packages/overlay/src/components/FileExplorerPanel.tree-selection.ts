@@ -13,6 +13,7 @@ import { isWindowsPath, shortestDistinctPathSuffixLengths } from "../utils/serve
 import { projectDirectoryKey } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
 import { virtualListPageIndex } from "../utils/virtual-list-navigation"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import {
   type ExplorerDirectoryFailure, type ExplorerSelection, type ExplorerDropStatus,
   type ExplorerOperationScope, type ExplorerRow, type ExplorerSearchEntry, SEARCH_LIMIT,
@@ -125,7 +126,7 @@ export function createExplorerTreeSelection(
   }
 
   function handleRowKeyDown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, row: ExplorerRow): void {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const visible = rows()
     const index = visible.findIndex((entry) => entry.key === row.key)
     if (index < 0) return
@@ -168,7 +169,7 @@ export function createExplorerTreeSelection(
   }
 
   function handleSearchKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
     const search = query().trim()
     if (!search || search !== deferredQuery() || searchResults.loading || !currentSearchResult() || currentSearchFailure()) return

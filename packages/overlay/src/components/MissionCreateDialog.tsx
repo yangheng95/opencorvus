@@ -2,6 +2,7 @@ import { For, Show } from "solid-js"
 import { projectNameWithDirectoryHint } from "../utils/project-directory"
 import { formatErrorDetails } from "../services/diagnostics"
 import { t } from "../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
@@ -81,6 +82,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             data-ui="mission-create-submit"
             aria-describedby={modeHelpID}
             disabled={Boolean(prerequisiteMessage()) || submitting()}
+            aria-busy={submitting() || undefined}
             title={prerequisiteMessage() || undefined}
           >
             <Show when={submitting()}>
@@ -101,6 +103,9 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         data-mode={mode()}
         noValidate
         onInput={cancelLeave}
+        onKeyDown={(event) => {
+          guardImeFormEnter(event)
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
@@ -145,7 +150,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               onInput={(event) => setTitle(event.currentTarget.value)}
             />
             <Show when={titleInvalid()}>
-              <TextField.ErrorMessage>{t("mission_board.create.enter_title")}</TextField.ErrorMessage>
+              <TextField.ErrorMessage role="alert">{t("mission_board.create.enter_title")}</TextField.ErrorMessage>
             </Show>
           </TextField.Root>
         </Show>
@@ -168,9 +173,15 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             placeholder={t("mission_board.create.description_placeholder")}
             data-ui="mission-create-request"
             onInput={(event) => setRequest(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (isFormSubmitShortcut(event, true) && !submitting() && !prerequisiteMessage()) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
           />
           <Show when={requestInvalid()}>
-            <TextField.ErrorMessage>{t("mission_board.create.enter_request")}</TextField.ErrorMessage>
+            <TextField.ErrorMessage role="alert">{t("mission_board.create.enter_request")}</TextField.ErrorMessage>
           </Show>
         </TextField.Root>
 
@@ -253,6 +264,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             </TextField.Label>
             <SearchField
               clearable
+              inputDataUI="mission-create-squad-search"
+              clearDataUI="mission-create-squad-search-clear"
               inputRef={(element) => { refs.expertSquadSearchRef = element }}
               value={expertSquadQuery()}
               disabled={!targetAvailable() || !productPillar()}

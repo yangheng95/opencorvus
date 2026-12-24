@@ -37,7 +37,6 @@
 }
 
 .conversation-search-hit__match {
-  padding-inline: var(--ui-gap-3xs);
   border-radius: var(--oc-radius-xs);
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: inherit;

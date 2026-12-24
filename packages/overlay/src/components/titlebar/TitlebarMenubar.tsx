@@ -4,15 +4,17 @@ import { settingsStore, setSettingsStore, saveSettings } from "../../store/setti
 import { setRightDockExpanded } from "../../store/right-dock"
 import { applyLocalePreference } from "../../services/locale-preference"
 import { applyThemePreference } from "../../services/theme-preference"
+import { applyZoomPreference } from "../../services/zoom-preference"
 import { openDocumentationEntry } from "../../services/documentation"
 import { openConfigDialog } from "../../services/config-dialog-control"
-import { applyZoom, MAX_UI_ZOOM, MIN_UI_ZOOM, sanitizeZoom, toggleDevtools } from "../../services/theme"
+import { MAX_UI_ZOOM, MIN_UI_ZOOM, toggleDevtools } from "../../services/theme"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { browseDirectory, closeProject } from "../../services/workspace"
 import { quitOverlay } from "../../services/window"
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { installNativeMenuListener, type NativeMenuActionID, usesNativeMacosMenu } from "../../services/native-menu"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
+import { formatErrorSummary } from "../../utils/error-details"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
@@ -94,7 +96,7 @@ function menuIDForAccessKey(key: string): MenuID | null {
 }
 
 function menuActionErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return formatErrorSummary(error)
 }
 
 function hasForegroundDialog(): boolean {
@@ -305,7 +307,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       reportError({
         id: `titlebar:documentation:${id}`,
         title: t("common.error"),
-        message: error instanceof Error ? error.message : String(error),
+        message: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     } finally {
@@ -326,10 +328,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   async function setZoomPercent(value: number) {
-    const next = sanitizeZoom(value / 100)
-    setSettingsStore("zoom", next)
-    applyZoom(next)
-    await saveSettings({ fields: ["zoom"] })
+    await applyZoomPreference(value / 100)
   }
 
   async function resetLayout() {
@@ -777,9 +776,22 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         returnFocusTarget={() => menuTrigger("view")}
         onClose={() => setZoomOpen(false)}
         footer={(
-          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => setZoomOpen(false)}>
-            {t("common.close")}
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="titlebar-zoom-reset"
+              disabled={zoomPercent() === 100}
+              onClick={() => runTitlebarAction(t("about.shortcut_zoom_reset"), () => setZoomPercent(100))}
+            >
+              {t("about.shortcut_zoom_reset")}
+            </Button>
+            <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => setZoomOpen(false)}>
+              {t("common.close")}
+            </Button>
+          </>
         )}
       >
         <Slider.Root

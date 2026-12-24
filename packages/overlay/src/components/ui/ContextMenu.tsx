@@ -1,6 +1,7 @@
 import * as KobalteContextMenu from "@kobalte/core/context-menu"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { createContext, createSignal, onCleanup, splitProps, useContext, type ComponentProps, type JSX, type ValidComponent } from "solid-js"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 
 function createMenuElements() {
   const [trigger, setTrigger] = createSignal<HTMLElement>()
@@ -37,12 +38,26 @@ function classes(base: string, feature?: string): string {
 
 function ContextMenuContent(props: ComponentProps<typeof KobalteContextMenu.Content>): JSX.Element {
   const elements = menuElements()
-  const [local, rest] = splitProps(props, ["class", "ref"])
+  const [local, rest] = splitProps(props, ["class", "ref", "onEscapeKeyDown"])
   onCleanup(() => elements.setContent(undefined))
-  return <KobalteContextMenu.Content {...rest} aria-labelledby={elements.trigger()?.id} ref={(node) => {
-    elements.setContent(node)
-    if (typeof local.ref === "function") local.ref(node)
-  }} class={classes("oc-menu", local.class)} />
+  return (
+    <KobalteContextMenu.Content
+      {...rest}
+      aria-labelledby={elements.trigger()?.id}
+      onEscapeKeyDown={(event) => {
+        if (!isPlainEscapeKey(event)) {
+          event.preventDefault()
+          return
+        }
+        local.onEscapeKeyDown?.(event)
+      }}
+      ref={(node) => {
+        elements.setContent(node)
+        if (typeof local.ref === "function") local.ref(node)
+      }}
+      class={classes("oc-menu", local.class)}
+    />
+  )
 }
 
 function ContextMenuItem(props: ComponentProps<typeof KobalteContextMenu.Item>): JSX.Element {

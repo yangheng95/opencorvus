@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button"
 import { Disclosure } from "../../ui/Disclosure"
 import { Icon } from "../../ui/Icon"
 import { SettingsGroup, SettingsPanel } from "../layout"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { type ExpertSquadModel } from "./actions"
 import { InstalledList } from "./InstalledList"
 import { InstalledDetail } from "./InstalledDetail"
@@ -15,6 +16,9 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
   const {
     refs,
     detailOpen,
+    activeBusy,
+    configurationSaving,
+    returnToInstalledCatalog,
     catalogDiagnostics,
     catalogDiagnosticsOpen,
     setCatalogDiagnosticsOpen,
@@ -256,6 +260,15 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
                 }}
                 class="expert-squad-layout"
                 data-ui="expert-squad-panel"
+                onKeyDown={(event) => {
+                  if (detailOpen()) {
+                    handleInlineFormEscape(
+                      event,
+                      returnToInstalledCatalog,
+                      Boolean(activeBusy() || configurationSaving()),
+                    )
+                  }
+                }}
               >
                 <InstalledList model={input.model} />
                 <InstalledDetail model={input.model} />

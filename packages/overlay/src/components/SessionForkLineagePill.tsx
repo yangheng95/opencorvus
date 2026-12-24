@@ -3,6 +3,7 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { listConversationForks, type ForkedSessionResponse } from "../services/session-fork"
 import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
 import { localeTag, t, tc } from "../utils/i18n"
+import { formatErrorSummary } from "../utils/error-details"
 import { relativeTime } from "../utils/time"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -90,7 +91,7 @@ export function SessionForkLineagePill(props: {
       setChildren(list)
     } catch (error) {
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setLoadError(error instanceof Error ? error.message : String(error))
+      setLoadError(formatErrorSummary(error))
     } finally {
       if (activeFetch === controller) {
         activeFetch = undefined
@@ -230,7 +231,14 @@ export function SessionForkLineagePill(props: {
                   </div>
                 </Show>
                 <Show when={!loading() && !loadError()}>
-                  <For each={children()}>
+                  <For
+                    each={children()}
+                    fallback={
+                      <div class="session-fork-children-menu__status" data-ui="session-fork-children-empty">
+                        <span>{t("fork.lineage.no_children")}</span>
+                      </div>
+                    }
+                  >
                     {(child) => (
                       <DropdownMenu.Item
                         as="button"

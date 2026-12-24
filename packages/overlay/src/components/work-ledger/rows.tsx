@@ -264,6 +264,15 @@ export function WorkLedgerRowView(props: {
                   </span>
                 </Show>
                 <span class="work-row-title">{presentationTitle()}</span>
+                <Show when={row().pinned}>
+                  <span
+                    class="work-row-pin-mark"
+                    data-ui="work-row-pin-mark"
+                    aria-hidden="true"
+                  >
+                    <Icon name="pin" size="compact" />
+                  </span>
+                </Show>
                 <Show when={chatForkInfo()}>
                   {(fork) => (
                     <span
@@ -351,6 +360,12 @@ export function WorkLedgerRowView(props: {
                         </Show>
                       </>
                     )}
+                  </Show>
+                  <Show when={row().pinned}>
+                    <div class="work-ledger-tooltip__fact" data-ui="work-row-summary-pinned">
+                      <Icon name="pin" size="medium" />
+                      <span class="work-ledger-tooltip__fact-value">{t("work_ledger.pinned")}</span>
+                    </div>
                   </Show>
                   <Show when={hasLocalDraft()}>
                     <div class="work-ledger-tooltip__fact" data-ui="work-row-summary-local-draft">

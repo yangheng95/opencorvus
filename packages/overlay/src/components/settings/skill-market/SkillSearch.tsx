@@ -1,9 +1,11 @@
 import { For, Show } from "solid-js"
-import { t } from "../../../utils/i18n"
+import { t, tc } from "../../../utils/i18n"
+import { guardImeFormEnter, guardModifiedSearchEscape } from "../../../utils/keyboard"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { TextField } from "../../ui/TextField"
 import { SelectField } from "../../ui/SelectField"
+import { handleInlineFormEscape } from "../inline-form-escape"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsRow } from "../layout"
 import { type SkillModel } from "./skill-controller"
 import { type FormSelectOption } from "./model"
@@ -39,6 +41,7 @@ export function SkillSearch(input: { model: SkillModel }) {
         <div class="extension-settings-body">
           <form
             class="skill-market-search"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault()
               void handleMarketSearch()
@@ -48,11 +51,30 @@ export function SkillSearch(input: { model: SkillModel }) {
               <TextField.Label>{t("skill.market_query")}</TextField.Label>
               <TextField.Input
                 type="search"
+                data-ui="skill-market-search-input"
+                readOnly={marketLoading()}
                 value={marketQuery()}
                 placeholder={t("skill.market_query_placeholder")}
                 onInput={(event) => {
                   resetMarket()
                   setMarketQuery(event.currentTarget.value)
+                }}
+                onKeyDown={(event) => {
+                  if (guardImeFormEnter(event) || guardModifiedSearchEscape(event)) return
+                  if (marketLoading() || marketDetail() || marketQuery() || marketSearchResult()) {
+                    handleInlineFormEscape(
+                      event,
+                      () => {
+                        if (marketDetail()) {
+                          setMarketDetail(undefined)
+                          return
+                        }
+                        resetMarket()
+                        setMarketQuery("")
+                      },
+                      marketLoading(),
+                    )
+                  }
                 }}
               />
             </TextField.Root>
@@ -62,7 +84,9 @@ export function SkillSearch(input: { model: SkillModel }) {
                 variant="solid"
                 size="md"
                 tone="accent"
+                data-ui="skill-market-search-submit"
                 disabled={marketLoading() || marketQuery().trim().length < 2}
+                aria-busy={marketLoading() || undefined}
               >
                 {marketLoading() ? t("common.loading") : t("common.search")}
               </Button>
@@ -73,6 +97,7 @@ export function SkillSearch(input: { model: SkillModel }) {
             {(selected) => (
               <SettingsDetailSection
                 class="skill-market-detail"
+                onKeyDown={(event) => handleInlineFormEscape(event, () => setMarketDetail(undefined), marketLoading())}
                 title={selected().name}
                 description={selected().description}
                 actions={
@@ -135,6 +160,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                     size="md"
                     tone="accent"
                     disabled={marketLoading() || selected().installed}
+                    aria-busy={marketLoading() || undefined}
                     onClick={() => void handleMarketInstall(selected())}
                   >
                     {selected().installed ? t("common.loaded") : t("skill.market_install")}
@@ -168,7 +194,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                       desc={<code class="skill-market-code">{candidate.source}</code>}
                       meta={
                         <small>
-                          {t("skill.market_installs", { count: marketNumber(candidate.installs) })}
+                          {tc("skill.market_installs", candidate.installs, { count: marketNumber(candidate.installs) })}
                           <Show when={candidate.source_type === "well-known"}>
                             {" · "}
                             {t("skill.market_review_unavailable")}

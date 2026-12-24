@@ -63,6 +63,10 @@ describe("handleInlineFormEscape", () => {
     expect(handleInlineFormEscape(composing.event, () => { dismissed++ })).toBe(false)
     expect(composing.state()).toEqual({ prevented: false, stopped: false })
 
+    const webkitImeProcess = makeKeyEvent({ isComposing: false, keyCode: 229 })
+    expect(handleInlineFormEscape(webkitImeProcess.event, () => { dismissed++ })).toBe(false)
+    expect(webkitImeProcess.state()).toEqual({ prevented: false, stopped: false })
+
     const modified = makeKeyEvent({ ctrlKey: true })
     expect(handleInlineFormEscape(modified.event, () => { dismissed++ })).toBe(false)
     expect(dismissed).toBe(0)

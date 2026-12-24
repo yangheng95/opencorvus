@@ -133,14 +133,15 @@ export function t(key: string, vars?: Record<string, unknown>): string {
 }
 
 export function tc(key: string, count: number, vars?: Record<string, unknown>): string {
+  const params = { ...vars, count: vars?.count ?? count }
   const value = runtimeLocaleValue(key, "plural object")
-  if (value === undefined) return fillTemplate(key, { ...vars, count })
+  if (value === undefined) return fillTemplate(key, params)
   if (record(value)) {
     const text = value[count === 1 ? "one" : "other"]
-    if (typeof text === "string") return fillTemplate(text, { ...vars, count })
+    if (typeof text === "string") return fillTemplate(text, params)
   }
   reportMissingI18nKey(key, "plural object")
-  return fillTemplate(key, { ...vars, count })
+  return fillTemplate(key, params)
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions, locale = localeTag()): string {
@@ -157,7 +158,11 @@ export function formatTokenRate(rate: number, locale = localeTag()): string {
 export function formatDurationCompact(ms: number, locale = localeTag()): string {
   if (!Number.isFinite(ms) || ms < 0) return ""
   const unit = (value: number, name: string, digits = 0) => formatNumber(value, {
-    style: "unit", unit: name, unitDisplay: "narrow", minimumFractionDigits: digits, maximumFractionDigits: digits,
+    style: "unit",
+    unit: name,
+    unitDisplay: name === "millisecond" && /^zh\b/i.test(locale) ? "short" : "narrow",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   }, locale)
   if (ms < 1000) return unit(ms, "millisecond")
   if (ms < 59_950) return unit(ms / 1000, "second", ms < 9995 ? 2 : 1)

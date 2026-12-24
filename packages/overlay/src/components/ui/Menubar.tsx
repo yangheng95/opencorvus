@@ -1,13 +1,26 @@
 import * as KobalteMenubar from "@kobalte/core/menubar"
 import { splitProps, type ComponentProps, type JSX } from "solid-js"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 
 function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
 }
 
 function MenubarContent(props: ComponentProps<typeof KobalteMenubar.Content>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
-  return <KobalteMenubar.Content {...rest} class={classes("oc-menu", local.class)} />
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  return (
+    <KobalteMenubar.Content
+      {...rest}
+      onEscapeKeyDown={(event) => {
+        if (!isPlainEscapeKey(event)) {
+          event.preventDefault()
+          return
+        }
+        local.onEscapeKeyDown?.(event)
+      }}
+      class={classes("oc-menu", local.class)}
+    />
+  )
 }
 
 function MenubarItem(props: ComponentProps<typeof KobalteMenubar.Item>): JSX.Element {

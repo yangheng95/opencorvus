@@ -455,3 +455,45 @@ export function applyProviderForm(input: {
   }
   return next
 }
+
+/** Check whether an edit form differs from its saved canonical definition or carries a new API key. */
+export function isProviderFormDirty(input: {
+  id: string
+  initial: ProviderFormValues | null
+  values: ProviderFormValues
+  apiKey: string
+}): boolean {
+  const { id, initial, values, apiKey } = input
+  if (!initial) return true
+  if (apiKey.trim()) return true
+  const normalizeName = (value: string) => value.trim() || id
+  if (normalizeName(values.name) !== normalizeName(initial.name)) return true
+  if (validateProviderFormApi(values.api, initial.api).changed) return true
+  if (values.protocol !== initial.protocol) return true
+  if (JSON.stringify(environmentNames(values.env)) !== JSON.stringify(environmentNames(initial.env))) return true
+  try {
+    const previousTransport = parseProviderTransport(initial.transport)
+    const nextTransport = parseProviderTransport(values.transport)
+    if (JSON.stringify(previousTransport) !== JSON.stringify(nextTransport)) return true
+  } catch {
+    return true
+  }
+  const initialIDs = new Set(providerModelIDs(initial.models))
+  const selectedIDs = new Set(providerModelIDs(values.models))
+  if (initialIDs.size !== selectedIDs.size) return true
+  let initialLimits: Map<string, { context?: number; output?: number }>
+  let submittedLimits: Map<string, { context?: number; output?: number }>
+  try {
+    initialLimits = parseProviderModelLimits(initialIDs, initial.modelLimits)
+    submittedLimits = parseProviderModelLimits(selectedIDs, values.modelLimits)
+  } catch {
+    return true
+  }
+  for (const modelID of selectedIDs) {
+    if (!initialIDs.has(modelID)) return true
+    if (initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID)) return true
+    if (initialLimits.get(modelID)?.context !== submittedLimits.get(modelID)?.context) return true
+    if (initialLimits.get(modelID)?.output !== submittedLimits.get(modelID)?.output) return true
+  }
+  return false
+}

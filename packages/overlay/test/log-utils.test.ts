@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { formatLogText, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog } from "../src/utils/log"
+import { formatLogDelta, formatLogText, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog } from "../src/utils/log"
 import { createLogTimestampFormatter } from "../src/utils/log-clock"
 
 describe("parseServerLogLine", () => {
@@ -191,5 +191,16 @@ describe("loaded log literal search", () => {
     const result = loaded.filter((entry) => matchesLogEntrySearch(entry, "RETRIEVAL-TARGET"))
     expect(result.map((entry) => entry.fields.ordinal)).toEqual([0, 100, 200, 300, 400])
     expect(result).toEqual([loaded[0], loaded[100], loaded[200], loaded[300], loaded[400]])
+  })
+
+  test("formatLogDelta localizes elapsed durations for zh locales and keeps canonical English searchable", () => {
+    expect(formatLogDelta("0.0s", "en-US")).toBe("0.0s")
+    expect(formatLogDelta("1m15s", "en-US")).toBe("1m15s")
+    expect(formatLogDelta("0.3s", "zh-CN")).toBe("0.3秒")
+    expect(formatLogDelta("1m15s", "zh-CN")).toBe("1分15秒")
+    expect(formatLogDelta("", "zh-CN")).toBe("")
+
+    expect(selected.filter((entry) => matchesLogEntrySearch(entry, "0.3秒", formatLogDelta(entry.delta, "zh-CN")))).toEqual([actual])
+    expect(selected.filter((entry) => matchesLogEntrySearch(entry, "0.3s", formatLogDelta(entry.delta, "zh-CN")))).toEqual([actual])
   })
 })

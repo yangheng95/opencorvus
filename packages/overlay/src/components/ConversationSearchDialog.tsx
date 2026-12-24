@@ -19,6 +19,7 @@ import { setCardExpanded, setConversationDisclosureExpanded, setToolPayloadDispl
 import { assistantStructuredResponseText, structuredResponseDisplayKey } from "../utils/message-part"
 import { parentIDChainForCard } from "../utils/card-tree"
 import { getLocale, t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { assistantMessageAuthorLabel, isGoalControllerMessage, userMessageAuthorLabel } from "../utils/message"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { conversationSourceExcerptKey, conversationSourceIdentity, isConversationSourcePart } from "../utils/conversation-source"
@@ -193,6 +194,8 @@ export function ConversationSearchDialog(props: {
     onOpenAutoFocus={(event) => { event.preventDefault(); input?.focus() }}>
     <ComboboxControl<ConversationSearchHit> class="cmdk-combobox" controlClass="cmdk-control" inputClass="cmdk-input"
       leadingIcon="search"
+      clearable
+      clearDataUI="conversation-search-clear"
       listboxClass="cmdk-list" optionClass="cmdk-item" optionLabelClass="cmdk-item-label"
       inputID="conversationSearchInput" listboxID="conversationSearchListbox" inputRef={(element) => { input = element }}
       options={hits()} optionValue="id" optionTextValue={hitLabel} optionLabel={hitLabel} value={null}
@@ -202,7 +205,7 @@ export function ConversationSearchDialog(props: {
       noResetInputOnBlur
       preserveListFocusOnTab
       onInputKeyDown={(event) => {
-        if (event.key !== "Escape" || event.isComposing) return
+        if (!isPlainEscapeKey(event)) return
         event.preventDefault()
         event.stopPropagation()
         props.onClose()

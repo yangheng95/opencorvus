@@ -11,14 +11,40 @@ export interface CheckboxProps extends Omit<ComponentProps<typeof KobalteCheckbo
 
 /** Canonical checkbox for discrete multi-selection. */
 export function Checkbox(props: CheckboxProps): JSX.Element {
-  const [local, rest] = splitProps(props, ["class", "children", "inputID", "description", "aria-label", "aria-keyshortcuts"])
+  const [local, rest] = splitProps(props, [
+    "class",
+    "children",
+    "inputID",
+    "description",
+    "aria-label",
+    "aria-keyshortcuts",
+    "onClick",
+  ])
   const defaultInputID = `checkbox-input-${createUniqueId()}`
   const inputID = () => local.inputID ?? defaultInputID
   const className = () => (local.class ? `oc-checkbox ${local.class}` : "oc-checkbox")
+  let inputElement: HTMLInputElement | undefined
+
+  const handleRootClick: JSX.EventHandlerUnion<HTMLDivElement, MouseEvent> = (event) => {
+    if (typeof local.onClick === "function") local.onClick(event)
+    else if (Array.isArray(local.onClick)) local.onClick[0](local.onClick[1], event)
+    if (event.defaultPrevented || rest.disabled || rest.readOnly) return
+    if (!inputElement || inputElement.disabled || inputElement.readOnly) return
+    const target = event.target
+    if (
+      target instanceof Element &&
+      target.closest('label, .oc-checkbox-control, input, a, button, textarea, select, [role="button"], [role="link"]')
+    ) {
+      return
+    }
+    inputElement.click()
+    inputElement.focus()
+  }
 
   return (
-    <KobalteCheckbox.Root {...rest} class={className()}>
+    <KobalteCheckbox.Root {...rest} class={className()} onClick={handleRootClick}>
       <KobalteCheckbox.Input
+        ref={inputElement}
         id={inputID()}
         aria-label={local["aria-label"]}
         aria-keyshortcuts={local["aria-keyshortcuts"]}

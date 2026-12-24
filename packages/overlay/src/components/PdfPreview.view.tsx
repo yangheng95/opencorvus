@@ -1,6 +1,7 @@
 import { Show } from "solid-js"
 import { Feedback } from "./ui/Feedback"
 import { t } from "../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { formatErrorDetails } from "../utils/error-details"
 import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
 import { TextField } from "./ui/TextField"
@@ -132,7 +133,13 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
               aria-label={t("artifact.file.password_title")}
               ref={bindPasswordControls}
             >
-              <form onSubmit={submitPassword} aria-busy={challenge().pending || undefined}>
+              <form
+                onKeyDown={(event) => {
+                  guardImeFormEnter(event)
+                }}
+                onSubmit={submitPassword}
+                aria-busy={challenge().pending || undefined}
+              >
                 <h3>{t("artifact.file.password_title")}</h3>
                 <TextField.Root as="label" invalid={passwordEmpty() || challenge().incorrect}>
                   <TextField.Label>{t("artifact.file.password_label")}</TextField.Label>
@@ -158,6 +165,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                   size="sm"
                   tone="accent"
                   aria-disabled={challenge().pending || undefined}
+                  aria-busy={challenge().pending || undefined}
                 >
                   {t("artifact.file.password_open")}
                 </Button>
@@ -196,6 +204,8 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                   <TextField.Input
                     type="text"
                     inputMode="numeric"
+                    spellcheck={false}
+                    autocomplete="off"
                     value={pageDraft()?.value ?? pageNumberFormat().format(page())}
                     aria-label={t("artifact.file.page_number", { total: totalPages() })}
                     aria-describedby={pageDraft()?.invalid ? pageErrorID : undefined}
@@ -204,12 +214,17 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                     onInput={(event) => setPageDraft({ value: event.currentTarget.value, invalid: false })}
                     onBlur={() => setPageDraft(undefined)}
                     onKeyDown={(event) => {
-                      if (event.isComposing || (event.key !== "Enter" && (event.key !== "Escape" || !pageDraft())))
+                      if (isFormSubmitShortcut(event, false)) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        submitPageDraft()
                         return
-                      event.preventDefault()
-                      event.stopPropagation()
-                      if (event.key === "Enter") submitPageDraft()
-                      else setPageDraft(undefined)
+                      }
+                      if (isPlainEscapeKey(event) && pageDraft()) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        setPageDraft(undefined)
+                      }
                     }}
                   />
                 </TextField.Root>
@@ -351,7 +366,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                 tabIndex={-1}
                 aria-label={t("artifact.file.outline_named", { name: props.label })}
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape" || event.isComposing) return
+                  if (event.defaultPrevented || !isPlainEscapeKey(event)) return
                   event.preventDefault()
                   event.stopPropagation()
                   setOutlineOpen(false)
@@ -417,6 +432,9 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                 <SearchField
                   size="sm"
                   clearable
+                  spellcheck={false}
+                  autocomplete="off"
+                  autocapitalize="off"
                   class="msg-artifact-file__find-input"
                   inputRef={(el) => {
                     controller.findInput = el

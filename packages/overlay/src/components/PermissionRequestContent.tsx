@@ -2,6 +2,7 @@ import { createMemo, createSignal, Show } from "solid-js"
 import type { InteractionData } from "../services/interaction-reply"
 import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
+import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { t } from "../utils/i18n"
 import { interactionResponseText, permissionRequestTitle } from "../utils/transcript"
 import { Disclosure } from "./ui/Disclosure"
@@ -9,7 +10,14 @@ import { Icon } from "./ui/Icon"
 import { PermissionOperation } from "./PermissionOperation"
 
 /** Read the original Tool input and structured scope on approval and history surfaces. */
-export function PermissionRequestContent(props: { interaction: InteractionData; compact?: boolean }) {
+export function PermissionRequestContent(props: {
+  interaction: InteractionData
+  compact?: boolean
+  revealRegion?: () => HTMLElement | undefined
+}) {
+  let rootElement: HTMLDivElement | undefined
+  let detailsTrigger: HTMLElement | undefined
+  let compactTrigger: HTMLElement | undefined
   const payload = () => props.interaction.payload
   const heading = () => props.compact ? t("permission.history") : t("interaction.icon.permission")
   const title = () => permissionRequestTitle(payload()?.toolName, heading())
@@ -73,8 +81,12 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
       </pre>
     </Disclosure.Content>
   )
+  const revealExpanded = (trigger: HTMLElement | undefined) => {
+    if (!trigger) return
+    pauseAutoScrollForReading(trigger, props.revealRegion?.() ?? rootElement)
+  }
   return (
-    <div class="permission-request" data-compact={props.compact ? "true" : undefined} data-effect={effect()}>
+    <div ref={rootElement} class="permission-request" data-compact={props.compact ? "true" : undefined} data-effect={effect()}>
       <Show
         when={props.compact}
         fallback={
@@ -84,15 +96,26 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
             </div>
             <p class="permission-request__hint">{t("permission.review_hint")}</p>
             <Operation />
-            <Disclosure.Root class="permission-request__details">
-              <Disclosure.Trigger>{t("permission.exact_scope")}</Disclosure.Trigger>
+            <Disclosure.Root
+              class="permission-request__details"
+              onOpenChange={(open) => {
+                if (open) revealExpanded(detailsTrigger)
+              }}
+            >
+              <Disclosure.Trigger ref={detailsTrigger}>{t("permission.exact_scope")}</Disclosure.Trigger>
               <DetailsContent />
             </Disclosure.Root>
           </>
         }
       >
-        <Disclosure.Root onOpenChange={setHistoryOpen}>
+        <Disclosure.Root
+          onOpenChange={(open) => {
+            setHistoryOpen(open)
+            if (open) revealExpanded(compactTrigger)
+          }}
+        >
           <Disclosure.Trigger
+            ref={compactTrigger}
             class="permission-request__heading"
             aria-label={[title(), label(), requestedMode(), t("permission.exact_scope")].filter(Boolean).join(" · ")}
           >

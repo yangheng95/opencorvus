@@ -2,6 +2,7 @@ import { Show, createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { Quotation } from "../services/quotation"
 import { t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
@@ -60,7 +61,7 @@ export function QuotationSelection(props: {
       ref={root}
       class="quotation-scope"
       onKeyDown={(event) => {
-        if (event.key === "Escape") clear()
+        if (!event.defaultPrevented && isPlainEscapeKey(event)) clear()
       }}
     >
       {props.children}

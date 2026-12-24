@@ -13,6 +13,7 @@ import type { ApiAuthority } from "../services/api"
 import { officeReadingPosition, setOfficeReadingPosition, type OfficeFit } from "../store/conversation-ui"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
+import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import type { OfficeFormat } from "../utils/office-file"
 import { readSelectedCell, SpreadsheetCellBar } from "./SpreadsheetCellBar"
 import { SlideOverview } from "./SlideOverview"
@@ -465,12 +466,12 @@ export function OfficePreview(props: {
       data-format={props.source.format}
       aria-label={props.name}
       onKeyDown={(event) => {
-        if (!ready() || error() || event.defaultPrevented || event.isComposing) return
+        if (!ready() || error() || event.defaultPrevented || isImeKeyboardEvent(event)) return
         if (
           handleDocumentFindKey(event, {
             input: search,
             opened: finding(),
-            query: query().trim(),
+            query: query(),
             open: openSearch,
             close: closeSearch,
             step: nextMatch,
@@ -539,6 +540,8 @@ export function OfficePreview(props: {
                 <TextField.Input
                   type="text"
                   inputmode="numeric"
+                  spellcheck={false}
+                  autocomplete="off"
                   class="office-preview__page"
                   aria-label={t("artifact.file.page_number", { total: total().toLocaleString(localeTag()) })}
                   aria-describedby={pageDraft()?.invalid ? pageErrorID : undefined}
@@ -547,10 +550,16 @@ export function OfficePreview(props: {
                   onInput={(e) => setPageDraft({ value: e.currentTarget.value, invalid: false })}
                   onBlur={() => setPageDraft(undefined)}
                   onKeyDown={(e) => {
-                    if (e.isComposing || !pageDraft() || !["Enter", "Escape"].includes(e.key)) return
+                    if (!pageDraft()) return
+                    if (isPlainEscapeKey(e)) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setPageDraft(undefined)
+                      return
+                    }
+                    if (!isFormSubmitShortcut(e, false)) return
                     e.preventDefault()
                     e.stopPropagation()
-                    if (e.key === "Escape") return setPageDraft(undefined)
                     const value = pageNumber(e.currentTarget.value, total())
                     if (value === undefined) {
                       setPageDraft({ value: e.currentTarget.value, invalid: true })
@@ -627,6 +636,9 @@ export function OfficePreview(props: {
             <SearchField
               size="sm"
               clearable
+              spellcheck={false}
+              autocomplete="off"
+              autocapitalize="off"
               class="office-preview__find-field"
               inputRef={(el) => {
                 search = el

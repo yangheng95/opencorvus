@@ -28,6 +28,7 @@ import { deleteConversationSession } from "../../services/conversation-session"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../../services/conversation-experience"
 import { formatErrorDetails, reportError, reportSuccess, runPostCommitUiEffect } from "../../services/diagnostics"
+import { formatErrorSummary } from "../../utils/error-details"
 import { detailStamp } from "../../utils/time"
 import { localeTag, t } from "../../utils/i18n"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
@@ -162,7 +163,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     reportError({
       id,
       title,
-      message: cause instanceof Error ? cause.message : String(cause),
+      message: formatErrorSummary(cause),
       details: formatErrorDetails(cause),
     })
   }

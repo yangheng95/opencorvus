@@ -1,4 +1,4 @@
-import { isImeKeyboardEvent } from "../../utils/keyboard"
+import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
 import { Key } from "@solid-primitives/keyed"
 import { For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -204,11 +204,12 @@ function TerminalPane(props: TerminalPaneProps) {
     errorSummary,
     searchOpen,
     searchQuery,
-    setSearchQuery,
+    updateSearchQuery,
     searchCaseSensitive,
     setSearchCaseSensitive,
     searchRegex,
     setSearchRegex,
+    searchRegexError,
     hasSelection,
     scrolledUp,
     setScrolledUp,
@@ -272,17 +273,19 @@ function TerminalPane(props: TerminalPaneProps) {
                         bindings.renameInputRef = el
                       }}
                       data-ui="terminal-rename-input"
+                      spellcheck={false}
+                      autocomplete="off"
                       value={renameDraft()}
                       aria-label={t("terminal.rename")}
                       onInput={(event) => setRenameDraft(event.currentTarget.value)}
                       onBlur={() => void finishRename("blur")}
                       onKeyDown={(event) => {
-                        if (isImeKeyboardEvent(event)) return
-                        if (event.key === "Enter") {
+                        if (isFormSubmitShortcut(event, false)) {
                           event.preventDefault()
                           void finishRename("submit")
-                        } else if (event.key === "Escape") {
+                        } else if (isPlainEscapeKey(event)) {
                           event.preventDefault()
+                          event.stopPropagation()
                           void finishRename("cancel")
                         }
                       }}
@@ -701,24 +704,28 @@ function TerminalPane(props: TerminalPaneProps) {
           <SearchField
             clearable
             size="sm"
+            spellcheck={false}
+            autocomplete="off"
+            autocapitalize="off"
             inputRef={(el) => {
               bindings.searchInputRef = el
             }}
+            inputDataUI="terminal-search-input"
+            clearDataUI="terminal-search-clear"
             value={searchQuery()}
+            invalid={Boolean(searchRegexError())}
             placeholder={t("artifact.terminal.search")}
-            onValueChange={(value) => {
-              setSearchQuery(value)
-              if (!value) bindings.searchAddon?.clearDecorations()
-              else runSearch("next", true)
-            }}
+            onValueChange={updateSearchQuery}
             onSubmit={() => runSearch("next")}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (isPlainEscapeKey(event)) {
+                if (resolveClearableSearchEscape(searchQuery()) === "clear") return
                 event.preventDefault()
+                event.stopPropagation()
                 toggleSearch()
                 return
               }
-              if (event.key === "Enter" && event.shiftKey) {
+              if (event.key === "Enter" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
                 event.preventDefault()
                 runSearch("previous")
               }
@@ -763,7 +770,8 @@ function TerminalPane(props: TerminalPaneProps) {
             variant="ghost"
             size="icon"
             tone="neutral"
-            disabled={!searchQuery()}
+            data-ui="terminal-search-prev"
+            disabled={!searchQuery() || Boolean(searchRegexError())}
             title={t("artifact.terminal.previous_match")}
             aria-label={t("artifact.terminal.previous_match")}
             onClick={() => runSearch("previous")}
@@ -775,7 +783,8 @@ function TerminalPane(props: TerminalPaneProps) {
             variant="ghost"
             size="icon"
             tone="neutral"
-            disabled={!searchQuery()}
+            data-ui="terminal-search-next"
+            disabled={!searchQuery() || Boolean(searchRegexError())}
             title={t("artifact.terminal.next_match")}
             aria-label={t("artifact.terminal.next_match")}
             onClick={() => runSearch("next")}
@@ -784,7 +793,14 @@ function TerminalPane(props: TerminalPaneProps) {
           </Button>
           <Show when={searchStatusText()}>
             {(text) => (
-              <span class="terminal-panel__search-status" role="status" aria-live="polite">
+              <span
+                class="terminal-panel__search-status"
+                data-ui="terminal-search-status"
+                data-invalid={searchRegexError() ? "true" : undefined}
+                role={searchRegexError() ? "alert" : "status"}
+                aria-live={searchRegexError() ? undefined : "polite"}
+                title={searchRegexError() ?? undefined}
+              >
                 {text()}
               </span>
             )}

@@ -3,6 +3,7 @@ import { captureApiAuthority, renewApiAuthority } from "../src/services/api-stat
 import { createRoot } from "solid-js"
 import { setAppStore } from "../src/store/app"
 import { canSaveVcsStash, createVcsCommitController, executeVcsCommit } from "../src/services/vcs-commit-controller"
+import { isValidGitBranchName } from "../src/utils/git"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { HOST_CAPABILITIES, type StreamHandlers, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { boardStore, setBoardStore } from "../src/store/board"
@@ -265,5 +266,37 @@ test("commit controller signals onActionStart and clearFeedback resets receipts 
     expect(git.message()).toBe("next draft")
   } finally {
     dispose()
+  }
+})
+
+test("isValidGitBranchName accepts valid Git refs and rejects malformed names", () => {
+  for (const valid of ["main", "feat/ui-polish", "fix-123", "release/v1.2.3", "  hotfix/a_b  "]) {
+    expect(isValidGitBranchName(valid)).toBe(true)
+  }
+  for (const invalid of [
+    "",
+    "   ",
+    "@",
+    "-leading-dash",
+    "/leading-slash",
+    "trailing-slash/",
+    "trailing-dot.",
+    "double//slash",
+    "range..dots",
+    "ref@{0}",
+    "has space",
+    "bad~name",
+    "bad^name",
+    "bad:name",
+    "bad?name",
+    "bad*name",
+    "bad[name",
+    "bad\\name",
+    ".hidden-segment",
+    "dir/.hidden",
+    "foo.lock",
+    "dir/foo.lock/bar",
+  ]) {
+    expect(isValidGitBranchName(invalid)).toBe(false)
   }
 })

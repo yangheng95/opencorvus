@@ -4,9 +4,11 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { boardStore, activeTaskID } from "../../store/board"
 import {
   currentProjectConfigRequestOptions,
+  isNetworkProxyDraftDirty,
   patchConfig,
   projectConfigWriteEvidence,
   testNetworkProxy,
+  validateNetworkProxyInput,
   type NetworkProxyDraft,
   type NetworkProxyTestResult,
 } from "../../services/config"
@@ -14,6 +16,7 @@ import { loadConfigInfo } from "../../services/config-load"
 import { reportError } from "../../services/diagnostics"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
+import { isFormSubmitShortcut } from "../../utils/keyboard"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { workLedgerProject } from "../../services/work-ledger"
 import { Icon } from "../ui/Icon"
@@ -21,6 +24,7 @@ import { Button } from "../ui/Button"
 import { TextField } from "../ui/TextField"
 import { Switch } from "../ui/Switch"
 import { Feedback } from "../ui/Feedback"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { ServerConnectionSettingsGroup } from "./ServerConnectionSettingsGroup"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
@@ -44,15 +48,6 @@ function configuredProxy(): {
   }
 }
 
-function validProxyUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value)
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.username && !parsed.password
-  } catch {
-    return false
-  }
-}
-
 interface ProxyInput {
   proxyUrl: string
   proxyUsername: string
@@ -71,6 +66,7 @@ interface NetworkOperationOwner {
 
 interface NetworkFeedback {
   warning?: boolean
+  field?: "url" | "username"
   key: string
   details?: string
 }
@@ -94,6 +90,18 @@ export default function NetworkPanel() {
   const deleting = () => write() === "delete"
   const busy = () => !!write() || testing() || reloadingProxy()
   const proxyConfigured = createMemo(() => !!appStore.config?.network?.proxy)
+  const proxyDirty = createMemo(() =>
+    isNetworkProxyDraftDirty(
+      {
+        llmProvider: llmProvider(),
+        webResearch: webResearch(),
+        url: url(),
+        username: username(),
+        password: password(),
+      },
+      configuredProxy(),
+    ),
+  )
   const directory = createMemo(() => activeProjectDirectory().trim())
   let operationGeneration = 0
   let draftGeneration = 0
@@ -101,6 +109,8 @@ export default function NetworkPanel() {
   let adoptedDraftGeneration = 0
   let scopeIdentity = ""
   let projectScopeTrigger: HTMLElement | undefined
+  let urlInput: HTMLInputElement | undefined
+  let usernameInput: HTMLInputElement | undefined
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined
   const projectPicker = createSettingsProjectFolderPicker({
     directory,
@@ -234,6 +244,28 @@ export default function NetworkPanel() {
     clearFeedback()
   }
 
+  function revertProxyDraft() {
+    adoptedDraftGeneration = ++draftGeneration
+    const saved = configuredProxy()
+    setLlmProvider(saved.llmProvider)
+    setWebResearch(saved.webResearch)
+    setUrl(saved.url)
+    setUsername(saved.username)
+    setPassword(saved.password)
+    clearFeedback()
+  }
+
+  function handleProxyKeyDown(event: KeyboardEvent) {
+    if (isFormSubmitShortcut(event, false)) {
+      event.preventDefault()
+      void saveProxy()
+      return
+    }
+    if (busy() || proxyDirty() || Boolean(error()) || Boolean(testResult())) {
+      handleInlineFormEscape(event, revertProxyDraft, busy())
+    }
+  }
+
   function readProxyInput(): ProxyInput {
     const proxyUrl = url().trim()
     const proxyUsername = username()
@@ -243,20 +275,19 @@ export default function NetworkPanel() {
   }
 
   function validateProxyInput(input: ProxyInput, requireUrl: boolean): boolean {
-    if (requireUrl && !input.proxyUrl) {
-      setError({ key: "network.proxy.test_url_required" })
-      return false
-    }
-    if (input.proxyEnabled && !input.proxyUrl) {
-      setError({ key: "network.proxy.url_required" })
-      return false
-    }
-    if (input.proxyUrl && !validProxyUrl(input.proxyUrl)) {
-      setError({ key: "network.proxy.url_invalid" })
-      return false
-    }
-    if (input.proxyPassword && !input.proxyUsername) {
-      setError({ key: "network.proxy.username_required" })
+    const issue = validateNetworkProxyInput(
+      {
+        url: input.proxyUrl,
+        username: input.proxyUsername,
+        password: input.proxyPassword,
+        llmProvider: llmProvider(),
+        webResearch: webResearch(),
+      },
+      { requireUrl },
+    )
+    if (issue) {
+      setError(issue)
+      ;(issue.field === "url" ? urlInput : usernameInput)?.focus()
       return false
     }
     return true
@@ -288,7 +319,7 @@ export default function NetworkPanel() {
   }
 
   async function saveProxy() {
-    if (busy() || !proxyFormReady()) return
+    if (busy() || !proxyFormReady() || !proxyDirty()) return
     clearFeedback()
     const input = readProxyInput()
     if (!validateProxyInput(input, false)) return
@@ -428,6 +459,7 @@ export default function NetworkPanel() {
               <Switch
                 inputID="network-proxy-llm-provider"
                 checked={llmProvider()}
+                disabled={busy()}
                 onChange={(checked) => {
                   setLlmProvider(checked)
                   editDraft()
@@ -445,6 +477,7 @@ export default function NetworkPanel() {
               <Switch
                 inputID="network-proxy-web-research"
                 checked={webResearch()}
+                disabled={busy()}
                 onChange={(checked) => {
                   setWebResearch(checked)
                   editDraft()
@@ -454,32 +487,55 @@ export default function NetworkPanel() {
           />
 
           <SettingsRow>
-            <TextField.Root as="label">
+            <TextField.Root as="label" invalid={error()?.field === "url"}>
               <TextField.Label>{t("network.proxy.url_label")}</TextField.Label>
               <TextField.Input
+                ref={(el) => {
+                  urlInput = el
+                }}
                 type="url"
+                data-ui="network-proxy-url"
+                spellcheck={false}
+                autocomplete="off"
+                autocapitalize="off"
+                readOnly={busy()}
                 value={url()}
                 placeholder="http://127.0.0.1:7890"
                 onInput={(e) => {
                   setUrl(e.currentTarget.value)
                   editDraft()
                 }}
+                onKeyDown={handleProxyKeyDown}
               />
+              <Show when={error()?.field === "url"}>
+                <TextField.ErrorMessage role="alert">{t(error()!.key)}</TextField.ErrorMessage>
+              </Show>
             </TextField.Root>
           </SettingsRow>
 
           <SettingsRow>
-            <TextField.Root as="label">
+            <TextField.Root as="label" invalid={error()?.field === "username"}>
               <TextField.Label>{t("network.proxy.username_label")}</TextField.Label>
               <TextField.Input
+                ref={(el) => {
+                  usernameInput = el
+                }}
                 type="text"
+                data-ui="network-proxy-username"
+                spellcheck={false}
+                autocapitalize="off"
+                readOnly={busy()}
                 value={username()}
                 autocomplete="username"
                 onInput={(e) => {
                   setUsername(e.currentTarget.value)
                   editDraft()
                 }}
+                onKeyDown={handleProxyKeyDown}
               />
+              <Show when={error()?.field === "username"}>
+                <TextField.ErrorMessage role="alert">{t(error()!.key)}</TextField.ErrorMessage>
+              </Show>
             </TextField.Root>
           </SettingsRow>
 
@@ -488,17 +544,25 @@ export default function NetworkPanel() {
               <TextField.Label>{t("network.proxy.password_label")}</TextField.Label>
               <TextField.Input
                 type="password"
+                data-ui="network-proxy-password"
+                spellcheck={false}
+                readOnly={busy()}
                 value={password()}
                 autocomplete="current-password"
                 onInput={(e) => {
                   setPassword(e.currentTarget.value)
                   editDraft()
                 }}
+                onKeyDown={handleProxyKeyDown}
               />
             </TextField.Root>
           </SettingsRow>
 
-          {error() ? <Feedback tone={error()?.warning ? "warning" : "error"} details={error()?.details}>{t(error()!.key)}</Feedback> : null}
+          {error() && !error()?.field ? (
+            <Feedback tone={error()?.warning ? "warning" : "error"} details={error()?.details}>
+              {t(error()!.key)}
+            </Feedback>
+          ) : null}
 
           <Show when={commit() === "deleted" || commit() === "inherited" || commit() === "newer-draft"}>
             <Feedback tone={commit() === "deleted" ? "success" : "info"}>
@@ -525,8 +589,10 @@ export default function NetworkPanel() {
                   variant="outline"
                   size="md"
                   tone="neutral"
+                  data-ui="network-proxy-test"
                   onClick={() => void testProxy()}
-                  disabled={busy()}
+                  disabled={busy() || !url().trim()}
+                  aria-busy={testing() || undefined}
                   title={t("network.proxy.test_button_title")}
                 >
                   {testing() ? t("network.proxy.test_testing") : t("network.proxy.test_button")}
@@ -538,6 +604,7 @@ export default function NetworkPanel() {
                   tone="danger"
                   onClick={() => void deleteProxy()}
                   disabled={busy() || !proxyConfigured()}
+                  aria-busy={deleting() || undefined}
                   title={t("network.proxy.delete_button_title")}
                   aria-label={t("network.proxy.delete_button_title")}
                   data-ui="network-proxy-delete"
@@ -550,8 +617,9 @@ export default function NetworkPanel() {
                   variant="solid"
                   size="md"
                   tone="accent"
+                  data-ui="network-proxy-save"
                   onClick={() => void saveProxy()}
-                  aria-disabled={busy() || undefined}
+                  disabled={busy() || !proxyDirty()}
                   aria-busy={saving() || undefined}
                 >
                   {saving() ? t("common.saving") : commit() === "saved" ? t("common.saved") : t("common.save")}

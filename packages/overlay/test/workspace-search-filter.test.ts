@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { type WorkspaceSearchFileGroup } from "../src/services/workspace-search"
+import { isGlobalMemoryDraftDirty } from "../src/services/project-memory"
 import {
   excludedLinesForFile,
   filterWorkspaceSearchGroups,
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
+  validateWorkspaceSearchRegex,
 } from "../src/utils/workspace-search-filter"
 
 describe("workspace-search-filter", () => {
@@ -69,5 +71,25 @@ describe("workspace-search-filter", () => {
         "src/b.ts:1: export const foo = 2",
       ].join("\n"),
     )
+  })
+
+  test("validateWorkspaceSearchRegex catches malformed regexes and permits valid ripgrep flags", () => {
+    expect(validateWorkspaceSearchRegex("[unclosed", false)).toBeNull()
+    expect(validateWorkspaceSearchRegex("   ", true)).toBeNull()
+    expect(validateWorkspaceSearchRegex("export\\s+function", true)).toBeNull()
+    expect(validateWorkspaceSearchRegex("(?i)export\\s+(?m:^foo)", true)).toBeNull()
+    expect(validateWorkspaceSearchRegex("\\p{L}+", true)).toBeNull()
+    expect(validateWorkspaceSearchRegex("[unclosed", true)).toBeString()
+    expect(validateWorkspaceSearchRegex("(unclosed", true)).toBeString()
+    expect(validateWorkspaceSearchRegex("*leading-quantifier", true)).toBeString()
+  })
+
+  test("isGlobalMemoryDraftDirty ignores unchanged and blank whitespace-only edits", () => {
+    expect(isGlobalMemoryDraftDirty("", "")).toBe(false)
+    expect(isGlobalMemoryDraftDirty("   \n\t  ", "")).toBe(false)
+    expect(isGlobalMemoryDraftDirty("- Rule 1", "")).toBe(true)
+    expect(isGlobalMemoryDraftDirty("- Rule 1", "- Rule 1")).toBe(false)
+    expect(isGlobalMemoryDraftDirty("- Rule 1\n- Rule 2", "- Rule 1")).toBe(true)
+    expect(isGlobalMemoryDraftDirty("", "- Rule 1")).toBe(true)
   })
 })

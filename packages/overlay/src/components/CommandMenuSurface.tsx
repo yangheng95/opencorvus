@@ -1,5 +1,6 @@
 import { For, Show, createEffect, onCleanup } from "solid-js"
 import { Icon } from "./ui/Icon"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { NATIVE_MENU_SURFACE_LABEL, type NativeMenuSurfaceModel, type NativeMenuSurfaceMeasured } from "../services/native-menu-surface-contract"
 
 interface CommandMenuSurfaceProps {
@@ -53,10 +54,13 @@ export function CommandMenuSurface(props: CommandMenuSurfaceProps) {
         if (event.target === event.currentTarget) reportIntentFailure(dismiss())
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+        if (isPlainEscapeKey(event)) {
           event.preventDefault()
           reportIntentFailure(dismiss())
+          return
         }
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         if (event.key === "ArrowDown") {
           event.preventDefault()
           moveFocus(1)

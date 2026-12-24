@@ -12,6 +12,7 @@ import type { InteractiveArtifactPayload } from "../../services/interactive-arti
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { artifactMapPosition, setArtifactMapPosition } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme, requiredThemeColor } from "./theme-color"
@@ -146,7 +147,7 @@ export function MapArtifact(props: { payload: MapPayload; stateKey: string }) {
       const element = popup.getElement()
       element.setAttribute("role", "dialog")
       element.onkeydown = (event) => {
-        if (event.key !== "Escape") return
+        if (event.defaultPrevented || !isPlainEscapeKey(event)) return
         event.preventDefault()
         event.stopPropagation()
         popup.remove()

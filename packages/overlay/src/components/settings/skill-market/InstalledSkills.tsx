@@ -3,6 +3,7 @@ import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { guardImeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
@@ -16,7 +17,99 @@ import { SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { type SkillModel } from "./skill-controller"
 import { type SkillItem, type FormSelectOption } from "./model"
+import { type SkillLoadIssue } from "../../../services/extensions"
 import { skillSourceBadge, skillRemoveKind, skillRemovable, isRemoteUrl, runPanelAction } from "./presentation"
+
+function skillIssueScopeLabel(scope: "builtin" | "canonical" | "project" | "global"): string {
+  switch (scope) {
+    case "builtin":
+      return t("skill.issue_scope.builtin")
+    case "canonical":
+      return t("skill.issue_scope.canonical")
+    case "project":
+      return t("skill.issue_scope.project")
+    case "global":
+      return t("skill.issue_scope.global")
+  }
+}
+
+function formatSkillIssueDetail(issue: SkillLoadIssue): string {
+  switch (issue.kind) {
+    case "duplicate_external_skill":
+      if (issue.skillName && issue.locations?.length) {
+        return t("skill.issue_message.duplicate_external_skill", {
+          name: issue.skillName,
+          locations: issue.locations.join(t("skill.issue_list_separator")),
+        })
+      }
+      return issue.message
+    case "duplicate_explicit_skill":
+      if (issue.skillName && issue.locations?.length) {
+        return t("skill.issue_message.duplicate_explicit_skill", {
+          name: issue.skillName,
+          locations: issue.locations.join(t("skill.issue_list_separator")),
+        })
+      }
+      return issue.message
+    case "external_skill_shadowed":
+      if (issue.skillName && issue.authoritative && issue.authoritativeScope) {
+        return t("skill.issue_message.external_skill_shadowed", {
+          name: issue.skillName,
+          path: issue.path,
+          scope: skillIssueScopeLabel(issue.authoritativeScope),
+          authoritative: issue.authoritative,
+        })
+      }
+      return issue.message
+    case "explicit_skill_shadowed":
+      if (issue.skillName && issue.authoritative && issue.authoritativeScope) {
+        return t("skill.issue_message.explicit_skill_shadowed", {
+          name: issue.skillName,
+          path: issue.path,
+          scope: skillIssueScopeLabel(issue.authoritativeScope),
+          authoritative: issue.authoritative,
+        })
+      }
+      return issue.message
+    case "invalid_external_skill":
+      if (issue.detail) {
+        return t("skill.issue_message.invalid_external_skill", { path: issue.path, detail: issue.detail })
+      }
+      return issue.message
+    case "invalid_explicit_skill":
+      if (issue.detail) {
+        return t("skill.issue_message.invalid_explicit_skill", { path: issue.path, detail: issue.detail })
+      }
+      return issue.message
+    case "external_skill_scan_failed":
+      if (issue.scanScope && issue.detail) {
+        return t("skill.issue_message.external_skill_scan_failed", {
+          scope: skillIssueScopeLabel(issue.scanScope),
+          path: issue.path,
+          detail: issue.detail,
+        })
+      }
+      return issue.message
+    case "explicit_skill_scan_failed":
+      if (issue.sourceKind === "configured_not_dir") {
+        return t("skill.issue_message.explicit_skill_not_directory", { path: issue.path })
+      }
+      if (issue.sourceKind === "remote" && issue.detail) {
+        return t("skill.issue_message.remote_skill_scan_failed", { path: issue.path, detail: issue.detail })
+      }
+      if (issue.detail) {
+        return t("skill.issue_message.explicit_skill_scan_failed", { path: issue.path, detail: issue.detail })
+      }
+      return issue.message
+    case "skill_source_failed":
+      if (issue.detail) {
+        return t("skill.issue_message.skill_source_failed", { path: issue.path, detail: issue.detail })
+      }
+      return issue.message
+    default:
+      return issue.message
+  }
+}
 
 function skillIssueKindLabel(kind: string): string {
   switch (kind) {
@@ -81,6 +174,9 @@ export function InstalledSkills(input: { model: SkillModel }) {
     skillInstallPending,
     skillForm,
     setSkillForm,
+    skillUrlError,
+    setSkillUrlError,
+    clearSkillInstallNotice,
     closeSkillInstallForm,
     handleAddSkill,
     handleDroppedSkillDrop,
@@ -198,10 +294,13 @@ export function InstalledSkills(input: { model: SkillModel }) {
           <Show when={showAddSkill()}>
             <form
               class="config-inline-form"
+              spellcheck={false}
+              noValidate
               ref={(element) => (refs.skillInstallForm = element)}
-              onKeyDown={(event) =>
+              onKeyDown={(event) => {
+                if (guardImeFormEnter(event)) return
                 handleInlineFormEscape(event, () => closeSkillInstallForm(true), skillInstallPending())
-              }
+              }}
               onSubmit={(event) => {
                 event.preventDefault()
                 void handleAddSkill()
@@ -215,22 +314,33 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   disabled={skillInstallPending()}
                   ariaLabel={t("skill.source_type")}
                   onChange={(value) => {
-                    if (value === "path" || value === "url" || value === "git") setSkillForm("type", value)
+                    if (value === "path" || value === "url" || value === "git") {
+                      setSkillUrlError(false)
+                      clearSkillInstallNotice()
+                      setSkillForm("type", value)
+                    }
                   }}
                   optionData={(option) => ({ "data-value": option.value })}
                 />
               </TextField.Root>
-              <TextField.Root as="label">
+              <TextField.Root as="label" invalid={skillForm.type === "url" && skillUrlError()}>
                 <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
                 <TextField.Root variant="group">
                   <TextField.Input
                     ref={(element) => (refs.skillInstallValueInput = element)}
                     class="mcp-mono-input"
-                    type="text"
+                    data-ui="skill-install-value"
+                    type={skillForm.type === "url" ? "url" : "text"}
+                    autocomplete="off"
+                    autocapitalize="off"
                     value={skillForm.value}
                     readOnly={skillInstallPending()}
                     placeholder={t(`skill.source_field.${skillForm.type}.placeholder`)}
-                    onInput={(e) => setSkillForm("value", e.currentTarget.value)}
+                    onInput={(e) => {
+                      setSkillUrlError(false)
+                      clearSkillInstallNotice()
+                      setSkillForm("value", e.currentTarget.value)
+                    }}
                   />
                   <Show when={skillForm.type === "path" && canPickSkillDirectory()}>
                     <Button
@@ -247,6 +357,11 @@ export function InstalledSkills(input: { model: SkillModel }) {
                     </Button>
                   </Show>
                 </TextField.Root>
+                <Show when={skillForm.type === "url" && skillUrlError()}>
+                  <TextField.ErrorMessage role="alert" data-ui="skill-install-url-error">
+                    {t("skill.source_url_invalid")}
+                  </TextField.ErrorMessage>
+                </Show>
               </TextField.Root>
               <TextField.Root>
                 <TextField.Label>{t("skill.policy")}</TextField.Label>
@@ -287,6 +402,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   variant="solid"
                   size="md"
                   tone="accent"
+                  data-ui="skill-install-submit"
                   disabled={!skillForm.value.trim()}
                   aria-disabled={skillInstallPending() || undefined}
                   aria-busy={skillInstallPending() || undefined}
@@ -380,7 +496,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   }
                 >
                   {t("skill.load_issue", {
-                    error: issue.message,
+                    error: formatSkillIssueDetail(issue),
                   })}
                 </Feedback>
               )}

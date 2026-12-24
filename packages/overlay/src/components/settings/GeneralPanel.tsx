@@ -24,6 +24,7 @@ const projectReadSummaries = [
 ] as const
 
 let desktopNotificationAction = 0
+let gitInitAction = 0
 const [desktopNotificationIssue, setDesktopNotificationIssue] = createSignal<DesktopNotificationIssue>()
 
 function notificationMessage(issue: DesktopNotificationIssue) {
@@ -41,6 +42,7 @@ export default function GeneralPanel() {
   const [savingPrediction, setSavingPrediction] = createSignal(false)
   const [predictionError, setPredictionError] = createSignal("")
   async function changePredictions(enabled: boolean) {
+    if (savingPrediction()) return
     const directory = activeProjectDirectory()
     const authority = captureApiAuthority()
     const patch = { composer_predictions: { enabled } }
@@ -152,12 +154,15 @@ export default function GeneralPanel() {
               inputID="settings-offer-git-init"
               checked={settingsStore.initGit}
               onChange={async (enabled) => {
+                const action = ++gitInitAction
+                const ownsAction = () => gitInitAction === action && settingsStore.initGit === enabled
                 setSettingsStore("initGit", enabled)
                 setGitPreferenceError("")
                 try {
                   await saveSettings({
                     overrides: { initGit: enabled },
                     onFailure({ error, confirmed }) {
+                      if (!ownsAction()) return
                       setSettingsStore("initGit", confirmed.initGit)
                       setGitPreferenceError(formatErrorSummary(error))
                     },

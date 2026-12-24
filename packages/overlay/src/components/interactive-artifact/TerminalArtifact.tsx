@@ -10,6 +10,7 @@ import { observeAppliedTheme, resolveTerminalTheme, terminalSearchDecorations } 
 import { artifactTerminalPosition, setArtifactTerminalPosition, type TerminalReadingPosition, conversationArtifactDisplayState, setConversationArtifactDisplayState } from "../../store/conversation-ui"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -179,13 +180,16 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
       <div class="msg-artifact-terminal__toolbar">
         <SearchField
           clearable
+          spellcheck={false}
+          autocomplete="off"
+          autocapitalize="off"
           value={query()}
           placeholder={t("artifact.terminal.search")}
           size="sm"
           ariaKeyShortcuts="Enter Shift+Enter"
           onSubmit={findNext}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || !event.shiftKey || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+            if (event.key !== "Enter" || !event.shiftKey || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey) return
             event.preventDefault()
             findPrevious()
           }}

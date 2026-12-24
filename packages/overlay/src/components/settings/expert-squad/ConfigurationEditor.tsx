@@ -2,6 +2,7 @@ import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { Button } from "../../ui/Button"
 import { Badge } from "../../ui/Badge"
 import { SettingsEmpty } from "../layout"
@@ -22,7 +23,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
     openConfiguration,
     updateConfigurationValue,
     toggleConfigurationClear,
-    configurationInvalid,
+    canSaveConfiguration,
     saveConfiguration,
   } = input.model
   const squad = () => currentSquad()
@@ -88,8 +89,14 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                             placeholder={field.placeholder ?? ""}
                             disabled={clearing()}
                             readOnly={configurationBusy()}
+                            spellcheck={false}
                             autocomplete="off"
                             onInput={(event) => updateConfigurationValue(field.key, event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (!isFormSubmitShortcut(event, false)) return
+                              event.preventDefault()
+                              if (canSaveConfiguration()) void saveConfiguration()
+                            }}
                           />
                           <Show when={field.description}>
                             <TextField.Description>{field.description}</TextField.Description>
@@ -155,8 +162,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               tone="accent"
               data-ui="expert-squad-configuration-save"
               onClick={() => void saveConfiguration()}
-              disabled={configurationInvalid()}
-              aria-disabled={configurationBusy() || undefined}
+              disabled={!canSaveConfiguration()}
               aria-busy={configurationSaving() || undefined}
             >
               {t(configurationSaving() ? "common.saving" : "common.save")}

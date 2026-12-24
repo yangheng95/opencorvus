@@ -34,6 +34,7 @@ import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { AppLog } from "../../utils/log"
 import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-layer"
 import { formatNumber, getLocale, localeTag, t } from "../../utils/i18n"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -757,7 +758,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               aria-label={pending().title}
               aria-describedby={descriptionID}
               onKeyDown={(event) => {
-                if (event.key !== "Escape") return
+                if (event.defaultPrevented || !isPlainEscapeKey(event)) return
                 event.preventDefault()
                 event.stopPropagation()
                 answerConfirmation(false)

@@ -13,6 +13,7 @@ import {
 } from "../services/rsi-genome"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t } from "../utils/i18n"
+import { guardImeFormEnter } from "../utils/keyboard"
 import { reasonLabel } from "./settings/rsi-control"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge } from "./ui/Badge"
@@ -451,12 +452,13 @@ export function RsiGatewayConversationModal() {
                         <TextField.Input
                           aria-label={t("rsi.chat.guidance")}
                           placeholder={t("rsi.chat.guidance")}
+                          autocomplete="off"
                           maxLength={1000}
                           value={note()}
                           disabled={busy()}
                           onInput={(event) => setNote(event.currentTarget.value)}
                           onKeyDown={(event) => {
-                            if (event.key === "Enter" && event.isComposing) event.preventDefault()
+                            guardImeFormEnter(event)
                           }}
                         />
                       </TextField.Root>
@@ -467,6 +469,7 @@ export function RsiGatewayConversationModal() {
                         tone="accent"
                         data-ui="rsi-gw-followup"
                         disabled={busy()}
+                        aria-busy={busy() || undefined}
                       >
                         <Icon name="send" size="compact" />
                         {t("rsi.chat.followup")}

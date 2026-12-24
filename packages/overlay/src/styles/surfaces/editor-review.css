@@ -319,6 +319,10 @@
   font-size: var(--ui-font-caption);
 }
 
+.git-drawer-content > .oc-feedback {
+  margin: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-md);
+}
+
 .git-record {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   font-size: var(--ui-font-body);

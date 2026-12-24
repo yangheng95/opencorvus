@@ -83,10 +83,11 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
     return { mode: "symbol", pathQuery: "", symbolQuery: trimmed.slice(1).trim() }
   }
 
-  const activeLineMatch = trimmed.match(/^:(\d+)(?::(\d+))?$/)
-  if (activeLineMatch) {
-    const line = parsePositiveInt(activeLineMatch[1])
-    const column = parsePositiveInt(activeLineMatch[2])
+  if (trimmed.startsWith(":")) {
+    const lineSpec = trimmed.slice(1).trim()
+    const activeLineMatch = lineSpec.match(/^(\d+)(?::(\d*))?$/)
+    const line = activeLineMatch ? parsePositiveInt(activeLineMatch[1]) : undefined
+    const column = line && activeLineMatch ? parsePositiveInt(activeLineMatch[2]) : undefined
     return {
       mode: "line",
       pathQuery: "",
@@ -99,7 +100,7 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
   if (hashMatch) {
     const pathQuery = hashMatch[1]!.trim()
     const line = parsePositiveInt(hashMatch[2])
-    const column = parsePositiveInt(hashMatch[3])
+    const column = line ? parsePositiveInt(hashMatch[3]) : undefined
     return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
   }
 
@@ -107,7 +108,7 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
   if (colonMatch) {
     const pathQuery = colonMatch[1]!.trim()
     const line = parsePositiveInt(colonMatch[2])
-    const column = parsePositiveInt(colonMatch[3])
+    const column = line ? parsePositiveInt(colonMatch[3]) : undefined
     return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
   }
 

@@ -12,9 +12,17 @@ import { t, getLocale } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
-import { committedConfigFromError, currentProjectConfigRequestOptions, updateConfig } from "../../services/config"
+import {
+  committedConfigFromError,
+  currentProjectConfigRequestOptions,
+  isChannelFieldsDraftDirty,
+  isPublicUrlDraftDirty,
+  isValidPublicUrl,
+  updateConfig,
+} from "../../services/config"
 import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails } from "../../utils/error-details"
+import { isFormSubmitShortcut } from "../../utils/keyboard"
 import { workLedgerProject } from "../../services/work-ledger"
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { nativeOpen } from "../../utils/native"
@@ -28,6 +36,7 @@ import {
   channelConfigurationStatusToneFromString,
   type SettingsStatusTone,
 } from "../../utils/settings-status-labels"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import { SettingsProjectScope, SettingsProjectScopeLabel } from "./SettingsProjectScope"
@@ -101,6 +110,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   const [editingOwner, setEditingOwner] = createSignal<ReturnType<typeof currentProjectConfigRequestOptions> | null>(
     null,
   )
+  const [initialFieldValues, setInitialFieldValues] = createSignal<ChannelFields>({})
   const [fieldValues, setFieldValues] = createSignal<ChannelFields>({})
   const [notice, setNotice] = createSignal<ChannelNotice | null>(null)
   const [noticeTone, setNoticeTone] = createSignal<ChannelNoticeTone>("success")
@@ -197,6 +207,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   const publicUrl = createMemo(() => configuredPublicUrl(appStore.config))
   const [publicUrlDraft, setPublicUrlDraft] = createSignal<string>()
   const localPublicUrl = () => publicUrlDraft() ?? publicUrl()
+  const publicUrlDirty = createMemo(() => isPublicUrlDraftDirty(localPublicUrl(), publicUrl()))
   const [publicUrlInvalid, setPublicUrlInvalid] = createSignal(false)
   const channelEdits = createRevision()
   let publicUrlEditRevision = 0
@@ -207,6 +218,10 @@ export default function ChannelsPanel(props: { directory: string }) {
       ? channels().find((c) => c.id === editingID()) ?? null
       : null,
   )
+  const channelDraftDirty = createMemo(() => {
+    const entry = editingEntry()
+    return entry ? isChannelFieldsDraftDirty(entry.fields, fieldValues(), initialFieldValues()) : false
+  })
   createEffect(() => {
     const identity = currentScopeIdentity()
     if (identity === scopeIdentity) return
@@ -251,6 +266,7 @@ export default function ChannelsPanel(props: { directory: string }) {
         initial[field.key] = existing != null ? String(existing) : ""
       }
     }
+    setInitialFieldValues({ ...initial })
     setFieldValues(initial)
     setEditingOwner(currentProjectConfigRequestOptions())
     setEditingID(channelID)
@@ -267,6 +283,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   function closeEditWithoutInvalidation() {
     setEditingID(null)
     setEditingOwner(null)
+    setInitialFieldValues({})
     setFieldValues({})
   }
 
@@ -323,7 +340,7 @@ export default function ChannelsPanel(props: { directory: string }) {
       closeEdit()
       return
     }
-    if (savePending("channel", entry.id)) return
+    if (savePending("channel", entry.id) || !channelDraftDirty()) return
     const values: ChannelFields = {}
     const currentValues = fieldValues()
     for (const field of entry.fields) {
@@ -372,8 +389,8 @@ export default function ChannelsPanel(props: { directory: string }) {
     }
   }
 
-  function validatePublicUrl(input: HTMLInputElement): boolean {
-    const valid = input.checkValidity()
+  function validatePublicUrl(value = localPublicUrl()): boolean {
+    const valid = isValidPublicUrl(value)
     setPublicUrlInvalid(!valid)
     return valid
   }
@@ -387,8 +404,8 @@ export default function ChannelsPanel(props: { directory: string }) {
 
   async function handleSavePublicUrl() {
     const input = publicUrlInput
-    if (!configurationReady() || !input || savePending("public-url")) return
-    if (!validatePublicUrl(input)) {
+    if (!configurationReady() || !input || savePending("public-url") || !publicUrlDirty()) return
+    if (!validatePublicUrl(localPublicUrl())) {
       if (noticeFormIdentity() === "public-url") clearNotice()
       input.focus({ preventScroll: true })
       return
@@ -562,7 +579,11 @@ export default function ChannelsPanel(props: { directory: string }) {
                       publicUrlInput = input
                     }}
                     type="url"
-                    pattern="[Hh][Tt][Tt][Pp][Ss]?://.+"
+                    data-ui="channel-public-url-input"
+                    spellcheck={false}
+                    autocomplete="off"
+                    autocapitalize="off"
+                    readOnly={savePending("public-url")}
                     aria-label={t("channel.public_url")}
                     placeholder="https://opencorvus.example.com"
                     value={localPublicUrl()}
@@ -573,7 +594,26 @@ export default function ChannelsPanel(props: { directory: string }) {
                       if (noticeFormIdentity() === "public-url") clearNotice()
                       setPublicUrlDraft(value === publicUrl() && !savePending("public-url") ? undefined : value)
                     }}
-                    onBlur={(e) => validatePublicUrl(e.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (isFormSubmitShortcut(event, false)) {
+                        event.preventDefault()
+                        void handleSavePublicUrl()
+                        return
+                      }
+                      if (savePending("public-url") || publicUrlDirty() || publicUrlInvalid()) {
+                        handleInlineFormEscape(
+                          event,
+                          () => {
+                            publicUrlEditRevision++
+                            setPublicUrlDraft(undefined)
+                            setPublicUrlInvalid(false)
+                            if (noticeFormIdentity() === "public-url") clearNotice()
+                          },
+                          savePending("public-url"),
+                        )
+                      }
+                    }}
+                    onBlur={(e) => validatePublicUrl(e.currentTarget.value)}
                   />
                   <Show when={publicUrlInvalid()}>
                     <TextField.ErrorMessage role="alert">{t("channel.public_url_invalid")}</TextField.ErrorMessage>
@@ -583,11 +623,12 @@ export default function ChannelsPanel(props: { directory: string }) {
                   <Button
                     type="button"
                     class="channel-public-url-save"
+                    data-ui="channel-public-url-save"
                     variant="solid"
                     size="md"
                     tone="accent"
                     onClick={handleSavePublicUrl}
-                    aria-disabled={savePending("public-url") || undefined}
+                    disabled={savePending("public-url") || !publicUrlDirty()}
                     aria-busy={savePending("public-url") || undefined}
                   >
                     {t(savePending("public-url") ? "common.saving" : "common.save")}
@@ -660,6 +701,8 @@ export default function ChannelsPanel(props: { directory: string }) {
                             variant="outline"
                             size="sm"
                             tone="neutral"
+                            data-ui="channel-edit-button"
+                            data-channel-id={item.id}
                             title={t("channel.edit_title", { name: item.name })}
                             aria-label={t("channel.edit_title", { name: item.name })}
                             disabled={!configurationReady()}
@@ -680,6 +723,7 @@ export default function ChannelsPanel(props: { directory: string }) {
 
       <Dialog
         open={editingEntry() !== null}
+        backdropClose={!editingEntry() || !savePending("channel", editingEntry()!.id)}
         title={
           <Show when={editingEntry()}>
             {(entry) => (
@@ -717,8 +761,10 @@ export default function ChannelsPanel(props: { directory: string }) {
                   variant="solid"
                   size="md"
                   tone="accent"
+                  data-ui="channel-edit-save"
                   onClick={handleSaveChannel}
-                  disabled={savePending("channel", entry().id)}
+                  disabled={savePending("channel", entry().id) || !channelDraftDirty()}
+                  aria-busy={savePending("channel", entry().id) || undefined}
                 >
                   {savePending("channel", entry().id) ? t("common.saving") : t("common.save")}
                 </Button>
@@ -768,6 +814,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                         <Switch
                           name={name}
                           checked={currentVal() !== false}
+                          disabled={savePending("channel", entry().id)}
                           onChange={(checked) => handleFieldChange(field.key, checked)}
                         >
                           {t(field.labelKey)}
@@ -787,6 +834,12 @@ export default function ChannelsPanel(props: { directory: string }) {
                       <TextField.Input
                         type={inputType}
                         name={name}
+                        data-ui="channel-field-input"
+                        data-field-key={field.key}
+                        spellcheck={false}
+                        autocomplete="off"
+                        autocapitalize="off"
+                        readOnly={savePending("channel", entry().id)}
                         value={String(currentVal() ?? "")}
                         placeholder={
                           field.placeholder?.kind === "hint"
@@ -794,6 +847,13 @@ export default function ChannelsPanel(props: { directory: string }) {
                             : (field.placeholder?.value ?? "")
                         }
                         onInput={(e) => handleFieldChange(field.key, e.currentTarget.value)}
+                        onKeyDown={(event) => {
+                          if (!isFormSubmitShortcut(event, false)) return
+                          event.preventDefault()
+                          if (channelDraftDirty() && !savePending("channel", entry().id)) {
+                            void handleSaveChannel()
+                          }
+                        }}
                       />
                     </TextField.Root>
                   )

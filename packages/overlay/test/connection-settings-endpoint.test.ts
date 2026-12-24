@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { apiUrl, captureApiAuthority, configure, getServerUrl } from "../src/services/api-state"
-import { saveConnectionSettings } from "../src/services/connection-settings"
+import {
+  canSaveServerConnection,
+  isServerConnectionDraftDirty,
+  saveConnectionSettings,
+} from "../src/services/connection-settings"
 import { syncLocalServerUrl } from "../src/services/connection"
 import { mergeBrowserOverlaySettings } from "../src/services/overlay-settings-storage"
 import { activeProjectDirectory, setProjectDirectoryContext } from "../src/services/project-directory"
@@ -161,4 +165,33 @@ test("an invalid proposed address returns the existing named validation error", 
   await start("http://local.example:40212")
   await expect(save("http://local.example:40212/#fragment"))
     .rejects.toMatchObject({ name: "ServerBaseUrlError", reason: "fragment" })
+})
+
+test("server connection draft dirty check tracks real edits and disconnected reconnect readiness", () => {
+  const saved = { serverUrl: "http://127.0.0.1:7878", username: "opencorvus", password: "" }
+  expect(isServerConnectionDraftDirty({ ...saved }, saved)).toBe(false)
+  expect(isServerConnectionDraftDirty({ ...saved, serverUrl: "  http://127.0.0.1:7878  ", username: " opencorvus " }, saved)).toBe(false)
+  expect(isServerConnectionDraftDirty({ ...saved, serverUrl: "http://127.0.0.1:9090" }, saved)).toBe(true)
+  expect(isServerConnectionDraftDirty({ ...saved, username: "admin" }, saved)).toBe(true)
+  expect(isServerConnectionDraftDirty({ ...saved, password: "secret" }, saved)).toBe(true)
+
+  expect(canSaveServerConnection(saved, saved, true, false)).toBe(false)
+  expect(canSaveServerConnection({ ...saved, serverUrl: "http://127.0.0.1:9090" }, saved, true, false)).toBe(true)
+  expect(canSaveServerConnection(saved, saved, false, false)).toBe(true)
+  expect(canSaveServerConnection({ ...saved, serverUrl: "http://127.0.0.1:9090" }, saved, true, true)).toBe(false)
+})
+
+test("saveConnectionSettings trims surrounding whitespace on serverUrl and username", async () => {
+  const persisted = await start("http://127.0.0.1:7878", "tauri")
+  const receipt = await saveConnectionSettings({
+    serverUrl: "  http://127.0.0.1:9080/owned/  ",
+    username: "  alice  ",
+    password: "secret",
+  })
+  expect(receipt.serverUrl).toBe("http://127.0.0.1:9080/owned/")
+  expect(persisted()).toMatchObject({
+    serverUrl: "http://127.0.0.1:9080/owned/",
+    username: "alice",
+    password: "secret",
+  })
 })

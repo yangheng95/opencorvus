@@ -1,4 +1,4 @@
-import { isImeKeyboardEvent } from "../utils/keyboard"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { createMemo, For, Show } from "solid-js"
 import { searchMatchKey } from "../utils/workspace-search-filter"
 import { highlightLineSegments, windowHighlightSegments, workspaceMatchCount } from "../services/workspace-search"
@@ -18,10 +18,10 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
     includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen, loading, replacing,
-    errorSummary, errorDetails, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
+    errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
-    stepSearchHistory, focusMatchByOffset, preview, previewLines, previewError, executeReplaceForPaths,
+    stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
     replaceAllVisible, summaryText,
   } = createWorkspaceSearchModel(props)
 
@@ -58,8 +58,18 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             <SearchField
               class="workspace-search-panel__query"
               clearable
+              invalid={Boolean(regexError())}
               size="sm"
+              spellcheck={false}
+              autocomplete="off"
+              autocapitalize="off"
+              inputRef={(el) => {
+                refs.searchInput = el
+              }}
               inputDataUI="workspace-search-input"
+              clearDataUI="workspace-search-clear"
+              ariaKeyShortcuts={visibleGroups().length > 0 ? "ArrowUp ArrowDown" : undefined}
+              resultFocusTarget={matchNavigation.resultFocusTarget}
               value={query()}
               placeholder={t("workspace_search.placeholder")}
               onValueChange={(value) => {
@@ -68,19 +78,14 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               }}
               onSubmit={() => void runSearch(true)}
               onKeyDown={(event) => {
-                if (event.altKey && event.key === "ArrowUp") {
+                if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowUp") {
                   event.preventDefault()
                   stepSearchHistory(1)
                   return
                 }
-                if (event.altKey && event.key === "ArrowDown") {
+                if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowDown") {
                   event.preventDefault()
                   stepSearchHistory(-1)
-                  return
-                }
-                if (event.key === "ArrowDown" && !event.altKey && visibleGroups().length > 0) {
-                  event.preventDefault()
-                  focusMatchByOffset(null, "first")
                 }
               }}
             />
@@ -148,14 +153,25 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               <TextField.Root size="sm" class="workspace-search-panel__replace-input">
                 <TextField.Input
                   data-ui="workspace-search-replace-input"
+                  spellcheck={false}
+                  autocomplete="off"
+                  autocapitalize="off"
                   value={replaceText()}
                   placeholder={t("workspace_search.replace_placeholder")}
                   aria-label={t("workspace_search.replace_placeholder")}
                   disabled={replacing() || loading()}
                   onInput={(event) => setReplaceText(event.currentTarget.value)}
                   onKeyDown={(event) => {
-                    if (isImeKeyboardEvent(event)) return
-                    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    if (isPlainEscapeKey(event)) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      if (!replacing()) {
+                        setReplaceOpen(false)
+                        queueMicrotask(() => refs.searchInput?.focus())
+                      }
+                      return
+                    }
+                    if (isFormSubmitShortcut(event, true)) {
                       event.preventDefault()
                       void replaceAllVisible()
                     }
@@ -198,13 +214,22 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               <TextField.Root size="sm" class="workspace-search-panel__glob-input">
                 <TextField.Input
                   data-ui="workspace-search-glob"
+                  spellcheck={false}
+                  autocomplete="off"
+                  autocapitalize="off"
                   value={includeGlob()}
                   placeholder={t("workspace_search.include_placeholder")}
                   aria-label={t("workspace_search.include_label")}
                   onInput={(event) => setIncludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
-                    if (isImeKeyboardEvent(event)) return
-                    if (event.key === "Enter") {
+                    if (isPlainEscapeKey(event)) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setFiltersOpen(false)
+                      queueMicrotask(() => refs.searchInput?.focus())
+                      return
+                    }
+                    if (isFormSubmitShortcut(event, false)) {
                       event.preventDefault()
                       void runSearch(true)
                     }
@@ -214,13 +239,22 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               <TextField.Root size="sm" class="workspace-search-panel__glob-input">
                 <TextField.Input
                   data-ui="workspace-search-exclude-glob"
+                  spellcheck={false}
+                  autocomplete="off"
+                  autocapitalize="off"
                   value={excludeGlob()}
                   placeholder={t("workspace_search.exclude_placeholder")}
                   aria-label={t("workspace_search.exclude_label")}
                   onInput={(event) => setExcludeGlob(event.currentTarget.value)}
                   onKeyDown={(event) => {
-                    if (isImeKeyboardEvent(event)) return
-                    if (event.key === "Enter") {
+                    if (isPlainEscapeKey(event)) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setFiltersOpen(false)
+                      queueMicrotask(() => refs.searchInput?.focus())
+                      return
+                    }
+                    if (isFormSubmitShortcut(event, false)) {
                       event.preventDefault()
                       void runSearch(true)
                     }
@@ -244,7 +278,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </div>
           </Show>
 
-          <Show when={hasQuery() && !errorSummary()}>
+          <Show when={hasQuery() && !errorSummary() && !regexError()}>
             <div class="workspace-search-panel__meta">
               <span class="workspace-search-panel__summary" role="status" aria-live="polite">
                 {loading() ? t("common.loading") : summaryText()}
@@ -312,12 +346,31 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         </header>
 
         <div class="workspace-search-panel__body">
+          <Show when={resultsCopy.failure()}>
+            {(failure) => (
+              <div class="workspace-search-panel__feedback" data-ui="workspace-search-copy-error">
+                <Feedback tone="error" details={failure().details}>
+                  {failure().message}
+                </Feedback>
+              </div>
+            )}
+          </Show>
           <Show when={previewError()}>{feedback => <Feedback tone="error" details={feedback().details}>{feedback().message}</Feedback>}</Show>
           <Show when={replaceFeedback()}>
             {(feedback) => (
               <div class="workspace-search-panel__feedback" data-ui="workspace-search-replace-feedback">
                 <Feedback tone={feedback().tone} details={feedback().details}>
                   {feedback().message}
+                </Feedback>
+              </div>
+            )}
+          </Show>
+
+          <Show when={regexError()}>
+            {(details) => (
+              <div class="workspace-search-panel__feedback" data-ui="workspace-search-regex-error">
+                <Feedback tone="error" details={details()}>
+                  {t("workspace_search.invalid_regex")}
                 </Feedback>
               </div>
             )}
@@ -334,9 +387,12 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                     variant="outline"
                     size="sm"
                     tone="neutral"
+                    data-ui="workspace-search-retry"
+                    disabled={loading()}
+                    aria-busy={loading() || undefined}
                     onClick={() => void runSearch(true)}
                   >
-                    {t("common.retry")}
+                    {t(loading() ? "common.retrying" : "common.retry")}
                   </Button>
                 }
               >
@@ -381,7 +437,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             }
           >
             <Show
-              when={!loading() && !errorSummary() && visibleGroups().length === 0}
+              when={!loading() && !errorSummary() && !regexError() && visibleGroups().length === 0}
               fallback={
                 <div
                   ref={(el) => {
@@ -478,22 +534,9 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                         class="workspace-search-match"
                                         data-ui="workspace-search-match"
                                         title={`${match.path}:${match.lineNumber}`}
+                                        aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End Escape"
                                         onClick={(event) => openMatch(match, event.altKey)}
-                                        onKeyDown={(event) => {
-                                          if (event.key === "ArrowDown") {
-                                            event.preventDefault()
-                                            focusMatchByOffset(event.currentTarget, 1)
-                                          } else if (event.key === "ArrowUp") {
-                                            event.preventDefault()
-                                            focusMatchByOffset(event.currentTarget, -1)
-                                          } else if (event.key === "Home") {
-                                            event.preventDefault()
-                                            focusMatchByOffset(event.currentTarget, "first")
-                                          } else if (event.key === "End") {
-                                            event.preventDefault()
-                                            focusMatchByOffset(event.currentTarget, "last")
-                                          }
-                                        }}
+                                        onKeyDown={matchNavigation.handleResultKeyDown}
                                       >
                                         <span class="workspace-search-match__line">
                                           {match.lineNumber}

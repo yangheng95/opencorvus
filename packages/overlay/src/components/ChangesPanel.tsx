@@ -17,6 +17,8 @@ import {
 import { VcsCommitForm } from "./VcsCommitForm"
 import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
+import { isValidGitBranchName } from "../utils/git"
+import { guardImeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../utils/keyboard"
 import {
   changeGroupsRevisionKey,
   currentChangeGroups,
@@ -36,7 +38,7 @@ import { FileChangesView } from "./FileChangesView"
 import { ApiError, captureApiAuthority } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
 import { activeProjectDirectory } from "../services/project-directory"
-import { reviewPanelSessionRequestID } from "../services/review-focus"
+import { reviewPanelSessionRequestID, setActiveReviewTabBadge } from "../services/review-focus"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -88,6 +90,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   onCleanup(() => {
     branchAbortController?.abort()
     branchAbortController = undefined
+    setActiveReviewTabBadge(undefined)
   })
 
   const selectScope = (next: ReviewScopeMode) => {
@@ -218,6 +221,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return resolved?.scopeKey === vcsScopeKey() ? resolved.status : undefined
   })
 
+  createEffect(() => {
+    const mode = scopeMode()
+    if (mode === "session") {
+      setActiveReviewTabBadge(undefined)
+      return
+    }
+    if (!panelActive()) return
+    const directory = projectDirectory()
+    const scopeKey = vcsScopeKey()
+    if (!directory || !scopeKey || resolvedVcsGroups.error) return
+    const resolved = resolvedVcsGroups.latest
+    if (!resolved || resolved.scopeKey !== scopeKey) return
+    const count = new Set(resolved.groups.flatMap((group) => group.changes.map((change) => change.file))).size
+    setActiveReviewTabBadge({
+      authorityRevision: captureApiAuthority().revision,
+      selectEpoch: boardStore.selectEpoch,
+      directory,
+      scope: mode,
+      count,
+    })
+  })
+
   const git = createVcsCommitController({
     directory: projectDirectory,
     blocked: () => writing() || switchingBranch(),
@@ -266,6 +291,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
             ? "git_review.stash_changed" : "git_review.file_changed"), details: conflict.data?.target })
         } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "nothing_to_commit") {
           setBranchFeedback({ tone: "error", message: t("git_review.nothing_to_stash") })
+        } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "invalid_branch") {
+          setBranchFeedback({ tone: "error", message: t("git_review.invalid_branch") })
         } else setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
       }
       return false
@@ -438,6 +465,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 onOpenChange={(open) => {
                   setBranchMenuOpen(open)
                   if (open) void fetchBranches()
+                  else setBranchName("")
                 }}
               >
                 <DropdownMenu.Trigger
@@ -455,21 +483,42 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content class="right-dock-menu changes-branch-menu" data-ui="changes-branch-menu">
-                    <form class="git-form" onKeyDown={event => event.stopPropagation()} onSubmit={async event => {
+                    <form
+                      class="git-form"
+                      onKeyDown={(event) => {
+                        if (guardImeFormEnter(event)) {
+                          event.stopPropagation()
+                          return
+                        }
+                        if (isPlainEscapeKey(event) && branchName()) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          setBranchName("")
+                          return
+                        }
+                        if (shouldStopDropdownFormKeyDown(event)) event.stopPropagation()
+                      }}
+                      onSubmit={async (event) => {
                       event.preventDefault()
                       const name = branchName().trim()
-                      if (name && await runGit(dir => createVcsBranch(dir, { name }))) {
+                      if (isValidGitBranchName(name) && await runGit(dir => createVcsBranch(dir, { name }))) {
                         setBranchName("")
                         setBranchMenuOpen(false)
                         void fetchBranches()
                       }
                     }}>
-                      <input class="dock-input" data-ui="git-create-branch-input" value={branchName()}
+                      <input class="dock-input" data-ui="git-create-branch-input" spellcheck={false} autocomplete="off" autocapitalize="off" disabled={busy()} value={branchName()}
+                        aria-invalid={branchName().trim() && !isValidGitBranchName(branchName()) ? "true" : undefined}
                         onInput={event => setBranchName(event.currentTarget.value)}
                         aria-label={t("git_review.new_branch")} placeholder={t("git_review.new_branch")} />
                       <Button type="submit" size="sm" tone="neutral" variant="outline" data-ui="git-create-branch-submit"
-                        disabled={!branchName().trim() || busy()}>{t("git_review.create")}</Button>
+                        disabled={!isValidGitBranchName(branchName()) || busy()} aria-busy={busy() || undefined}>{t("git_review.create")}</Button>
                     </form>
+                    <Show when={branchName().trim() && !isValidGitBranchName(branchName())}>
+                      <div class="changes-branch-menu__status" data-tone="error" data-ui="git-create-branch-error" role="alert">
+                        <span>{t("git_review.invalid_branch")}</span>
+                      </div>
+                    </Show>
                     <div class="right-dock-menu-heading">{t("diff.branch.switch_title")}</div>
                     <Show
                       when={!branchesLoading()}
@@ -478,8 +527,29 @@ export function ChangesPanel(props: ChangesPanelProps) {
                       <Show
                         when={!branchesError()}
                         fallback={
-                          <div class="changes-branch-menu__status" data-tone="error">
+                          <div
+                            class="changes-branch-menu__status changes-branch-menu__status--action"
+                            data-tone="error"
+                            data-ui="changes-branch-error"
+                            role="alert"
+                            title={branchesError() ?? undefined}
+                          >
                             <span>{t("diff.branch.load_failed")}</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              tone="neutral"
+                              data-ui="changes-branch-retry"
+                              disabled={branchesLoading() || busy()}
+                              aria-busy={branchesLoading() || undefined}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void fetchBranches()
+                              }}
+                            >
+                              {t(branchesLoading() ? "common.retrying" : "common.retry")}
+                            </Button>
                           </div>
                         }
                       >
@@ -551,6 +621,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               tone="neutral"
               data-ui="changes-vcs-refresh"
               disabled={resolvedVcsGroups.loading}
+              aria-busy={resolvedVcsGroups.loading || undefined}
               title={t("common.refresh")}
               aria-label={t("common.refresh")}
               onClick={() => setVcsRefreshToken((value) => value + 1)}
@@ -589,9 +660,10 @@ export function ChangesPanel(props: ChangesPanelProps) {
           class="changes-commit-drawer"
           data-ui="changes-commit-drawer"
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
+            if (event.defaultPrevented || !isPlainEscapeKey(event)) return
             event.preventDefault()
             event.stopPropagation()
+            if (git.busy()) return
             git.close()
             window.requestAnimationFrame(() => {
               if (commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
@@ -622,15 +694,20 @@ export function ChangesPanel(props: ChangesPanelProps) {
       <Show when={currentError() && !prerequisiteNotice()}>
         <Feedback
           tone="error"
+          data-ui="changes-load-error"
+          details={formatErrorDetails(currentError())}
           actions={
             <Button
               type="button"
               variant="outline"
               size="sm"
               tone="neutral"
+              data-ui="changes-load-retry"
+              disabled={isLoading()}
+              aria-busy={isLoading() || undefined}
               onClick={() => (scopeMode() === "session" ? refetchSession() : refetchVcs())}
             >
-              {t("common.retry")}
+              {t(isLoading() ? "common.retrying" : "common.retry")}
             </Button>
           }
         >

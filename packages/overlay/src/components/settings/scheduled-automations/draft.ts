@@ -2,9 +2,11 @@ import { createMemo, createSignal } from "solid-js"
 import { activeSessionID, rootTaskSessionID } from "../../../store/board"
 import {
   automationRecurrenceDefaults,
+  automationRecurrenceUpdate,
   buildAutomationRecurrence,
   browserTimeZone,
   parseAutomationRecurrence,
+  type AutomationRecurrenceInput,
   type AutomationRecurrencePreset,
   type AutomationWeekday,
 } from "../../../services/automation-recurrence"
@@ -27,6 +29,90 @@ import {
   type AutomationSuggestion,
   automationFailure,
 } from "./model"
+
+export interface AutomationEditDraftSnapshot {
+  name: string
+  prompt: string
+  scope: AutomationScope
+  sessionID: string
+  projectTargets: readonly AutomationProjectTarget[]
+  executionMode: AutomationExecutionMode
+  recurrence: AutomationRecurrenceInput
+  model?: { providerID: string; modelID: string }
+  reasoningEffort: string
+}
+
+function sameAutomationProjectTargets(
+  savedProjectIDs: readonly string[],
+  draftTargets: readonly AutomationProjectTarget[],
+): boolean {
+  if (savedProjectIDs.length !== draftTargets.length) return false
+  const savedKeys = new Set(savedProjectIDs.map((projectID) => projectTargetKey({ kind: "project", projectID })))
+  if (savedKeys.size !== draftTargets.length) return false
+  return draftTargets.every((target) => savedKeys.has(projectTargetKey(target)))
+}
+
+function isAutomationRecurrenceDirty(existing: string, draft: AutomationRecurrenceInput): boolean {
+  try {
+    return automationRecurrenceUpdate(existing, draft) !== undefined
+  } catch {
+    const previous = parseAutomationRecurrence(existing)
+    if (previous.preset !== draft.preset) return true
+    if (draft.preset === "custom") return (draft.customRule?.trim() ?? "") !== previous.customRule
+    return (
+      previous.startDate !== draft.startDate ||
+      previous.time !== draft.time ||
+      previous.timeZone !== draft.timeZone ||
+      (draft.preset === "weekly" && previous.weekday !== draft.weekday)
+    )
+  }
+}
+
+export function isAutomationEditDirty(
+  definition: Pick<
+    AutomationView,
+    "name" | "prompt" | "target" | "executionMode" | "recurrence" | "model" | "reasoningEffort"
+  >,
+  draft: AutomationEditDraftSnapshot,
+): boolean {
+  if (draft.name.trim() !== definition.name.trim()) return true
+  if (draft.prompt.trim() !== definition.prompt.trim()) return true
+  if (draft.scope !== definition.target.scope) return true
+  if (draft.scope === "session") {
+    const savedSessionID = definition.target.scope === "session" ? definition.target.sessionId.trim() : ""
+    if (draft.sessionID.trim() !== savedSessionID) return true
+  } else if (draft.scope === "project") {
+    const savedProjectIDs = definition.target.scope === "project" ? definition.target.projectIds : []
+    if (!sameAutomationProjectTargets(savedProjectIDs, draft.projectTargets)) return true
+  }
+  const effectiveDraftMode: AutomationExecutionMode = draft.scope === "session" ? "local" : draft.executionMode
+  const effectiveSavedMode: AutomationExecutionMode =
+    definition.target.scope === "session" ? "local" : (definition.executionMode ?? "local")
+  if (effectiveDraftMode !== effectiveSavedMode) return true
+  if ((draft.model?.providerID.trim() ?? "") !== (definition.model?.providerID.trim() ?? "")) return true
+  if ((draft.model?.modelID.trim() ?? "") !== (definition.model?.modelID.trim() ?? "")) return true
+  if (draft.reasoningEffort.trim() !== (definition.reasoningEffort?.trim() ?? "")) return true
+  return isAutomationRecurrenceDirty(definition.recurrence, draft.recurrence)
+}
+
+export function canSubmitAutomationDraft(input: Readonly<{
+  busy: boolean
+  name: string
+  prompt: string
+  scope: AutomationScope
+  sessionTargetID: string
+  selectedProjectCount: number
+  preset: AutomationRecurrencePreset
+  advancedRule: string
+  dirty?: boolean
+}>): boolean {
+  if (input.dirty === false) return false
+  if (input.busy || !input.name.trim() || !input.prompt.trim()) return false
+  if (input.scope === "session" && !input.sessionTargetID.trim()) return false
+  if (input.scope === "project" && input.selectedProjectCount === 0) return false
+  if (input.preset === "custom" && !input.advancedRule.trim()) return false
+  return true
+}
 
 export function createAutomationDraft(options: {
   projects: () => NonNullable<AutomationProjectRead["projects"]>

@@ -1,8 +1,17 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
-import { loadEditableMissionDraft, MissionDraftEditUnconfirmedError, type MissionDraftEditInput, type MissionRecord } from "../services/mission"
+import {
+  canSaveMissionDraftEdit,
+  isMissionDraftEditDirty,
+  loadEditableMissionDraft,
+  MISSION_DRAFT_MAX_LENGTH,
+  MissionDraftEditUnconfirmedError,
+  type MissionDraftEditInput,
+  type MissionRecord,
+} from "../services/mission"
 import { t } from "../utils/i18n"
+import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
@@ -70,8 +79,14 @@ export function MissionDraftEditDialog(props: {
     const current = savedReview()
     return current?.kind === "confirmed" ? current.text : props.target?.expectedRequest
   }
-  const saveDisabled = () => saving() || connectionChanged() || requiresReview() ||
-    !request().trim() || request().trim().length > 32000
+  const saveDisabled = () =>
+    !canSaveMissionDraftEdit({
+      request: request(),
+      expectedRequest: expectedRequest(),
+      saving: saving(),
+      connectionChanged: connectionChanged(),
+      requiresReview: requiresReview(),
+    })
 
   createEffect(
     on(
@@ -139,7 +154,7 @@ export function MissionDraftEditDialog(props: {
   const close = () => {
     if (saving()) return
     if (leaving()) return keepEditing()
-    if (request() === expectedRequest()) return props.onClose()
+    if (!isMissionDraftEditDirty(request(), expectedRequest())) return props.onClose()
     setLeaving(true)
     queueMicrotask(() => {
       leaveFeedback?.scrollIntoView({ block: "nearest" })
@@ -215,7 +230,9 @@ export function MissionDraftEditDialog(props: {
             variant="solid"
             size="md"
             tone="accent"
+            data-ui="mission-draft-edit-submit"
             disabled={saveDisabled()}
+            aria-busy={saving() || undefined}
           >
             {saving() ? t("common.saving") : t("mission_board.edit.save")}
           </Button>
@@ -225,6 +242,10 @@ export function MissionDraftEditDialog(props: {
       <form
         id="missionDraftEditForm"
         class="mission-create-form"
+        noValidate
+        onKeyDown={(event) => {
+          guardImeFormEnter(event)
+        }}
         onSubmit={(event) => void submit(event)}
         onInput={() => setLeaving(false)}
       >
@@ -247,10 +268,16 @@ export function MissionDraftEditDialog(props: {
             value={request()}
             rows={8}
             maxLines={14}
-            maxlength={32000}
+            maxlength={MISSION_DRAFT_MAX_LENGTH}
             required
             disabled={saving()}
             onInput={(event) => setRequest(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (isFormSubmitShortcut(event, true) && !saveDisabled()) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
           />
         </TextField.Root>
         <Show when={connectionChanged()}>

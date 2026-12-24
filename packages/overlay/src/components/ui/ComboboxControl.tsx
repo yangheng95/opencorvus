@@ -1,11 +1,14 @@
 import * as Combobox from "@kobalte/core/combobox"
 import { createEffect, Show, splitProps, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
+import { isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
 import { Icon, type IconName } from "./Icon"
+import { Button } from "./Button"
 import { ResolvedSlot } from "./ResolvedSlot"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
+import { resolveComboboxFocusedKey } from "./combobox-focus"
 
 type ComboboxDataAttributes = Record<string, string | undefined>
 type ComboboxFilter<T> = "startsWith" | "endsWith" | "contains" | ((option: T, inputValue: string) => boolean)
@@ -47,9 +50,13 @@ export interface ComboboxControlProps<T extends object> {
   disabled?: boolean
   inputTitle?: string
   inputDataUI?: string
+  spellcheck?: boolean
   leadingIcon?: IconName
+  clearable?: boolean
+  clearDataUI?: string
   onInputChange?: (value: string) => void
   preserveFocusedOptionOnInputChange?: (value: string) => boolean
+  loadingLeadingOptions?: boolean
   onInputKeyDown?: JSX.EventHandlerUnion<HTMLInputElement, KeyboardEvent>
   renderOptionPrefix?: (option: T) => JSX.Element | undefined
   renderOptionDescription?: (option: T) => JSX.Element | undefined
@@ -74,13 +81,55 @@ function PersistentComboboxInput(props: JSX.InputHTMLAttributes<HTMLInputElement
   )
 }
 
+const COMBOBOX_NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"])
+
+function ComboboxClearButton(props: {
+  disabled?: boolean
+  dataUI?: string
+  onClear?: () => void
+}): JSX.Element {
+  const context = Combobox.useComboboxContext()
+  return (
+    <Show when={Boolean(context.inputValue())}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        tone="neutral"
+        data-chrome="icon-action"
+        data-ui={props.dataUI}
+        disabled={props.disabled}
+        title={t("common.clear")}
+        aria-label={t("common.clear")}
+        onClick={() => {
+          context.setInputValue("")
+          props.onClear?.()
+        }}
+      >
+        <Icon name="close" size="compact" />
+      </Button>
+    </Show>
+  )
+}
+
 function ComboboxFocus(props: {
   options: readonly object[]
+  loadingLeadingOptions?: boolean
   takeRetainedOption: (value: string | undefined) => string | undefined
+  registerResetProvisional: (reset: () => void) => void
 }): null {
   const context = Combobox.useComboboxContext()
+  let provisionalAutoFocusKey: string | null = null
+  props.registerResetProvisional(() => {
+    provisionalAutoFocusKey = null
+  })
   createEffect(() => {
-    if (!context.isOpen()) return
+    const isOpen = context.isOpen()
+    void props.loadingLeadingOptions
+    if (!isOpen) {
+      provisionalAutoFocusKey = null
+      return
+    }
     void props.options
     const inputValue = context.inputValue()
     queueMicrotask(() => {
@@ -90,9 +139,20 @@ function ComboboxFocus(props: {
       const collection = listState.collection()
       const selectionManager = listState.selectionManager()
       const focusedKey = selectionManager.focusedKey()
-      if (focusedKey != null && collection.getItem(focusedKey)) return
-      selectionManager.setFocused(true)
-      selectionManager.setFocusedKey(retainedKey != null && collection.getItem(retainedKey) ? retainedKey : collection.getFirstKey())
+      const decision = resolveComboboxFocusedKey({
+        focusedKey: focusedKey == null ? null : String(focusedKey),
+        hasFocusedItem: focusedKey != null && Boolean(collection.getItem(focusedKey)),
+        firstKey: collection.getFirstKey() == null ? null : String(collection.getFirstKey()),
+        retainedKey,
+        hasRetainedItem: retainedKey != null && Boolean(collection.getItem(retainedKey)),
+        provisionalAutoFocusKey,
+        loadingLeadingOptions: Boolean(props.loadingLeadingOptions),
+      })
+      provisionalAutoFocusKey = decision.nextProvisionalAutoFocusKey
+      if (decision.nextFocusedKey !== undefined) {
+        selectionManager.setFocused(true)
+        selectionManager.setFocusedKey(decision.nextFocusedKey)
+      }
     })
   })
   return null
@@ -112,6 +172,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
   let comboboxContext: ReturnType<typeof Combobox.useComboboxContext> | undefined
   let input: HTMLInputElement | undefined
   let retainedOption: { value: string; key: string } | undefined
+  let resetProvisionalFocus: (() => void) | undefined
   const popup = () => props.presentation === "popup"
   const textFieldControl = useTextFieldControlProps()
   const popupClass = (base: string, extra?: string) => (popup() ? [base, extra].filter(Boolean).join(" ") : extra)
@@ -267,7 +328,14 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
       itemComponent={ComboboxControlItem}
     >
       <ComboboxContextBridge />
-      <ComboboxFocus options={props.options} takeRetainedOption={takeRetainedOption} />
+      <ComboboxFocus
+        options={props.options}
+        loadingLeadingOptions={props.loadingLeadingOptions}
+        takeRetainedOption={takeRetainedOption}
+        registerResetProvisional={(reset) => {
+          resetProvisionalFocus = reset
+        }}
+      />
       <Combobox.Control class={controlClass()}>
         <Show when={props.leadingIcon ?? (popup() ? "search" : undefined)}>
           {(icon) => (
@@ -288,6 +356,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
           class={inputClass()}
           title={props.inputTitle}
           data-ui={props.inputDataUI}
+          spellcheck={props.spellcheck}
           aria-label={props.ariaLabel}
           aria-describedby={props.ariaDescribedBy ?? textFieldControl.describedBy()}
           aria-invalid={textFieldControl.invalid() ? "true" : undefined}
@@ -296,11 +365,25 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
             if (popup()) event.currentTarget.select()
           }}
           onKeyDown={(event) => {
+            if (COMBOBOX_NAVIGATION_KEYS.has(event.key)) resetProvisionalFocus?.()
+            if (
+              props.clearable &&
+              !props.disabled &&
+              !popup() &&
+              isPlainEscapeKey(event) &&
+              resolveClearableSearchEscape(comboboxContext?.inputValue() ?? "") === "clear"
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+              comboboxContext?.setInputValue("")
+              props.onInputChange?.("")
+              return
+            }
             const wasOpen = comboboxContext?.isOpen()
             const handler = props.onInputKeyDown
             if (typeof handler === "function") handler(event)
             else if (handler) handler[0](handler[1], event)
-            if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+            if (isPlainEscapeKey(event) && !event.defaultPrevented) {
               if (wasOpen) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -313,6 +396,16 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
             }
           }}
         />
+        <Show when={props.clearable}>
+          <ComboboxClearButton
+            disabled={props.disabled}
+            dataUI={props.clearDataUI}
+            onClear={() => {
+              props.onInputChange?.("")
+              input?.focus()
+            }}
+          />
+        </Show>
         <Show when={popup()}>
           <Combobox.Trigger class="oc-combobox-trigger">
             <Icon name="chevron-down" size="compact" />

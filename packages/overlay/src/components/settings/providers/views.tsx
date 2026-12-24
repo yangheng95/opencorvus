@@ -1,6 +1,7 @@
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { formatNumber, t, tc } from "../../../utils/i18n"
+import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { appStore } from "../../../store/app"
 import { PROVIDER_ENCODINGS, validateProviderFormApi } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
@@ -132,8 +133,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
     providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog, retryProviderInfo,
     handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formEnvKey,
-    formApiKey, formModels, modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiInvalid,
-    transportError, startAdd, startEdit, formProviderId,
+    formApiKey, formModels, modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiErrorKey, apiInvalid,
+    formDirty, transportError, startAdd, startEdit, formProviderId,
     handleDiscoverModels, handleSave, apiKeyPlaceholder, handleDelete, closeProviderForm, providerEntries,
     catalogEntries, filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch,
     configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
@@ -141,6 +142,13 @@ export function ProvidersView(props: { controller: ProvidersController }) {
   const authLabel = (id: string) => id === GOOGLE_AI_PLAN
     ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
     : t("llm.auth_connect")
+  const canSubmitProviderForm = () =>
+    !saving() &&
+    Boolean(formProviderId()) &&
+    formApiValidation().ok &&
+    !transportError() &&
+    !modelLimitError() &&
+    (!editing() || formDirty())
 
   return (
     <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
@@ -672,7 +680,23 @@ export function ProvidersView(props: { controller: ProvidersController }) {
             class="provider-add-card"
             ref={(element) => { refs.providerForm = element }}
             aria-busy={saving() || undefined}
-            onKeyDown={(event) => handleInlineFormEscape(event, () => closeProviderForm(true), saving())}
+            onKeyDown={(event) => {
+              if (handleInlineFormEscape(event, () => closeProviderForm(true), saving())) return
+              const target = event.target
+              if (target instanceof HTMLTextAreaElement) {
+                if (isFormSubmitShortcut(event, true)) {
+                  event.preventDefault()
+                  if (canSubmitProviderForm()) void handleSave()
+                }
+                return
+              }
+              if (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "radio") {
+                if (isFormSubmitShortcut(event, false)) {
+                  event.preventDefault()
+                  if (canSubmitProviderForm()) void handleSave()
+                }
+              }
+            }}
           >
             <h4 class="provider-add-title oc-section-heading">
               {editing() ? t("provider.form.edit_title", { id: editing() ?? "" }) : t("provider.form.add_title")}
@@ -684,13 +708,16 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 disabled={saving()}
                 ref={(element) => { refs.providerFormApiInput = element }}
                 type="url"
+                spellcheck={false}
+                autocomplete="off"
+                data-ui="provider-form-api"
                 required={formApiValidation().changed}
                 placeholder={t("provider.form.api_placeholder", { value: "https://my-gateway.com/v1" })}
                 value={formApi()}
                 onInput={(e) => edit.api(e.currentTarget.value)}
               />
-              <Show when={apiInvalid()}>
-                <TextField.ErrorMessage>{t("provider.form.api_invalid")}</TextField.ErrorMessage>
+              <Show when={apiErrorKey()}>
+                {(key) => <TextField.ErrorMessage role="alert">{t(key())}</TextField.ErrorMessage>}
               </Show>
             </TextField.Root>
 
@@ -707,7 +734,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 <TextField.Input
                   disabled={saving()}
                   type="password"
+                  spellcheck={false}
                   autocomplete="off"
+                  data-ui="provider-form-api-key"
                   placeholder={apiKeyPlaceholder(editing() ?? undefined)}
                   value={formApiKey()}
                   onInput={(e) => edit.apiKey(e.currentTarget.value)}
@@ -730,6 +759,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                     <TextField.Input
                       disabled={saving()}
                       type="text"
+                      spellcheck={false}
+                      autocomplete="off"
+                      data-ui="provider-form-id"
                       placeholder={t("provider.form.id_placeholder", { value: "opentoken" })}
                       value={formId()}
                       onInput={(e) => edit.id(e.currentTarget.value)}
@@ -742,6 +774,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                   <TextField.Input
                     disabled={saving()}
                     type="text"
+                    data-ui="provider-form-name"
                     placeholder={t("provider.form.name_placeholder", { value: "OpenToken CN2" })}
                     value={formName()}
                     onInput={(e) => edit.name(e.currentTarget.value)}
@@ -753,6 +786,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                   <TextField.Input
                     disabled={saving()}
                     type="text"
+                    spellcheck={false}
+                    autocomplete="off"
+                    data-ui="provider-form-env"
                     placeholder={t("provider.form.env_placeholder", { value: "OPENTOKEN_API_KEY" })}
                     value={formEnvKey()}
                     onInput={(e) => edit.envKey(e.currentTarget.value)}
@@ -775,6 +811,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                   tone="neutral"
                   onClick={() => void handleDiscoverModels()}
                   disabled={saving() || discoveringModels() || !validateProviderFormApi(formApi()).ok}
+                  aria-busy={discoveringModels() || undefined}
                   data-testid="provider-discover-models"
                 >
                   <Icon name="refresh" />
@@ -787,6 +824,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 class="provider-models-textarea"
                 aria-labelledby={modelsLabelID}
                 rows={2}
+                spellcheck={false}
+                autocomplete="off"
+                data-ui="provider-form-models"
                 placeholder={t("provider.form.models_placeholder")}
                 value={formModels()}
                 onInput={(e) => edit.models(e.currentTarget.value)}
@@ -895,8 +935,10 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 variant="solid"
                 size="md"
                 tone="accent"
+                data-ui="provider-form-submit"
                 onClick={handleSave}
-                disabled={saving() || !formProviderId() || !formApiValidation().ok || !!transportError() || !!modelLimitError()}
+                disabled={!canSubmitProviderForm()}
+                aria-busy={saving() || undefined}
               >
                 {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
               </Button>

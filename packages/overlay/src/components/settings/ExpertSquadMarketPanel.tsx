@@ -1,6 +1,6 @@
 import { Feedback } from "../ui/Feedback"
 import { For, Show } from "solid-js"
-import { localeTag, t } from "../../utils/i18n"
+import { formatNumber, localeTag, t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import {
   expertSquadPublicMarketURL, expertSquadPublicPageURL, type ExpertSquadInstallationScope,
@@ -14,10 +14,10 @@ import { Dialog } from "../ui/Dialog"
 import { LinkButton } from "../ui/LinkButton"
 import { Icon } from "../ui/Icon"
 import { squadAgentVisual, squadMarkAccent, squadMonogram } from "../../utils/squad-visual"
-import { SearchField } from "../ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
-import { createMarketModel } from "./market-model"
+import { createMarketModel, isMarketEntryInstalledInScope } from "./market-model"
 
 export default function ExpertSquadMarketPanel() {
   const {
@@ -27,6 +27,17 @@ export default function ExpertSquadMarketPanel() {
     currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
     importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
   } = createMarketModel()
+
+  let gallerySearchInput: HTMLInputElement | undefined
+  let galleryElement: HTMLDivElement | undefined
+  const galleryNavigation = createSearchResultNavigation(
+    () => Array.from(galleryElement?.querySelectorAll<HTMLButtonElement>('[data-ui="expert-squad-market-preview"]:enabled') ?? []),
+    {
+      returnToSearch: () => gallerySearchInput,
+      pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
+      pageRow: (action) => action.closest<HTMLElement>(".expert-squad-market-card"),
+    },
+  )
 
   return (
     <SettingsPanel class="expert-squad-market-entry-panel">
@@ -116,8 +127,16 @@ export default function ExpertSquadMarketPanel() {
               clearable
               class="expert-squad-market-search"
               dataUI="expert-squad-market-search"
+              inputRef={(element) => {
+                gallerySearchInput = element
+              }}
+              inputDataUI="expert-squad-market-search-input"
+              clearDataUI="expert-squad-market-search-clear"
+              autocomplete="off"
               value={galleryQuery()}
               placeholder={t("expert_squad.market_search_placeholder")}
+              ariaKeyShortcuts={marketEntries().length > 0 ? "ArrowUp ArrowDown" : undefined}
+              resultFocusTarget={galleryNavigation.resultFocusTarget}
               onValueChange={setGalleryQuery}
             />
             <div class="expert-squad-market-filters" role="toolbar" aria-label={t("expert_squad.market_gallery_title")}>
@@ -150,10 +169,11 @@ export default function ExpertSquadMarketPanel() {
               </Show>
             }
           >
-            <div class="expert-squad-market-gallery" data-ui="expert-squad-market-gallery">
+            <div class="expert-squad-market-gallery" ref={galleryElement} data-ui="expert-squad-market-gallery">
               <For each={marketEntries()}>
               {(entry) => {
                 const installed = () => entry.installation_scopes.length > 0
+                const installedInTargetScope = () => isMarketEntryInstalledInScope(entry, installationScope())
                 const busy = () => busyAction() === `market:${entry.id}`
                 return (
                   <article class="expert-squad-market-card" data-installed={installed() ? "true" : "false"}>
@@ -196,21 +216,26 @@ export default function ExpertSquadMarketPanel() {
                           tone="neutral"
                           data-ui="expert-squad-market-preview"
                           data-squad-id={entry.id}
+                          aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
+                          onKeyDown={galleryNavigation.handleResultKeyDown}
                           onClick={(event) => openMarketPreview(entry, event.currentTarget)}
                         >
                           {t("expert_squad.market_details")}
                         </Button>
                         <Button
                           type="button"
-                          variant={installed() ? "outline" : "solid"}
+                          variant={installedInTargetScope() ? "outline" : "solid"}
                           size="sm"
-                          tone={installed() ? "neutral" : "accent"}
-                          disabled={!scopeAvailable() || busyAction() !== null}
+                          tone={installedInTargetScope() ? "neutral" : "accent"}
+                          data-ui="expert-squad-market-install"
+                          data-squad-id={entry.id}
+                          disabled={!scopeAvailable() || busyAction() !== null || installedInTargetScope()}
+                          aria-busy={busy() || undefined}
                           onClick={() => void installMarketEntry(entry)}
                         >
                           {busy()
                             ? t("expert_squad.installing")
-                            : installed()
+                            : installedInTargetScope()
                               ? t("expert_squad.market_installed")
                               : t("expert_squad.market_install")}
                         </Button>
@@ -230,6 +255,7 @@ export default function ExpertSquadMarketPanel() {
                   tone="neutral"
                   data-ui="expert-squad-market-load-more"
                   disabled={loadingMore()}
+                  aria-busy={loadingMore() || undefined}
                   onClick={() => void loadMoreMarketEntries()}
                 >
                   {loadingMore() ? t("common.loading") : t("expert_squad.market_load_more")}
@@ -276,6 +302,7 @@ export default function ExpertSquadMarketPanel() {
                 data-ui="expert-squad-import-folder"
                 onClick={() => void importFolder()}
                 disabled={!scopeAvailable() || getHostTransport().kind !== "tauri" || busyAction() !== null}
+                aria-busy={busyAction() === "import-folder" || undefined}
               >
                 {busyAction() === "import-folder"
                   ? t("expert_squad.local_installing")
@@ -296,6 +323,7 @@ export default function ExpertSquadMarketPanel() {
                 data-ui="expert-squad-import-archive"
                 onClick={openArchivePicker}
                 disabled={!scopeAvailable() || busyAction() !== null}
+                aria-busy={busyAction() === "import-archive" || undefined}
               >
                 {busyAction() === "import-archive"
                   ? t("expert_squad.local_installing")
@@ -370,10 +398,10 @@ export default function ExpertSquadMarketPanel() {
 
       <Show when={previewEntry()} keyed>
         {(entry) => {
-          const installed = () => {
-            const latest = marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace)
-            return (latest ?? entry).installation_scopes.length > 0
-          }
+          const latestEntry = () =>
+            marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace) ?? entry
+          const installed = () => latestEntry().installation_scopes.length > 0
+          const installedInTargetScope = () => isMarketEntryInstalledInScope(latestEntry(), installationScope())
           const busy = () => busyAction() === `market:${entry.id}`
           const detailState = () => currentPreviewDetail()
           return (
@@ -424,16 +452,16 @@ export default function ExpertSquadMarketPanel() {
                     </Button>
                     <Button
                       type="button"
-                      variant={installed() ? "outline" : "solid"}
+                      variant={installedInTargetScope() ? "outline" : "solid"}
                       size="md"
-                      tone={installed() ? "neutral" : "accent"}
+                      tone={installedInTargetScope() ? "neutral" : "accent"}
                       data-ui="expert-squad-market-preview-install"
-                      disabled={!scopeAvailable() || busyAction() !== null}
+                      disabled={!scopeAvailable() || busyAction() !== null || installedInTargetScope()}
                       onClick={() => void installMarketEntry(entry)}
                     >
                       {busy()
                         ? t("expert_squad.installing")
-                        : installed()
+                        : installedInTargetScope()
                           ? t("expert_squad.market_installed")
                           : t("expert_squad.market_install")}
                     </Button>
@@ -487,19 +515,19 @@ export default function ExpertSquadMarketPanel() {
                       <div class="expert-squad-market-preview__kpis">
                         <div class="expert-squad-market-preview__kpi">
                           <span>{t("expert_squad.market_preview_agents")}</span>
-                          <strong>{detail.agents.length}</strong>
+                          <strong>{formatNumber(detail.agents.length)}</strong>
                         </div>
                         <div class="expert-squad-market-preview__kpi">
                           <span>{t("expert_squad.market_preview_tools")}</span>
-                          <strong>{detail.tool_count}</strong>
+                          <strong>{formatNumber(detail.tool_count)}</strong>
                         </div>
                         <div class="expert-squad-market-preview__kpi">
                           <span>{t("expert_squad.market_preview_skills")}</span>
-                          <strong>{detail.skill_count}</strong>
+                          <strong>{formatNumber(detail.skill_count)}</strong>
                         </div>
                         <div class="expert-squad-market-preview__kpi">
                           <span>{t("expert_squad.market_preview_mcp")}</span>
-                          <strong>{detail.mcp_count}</strong>
+                          <strong>{formatNumber(detail.mcp_count)}</strong>
                         </div>
                       </div>
 

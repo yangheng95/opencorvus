@@ -101,6 +101,7 @@ export interface ScheduledAutomationsController {
   hasUnconfirmedRun: (id: string) => boolean
   showForm: Accessor<boolean>
   creating: Accessor<boolean>
+  editDirty: Accessor<boolean>
   displayedError: Accessor<AutomationError | null>
   initialLoadError: Accessor<AutomationError | null>
   feedbackRetryPending: Accessor<boolean>

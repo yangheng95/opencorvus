@@ -1,9 +1,13 @@
 import { createResource, createSignal, For, Show } from "solid-js"
 import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash } from "../services/meta"
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
+import { formatErrorDetails } from "../utils/error-details"
+import { formatGitTimestamp } from "../utils/git"
 import { localeTag, t } from "../utils/i18n"
+import { guardImeFormEnter, isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Checkbox } from "./ui/Checkbox"
+import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 
 export type GitMutation = (
@@ -43,16 +47,15 @@ export function GitDrawers(props: {
   }
   const canSave = () => !props.busy && canSaveVcsStash(props.status, include())
   const key = (kind: string) => drawer() === kind && JSON.stringify([props.directory, props.revision])
-  const [log] = createResource(
+  const [log, { refetch: refetchLog }] = createResource(
     () => key("history"),
     async () => ({ directory: props.directory, items: await loadVcsLog(props.directory) }),
   )
-  const [stashes] = createResource(
+  const [stashes, { refetch: refetchStashes }] = createResource(
     () => key("stash"),
     async () => ({ directory: props.directory, items: await loadVcsStashes(props.directory) }),
   )
-  const date = (stamp: string) =>
-    new Date(stamp).toLocaleString(localeTag(), { dateStyle: "medium", timeStyle: "short" })
+  const date = (stamp: string) => formatGitTimestamp(stamp, localeTag())
   const logItems = () => {
     const data = log.error ? undefined : log.latest
     return data?.directory === props.directory ? data.items : undefined
@@ -62,10 +65,16 @@ export function GitDrawers(props: {
     return data?.directory === props.directory ? data.items : undefined
   }
   const failed = () => (drawer() === "stash" ? stashes.error : log.error)
+  const drawerBusy = () => (drawer() === "stash" ? stashes.loading : log.loading)
   const loading = () =>
     drawer() === "stash"
       ? stashes.loading && stashItems() === undefined
       : log.loading && logItems() === undefined
+  const retryActiveDrawer = () => {
+    if (drawerBusy() || props.busy) return
+    if (drawer() === "stash") void refetchStashes()
+    else if (drawer() === "history") void refetchLog()
+  }
 
   return (
     <div class="git-drawers">
@@ -94,15 +103,23 @@ export function GitDrawers(props: {
         <div
           class="git-drawer-content"
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
+            if (event.defaultPrevented || !isPlainEscapeKey(event)) return
             event.preventDefault()
             event.stopPropagation()
+            if (props.busy) return
+            if (drawer() === "stash" && event.target === stashInputRef && message()) {
+              setMessage("")
+              return
+            }
             closeDrawerAndRestoreFocus()
           }}
         >
           <Show when={drawer() === "stash"}>
             <form
               class="git-form"
+              onKeyDown={(event) => {
+                guardImeFormEnter(event)
+              }}
               onSubmit={async (event) => {
                 event.preventDefault()
                 if (!canSave()) return
@@ -117,22 +134,60 @@ export function GitDrawers(props: {
               <input
                 ref={stashInputRef}
                 class="dock-input"
+                data-ui="git-stash-message"
+                autocomplete="off"
+                disabled={props.busy}
                 aria-label={t("git_review.message")}
                 placeholder={t("git_review.message")}
                 value={message()}
                 onInput={(event) => setMessage(event.currentTarget.value)}
               />
-              <Checkbox checked={include()} onChange={setInclude}>
+              <Checkbox data-ui="git-stash-include" checked={include()} disabled={props.busy} onChange={setInclude}>
                 {t("git_review.include")}
               </Checkbox>
-              <Button type="submit" variant="outline" size="sm" tone="neutral" disabled={!canSave()}>
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="git-stash-save"
+                disabled={!canSave()}
+                aria-busy={props.busy || undefined}
+              >
                 {t("git_review.save")}
               </Button>
             </form>
           </Show>
           <Show
             when={!failed() && !loading()}
-            fallback={<p class="empty-hint">{t(failed() ? "diff.load_failed" : "common.loading")}</p>}
+            fallback={
+              <Show when={failed()} fallback={<p class="empty-hint">{t("common.loading")}</p>}>
+                {(error) => (
+                  <Feedback
+                    tone="error"
+                    data-ui="git-drawer-error"
+                    details={formatErrorDetails(error())}
+                    actions={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        data-ui="git-drawer-retry"
+                        disabled={props.busy || drawerBusy()}
+                        aria-busy={drawerBusy() || undefined}
+                        onClick={retryActiveDrawer}
+                      >
+                        <Icon name={drawerBusy() ? "loading" : "refresh"} size="compact" />
+                        {t(drawerBusy() ? "common.retrying" : "common.retry")}
+                      </Button>
+                    }
+                  >
+                    {t("diff.load_failed")}
+                  </Feedback>
+                )}
+              </Show>
+            }
           >
             <Show
               when={drawer() === "history"}

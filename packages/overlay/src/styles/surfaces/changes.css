@@ -94,6 +94,13 @@
   color: var(--bad);
 }
 
+.changes-branch-menu__status--action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
 .changes-commit-drawer {
   flex: 0 0 auto;
   display: flex;

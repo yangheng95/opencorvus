@@ -3,6 +3,7 @@ import { readProviderTestResult } from "../src/services/llm"
 import {
   applyProviderForm,
   CUSTOM_PROVIDER_PROTOCOLS,
+  isProviderFormDirty,
   mergeDiscoveredProviderModelLimits,
   mergeDiscoveredProviderModels,
   modelTestTarget,
@@ -779,5 +780,54 @@ describe("provider declaration edits", () => {
     }
     expect(err).toBeInstanceOf(ProviderModelLimitError)
     expect(err).toMatchObject({ modelID: "custom-bare", field: "context" })
+  })
+
+  test("isProviderFormDirty detects real edits and ignores formatting-only no-ops", () => {
+    const initial = providerFormValues(original)
+    expect(isProviderFormDirty({ id: "local", initial: null, values: blank, apiKey: "" })).toBe(true)
+    expect(isProviderFormDirty({ id: "local", initial, values: { ...initial }, apiKey: "" })).toBe(false)
+    expect(
+      isProviderFormDirty({
+        id: "local",
+        initial,
+        values: {
+          ...initial,
+          name: `  ${initial.name}  `,
+          api: `${initial.api}/`,
+          env: "LOCAL_MODEL_KEY\nALTERNATE_MODEL_KEY, ",
+          models: `${initial.models}\n\n`,
+        },
+        apiKey: "   ",
+      }),
+    ).toBe(false)
+
+    expect(isProviderFormDirty({ id: "local", initial, values: { ...initial }, apiKey: "sk-new-key" })).toBe(true)
+    expect(
+      isProviderFormDirty({
+        id: "local",
+        initial,
+        values: { ...initial, api: "http://127.0.0.1:17880/v1" },
+        apiKey: "",
+      }),
+    ).toBe(true)
+    expect(
+      isProviderFormDirty({
+        id: "local",
+        initial,
+        values: { ...initial, protocol: "open-responses" },
+        apiKey: "",
+      }),
+    ).toBe(true)
+    expect(
+      isProviderFormDirty({
+        id: "local",
+        initial,
+        values: {
+          ...initial,
+          modelLimits: new Map([["qwen3-next:80b", { context: "256000", output: "4096" }]]),
+        },
+        apiKey: "",
+      }),
+    ).toBe(true)
   })
 })

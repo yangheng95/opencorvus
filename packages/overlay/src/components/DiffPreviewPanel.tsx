@@ -6,7 +6,7 @@
 
 import { createTwoFilesPatch } from "diff"
 import type { GitReviewActions, GitScope } from "../services/diff"
-import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { createResource, createMemo, createEffect, createSignal, on, Show } from "solid-js"
 import { ChangeLineStats, DiffView, changeStatusLabel, type FileChange } from "./DiffView"
 import {
   changeGroupsRevisionKey,
@@ -32,7 +32,6 @@ import { fileIconName } from "../utils/file-icon"
 import { Feedback } from "./ui/Feedback"
 import { localeTag, t } from "../utils/i18n"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { copyText } from "../services/clipboard"
 import { shortRelativePath } from "../utils/tool"
 import { formatErrorDetails } from "../utils/error-details"
 import { RecordedToolComparisons } from "./RecordedToolComparisons"
@@ -112,22 +111,12 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   const [opening, setOpening] = createSignal(false)
   const [chatUnavailable, setChatUnavailable] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
-  const [patchCopied, setPatchCopied] = createSignal(false)
-  let patchCopiedTimer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => {
-    if (patchCopiedTimer !== undefined) clearTimeout(patchCopiedTimer)
-  })
   createEffect(
     on(
       () => [request()?.key, props.directory, props.currentFilePath, boardStore.selectEpoch],
       () => {
         setOpening(false)
         setOpenFailure(null)
-        setPatchCopied(false)
-        if (patchCopiedTimer !== undefined) {
-          clearTimeout(patchCopiedTimer)
-          patchCopiedTimer = undefined
-        }
       },
     ),
   )
@@ -137,12 +126,12 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     return Boolean(current && hasDiffBody(current) && isKnownTextDiff(current))
   })
 
-  async function handleCopyPatch(): Promise<void> {
+  const patchText = createMemo(() => {
     const current = item()
-    if (!current || !hasDiffBody(current) || !isKnownTextDiff(current)) return
+    if (!current || !hasDiffBody(current) || !isKnownTextDiff(current)) return ""
     const beforeName = current.previousPath || current.file
     const afterName = current.file
-    const patch = current.gitPatch ?? createTwoFilesPatch(
+    return current.gitPatch ?? createTwoFilesPatch(
       `a/${beforeName}`,
       `b/${afterName}`,
       current.before ?? "",
@@ -150,18 +139,13 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
       "",
       "",
     )
-    try {
-      await copyText(patch)
-      setPatchCopied(true)
-      if (patchCopiedTimer !== undefined) clearTimeout(patchCopiedTimer)
-      patchCopiedTimer = setTimeout(() => {
-        setPatchCopied(false)
-        patchCopiedTimer = undefined
-      }, 1800)
-    } catch {
-      /* clipboard rejected */
-    }
-  }
+  })
+
+  const patchClipboard = createClipboardCopy({
+    text: patchText,
+    label: () => t("diff.copy_patch"),
+    diagnosticID: "diff-preview-copy-patch",
+  })
 
   const pathClipboard = createClipboardCopy({
     text: () => props.currentFilePath || props.target?.filePath || "",
@@ -312,15 +296,15 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             type="button"
             variant="outline"
             size="sm"
-            tone={patchCopied() ? "accent" : "neutral"}
+            tone={patchClipboard.copied() ? "accent" : "neutral"}
             data-ui="diff-preview-copy-patch"
-            data-copied={patchCopied() ? "true" : undefined}
-            disabled={!canCopyPatch()}
-            title={t("diff.copy_patch_hint")}
-            onClick={() => void handleCopyPatch()}
+            data-copied={patchClipboard.copied() ? "true" : undefined}
+            disabled={!canCopyPatch() || patchClipboard.pending()}
+            title={patchClipboard.copied() ? t("diff.patch_copied") : t("diff.copy_patch_hint")}
+            onClick={() => void patchClipboard.copy()}
           >
-            <Icon name={patchCopied() ? "check" : "copy"} size="compact" />
-            {t(patchCopied() ? "diff.patch_copied" : "diff.copy_patch")}
+            <Icon name={patchClipboard.copied() ? "check" : "copy"} size="compact" />
+            {t(patchClipboard.copied() ? "diff.patch_copied" : "diff.copy_patch")}
           </Button>
           <Button
             class="diff-preview-open-file"
@@ -376,6 +360,13 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   return (
     <Panel class="diff-preview-panel" header={headerContent()}>
       <Show when={chatUnavailable()}><Feedback tone="error">{t("browser_preview.live.chat_unavailable")}</Feedback></Show>
+      <Show when={pathClipboard.failure() ?? patchClipboard.failure()}>
+        {(failure) => (
+          <Feedback tone="error" data-ui="diff-preview-copy-error" title={t("clipboard.copy_failed")} details={failure().details}>
+            {failure().message}
+          </Feedback>
+        )}
+      </Show>
       <Show when={openFailure()}>
         <Feedback tone="error" details={formatErrorDetails(openFailure()!.error)}>
           {t("diff.open_current_file_failed")}

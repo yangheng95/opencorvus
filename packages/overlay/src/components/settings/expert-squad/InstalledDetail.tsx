@@ -16,6 +16,8 @@ import {
   markdownHtml,
   sourceLabel,
   hasBuiltinMarketSource,
+  canManageInstalledSquadPackage,
+  hasAvailablePackageActions,
   installedPackageScope,
   generationTrace,
   generationMethodLabel,
@@ -151,7 +153,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                   tone="neutral"
                   class="expert-squad-package-menu-trigger"
                   data-ui="expert-squad-package-actions"
-                  disabled={!writableScopeAvailable() || !!activeBusy()}
+                  disabled={!writableScopeAvailable() || !!activeBusy() || !hasAvailablePackageActions(squad)}
                 >
                   <span>{t("expert_squad.package_actions")}</span>
                   <Icon name="chevron-down" size="compact" />
@@ -170,7 +172,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                         <span>{t("expert_squad.configure")}</span>
                       </DropdownMenu.Item>
                     </Show>
-                    <Show when={!squad.built_in && squad.source.kind === "installed_package"}>
+                    <Show when={canManageInstalledSquadPackage(squad)}>
                       <Show when={hasBuiltinMarketSource(squad, scopedMarket())}>
                         <DropdownMenu.Item
                           as="button"
@@ -208,7 +210,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                       as="button"
                       type="button"
                       data-ui="expert-squad-export"
-                      disabled={squad.built_in}
+                      disabled={!canManageInstalledSquadPackage(squad)}
                       onSelect={exportCurrent}
                     >
                       <Icon name="download" />
@@ -220,7 +222,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                       type="button"
                       class="expert-squad-danger-action"
                       data-ui="expert-squad-uninstall"
-                      disabled={squad.built_in}
+                      disabled={!canManageInstalledSquadPackage(squad)}
                       onSelect={uninstallCurrent}
                     >
                       <Icon name="delete" />

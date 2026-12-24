@@ -87,3 +87,22 @@ export function formatWorkspaceSearchResultsForCopy(
   }
   return lines.join("\n")
 }
+
+/**
+ * Validate regular expression syntax before firing a workspace search request.
+ * Supports common Rust/ripgrep inline flags such as `(?i)` and `(?m:...)` so
+ * valid ripgrep patterns are not falsely rejected by JavaScript `RegExp`.
+ */
+export function validateWorkspaceSearchRegex(pattern: string, regexEnabled: boolean): string | null {
+  if (!regexEnabled || !pattern.trim()) return null
+  const normalized = pattern
+    .replace(/\(\?[imsuxU-]+:/g, "(?:")
+    .replace(/\(\?[imsuxU-]+\)/g, "")
+  const flags = /\\[pP]\{/.test(normalized) ? "u" : undefined
+  try {
+    new RegExp(normalized, flags)
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}

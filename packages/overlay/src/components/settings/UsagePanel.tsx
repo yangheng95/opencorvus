@@ -17,7 +17,7 @@ import { usageModelCSV } from "../../services/usage-export"
 import { downloadBlob } from "../../services/file-download"
 import { reportError } from "../../services/diagnostics"
 import { useDisclosure } from "../../solid/disclosure"
-import { formatErrorDetails } from "../../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../../utils/format-usage"
 import { formatNumber, localeTag, t, tc } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -385,7 +385,8 @@ export default function UsagePanel() {
                           reportError({
                             id: "usage-export-download",
                             title: t("common.error"),
-                            message: error instanceof Error ? error.message : String(error),
+                            message: formatErrorSummary(error),
+                            details: formatErrorDetails(error),
                           })
                         })
                       }}

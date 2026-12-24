@@ -7,8 +7,9 @@ import { MarkdownPreviewFind } from "./MarkdownPreviewFind"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
+import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { MarkdownOutline } from "./MarkdownOutline"
-import { SearchField } from "./ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -111,6 +112,17 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     refs,
   } = controller
+  let outlineListEl: HTMLDivElement | undefined
+  const outlineNavigation = createSearchResultNavigation(
+    () =>
+      Array.from(
+        outlineListEl?.querySelectorAll<HTMLButtonElement>('[data-ui="file-editor-outline-item"]:enabled') ?? [],
+      ),
+    {
+      returnToSearch: () => refs.outlineSearchInput,
+      pageViewport: () => outlineListEl,
+    },
+  )
   return (
     <section
       class="file-editor-pane"
@@ -121,7 +133,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       role={expanded() ? "dialog" : undefined}
       aria-label={expanded() ? fileTitle() : t("file_editor.title")}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey)) return
+        if (event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey)) return
         const key = event.key.toLowerCase()
         if (tableFormat() && previewVisible() && !event.altKey && (key === "z" || key === "y") &&
           !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) &&
@@ -189,18 +201,25 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 class="file-editor-outline__search"
                 size="sm"
                 clearable
+                spellcheck={false}
+                autocomplete="off"
+                autocapitalize="off"
                 inputRef={(el) => {
                   refs.outlineSearchInput = el
                 }}
                 inputDataUI="file-editor-outline-input"
+                clearDataUI="file-editor-outline-clear"
                 value={outlineQuery()}
                 placeholder={t("file_editor.outline_placeholder")}
+                resultFocusTarget={outlineNavigation.resultFocusTarget}
                 onValueChange={setOutlineQuery}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") {
+                  if (isPlainEscapeKey(event)) {
+                    if (resolveClearableSearchEscape(outlineQuery()) === "clear") return
                     event.preventDefault()
+                    event.stopPropagation()
                     setOutlineOpen(false)
-                  } else if (event.key === "Enter") {
+                  } else if (isFormSubmitShortcut(event, false)) {
                     const first = filteredDocumentSymbols()[0]
                     if (first) {
                       event.preventDefault()
@@ -224,7 +243,14 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 <Icon name="close" size="compact" />
               </Button>
             </div>
-            <div class="file-editor-outline__list" role="list">
+            <div
+              ref={(el) => {
+                outlineListEl = el
+              }}
+              class="file-editor-outline__list"
+              role="group"
+              aria-label={t("file_editor.outline")}
+            >
               <Show
                 when={filteredDocumentSymbols().length > 0}
                 fallback={<div class="file-editor-outline__empty">{t("file_editor.outline_empty")}</div>}
@@ -236,7 +262,9 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                       class="file-editor-outline__item"
                       data-ui="file-editor-outline-item"
                       data-symbol-kind={sym.kind}
+                      aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
                       style={{ "--outline-depth": String(sym.depth) }}
+                      onKeyDown={outlineNavigation.handleResultKeyDown}
                       onClick={() => jumpToDocumentSymbol(sym)}
                     >
                       <span class="file-editor-outline__kind">{sym.detail || sym.kind}</span>
@@ -297,7 +325,11 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 data-active={markdownOutlineOpen() ? "true" : undefined}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
                 aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
-                onClick={() => setMarkdownOutlineOpen(!markdownOutlineOpen())}>
+                onClick={() => {
+                  const next = !markdownOutlineOpen()
+                  if (next) setOutlineOpen(false)
+                  setMarkdownOutlineOpen(next)
+                }}>
                 <Icon name="config-expert-squad-details" size="compact" />
                 <span>{t("file_editor.contents")}</span>
               </Button>

@@ -1,16 +1,23 @@
 import { Feedback } from "../ui/Feedback"
-import { createEffect, createSignal, createUniqueId, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show, untrack } from "solid-js"
 import { ServerBaseUrlError } from "@opencorvus-ai/transport-protocol"
 import { checkConnection } from "../../services/connection"
 import { refreshConnectionWorkspace } from "../../services/connection-projection"
 import { appStore } from "../../store/app"
 import { settingsStore, SettingsActivationError } from "../../store/settings"
-import { saveConnectionSettings } from "../../services/connection-settings"
+import {
+  canSaveServerConnection,
+  isServerConnectionDraftDirty,
+  saveConnectionSettings,
+  type ConnectionSettingsInput,
+} from "../../services/connection-settings"
 import { isApiAuthorityCurrent, ApiAuthorityChangedError, type ApiAuthority } from "../../services/api"
 import { FileEditorAdmissionError } from "../../services/file-workbench"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
+import { guardImeFormEnter } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsGroup, SettingsRow } from "./layout"
 import { TextField } from "../ui/TextField"
 
@@ -34,22 +41,44 @@ function connectionFailureMessage(error: unknown): string {
 }
 
 export function ServerConnectionSettingsGroup() {
-  const [draft, setDraft] = createSignal({
+  const savedSnapshot = (): ConnectionSettingsInput => ({
     serverUrl: settingsStore.serverUrl,
     username: settingsStore.username,
     password: settingsStore.password,
   })
+  let adoptedSnapshot = savedSnapshot()
+  const [draft, setDraft] = createSignal<ConnectionSettingsInput>(adoptedSnapshot)
   const [saved, setSaved] = createSignal(false)
   const [error, setError] = createSignal<ConnectionFailure | null>(null)
   const [saving, setSaving] = createSignal(false)
   const [referencesRetired, setReferencesRetired] = createSignal(false)
   const addressErrorID = createUniqueId()
+  const canSave = createMemo(() => canSaveServerConnection(draft(), savedSnapshot(), appStore.connected, saving()))
   const addressInvalid = () => {
     const failure = error()
     return failure?.kind === "save" && failure.cause instanceof ServerBaseUrlError
   }
   let saveGeneration = 0
   let savedTimer: ReturnType<typeof setTimeout> | undefined
+
+  createEffect(
+    on(
+      () => [settingsStore.serverUrl, settingsStore.username, settingsStore.password] as const,
+      ([serverUrl, username, password]) => {
+        const nextSaved: ConnectionSettingsInput = { serverUrl, username, password }
+        const currentDraft = untrack(draft)
+        if (
+          !untrack(saving) &&
+          !isServerConnectionDraftDirty(currentDraft, adoptedSnapshot) &&
+          isServerConnectionDraftDirty(currentDraft, nextSaved)
+        ) {
+          setDraft(nextSaved)
+        }
+        adoptedSnapshot = nextSaved
+      },
+      { defer: true },
+    ),
+  )
 
   createEffect(() => {
     const failure = error()
@@ -68,8 +97,13 @@ export function ServerConnectionSettingsGroup() {
   }
 
   async function saveConnection(): Promise<void> {
-    if (saving()) return
-    const snapshot = { ...draft() }
+    if (!canSave()) return
+    const current = draft()
+    const snapshot: ConnectionSettingsInput = {
+      serverUrl: current.serverUrl.trim(),
+      username: current.username.trim(),
+      password: current.password,
+    }
     const generation = ++saveGeneration
     const ownsSave = () => saveGeneration === generation
     setSaving(true)
@@ -122,6 +156,19 @@ export function ServerConnectionSettingsGroup() {
   return (
     <form
       noValidate
+      onKeyDown={(event) => {
+        if (guardImeFormEnter(event)) return
+        const hasPendingChanges = saving() || isServerConnectionDraftDirty(draft(), savedSnapshot()) || error() !== null
+        if (!hasPendingChanges) return
+        handleInlineFormEscape(
+          event,
+          () => {
+            clearFeedback()
+            setDraft(savedSnapshot())
+          },
+          saving(),
+        )
+      }}
       onSubmit={(event) => {
         event.preventDefault()
         void saveConnection()
@@ -133,13 +180,17 @@ export function ServerConnectionSettingsGroup() {
             <TextField.Label>{t("settings.server_url")}</TextField.Label>
             <TextField.Input
               type="url"
+              data-ui="settings-server-url-input"
+              spellcheck={false}
+              autocomplete="off"
+              autocapitalize="off"
               value={draft().serverUrl}
               placeholder="http://127.0.0.1:7878"
               readOnly={saving()}
               aria-describedby={addressInvalid() ? addressErrorID : undefined}
               onInput={(event) => {
                 clearFeedback()
-                setDraft((value) => ({ ...value, serverUrl: event.currentTarget.value.trim() }))
+                setDraft((value) => ({ ...value, serverUrl: event.currentTarget.value }))
               }}
             />
           </TextField.Root>
@@ -149,11 +200,15 @@ export function ServerConnectionSettingsGroup() {
             <TextField.Label>{t("settings.username")}</TextField.Label>
             <TextField.Input
               type="text"
+              data-ui="settings-server-username-input"
+              spellcheck={false}
+              autocomplete="username"
+              autocapitalize="off"
               value={draft().username}
               readOnly={saving()}
               onInput={(event) => {
                 clearFeedback()
-                setDraft((value) => ({ ...value, username: event.currentTarget.value.trim() }))
+                setDraft((value) => ({ ...value, username: event.currentTarget.value }))
               }}
             />
           </TextField.Root>
@@ -163,6 +218,9 @@ export function ServerConnectionSettingsGroup() {
             <TextField.Label>{t("settings.password")}</TextField.Label>
             <TextField.Input
               type="password"
+              data-ui="settings-server-password-input"
+              spellcheck={false}
+              autocomplete="current-password"
               value={draft().password}
               readOnly={saving()}
               onInput={(event) => {
@@ -181,7 +239,7 @@ export function ServerConnectionSettingsGroup() {
               size="md"
               tone="accent"
               data-ui="settings-server-save"
-              aria-disabled={saving() || undefined}
+              disabled={!canSave()}
               aria-busy={saving() || undefined}
             >
               {saving() ? t("common.saving") : saved() ? t("common.saved") : t("common.save")}

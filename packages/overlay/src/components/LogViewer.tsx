@@ -14,10 +14,10 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { SelectControl } from "./ui/SelectControl"
 import { SearchField } from "./ui/SearchField"
-import { formatLogText, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
+import { formatLogDelta, formatLogText, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
 import { createLogTimestampFormatter, orderLogEntries } from "../utils/log-clock"
 import { copyText } from "../services/clipboard"
-import { formatErrorDetails } from "../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 
 // ── Re-export types so callers can use them without importing store/app ──
 export type { LogEntry, LogLevel, LogSource }
@@ -33,10 +33,6 @@ const LOG_LEVEL_SELECT_OPTIONS: LogLevelSelectOption[] = LOG_LEVEL_OPTIONS.map((
 interface ServerLogTail {
   path: string
   lines: string[]
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function parseServerLogTailResponse(data: unknown): ServerLogTail {
@@ -176,7 +172,7 @@ function LogEntryDetail(props: { entry: LogEntry; requestSummary?: string }) {
 
 // ── LogLine subcomponent ──
 
-function LogLine(props: { entry: LogEntry; timestamp: string }) {
+function LogLine(props: { entry: LogEntry; timestamp: string; delta: string }) {
   const summary = createMemo(() => requestLogSummary(props.entry))
   return (
     <div class="log-line" data-source={props.entry.source}>
@@ -185,8 +181,8 @@ function LogLine(props: { entry: LogEntry; timestamp: string }) {
           {logSourceLabel(props.entry.source)}
         </span>
         <span class={`log-level log-level-${props.entry.level}`}>{props.entry.level.toUpperCase()}</span>
-        <Show when={!!props.entry.delta}>
-          <span class="log-delta">{props.entry.delta}</span>
+        <Show when={!!props.delta}>
+          <span class="log-delta">{props.delta}</span>
         </Show>
         <Show when={!!props.entry.service}>
           <span class="log-service">{props.entry.service}</span>
@@ -221,6 +217,7 @@ export function LogViewer(props: LogViewerProps) {
   const countFormatter = createMemo(() => new Intl.NumberFormat(localeTag()))
   const timestampFormatter = createMemo(() => createLogTimestampFormatter(localeTag()))
   const timestampLabel = (value: string) => timestampFormatter()(value) ?? t("log.time_unknown")
+  const deltaLabel = (value: string) => formatLogDelta(value, localeTag())
   let logList: VListHandle | undefined
   let followTail = true
   let refreshGeneration = 0
@@ -242,9 +239,12 @@ export function LogViewer(props: LogViewerProps) {
     const loaded = loadedEntries()
     const query = searchQuery()
     return query.trim()
-      ? loaded.filter((entry) => matchesLogEntrySearch(entry, query, logSourceLabel(entry.source), requestLogSummary(entry), timestampLabel(entry.ts)))
+      ? loaded.filter((entry) => matchesLogEntrySearch(entry, query, logSourceLabel(entry.source), requestLogSummary(entry), timestampLabel(entry.ts), deltaLabel(entry.delta)))
       : loaded
   })
+  const hasClearableLogs = createMemo(() =>
+    loadedEntries().length > 0 || Boolean(currentServerLog()) || appStore.logEntries.length > 0,
+  )
 
   const invalidateRefresh = () => {
     refreshGeneration += 1
@@ -333,7 +333,7 @@ export function LogViewer(props: LogViewerProps) {
       }, 2000)
     } catch (error) {
       if (!ownsCopy()) return
-      setCopyNotice({ tone: "error", message: t("log.copy_failed", { error: errorMessage(error) }) })
+      setCopyNotice({ tone: "error", message: t("log.copy_failed", { error: formatErrorSummary(error) }) })
       requestAnimationFrame(() => {
         if (ownsCopy()) document.querySelector<HTMLButtonElement>("#btnLogCopy")?.focus()
       })
@@ -343,7 +343,10 @@ export function LogViewer(props: LogViewerProps) {
   }
 
   const handleClear = () => {
+    if (refreshPending() || !hasClearableLogs()) return
     invalidateRefresh()
+    invalidateCopy()
+    setLogIssue(null)
     // Clear overlay client log entries via the store
     setAppStore("logEntries", [])
     setServerLog(null)
@@ -469,7 +472,15 @@ export function LogViewer(props: LogViewerProps) {
             <Icon name="copy" size="compact" />
             {copyPending() ? t("log.copying") : t("common.copy")}
           </Button>
-          <Button type="button" id="btnLogClear" variant="ghost" size="sm" tone="danger" onClick={handleClear}>
+          <Button
+            type="button"
+            id="btnLogClear"
+            variant="ghost"
+            size="sm"
+            tone="danger"
+            disabled={refreshPending() || !hasClearableLogs()}
+            onClick={handleClear}
+          >
             <Icon name="delete" size="compact" />
             {t("common.clear")}
           </Button>
@@ -552,7 +563,7 @@ export function LogViewer(props: LogViewerProps) {
             logList = handle
           }}
         >
-          {(entry) => <LogLine entry={entry} timestamp={timestampLabel(entry.ts)} />}
+          {(entry) => <LogLine entry={entry} timestamp={timestampLabel(entry.ts)} delta={deltaLabel(entry.delta)} />}
         </VList>
       </Show>
     </Dialog>

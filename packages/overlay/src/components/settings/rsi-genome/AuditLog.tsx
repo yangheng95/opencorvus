@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js"
+import { formatErrorDetails } from "../../../services/diagnostics"
 import { type RsiAuditLogItem } from "../../../services/rsi-genome"
 import { formatTimestamp, reasonLabel } from "../rsi-control"
 import { RsiInfoIcon } from "../RsiInfoIcon"
@@ -72,7 +73,14 @@ export function AuditLog(input: { model: GenomeModel }) {
           </For>
         </div>
 
-        <Show when={filteredLogs().length > 0} fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}>
+        <Show
+          when={filteredLogs().length > 0}
+          fallback={
+            <Show when={!logError()}>
+              <SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>
+            </Show>
+          }
+        >
           <div class="rsi-genome-card-list" data-ui="rsi-logs-list">
             <For each={filteredLogs()}>
               {(entry: RsiAuditLogItem) => {
@@ -163,7 +171,28 @@ export function AuditLog(input: { model: GenomeModel }) {
         </Show>
 
         <Show when={logError()}>
-          <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+          {(cause) => (
+            <Feedback
+              tone="error"
+              data-ui="rsi-logs-error"
+              details={formatErrorDetails(cause())}
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  tone="neutral"
+                  data-ui="rsi-logs-retry"
+                  disabled={logsBusy()}
+                  onClick={() => void loadLogs(filteredLogs().length > 0 ? (beforeSeq() ?? undefined) : undefined)}
+                >
+                  {t(logsBusy() ? "common.retrying" : "common.retry")}
+                </Button>
+              }
+            >
+              {t("rsi.action_failed")}
+            </Feedback>
+          )}
         </Show>
 
         <Show when={beforeSeq()}>

@@ -22,6 +22,11 @@ import {
 import { randomUUID } from "../utils/random-id"
 import { continuousGoalReasonLabel } from "../utils/continuous-goal-presentation"
 import {
+  canSubmitContinuousGoal,
+  parseContinuousGoalBudget,
+  validateContinuousGoalBudget,
+} from "../utils/continuous-goal-submit"
+import {
   REFRESH_MS,
   OBJECTIVE_MAX_LENGTH,
   type GoalCreationDraft,
@@ -138,6 +143,17 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     }
   })
   const disabled = () => !!editorConflict() || !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
+  const submitDisabled = () =>
+    disabled() ||
+    !canSubmitContinuousGoal({
+      mode: mode(),
+      editing: editing(),
+      objective: objective(),
+      tokens: tokens(),
+      turns: turns(),
+      reason: reason(),
+      resume: resume(),
+    })
   const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
   const hasForm = () => mode() !== "about" && !!props.owner
 
@@ -344,19 +360,12 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     )
   }
   function budget(value: string, previous?: number): number | undefined {
-    if (!value.trim()) {
-      if (previous !== undefined) {
-        setBudgetOptionsOpen(true)
-        throw new Error("continuous_goal.validation.keep_budget")
-      }
-      return undefined
-    }
-    const result = Number(value)
-    if (!Number.isSafeInteger(result) || result <= 0) {
+    const issue = validateContinuousGoalBudget({ raw: value, previous })
+    if (issue) {
       setBudgetOptionsOpen(true)
-      throw new Error("continuous_goal.validation.budget")
+      throw new Error(issue)
     }
-    return result
+    return parseContinuousGoalBudget(value)
   }
   function save() {
     if (disabled()) return
@@ -448,7 +457,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     refs, reviewCurrentRevision, isHud, formID, source, projection, refetch, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, pendingComposerContext,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,
     hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
   }
 }

@@ -16,14 +16,14 @@ import { formatErrorDetails } from "../../../utils/error-details"
 import {
   projectDirectoryHints, projectDirectoryKey, projectDisplayName,
 } from "../../../utils/project-directory"
-import { localeTag, t } from "../../../utils/i18n"
+import { localeTag, t, tc } from "../../../utils/i18n"
 import { MemoryPanel } from "../../MemoryPanel"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { Badge, type BadgeTone } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { ComboboxControl } from "../../ui/ComboboxControl"
 import { Icon } from "../../ui/Icon"
-import { SearchField } from "../../ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "../../ui/SearchField"
 import { SettingsEmpty, SettingsGroup } from "../layout"
 
 interface MemoryProjectOption {
@@ -152,6 +152,19 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
   let retryTrigger: HTMLButtonElement | undefined
   let documentGroup: HTMLElement | undefined
   let retryDocument: ((trigger: HTMLButtonElement) => void) | undefined
+  let rolloutSearchField: HTMLInputElement | undefined
+  let rolloutListElement: HTMLDivElement | undefined
+
+  const canBrowseRollouts = () => Boolean(selectedDirectory()) && !loadingRollouts() && rollouts().length > 0
+  const canEnterRollouts = () => canBrowseRollouts() && rolloutSearchInput().trim() === submittedRolloutQuery()
+  const rolloutNavigation = createSearchResultNavigation(() => {
+    if (!canBrowseRollouts() || !rolloutListElement) return []
+    return Array.from(rolloutListElement.querySelectorAll<HTMLButtonElement>('[data-ui="rollout-row-main"]:enabled'))
+  }, {
+    returnToSearch: () => rolloutSearchField,
+    pageViewport: (action) => action.closest<HTMLElement>(".config-content") ?? rolloutListElement,
+    pageRow: (action) => action.closest<HTMLElement>(".knowledge-item-row"),
+  })
 
   onCleanup(
     subscribeWorkLedgerChanges((event) => {
@@ -510,6 +523,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                     size="sm"
                     tone="neutral"
                     aria-disabled={loadingProjects() || undefined}
+                    aria-busy={loadingProjects() || undefined}
                     onClick={(event) => {
                       if (loadingProjects()) return
                       retryTrigger = event.currentTarget
@@ -543,6 +557,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
               tone="neutral"
               data-ui="project-memory-organize"
               disabled={organizingProject() || documentState()?.status === "loading"}
+              aria-busy={organizingProject() || undefined}
               onClick={() => void handleOrganizeProject()}
             >
               <Icon name="refresh" />
@@ -565,6 +580,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                   size="sm"
                   tone="neutral"
                   aria-disabled={failure().status === "retrying" || undefined}
+                  aria-busy={failure().status === "retrying" || undefined}
                   onClick={(event) => retryDocument?.(event.currentTarget)}
                 >
                   <Icon name="refresh" />{t(failure().status === "retrying" ? "common.loading" : "common.retry")}
@@ -588,15 +604,15 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
               <Show when={value().content || value().rolloutCount > 0 || value().revision > 0}>
                 <div class="memory-project-meta">
                   <span>{t("memory.project_revision", { value: number(value().revision) })}</span>
-                  <span>{t("memory.project_tokens", { value: number(value().tokenCount) })}</span>
-                  <span>{t("memory.project_rollout_count", { value: number(value().rolloutCount ?? 0) })}</span>
+                  <span>{tc("memory.project_tokens", value().tokenCount, { value: number(value().tokenCount) })}</span>
+                  <span>{tc("memory.project_rollout_count", value().rolloutCount ?? 0, { value: number(value().rolloutCount ?? 0) })}</span>
                   <Show when={value().timeUpdated > 0}>
                     <span>{t("memory.updated", { value: new Date(value().timeUpdated).toLocaleString(localeTag()) })}</span>
                   </Show>
                 </div>
               </Show>
               <Show when={value().pendingCount > 0}>
-                <Feedback>{t("memory.project_pending", { value: number(value().pendingCount) })}</Feedback>
+                <Feedback>{tc("memory.project_pending", value().pendingCount, { value: number(value().pendingCount) })}</Feedback>
               </Show>
               <Show when={value().content} fallback={<SettingsEmpty>{t("memory.project_document_empty")}</SettingsEmpty>}>
                 <pre class="memory-project-content" tabIndex={0} aria-label={t("memory.project_document")}>
@@ -629,10 +645,13 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                 value={rolloutSearchInput()}
                 placeholder={t("memory.rollouts_search_placeholder")}
                 ariaLabel={t("memory.rollouts_search_placeholder")}
+                ariaKeyShortcuts={canEnterRollouts() ? "ArrowUp ArrowDown" : undefined}
                 clearLabel={t("common.clear")}
                 submitLabel={t("common.search")}
                 disabled={!selectedDirectory()}
                 readOnly={loadingRollouts()}
+                inputRef={(element) => { rolloutSearchField = element }}
+                resultFocusTarget={(edge) => (canEnterRollouts() ? rolloutNavigation.resultFocusTarget(edge) : undefined)}
                 inputDataUI="rollout-search-input"
                 clearDataUI="rollout-search-clear"
                 submitDataUI="rollout-search-submit"
@@ -665,9 +684,12 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                       variant="outline"
                       size="sm"
                       tone="neutral"
+                      data-ui="rollout-list-retry"
+                      disabled={loadingRollouts()}
+                      aria-busy={loadingRollouts() || undefined}
                       onClick={() => setRolloutRefreshToken((v) => v + 1)}
                     >
-                      <Icon name="refresh" />{t("common.retry")}
+                      <Icon name="refresh" />{t(loadingRollouts() ? "common.loading" : "common.retry")}
                     </Button>
                   )}
                 >
@@ -676,7 +698,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
               )}
             </Show>
 
-            <div class="knowledge-list" data-ui="rollout-summary-list">
+            <div class="knowledge-list" data-ui="rollout-summary-list" ref={rolloutListElement}>
               <Show
                 when={rollouts().length > 0}
                 fallback={(
@@ -723,6 +745,8 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                             data-ui="rollout-row-main"
                             aria-expanded={expanded()}
                             aria-controls={expanded() ? detailId() : undefined}
+                            aria-keyshortcuts={canBrowseRollouts() ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
+                            onKeyDown={rolloutNavigation.handleResultKeyDown}
                             onClick={() => toggleRolloutExpanded(item.sessionID)}
                           >
                             <span class="knowledge-item-title">{item.title}</span>
@@ -734,7 +758,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                               <span class="knowledge-item-meta">
                                 {t("memory.rollouts_usage_count", { value: number(item.usageCount) })}
                                 {" · "}
-                                {t("memory.project_tokens", { value: number(item.tokenCount) })}
+                                {tc("memory.project_tokens", item.tokenCount, { value: number(item.tokenCount) })}
                                 {" · "}
                                 {new Date(item.sourceUpdatedAt).toLocaleDateString(localeTag())}
                               </span>

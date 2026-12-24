@@ -2,11 +2,12 @@ import { Feedback } from "../../ui/Feedback"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import {
-  addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, latestGlobalMemory,
-  organizeGlobalUserMemory, updateGlobalUserMemory, type GlobalUserMemoryDocument,
+  addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryDraftDirty,
+  latestGlobalMemory, organizeGlobalUserMemory, updateGlobalUserMemory, type GlobalUserMemoryDocument,
 } from "../../../services/project-memory"
 import { formatErrorDetails } from "../../../utils/error-details"
-import { localeTag, t } from "../../../utils/i18n"
+import { localeTag, t, tc } from "../../../utils/i18n"
+import { isFormSubmitShortcut, isImeKeyboardEvent } from "../../../utils/keyboard"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Button } from "../../ui/Button"
@@ -40,10 +41,12 @@ export function GlobalPreferencesSection(props: {
   const [organizingGlobal, setOrganizingGlobal] = createSignal(false)
   const [globalOrganizeError, setGlobalOrganizeError] = createSignal<unknown>()
   const [editingGlobal, setEditingGlobal] = createSignal(false)
+  const [globalEditInitial, setGlobalEditInitial] = createSignal("")
   const [globalEditDraft, setGlobalEditDraft] = createSignal("")
   const [globalEditBaseRevision, setGlobalEditBaseRevision] = createSignal(0)
   const [savingGlobalEdit, setSavingGlobalEdit] = createSignal(false)
   const [globalEditError, setGlobalEditError] = createSignal<unknown>()
+  const globalEditDirty = createMemo(() => isGlobalMemoryDraftDirty(globalEditDraft(), globalEditInitial()))
   const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
   const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
   const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
@@ -60,6 +63,7 @@ export function GlobalPreferencesSection(props: {
   createEffect(() => {
     captureApiAuthority()
     setGlobalState({ status: "loading" })
+    setGlobalEditInitial("")
     setGlobalEditDraft("")
     setGlobalEditBaseRevision(0)
     setGlobalNoteDraft("")
@@ -121,6 +125,7 @@ export function GlobalPreferencesSection(props: {
     if (!doc) return
     const authority = captureApiAuthority()
     setGlobalEditError(undefined)
+    setGlobalEditInitial(doc.content)
     setGlobalEditDraft(doc.content)
     setGlobalEditBaseRevision(doc.revision)
     setEditingGlobal(true)
@@ -148,7 +153,7 @@ export function GlobalPreferencesSection(props: {
 
   async function handleSaveGlobalEdit(event?: Event) {
     event?.preventDefault()
-    if (savingGlobalEdit() || !editingGlobal()) return
+    if (savingGlobalEdit() || !editingGlobal() || !globalEditDirty()) return
     const authority = captureApiAuthority()
     setSavingGlobalEdit(true)
     setGlobalEditError(undefined)
@@ -245,6 +250,7 @@ export function GlobalPreferencesSection(props: {
             tone="neutral"
             data-ui="global-memory-organize"
             disabled={organizingGlobal() || savingGlobalEdit() || editingGlobal() || globalState().status === "loading"}
+            aria-busy={organizingGlobal() || undefined}
             onClick={() => void handleOrganizeGlobal()}
           >
             <Icon name="refresh" />
@@ -268,9 +274,12 @@ export function GlobalPreferencesSection(props: {
                 variant="outline"
                 size="sm"
                 tone="neutral"
+                data-ui="global-memory-retry"
+                disabled={failure().status === "retrying"}
+                aria-busy={failure().status === "retrying" || undefined}
                 onClick={refreshGlobal}
               >
-                <Icon name="refresh" />{t("common.retry")}
+                <Icon name="refresh" />{t(failure().status === "retrying" ? "common.loading" : "common.retry")}
               </Button>
             )}
           >
@@ -297,7 +306,7 @@ export function GlobalPreferencesSection(props: {
                         used: number(value().tokenCount),
                         limit: number(value().tokenLimit!),
                       })
-                    : t("memory.project_tokens", { value: number(value().tokenCount) })}
+                    : tc("memory.project_tokens", value().tokenCount, { value: number(value().tokenCount) })}
                 </span>
                 <Show when={value().timeUpdated > 0}>
                   <span>{t("memory.updated", { value: new Date(value().timeUpdated).toLocaleString(localeTag()) })}</span>
@@ -305,7 +314,7 @@ export function GlobalPreferencesSection(props: {
               </div>
             </Show>
             <Show when={value().pendingChanges > 0 && !editingGlobal()}>
-              <Feedback>{t("memory.global_pending", { value: number(value().pendingChanges) })}</Feedback>
+              <Feedback>{tc("memory.global_pending", value().pendingChanges, { value: number(value().pendingChanges) })}</Feedback>
             </Show>
             <Show
               when={editingGlobal()}
@@ -337,7 +346,16 @@ export function GlobalPreferencesSection(props: {
                     aria-label={t("memory.global_document")}
                     data-ui="global-memory-editor-input"
                     disabled={savingGlobalEdit()}
-                    onInput={(event) => setGlobalEditDraft(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (isFormSubmitShortcut(event, true)) {
+                        event.preventDefault()
+                        void handleSaveGlobalEdit()
+                      }
+                    }}
+                    onInput={(event) => {
+                      setGlobalEditDraft(event.currentTarget.value)
+                      if (globalEditError() !== undefined) setGlobalEditError(undefined)
+                    }}
                   />
                 </TextField.Root>
                 <Show when={globalEditError()}>
@@ -365,7 +383,8 @@ export function GlobalPreferencesSection(props: {
                     size="sm"
                     tone="accent"
                     data-ui="global-memory-edit-save"
-                    disabled={savingGlobalEdit()}
+                    disabled={savingGlobalEdit() || !globalEditDirty()}
+                    aria-busy={savingGlobalEdit() || undefined}
                   >
                     <Icon name="check" />
                     {t(savingGlobalEdit() ? "memory.global_edit_saving" : "memory.global_edit_save")}
@@ -384,7 +403,26 @@ export function GlobalPreferencesSection(props: {
                     aria-label={t("memory.global_note_placeholder")}
                     data-ui="global-memory-note-input"
                     disabled={addingGlobalNote()}
-                    onInput={(event) => setGlobalNoteDraft(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && isImeKeyboardEvent(event)) {
+                        event.preventDefault()
+                        return
+                      }
+                      if (globalNoteDraft().length > 0 || addingGlobalNote()) {
+                        handleInlineFormEscape(
+                          event,
+                          () => {
+                            setGlobalNoteDraft("")
+                            setGlobalNoteError(undefined)
+                          },
+                          addingGlobalNote(),
+                        )
+                      }
+                    }}
+                    onInput={(event) => {
+                      setGlobalNoteDraft(event.currentTarget.value)
+                      if (globalNoteError() !== undefined) setGlobalNoteError(undefined)
+                    }}
                   />
                 </TextField.Root>
                 <Button
@@ -394,6 +432,7 @@ export function GlobalPreferencesSection(props: {
                   tone="neutral"
                   data-ui="global-memory-note-add"
                   disabled={addingGlobalNote() || !globalNoteDraft().trim()}
+                  aria-busy={addingGlobalNote() || undefined}
                 >
                   <Icon name="plus" />
                   {t(addingGlobalNote() ? "memory.global_note_adding" : "memory.global_note_add")}

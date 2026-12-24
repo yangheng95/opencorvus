@@ -33,6 +33,7 @@ import {
 import { openBrowserPreviewFromMessage } from "./dock"
 import { nativeOpen } from "../utils/native"
 import { reportError, formatErrorDetails } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { createRoot, createEffect } from "solid-js"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 
@@ -216,7 +217,7 @@ export function installContentDelegation() {
           reportError({
             id: "browser-preview:open-url",
             title: t("browser_preview.title"),
-            message: error instanceof Error ? error.message : String(error),
+            message: formatErrorSummary(error),
             details: formatErrorDetails(error),
           })
         }

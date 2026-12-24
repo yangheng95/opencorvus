@@ -17,6 +17,7 @@ import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { copyText } from "../../services/clipboard"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import {
   SettingsEmpty,
   SettingsGroup,
@@ -325,7 +326,15 @@ export default function MissionSkillPanel() {
   })
 
   return (
-    <SettingsPanel ref={panel} class="general-panel mission-skill-panel" id="missionSkillBody" data-ui="mission-skill-settings">
+    <SettingsPanel
+      ref={panel}
+      class="general-panel mission-skill-panel"
+      id="missionSkillBody"
+      data-ui="mission-skill-settings"
+      onKeyDown={(event) => {
+        if (detailOpen()) handleInlineFormEscape(event, returnToCatalog)
+      }}
+    >
       <Show when={!detailOpen()}>
         <SettingsToolbar>
           <p class="mission-skill-intro">{t("mission_skill.intro")}</p>
@@ -420,12 +429,14 @@ export default function MissionSkillPanel() {
                 clearable
                 class="mission-skill-search"
                 dataUI="mission-skill-search"
+                inputDataUI="mission-skill-search-input"
                 clearDataUI="mission-skill-search-clear"
                 inputRef={(element) => (searchInput = element)}
                 value={query()}
                 disabled={scopeUnavailable()}
                 placeholder={t("mission_skill.search_placeholder")}
                 ariaDescribedBy={hasNavigableSkills() ? searchKeyboardHintID : undefined}
+                ariaKeyShortcuts={hasNavigableSkills() ? "ArrowUp ArrowDown" : undefined}
                 onValueChange={setQuery}
                 resultFocusTarget={skillNavigation.resultFocusTarget}
               />

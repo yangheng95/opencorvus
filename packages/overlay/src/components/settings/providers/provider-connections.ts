@@ -476,7 +476,7 @@ export function createProviderConnections() {
     formDirectory, setFormDirectory, formInitialValues, currentFormValues, resetFields, loadFields, setFormModels,
     setModelLimits, fields,
   } = createProviderFields(invalidateDiscovery)
-  const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, transportError, modelLimitError } = fields
+  const { formId, formName, formApi, formProtocol, formApiKey, formApiValidation, formDirty, transportError, modelLimitError } = fields
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
@@ -623,7 +623,7 @@ export function createProviderConnections() {
   }
 
   async function handleSave() {
-    if (saving() || transportError() || modelLimitError()) return
+    if (saving() || transportError() || modelLimitError() || (editing() && !formDirty())) return
     setFormError(null)
     setDiscoveredModelCount(null)
     const directory = formDirectory()

@@ -72,7 +72,7 @@ export function SettingsSurface(props: SettingsSurfaceProps): JSX.Element {
   )
 }
 
-export interface SettingsDetailSectionProps {
+export interface SettingsDetailSectionProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "children" | "title"> {
   title: JSX.Element
   description?: JSX.Element
   actions?: JSX.Element
@@ -112,10 +112,11 @@ export function SettingsSectionHeader(props: {
 }
 
 export function SettingsDetailSection(props: SettingsDetailSectionProps): JSX.Element {
+  const [local, rest] = splitProps(props, ["title", "description", "actions", "children", "class"])
   return (
-    <section class={props.class ? `s-detail-section ${props.class}` : "s-detail-section"}>
-      <SettingsSectionHeader title={props.title} description={props.description} actions={props.actions} />
-      <SettingsSurface>{props.children}</SettingsSurface>
+    <section {...rest} class={local.class ? `s-detail-section ${local.class}` : "s-detail-section"}>
+      <SettingsSectionHeader title={local.title} description={local.description} actions={local.actions} />
+      <SettingsSurface>{local.children}</SettingsSurface>
     </section>
   )
 }
@@ -230,12 +231,18 @@ export function SettingsToolbar(props: SettingsToolbarProps): JSX.Element {
   return <div class="s-toolbar">{props.children}</div>
 }
 
-export interface SettingsEmptyProps {
+export interface SettingsEmptyProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"> {
   children: JSX.Element
+  class?: string
 }
 
 export function SettingsEmpty(props: SettingsEmptyProps): JSX.Element {
-  return <div class="s-empty">{props.children}</div>
+  const [local, rest] = splitProps(props, ["children", "class"])
+  return (
+    <div {...rest} class={local.class ? `s-empty ${local.class}` : "s-empty"}>
+      {local.children}
+    </div>
+  )
 }
 
 /** Compact read-only identifiers; every reference stays selectable in full. */

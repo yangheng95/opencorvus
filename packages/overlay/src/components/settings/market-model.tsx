@@ -19,6 +19,7 @@ import {
 } from "../../services/expert-squad-install-handoff"
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { pickDirectory } from "../../services/workspace"
+import { formatErrorSummary } from "../../utils/error-details"
 import { secureContextFailure } from "../../utils/secure-context"
 
 type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
@@ -183,7 +184,7 @@ export function createMarketModel() {
       setAppendedCursor(page.next_cursor ?? null)
     } catch (caught) {
       if (marketSource() === source) {
-        setError(caught instanceof Error ? caught.message : String(caught))
+        setError(formatErrorSummary(caught))
       }
     } finally {
       if (marketSource() === source) setLoadingMore(false)
@@ -287,7 +288,7 @@ export function createMarketModel() {
       if (!ownsInstall(captured)) return
       setNotice(t("expert_squad.local_installed", { id: result.after.id }))
     } catch (caught) {
-      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
+      if (ownsInstall(captured)) setError(formatErrorSummary(caught))
     } finally {
       finishInstall(captured)
     }
@@ -325,7 +326,7 @@ export function createMarketModel() {
       if (!ownsInstall(captured)) return
       setNotice(t("expert_squad.local_installed", { id: result.after.id }))
     } catch (caught) {
-      if (ownsInstall(captured)) setError(caught instanceof Error ? caught.message : String(caught))
+      if (ownsInstall(captured)) setError(formatErrorSummary(caught))
     } finally {
       if (ownsInstall(captured) && refs.archiveInput) refs.archiveInput.value = ""
       finishInstall(captured)
@@ -352,7 +353,7 @@ export function createMarketModel() {
       void retryMarketRead()
     } catch (caught) {
       if (ownsInstall(captured)) {
-        setError(caught instanceof Error ? caught.message : String(caught))
+        setError(formatErrorSummary(caught))
       }
     } finally {
       finishInstall(captured)
@@ -401,7 +402,7 @@ export function createMarketModel() {
       clearExpertSquadInstallHandoff(handoff)
       setNotice(t("expert_squad.hosted_handoff_installed", { id: result.after.id }))
     } catch (caught) {
-      if (owns()) setError(caught instanceof Error ? caught.message : String(caught))
+      if (owns()) setError(formatErrorSummary(caught))
     } finally {
       finishInstall(captured)
     }
@@ -416,4 +417,11 @@ export function createMarketModel() {
     currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
     importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
   }
+}
+
+export function isMarketEntryInstalledInScope(
+  entry: Pick<ExpertSquadMarketIndexItem, "installation_scopes">,
+  scope: ExpertSquadInstallationScope,
+): boolean {
+  return entry.installation_scopes.includes(scope)
 }

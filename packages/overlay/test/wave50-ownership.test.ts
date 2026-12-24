@@ -12,6 +12,12 @@ import { ownsWorkspaceSearchRequest, workspaceSearchRequest, requestWorkspaceSea
   consumeWorkspaceSearchRequest, workspaceHistoryKey } from "../src/services/workspace-search"
 import { createContextRefreshQueue, formatCacheHitPercent, formatCompactTokens } from "../src/utils/floating-status-telemetry"
 import { formatDurationCompact, formatTokenRate, setLocale } from "../src/utils/i18n"
+import {
+  isChannelFieldsDraftDirty,
+  isNetworkProxyDraftDirty,
+  isPublicUrlDraftDirty,
+  isValidPublicUrl,
+} from "../src/services/config"
 import { compareText } from "../src/utils/text-comparison"
 import { buildSplitDiffRows, collapseRichDiffLines, collapseSplitDiffRows, type RichDiffLine } from "../src/utils/inline-diff"
 
@@ -124,9 +130,43 @@ test("locale thresholds and fractional telemetry preserve near-complete cache pr
   expect(format("zh-CN")).toEqual(["999", "1,000", "1.2万", "100万"])
   expect(formatTokenRate(68.36, "en-US")).toBe("68.4")
   expect(formatTokenRate(0.01, "zh-CN")).toBe("<0.1")
+  expect(formatDurationCompact(777, "en-US")).toBe("777ms")
+  expect(formatDurationCompact(777, "zh-CN")).toBe("777毫秒")
   expect(formatDurationCompact(1240, "en-US")).toBe("1.24s")
   expect(formatDurationCompact(1240, "zh-CN")).toBe("1.24秒")
   expect(formatCacheHitPercent(9995, 10000)).toBe("99.95")
+})
+
+test("network proxy and channel public URL dirty checks detect real field changes", () => {
+  const savedProxy = { llmProvider: false, webResearch: false, url: "", username: "", password: "" }
+  expect(isNetworkProxyDraftDirty({ ...savedProxy }, savedProxy)).toBe(false)
+  expect(isNetworkProxyDraftDirty({ ...savedProxy, url: "   " }, savedProxy)).toBe(false)
+  expect(isNetworkProxyDraftDirty({ ...savedProxy, llmProvider: true }, savedProxy)).toBe(true)
+  expect(isNetworkProxyDraftDirty({ ...savedProxy, url: "http://127.0.0.1:7890" }, savedProxy)).toBe(true)
+
+  expect(isPublicUrlDraftDirty("", "")).toBe(false)
+  expect(isPublicUrlDraftDirty("  https://a.example  ", "https://a.example")).toBe(false)
+  expect(isPublicUrlDraftDirty("https://b.example", "https://a.example")).toBe(true)
+  expect(isPublicUrlDraftDirty("", "https://a.example")).toBe(true)
+
+  expect(isValidPublicUrl("")).toBe(true)
+  expect(isValidPublicUrl("   ")).toBe(true)
+  expect(isValidPublicUrl("  https://opencorvus.example.com  ")).toBe(true)
+  expect(isValidPublicUrl("http://127.0.0.1:8080/hook")).toBe(true)
+  expect(isValidPublicUrl("ftp://opencorvus.example.com")).toBe(false)
+  expect(isValidPublicUrl("javascript:alert(1)")).toBe(false)
+  expect(isValidPublicUrl("https:///")).toBe(false)
+
+  const slackFields = [
+    { key: "enabled", type: "boolean" as const },
+    { key: "botToken", type: "secret" as const },
+    { key: "appToken", type: "secret" as const },
+  ]
+  const initialSlack = { enabled: true, botToken: "", appToken: "" }
+  expect(isChannelFieldsDraftDirty(slackFields, { ...initialSlack }, initialSlack)).toBe(false)
+  expect(isChannelFieldsDraftDirty(slackFields, { ...initialSlack, botToken: "   " }, initialSlack)).toBe(false)
+  expect(isChannelFieldsDraftDirty(slackFields, { ...initialSlack, botToken: "xoxb-123" }, initialSlack)).toBe(true)
+  expect(isChannelFieldsDraftDirty(slackFields, { ...initialSlack, enabled: false }, initialSlack)).toBe(true)
 })
 
 test("budget exhaustion, whitespace equivalence and line endings have distinct classifications", () => {

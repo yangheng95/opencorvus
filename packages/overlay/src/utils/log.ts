@@ -309,6 +309,16 @@ export function fmtElapsed(ms: number): string {
   return m + "m" + (s - m * 60).toFixed(0) + "s"
 }
 
+export function formatLogDelta(delta: string, locale?: string): string {
+  if (!delta) return ""
+  if (!locale || !locale.toLowerCase().startsWith("zh")) return delta
+  const minSec = /^(\d+)m(\d+)s$/.exec(delta)
+  if (minSec) return `${minSec[1]}分${minSec[2]}秒`
+  const sec = /^(\d+(?:\.\d+)?)s$/.exec(delta)
+  if (sec) return `${sec[1]}秒`
+  return delta
+}
+
 // ── parseServerLogLine ──
 // Parse a single raw server-log line into a structured log entry object.
 

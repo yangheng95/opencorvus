@@ -16,6 +16,7 @@
 // `meta`/`ctrl` modifiers; mixing them is a no-op.
 
 import { onCleanup } from "solid-js"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 
 export type HotkeySpec = {
   /** Key to match (e.key). Case-insensitive for single ASCII letters. */
@@ -47,6 +48,29 @@ export type HotkeySpec = {
   run: (e: KeyboardEvent) => void
 }
 
+export type HotkeyEventLike = Pick<
+  KeyboardEvent,
+  "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+> & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">>
+
+export function matchesHotkey(
+  spec: Pick<HotkeySpec, "key" | "cmdOrCtrl" | "meta" | "ctrl" | "alt" | "shift">,
+  e: HotkeyEventLike,
+): boolean {
+  if (isImeKeyboardEvent(e)) return false
+  if (e.key !== spec.key && e.key.toLowerCase() !== spec.key.toLowerCase()) return false
+  if (spec.cmdOrCtrl !== undefined) {
+    if (spec.cmdOrCtrl && !(e.metaKey || e.ctrlKey)) return false
+    if (!spec.cmdOrCtrl && (e.metaKey || e.ctrlKey)) return false
+  } else {
+    if (spec.meta !== undefined && e.metaKey !== spec.meta) return false
+    if (spec.ctrl !== undefined && e.ctrlKey !== spec.ctrl) return false
+  }
+  if (spec.alt !== undefined && e.altKey !== spec.alt) return false
+  if (spec.shift !== undefined && e.shiftKey !== spec.shift) return false
+  return true
+}
+
 export function useHotkey(input: HotkeySpec | HotkeySpec[]): void {
   if (typeof document === "undefined") return
   const specs = Array.isArray(input) ? input : [input]
@@ -54,16 +78,7 @@ export function useHotkey(input: HotkeySpec | HotkeySpec[]): void {
     const capture = spec.capture ?? false
     const target: EventTarget = spec.target === "window" ? window : document
     const listener = (e: KeyboardEvent) => {
-      if (e.key !== spec.key && e.key.toLowerCase() !== spec.key.toLowerCase()) return
-      if (spec.cmdOrCtrl !== undefined) {
-        if (spec.cmdOrCtrl && !(e.metaKey || e.ctrlKey)) return
-        if (!spec.cmdOrCtrl && (e.metaKey || e.ctrlKey)) return
-      } else {
-        if (spec.meta !== undefined && e.metaKey !== spec.meta) return
-        if (spec.ctrl !== undefined && e.ctrlKey !== spec.ctrl) return
-      }
-      if (spec.alt !== undefined && e.altKey !== spec.alt) return
-      if (spec.shift !== undefined && e.shiftKey !== spec.shift) return
+      if (!matchesHotkey(spec, e)) return
       if (spec.when && !spec.when()) return
       spec.run(e)
     }

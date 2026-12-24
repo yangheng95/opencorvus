@@ -26,7 +26,7 @@ import { Section } from "./ui/Section"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
-import { SearchField } from "./ui/SearchField"
+import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { fileIconName } from "../utils/file-icon"
 import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
@@ -232,8 +232,18 @@ export function ProjectDeliveriesPanel() {
   })
   const [query, setQuery] = createSignal("")
   const [kindFilter, setKindFilter] = createSignal<DeliveryKindFilter>("all")
+  let searchInputRef: HTMLInputElement | undefined
+  let listElement: HTMLDivElement | undefined
   const filteredDeliveries = createMemo(() =>
     filterDeliveries(deliveries(), { query: query(), kind: kindFilter() }),
+  )
+  const deliveryNavigation = createSearchResultNavigation(
+    () => Array.from(listElement?.querySelectorAll<HTMLButtonElement>("button.project-delivery-open:enabled") ?? []),
+    {
+      returnToSearch: () => searchInputRef,
+      pageViewport: (action) => action.closest<HTMLElement>(".project-deliveries-panel"),
+      pageRow: (action) => action.closest<HTMLElement>(".project-delivery-row"),
+    },
   )
   const hasMultipleKinds = createMemo(() => {
     const list = deliveries()
@@ -297,7 +307,13 @@ export function ProjectDeliveriesPanel() {
           size="sm"
           clearable
           class="project-deliveries-search"
+          inputRef={(element) => {
+            searchInputRef = element
+          }}
           inputDataUI="deliveries-search-input"
+          clearDataUI="deliveries-search-clear"
+          ariaKeyShortcuts={filteredDeliveries().length > 0 ? "ArrowUp ArrowDown" : undefined}
+          resultFocusTarget={deliveryNavigation.resultFocusTarget}
           value={query()}
           placeholder={t("deliveries.search_placeholder")}
           clearLabel={t("common.clear")}
@@ -336,7 +352,7 @@ export function ProjectDeliveriesPanel() {
           class="project-deliveries-category"
           defaultOpen
         >
-          <div class="project-deliveries-list">
+          <div class="project-deliveries-list" ref={listElement}>
             <DeliveryRows each={filteredDeliveries()}>
               {(delivery) => {
                 const title = () => delivery.title
@@ -357,6 +373,8 @@ export function ProjectDeliveriesPanel() {
                       tone="neutral"
                       size="sm"
                       class="project-delivery-open"
+                      aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
+                      onKeyDown={deliveryNavigation.handleResultKeyDown}
                       title={title()}
                       onClick={() => {
                         const directory = activeProjectDirectory().trim()
@@ -427,8 +445,25 @@ export function ProjectDeliveriesPanel() {
     <div class="project-deliveries-panel right-dock-panel-body">
       <batches.Controls />
       <Show when={files.error}>
-        <Feedback tone="error" title={t("chat.artifacts.read_failed")} details={formatErrorDetails(files.error)}
-          actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>}>
+        <Feedback
+          tone="error"
+          title={t("chat.artifacts.read_failed")}
+          details={formatErrorDetails(files.error)}
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              data-ui="deliveries-retry"
+              disabled={files.loading}
+              aria-busy={files.loading || undefined}
+              onClick={() => void refetch()}
+            >
+              {t(files.loading ? "common.retrying" : "common.retry")}
+            </Button>
+          }
+        >
           {t("chat.artifacts.read_failed_hint")}
         </Feedback>
       </Show>

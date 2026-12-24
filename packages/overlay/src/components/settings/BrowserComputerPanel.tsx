@@ -1,5 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, Show } from "solid-js"
-import type { BrowserExtensionStatus, ConfigGetResponse } from "@opencorvus-ai/sdk"
+import { batch, createEffect, createMemo, createResource, createSignal, Show, untrack } from "solid-js"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
 import { captureApiAuthority } from "../../services/api"
@@ -7,6 +6,7 @@ import { getComputerHealth, summarizeComputerHealth } from "../../services/compu
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
+import { isFormSubmitShortcut } from "../../utils/keyboard"
 import { BrowserExtensionCard, createBrowserExtensionMonitor } from "../BrowserExtensionCard"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
@@ -14,65 +14,20 @@ import { Feedback } from "../ui/Feedback"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { Switch } from "../ui/Switch"
 import { TextField } from "../ui/TextField"
+import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
-
-type BrowserMode = BrowserExtensionStatus["currentMode"]
-type ComputerCaptureScope = "auto" | "window" | "desktop"
-
-const DEFAULT_SENSITIVE_APPS = [
-  "1Password",
-  "Bitwarden",
-  "KeePass",
-  "KeePassXC",
-  "LastPass",
-  "Dashlane",
-  "Keychain Access",
-  "Credential Manager",
-  "SecurityAgent",
-  "CoreServicesUIAgent",
-  "UserAccountControl",
-  "consent",
-  "CredentialUIBroker",
-  "polkit-gnome-authentication-agent",
-  "polkit-kde-authentication-agent",
-  "gcr-prompter",
-  "seahorse",
-]
-
-function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
-  const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
-  const mode: BrowserMode =
-    browser.mode === "extension" ||
-    browser.mode === "remote_debugging" ||
-    browser.mode === "attached_chrome" ||
-    browser.mode === "cdp_endpoint"
-      ? browser.mode
-      : "isolated"
-  return {
-    enabled: browser.enabled !== false,
-    mode,
-    cdpEndpoint: typeof browser.cdp_endpoint === "string" ? browser.cdp_endpoint : "",
-    allowPrivateNetwork: browser.allow_private_network === true,
-    headless: browser.headless === true,
-  }
-}
-
-function parseComputerConfig(config: ConfigGetResponse | null | undefined) {
-  const computer = config?.computer && typeof config.computer === "object" ? config.computer : {}
-  const rawScope: unknown = computer.default_capture_scope
-  const scope: ComputerCaptureScope = rawScope === "window" || rawScope === "desktop" ? rawScope : "auto"
-  const denylist = Array.isArray(computer.app_denylist)
-    ? computer.app_denylist.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
-    : DEFAULT_SENSITIVE_APPS
-  return {
-    enabled: computer.enabled !== false,
-    defaultCaptureScope: scope,
-    agentCursor: computer.agent_cursor !== false,
-    appDenylist: denylist.join(", "),
-  }
-}
+import {
+  DEFAULT_SENSITIVE_APPS,
+  isBrowserComputerDraftDirty,
+  parseAppDenylist,
+  parseBrowserComputerDraft,
+  validateBrowserComputerCdpEndpoint,
+  type BrowserMode,
+  type CdpEndpointValidationError,
+  type ComputerCaptureScope,
+} from "./browser-computer-draft"
 
 
 export default function BrowserComputerPanel() {
@@ -85,7 +40,8 @@ export default function BrowserComputerPanel() {
 
   const [browserEnabled, setBrowserEnabled] = createSignal(true)
   const extension = createBrowserExtensionMonitor()
-  const savedMode = createMemo(() => parseBrowserConfig(appStore.config).mode)
+  const savedDraft = createMemo(() => parseBrowserComputerDraft(appStore.config))
+  const savedMode = () => savedDraft().browserMode
   const [modeDraft, setModeDraft] = createSignal<BrowserMode>()
   const browserMode = () => modeDraft() ?? savedMode()
   const [cdpEndpoint, setCdpEndpoint] = createSignal("")
@@ -100,29 +56,66 @@ export default function BrowserComputerPanel() {
   const [saving, setSaving] = createSignal(false)
   const [saveNotice, setSaveNotice] = createSignal("")
   const [saveError, setSaveError] = createSignal<{ key: string; error?: string; details?: string; warning?: boolean } | null>(null)
-  const [otherEdits, setDirty] = createSignal(false)
+  const [cdpEndpointError, setCdpEndpointError] = createSignal<CdpEndpointValidationError | null>(null)
+  let panelRef: HTMLDivElement | undefined
+  let cdpEndpointInput: HTMLInputElement | undefined
+  let hasLocalEdits = false
   const scope = createMemo(() => {
     return directory() ? Object.freeze(currentProjectConfigRequestOptions()) : undefined
   })
   let draftOwner: ReturnType<typeof scope>
   let editRevision = 0
   function edited() {
+    hasLocalEdits = true
     draftOwner = scope()
     editRevision++
     setSaveError(null)
+    setCdpEndpointError(null)
     setSaveNotice("")
+  }
+  function applyEdit(update: () => void) {
+    batch(() => {
+      edited()
+      update()
+    })
+  }
+  function applySavedDraft(saved = savedDraft()) {
+    setBrowserEnabled(saved.browserEnabled)
+    setCdpEndpoint(saved.cdpEndpoint)
+    setAllowPrivateNetwork(saved.allowPrivateNetwork)
+    setBrowserHeadless(saved.browserHeadless)
+    setComputerEnabled(saved.computerEnabled)
+    setCaptureScope(saved.captureScope)
+    setAgentCursor(saved.agentCursor)
+    setAppDenylist(saved.appDenylist)
   }
   createEffect(() => {
     scope()
+    hasLocalEdits = false
     draftOwner = undefined
     editRevision++
     setSaving(false)
     setModeDraft(undefined)
-    setDirty(false)
     setSaveError(null)
+    setCdpEndpointError(null)
     setSaveNotice("")
   })
-  const dirty = () => otherEdits() || browserMode() !== savedMode()
+  const dirty = createMemo(() =>
+    isBrowserComputerDraftDirty(
+      {
+        browserEnabled: browserEnabled(),
+        browserMode: browserMode(),
+        cdpEndpoint: cdpEndpoint(),
+        allowPrivateNetwork: allowPrivateNetwork(),
+        browserHeadless: browserHeadless(),
+        computerEnabled: computerEnabled(),
+        captureScope: captureScope(),
+        agentCursor: agentCursor(),
+        appDenylist: appDenylist(),
+      },
+      savedDraft(),
+    ),
+  )
 
   const [health, { refetch: refetchHealth }] = createResource(
     () => (appStore.connected && directory() ? { authority: captureApiAuthority(), directory: directory() } : undefined),
@@ -139,19 +132,10 @@ export default function BrowserComputerPanel() {
 
   createEffect(() => {
     scope()
-    const cfg = appStore.config
-    if (dirty()) return
-    const browser = parseBrowserConfig(cfg)
-    setBrowserEnabled(browser.enabled)
-    setCdpEndpoint(browser.cdpEndpoint)
-    setAllowPrivateNetwork(browser.allowPrivateNetwork)
-    setBrowserHeadless(browser.headless)
-
-    const computer = parseComputerConfig(cfg)
-    setComputerEnabled(computer.enabled)
-    setCaptureScope(computer.defaultCaptureScope)
-    setAgentCursor(computer.agentCursor)
-    setAppDenylist(computer.appDenylist)
+    const saved = savedDraft()
+    if (hasLocalEdits && untrack(dirty)) return
+    hasLocalEdits = false
+    applySavedDraft(saved)
   })
 
   const browserModeOptions = (): SegmentedControlOption<BrowserMode>[] => [
@@ -169,6 +153,37 @@ export default function BrowserComputerPanel() {
   ]
 
   const ready = () => Boolean(scope()) && appStore.config != null && appStore.connected && !projectPicker.choosing()
+  const canSave = () => ready() && dirty() && !saving() && !extension()?.busy()
+
+  function handleDraftTextKeyDown(event: KeyboardEvent, multiline = false) {
+    if (dirty() || saving()) {
+      const fromCdpInput = event.currentTarget === cdpEndpointInput
+      if (
+        handleInlineFormEscape(
+          event,
+          () => {
+            resetDraft()
+            if (fromCdpInput) {
+              queueMicrotask(() => {
+                if (!cdpEndpointInput?.isConnected) {
+                  panelRef
+                    ?.querySelector<HTMLInputElement>('.browser-extension-modes input[type="radio"]:checked')
+                    ?.focus({ preventScroll: true })
+                }
+              })
+            }
+          },
+          saving(),
+        )
+      ) {
+        return
+      }
+    }
+    if (isFormSubmitShortcut(event, multiline)) {
+      event.preventDefault()
+      if (canSave()) void saveChanges()
+    }
+  }
 
   async function saveChanges() {
     const owner = draftOwner
@@ -176,28 +191,24 @@ export default function BrowserComputerPanel() {
     const revision = editRevision
     const accepted = () => {
       if (revision !== editRevision) return
+      hasLocalEdits = false
       setModeDraft(undefined)
-      setDirty(false)
     }
     setSaving(true)
     setSaveNotice("")
     setSaveError(null)
+    setCdpEndpointError(null)
 
     const trimmedEndpoint = cdpEndpoint().trim()
-    if (browserMode() === "cdp_endpoint" && trimmedEndpoint) {
-      try {
-        new URL(trimmedEndpoint)
-      } catch {
-        setSaveError({ key: "automation.browser.cdp_endpoint_invalid" })
-        setSaving(false)
-        return
-      }
+    const endpointIssue = validateBrowserComputerCdpEndpoint(browserMode(), trimmedEndpoint)
+    if (endpointIssue) {
+      setCdpEndpointError(endpointIssue)
+      setSaving(false)
+      cdpEndpointInput?.focus()
+      return
     }
 
-    const parsedDenylist = appDenylist()
-      .split(/[,;\n]/)
-      .map((item) => item.trim())
-      .filter(Boolean)
+    const parsedDenylist = parseAppDenylist(appDenylist())
 
     try {
       await patchConfig(
@@ -237,28 +248,24 @@ export default function BrowserComputerPanel() {
   }
 
   function resetDraft() {
+    hasLocalEdits = false
     draftOwner = undefined
     editRevision++
-    const cfg = appStore.config
-    const browser = parseBrowserConfig(cfg)
-    setBrowserEnabled(browser.enabled)
     setModeDraft(undefined)
-    setCdpEndpoint(browser.cdpEndpoint)
-    setAllowPrivateNetwork(browser.allowPrivateNetwork)
-    setBrowserHeadless(browser.headless)
-
-    const computer = parseComputerConfig(cfg)
-    setComputerEnabled(computer.enabled)
-    setCaptureScope(computer.defaultCaptureScope)
-    setAgentCursor(computer.agentCursor)
-    setAppDenylist(computer.appDenylist)
-    setDirty(false)
+    applySavedDraft()
     setSaveError(null)
+    setCdpEndpointError(null)
     setSaveNotice("")
   }
 
   return (
-    <SettingsPanel class="automation-settings-panel" data-ui="browser-computer-settings-panel">
+    <SettingsPanel
+      ref={(el) => {
+        panelRef = el
+      }}
+      class="automation-settings-panel"
+      data-ui="browser-computer-settings-panel"
+    >
       <Show
         when={directory()}
         fallback={
@@ -296,11 +303,7 @@ export default function BrowserComputerPanel() {
               data-ui="settings-browser-enabled"
               checked={browserEnabled()}
               disabled={!ready() || saving()}
-              onChange={(checked) => {
-                setBrowserEnabled(checked)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(checked) => applyEdit(() => setBrowserEnabled(checked))}
             />
           }
         />
@@ -315,10 +318,7 @@ export default function BrowserComputerPanel() {
             value={browserMode()}
             ariaLabel={t("automation.browser.mode.label")}
             size="sm"
-            onChange={(next) => {
-              setModeDraft(next === savedMode() ? undefined : next)
-              edited()
-            }}
+            onChange={(next) => applyEdit(() => setModeDraft(next === savedMode() ? undefined : next))}
           />
         </SettingsRow>
 
@@ -328,25 +328,40 @@ export default function BrowserComputerPanel() {
               setModeDraft(undefined)
               setSaveNotice("")
               setSaveError(null)
+              setCdpEndpointError(null)
             }}
           />
         </SettingsRow>
 
         <Show when={browserMode() === "cdp_endpoint" || cdpEndpoint().trim().length > 0}>
           <SettingsRow>
-            <TextField.Root as="label">
+            <TextField.Root as="label" invalid={Boolean(cdpEndpointError())}>
               <TextField.Label>{t("automation.browser.cdp_endpoint_label")}</TextField.Label>
               <TextField.Input
+                ref={(el) => {
+                  cdpEndpointInput = el
+                }}
                 type="url"
+                spellcheck={false}
+                autocomplete="off"
+                data-ui="settings-browser-cdp-endpoint"
                 value={cdpEndpoint()}
                 placeholder="http://127.0.0.1:9222"
                 disabled={!ready() || saving()}
-                onInput={(e) => {
-                  setCdpEndpoint(e.currentTarget.value)
-                  setDirty(true)
-                  edited()
-                }}
+                onKeyDown={(e) => handleDraftTextKeyDown(e, false)}
+                onInput={(e) => applyEdit(() => setCdpEndpoint(e.currentTarget.value))}
               />
+              <Show when={cdpEndpointError()}>
+                {(issue) => (
+                  <TextField.ErrorMessage role="alert">
+                    {t(
+                      issue() === "required"
+                        ? "automation.browser.cdp_endpoint_required"
+                        : "automation.browser.cdp_endpoint_invalid",
+                    )}
+                  </TextField.ErrorMessage>
+                )}
+              </Show>
             </TextField.Root>
           </SettingsRow>
         </Show>
@@ -362,11 +377,7 @@ export default function BrowserComputerPanel() {
               data-ui="settings-browser-private-net"
               checked={allowPrivateNetwork()}
               disabled={!ready() || saving()}
-              onChange={(checked) => {
-                setAllowPrivateNetwork(checked)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(checked) => applyEdit(() => setAllowPrivateNetwork(checked))}
             />
           }
         />
@@ -382,11 +393,7 @@ export default function BrowserComputerPanel() {
               data-ui="settings-browser-headless"
               checked={browserHeadless()}
               disabled={!ready() || saving()}
-              onChange={(checked) => {
-                setBrowserHeadless(checked)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(checked) => applyEdit(() => setBrowserHeadless(checked))}
             />
           }
         />
@@ -407,11 +414,7 @@ export default function BrowserComputerPanel() {
               data-ui="settings-computer-enabled"
               checked={computerEnabled()}
               disabled={!ready() || saving()}
-              onChange={(checked) => {
-                setComputerEnabled(checked)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(checked) => applyEdit(() => setComputerEnabled(checked))}
             />
           }
         />
@@ -426,11 +429,7 @@ export default function BrowserComputerPanel() {
               value={captureScope()}
               ariaLabel={t("automation.computer.scope.label")}
               size="sm"
-              onChange={(next) => {
-                setCaptureScope(next)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(next) => applyEdit(() => setCaptureScope(next))}
             />
           }
         />
@@ -446,11 +445,7 @@ export default function BrowserComputerPanel() {
               data-ui="settings-computer-cursor"
               checked={agentCursor()}
               disabled={!ready() || saving()}
-              onChange={(checked) => {
-                setAgentCursor(checked)
-                setDirty(true)
-                edited()
-              }}
+              onChange={(checked) => applyEdit(() => setAgentCursor(checked))}
             />
           }
         />
@@ -467,14 +462,14 @@ export default function BrowserComputerPanel() {
             <TextField.Label>{t("automation.computer.app_denylist_label")}</TextField.Label>
             <TextField.TextArea
               rows={2}
+              spellcheck={false}
+              autocomplete="off"
+              data-ui="settings-computer-app-denylist"
               value={appDenylist()}
               placeholder="1Password, Bitwarden, Keychain Access"
               disabled={!ready() || saving()}
-              onInput={(e) => {
-                setAppDenylist(e.currentTarget.value)
-                setDirty(true)
-                edited()
-              }}
+              onKeyDown={(e) => handleDraftTextKeyDown(e, true)}
+              onInput={(e) => applyEdit(() => setAppDenylist(e.currentTarget.value))}
             />
           </TextField.Root>
         </SettingsRow>
@@ -516,7 +511,9 @@ export default function BrowserComputerPanel() {
                 variant="outline"
                 size="sm"
                 tone="neutral"
+                data-ui="settings-computer-health-recheck"
                 disabled={health.loading || !appStore.connected || !directory()}
+                aria-busy={health.loading || undefined}
                 onClick={() => void refetchHealth()}
               >
                 {t("automation.computer.driver_health_recheck")}
@@ -566,6 +563,7 @@ export default function BrowserComputerPanel() {
           variant="outline"
           size="sm"
           tone="neutral"
+          data-ui="settings-automation-reset"
           disabled={!dirty() || saving()}
           onClick={resetDraft}
         >
@@ -577,7 +575,8 @@ export default function BrowserComputerPanel() {
           size="sm"
           tone="accent"
           data-ui="settings-automation-save"
-          disabled={!ready() || !dirty() || saving() || extension()?.busy()}
+          disabled={!canSave()}
+          aria-busy={saving() || undefined}
           onClick={() => void saveChanges()}
         >
           {saving() ? t("common.saving") : t("common.save")}

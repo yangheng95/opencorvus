@@ -178,6 +178,13 @@ export interface SkillLoadIssue {
   kind: string
   path: string
   message: string
+  skillName?: string
+  locations?: string[]
+  authoritative?: string
+  authoritativeScope?: "builtin" | "canonical" | "project"
+  scanScope?: "project" | "global"
+  sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
+  detail?: string
 }
 
 function errorMessage(error: unknown): string {
@@ -237,7 +244,26 @@ export async function loadSkillIssues(options: DirectoryOwnedRequestOptions = {}
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return []
     const issue = candidate as Record<string, unknown>
     if (typeof issue.kind !== "string" || typeof issue.path !== "string" || typeof issue.message !== "string") return []
-    return [{ kind: issue.kind, path: issue.path, message: issue.message }]
+    const parsed: SkillLoadIssue = { kind: issue.kind, path: issue.path, message: issue.message }
+    if (typeof issue.skillName === "string") parsed.skillName = issue.skillName
+    if (Array.isArray(issue.locations) && issue.locations.every((item) => typeof item === "string")) {
+      parsed.locations = issue.locations as string[]
+    }
+    if (typeof issue.authoritative === "string") parsed.authoritative = issue.authoritative
+    if (issue.authoritativeScope === "builtin" || issue.authoritativeScope === "canonical" || issue.authoritativeScope === "project") {
+      parsed.authoritativeScope = issue.authoritativeScope
+    }
+    if (issue.scanScope === "project" || issue.scanScope === "global") parsed.scanScope = issue.scanScope
+    if (
+      issue.sourceKind === "opencorvus" ||
+      issue.sourceKind === "configured" ||
+      issue.sourceKind === "configured_not_dir" ||
+      issue.sourceKind === "remote"
+    ) {
+      parsed.sourceKind = issue.sourceKind
+    }
+    if (typeof issue.detail === "string") parsed.detail = issue.detail
+    return [parsed]
   })
 }
 

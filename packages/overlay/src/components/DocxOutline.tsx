@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import type { DocxDocument } from "@silurus/ooxml/docx"
 import { docxOutline, type DocxHeading } from "../utils/docx-outline"
 import { localeTag, t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
@@ -33,11 +34,10 @@ export function DocxOutline(props: {
   return (
     <nav class="docx-outline" data-ui="docx-outline-panel" aria-label={t("file_editor.contents")}
       onKeyDown={event => {
-        if (event.key === "Escape") {
-          event.preventDefault()
-          event.stopPropagation()
-          props.onClose()
-        }
+        if (event.defaultPrevented || !isPlainEscapeKey(event)) return
+        event.preventDefault()
+        event.stopPropagation()
+        props.onClose()
       }}>
       <div class="docx-outline__header">
         <span class="docx-outline__title">{t("file_editor.contents")}</span>

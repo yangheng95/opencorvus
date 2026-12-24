@@ -6,6 +6,7 @@ import {
 } from "@kobalte/core/segmented-control"
 import { For } from "solid-js"
 import type { JSX } from "solid-js"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 
 export type SegmentedControlTone = "ok" | "warn" | "bad" | "accent" | "muted" | "neutral"
 export type SegmentedControlSize = "sm" | "md"
@@ -36,7 +37,7 @@ function classes(...values: Array<string | undefined>): string {
 }
 
 function onItemKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   if (event.key === "Enter") {
     event.preventDefault()
     event.currentTarget.click()

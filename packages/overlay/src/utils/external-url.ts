@@ -35,3 +35,14 @@ export function externalUrl(value: string): URL {
   }
   return url
 }
+
+export function isHttpUrl(value: string): boolean {
+  const raw = typeof value === "string" ? value.trim() : ""
+  if (!raw) return false
+  try {
+    const url = new URL(raw)
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname)
+  } catch {
+    return false
+  }
+}

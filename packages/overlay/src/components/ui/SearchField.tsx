@@ -1,4 +1,4 @@
-import { isImeKeyboardEvent } from "../../utils/keyboard"
+import { guardModifiedSearchEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 import { Show, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
 import { renderedListPageIndex, revealRenderedListRow } from "../../utils/rendered-list-navigation"
@@ -29,6 +29,11 @@ export interface SearchFieldProps {
   ariaLabel?: string
   ariaDescribedBy?: string
   ariaKeyShortcuts?: string
+  inputRole?: JSX.AriaAttributes["role"]
+  ariaExpanded?: boolean
+  ariaControls?: string
+  ariaActiveDescendant?: string
+  ariaAutocomplete?: JSX.AriaAttributes["aria-autocomplete"]
   size?: TextFieldSize
   class?: string
   dataUI?: string
@@ -37,7 +42,11 @@ export interface SearchFieldProps {
   inputDataTestID?: string
   inputRef?: (element: HTMLInputElement) => void
   disabled?: boolean
+  invalid?: boolean
   readOnly?: boolean
+  spellcheck?: boolean
+  autocomplete?: string
+  autocapitalize?: JSX.InputHTMLAttributes<HTMLInputElement>["autocapitalize"]
   clearable?: boolean
   clearLabel?: string
   clearDataUI?: string
@@ -53,8 +62,9 @@ export interface SearchFieldProps {
 
 export function createSearchResultNavigation(
   readActions: () => readonly HTMLElement[],
-  { tabList = false, returnToSearch, pageViewport, pageRow }: {
+  { tabList = false, homeEnd = tabList, returnToSearch, pageViewport, pageRow }: {
     tabList?: boolean
+    homeEnd?: boolean
     returnToSearch?: () => HTMLInputElement | undefined
     pageViewport?: (action: HTMLElement) => HTMLElement | null | undefined
     pageRow?: (action: HTMLElement) => HTMLElement | null
@@ -78,7 +88,7 @@ export function createSearchResultNavigation(
     const search = key === "Escape" ? returnToSearch?.() : undefined
     if (search && (!search.isConnected || search.disabled || search.readOnly)) return
     const viewport = key === "PageDown" || key === "PageUp" ? pageViewport?.(control) : undefined
-    if (!search && !viewport && key !== "ArrowDown" && key !== "ArrowUp" && !(tabList && (key === "Home" || key === "End"))) return
+    if (!search && !viewport && key !== "ArrowDown" && key !== "ArrowUp" && !(homeEnd && (key === "Home" || key === "End"))) return
 
     const results = readActions()
     const actions = viewport ? results.filter((action) => viewport.contains(action)) : results
@@ -137,6 +147,7 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
     if (typeof handler === "function") handler(event)
     else if (handler) handler[0](handler[1], event)
     if (event.defaultPrevented) return
+    if (guardModifiedSearchEscape(event)) return
     if (
       props.resultFocusTarget && !actionsDisabled() &&
       !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
@@ -148,8 +159,9 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
         return
       }
     }
-    if (event.key === "Escape" && props.clearable && props.value && !props.disabled) {
+    if (isPlainEscapeKey(event) && props.clearable && props.value && !actionsDisabled()) {
       event.preventDefault()
+      event.stopPropagation()
       clear()
       return
     }
@@ -167,6 +179,7 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
       variant="search"
       data-ui={props.dataUI}
       role={props.onSubmit ? "search" : undefined}
+      invalid={props.invalid}
       disabled={props.disabled}
     >
       <Icon name="search" class="search-field-icon" />
@@ -177,15 +190,23 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
         }}
         id={props.inputID}
         type="search"
+        role={props.inputRole}
         value={props.value}
         placeholder={props.placeholder}
         aria-label={props.ariaLabel || props.placeholder}
         aria-describedby={props.ariaDescribedBy}
         aria-keyshortcuts={props.ariaKeyShortcuts}
+        aria-expanded={props.ariaExpanded}
+        aria-controls={props.ariaControls}
+        aria-activedescendant={props.ariaActiveDescendant}
+        aria-autocomplete={props.ariaAutocomplete}
         data-ui={props.inputDataUI}
         data-testid={props.inputDataTestID}
         disabled={props.disabled}
         readOnly={props.readOnly}
+        spellcheck={props.spellcheck}
+        autocomplete={props.autocomplete}
+        autocapitalize={props.autocapitalize}
         onInput={(event) => props.onValueChange(event.currentTarget.value)}
         onKeyDown={handleKeyDown}
       />

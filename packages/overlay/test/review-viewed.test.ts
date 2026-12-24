@@ -6,10 +6,12 @@ import {
   isReviewItemViewed,
   loadReviewedMap,
   markAllReviewItemsViewed,
+  reviewEntryKey,
   reviewItemFingerprint,
   saveReviewedMap,
   sortReviewEntries,
   toggleReviewItemViewed,
+  visibleChangeStatusFilters,
 } from "../src/utils/review-viewed"
 
 function createMemoryStorage(): Storage {
@@ -105,5 +107,47 @@ describe("review-viewed", () => {
     expect(sortReviewEntries(rows, "default").map((r) => r.file)).toEqual(["src/z.ts", "src/a.ts", "src/m.ts"])
     expect(sortReviewEntries(rows, "changes").map((r) => r.file)).toEqual(["src/a.ts", "src/m.ts", "src/z.ts"])
     expect(sortReviewEntries(rows, "path").map((r) => r.file)).toEqual(["src/a.ts", "src/m.ts", "src/z.ts"])
+  })
+
+  test("scopes review keys by group so staged and unstaged entries for the same file track independently", () => {
+    const stagedKey = reviewEntryKey("src/math.ts", "staged")
+    const unstagedKey = reviewEntryKey("src/math.ts", "unstaged")
+    const stagedFp = reviewItemFingerprint({ status: "modified", additions: 2, deletions: 0 })
+    const unstagedFp = reviewItemFingerprint({ status: "modified", additions: 4, deletions: 1 })
+    const items = [
+      { key: stagedKey, fingerprint: stagedFp },
+      { key: unstagedKey, fingerprint: unstagedFp },
+    ]
+
+    const afterStaged = toggleReviewItemViewed({}, stagedKey, stagedFp)
+    expect(isReviewItemViewed(afterStaged, stagedKey, stagedFp)).toBe(true)
+    expect(isReviewItemViewed(afterStaged, unstagedKey, unstagedFp)).toBe(false)
+    expect(countReviewedItems(items, afterStaged)).toBe(1)
+
+    const allMarked = markAllReviewItemsViewed(afterStaged, items)
+    expect(countReviewedItems(items, allMarked)).toBe(2)
+    expect(isReviewItemViewed(allMarked, stagedKey, stagedFp)).toBe(true)
+    expect(isReviewItemViewed(allMarked, unstagedKey, unstagedFp)).toBe(true)
+  })
+
+  test("shows known status filters in order and only appends unknown status when present or active", () => {
+    const knownOnly = { all: 6, changed: 0, modified: 2, added: 3, deleted: 1 }
+    expect(visibleChangeStatusFilters(knownOnly, "all")).toEqual(["all", "modified", "added", "deleted"])
+    expect(visibleChangeStatusFilters(knownOnly, "changed")).toEqual([
+      "all",
+      "modified",
+      "added",
+      "deleted",
+      "changed",
+    ])
+
+    const withUnknown = { all: 7, changed: 1, modified: 2, added: 3, deleted: 1 }
+    expect(visibleChangeStatusFilters(withUnknown, "all")).toEqual([
+      "all",
+      "modified",
+      "added",
+      "deleted",
+      "changed",
+    ])
   })
 })

@@ -12,10 +12,13 @@ import {
   countDevToolsIssues, filterConsoleItems, filterNetworkEntries, formatDevToolsBytes, formatDevToolsDuration, isFailedRequest,
   type ConsoleFilter, type ConsoleItem, type NetworkFilter,
 } from "../utils/browser-devtools"
+import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
+import { guardImeFormEnter, guardModifiedSearchEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { randomUUID } from "../utils/random-id"
 import { Button } from "./ui/Button"
 import { createClipboardCopy } from "./ui/clipboard-copy"
+import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
 
 const tabs = ["console", "network", "elements", "performance"] as const
@@ -53,7 +56,7 @@ export function createBrowserDevTools(input: {
   })
   let reading: AbortController | undefined
   let inspecting: AbortController | undefined
-  const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
+  const message = (cause: unknown) => formatErrorSummary(cause)
 
   async function refresh() {
     const current = scope()
@@ -204,8 +207,16 @@ function Filters<Value extends string>(props: {
         {t(`browser_devtools.filter.${value}`)}
       </button>
     )}</For>
-    <input type="search" placeholder={t("common.search")} aria-label={t("common.search")} value={props.query}
-      onInput={(event) => props.search(event.currentTarget.value)} />
+    <input type="search" spellcheck={false} autocomplete="off" placeholder={t("common.search")} aria-label={t("common.search")} value={props.query}
+      onInput={(event) => props.search(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (isImeKeyboardEvent(event) || guardModifiedSearchEscape(event)) return
+        if (isPlainEscapeKey(event) && props.query) {
+          event.preventDefault()
+          event.stopPropagation()
+          props.search("")
+        }
+      }} />
     <Show when={props.count > 0}>
       <Button type="button" class="bd-send-group" variant="ghost" size="mini" tone="neutral"
         data-ui={`browser-devtools-send-${props.section}-errors`} onClick={() => props.send()} title={sendLabel()} aria-label={sendLabel()}>
@@ -249,7 +260,13 @@ function ConsolePanel({ tools }: { tools: Tools }) {
         </div>
       )}</Index>
     </div>
-    <form class="bd-tools bd-repl" data-ui="browser-devtools-repl-form" onSubmit={(event) => {
+    <form
+      class="bd-tools bd-repl"
+      data-ui="browser-devtools-repl-form"
+      onKeyDown={(event) => {
+        guardImeFormEnter(event)
+      }}
+      onSubmit={(event) => {
       event.preventDefault()
       const value = expression().trim()
       if (!value || tools.evaluating()) return
@@ -261,16 +278,23 @@ function ConsolePanel({ tools }: { tools: Tools }) {
       void tools.evaluate(value)
     }}>
       <span aria-hidden="true">{tools.evaluating() ? "…" : ">"}</span>
-      <input data-ui="browser-devtools-repl-input" autocomplete="off" spellcheck={false} maxlength={16000}
+      <input data-ui="browser-devtools-repl-input" autocomplete="off" spellcheck={false} autocapitalize="off" maxlength={16000}
         value={expression()} placeholder={t("browser_devtools.repl")} aria-label={t("browser_devtools.repl")}
         onInput={(event) => { index = 0; setExpression(event.currentTarget.value) }} onKeyDown={(event) => {
-          if (event.isComposing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return
+          if (
+            isImeKeyboardEvent(event) ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+          ) return
           event.preventDefault()
           if (!index) draft = expression()
           index = Math.min(history().length, Math.max(0, index + (event.key === "ArrowUp" ? 1 : -1)))
           setExpression(index ? history()[history().length - index] : draft)
         }} />
-      <Button type="submit" variant="ghost" tone="neutral" size="mini" disabled={tools.evaluating() || !expression().trim()}>
+      <Button type="submit" variant="ghost" tone="neutral" size="mini" disabled={tools.evaluating() || !expression().trim()} aria-busy={tools.evaluating() || undefined}>
         {t("browser_devtools.run")}
       </Button>
     </form>
@@ -318,7 +342,12 @@ function ElementPanel({ tools }: { tools: Tools }) {
   const copy = createClipboardCopy({ text: () => selected() ?? "", label: () => t("browser_devtools.copy_selector"), diagnosticID: "browser-selector" })
   const dimension = (value: number) => value.toLocaleString(localeTag(), { maximumFractionDigits: 1 })
   return <>
-    <form class="bd-tools" onSubmit={(event) => {
+    <form
+      class="bd-tools"
+      onKeyDown={(event) => {
+        guardImeFormEnter(event)
+      }}
+      onSubmit={(event) => {
       event.preventDefault()
       if (selector().trim()) void tools.inspect({ selector: selector().trim() })
     }}>
@@ -327,9 +356,12 @@ function ElementPanel({ tools }: { tools: Tools }) {
         <Icon name="inspect" size="compact" />{t("browser_devtools.pick")}
       </Button>
       <input data-ui="browser-devtools-selector-input" value={selector()} aria-label={t("browser_devtools.selector")}
-        placeholder={t("browser_devtools.selector")} spellcheck={false} onInput={(event) => setSelector(event.currentTarget.value)} />
+        placeholder={t("browser_devtools.selector")} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(event) => setSelector(event.currentTarget.value)} />
       <ToolAction icon={copy.copied() ? "check" : "copy"} label={copy.label()} action={copy.copy} disabled={!selected() || copy.pending()} />
     </form>
+    <Show when={copy.failure()}>
+      {(failure) => <Feedback tone="error" details={failure().details}>{failure().message}</Feedback>}
+    </Show>
     <div class="bd-list bd-details">
       <Show when={tools.element()} fallback={<div class="bd-empty">{t(tools.miss() ? "browser_devtools.missing" : "browser_devtools.pick_hint")}</div>}>
         {(element) => <>
@@ -393,6 +425,8 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     <div class="bd-handle" role="separator" tabIndex={0} aria-label={t("browser_devtools.resize")} aria-orientation="horizontal"
       aria-valuemin={tools.bounds.min} aria-valuemax={tools.bounds.max} aria-valuenow={tools.height()}
       onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
         start = tools.height() + event.clientY
         event.currentTarget.setPointerCapture(event.pointerId)
       }} onPointerMove={(event) => {

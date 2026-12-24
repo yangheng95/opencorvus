@@ -10,6 +10,7 @@ import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { currentPermissionMode, setPermissionMode, type PermissionMode } from "../../services/permission-mode"
 import { directoryScopedPath } from "../../services/task-path"
+import { workLedgerProject } from "../../services/work-ledger"
 import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
@@ -17,6 +18,7 @@ import { Feedback } from "../ui/Feedback"
 import { PermissionOperation } from "../PermissionOperation"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
 import { SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
+import { SettingsProjectScope } from "./SettingsProjectScope"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 
 // The requested row owns identity; subsequent ledger rows are nullable deltas.
@@ -400,9 +402,11 @@ export function PermissionsSettingsGroup() {
           </Disclosure.Trigger>
           <Disclosure.Content class="permission-records-body">
             <div class="permission-records-toolbar">
-              <span class="permission-project" title={directory()}>
-                {directory()}
-              </span>
+              <SettingsProjectScope
+                class="permission-project"
+                directory={directory()}
+                customName={workLedgerProject(directory())?.title}
+              />
               <Button
                 size="sm"
                 variant="outline"

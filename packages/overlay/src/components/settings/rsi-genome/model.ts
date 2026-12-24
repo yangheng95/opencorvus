@@ -31,3 +31,43 @@ export const triggerFields = [
   { key: "cooldownHours", label: "rsi.policy.trigger_cooldown_hours", control: "rsi-trigger-cooldown-hours" },
 ] as const
 export type TriggerKey = (typeof triggerFields)[number]["key"]
+
+export interface TriggerPolicyDraftValues {
+  readonly minOccurrences: number
+  readonly minSignals: number
+  readonly cooldownHours: number
+}
+
+export function isBudgetDraftDirty(parsed: number | undefined, saved: number | undefined): boolean {
+  return parsed !== undefined && saved !== undefined && parsed !== saved
+}
+
+export function isTriggerPolicyDirty(
+  parsed: TriggerPolicyDraftValues | undefined,
+  saved: TriggerPolicyDraftValues | undefined,
+): boolean {
+  if (!parsed || !saved) return false
+  return (
+    parsed.minOccurrences !== saved.minOccurrences ||
+    parsed.minSignals !== saved.minSignals ||
+    parsed.cooldownHours !== saved.cooldownHours
+  )
+}
+
+export function isAssetDraftDirty(draftContent: string, baseContent: string): boolean {
+  return draftContent !== baseContent
+}
+
+export function canCommitRsiAssetDraft(input: {
+  draftContent: string
+  baseContent: string
+  commitTitle: string
+  busy: boolean
+  hasConflict: boolean
+  saving: boolean
+  protectedBuiltinPrompt: boolean
+}): boolean {
+  if (input.busy || input.hasConflict || input.saving || input.protectedBuiltinPrompt) return false
+  if (!input.commitTitle.trim()) return false
+  return isAssetDraftDirty(input.draftContent, input.baseContent)
+}

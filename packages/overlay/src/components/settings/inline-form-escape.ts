@@ -1,5 +1,8 @@
+import { isPlainEscapeKey } from "../../utils/keyboard"
+
 export interface InlineFormEscapeEventLike {
   key: string
+  keyCode?: number
   defaultPrevented: boolean
   isComposing?: boolean
   altKey?: boolean
@@ -20,15 +23,7 @@ export function handleInlineFormEscape(
   onDismiss: () => void,
   busy = false,
 ): boolean {
-  if (
-    event.key !== "Escape" ||
-    event.defaultPrevented ||
-    event.isComposing ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey
-  ) {
+  if (event.defaultPrevented || !isPlainEscapeKey(event)) {
     return false
   }
   event.preventDefault()

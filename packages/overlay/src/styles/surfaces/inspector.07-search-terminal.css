@@ -367,7 +367,6 @@
   background: var(--warn-dim);
   color: var(--text-strong);
   border-radius: var(--oc-radius-xs);
-  padding: 0 var(--ui-gap-3xs);
   font-weight: var(--ui-font-weight-medium);
 }
 

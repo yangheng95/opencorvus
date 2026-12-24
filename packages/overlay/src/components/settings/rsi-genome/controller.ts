@@ -29,8 +29,17 @@ import { createRsiControl, pending } from "../rsi-control"
 import { resolveDockTarget, summarizeRsiReadiness } from "../rsi-presentation"
 import { type RsiInfoEntry } from "../RsiInfoIcon"
 import { matchesSearchTerms } from "../../../services/text-search"
+import { formatErrorSummary } from "../../../utils/error-details"
 import { localeTag, t } from "../../../utils/i18n"
-import { type DiffLoadState, type AssetSubmission, type AssetEditorState, ALL_MODULES, type TriggerKey } from "./model"
+import {
+  type DiffLoadState,
+  type AssetSubmission,
+  type AssetEditorState,
+  ALL_MODULES,
+  type TriggerKey,
+  isBudgetDraftDirty,
+  isTriggerPolicyDirty,
+} from "./model"
 import { shortSha, formatBytes } from "./presentation"
 
 export function createGenomeController() {
@@ -54,7 +63,7 @@ export function createGenomeController() {
   } = createRsiControl(projectDirectory, rsiDockOpen)
 
   const [conversations, setConversations] = createSignal<RsiConversationSummary[]>([])
-  const [historyError, setHistoryError] = createSignal(false)
+  const [historyError, setHistoryError] = createSignal<unknown>(null)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   const [devOpen, setDevOpen] = createSignal(false)
   const [operationsOpen, setOperationsOpen] = createSignal(false)
@@ -66,7 +75,7 @@ export function createGenomeController() {
   const [filteredLogs, setFilteredLogs] = createSignal<RsiAuditLogItem[]>([])
   const [beforeSeq, setBeforeSeq] = createSignal<number | null>(null)
   const [logsBusy, setLogsBusy] = createSignal(false)
-  const [logError, setLogError] = createSignal(false)
+  const [logError, setLogError] = createSignal<unknown>(null)
   const [conflict, setConflict] = createSignal<RsiAssetContentResponse>()
   const [saving, setSaving] = createSignal<AssetSubmission>()
   const [earlierSaved, setEarlierSaved] = createSignal(false)
@@ -159,7 +168,8 @@ export function createGenomeController() {
     effectiveScope()
     captureApiAuthority()
     setConversations([])
-    setHistoryError(false)
+    setHistoryError(null)
+    setLogError(null)
     diffRead?.abort()
     ++diffRequestSeq
     ++logsSequence
@@ -180,6 +190,7 @@ export function createGenomeController() {
     const amount = Number(raw)
     if (Number.isFinite(amount)) return amount
   })
+  const budgetDirty = createMemo(() => isBudgetDraftDirty(budgetValue(), activePointer()?.dailyBudgetUsd))
 
   function triggerText(key: TriggerKey) {
     return triggerDrafts[triggerKey()]?.[key] ?? String(activePointer()!.triggerPolicy[key])
@@ -199,6 +210,7 @@ export function createGenomeController() {
     if (minOccurrences === undefined || minSignals === undefined || cooldownHours === undefined) return
     return { minOccurrences, minSignals, cooldownHours }
   })
+  const triggerDirty = createMemo(() => isTriggerPolicyDirty(triggerValues(), activePointer()?.triggerPolicy))
 
   function view(requestSequence: number): RsiViewIdentity {
     const pointer = activePointer()!
@@ -234,7 +246,7 @@ export function createGenomeController() {
     const controller = (logsController = new AbortController())
     const request = view(++logsSequence)
     setLogsBusy(true)
-    setLogError(false)
+    setLogError(null)
     try {
       const page = await fetchRsiLogs({
         scope: pointer.scope,
@@ -248,8 +260,8 @@ export function createGenomeController() {
       if (!current(request, logsSequence)) return
       setFilteredLogs((previous) => (cursor ? [...previous, ...page.logs] : page.logs))
       setBeforeSeq(page.nextBeforeSeq)
-    } catch {
-      if (current(request, logsSequence)) setLogError(true)
+    } catch (cause) {
+      if (current(request, logsSequence)) setLogError(cause)
     } finally {
       if (request.requestSequence === logsSequence) setLogsBusy(false)
     }
@@ -274,6 +286,7 @@ export function createGenomeController() {
       logsController?.abort()
     })
     setLogsBusy(false)
+    setLogError(null)
     setFilteredLogs([])
     setBeforeSeq(null)
     setExpandedLogIds({})
@@ -437,7 +450,7 @@ export function createGenomeController() {
       setSaving()
       refresh()
     } catch (cause) {
-      if (owns()) setActionBanner({ tone: "error", titleKey: "rsi.action_failed", detail: String(cause) })
+      if (owns()) setActionBanner({ tone: "error", titleKey: "rsi.action_failed", detail: formatErrorSummary(cause) })
     }
   }
 
@@ -551,10 +564,10 @@ export function createGenomeController() {
       (page) => {
         if (!current()) return
         setConversations(page.conversations)
-        setHistoryError(false)
+        setHistoryError(null)
       },
-      () => {
-        if (current()) setHistoryError(true)
+      (cause) => {
+        if (current()) setHistoryError(cause)
       },
     )
   })
@@ -793,6 +806,7 @@ export function createGenomeController() {
     budgets,
     setBudget,
     budgetKey,
+    triggerDrafts,
     setTriggerDrafts,
     triggerKey,
     usd,
@@ -806,9 +820,11 @@ export function createGenomeController() {
     switchScope,
     toggleTargetModule,
     budgetValue,
+    budgetDirty,
     triggerText,
     triggerAmount,
     triggerValues,
+    triggerDirty,
     loadLogs,
     activeInventory,
     filteredAssets,

@@ -12,6 +12,7 @@ import { appStore, currentConfigObservationRevision, recordConfigCommit, setAppS
 import { requireObjectResponse, beginConfigSnapshotRead, loadConfigInfo, loadProviderInfo } from "./config-load"
 import { loadExtensions } from "./extensions"
 import { loadMeta } from "./meta"
+import { isHttpUrl } from "../utils/external-url"
 import { directoryScopedPath } from "./task-path"
 import { activeProjectDirectory, restoreWorkspaceDirectory } from "./project-directory"
 import { boardStore, loadTasks, clearTasksForMissingDirectory } from "../store/board"
@@ -228,6 +229,107 @@ export async function getProviderAccountUsage(input: {
       )
     : `global/providers/${encodeURIComponent(providerID)}/account-usage`
   return await apiJson(path)
+}
+
+export function isNetworkProxyDraftDirty(
+  draft: Readonly<{
+    llmProvider: boolean
+    webResearch: boolean
+    url: string
+    username: string
+    password: string
+  }>,
+  saved: Readonly<{
+    llmProvider: boolean
+    webResearch: boolean
+    url: string
+    username: string
+    password: string
+  }>,
+): boolean {
+  return (
+    draft.llmProvider !== saved.llmProvider ||
+    draft.webResearch !== saved.webResearch ||
+    draft.url.trim() !== saved.url.trim() ||
+    draft.username !== saved.username ||
+    draft.password !== saved.password
+  )
+}
+
+export function isValidNetworkProxyUrl(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!/^https?:\/\//i.test(trimmed) || !isHttpUrl(trimmed)) return false
+  try {
+    const parsed = new URL(trimmed)
+    return !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
+
+export type NetworkProxyValidationError = {
+  field: "url" | "username"
+  key:
+    | "network.proxy.test_url_required"
+    | "network.proxy.url_required"
+    | "network.proxy.url_invalid"
+    | "network.proxy.username_required"
+}
+
+export function validateNetworkProxyInput(
+  input: Readonly<{
+    url: string
+    username: string
+    password: string
+    llmProvider: boolean
+    webResearch: boolean
+  }>,
+  options: { requireUrl?: boolean } = {},
+): NetworkProxyValidationError | null {
+  const proxyUrl = input.url.trim()
+  const proxyEnabled = input.llmProvider || input.webResearch
+  if (options.requireUrl && !proxyUrl) {
+    return { field: "url", key: "network.proxy.test_url_required" }
+  }
+  if (proxyEnabled && !proxyUrl) {
+    return { field: "url", key: "network.proxy.url_required" }
+  }
+  if (proxyUrl && !isValidNetworkProxyUrl(proxyUrl)) {
+    return { field: "url", key: "network.proxy.url_invalid" }
+  }
+  if (input.password && !input.username.trim()) {
+    return { field: "username", key: "network.proxy.username_required" }
+  }
+  return null
+}
+
+export function isPublicUrlDraftDirty(draft: string, saved: string): boolean {
+  return draft.trim() !== saved.trim()
+}
+
+export function isValidPublicUrl(value: string): boolean {
+  const trimmed = value.trim()
+  return !trimmed || isHttpUrl(trimmed)
+}
+
+export type ChannelFieldDraftDescriptor = Readonly<{
+  key: string
+  type: "boolean" | "text" | "secret"
+}>
+
+export function isChannelFieldsDraftDirty(
+  fields: readonly ChannelFieldDraftDescriptor[],
+  draft: Readonly<Record<string, string | boolean | undefined>>,
+  initial: Readonly<Record<string, string | boolean | undefined>>,
+): boolean {
+  for (const field of fields) {
+    if (field.type === "boolean") {
+      if ((draft[field.key] !== false) !== (initial[field.key] !== false)) return true
+    } else {
+      if (String(draft[field.key] ?? "").trim() !== String(initial[field.key] ?? "").trim()) return true
+    }
+  }
+  return false
 }
 
 export async function testNetworkProxy(proxy: NetworkProxyDraft, authority = captureApiAuthority()): Promise<NetworkProxyTestResult> {

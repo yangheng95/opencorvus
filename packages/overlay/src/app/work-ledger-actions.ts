@@ -24,6 +24,7 @@ import { closeConfigDialog, openConfigDialog } from "../services/config-dialog-c
 import { projectComposerIntent } from "../services/project-composer-preferences"
 import { settingsStore, bumpWorkspaceEpoch } from "../store/settings"
 import type { ProjectActionPresentation } from "../components/ProjectLedgerGroup"
+import { formatErrorSummary } from "../utils/error-details"
 import {
   runPostCommitUiEffect,
   reportError,
@@ -201,7 +202,7 @@ export async function deleteWorkLedgerProject(
         reportError({
           id: `${diagnosticID}:directory-free-workspace`,
           title: t("committed.workspace"),
-          message: error instanceof Error ? error.message : String(error),
+          message: formatErrorSummary(error),
           details: formatErrorDetails(error),
         })
       })
@@ -520,7 +521,7 @@ export async function archiveWorkLedgerChat(row: WorkLedgerChatRow): Promise<voi
           reportWarning({
             id: `chat:archive-selection-cleanup:${row.sessionID}`,
             title: t("common.error"),
-            message: error instanceof Error ? error.message : String(error),
+            message: formatErrorSummary(error),
             details: formatErrorDetails(error),
           }),
       )

@@ -1,13 +1,21 @@
 import * as KobaltePopover from "@kobalte/core/popover"
 import { splitProps, type ComponentProps, type JSX } from "solid-js"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 
 export type PopoverContentProps = ComponentProps<typeof KobaltePopover.Content>
 
 function PopoverContent(props: PopoverContentProps): JSX.Element {
-  const [local, rest] = splitProps(props, ["class"])
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
   return (
     <KobaltePopover.Content
       {...rest}
+      onEscapeKeyDown={(event) => {
+        if (!isPlainEscapeKey(event)) {
+          event.preventDefault()
+          return
+        }
+        local.onEscapeKeyDown?.(event)
+      }}
       class={local.class ? `oc-popover ${local.class}` : "oc-popover"}
     />
   )

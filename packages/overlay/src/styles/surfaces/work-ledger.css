@@ -298,6 +298,7 @@
   flex: 0 1 auto;
 }
 
+.work-row-pin-mark,
 .work-row-fork-mark {
   display: inline-flex;
   flex: 0 0 auto;
@@ -306,6 +307,7 @@
   color: var(--text-muted);
 }
 
+.work-row[data-active="true"] .work-row-pin-mark,
 .work-row[data-active="true"] .work-row-fork-mark {
   color: var(--text-soft);
 }

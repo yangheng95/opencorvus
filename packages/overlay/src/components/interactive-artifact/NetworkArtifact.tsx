@@ -21,6 +21,7 @@ import {
   type NetworkReadingPosition,
 } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -371,12 +372,15 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       <div class="msg-artifact-network__toolbar">
         <SearchField
           clearable
+          spellcheck={false}
+          autocomplete="off"
+          autocapitalize="off"
           value={filter()}
           placeholder={t("artifact.network.search")}
           size="sm"
           ariaKeyShortcuts="Enter Shift+Enter"
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+            if (event.key !== "Enter" || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey) return
             event.preventDefault()
             navigateNode(event.shiftKey ? -1 : 1)
           }}

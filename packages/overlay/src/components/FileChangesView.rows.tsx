@@ -9,9 +9,7 @@ import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { FileRowContent } from "./ui/FileRow"
 
-export type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
-
-export const CHANGE_STATUS_FILTERS: ChangeStatusFilter[] = ["all", "changed", "modified", "added", "deleted"]
+export type { ChangeStatusFilter } from "../utils/review-viewed"
 
 export interface ChangeRowModel {
   group: ChangeGroup
