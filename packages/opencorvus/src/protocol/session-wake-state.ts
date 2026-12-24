@@ -1,8 +1,101 @@
 import { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
-import { and, eq, sql, type Database } from "@/storage/db"
+import { and, eq, sql, type Database, type SQL } from "@/storage/db"
+import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { SchedulerMessageWakeReason } from "./scheduler-message-wake-reason"
-import { completedReplyPredicateSql } from "@/session/completed-reply"
+import {
+  assistantAcceptsInputSql,
+  completedReplyPredicateSql,
+  operatorInputStoppedSql,
+  settledRecoveryReplyPredicateSql,
+} from "@/session/completed-reply"
+
+const SCHEDULER_MESSAGE_EVENT_TYPE = "scheduler.message"
+
+export function activeSchedulerMissionOpenedEventIDSql(): SQL<string> {
+  return sql<string>`(
+    SELECT CASE
+      WHEN scheduler_prior_lifecycle.type = 'mission.execution.opened' THEN scheduler_prior_lifecycle.id
+      ELSE NULL
+    END
+    FROM protocol_event AS scheduler_prior_lifecycle
+    WHERE scheduler_prior_lifecycle.aggregate_type = 'session'
+      AND scheduler_prior_lifecycle.aggregate_id = ${ProtocolInboxTable.actor_id}
+      AND scheduler_prior_lifecycle.type IN (
+        'mission.execution.opened',
+        'mission.execution.closing',
+        'mission.execution.closed'
+      )
+      AND scheduler_prior_lifecycle.seq < ${ProtocolEventTable.seq}
+    ORDER BY scheduler_prior_lifecycle.seq DESC, scheduler_prior_lifecycle.id DESC
+    LIMIT 1
+  )`
+}
+
+export function schedulerSessionWakeHasActiveOccurrenceSql(): SQL {
+  const openedEventID = activeSchedulerMissionOpenedEventIDSql()
+  return sql`${openedEventID} IS NOT NULL AND ${openedEventID} = (
+    SELECT scheduler_current_lifecycle.id
+    FROM protocol_event AS scheduler_current_lifecycle
+    WHERE scheduler_current_lifecycle.aggregate_type = 'session'
+      AND scheduler_current_lifecycle.aggregate_id = ${ProtocolInboxTable.actor_id}
+      AND scheduler_current_lifecycle.type IN (
+        'mission.execution.opened',
+        'mission.execution.closing',
+        'mission.execution.closed'
+      )
+    ORDER BY scheduler_current_lifecycle.seq DESC, scheduler_current_lifecycle.id DESC
+    LIMIT 1
+  )`
+}
+
+export function schedulerSessionWakeSettledSql(userMessageID: SQL): SQL {
+  return sql`(${operatorInputStoppedSql(sql`${ProtocolInboxTable.actor_id}`, userMessageID)} OR EXISTS (
+    SELECT 1
+    FROM message AS scheduler_settled_reply
+    WHERE scheduler_settled_reply.session_id = ${ProtocolInboxTable.actor_id}
+      AND ${settledRecoveryReplyPredicateSql({
+        data: sql`scheduler_settled_reply.data`,
+        messageID: sql`scheduler_settled_reply.id`,
+        userMessageID,
+      })}
+  ))`
+}
+
+export function schedulerSessionWakeHasNoSettledReplySql(): SQL {
+  return sql`NOT ${schedulerSessionWakeSettledSql(sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`)}`
+}
+
+/**
+ * Whether an unfinished assistant row belongs to an active unanswered
+ * `scheduler.message` Session wake. Those wakes already have a single durable
+ * recovery owner (`SchedulerMessageDeliveryService`), and appending a separate
+ * `mission.process_recovery` user Message after their interrupted assistant
+ * would advance the Session past the wake and prevent its retry from settling.
+ */
+export function assistantOwnedByActiveSchedulerSessionWakeSql(input: {
+  sessionID: SQL
+  assistantData: SQL
+}): SQL {
+  return sql`EXISTS (
+    SELECT 1
+    FROM ${ProtocolDeliveryReceiptTable}
+    INNER JOIN ${ProtocolInboxTable}
+      ON ${ProtocolInboxTable.id} = ${ProtocolDeliveryReceiptTable.inbox_id}
+    INNER JOIN ${ProtocolEventTable}
+      ON ${ProtocolEventTable.id} = ${ProtocolInboxTable.envelope_id}
+    WHERE ${ProtocolInboxTable.actor} = 'session'
+      AND ${ProtocolInboxTable.actor_id} = ${input.sessionID}
+      AND ${ProtocolEventTable.type} = ${SCHEDULER_MESSAGE_EVENT_TYPE}
+      AND json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind') = 'session_wake'
+      AND ${assistantAcceptsInputSql({
+        data: input.assistantData,
+        userMessageID: sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`,
+      })}
+      AND ${schedulerSessionWakeHasNoSettledReplySql()}
+      AND ${schedulerSessionWakeHasActiveOccurrenceSql()}
+  )`
+}
 
 /**
  * Whether the persisted wake Message is the one this scheduler delivery owns.

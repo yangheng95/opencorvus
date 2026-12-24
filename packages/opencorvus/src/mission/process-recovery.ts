@@ -13,17 +13,28 @@ import { SessionWake } from "@/session/wake"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { MessageTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { abortAfterAny } from "@/util/abort"
-import { admitMissionExecutionWake, currentMissionExecutionClosure } from "./execution-closure"
+import {
+  admitMissionExecutionWake,
+  currentMissionExecutionClosure,
+  MissionExecutionClosingError,
+  MissionExecutionWakeClosedError,
+} from "./execution-closure"
 import { applyMissionControlPromptOverlay, requireMissionSession } from "./session"
 import {
   readActionableMissionProcessRecoveryWake,
   readIncompleteMissionAssistantMessageIDs,
   type MissionProcessRecoveryReason as RecoveryReason,
 } from "./process-recovery-facts"
+import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
 
 const RECOVERY_LEASE_MS = 30_000
 const RECOVERY_ADMISSION_DEADLINE_MS = 120_000
 const MAX_RECOVERY_FRONTIER_MESSAGES = 64
+const MAX_RECOVERY_CLAIM_ATTEMPTS = 8
+
+class RecoveryClaimConflictError extends Error {
+  override readonly name = "MissionProcessRecoveryClaimConflictError"
+}
 
 function readTrailingIncompleteAssistantMessageIDs(sessionID: string): string[] {
   const rows = Database.use((db) =>
@@ -34,6 +45,10 @@ function readTrailingIncompleteAssistantMessageIDs(sessionID: string): string[] 
         and(
           eq(MessageTable.session_id, sessionID),
           unfinishedLocalAssistantSql(),
+          sql`NOT ${assistantOwnedByActiveSchedulerSessionWakeSql({
+            sessionID: sql`${sessionID}`,
+            assistantData: sql`${MessageTable.data}`,
+          })}`,
           sql`NOT EXISTS (
             SELECT 1 FROM message AS newer_user
             WHERE newer_user.session_id = ${sessionID}
@@ -85,15 +100,54 @@ function assertExactIncompleteFrontierInTransaction(input: { sessionID: string; 
   Database.requireActiveTransaction("assertExactIncompleteFrontierInTransaction")
   const exact = new Set(readIncompleteMissionAssistantMessageIDs(input.sessionID, input.messageIDs))
   if (exact.size !== input.messageIDs.length || input.messageIDs.some((id) => !exact.has(id))) {
-    throw new Error(`Mission Session ${input.sessionID} interrupted assistant frontier changed before recovery claim`)
+    throw new RecoveryClaimConflictError(
+      `Mission Session ${input.sessionID} interrupted assistant frontier changed before recovery claim`,
+    )
   }
 }
 
+function assertObservedPromptOwnerInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  observed: SessionPromptOwner.ObservedAuthority | undefined,
+): void {
+  Database.requireActiveTransaction("assertObservedPromptOwnerInTransaction")
+  const current = SessionPromptOwner.currentInTransaction(db, sessionID)
+  const expected = observed?.authority
+  const matches =
+    !current || !expected
+      ? current === expected
+      : current.session_id === expected.session_id &&
+        current.generation === expected.generation &&
+        current.owner_pid === expected.owner_pid &&
+        current.owner_process_instance_id === expected.owner_process_instance_id &&
+        current.owner_occurrence_id === expected.owner_occurrence_id
+  if (!matches) {
+    throw new RecoveryClaimConflictError(
+      `Mission Session ${sessionID} Prompt owner changed before recovery claim`,
+    )
+  }
+}
+
+let beforeRecoveryWriteAheadForTest:
+  | ((input: { sessionID: string; wakeMessageID: string }) => void | Promise<void>)
+  | undefined
 let afterRecoveryWriteAheadForTest:
   | ((input: { sessionID: string; wakeMessageID: string }) => void | Promise<void>)
   | undefined
 
 export const MissionProcessRecoveryTestHooks = {
+  installBeforeWriteAhead(
+    hook: (input: { sessionID: string; wakeMessageID: string }) => void | Promise<void>,
+  ): Disposable {
+    if (beforeRecoveryWriteAheadForTest) throw new Error("Mission recovery pre-write-ahead hook is already installed")
+    beforeRecoveryWriteAheadForTest = hook
+    return {
+      [Symbol.dispose]() {
+        if (beforeRecoveryWriteAheadForTest === hook) beforeRecoveryWriteAheadForTest = undefined
+      },
+    }
+  },
   installAfterWriteAhead(
     hook: (input: { sessionID: string; wakeMessageID: string }) => void | Promise<void>,
   ): Disposable {
@@ -173,216 +227,257 @@ export async function recoverMissionProcessSession(
   renewal.unref()
 
   try {
-    const closure = currentMissionExecutionClosure(sessionID)
-    if (closure?.state === "closing" || closure?.state === "closed") {
-      return { status: "closure_settled", sessionID, closureEventID: closure.eventID }
-    }
-    if (!closure || closure.state !== "opened") {
-      throw new Error(`Mission Session ${sessionID} has interrupted work without an opened execution occurrence`)
-    }
-
-    const observedOwner = SessionPromptOwner.observeCurrent(sessionID)
-    const owner = observedOwner?.authority
-    if (observedOwner) {
-      if (observedOwner.observation === "exact_live" || observedOwner.observation === "unknown_live") {
-        return { status: "live", sessionID, ownerGeneration: observedOwner.authority.generation }
+    for (let claimAttempt = 0; claimAttempt < MAX_RECOVERY_CLAIM_ATTEMPTS; claimAttempt += 1) {
+      deadline.signal.throwIfAborted()
+      const closure = currentMissionExecutionClosure(sessionID)
+      if (closure?.state === "closing" || closure?.state === "closed") {
+        return { status: "closure_settled", sessionID, closureEventID: closure.eventID }
       }
-    }
+      if (!closure || closure.state !== "opened") {
+        throw new Error(`Mission Session ${sessionID} has interrupted work without an opened execution occurrence`)
+      }
 
-    const persistedWake = readActionableMissionProcessRecoveryWake({
-      sessionID,
-      missionID: mission.missionID,
-      openedEventID: closure.eventID,
-    })
-    const trailingIncomplete = readTrailingIncompleteAssistantMessageIDs(sessionID)
-    const interruptedAssistantMessageIDs = persistedWake
-      ? persistedWake.reason.interruptedAssistantMessageIDs
-      : trailingIncomplete
-    if (!persistedWake && interruptedAssistantMessageIDs.length === 0) return { status: "not_needed", sessionID }
-    if (!persistedWake && !owner) {
-      throw new Error(`Mission Session ${sessionID} has an interrupted frontier without its exact dead Prompt owner`)
-    }
-    const interruptedFrontierDigest = SessionWake.recoveryFrontierDigest(interruptedAssistantMessageIDs)
-    const identity = persistedWake
-      ? {
-          occurrenceID: persistedWake.reason.occurrenceID,
-          wakeMessageID: persistedWake.messageID,
-          wakeTextPartID: "",
-          wakeControlID: "",
+      const observedOwner = SessionPromptOwner.observeCurrent(sessionID)
+      const owner = observedOwner?.authority
+      if (observedOwner) {
+        if (observedOwner.observation === "exact_live" || observedOwner.observation === "unknown_live") {
+          return { status: "live", sessionID, ownerGeneration: observedOwner.authority.generation }
         }
-      : recoveryIdentity({
-          closureEventID: closure.eventID,
-          deadOwnerGeneration: owner!.generation,
-          interruptedFrontierDigest,
-        })
+      }
 
-    const exactIncompleteFrontier = [
-      ...new Set([
-        ...(persistedWake
-          ? readIncompleteMissionAssistantMessageIDs(sessionID, persistedWake.reason.interruptedAssistantMessageIDs)
-          : []),
-        ...trailingIncomplete,
-      ]),
-    ].toSorted()
-    const completedAt = Date.now()
-    const receipt = await admitMissionExecutionWake({
-      missionID: mission.missionID,
-      sessionID,
-      wake: async (missionAdmission) => {
-        if (!persistedWake) {
-          const reason: RecoveryReason = {
-            source: "mission.process_recovery",
-            version: 3,
-            missionID: mission.missionID,
-            occurrenceID: identity.occurrenceID,
-            openedEventID: closure.eventID,
+      const persistedWake = readActionableMissionProcessRecoveryWake({
+        sessionID,
+        missionID: mission.missionID,
+        openedEventID: closure.eventID,
+      })
+      const trailingIncomplete = readTrailingIncompleteAssistantMessageIDs(sessionID)
+      const interruptedAssistantMessageIDs = persistedWake
+        ? persistedWake.reason.interruptedAssistantMessageIDs
+        : trailingIncomplete
+      if (!persistedWake && interruptedAssistantMessageIDs.length === 0) return { status: "not_needed", sessionID }
+      if (!persistedWake && !owner) {
+        throw new Error(`Mission Session ${sessionID} has an interrupted frontier without its exact dead Prompt owner`)
+      }
+      const interruptedFrontierDigest = SessionWake.recoveryFrontierDigest(interruptedAssistantMessageIDs)
+      const identity = persistedWake
+        ? {
+            occurrenceID: persistedWake.reason.occurrenceID,
+            wakeMessageID: persistedWake.messageID,
+            wakeTextPartID: "",
+            wakeControlID: "",
+          }
+        : recoveryIdentity({
+            closureEventID: closure.eventID,
             deadOwnerGeneration: owner!.generation,
             interruptedFrontierDigest,
-            interruptedAssistantMessageIDs,
-          }
-          const prompt = applyMissionControlPromptOverlay({
-            sessionID,
-            messageID: identity.wakeMessageID,
-            author: "OpenCorvus runtime recovery",
-            agent: "mission",
-            noReply: true as const,
-            extra: {
-              ...SessionWake.reasonExtra(reason),
-              surface: "panel" as const,
-            },
-            byteMaterializationProjectID: mission.projectID,
-            parts: [
-              {
-                id: identity.wakeTextPartID,
-                type: "text" as const,
-                text: recoveryPrompt(interruptedAssistantMessageIDs.length),
-              },
-            ],
           })
-          await SessionPrompt.persistNoReplySequence([
-            {
-              input: prompt,
-              hooks: {
-                controls: (message) => [
+
+      const exactIncompleteFrontier = [
+        ...new Set([
+          ...(persistedWake
+            ? readIncompleteMissionAssistantMessageIDs(sessionID, persistedWake.reason.interruptedAssistantMessageIDs)
+            : []),
+          ...trailingIncomplete,
+        ]),
+      ].toSorted()
+      const completedAt = Date.now()
+      let receipt: {
+        sessionID: string
+        messageID: string
+        activation: Promise<SessionWake.WakeActivation>
+        completion: Promise<SessionWake.WakeCompletion>
+      }
+      try {
+        receipt = await admitMissionExecutionWake({
+          missionID: mission.missionID,
+          sessionID,
+          wake: async (missionAdmission) => {
+            if (!persistedWake) {
+              await beforeRecoveryWriteAheadForTest?.({ sessionID, wakeMessageID: identity.wakeMessageID })
+              deadline.signal.throwIfAborted()
+              const reason: RecoveryReason = {
+                source: "mission.process_recovery",
+                version: 3,
+                missionID: mission.missionID,
+                occurrenceID: identity.occurrenceID,
+                openedEventID: closure.eventID,
+                deadOwnerGeneration: owner!.generation,
+                interruptedFrontierDigest,
+                interruptedAssistantMessageIDs,
+              }
+              const prompt = applyMissionControlPromptOverlay({
+                sessionID,
+                messageID: identity.wakeMessageID,
+                author: "OpenCorvus runtime recovery",
+                agent: "mission",
+                noReply: true as const,
+                extra: {
+                  ...SessionWake.reasonExtra(reason),
+                  surface: "panel" as const,
+                },
+                byteMaterializationProjectID: mission.projectID,
+                parts: [
                   {
-                    id: identity.wakeControlID,
-                    sessionID,
-                    kind: "wake_reason",
-                    status: "consumed",
-                    owner: reason.source,
-                    payload: { messageID: message.id, wake_reason: reason },
+                    id: identity.wakeTextPartID,
+                    type: "text" as const,
+                    text: recoveryPrompt(interruptedAssistantMessageIDs.length),
                   },
                 ],
-                preflightBundle: missionAdmission.preflightBundle,
-                commitBundle: () =>
-                  Database.use((db) => {
-                    Database.requireActiveTransaction("recoverMissionProcessSession.writeAhead")
-                    assertControlLeaseInTransaction(db, {
-                      target: "lifecycle",
-                      targetID,
-                      leaseID: acquired.lease.id,
-                      ownerOccurrenceID,
-                      now: Date.now(),
-                    })
-                    assertExactIncompleteFrontierInTransaction({
-                      sessionID,
-                      messageIDs: exactIncompleteFrontier,
-                    })
-                    SessionPromptOwner.releaseDeadInTransaction(db, { observed: observedOwner! })
-                  }),
-              },
-            },
-          ])
-          await afterRecoveryWriteAheadForTest?.({ sessionID, wakeMessageID: identity.wakeMessageID })
-          deadline.signal.throwIfAborted()
-        } else {
-          const persistedMessage = await MessageStore.get({ sessionID, messageID: persistedWake.messageID })
-          if (persistedMessage.info.role !== "user") {
-            throw new Error(`Mission recovery Message ${persistedWake.messageID} changed participant role`)
-          }
-          const persistedUserInfo = persistedMessage.info
-          const persistedUserParts = persistedMessage.parts
-          Database.immediateTransaction((db) => {
-            missionAdmission.preflightBundle(persistedUserInfo, persistedUserParts)
-            assertControlLeaseInTransaction(db, {
-              target: "lifecycle",
-              targetID,
-              leaseID: acquired.lease.id,
-              ownerOccurrenceID,
-              now: Date.now(),
-            })
-            assertExactIncompleteFrontierInTransaction({
-              sessionID,
-              messageIDs: exactIncompleteFrontier,
-            })
-            if (owner) {
-              SessionPromptOwner.releaseDeadInTransaction(db, { observed: observedOwner! })
+              })
+              await SessionPrompt.persistNoReplySequence([
+                {
+                  input: prompt,
+                  hooks: {
+                    controls: (message) => [
+                      {
+                        id: identity.wakeControlID,
+                        sessionID,
+                        kind: "wake_reason",
+                        status: "consumed",
+                        owner: reason.source,
+                        payload: { messageID: message.id, wake_reason: reason },
+                      },
+                    ],
+                    preflightBundle: missionAdmission.preflightBundle,
+                    commitBundle: () =>
+                      Database.use((db) => {
+                        Database.requireActiveTransaction("recoverMissionProcessSession.writeAhead")
+                        assertControlLeaseInTransaction(db, {
+                          target: "lifecycle",
+                          targetID,
+                          leaseID: acquired.lease.id,
+                          ownerOccurrenceID,
+                          now: Date.now(),
+                        })
+                        assertExactIncompleteFrontierInTransaction({
+                          sessionID,
+                          messageIDs: exactIncompleteFrontier,
+                        })
+                        assertObservedPromptOwnerInTransaction(db, sessionID, observedOwner)
+                        SessionPromptOwner.releaseDeadInTransaction(db, { observed: observedOwner! })
+                      }),
+                  },
+                },
+              ])
+              await afterRecoveryWriteAheadForTest?.({ sessionID, wakeMessageID: identity.wakeMessageID })
+              deadline.signal.throwIfAborted()
+            } else {
+              const persistedMessage = await MessageStore.get({ sessionID, messageID: persistedWake.messageID })
+              if (persistedMessage.info.role !== "user") {
+                throw new Error(`Mission recovery Message ${persistedWake.messageID} changed participant role`)
+              }
+              const persistedUserInfo = persistedMessage.info
+              const persistedUserParts = persistedMessage.parts
+              Database.immediateTransaction((db) => {
+                missionAdmission.preflightBundle(persistedUserInfo, persistedUserParts)
+                assertControlLeaseInTransaction(db, {
+                  target: "lifecycle",
+                  targetID,
+                  leaseID: acquired.lease.id,
+                  ownerOccurrenceID,
+                  now: Date.now(),
+                })
+                if (
+                  !readActionableMissionProcessRecoveryWake({
+                    sessionID,
+                    missionID: mission.missionID,
+                    openedEventID: closure.eventID,
+                  })
+                ) {
+                  throw new RecoveryClaimConflictError(
+                    `Mission Session ${sessionID} recovery wake ${persistedWake.messageID} settled before recovery claim`,
+                  )
+                }
+                assertExactIncompleteFrontierInTransaction({
+                  sessionID,
+                  messageIDs: exactIncompleteFrontier,
+                })
+                assertObservedPromptOwnerInTransaction(db, sessionID, observedOwner)
+                if (owner) {
+                  SessionPromptOwner.releaseDeadInTransaction(db, { observed: observedOwner! })
+                }
+              })
             }
-          })
-        }
 
-        if (exactIncompleteFrontier.length > 0) {
-          await SessionLoop.terminalizeRecoveredIncompleteAssistant(
-            sessionID,
-            deadline.signal,
-            exactIncompleteFrontier.map((messageID) => ({ messageID, completedAt })),
-          )
-        }
-        if (readIncompleteMissionAssistantMessageIDs(sessionID, exactIncompleteFrontier).length > 0) {
-          throw new Error(`Mission Session ${sessionID} interrupted assistant frontier did not terminalize`)
-        }
-        deadline.signal.throwIfAborted()
+            if (exactIncompleteFrontier.length > 0) {
+              await SessionLoop.terminalizeRecoveredIncompleteAssistant(
+                sessionID,
+                deadline.signal,
+                exactIncompleteFrontier.map((messageID) => ({ messageID, completedAt })),
+              )
+            }
+            if (readIncompleteMissionAssistantMessageIDs(sessionID, exactIncompleteFrontier).length > 0) {
+              throw new Error(`Mission Session ${sessionID} interrupted assistant frontier did not terminalize`)
+            }
+            deadline.signal.throwIfAborted()
 
-        const ownerPreflight = SessionPromptOwner.recoveryFencePreflight({
-          sessionID,
-          messageID: identity.wakeMessageID,
-          preflight: (db) => {
-            missionAdmission.ownerPreflight(db)
-            assertControlLeaseInTransaction(db, {
-              target: "lifecycle",
-              targetID,
-              leaseID: acquired.lease.id,
-              ownerOccurrenceID,
-              now: Date.now(),
+            const ownerPreflight = SessionPromptOwner.recoveryFencePreflight({
+              sessionID,
+              messageID: identity.wakeMessageID,
+              preflight: (db) => {
+                missionAdmission.ownerPreflight(db)
+                assertControlLeaseInTransaction(db, {
+                  target: "lifecycle",
+                  targetID,
+                  leaseID: acquired.lease.id,
+                  ownerOccurrenceID,
+                  now: Date.now(),
+                })
+              },
             })
+            return {
+              sessionID,
+              messageID: identity.wakeMessageID,
+              ...SessionWake.resumePersistedWakeWithReceipt({
+                sessionID,
+                messageID: identity.wakeMessageID,
+                directory: mission.directory,
+                signal: deadline.signal,
+                retryFailedReply: Boolean(persistedWake),
+                ownerPreflight,
+                ownerLifecycle: missionAdmission.ownerLifecycle,
+              }),
+            }
           },
         })
-        return {
-          sessionID,
-          messageID: identity.wakeMessageID,
-          ...SessionWake.resumePersistedWakeWithReceipt({
-            sessionID,
-            messageID: identity.wakeMessageID,
-            directory: mission.directory,
-            signal: deadline.signal,
-            retryFailedReply: Boolean(persistedWake),
-            ownerPreflight,
-            ownerLifecycle: missionAdmission.ownerLifecycle,
-          }),
+      } catch (error) {
+        if (
+          MissionExecutionWakeClosedError.isInstance(error) ||
+          MissionExecutionClosingError.isInstance(error)
+        ) {
+          const currentClosure = currentMissionExecutionClosure(sessionID)
+          if (currentClosure?.state === "closing" || currentClosure?.state === "closed") {
+            return { status: "closure_settled", sessionID, closureEventID: currentClosure.eventID }
+          }
         }
-      },
-    })
-    if (receipt.messageID !== identity.wakeMessageID) {
-      throw new Error(`Mission process recovery wake identity changed for ${sessionID}`)
+        if (error instanceof RecoveryClaimConflictError && claimAttempt + 1 < MAX_RECOVERY_CLAIM_ATTEMPTS) {
+          continue
+        }
+        throw error
+      }
+      if (receipt.messageID !== identity.wakeMessageID) {
+        throw new Error(`Mission process recovery wake identity changed for ${sessionID}`)
+      }
+      await receipt.activation
+      // Recovery bounds the handoff to a physical Prompt owner. Once admitted,
+      // ordinary execution activity governs the reply's lifetime; caller and
+      // lease cancellation remain connected through this same signal.
+      deadline.signal.throwIfAborted()
+      deadline.clearTimeout()
+      const completion = await receipt.completion
+      deadline.signal.throwIfAborted()
+      if (!completion.ok) {
+        throw new Error(`Mission process recovery wake ${identity.wakeMessageID} failed: ${completion.error}`)
+      }
+      return {
+        status: "woken",
+        sessionID,
+        occurrenceID: identity.occurrenceID,
+        attempt: 1,
+        wakeMessageID: identity.wakeMessageID,
+      }
     }
-    await receipt.activation
-    // Recovery bounds the handoff to a physical Prompt owner. Once admitted,
-    // ordinary execution activity governs the reply's lifetime; caller and
-    // lease cancellation remain connected through this same signal.
-    deadline.signal.throwIfAborted()
-    deadline.clearTimeout()
-    const completion = await receipt.completion
-    deadline.signal.throwIfAborted()
-    if (!completion.ok) {
-      throw new Error(`Mission process recovery wake ${identity.wakeMessageID} failed: ${completion.error}`)
-    }
-    return {
-      status: "woken",
-      sessionID,
-      occurrenceID: identity.occurrenceID,
-      attempt: 1,
-      wakeMessageID: identity.wakeMessageID,
-    }
+    throw new Error(`Mission Session ${sessionID} recovery claim did not converge after ${MAX_RECOVERY_CLAIM_ATTEMPTS} attempts`)
   } finally {
     clearInterval(renewal)
     deadline.signal.removeEventListener("abort", releaseLeaseOnAbort)

@@ -11,8 +11,8 @@ import {
   SessionTable,
 } from "@/session/session.sql"
 import { Message } from "@/session/message"
-import { operatorInputStoppedSql, settledRecoveryReplyExistsInTransaction, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
-import { and, asc, Database, eq, inArray, or, sql, type SQL } from "@/storage/db"
+import { settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
+import { and, asc, Database, eq, inArray, or, sql } from "@/storage/db"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
@@ -33,7 +33,11 @@ import { ProtocolStore } from "./store"
 import { missionExecutionBoundaryInTransaction, type MissionExecutionClosure } from "@/mission/execution-closure-facts"
 import { assertTaskNotDeletedInTransaction, projectTaskRowInTransaction, type TaskRow } from "@/engine/store"
 import {
+  activeSchedulerMissionOpenedEventIDSql,
   completedSchedulerWakeReplyExistsInTransaction,
+  schedulerSessionWakeHasActiveOccurrenceSql,
+  schedulerSessionWakeHasNoSettledReplySql,
+  schedulerSessionWakeSettledSql,
   schedulerWakeMessageMatchesInTransaction,
 } from "./session-wake-state"
 
@@ -110,64 +114,14 @@ function schedulerSessionWakeHasRecoverableTerminalReceipt() {
       WHERE scheduler_session_wake_receipt.inbox_id = ${ProtocolInboxTable.id}
         AND json_extract(scheduler_session_wake_receipt.receipt, '$.kind') = 'session_wake'
     )
-    AND ${schedulerSessionWakeHasActiveOccurrence()}
+    AND ${schedulerSessionWakeHasActiveOccurrenceSql()}
     AND NOT EXISTS (
       SELECT 1
       FROM protocol_delivery_receipt AS scheduler_session_wake_receipt
       WHERE scheduler_session_wake_receipt.inbox_id = ${ProtocolInboxTable.id}
         AND json_extract(scheduler_session_wake_receipt.receipt, '$.kind') = 'session_wake'
-        AND ${schedulerSessionWakeSettled(sql`json_extract(scheduler_session_wake_receipt.receipt, '$.message_id')`)}
+        AND ${schedulerSessionWakeSettledSql(sql`json_extract(scheduler_session_wake_receipt.receipt, '$.message_id')`)}
     )`
-}
-
-function activeSchedulerMissionOpenedEventID() {
-  return sql<string>`(
-    SELECT CASE
-      WHEN scheduler_prior_lifecycle.type = 'mission.execution.opened' THEN scheduler_prior_lifecycle.id
-      ELSE NULL
-    END
-    FROM protocol_event AS scheduler_prior_lifecycle
-    WHERE scheduler_prior_lifecycle.aggregate_type = 'session'
-      AND scheduler_prior_lifecycle.aggregate_id = ${ProtocolInboxTable.actor_id}
-      AND scheduler_prior_lifecycle.type IN (
-        'mission.execution.opened',
-        'mission.execution.closing',
-        'mission.execution.closed'
-      )
-      AND scheduler_prior_lifecycle.seq < ${ProtocolEventTable.seq}
-    ORDER BY scheduler_prior_lifecycle.seq DESC, scheduler_prior_lifecycle.id DESC
-    LIMIT 1
-  )`
-}
-
-function schedulerSessionWakeHasActiveOccurrence() {
-  const openedEventID = activeSchedulerMissionOpenedEventID()
-  return sql`${openedEventID} IS NOT NULL AND ${openedEventID} = (
-    SELECT scheduler_current_lifecycle.id
-    FROM protocol_event AS scheduler_current_lifecycle
-    WHERE scheduler_current_lifecycle.aggregate_type = 'session'
-      AND scheduler_current_lifecycle.aggregate_id = ${ProtocolInboxTable.actor_id}
-      AND scheduler_current_lifecycle.type IN (
-        'mission.execution.opened',
-        'mission.execution.closing',
-        'mission.execution.closed'
-      )
-    ORDER BY scheduler_current_lifecycle.seq DESC, scheduler_current_lifecycle.id DESC
-    LIMIT 1
-  )`
-}
-
-function schedulerSessionWakeHasNoSettledReply() {
-  return sql`NOT ${schedulerSessionWakeSettled(sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`)}`
-}
-
-function schedulerSessionWakeSettled(userMessageID: SQL) {
-  return sql`(${operatorInputStoppedSql(sql`${ProtocolInboxTable.actor_id}`, userMessageID)} OR EXISTS (
-    SELECT 1
-    FROM message AS scheduler_settled_reply
-    WHERE scheduler_settled_reply.session_id = ${ProtocolInboxTable.actor_id}
-      AND ${settledRecoveryReplyPredicateSql({ data: sql`scheduler_settled_reply.data`, messageID: sql`scheduler_settled_reply.id`, userMessageID })}
-  ))`
 }
 
 function sourceBodyFromPartData(data: unknown): string | undefined {
@@ -1409,7 +1363,7 @@ export function listUnansweredSchedulerSessionWakes(input: {
         sessionID: ProtocolInboxTable.actor_id,
         eventID: ProtocolEventTable.id,
         messageID: sql<string>`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`,
-        openedEventID: activeSchedulerMissionOpenedEventID(),
+        openedEventID: activeSchedulerMissionOpenedEventIDSql(),
       })
       .from(ProtocolDeliveryReceiptTable)
       .innerJoin(ProtocolInboxTable, eq(ProtocolInboxTable.id, ProtocolDeliveryReceiptTable.inbox_id))
@@ -1421,8 +1375,8 @@ export function listUnansweredSchedulerSessionWakes(input: {
           eq(ProtocolInboxTable.actor, "session"),
           eq(ProtocolEventTable.type, SCHEDULER_MESSAGE_EVENT_TYPE),
           sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind') = 'session_wake'`,
-          schedulerSessionWakeHasNoSettledReply(),
-          schedulerSessionWakeHasActiveOccurrence(),
+          schedulerSessionWakeHasNoSettledReplySql(),
+          schedulerSessionWakeHasActiveOccurrenceSql(),
           ...(input.afterInboxID ? [sql`${ProtocolInboxTable.id} > ${input.afterInboxID}`] : []),
         ),
       )

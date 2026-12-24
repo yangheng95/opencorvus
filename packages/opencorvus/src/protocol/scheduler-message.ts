@@ -36,8 +36,14 @@ import {
 import { SchedulerEndpoint, SchedulerMessagePayload, type SchedulerMessageKind } from "./schema"
 import { installSchedulerMessageDrainSignal, signalSchedulerMessageDrain } from "./scheduler-drain-signal"
 import { RuntimeExecutionAdmissionClosedError } from "@/runtime/execution-settlement"
-import { admitMissionExecutionWake, currentMissionExecutionClosure } from "@/mission/execution-closure"
+import {
+  admitMissionExecutionWake,
+  currentMissionExecutionClosure,
+  MissionExecutionClosingError,
+  MissionExecutionWakeClosedError,
+} from "@/mission/execution-closure"
 import { requireMissionSession } from "@/mission/session"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { FifoPermitPool, settledWork } from "@/util/queue"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
 import { awaitWithAbort } from "@/util/abort"
@@ -579,29 +585,49 @@ async function drainSchedulerRecipientFrontier(input: {
           if (closure?.state === "closing" || closure?.state === "closed") return
           if (!schedulerSessionWakeNeedsRecovery(wake)) return
           const mission = await requireMissionSession(wake.sessionID)
-          const reconciliation = await admitMissionExecutionWake({
-            missionID: mission.missionID,
-            sessionID: wake.sessionID,
-            wake: async (missionAdmission) => {
-              assertMissionSchedulerOccurrenceAdmission({
+          try {
+            const reconciliation = await admitMissionExecutionWake({
+              missionID: mission.missionID,
+              sessionID: wake.sessionID,
+              wake: async (missionAdmission) => {
+                assertMissionSchedulerOccurrenceAdmission({
+                  sessionID: wake.sessionID,
+                  openedEventID: wake.openedEventID,
+                  admissionOpenedEventID: missionAdmission.closureEventID,
+                })
+                const receipt = requireSessionWake().resumePersistedWakeWithReceipt({
+                  signal: input.signal,
+                  sessionID: wake.sessionID,
+                  messageID: wake.messageID,
+                  directory: input.projectWorktree,
+                  retryFailedReply: true,
+                  ownerPreflight: missionAdmission.ownerPreflight,
+                  ownerLifecycle: missionAdmission.ownerLifecycle,
+                })
+                await receipt.activation
+                return { activation: Promise.resolve(undefined), completion: receipt.completion }
+              },
+            })
+            if (reconciliation) await reconciliation.completion
+          } catch (error) {
+            if (
+              MissionSchedulerOccurrenceClosedError.isInstance(error) ||
+              MissionExecutionWakeClosedError.isInstance(error) ||
+              MissionExecutionClosingError.isInstance(error)
+            ) {
+              return
+            }
+            if (error instanceof SessionPromptOwner.RecoveryFenceError) {
+              log.info("deferred scheduler wake recovery behind Mission process recovery fence", {
                 sessionID: wake.sessionID,
-                openedEventID: wake.openedEventID,
-                admissionOpenedEventID: missionAdmission.closureEventID,
-              })
-              const receipt = requireSessionWake().resumePersistedWakeWithReceipt({
-                signal: input.signal,
-                sessionID: wake.sessionID,
+                inboxID: wake.inboxID,
                 messageID: wake.messageID,
-                directory: input.projectWorktree,
-                retryFailedReply: true,
-                ownerPreflight: missionAdmission.ownerPreflight,
-                ownerLifecycle: missionAdmission.ownerLifecycle,
+                recoveryMessageID: error.recoveryMessageID,
               })
-              await receipt.activation
-              return { activation: Promise.resolve(undefined), completion: receipt.completion }
-            },
-          })
-          if (reconciliation) await reconciliation.completion
+              return
+            }
+            throw error
+          }
         }, input.signal)
         .finally(() => discovery.settled(item)),
   })

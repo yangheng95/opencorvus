@@ -1,5 +1,6 @@
 import { belongsToRegisteredProject } from "@/project/project.sql"
 import { actionableMissionProcessRecoveryWakeSql } from "./process-recovery-facts"
+import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
 import { Database, NotFoundError, and, desc, eq, isNull, like, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -559,6 +560,10 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
               FROM ${MessageTable}
               WHERE ${MessageTable.session_id} = ${SessionTable.id}
                 AND ${unfinishedLocalAssistantSql()}
+                AND NOT ${assistantOwnedByActiveSchedulerSessionWakeSql({
+                  sessionID: sql`${SessionTable.id}`,
+                  assistantData: sql`${MessageTable.data}`,
+                })}
                 AND NOT EXISTS (
                   SELECT 1
                   FROM message AS newer_user
