@@ -129,6 +129,7 @@ async function handleSession(
         try {
           connection = await BrowserRuntime.connectPlaywrightBrowserToNativeRemoteDebuggingInNodeProcess({
             timeoutMs: 45_000,
+            signal,
           })
         } catch (error) {
           throw new BrowserUseError("BROWSER_ATTACH_FAILED", error instanceof Error ? error.message : String(error), {

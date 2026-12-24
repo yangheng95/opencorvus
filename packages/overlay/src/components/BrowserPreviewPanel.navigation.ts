@@ -113,7 +113,7 @@ export function createBrowserNavigation(
   // Pause TCP DevToolsActivePort probing while a live connection handshake is in flight.
   let pauseExtensionPolling = false
   const extension = createBrowserExtensionMonitor(
-    () => panelActive() && (isLive() || modeMenuOpen()),
+    () => panelActive(),
     { pausePolling: () => pauseExtensionPolling },
   )
   const extensionConnected = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
@@ -499,6 +499,8 @@ export function createBrowserNavigation(
 
   function navigatePreview(action: BrowserPreviewNativeNavigationAction): void {
     if (isLive()) {
+      setAddressDirty(false)
+      setAddressFeedback(undefined)
       void live.input({ kind: action })
       return
     }

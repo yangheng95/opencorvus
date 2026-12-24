@@ -65,12 +65,17 @@ async function executeSingleAction(
       await page.goto(action.url, { waitUntil: action.wait_until ?? "domcontentloaded", timeout: 30_000, signal })
       return { url: String(page.url?.() ?? action.url) }
     }
-    case "back": {
-      await page.goBack({ waitUntil: "domcontentloaded", timeout: 15_000, signal })
-      return { url: String(page.url?.() ?? "") }
-    }
+    case "back":
     case "forward": {
-      await page.goForward({ waitUntil: "domcontentloaded", timeout: 15_000, signal })
+      const go = action.kind === "back" ? page.goBack.bind(page) : page.goForward.bind(page)
+      // Real Chrome profiles enable Back/Forward Cache (BFCache), whose restores emit
+      // commit without firing domcontentloaded. Wait for commit first, then only await
+      // domcontentloaded when the document is still actively loading.
+      await go({ waitUntil: "commit", timeout: 15_000, signal })
+      if (typeof page.evaluate === "function" && typeof page.waitForLoadState === "function") {
+        const loading = await page.evaluate(() => document.readyState === "loading").catch(() => false)
+        if (loading) await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {})
+      }
       return { url: String(page.url?.() ?? "") }
     }
     case "reload": {

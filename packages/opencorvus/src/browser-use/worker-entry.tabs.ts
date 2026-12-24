@@ -352,8 +352,21 @@ async function attachRealTab(session: ManagedSession, params: BrowserSessionPara
   }
 }
 
+// Chromium scopes Emulation.setDeviceMetricsOverride to the owning CDP session
+// and reverts it when that session detaches. Keep one emulation session per
+// page while an override is active, and detach on reset or page close.
+const emulationSessions = new WeakMap<Page, CDPSession>()
+
 async function realViewport(page: Page, input: { reset: true } | { width: number; height: number }) {
-  const channel = await page.context().newCDPSession(page)
+  const existing = emulationSessions.get(page)
+  const channel = existing ?? (await page.context().newCDPSession(page))
+  if (!existing) {
+    emulationSessions.set(page, channel)
+    page.once("close", () => {
+      if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
+      void channel.detach().catch(() => {})
+    })
+  }
   try {
     if ("reset" in input) await channel.send("Emulation.clearDeviceMetricsOverride")
     else await channel.send("Emulation.setDeviceMetricsOverride", { ...input, deviceScaleFactor: 0, mobile: false })
@@ -372,8 +385,15 @@ async function realViewport(page: Page, input: { reset: true } | { width: number
       })
       return { width: window.innerWidth, height: window.innerHeight }
     })
-  } finally {
+  } catch (error) {
+    if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
     await channel.detach().catch(() => {})
+    throw error
+  } finally {
+    if ("reset" in input) {
+      if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
+      await channel.detach().catch(() => {})
+    }
   }
 }
 

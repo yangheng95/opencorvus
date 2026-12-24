@@ -161,7 +161,10 @@ function isLoopbackAddress(hostname: string): boolean {
  * bypassing HTTP_PROXY/HTTPS_PROXY/ALL_PROXY and surfacing exact HTTP upgrade
  * or socket errors.
  */
-export function connectLoopbackWebSocket(endpointURL: string, timeoutMs = 15_000): Promise<WsPeer> {
+export function connectLoopbackWebSocket(endpointURL: string, timeoutMs = 15_000, signal?: AbortSignal): Promise<WsPeer> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("Browser remote debugging connection cancelled"))
+  }
   let parsed: URL
   try {
     parsed = new URL(endpointURL)
@@ -186,20 +189,25 @@ export function connectLoopbackWebSocket(endpointURL: string, timeoutMs = 15_000
     let handshakeBuf: Buffer = Buffer.alloc(0)
     const socket = net.createConnection({ host: connectHost, port })
 
-    const timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      socket.destroy()
-      reject(new Error(`Timed out after ${timeoutMs}ms connecting to ${endpointURL}`))
-    }, timeoutMs)
+    const cleanupSignal = () => {
+      signal?.removeEventListener("abort", onAbort)
+    }
 
     const fail = (message: string) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      cleanupSignal()
       socket.destroy()
       reject(new Error(message))
     }
+
+    const onAbort = () => fail("Browser remote debugging connection cancelled")
+    signal?.addEventListener("abort", onAbort, { once: true })
+
+    const timer = setTimeout(() => {
+      fail(`Timed out after ${timeoutMs}ms connecting to ${endpointURL}`)
+    }, timeoutMs)
 
     socket.once("connect", () => {
       socket.write(
@@ -242,6 +250,7 @@ export function connectLoopbackWebSocket(endpointURL: string, timeoutMs = 15_000
       }
       settled = true
       clearTimeout(timer)
+      cleanupSignal()
       socket.off("data", onHandshakeData)
       socket.off("error", onHandshakeError)
       socket.off("close", onHandshakeClose)
@@ -342,12 +351,14 @@ interface CdpMessage {
 export async function openNativeRemoteDebuggingBridge(input: {
   endpointURL: string
   timeoutMs?: number
+  signal?: AbortSignal
 }): Promise<NativeRemoteDebuggingBridge> {
   const timeoutMs = input.timeoutMs ?? 45_000
   const deadline = Date.now() + timeoutMs
   const remaining = () => Math.max(1_000, deadline - Date.now())
+  const signal = input.signal
 
-  const upstream = await connectLoopbackWebSocket(input.endpointURL, Math.min(timeoutMs, 15_000))
+  const upstream = await connectLoopbackWebSocket(input.endpointURL, Math.min(timeoutMs, 15_000), signal)
 
   const ownedTargetIds = new Set<string>()
   const ownedSessionIds = new Set<string>()
@@ -539,8 +550,20 @@ export async function openNativeRemoteDebuggingBridge(input: {
     sendClient(msg)
   }
 
+  const onHandshakeAbort = () => {
+    if (closed) return
+    for (const pending of bridgePending.values()) {
+      pending.reject(new Error("Browser remote debugging connection cancelled"))
+    }
+    bridgePending.clear()
+    void teardown()
+  }
+  signal?.addEventListener("abort", onHandshakeAbort, { once: true })
+
   try {
+    if (signal?.aborted) throw new Error("Browser remote debugging connection cancelled")
     const version = await bridgeRpc("Browser.getVersion", {}, remaining())
+    if (signal?.aborted) throw new Error("Browser remote debugging connection cancelled")
     await bridgeRpc("Target.setDiscoverTargets", { discover: true }, Math.min(remaining(), 10_000))
     const server = await createLoopbackWebSocketServer((peer) => {
       clientPeer = peer
@@ -583,12 +606,14 @@ export async function openNativeRemoteDebuggingBridge(input: {
       }
     })
     closeServer = server.close
+    signal?.removeEventListener("abort", onHandshakeAbort)
     return {
       endpointURL: server.endpointURL,
       browserProduct: typeof version.product === "string" ? version.product : "Chrome",
       close: teardown,
     }
   } catch (error) {
+    signal?.removeEventListener("abort", onHandshakeAbort)
     await teardown()
     throw error
   }

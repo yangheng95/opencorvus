@@ -808,6 +808,7 @@ export namespace BrowserRuntime {
   export async function connectPlaywrightBrowserToNativeRemoteDebuggingInNodeProcess(input?: {
     browserId?: NativeRemoteDebuggingBrowserId
     timeoutMs?: number
+    signal?: AbortSignal
     platform?: NodeJS.Platform
     env?: NodeJS.ProcessEnv
     homeDir?: string
@@ -834,7 +835,7 @@ export namespace BrowserRuntime {
     const timeoutMs = input?.timeoutMs ?? 45_000
     let bridge: Awaited<ReturnType<typeof openNativeRemoteDebuggingBridge>>
     try {
-      bridge = await openNativeRemoteDebuggingBridge({ endpointURL: target.endpointURL, timeoutMs })
+      bridge = await openNativeRemoteDebuggingBridge({ endpointURL: target.endpointURL, timeoutMs, signal: input?.signal })
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new RuntimeError(cdpConnectionDiagnostic("remote_debugging", detail), { cause: error })

@@ -364,4 +364,20 @@ test("openNativeRemoteDebuggingBridge isolates created targets and popups from p
   } finally {
     await denied.close()
   }
+
+  // Aborting during Browser.getVersion approval cancels immediately without waiting for timeout.
+  const hanging = await startMockCdpServer(() => {
+    // Hold Browser.getVersion indefinitely to simulate a waiting browser Allow dialog.
+  })
+  try {
+    const controller = new AbortController()
+    const started = Date.now()
+    setTimeout(() => controller.abort(), 80)
+    await expect(
+      openNativeRemoteDebuggingBridge({ endpointURL: hanging.endpointURL, timeoutMs: 10_000, signal: controller.signal }),
+    ).rejects.toThrow(/cancelled/i)
+    expect(Date.now() - started).toBeLessThan(2_000)
+  } finally {
+    await hanging.close()
+  }
 })

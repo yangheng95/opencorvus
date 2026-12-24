@@ -3624,6 +3624,7 @@
   "browser_preview.live.retry_connect": "Retry connection",
   "browser_preview.live.use_plugin": "Use Browser Plugin",
   "browser_preview.live.back_setup": "Back to setup",
+  "browser_preview.live.project_required": "Select or open a project in the sidebar before starting a live browser.",
   "browser_extension.target": "Live browser target",
   "browser_extension.real": "Real browser",
   "browser_extension.isolated": "Isolated browser",

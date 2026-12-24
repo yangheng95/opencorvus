@@ -60,8 +60,8 @@ function post<T>(path: string, input: object, authority?: ApiAuthority, signal?:
   })
 }
 
-export function openBrowserSession(input: BrowserOpenData["body"], authority?: ApiAuthority, directory?: string) {
-  return post<BrowserOpenResponse>("browser/sessions/open" + (directory ? "?directory=" + encodeURIComponent(directory) : ""), input, authority)
+export function openBrowserSession(input: BrowserOpenData["body"], authority?: ApiAuthority, directory?: string, signal?: AbortSignal) {
+  return post<BrowserOpenResponse>("browser/sessions/open" + (directory ? "?directory=" + encodeURIComponent(directory) : ""), input, authority, signal)
 }
 
 export function closeBrowserSession(target: BrowserTarget) {

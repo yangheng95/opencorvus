@@ -3624,6 +3624,7 @@
   "browser_preview.live.retry_connect": "重试连接",
   "browser_preview.live.use_plugin": "改用浏览器插件",
   "browser_preview.live.back_setup": "返回配置",
+  "browser_preview.live.project_required": "请先在左侧选择或打开一个项目，再启动实时浏览器。",
   "browser_extension.target": "实时浏览器目标",
   "browser_extension.real": "真实浏览器",
   "browser_extension.isolated": "隔离浏览器",

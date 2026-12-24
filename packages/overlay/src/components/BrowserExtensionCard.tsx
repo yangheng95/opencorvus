@@ -261,8 +261,8 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   const [step3PathCopied, setStep3PathCopied] = createSignal(false)
   const [step3OpenedFolder, setStep3OpenedFolder] = createSignal(false)
   const [advancedOpen, setAdvancedOpen] = createSignal(false)
-  const visibleNotice = () => notice() || feed.installNotice()
-  const visibleError = () => error() || feed.installError()
+  const visibleNotice = () => notice() || (activeMethod() === "extension" ? feed.installNotice() : "")
+  const visibleError = () => error() || (activeMethod() === "extension" ? feed.installError() : "")
   let mounted = true
   onCleanup(() => { mounted = false })
   const active = () => mounted && feed.current()
@@ -271,7 +271,8 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
   const browserTargets = createMemo(() => browserExtensionTargets(status()?.detectedBrowsers))
   const selectedBrowser = createMemo(() => resolveBrowserExtensionTarget(browserTargets(), selectedBrowserId()))
   const nativeReady = createMemo(() => isNativeRemoteDebuggingReady(status()))
-  const nativeActive = createMemo(() => isNativeRemoteDebuggingActive(status()))
+  const effectiveBrowserMode = () => appStore.config?.browser?.mode ?? status()?.currentMode
+  const nativeActive = createMemo(() => effectiveBrowserMode() === "remote_debugging" && nativeReady())
   const nativeBrowserLabel = () => status()?.nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser")
   const activeMethod = createMemo<"native" | "extension">(() => {
     const explicit = setupMethod()
@@ -1025,7 +1026,11 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                   size="sm"
                   tone="neutral"
                   data-ui="browser-switch-to-native-btn"
-                  onClick={() => setSetupMethod("native")}
+                  onClick={() => {
+                    setNotice("")
+                    setError("")
+                    setSetupMethod("native")
+                  }}
                 >
                   <Icon name="nav-back" size="compact" />
                   {t("browser_extension.native.back_to_native")}
@@ -1038,7 +1043,11 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                 size="sm"
                 tone="neutral"
                 data-ui="browser-switch-to-extension-btn"
-                onClick={() => setSetupMethod("extension")}
+                onClick={() => {
+                  setNotice("")
+                  setError("")
+                  setSetupMethod("extension")
+                }}
               >
                 {t("browser_extension.native.switch_to_plugin")}
               </Button>

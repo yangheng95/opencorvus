@@ -1,6 +1,7 @@
 import { Key } from "@solid-primitives/keyed"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ProjectDirectoryRequiredError } from "../services/api-state"
 import {
   attachBrowserTab, captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, evalBrowserExpression,
   listBrowserSessions, listBrowserTabs, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
@@ -53,8 +54,11 @@ export function createDockBrowser(props: {
   let mode = props.targetMode()
   let generation = 0
   let tail = Promise.resolve()
+  let openAbort: AbortController | undefined
   function disconnect(close = true) {
     generation++
+    openAbort?.abort()
+    openAbort = undefined
     const old = untrack(connection)
     const afterClose = mode === "extension" ? props.onExtensionActivity : undefined
     batch(() => {
@@ -92,6 +96,10 @@ export function createDockBrowser(props: {
   onCleanup(disconnect)
 
   function report(cause: unknown) {
+    if (cause instanceof ProjectDirectoryRequiredError) {
+      setError(t("browser_preview.live.project_required"))
+      return
+    }
     setError(cause instanceof Error ? cause.message : String(cause))
   }
 
@@ -146,13 +154,19 @@ export function createDockBrowser(props: {
     syncTarget()
     if (connection() || opening()) return url ? input({ kind: "navigate", url }) : Promise.resolve()
     const origin = scope()
+    if (!origin.directory.trim()) {
+      setError(t("browser_preview.live.project_required"))
+      return Promise.resolve()
+    }
     const targetMode = mode
     setOpening(true)
     setError("")
     return enqueue(async (valid) => {
+      const controller = new AbortController()
+      openAbort = controller
       try {
         const input = browserDockOpenInput({ sessionID: origin.sessionID, mode: targetMode, url, viewport, browserTabId })
-        const result = await openBrowserSession(input, origin.authority, origin.directory)
+        const result = await openBrowserSession(input, origin.authority, origin.directory, controller.signal)
         const target = { ...origin, browserSessionID: result.sessionId, ownedLiveSession: true }
         if (!valid()) {
           await closeBrowserSession(target)
@@ -163,6 +177,7 @@ export function createDockBrowser(props: {
           setConnection(target)
         })
       } finally {
+        if (openAbort === controller) openAbort = undefined
         if (valid()) setOpening(false)
         if (valid() && targetMode === "extension") props.onExtensionActivity?.()
       }

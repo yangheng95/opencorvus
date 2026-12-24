@@ -87,3 +87,11 @@
      - 默认单排顶栏（`[← → ↻] [地址栏] [● 模式 ▾] [⋮]`），无旧版多排分段切换条、无重复端口条、视口条默认折叠；
      - 检测到真实 Chrome 159 后，点击「连接 Google Chrome」单按钮在 **845–1375ms** 内一键完成配置持久化、过滤式 `NativeCdpBridge` 建连与实时画面投屏（完全绕开冻结后台标签页死锁），原生视口（`946 × 606`）保持不变，地址栏访问本机 `127.0.0.1` 服务、跳转与后退历史均正常，断开连接后原 Chrome 159 进程与既有标签页完整保留（`stillAlive=true`）；
      - 模拟浏览器拒绝调试升级（HTTP 403）时，舞台进入 `live-error` 卡片准确展示底层诊断，并验证「改用隔离浏览器」一键回退与未检测到远程调试时的极简 2 步直连卡片（无双层分段控件），0 未预期控制台错误与 0 页面异常。
+3. **14 项严格端到端回归测试发现并根治的 6 处深层边界缺陷（全部已复验通过）**：
+   - **握手取消全链路 `AbortSignal` 透传**（`BrowserDockLive` → `openBrowserSession` → `worker-entry.session.ts` → `NativeCdpBridge`）：解决等待 Chrome 弹窗授权期间点「取消」后排队卡死最长 45 秒的问题，实测取消耗时 **43–49ms** 且握手期间 `/global/browser-extension/status` 探活次数为 **0**；
+   - **真实 Chrome BFCache（Back/Forward Cache，往返缓存）后退/前进卡死**（`worker-entry.action.ts` + `BrowserPreviewPanel.navigation.ts`）：`goBack`/`goForward` 改为等待 `commit` 后仅在文档 `readyState === "loading"` 时等待 `domcontentloaded`，同时清除地址栏脏态，彻底解决真实 Chrome 159 BFCache 秒级恢复时地址栏与标签标题卡死 15 秒不同步的问题；
+   - **真实 Chrome CDP 视口模拟瞬时回弹**（`worker-entry.tabs.ts`）：`realViewport` 按页面持有持久化的模拟 CDP 会话（`emulationSessions`），仅在切回「原生」重置或标签页关闭时释放，解决 `Emulation.setDeviceMetricsOverride` 因临时会话立刻 `detach` 而自动弹回原生尺寸的问题；
+   - **内嵌模式首次打开模式菜单漏显「已就绪」**（`BrowserPreviewPanel.navigation.ts`）：面板可见时即挂载共享单实例状态订阅，首次点开模式菜单即可准确显示 `真实浏览器 · 已就绪`；
+   - **欢迎页未选中项目时的错误体验**（`BrowserDockLive.tsx` + 双语词条）：拦截 `ProjectDirectoryRequiredError` 与空项目目录，给出清晰中英文引导而非原始内部路由报错；
+   - **插件安装成功提示跨模式残留与项目/全局生效模式对齐**（`BrowserExtensionCard.tsx`）：插件安装提示仅在插件视图显示，`nativeActive` 按生效配置 `appStore.config?.browser?.mode ?? status()?.currentMode` 判定，消除设置页分段条与下方卡片状态冲突。
+   - **14 项全量 E2E 实测（含死代理 `HTTP_PROXY=http://127.0.0.1:1`、3 个既有标签页含活跃冻结页与已登录 Cookie/localStorage 页的真实 Chrome 159、项目 `.opencorvus/opencorvus.jsonc` 覆盖、实时画布鼠标点击/键盘输入/滚轮/`target="_blank"` 弹窗自动接管、多标签、DevTools 控制台/报错/求值/元素拾取/截图/视口 390↔844↔原生、非破坏性断开精确校验既有标签数、地址栏回车直连、后端 API 直调、插件落盘 `manifest.json` 校验、免刷新热检测、设置页双主题双语言）**：**14/14 全部通过，0 页面异常、0 意外控制台错误，12 张桌面可见 GUI 截图逐张审阅通过**。
