@@ -293,6 +293,7 @@ export type BillingCoverage = {
 export type BrowserExtensionDetectedBrowser = {
   extensionsUrl: string
   id: "chrome" | "edge" | "brave" | "chromium" | "arc"
+  inspectUrl: string
   name: string
 }
 
@@ -301,11 +302,12 @@ export type BrowserExtensionStatus = {
   browserName: string | null
   connected: boolean
   connectedAt: number | null
-  currentMode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+  currentMode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
   detectedBrowsers: Array<BrowserExtensionDetectedBrowser>
   extensionVersion: string
   installDir: string
   installed: boolean
+  nativeRemoteDebugging: BrowserNativeRemoteDebuggingStatus
   paused: boolean
   relayUrl: string
   storeUrl: string | null
@@ -323,6 +325,19 @@ export type BrowserExtensionStatus = {
     windowId?: number
   }>
   userAgent: string | null
+}
+
+export type BrowserNativeRemoteDebuggingBrowser = {
+  id: "chrome" | "edge" | "brave" | "chromium"
+  inspectUrl: string
+  name: string
+  port: number
+}
+
+export type BrowserNativeRemoteDebuggingStatus = {
+  activeBrowser: BrowserNativeRemoteDebuggingBrowser | null
+  available: boolean
+  browsers: Array<BrowserNativeRemoteDebuggingBrowser>
 }
 
 export type BrowserOperationError = {
@@ -884,7 +899,7 @@ export type Config = {
     cdp_endpoint?: string | null
     enabled?: boolean
     headless?: boolean
-    mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode?: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
   }
   channel?: ChannelConfig
   /**
@@ -9458,7 +9473,7 @@ export type BrowserOpenData = {
   body: {
     browserTabId?: number
     headless?: boolean
-    mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode?: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership?: "human" | "agent"
     sessionID: string
     url?: string
@@ -9497,7 +9512,7 @@ export type BrowserOpenResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -10126,7 +10141,7 @@ export type BrowserTabsResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -10182,7 +10197,7 @@ export type BrowserNewTabResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -10238,7 +10253,7 @@ export type BrowserAttachTabResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -10294,7 +10309,7 @@ export type BrowserCloseTabResponses = {
     | {
         canGoBack: boolean
         canGoForward: boolean
-        mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+        mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
         ownership: "agent" | "human"
         sessionId: string
         tabId: string
@@ -10363,7 +10378,7 @@ export type BrowserSelectTabResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string

@@ -34,6 +34,7 @@ import {
   type BrowserSessionParams,
   type BrowserUseConfig,
 } from "./protocol"
+import { BrowserRuntime } from "@/browser/runtime"
 import { parsePngDimensions } from "./execution"
 import { BrowserExtensionRelay } from "./extension-relay"
 import { ExtensionBundle } from "./extension-bundle"
@@ -121,13 +122,24 @@ function availableTabs(config: BrowserUseConfig) {
 }
 
 async function browserEnvironment(config: BrowserUseConfig) {
-  const installed = await ExtensionBundle.installed()
+  const [installed, nativeRemoteDebugging] = await Promise.all([
+    ExtensionBundle.installed(),
+    BrowserRuntime.discoverNativeRemoteDebugging().catch(() => ({
+      available: false,
+      activeBrowser: null,
+      browsers: [],
+    })),
+  ])
   const { status, tabs } = availableTabs(config)
   return {
     configured_mode: config.mode,
     extension: {
       installed, connected: !!status?.connected, paused: !!status?.paused,
       browser_name: status?.browserName ?? null, tab_count: status?.tabCount ?? 0,
+    },
+    native_remote_debugging: {
+      available: nativeRemoteDebugging.available,
+      browser_name: nativeRemoteDebugging.activeBrowser?.name ?? null,
     },
     ...(status?.connected && !status.paused && {
       available_browser_tabs: tabs.slice(0, 50).map(({ id, title, url, active, discarded, attached }) => ({

@@ -46,7 +46,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       addressFeedback, browserMenuOpen, browserMenuError, setBrowserMenuError, targetMode, extension, extensionReady,
       isRealBrowser, realTabs, live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated,
       resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-      connectRealBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
+      connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
       resetWebZoom,
     },
     preview: {
@@ -200,7 +200,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
         </div>
         <Show when={isLive()}>
           <div class="browser-live-row browser-extension-target">
-            <SegmentedControl<BrowserTargetMode> size="sm" value={targetMode()}
+            <SegmentedControl<"isolated" | "extension"> size="sm" value={targetMode() === "isolated" ? "isolated" : "extension"}
               ariaLabel={t("browser_extension.target")}
               options={[
                 { value: "isolated", label: t("browser_extension.isolated") },
@@ -214,7 +214,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               itemAttributes={({ value }) => ({ "data-ui": `browser-preview-target-${value}` })}
               onChange={chooseTarget}
             />
-            <Show when={targetMode() === "extension" && live.state()}>
+            <Show when={(targetMode() === "extension" || targetMode() === "remote_debugging") && live.state()}>
               <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => live.disconnect()}>
                 {t("browser_extension.disconnect")}
               </Button>
@@ -366,7 +366,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
         </Show>
         <Show when={isLive()}>
           <BrowserLiveChrome live={live} hasConversation={live.belongsToConversation()}
-            isExtension={isRealBrowser()} realTabs={realTabs()} />
+            isExtension={targetMode() === "extension"} realTabs={realTabs()} />
         </Show>
         <Switch>
           <Match when={addressFeedback()?.key === "use_external"}>
@@ -521,7 +521,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
         >
           <Match when={stageKind() === "extension"}>
             <BrowserExtensionCard variant="dock" monitor={extension} onConnect={connectRealBrowser}
-              onConnectTab={(id) => connectRealBrowser(id)} />
+              onConnectNative={connectNativeRemoteBrowser} onConnectTab={(id) => connectRealBrowser(id)} />
           </Match>
           <Match when={stageKind() === "live"}>
             <BrowserLiveCanvas live={live} />

@@ -24,6 +24,7 @@ export const DetectedBrowser = z
     id: DetectedBrowserId,
     name: z.string(),
     extensionsUrl: z.string(),
+    inspectUrl: z.string(),
   })
   .meta({ ref: "BrowserExtensionDetectedBrowser" })
 export type DetectedBrowser = z.infer<typeof DetectedBrowser>
@@ -110,30 +111,35 @@ function browserCandidates(
         id: "chrome",
         name: "Google Chrome",
         extensionsUrl: "chrome://extensions",
+        inspectUrl: "chrome://inspect/#remote-debugging",
         relPaths: ["Google\\Chrome\\Application\\chrome.exe"],
       },
       {
         id: "edge",
         name: "Microsoft Edge",
         extensionsUrl: "edge://extensions",
+        inspectUrl: "edge://inspect/#remote-debugging",
         relPaths: ["Microsoft\\Edge\\Application\\msedge.exe"],
       },
       {
         id: "brave",
         name: "Brave",
         extensionsUrl: "brave://extensions",
+        inspectUrl: "brave://inspect/#remote-debugging",
         relPaths: ["BraveSoftware\\Brave-Browser\\Application\\brave.exe"],
       },
       {
         id: "arc",
         name: "Arc",
         extensionsUrl: "arc://extensions",
+        inspectUrl: "arc://inspect/#remote-debugging",
         relPaths: ["Microsoft\\WindowsApps\\Arc.exe"],
       },
       {
         id: "chromium",
         name: "Chromium",
         extensionsUrl: "chrome://extensions",
+        inspectUrl: "chrome://inspect/#remote-debugging",
         relPaths: ["Chromium\\Application\\chrome.exe"],
       },
     ]
@@ -145,6 +151,7 @@ function browserCandidates(
             id: spec.id,
             name: spec.name,
             extensionsUrl: spec.extensionsUrl,
+            inspectUrl: spec.inspectUrl,
             probe,
             launch: { executable: probe, args: [] },
           }
@@ -156,11 +163,41 @@ function browserCandidates(
   if (platform === "darwin") {
     const roots = ["/Applications", path.posix.join(homeDir, "Applications")]
     const specs: Array<DetectedBrowser & { app: string }> = [
-      { id: "chrome", name: "Google Chrome", extensionsUrl: "chrome://extensions", app: "Google Chrome.app" },
-      { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions", app: "Microsoft Edge.app" },
-      { id: "brave", name: "Brave", extensionsUrl: "brave://extensions", app: "Brave Browser.app" },
-      { id: "arc", name: "Arc", extensionsUrl: "arc://extensions", app: "Arc.app" },
-      { id: "chromium", name: "Chromium", extensionsUrl: "chrome://extensions", app: "Chromium.app" },
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        extensionsUrl: "chrome://extensions",
+        inspectUrl: "chrome://inspect/#remote-debugging",
+        app: "Google Chrome.app",
+      },
+      {
+        id: "edge",
+        name: "Microsoft Edge",
+        extensionsUrl: "edge://extensions",
+        inspectUrl: "edge://inspect/#remote-debugging",
+        app: "Microsoft Edge.app",
+      },
+      {
+        id: "brave",
+        name: "Brave",
+        extensionsUrl: "brave://extensions",
+        inspectUrl: "brave://inspect/#remote-debugging",
+        app: "Brave Browser.app",
+      },
+      {
+        id: "arc",
+        name: "Arc",
+        extensionsUrl: "arc://extensions",
+        inspectUrl: "arc://inspect/#remote-debugging",
+        app: "Arc.app",
+      },
+      {
+        id: "chromium",
+        name: "Chromium",
+        extensionsUrl: "chrome://extensions",
+        inspectUrl: "chrome://inspect/#remote-debugging",
+        app: "Chromium.app",
+      },
     ]
     return specs.flatMap((spec) =>
       roots.map((root) => {
@@ -169,6 +206,7 @@ function browserCandidates(
           id: spec.id,
           name: spec.name,
           extensionsUrl: spec.extensionsUrl,
+          inspectUrl: spec.inspectUrl,
           probe,
           launch: { executable: "open", args: ["-a", probe] },
         }
@@ -184,10 +222,34 @@ function browserCandidates(
     ),
   )
   const specs: Array<DetectedBrowser & { bins: string[] }> = [
-    { id: "chrome", name: "Google Chrome", extensionsUrl: "chrome://extensions", bins: ["google-chrome", "google-chrome-stable"] },
-    { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions", bins: ["microsoft-edge", "microsoft-edge-stable"] },
-    { id: "brave", name: "Brave", extensionsUrl: "brave://extensions", bins: ["brave-browser", "brave"] },
-    { id: "chromium", name: "Chromium", extensionsUrl: "chrome://extensions", bins: ["chromium", "chromium-browser"] },
+    {
+      id: "chrome",
+      name: "Google Chrome",
+      extensionsUrl: "chrome://extensions",
+      inspectUrl: "chrome://inspect/#remote-debugging",
+      bins: ["google-chrome", "google-chrome-stable"],
+    },
+    {
+      id: "edge",
+      name: "Microsoft Edge",
+      extensionsUrl: "edge://extensions",
+      inspectUrl: "edge://inspect/#remote-debugging",
+      bins: ["microsoft-edge", "microsoft-edge-stable"],
+    },
+    {
+      id: "brave",
+      name: "Brave",
+      extensionsUrl: "brave://extensions",
+      inspectUrl: "brave://inspect/#remote-debugging",
+      bins: ["brave-browser", "brave"],
+    },
+    {
+      id: "chromium",
+      name: "Chromium",
+      extensionsUrl: "chrome://extensions",
+      inspectUrl: "chrome://inspect/#remote-debugging",
+      bins: ["chromium", "chromium-browser"],
+    },
   ]
   return specs.flatMap((spec) =>
     spec.bins.flatMap((bin) =>
@@ -197,6 +259,7 @@ function browserCandidates(
           id: spec.id,
           name: spec.name,
           extensionsUrl: spec.extensionsUrl,
+          inspectUrl: spec.inspectUrl,
           probe,
           launch: { executable: probe, args: [] },
         }
@@ -232,7 +295,7 @@ export async function detectInstalledBrowsers(options?: {
   exists?: (candidatePath: string) => Promise<boolean>
 }): Promise<DetectedBrowser[]> {
   const found = await resolveDetectedBrowserCandidates(options)
-  return found.map(({ id, name, extensionsUrl }) => ({ id, name, extensionsUrl }))
+  return found.map(({ id, name, extensionsUrl, inspectUrl }) => ({ id, name, extensionsUrl, inspectUrl }))
 }
 
 export async function openInstalledBrowser(
@@ -261,7 +324,7 @@ export async function openInstalledBrowser(
     })
     child.unref()
   }
-  return { id: target.id, name: target.name, extensionsUrl: target.extensionsUrl }
+  return { id: target.id, name: target.name, extensionsUrl: target.extensionsUrl, inspectUrl: target.inspectUrl }
 }
 
 function json(value: unknown) {

@@ -8,13 +8,26 @@ export interface BrowserExtensionTarget {
   id: BrowserExtensionBrowserId
   name: string
   extensionsUrl: string
+  inspectUrl: string
   detected: boolean
   toggleLocation: "top_right" | "sidebar"
 }
 
 const FALLBACK_BROWSER_TARGETS: readonly Omit<BrowserExtensionTarget, "detected">[] = [
-  { id: "chrome", name: "Chrome", extensionsUrl: "chrome://extensions", toggleLocation: "top_right" },
-  { id: "edge", name: "Edge", extensionsUrl: "edge://extensions", toggleLocation: "sidebar" },
+  {
+    id: "chrome",
+    name: "Chrome",
+    extensionsUrl: "chrome://extensions",
+    inspectUrl: "chrome://inspect/#remote-debugging",
+    toggleLocation: "top_right",
+  },
+  {
+    id: "edge",
+    name: "Edge",
+    extensionsUrl: "edge://extensions",
+    inspectUrl: "edge://inspect/#remote-debugging",
+    toggleLocation: "sidebar",
+  },
 ]
 
 function shortBrowserLabel(id: BrowserExtensionBrowserId, name: string): string {
@@ -27,8 +40,15 @@ function isBrowserId(value: string): value is BrowserExtensionBrowserId {
   return value === "chrome" || value === "edge" || value === "brave" || value === "chromium" || value === "arc"
 }
 
+function defaultInspectUrl(id: BrowserExtensionBrowserId): string {
+  if (id === "edge") return "edge://inspect/#remote-debugging"
+  if (id === "brave") return "brave://inspect/#remote-debugging"
+  if (id === "arc") return "arc://inspect/#remote-debugging"
+  return "chrome://inspect/#remote-debugging"
+}
+
 export function browserExtensionTargets(
-  detected?: ReadonlyArray<{ id: string; name: string; extensionsUrl: string }>,
+  detected?: ReadonlyArray<{ id: string; name: string; extensionsUrl: string; inspectUrl?: string }>,
 ): BrowserExtensionTarget[] {
   const result: BrowserExtensionTarget[] = []
   const seen = new Set<BrowserExtensionBrowserId>()
@@ -39,6 +59,7 @@ export function browserExtensionTargets(
       id: item.id,
       name: shortBrowserLabel(item.id, item.name),
       extensionsUrl: item.extensionsUrl,
+      inspectUrl: item.inspectUrl?.trim() || defaultInspectUrl(item.id),
       detected: true,
       toggleLocation: item.id === "edge" ? "sidebar" : "top_right",
     })
@@ -49,6 +70,18 @@ export function browserExtensionTargets(
     result.push({ ...fallback, detected: false })
   }
   return result
+}
+
+export function isNativeRemoteDebuggingReady(
+  status: Pick<BrowserExtensionStatus, "nativeRemoteDebugging"> | undefined,
+): boolean {
+  return Boolean(status?.nativeRemoteDebugging?.available)
+}
+
+export function isNativeRemoteDebuggingActive(
+  status: Pick<BrowserExtensionStatus, "currentMode" | "nativeRemoteDebugging"> | undefined,
+): boolean {
+  return status?.currentMode === "remote_debugging" && isNativeRemoteDebuggingReady(status)
 }
 
 export function resolveBrowserExtensionTarget(

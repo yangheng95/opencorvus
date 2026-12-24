@@ -4,6 +4,60 @@
 
 ## 未发布
 
+## 0.3.9 - 2026-12-24
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.9 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.8 或更早的第二代数据库（OCV2）版本升级时，原有会话、任务、配置与产物全部保留，无需手动清理数据。
+- 使用 Chrome 144+ 或 Edge 144+ 的用户现在可以直接选用「原生直连（免插件）」复用已登录浏览器，无需安装插件或开启浏览器开发者模式；旧版 Chromium 浏览器或需要单标签精细暂停控制时，仍可继续使用真实浏览器插件。
+
+#### 新增
+
+- 新增 Chrome / Edge 144+ **原生免插件直连模式（`remote_debugging`）**：通过回环端口探活自动发现本机默认配置目录下的 `DevToolsActivePort`（不触发弹窗），直连其 WebSocket 调试通道复用已登录网页；首次连接由浏览器弹出官方「允许」确认框，断开会话仅关闭 OpenCorvus 创建的标签页，绝不关闭用户浏览器或已有网页。
+- 设置页「浏览器与桌面」、左下角提醒弹层与右侧「浏览器」停靠栏新增「免插件直连（推荐）」与「浏览器插件」统一连接向导：检测到本机浏览器已开启远程调试时支持一键启用并在右侧栏实时投屏；启用成功后左下角提醒自动退场。
+- 浏览器扩展安装新增本机 Chromium 浏览器自动检测与拉起接口（`POST /global/browser-extension/open-browser`），支持按 Chrome / Edge 界面差异自适应展示操作步骤与平台快捷键。
+
+#### 调整
+
+- 重构真实浏览器插件安装与使用体验：简化为防误操作的 3 步向导，将扩展页地址复制与第 3 步插件目录路径复制彻底隔离，扩展文件管理改为折叠高级项；服务端启动时自动将已安装插件的 `relay-config.json` 对齐至当前监听端口（保留原令牌）；打开文件夹直接高亮选中插件目录本体；扩展工具栏弹窗精简为状态开关、可操控网页列表与直达 OpenCorvus 入口。
+- 改进审查与工作区叠加层体验：打开代码审查时保留当前会话作用域，环境浮层展示对话工具编辑摘要并在关闭状态下保持新鲜度刷新，模型选择器将当前活跃服务商置顶并自动滚动定位，同时统一关于页卡片表面样式、悬浮状态栏与自进化分段控件静息边框，并补齐本地模型发现认证方式的双语本地化。
+- 当自定义模型未声明上下文窗口上限时，记忆整理、上下文诊断与悬浮状态栏统一回退至运行时默认上下文预算，避免用量比例显示缺失。
+
+#### 修复
+
+- 修复点击安装浏览器插件后因剪贴板被第 1 步覆盖、目录路径静态冻结或 Windows 目录句柄占用导致「生成的路径不存在」的问题，加入 Windows 句柄争用原地原子写入回退与写后 9 文件物理完整性核验，并修正数据保护清单中的目录名笔误。
+- 修复 Windows 下旧进程编号（PID）被高权限或系统进程复用时，`OpenProcess` 权限受限导致进程归属误判为 `unknown_live` 而长期阻塞的问题，改为查询内核 `SystemProcessInformation` 活跃进程表核验线程数与精确创建时间。
+- 修复 Windows 新版 Git 环境下自进化（RSI）纯对象库 `git fast-import` 因默认 `core.protectNTFS` 拒绝带引号虚拟路径的问题，以及异步钩子延迟上报故障时在已清理激活记录上触发外键约束异常未捕获的问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.9 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.8 or an earlier OCV2 release preserves existing sessions, tasks, settings, and artifacts with no manual data cleanup required.
+- Chrome 144+ and Edge 144+ users can now choose **Native Connect** (`remote_debugging`) to reuse their signed-in browser with zero plugins and no Developer mode. Older Chromium browsers—or workflows that want toolbar-level pause and single-tab borrowing—continue to work with the Real Browser Plugin.
+
+#### Added
+
+- Added zero-extension **Native Connect (`remote_debugging`)** for Chrome 144+ and Edge 144+: automatically detects live `DevToolsActivePort` listeners in default browser profiles via non-intrusive loopback TCP probing and connects directly over WebSocket CDP without requiring HTTP `/json/version`. Chrome shows its native Allow prompt on first attach, and disconnecting closes only tabs created by OpenCorvus while leaving the browser and existing tabs untouched.
+- Unified the real-browser connection flow across Settings, the bottom-left setup notice, and the right Browser dock with a clean **Native Connect (Recommended)** vs. **Browser Plugin** switcher, automatic detection banners with one-click activation, automatic prompt retirement once active, and direct live streaming in the right dock.
+- Added local Chromium browser detection and focus launching (`POST /global/browser-extension/open-browser`) to adapt setup steps, switch locations, and OS shortcuts automatically for Chrome and Edge.
+
+#### Changed
+
+- Rebuilt browser plugin setup into a foolproof 3-step flow that isolates extension-URL copying from final folder-path copying, collapses advanced actions (`Download .zip`, token rotation, uninstall) under a disclosure, auto-syncs `relay-config.json` to the active server port on startup while preserving the pairing token, highlights the extension folder itself when revealed in the file manager, and simplifies the extension toolbar popup with an "Open OpenCorvus" shortcut while filtering out internal browser tabs.
+- Refined Overlay review, environment, and settings surfaces: preserved session scope when opening Change Review, surfaced chat tool-edit summaries and background freshness updates in the Environment popover, improved popover keyboard focus and active model scrolling/pinning, aligned About cards and resting control borders, and localized provider discovery authentication methods in both languages.
+- Unified fallback to the runtime default `ContextBudget` when custom models do not declare a context window limit across memory organization, context diagnostics, and the Floating Status HUD.
+
+#### Fixed
+
+- Fixed "path does not exist" failures during browser plugin setup caused by clipboard clobbering, frozen data-directory paths, and Windows directory handle contention by adding dynamic path normalization, Windows lock-safe atomic updates, post-write verification of all 9 extension files, and fixing the protected extension directory name typo.
+- Fixed Windows cross-privilege PID reuse deadlocks where stale process ownership projected as `unknown_live` when `OpenProcess` lacked access by querying the kernel `SystemProcessInformation` active process table for live thread counts and exact creation timestamps.
+- Fixed Windows `git fast-import` path rejection (`core.protectNTFS`) in pure object-store self-evolution (RSI) Genome commits, and hardened async Genome hook fault recording against purged activation foreign-key errors and unhandled background rejections.
+
 ## 0.3.8 - 2026-12-24
 
 ### zh-CN

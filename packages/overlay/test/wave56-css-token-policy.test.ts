@@ -18,6 +18,7 @@ function palette() {
     --danger-fill-hover: #000;
     --text-muted: var(--ink);
     --surface-inset: var(--paper);
+    --dialog-inset: var(--paper);
     --surface-hover: var(--paper);
     --text-on-accent: var(--paper);
     --accent: var(--ink);
@@ -31,6 +32,7 @@ test("the theme policy resolves aliases and measures rest, hover/focus and inset
     { foreground: "--text-on-danger", background: "--danger-fill", ratio: 21 },
     { foreground: "--text-on-danger", background: "--danger-fill-hover", ratio: 21 },
     { foreground: "--text-muted", background: "--surface-inset", ratio: 21 },
+    { foreground: "--text-muted", background: "--dialog-inset", ratio: 21 },
     { foreground: "--text-on-accent", background: "--accent", ratio: 21 },
     { foreground: "--text-muted", background: "--surface-hover", ratio: 21 },
     { foreground: "--bad", background: "--surface-inset", ratio: 21 },
@@ -39,16 +41,17 @@ test("the theme policy resolves aliases and measures rest, hover/focus and inset
 })
 
 test("contrast failures identify the theme and pair before display rounding", () => {
-  for (const [token, pair] of [
-    ["--danger-fill", "--text-on-danger on --danger-fill"],
-    ["--danger-fill-hover", "--text-on-danger on --danger-fill-hover"],
-    ["--text-muted", "--text-muted on --surface-inset"],
-    ["--accent", "--text-on-accent on --accent"],
-    ["--bad", "--bad on --surface-inset"],
-    ["--good", "--good on --surface-inset"],
+  for (const [token, pair, expectedContrast] of [
+    ["--danger-fill", "--text-on-danger on --danger-fill", "4.496"],
+    ["--danger-fill-hover", "--text-on-danger on --danger-fill-hover", "4.496"],
+    ["--text-muted", "--text-muted on --surface-inset", "4.496"],
+    ["--dialog-inset", "--text-muted on --dialog-inset", "4.670"],
+    ["--accent", "--text-on-accent on --accent", "4.496"],
+    ["--bad", "--bad on --surface-inset", "4.496"],
+    ["--good", "--good on --surface-inset", "4.496"],
   ] as const) {
     expect(() => checkThemeContrast("sample", palette().set(token, "#777773"))).toThrow(
-      `sample: ${pair} has contrast 4.496`,
+      `sample: ${pair} has contrast ${expectedContrast}`,
     )
   }
 })

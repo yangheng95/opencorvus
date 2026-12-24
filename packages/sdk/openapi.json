@@ -1079,6 +1079,9 @@
             ],
             "type": "string"
           },
+          "inspectUrl": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
@@ -1086,7 +1089,8 @@
         "required": [
           "id",
           "name",
-          "extensionsUrl"
+          "extensionsUrl",
+          "inspectUrl"
         ],
         "type": "object"
       },
@@ -1115,6 +1119,7 @@
             "enum": [
               "isolated",
               "extension",
+              "remote_debugging",
               "attached_chrome",
               "cdp_endpoint"
             ],
@@ -1134,6 +1139,9 @@
           },
           "installed": {
             "type": "boolean"
+          },
+          "nativeRemoteDebugging": {
+            "$ref": "#/components/schemas/BrowserNativeRemoteDebuggingStatus"
           },
           "paused": {
             "type": "boolean"
@@ -1223,7 +1231,70 @@
           "relayUrl",
           "storeUrl",
           "currentMode",
-          "detectedBrowsers"
+          "detectedBrowsers",
+          "nativeRemoteDebugging"
+        ],
+        "type": "object"
+      },
+      "BrowserNativeRemoteDebuggingBrowser": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "chrome",
+              "edge",
+              "brave",
+              "chromium"
+            ],
+            "type": "string"
+          },
+          "inspectUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "inspectUrl",
+          "port"
+        ],
+        "type": "object"
+      },
+      "BrowserNativeRemoteDebuggingStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "activeBrowser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserNativeRemoteDebuggingBrowser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "browsers": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserNativeRemoteDebuggingBrowser"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "activeBrowser",
+          "browsers"
         ],
         "type": "object"
       },
@@ -3324,6 +3395,7 @@
                 "enum": [
                   "isolated",
                   "extension",
+                  "remote_debugging",
                   "attached_chrome",
                   "cdp_endpoint"
                 ],
@@ -33562,6 +33634,7 @@
                     "enum": [
                       "isolated",
                       "extension",
+                      "remote_debugging",
                       "attached_chrome",
                       "cdp_endpoint"
                     ],
@@ -33629,6 +33702,7 @@
                       "enum": [
                         "isolated",
                         "extension",
+                        "remote_debugging",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -35598,6 +35672,7 @@
                       "enum": [
                         "isolated",
                         "extension",
+                        "remote_debugging",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -35778,6 +35853,7 @@
                       "enum": [
                         "isolated",
                         "extension",
+                        "remote_debugging",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -35965,6 +36041,7 @@
                       "enum": [
                         "isolated",
                         "extension",
+                        "remote_debugging",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -36142,6 +36219,7 @@
                           "enum": [
                             "isolated",
                             "extension",
+                            "remote_debugging",
                             "attached_chrome",
                             "cdp_endpoint"
                           ],
@@ -36386,6 +36464,7 @@
                       "enum": [
                         "isolated",
                         "extension",
+                        "remote_debugging",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],

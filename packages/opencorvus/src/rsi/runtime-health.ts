@@ -51,6 +51,10 @@ export namespace RsiRuntimeHealth {
     const { scopeKey, activationID, occurrenceID } = input
     const projectID = scopeKey === "global" ? null : scopeKey.slice(8)
     const { outcome, job } = Database.immediateTransaction((db) => {
+      const activationExists = db.get(
+        sql`SELECT 1 FROM rsi_activation WHERE id=${activationID} AND scope_key=${scopeKey} LIMIT 1`,
+      )
+      if (!activationExists) return { outcome: undefined }
       const expected = deployment(db, scopeKey)
       const classification = expected?.activationID === activationID ? input.class : "stale"
       const inserted = appendHealth(db, scopeKey, activationID, occurrenceID, classification, input.evidenceRef)

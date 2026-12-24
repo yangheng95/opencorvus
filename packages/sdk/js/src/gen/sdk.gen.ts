@@ -1346,7 +1346,7 @@ export class Browser extends HeyApiClient {
       directory?: string
       browserTabId?: number
       headless?: boolean
-      mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+      mode?: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
       ownership?: "human" | "agent"
       sessionID: string
       url?: string

@@ -9,6 +9,8 @@ import {
   deriveBrowserExtensionState,
   detectBrowserExtensionShortcutPlatform,
   dismissBrowserExtensionPrompt,
+  isNativeRemoteDebuggingActive,
+  isNativeRemoteDebuggingReady,
   readBrowserExtensionPromptDismissed,
   resolveBrowserExtensionTarget,
   shouldMonitorBrowserExtensionPrompt,
@@ -170,28 +172,92 @@ test("projects unified rail notice tone, badge and title keys across extension s
   })
 })
 
-test("projects adaptive browser setup targets and platform shortcuts with detected browsers first", () => {
+test("projects adaptive browser setup targets, inspect URLs, and platform shortcuts with detected browsers first", () => {
   const targets = browserExtensionTargets([
-    { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions" },
-    { id: "brave", name: "Brave", extensionsUrl: "brave://extensions" },
+    {
+      id: "edge",
+      name: "Microsoft Edge",
+      extensionsUrl: "edge://extensions",
+      inspectUrl: "edge://inspect/#remote-debugging",
+    },
+    {
+      id: "brave",
+      name: "Brave",
+      extensionsUrl: "brave://extensions",
+      inspectUrl: "brave://inspect/#remote-debugging",
+    },
   ])
   expect(targets).toEqual([
-    { id: "edge", name: "Edge", extensionsUrl: "edge://extensions", detected: true, toggleLocation: "sidebar" },
-    { id: "brave", name: "Brave", extensionsUrl: "brave://extensions", detected: true, toggleLocation: "top_right" },
-    { id: "chrome", name: "Chrome", extensionsUrl: "chrome://extensions", detected: false, toggleLocation: "top_right" },
+    {
+      id: "edge",
+      name: "Edge",
+      extensionsUrl: "edge://extensions",
+      inspectUrl: "edge://inspect/#remote-debugging",
+      detected: true,
+      toggleLocation: "sidebar",
+    },
+    {
+      id: "brave",
+      name: "Brave",
+      extensionsUrl: "brave://extensions",
+      inspectUrl: "brave://inspect/#remote-debugging",
+      detected: true,
+      toggleLocation: "top_right",
+    },
+    {
+      id: "chrome",
+      name: "Chrome",
+      extensionsUrl: "chrome://extensions",
+      inspectUrl: "chrome://inspect/#remote-debugging",
+      detected: false,
+      toggleLocation: "top_right",
+    },
   ])
   expect(resolveBrowserExtensionTarget(targets).id).toBe("edge")
   expect(resolveBrowserExtensionTarget(targets, "chrome").id).toBe("chrome")
   expect(resolveBrowserExtensionTarget(targets, "arc").id).toBe("edge")
 
   const fallbackTargets = browserExtensionTargets([])
-  expect(fallbackTargets.map((item) => [item.id, item.detected, item.toggleLocation])).toEqual([
-    ["chrome", false, "top_right"],
-    ["edge", false, "sidebar"],
+  expect(fallbackTargets.map((item) => [item.id, item.detected, item.toggleLocation, item.inspectUrl])).toEqual([
+    ["chrome", false, "top_right", "chrome://inspect/#remote-debugging"],
+    ["edge", false, "sidebar", "edge://inspect/#remote-debugging"],
   ])
 
   expect(detectBrowserExtensionShortcutPlatform("MacIntel")).toBe("mac")
   expect(detectBrowserExtensionShortcutPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("mac")
   expect(detectBrowserExtensionShortcutPlatform("Win32")).toBe("other")
   expect(detectBrowserExtensionShortcutPlatform("Linux x86_64")).toBe("other")
+})
+
+test("projects native remote debugging readiness and active mode state", () => {
+  const unavailable = {
+    currentMode: "isolated" as const,
+    nativeRemoteDebugging: { available: false, activeBrowser: null, browsers: [] },
+  }
+  const available = {
+    currentMode: "isolated" as const,
+    nativeRemoteDebugging: {
+      available: true,
+      activeBrowser: {
+        id: "chrome" as const,
+        name: "Google Chrome",
+        inspectUrl: "chrome://inspect/#remote-debugging",
+        port: 9222,
+      },
+      browsers: [
+        {
+          id: "chrome" as const,
+          name: "Google Chrome",
+          inspectUrl: "chrome://inspect/#remote-debugging",
+          port: 9222,
+        },
+      ],
+    },
+  }
+  expect(isNativeRemoteDebuggingReady(unavailable)).toBe(false)
+  expect(isNativeRemoteDebuggingActive(unavailable)).toBe(false)
+  expect(isNativeRemoteDebuggingReady(available)).toBe(true)
+  expect(isNativeRemoteDebuggingActive(available)).toBe(false)
+  expect(isNativeRemoteDebuggingActive({ ...available, currentMode: "remote_debugging" })).toBe(true)
+  expect(isNativeRemoteDebuggingActive({ ...unavailable, currentMode: "remote_debugging" })).toBe(false)
 })

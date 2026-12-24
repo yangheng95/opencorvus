@@ -21,6 +21,7 @@ import { EffectiveGenome } from "../../src/rsi/effective-genome"
 import { GenomeTreeCache } from "../../src/rsi/tree-cache"
 import { SkillCrystallizer } from "../../src/rsi/skill-crystallizer"
 import { ensureSessionGenomePin, readSessionGenomePin } from "../../src/rsi/session-pin"
+import { RuntimeExecutionSettlement } from "../../src/runtime/execution-settlement"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { LLM } from "../../src/session/llm"
@@ -36,12 +37,22 @@ import { ToolRegistry } from "../../src/tool/registry"
 import { Tool } from "../../src/tool/tool"
 import { resetMemoryDatabase } from "../fixture/memory"
 
+async function settleAsyncHooks() {
+  using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+  gate.closeAdmission(["declarative_hook_async"])
+  gate.requestCancellation(["declarative_hook_async"], "test_cleanup")
+  await gate.waitForIdle(["declarative_hook_async"], 10_000)
+  gate.commit()
+}
+
 afterAll(async () => {
+  await settleAsyncHooks()
   await GatewayRsiDaemon.stop()
   await resetMemoryDatabase()
 })
 
 beforeEach(async () => {
+  await settleAsyncHooks()
   await GatewayRsiDaemon.stop()
   RsiOperationStore.start()
   GenomeRepository.clearCaches()
@@ -332,6 +343,7 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         const forked = await Session.fork({ sessionID: sessionGpt.id })
         const forkedPin = readSessionGenomePin(forked.id)
         expect(forkedPin).toEqual(gptPin)
+        await settleAsyncHooks()
       },
     })
   })

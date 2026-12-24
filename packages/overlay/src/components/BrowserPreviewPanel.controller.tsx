@@ -31,7 +31,7 @@ export function createBrowserPreviewPanelController(
     setAddressFeedback, addressFeedback, targetMode, extension, extensionReady, isRealBrowser, realTabs,
     live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
     shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-    connectRealBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
+    connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
     resetWebZoom, webZoomPercentLabel, webCardUrlCopy, stageKind, canNavigateBack, canNavigateForward,
     navigatePreview, pageTitle, displayedAddress, chromeUrlCopy, addressNavigationSupported,
     addressActionBusy, addressInputAvailable, addressNavigationAvailable, addressExternalOpenAvailable,
@@ -47,7 +47,7 @@ export function createBrowserPreviewPanelController(
       addressFeedback, browserMenuOpen, browserMenuError, setBrowserMenuError, targetMode, extension, extensionReady,
       isRealBrowser, realTabs, live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated,
       resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-      connectRealBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
+      connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
       resetWebZoom,
     },
     preview: {

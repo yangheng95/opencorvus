@@ -194,6 +194,12 @@
   inline-size: 100%;
 }
 
+.browser-extension__method-switch {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+}
+
 .browser-extension__picker {
   display: flex;
   align-items: center;

@@ -250,7 +250,11 @@ export function createGitCommitPlumbing(input: {
   }
   chunks.push(Buffer.from("get-mark :1\ndone\n", "utf8"))
 
-  const commitSha = runGitPlumbingSync(input.repoDir, ["fast-import", "--quiet"], Buffer.concat(chunks))
+  const commitSha = runGitPlumbingSync(
+    input.repoDir,
+    ["-c", "core.protectNTFS=false", "fast-import", "--quiet"],
+    Buffer.concat(chunks),
+  )
   if (!COMMIT_SHA_REGEX.test(commitSha)) {
     throw new Error(`git fast-import returned invalid commit SHA: ${JSON.stringify(commitSha)}`)
   }
@@ -1072,30 +1076,54 @@ GenomeTreeCache.registerDeploymentProvider({
   integrityFault(scopeKey, activationID, commit) {
     // Failed admission may roll back before the session loop starts.
     // Record this pinned deployment outside its admitting transaction.
-    Database.runOutsideContext(() =>
-      Database.effect(async () => {
-        await deploymentHealth.get().record({
-          activationID,
-          scopeKey,
-          occurrenceID: "integrity:" + activationID,
-          class: "resolve",
-          integrityFault: true,
-          evidenceRef: commit,
-        })
-      }),
-    )
+    try {
+      Database.runOutsideContext(() =>
+        Database.effect(async () => {
+          try {
+            await deploymentHealth.get().record({
+              activationID,
+              scopeKey,
+              occurrenceID: "integrity:" + activationID,
+              class: "resolve",
+              integrityFault: true,
+              evidenceRef: commit,
+            })
+          } catch (error) {
+            log.warn("Failed to record Genome integrity fault", {
+              scopeKey,
+              activationID,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
+        }),
+      )
+    } catch (error) {
+      log.warn("Failed to schedule Genome integrity fault", {
+        scopeKey,
+        activationID,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   },
   hookFault(input) {
     try {
       Database.runOutsideContext(() =>
         Database.effect(async () => {
-          await deploymentHealth.get().record({
-            activationID: input.activationID,
-            scopeKey: input.scopeKey,
-            occurrenceID: input.occurrenceID,
-            class: "hook",
-            evidenceRef: input.detail,
-          })
+          try {
+            await deploymentHealth.get().record({
+              activationID: input.activationID,
+              scopeKey: input.scopeKey,
+              occurrenceID: input.occurrenceID,
+              class: "hook",
+              evidenceRef: input.detail,
+            })
+          } catch (error) {
+            log.warn("Failed to record async Genome hook fault", {
+              scopeKey: input.scopeKey,
+              activationID: input.activationID,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
         }),
       )
     } catch (error) {

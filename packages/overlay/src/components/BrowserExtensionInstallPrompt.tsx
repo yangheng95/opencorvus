@@ -5,6 +5,8 @@ import { appStore } from "../store/app"
 import {
   browserExtensionNoticePresentation,
   dismissBrowserExtensionPrompt,
+  isNativeRemoteDebuggingActive,
+  isNativeRemoteDebuggingReady,
   readBrowserExtensionPromptDismissed,
   shouldMonitorBrowserExtensionPrompt,
   shouldShowBrowserExtensionPrompt,
@@ -45,7 +47,7 @@ export function BrowserExtensionInstallPrompt() {
 
   createEffect(() => {
     const currentState = state()
-    if (currentState === "connected" || currentState === "paused") {
+    if (currentState === "connected" || currentState === "paused" || isNativeRemoteDebuggingActive(status())) {
       setRetiredAfterConnect(true)
     }
   })
@@ -69,13 +71,27 @@ export function BrowserExtensionInstallPrompt() {
     }),
   )
 
-  const presentation = createMemo(() => browserExtensionNoticePresentation(state(), busy()))
+  const presentation = createMemo(() => {
+    const info = status()
+    if (isNativeRemoteDebuggingActive(info)) {
+      return browserExtensionNoticePresentation("connected", busy())
+    }
+    return browserExtensionNoticePresentation(state(), busy())
+  })
 
   const popoverBadge = createMemo<{ label: string; tone: BadgeTone } | undefined>(() => {
     const feed = monitor()
     const info = status()
     const currentState = state()
     if (!feed || feed.failed() || !info || !currentState) return undefined
+    if (isNativeRemoteDebuggingActive(info)) {
+      return {
+        tone: "ok",
+        label: t("browser_extension.native.connected_badge", {
+          browser: info.nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser"),
+        }),
+      }
+    }
     if (currentState === "connected") {
       return {
         tone: "ok",
@@ -83,6 +99,12 @@ export function BrowserExtensionInstallPrompt() {
           browser: info.browserName || t("browser.live.browser"),
           count: info.tabCount.toLocaleString(localeTag()),
         }),
+      }
+    }
+    if (isNativeRemoteDebuggingReady(info)) {
+      return {
+        tone: "ok",
+        label: t("browser_extension.native.available_badge"),
       }
     }
     return {

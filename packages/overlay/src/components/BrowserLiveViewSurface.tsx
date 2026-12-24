@@ -117,6 +117,8 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const currentTitle = () => latestFrame()?.title || ownership()?.title || ""
   const modeLabel = () => {
     switch (currentMode()) {
+      case "remote_debugging":
+        return t("automation.browser.mode.remote_debugging")
       case "extension":
         return t("automation.browser.mode.extension")
       case "attached_chrome":

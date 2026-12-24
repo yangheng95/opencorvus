@@ -294,10 +294,12 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
         "storeUrl",
         "currentMode",
         "detectedBrowsers",
+        "nativeRemoteDebugging",
       ].sort(),
     )
     expect(status).toMatchObject({ installed: true, connected: false, currentMode: "extension" })
     expect(Array.isArray(status.detectedBrowsers)).toBe(true)
+    expect(typeof status.nativeRemoteDebugging.available).toBe("boolean")
     expect((await fs.stat(status.installDir)).isDirectory()).toBe(true)
     expect((await fs.stat(path.join(status.installDir, "manifest.json"))).isFile()).toBe(true)
     expect((await fs.stat(path.join(status.installDir, "relay-config.json"))).isFile()).toBe(true)
@@ -324,6 +326,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
       storeUrl: status.storeUrl,
       currentMode: "extension",
       detectedBrowsers: status.detectedBrowsers,
+      nativeRemoteDebugging: status.nativeRemoteDebugging,
     })
     const authFile = path.join(Global.Path.data, "browser-extension", "relay-auth.json")
     if (process.platform !== "win32") expect((await fs.stat(authFile)).mode & 0o777).toBe(0o600)
@@ -458,8 +461,18 @@ test("detectInstalledBrowsers and openInstalledBrowser discover and launch Chrom
       candidate === "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   })
   expect(winDetected).toEqual([
-    { id: "chrome", name: "Google Chrome", extensionsUrl: "chrome://extensions" },
-    { id: "edge", name: "Microsoft Edge", extensionsUrl: "edge://extensions" },
+    {
+      id: "chrome",
+      name: "Google Chrome",
+      extensionsUrl: "chrome://extensions",
+      inspectUrl: "chrome://inspect/#remote-debugging",
+    },
+    {
+      id: "edge",
+      name: "Microsoft Edge",
+      extensionsUrl: "edge://extensions",
+      inspectUrl: "edge://inspect/#remote-debugging",
+    },
   ])
 
   const launched: Array<{ executable: string; args: string[] }> = []
@@ -472,6 +485,11 @@ test("detectInstalledBrowsers and openInstalledBrowser discover and launch Chrom
       launched.push(command)
     },
   })
-  expect(openedMac).toEqual({ id: "brave", name: "Brave", extensionsUrl: "brave://extensions" })
+  expect(openedMac).toEqual({
+    id: "brave",
+    name: "Brave",
+    extensionsUrl: "brave://extensions",
+    inspectUrl: "brave://inspect/#remote-debugging",
+  })
   expect(launched).toEqual([{ executable: "open", args: ["-a", "/Applications/Brave Browser.app"] }])
 })

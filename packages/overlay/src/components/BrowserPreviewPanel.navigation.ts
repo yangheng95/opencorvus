@@ -13,7 +13,7 @@ import { captureApiAuthority } from "../services/api"
 import { nativeOpen } from "../utils/native"
 import { createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
 import { createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionCard"
-import { browserExtensionTabs } from "../utils/browser-extension"
+import { browserExtensionTabs, isNativeRemoteDebuggingReady } from "../utils/browser-extension"
 import {
   isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
 } from "../utils/browser-bookmarks"
@@ -91,17 +91,31 @@ export function createBrowserNavigation(
   const [addressFeedback, setAddressFeedback] = createSignal<BrowserPreviewAddressFeedback>()
 
   const [chosenTarget, setChosenTarget] = createSignal<BrowserTargetMode>()
-  const targetMode = createMemo<BrowserTargetMode>(() =>
-    chosenTarget() ?? (configuredBrowserMode() === "extension" ? "extension" : "isolated"),
-  )
+  const targetMode = createMemo<BrowserTargetMode>(() => {
+    const explicit = chosenTarget()
+    if (explicit) return explicit
+    const configured = configuredBrowserMode()
+    if (configured === "remote_debugging") return "remote_debugging"
+    if (configured === "extension") return "extension"
+    return "isolated"
+  })
   const extension = createBrowserExtensionMonitor(() => isLive() && panelActive())
-  const extensionReady = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
-  const isRealBrowser = () => isLive() && targetMode() === "extension"
+  const extensionConnected = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
+  const nativeRemoteReady = createMemo(() => isNativeRemoteDebuggingReady(extension()?.status()) && !extension()?.failed())
+  const extensionReady = createMemo(() =>
+    extensionConnected() || (nativeRemoteReady() && (targetMode() === "remote_debugging" || configuredBrowserMode() === "remote_debugging")),
+  )
+  const isRealBrowser = () => isLive() && (targetMode() === "extension" || targetMode() === "remote_debugging")
   const realTabs = () => {
     const status = extension()?.status()
-    return isRealBrowser() && extensionReady() && status ? browserExtensionTabs(status) : []
+    return targetMode() === "extension" && extensionConnected() && status ? browserExtensionTabs(status) : []
   }
-  const liveEnabled = createMemo(() => isLive() && (targetMode() === "isolated" || extensionReady()))
+  const liveEnabled = createMemo(() =>
+    isLive() &&
+    (targetMode() === "isolated" ||
+      (targetMode() === "extension" && extensionConnected()) ||
+      (targetMode() === "remote_debugging" && nativeRemoteReady())),
+  )
   const live = createDockBrowser({
     sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: liveEnabled, targetMode,
     onExtensionActivity: refreshBrowserExtensionTabs,
@@ -112,7 +126,7 @@ export function createBrowserNavigation(
     const info = extension()?.status()
     if (!info || extension()?.failed()) return
     const replaced = connectedAt !== null && info.connectedAt !== connectedAt
-    if (targetMode() === "extension" && (live.state() || live.opening()) && (!extensionReady() || replaced)) {
+    if (targetMode() === "extension" && (live.state() || live.opening()) && (!extensionConnected() || replaced)) {
       // The relay closes its CDP client and the worker retires the session.
       // Only an operator-initiated disconnect owns a close request here.
       live.disconnect(false)
@@ -149,7 +163,7 @@ export function createBrowserNavigation(
   }
   // Fit the canvas after the live tabs, control strip and optional capture
   // have taken their space. Observing another owner's browser is read-only.
-  const fitTab = createMemo(() => isLive() && targetMode() !== "extension" && panelActive() && live.owned() &&
+  const fitTab = createMemo(() => isLive() && targetMode() === "isolated" && panelActive() && live.owned() &&
     viewportPreset() === "responsive" && live.state()?.ownership === "human" && live.state()?.tabId)
   createEffect(() => {
     if (!fitTab() || !stageElement) return
@@ -210,12 +224,22 @@ export function createBrowserNavigation(
   function chooseTarget(next: BrowserTargetMode) {
     setAddressDirty(false)
     setAddressFeedback(undefined)
+    if (next === "extension" && !extensionConnected() && (configuredBrowserMode() === "remote_debugging" || nativeRemoteReady())) {
+      setChosenTarget("remote_debugging")
+      return
+    }
     setChosenTarget(next)
   }
   function attachAgent(agent: { sessionId: string; mode?: string }) {
-    chooseTarget(agent.mode === "extension" ? "extension" : "isolated")
     setAddressDirty(false)
     setAddressFeedback(undefined)
+    setChosenTarget(
+      agent.mode === "extension"
+        ? "extension"
+        : agent.mode === "remote_debugging"
+          ? "remote_debugging"
+          : "isolated",
+    )
     setBrowserEngine("live")
     setCustomViewport(undefined)
     setViewportPreset("custom")
@@ -232,6 +256,18 @@ export function createBrowserNavigation(
     setViewportPreset("responsive")
     setViewportRotated(false)
     void live.openRealBrowser({ browserTabId })
+  }
+  function connectNativeRemoteBrowser() {
+    const agent = live.agent()
+    if (agent?.mode === "remote_debugging") return attachAgent(agent)
+    setChosenEngine("live")
+    setChosenTarget("remote_debugging")
+    setAddressDirty(false)
+    setAddressFeedback(undefined)
+    setCustomViewport(undefined)
+    setViewportPreset("responsive")
+    setViewportRotated(false)
+    void live.openRealBrowser()
   }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
@@ -328,7 +364,7 @@ export function createBrowserNavigation(
   const stageView = createMemo<BrowserPreviewStageView>(() => {
     if (isLive()) {
       if (live.state() || live.opening()) return { kind: "live" }
-      return { kind: targetMode() === "extension" ? "extension" : "empty" }
+      return { kind: targetMode() === "extension" || targetMode() === "remote_debugging" ? "extension" : "empty" }
     }
     if (canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
@@ -727,7 +763,7 @@ export function createBrowserNavigation(
     setAddressFeedback, addressFeedback, targetMode, extension, extensionReady, isRealBrowser, realTabs,
     live, bookmarks, bookmarked, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
     shownViewport, commitDimension, rotateViewport, switchEngine, chooseTarget, attachAgent,
-    connectRealBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
+    connectRealBrowser, connectNativeRemoteBrowser, webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom,
     resetWebZoom, webZoomPercentLabel, webCardUrlCopy, stageKind, canNavigateBack, canNavigateForward,
     navigatePreview, pageTitle, displayedAddress, chromeUrlCopy, addressNavigationSupported,
     addressActionBusy, addressInputAvailable, addressNavigationAvailable, addressExternalOpenAvailable,

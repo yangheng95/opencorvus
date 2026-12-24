@@ -11,6 +11,7 @@ import {
   extensionAddresses,
   openInstalledBrowser,
 } from "@/browser-use/extension-bundle"
+import { BrowserRuntime } from "@/browser/runtime"
 import { ExtensionTab } from "@/browser-use/extension-cdp"
 import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
 import { BrowserModeSchema } from "@/browser-use/protocol"
@@ -21,6 +22,23 @@ import { Filesystem } from "@/util/filesystem"
 import { isDesktopOrigin } from "../cors"
 import { badRequestBody, errors } from "../error"
 import { validator } from "../validator"
+
+const NativeRemoteDebuggingBrowser = z
+  .strictObject({
+    id: z.enum(["chrome", "edge", "brave", "chromium"]),
+    name: z.string(),
+    inspectUrl: z.string(),
+    port: z.number().int().positive(),
+  })
+  .meta({ ref: "BrowserNativeRemoteDebuggingBrowser" })
+
+const NativeRemoteDebuggingStatus = z
+  .strictObject({
+    available: z.boolean(),
+    activeBrowser: NativeRemoteDebuggingBrowser.nullable(),
+    browsers: NativeRemoteDebuggingBrowser.array(),
+  })
+  .meta({ ref: "BrowserNativeRemoteDebuggingStatus" })
 
 const Status = z
   .strictObject({
@@ -39,18 +57,30 @@ const Status = z
     storeUrl: z.string().nullable(),
     currentMode: BrowserModeSchema,
     detectedBrowsers: DetectedBrowser.array(),
+    nativeRemoteDebugging: NativeRemoteDebuggingStatus,
   })
   .meta({ ref: "BrowserExtensionStatus" })
 
 async function status(relay: BrowserExtensionRelay) {
-  const [config, installed, detectedBrowsers] = await Promise.all([
+  const [config, installed, detectedBrowsers, nativeRemoteDebugging] = await Promise.all([
     Config.getGlobal(),
     ExtensionBundle.installed(),
     detectInstalledBrowsers(),
+    BrowserRuntime.discoverNativeRemoteDebugging().catch(() => ({
+      available: false,
+      activeBrowser: null,
+      browsers: [],
+    })),
   ])
   const current = relay.status(config.browser)
   const store = Flag.OPENCORVUS_BROWSER_EXTENSION_STORE_URL
   const installDir = installed ? Filesystem.normalizePath(relay.bundle.installDir) : relay.bundle.installDir
+  const publicNativeBrowsers = nativeRemoteDebugging.browsers.map(({ id, name, inspectUrl, port }) => ({
+    id,
+    name,
+    inspectUrl,
+    port,
+  }))
   return Status.parse({
     ...current,
     extensionVersion: current.extensionVersion ?? EXTENSION_VERSION,
@@ -60,6 +90,11 @@ async function status(relay: BrowserExtensionRelay) {
     storeUrl: store && URL.canParse(store) && new URL(store).protocol === "https:" ? store : null,
     currentMode: config.browser?.mode ?? "isolated",
     detectedBrowsers,
+    nativeRemoteDebugging: {
+      available: publicNativeBrowsers.length > 0,
+      activeBrowser: publicNativeBrowsers[0] ?? null,
+      browsers: publicNativeBrowsers,
+    },
   })
 }
 

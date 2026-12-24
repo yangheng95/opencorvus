@@ -44,7 +44,12 @@ const DEFAULT_SENSITIVE_APPS = [
 function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
   const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
   const mode: BrowserMode =
-    browser.mode === "extension" || browser.mode === "attached_chrome" || browser.mode === "cdp_endpoint" ? browser.mode : "isolated"
+    browser.mode === "extension" ||
+    browser.mode === "remote_debugging" ||
+    browser.mode === "attached_chrome" ||
+    browser.mode === "cdp_endpoint"
+      ? browser.mode
+      : "isolated"
   return {
     enabled: browser.enabled !== false,
     mode,
@@ -151,6 +156,7 @@ export default function BrowserComputerPanel() {
 
   const browserModeOptions = (): SegmentedControlOption<BrowserMode>[] => [
     { value: "isolated", label: t("automation.browser.mode.isolated"), tone: "accent" },
+    { value: "remote_debugging", label: t("automation.browser.mode.remote_debugging"), tone: "ok" },
     { value: "extension", label: t("automation.browser.mode.extension"), tone: "ok" },
     { value: "attached_chrome", label: t("automation.browser.mode.attached_chrome"), tone: "warn" },
     { value: "cdp_endpoint", label: t("automation.browser.mode.cdp_endpoint"), tone: "neutral" },

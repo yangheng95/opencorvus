@@ -23,7 +23,7 @@ import { Icon } from "./ui/Icon"
 type Connection = LiveTarget & { ownedLiveSession: boolean }
 type Viewport = BrowserTabs["viewport"]
 type Dock = ReturnType<typeof createDockBrowser>
-export type BrowserTargetMode = "isolated" | "extension"
+export type BrowserTargetMode = "isolated" | "extension" | "remote_debugging"
 
 export function createDockBrowser(props: {
   active: () => boolean
@@ -170,7 +170,9 @@ export function createDockBrowser(props: {
   }
 
   function openRealBrowser(options: { url?: string; browserTabId?: number; viewport?: Viewport } = {}) {
-    if (props.targetMode() === "extension") return navigate(options.url, options.viewport, options.browserTabId)
+    if (props.targetMode() === "extension" || props.targetMode() === "remote_debugging") {
+      return navigate(options.url, options.viewport, options.browserTabId)
+    }
   }
 
   function attachRealTab(browserTabId: number) {

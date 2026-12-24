@@ -125,7 +125,17 @@ async function handleSession(
         throw error
       }
     } else {
-      if (runtimeMode === "attached_chrome") {
+      if (runtimeMode === "remote_debugging") {
+        try {
+          connection = await BrowserRuntime.connectPlaywrightBrowserToNativeRemoteDebuggingInNodeProcess({
+            timeoutMs: 45_000,
+          })
+        } catch (error) {
+          throw new BrowserUseError("BROWSER_ATTACH_FAILED", error instanceof Error ? error.message : String(error), {
+            mode: "remote_debugging",
+          })
+        }
+      } else if (runtimeMode === "attached_chrome") {
         try {
           connection = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
         } catch (error) {
