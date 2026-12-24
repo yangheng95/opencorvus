@@ -2292,4 +2292,134 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     expect(presentRes.status).toBe(200)
     expect((await presentRes.json()).hasWorkspaceMemory).toBe(true)
   })
+
+  test("organizes Project MEMORY.MD via ContextBudget default window when a custom model omits context limits", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Custom model memory organizer" })
+        const text = "部署前先核对回滚开关。"
+        await Session.persistMessage(
+          userMessage(
+            session.id,
+            text,
+            Date.now(),
+            ProjectMemory.userInputExtra({ surface: "test.organizer.custom-model", literalText: text }),
+          ),
+        )
+        const projectID = Instance.project.id
+        const pending = ProjectMemory.pending(projectID)
+        expect(pending).toHaveLength(1)
+        const customModel: ProviderType.Model = {
+          ...organizerModel(),
+          providerID: "custom-gw",
+          id: "custom-no-limit",
+          limit: { context: 0, output: 0 },
+        }
+        const config = {
+          model: "custom-gw/custom-no-limit",
+          experimental: { memory: { enabled: true } },
+        }
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(customModel)
+        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config as never)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config as never)
+        const streamSpy = mockPreparedStream(async () =>
+          textOnlyLLMStream(
+            JSON.stringify({
+              baseRevision: 0,
+              coveredOccurrenceIDs: [pending[0]!.occurrenceID],
+              disposition: "organized",
+              markdown: "# 部署约定\n- 部署前先核对回滚开关。",
+            }),
+          ),
+        )
+        try {
+          expect(await ProjectMemoryOrganizer.run({ projectID })).toMatchObject({
+            status: "idle",
+            revision: 1,
+            coveredOccurrenceIDs: [pending[0]!.occurrenceID],
+          })
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            status: "idle",
+            revision: 1,
+            pendingCount: 0,
+            content: "# 部署约定\n- 部署前先核对回滚开关。\n",
+          })
+        } finally {
+          streamSpy.mockRestore()
+          configSpy.mockRestore()
+          baseSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+      },
+    })
+  })
+
+  test("reports model_context_incompatible when explicit model context or compaction cap cannot fit MEMORY.MD", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Small window memory organizer" })
+        const text = "记录这条长期约束。"
+        await Session.persistMessage(
+          userMessage(
+            session.id,
+            text,
+            Date.now(),
+            ProjectMemory.userInputExtra({ surface: "test.organizer.small-limit", literalText: text }),
+          ),
+        )
+        const projectID = Instance.project.id
+
+        const smallDeclaredModel: ProviderType.Model = {
+          ...organizerModel(),
+          limit: { context: 8_000, output: 2_000 },
+        }
+        const baseConfig = {
+          model: `${model.providerID}/${model.modelID}`,
+          experimental: { memory: { enabled: true, document_token_limit: 9_000 } },
+        }
+        let modelSpy = spyOn(Provider, "getModel").mockResolvedValue(smallDeclaredModel)
+        let configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(baseConfig as never)
+        let baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(baseConfig as never)
+        try {
+          expect(await ProjectMemoryOrganizer.run({ projectID })).toEqual({
+            status: "model_context_incompatible",
+            revision: 0,
+          })
+          expect(ProjectMemory.read(projectID).status).toBe("model_context_incompatible")
+        } finally {
+          configSpy.mockRestore()
+          baseSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+
+        const cappedCustomModel: ProviderType.Model = {
+          ...organizerModel(),
+          limit: { context: 0, output: 0 },
+        }
+        const cappedConfig = {
+          model: `${model.providerID}/${model.modelID}`,
+          compaction: { max_context_tokens: 4_000 },
+          experimental: { memory: { enabled: true, document_token_limit: 9_000 } },
+        }
+        modelSpy = spyOn(Provider, "getModel").mockResolvedValue(cappedCustomModel)
+        configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(cappedConfig as never)
+        baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(cappedConfig as never)
+        try {
+          expect(await ProjectMemoryOrganizer.run({ projectID })).toEqual({
+            status: "model_context_incompatible",
+            revision: 0,
+          })
+          expect(ProjectMemory.read(projectID).status).toBe("model_context_incompatible")
+        } finally {
+          configSpy.mockRestore()
+          baseSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+      },
+    })
+  })
 })

@@ -9,6 +9,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { Config } from "@/config/config"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { Provider } from "@/provider/provider"
+import { ContextBudget } from "@/session/context-budget"
 import { LLM } from "@/session/llm"
 import { Session } from "@/session"
 import { sessionNotDeletedSql } from "@/session/retention-read"
@@ -89,9 +90,8 @@ function candidateMarkdown(
   return cleaned
 }
 
-function usableInputTokens(model: Provider.Model) {
-  const declared = model.limit.input && model.limit.input > 0 ? model.limit.input : model.limit.context
-  return Math.max(0, declared - RUNTIME_RESERVE_TOKENS)
+function usableInputTokens(config: Config.Info, model: Provider.Model) {
+  return Math.max(0, ContextBudget.usable({ config, model }) - RUNTIME_RESERVE_TOKENS)
 }
 
 function evidenceWeight(value: string) {
@@ -219,9 +219,10 @@ function selectPrefix(input: {
   documentTokens: number
   documentTokenLimit: number
   configuredInputBudget: number
+  config: Config.Info
   model: Provider.Model
 }) {
-  const budget = Math.min(input.configuredInputBudget, usableInputTokens(input.model))
+  const budget = Math.min(input.configuredInputBudget, usableInputTokens(input.config, input.model))
   if (budget <= input.documentTokenLimit + PROTOCOL_RESERVE_TOKENS) {
     return { kind: "model_context_incompatible" as const, budget }
   }
@@ -633,6 +634,7 @@ export namespace ProjectMemoryOrganizer {
         documentTokens: snapshot.tokenCount,
         documentTokenLimit,
         configuredInputBudget,
+        config,
         model,
       })
       const rolloutDigests = activeRollouts.map((r) => `${r.sessionID}:${r.digest}`)

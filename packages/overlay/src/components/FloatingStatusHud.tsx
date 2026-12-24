@@ -180,11 +180,23 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const contextFiguresTitle = createMemo(() => {
     const ctx = snapshot().context
     const loc = locale()
+    if (ctx.limitTokens && ctx.limitSource === "runtime_budget") {
+      return t("floating_hud.context_runtime_budget_hint", {
+        used: formatExactTokens(ctx.usedTokens, loc),
+        limit: formatExactTokens(ctx.limitTokens, loc),
+      })
+    }
     if (ctx.limitTokens && ctx.usableLimitTokens) {
       return t("floating_hud.context_usable_hint", {
         used: formatExactTokens(ctx.usedTokens, loc),
         limit: formatExactTokens(ctx.limitTokens, loc),
         usable: formatExactTokens(ctx.usableLimitTokens, loc),
+      })
+    }
+    if (ctx.limitTokens) {
+      return t("floating_hud.context_model_hint", {
+        used: formatExactTokens(ctx.usedTokens, loc),
+        limit: formatExactTokens(ctx.limitTokens, loc),
       })
     }
     return t("floating_hud.context_exact_hint", {
@@ -583,7 +595,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             class="oc-stat-pill oc-ctx-pill"
             data-ui="floating-status-hud-context"
             data-tone={snapshot().context.tone}
-            aria-label={t("floating_hud.context_aria", { value: contextReading() })}
+            aria-label={t(
+              snapshot().context.limitSource === "runtime_budget"
+                ? "floating_hud.context_budget_aria"
+                : "floating_hud.context_aria",
+              { value: contextReading() },
+            )}
           >
             <svg class="oc-ctx-ring" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
               <circle class="oc-ctx-ring__track" cx="7" cy="7" r={RING_RADIUS} />
@@ -634,7 +651,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                       class="oc-ctx-dialog__segment"
                       data-category={segment.key}
                       style={{ width: `${segment.widthPct}%` }}
-                      title={formatContextBarSegmentTitle(segment, snapshot().context.limitTokens !== null)}
+                      title={formatContextBarSegmentTitle(segment, snapshot().context.limitSource)}
                     />
                   )}
                 </For>
@@ -660,7 +677,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                               windowPct: cat.windowPct,
                               widthPct: cat.windowPct,
                             },
-                            snapshot().context.limitTokens !== null,
+                            snapshot().context.limitSource,
                           )
                         : undefined
 
@@ -726,8 +743,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   {(_) => {
                     const freeTokens = () => snapshot().context.freeTokens ?? 0
                     const freePct = () => snapshot().context.freeWindowPct ?? 0
-                    const compactHeadroom = () => {
+                    const freeMeta = () => {
                       const ctx = snapshot().context
+                      if (ctx.limitSource === "runtime_budget") {
+                        return t("floating_hud.ctx.meta.runtime_budget")
+                      }
                       if (
                         ctx.usableRemainingTokens !== null &&
                         ctx.usableLimitTokens !== null &&
@@ -747,11 +767,15 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                         data-category="free"
                         data-empty={String(freeTokens() <= 0)}
                       >
-                        <div class="oc-ctx-cat__row" data-ui="floating-status-hud-cat-free">
+                        <div
+                          class="oc-ctx-cat__row"
+                          data-ui="floating-status-hud-cat-free"
+                          title={snapshot().context.limitSource === "runtime_budget" ? contextFiguresTitle() : undefined}
+                        >
                           <span class="oc-ctx-cat__lead">
                             <span class="oc-ctx-dialog__swatch" data-category="free" aria-hidden="true" />
                             <span class="oc-ctx-cat__name">{t("floating_hud.ctx.cat.free")}</span>
-                            <Show when={compactHeadroom()}>
+                            <Show when={freeMeta()}>
                               {(metaText) => <span class="oc-ctx-cat__meta">{metaText()}</span>}
                             </Show>
                           </span>

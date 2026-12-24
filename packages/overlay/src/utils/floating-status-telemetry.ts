@@ -22,6 +22,7 @@ import { formatTokenCount, latestPromptUsage, promptTokenCount, type PromptUsage
 export type TelemetryScope = "session" | "global"
 export type ContextPressureTone = "normal" | "warn" | "bad"
 export type ContextBarSegmentKey = ContextCategoryKey | "used" | "free"
+export type ContextLimitSource = "model" | "runtime_budget" | null
 
 export interface TokenBucketSnapshot {
   totalTokens: number
@@ -71,6 +72,7 @@ export interface KvCacheMetrics {
 export interface ContextWindowMetrics {
   usedTokens: number
   limitTokens: number | null
+  limitSource: ContextLimitSource
   usableLimitTokens: number | null
   /** Remaining unused tokens (`Math.max(0, limitTokens - usedTokens)`) when `limitTokens` is known, or `null`. */
   freeTokens: number | null
@@ -466,11 +468,14 @@ export function computeContextWindowMetrics(input: {
       : 0
 
   const resolvedLimit = comp?.contextLimitTokens ?? input.limitTokens
-  const limitTokens =
+  const modelLimitTokens =
     resolvedLimit !== null && Number.isFinite(resolvedLimit) && resolvedLimit > 0 ? resolvedLimit : null
   const usableRaw = comp?.usableLimitTokens ?? null
   const usableLimitTokens =
     usableRaw !== null && Number.isFinite(usableRaw) && usableRaw > 0 ? usableRaw : null
+  const limitTokens = modelLimitTokens ?? usableLimitTokens
+  const limitSource: ContextLimitSource =
+    modelLimitTokens !== null ? "model" : usableLimitTokens !== null ? "runtime_budget" : null
 
   const occupancyPct =
     usedTokens > 0 && limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null
@@ -559,6 +564,7 @@ export function computeContextWindowMetrics(input: {
   return {
     usedTokens,
     limitTokens,
+    limitSource,
     usableLimitTokens,
     freeTokens,
     freeWindowPct,

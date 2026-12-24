@@ -220,6 +220,7 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   expect(snapshot.context.hasComposition).toBe(true)
   expect(snapshot.context.usedTokens).toBe(50_000)
   expect(snapshot.context.limitTokens).toBe(200_000)
+  expect(snapshot.context.limitSource).toBe("model")
   expect(snapshot.context.usableLimitTokens).toBe(184_000)
   expect(snapshot.context.freeTokens).toBe(150_000)
   expect(snapshot.context.freeWindowPct).toBe(75)
@@ -439,4 +440,97 @@ test("resolveHudConversationSource scopes floating overview HUD to global teleme
     requests: 16,
     throughput: null,
   })
+})
+
+test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime_budget when custom model has no declared context limit", () => {
+  const baseComposition = {
+    totalTokens: 25_600,
+    rawEstimatedTokens: 25_600,
+    calibrated: true,
+    hasActivePrefix: true,
+    contextLimitTokens: null,
+    usableLimitTokens: 256_000,
+    categories: [
+      { key: "system" as const, tokens: 10_240, chars: 36_000, sharePct: 40, itemCount: 2 },
+      { key: "user" as const, tokens: 5_120, chars: 18_000, sharePct: 20, itemCount: 1 },
+      { key: "assistant" as const, tokens: 10_240, chars: 36_000, sharePct: 40, itemCount: 1 },
+    ],
+    systemDetail: { coreTokens: 10_240, memoryTokens: 0, runtimeTokens: 0 },
+    userDetail: { activeMessages: 1, textTokens: 5_120, mediaTokens: 0, mediaParts: 0 },
+    assistantDetail: { activeSteps: 1, textTokens: 10_240, reasoningTokens: 0 },
+    skillDetail: { mountedSkills: 0, loadedSkillsCount: 0, catalogTokens: 0, schemaTokens: 0, loadedTokens: 0, skills: [] },
+    toolDetail: { exposedTools: 0, activeToolCalls: 0, failedToolCalls: 0, schemaTokens: 0, callTokens: 0, tools: [] },
+    subagentDetail: {
+      totalSubagents: 0,
+      runningSubagents: 0,
+      schemaTokens: 0,
+      handoffTokens: 0,
+      ownContextPeakTokens: 0,
+      ownTotalTokens: 0,
+      subagents: [],
+    },
+  }
+
+  const defaultBudgetSnapshot = deriveFloatingTelemetrySnapshot({
+    preferredScope: "session",
+    hasSelectedConversation: true,
+    hasTargetSession: true,
+    sessionUsage: {
+      ...emptyUsageAggregate(),
+      tokens: 25_800,
+      inputTokens: 5_600,
+      cacheReadTokens: 20_000,
+      outputTokens: 200,
+      latestModel: "custom-gw/my-model",
+    },
+    sessionComposition: baseComposition,
+    composerModel: "custom-gw/my-model",
+    providerCatalog: {
+      all: [{ id: "custom-gw", models: { "my-model": { id: "my-model", limit: { context: 0 } } } }],
+    },
+    activeAgentCount: 0,
+    totalAgentCount: 1,
+  })
+
+  expect(defaultBudgetSnapshot.context.limitTokens).toBe(256_000)
+  expect(defaultBudgetSnapshot.context.limitSource).toBe("runtime_budget")
+  expect(defaultBudgetSnapshot.context.usableLimitTokens).toBe(256_000)
+  expect(defaultBudgetSnapshot.context.occupancyPct).toBe(10)
+  expect(defaultBudgetSnapshot.context.freeTokens).toBe(230_400)
+  expect(defaultBudgetSnapshot.context.freeWindowPct).toBe(90)
+  expect(defaultBudgetSnapshot.context.usableRemainingTokens).toBe(230_400)
+  expect(defaultBudgetSnapshot.context.barSegments.at(-1)).toMatchObject({
+    key: "free",
+    tokens: 230_400,
+    widthPct: 90,
+  })
+
+  const configuredBudgetSnapshot = deriveFloatingTelemetrySnapshot({
+    preferredScope: "session",
+    hasSelectedConversation: true,
+    hasTargetSession: true,
+    sessionUsage: {
+      ...emptyUsageAggregate(),
+      tokens: 25_800,
+      inputTokens: 5_600,
+      cacheReadTokens: 20_000,
+      outputTokens: 200,
+      latestModel: "custom-gw/my-model",
+    },
+    sessionComposition: {
+      ...baseComposition,
+      usableLimitTokens: 128_000,
+    },
+    composerModel: "custom-gw/my-model",
+    providerCatalog: {
+      all: [{ id: "custom-gw", models: { "my-model": { id: "my-model", limit: { context: 0 } } } }],
+    },
+    activeAgentCount: 0,
+    totalAgentCount: 1,
+  })
+
+  expect(configuredBudgetSnapshot.context.limitTokens).toBe(128_000)
+  expect(configuredBudgetSnapshot.context.limitSource).toBe("runtime_budget")
+  expect(configuredBudgetSnapshot.context.occupancyPct).toBe(20)
+  expect(configuredBudgetSnapshot.context.freeTokens).toBe(102_400)
 })

@@ -767,7 +767,7 @@ async function resolveModelLimitsForSession(input: {
     const usable = ContextBudget.usable({ config, model })
     return {
       contextLimitTokens: rawLimit,
-      usableLimitTokens: rawLimit !== null || config.compaction?.max_context_tokens !== undefined ? usable : null,
+      usableLimitTokens: usable > 0 ? usable : null,
     }
   } catch {
     return { contextLimitTokens: null, usableLimitTokens: null }
@@ -810,7 +810,11 @@ export function formatReport(report: SessionContextDiagnosticsReport): string {
   const hitRate = (usage: { totalPromptTokens: number; cacheHitRatePct: number }) =>
     usage.totalPromptTokens > 0 ? `${usage.cacheHitRatePct}%` : "unavailable"
   const comp = report.composition
-  const limitLabel = comp.contextLimitTokens ? ` / ${comp.contextLimitTokens.toLocaleString()}` : ""
+  const limitLabel = comp.contextLimitTokens
+    ? ` / ${comp.contextLimitTokens.toLocaleString()}`
+    : comp.usableLimitTokens
+      ? ` / ${comp.usableLimitTokens.toLocaleString()} (runtime budget)`
+      : ""
   const lines = [
     `Session Context Diagnostics: ${report.sessionID}`,
     `Messages: ${report.messageCount} (user=${report.userMessages}, assistant=${report.assistantMessages}, compactions=${report.compactionCount})`,

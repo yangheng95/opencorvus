@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [未声明上下文长度自定义模型的 Memory Organizer 与 HUD 运行预算回退修复方案](2026-12-24-unknown-model-context-budget-fallback.md)
 - [真实浏览器插件傻瓜式安装、零学习成本使用与安装路径可靠性根因修复方案](2026-12-24-foolproof-browser-extension-install-and-usage.md)
 - [OpenCorvus 0.3.8 正式版发布](2026-12-24-release-0.3.8.md)
 - [数据库升级防卡死、声明式派生自愈与用户友好恢复体系架构改造方案（Astra 分里程碑实施与验收）](2026-12-24-database-upgrade-resilience-and-recovery-astra.md)

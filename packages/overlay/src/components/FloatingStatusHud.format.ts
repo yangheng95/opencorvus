@@ -9,6 +9,7 @@ import {
   formatExactTokens,
   type ContextBarSegmentKey,
   type ContextCompositionBarSegment,
+  type ContextLimitSource,
 } from "../utils/floating-status-telemetry"
 import { formatPercent, localeTag, t, tc } from "../utils/i18n"
 
@@ -60,23 +61,36 @@ export function contextBarSegmentLabelKey(key: ContextBarSegmentKey): string {
   }
 }
 
-export function formatContextBarSegmentTitle(segment: ContextCompositionBarSegment, hasLimit: boolean): string {
+export function formatContextBarSegmentTitle(
+  segment: ContextCompositionBarSegment,
+  limitSource: ContextLimitSource,
+): string {
   const label = t(contextBarSegmentLabelKey(segment.key))
   const tokens = formatApproxTokens(segment.tokens)
   if (segment.key === "free") {
-    return t("floating_hud.ctx.segment_tooltip_free", {
-      label,
-      tokens,
-      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
-    })
+    return t(
+      limitSource === "runtime_budget"
+        ? "floating_hud.ctx.segment_tooltip_free_budget"
+        : "floating_hud.ctx.segment_tooltip_free",
+      {
+        label,
+        tokens,
+        windowPct: formatSharePercent(segment.windowPct, segment.tokens),
+      },
+    )
   }
-  if (hasLimit) {
-    return t("floating_hud.ctx.segment_tooltip_window", {
-      label,
-      tokens,
-      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
-      sharePct: formatSharePercent(segment.sharePct, segment.tokens),
-    })
+  if (limitSource !== null) {
+    return t(
+      limitSource === "runtime_budget"
+        ? "floating_hud.ctx.segment_tooltip_budget"
+        : "floating_hud.ctx.segment_tooltip_window",
+      {
+        label,
+        tokens,
+        windowPct: formatSharePercent(segment.windowPct, segment.tokens),
+        sharePct: formatSharePercent(segment.sharePct, segment.tokens),
+      },
+    )
   }
   return t("floating_hud.ctx.segment_tooltip_used", {
     label,

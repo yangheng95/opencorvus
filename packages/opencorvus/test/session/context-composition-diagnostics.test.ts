@@ -1776,4 +1776,116 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
     const formatted = SessionContextDiagnostics.formatReport(parsed)
     expect(formatted).toContain("Throughput: latest=60 tok/s (600 tok / 10000ms, basis=step, ttft=9200ms) | avg=66.7 tok/s (2 steps)")
   })
+
+  test("inspect() keeps contextLimitTokens null and exposes ContextBudget usableLimitTokens for custom models without declared limits", async () => {
+    await using project = await memoryProject("context-composition-undeclared-limit")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({
+          model: "custom-gw/undeclared-ctx",
+          enabled_providers: ["custom-gw"],
+          provider: {
+            "custom-gw": {
+              name: "Custom Gateway",
+              npm: "@ai-sdk/openai-compatible",
+              api: "http://127.0.0.1:9/v1",
+              models: {
+                "undeclared-ctx": {
+                  name: "Custom Undeclared Model",
+                  tool_call: true,
+                },
+              },
+            },
+          },
+        })
+
+        const session = await Session.create({ kind: "assistant", title: "Custom Undeclared Context Session" })
+        const userID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: userID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: { providerID: "custom-gw", modelID: "undeclared-ctx" },
+            time: { created: Date.now() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: userID,
+              type: "text",
+              text: "Check the runtime budget fallback for a custom model.",
+            },
+          ],
+        })
+        const asstID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: asstID,
+            sessionID: session.id,
+            role: "assistant",
+            author: "coding",
+            parentID: userID,
+            agent: "coding",
+            providerID: "custom-gw",
+            modelID: "undeclared-ctx",
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: {
+              total: 12_800,
+              input: 2_800,
+              output: 200,
+              reasoning: 0,
+              cache: { read: 10_000, write: 0 },
+            },
+            finish: "stop",
+            time: { created: Date.now(), completed: Date.now() + 20 },
+          },
+          parts: [
+            { id: Identifier.ascending("part"), sessionID: session.id, messageID: asstID, type: "step-start" },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: asstID,
+              type: "text",
+              text: "Checked.",
+              time: { start: 10, end: 20 },
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: asstID,
+              type: "step-finish",
+              reason: "stop",
+              cost: 0,
+              tokens: {
+                total: 12_800,
+                input: 2_800,
+                output: 200,
+                reasoning: 0,
+                cache: { read: 10_000, write: 0 },
+              },
+            },
+          ],
+        })
+
+        const defaultReport = await SessionContextDiagnostics.inspect(session.id)
+        expect(defaultReport.composition.contextLimitTokens).toBeNull()
+        expect(defaultReport.composition.usableLimitTokens).toBe(256_000)
+        expect(SessionContextDiagnostics.formatReport(defaultReport)).toContain("/ 256,000 (runtime budget)")
+
+        await Config.updateProjectPatch({
+          compaction: { max_context_tokens: 128_000 },
+        })
+        const cappedReport = await SessionContextDiagnostics.inspect(session.id)
+        expect(cappedReport.composition.contextLimitTokens).toBeNull()
+        expect(cappedReport.composition.usableLimitTokens).toBe(128_000)
+        expect(SessionContextDiagnostics.formatReport(cappedReport)).toContain("/ 128,000 (runtime budget)")
+      },
+    })
+  })
 })
