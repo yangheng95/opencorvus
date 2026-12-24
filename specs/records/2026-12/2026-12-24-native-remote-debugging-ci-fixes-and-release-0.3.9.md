@@ -1,7 +1,7 @@
 # Chrome / Edge 144+ 原生免插件直连、主线 CI 失败根因修复与 OpenCorvus 0.3.9 正式版发布
 
 - **日期**：2026-12-24
-- **状态**：本地与视觉验收完成，执行 0.3.9 发布流水线中
+- **状态**：已完成并通过公开交付验收
 - **关联架构**：[04 — 扩展入口](../../current/architecture/04-extensions.md)、[05 — 配置与治理](../../current/architecture/05-config.md)、[07 — Overlay Panels And Task Evidence](../../current/architecture/07-panel.md)、[真实浏览器插件傻瓜式安装方案](2026-12-24-foolproof-browser-extension-install-and-usage.md)、[OpenCorvus 0.3.8 正式版发布](2026-12-24-release-0.3.8.md)
 
 ---
@@ -106,4 +106,20 @@
   - **Light / `zh-CN`**：左下角「真实浏览器 | 连接」弹层默认呈现「免插件直连（推荐）」，点击第 1 步准确复制 `chrome://inspect/#remote-debugging`；切换「浏览器插件」页签正常；设置页「浏览器与桌面」展示 5 项模式（含「原生直连」）；真实 Chromium 启动写出 `DevToolsActivePort` 后，界面自动翻绿显示「已检测到 Google Chrome 开启免插件直连」与一键「立即启用免插件直连」；点击启用后模式切换为 `remote_debugging`、卡片进入「免插件直连已就绪」，左下角提示自动退场（`promptCountAfterEnable = 0`）；
   - **Dark / `en-US` 与右侧栏真实 CDP 投屏**：切换深色与英文后全部文案与对比度清晰无截断；打开右侧停靠栏「浏览器 → Live Chromium → Real browser」，点击「Open Real Browser」通过真实 Node.js Playwright 工作进程直连 `DevToolsActivePort` WebSocket，成功导航至测试页并实时流式渲染画面（`liveConnected = true`）；断开连接后用户真实 Chromium 窗口与原有标签页完整保留（`existingTabSurvived = true`）；关闭该 Chromium 后界面平滑回退至未连接引导态；
   - 人工逐张审阅全部 9 张截图，并在首轮复核后即时优化了文案一致性（「真实浏览器 / 连接 / 未连接」）及方式切换栏与已检测卡片的排布层级，复检确认无误。
+
+---
+
+## 四、远端 CI、发布流水线与公开回读验收记录
+
+- **主线提交与全平台 CI 验证**：
+  - 核心功能、CI 修复与 0.3.9 升版提交：`1e604340dae254db8f75dbe79af8ffc5b200c724`；
+  - CI 实跑捕获并补齐 `a7ab9ef09` 遗留过期测试 `wave50-ownership.test.ts` 的提交：`10e3a01ed3bd85bf52bb3e8f6b985bb04d931440`；
+  - 全平台 CI [`51521149917`](https://github.com/yangheng95/opencorvus/actions/runs/51521149917)（`10e3a01ed`，耗时 `1h11m37s`）：`changes`、`dependency audit`、`verify`、`service tests`、Linux 4/4、macOS 4/4、Windows 4/4 及最终聚合检查 `CI passed` **全部通过**；CodeQL [`51521149872`](https://github.com/yangheng95/opencorvus/actions/runs/51521149872) 同步通过。
+- **正式版发布流水线（`.github/workflows/build.yml`）**：
+  - 流水线运行 [`51532714874`](https://github.com/yangheng95/opencorvus/actions/runs/51532714874)（绑定不可变源提交 `10e3a01ed3bd85bf52bb3e8f6b985bb04d931440`）：`2026-12-24T07:06:40Z` 启动、`2026-12-24T07:46:06Z` 完成，总耗时 **`39m26s`**（60 分钟预算内一次零失败通过）；
+  - 委托官网部署 [`51537808137`](https://github.com/yangheng95/opencorvus/actions/runs/51537808137)（`deploy opencorvus.com`）：耗时 `6m40s` 通过。
+- **独立公开回读核验**：
+  - **GitHub Release `v0.3.9`**（<https://github.com/yangheng95/opencorvus/releases/tag/v0.3.9>）：`isDraft = false`、`isPrerelease = false`、已标记 **`Latest`**、`publishedAt = 2026-12-24T07:38:50Z`；归属回执 `run-id=51532714874 source-sha=10e3a01ed3bd85bf52bb3e8f6b985bb04d931440`；完整挂载 **29 份独立资产**（五平台 GUI 安装包与 `.sig` 签名、五平台 CLI 归档与 3 份 x64 baseline 归档、`latest.json`、`SHA256SUMS`、`LICENSE`、`THIRD_PARTY_NOTICES.md`），中英双语正文与 `CHANGELOG.md` 一致。
+  - **双桌面更新通道**：回读 `desktop-update-stable` 与 `desktop-update-beta` 的 `latest.json`，均已推进至 `version = 0.3.9`，且五平台（`linux-x86_64`、`linux-aarch64`、`darwin-x86_64`、`darwin-aarch64`、`windows-x86_64`）更新地址全部指向 `v0.3.9`。
+  - **官网双语更新日志**：抓取线上 `https://opencorvus.com/changelog/` 与 `https://opencorvus.com/zh-cn/changelog/` 执行 `bun ./script/check-release-notes.ts 0.3.9 --verify-pages` 通过；详情页 `https://opencorvus.com/changelog/0.3.9/`（HTTP 200，25,971 字节）与 `https://opencorvus.com/zh-cn/changelog/0.3.9/`（HTTP 200，23,075 字节）均已公开可访问。
 
