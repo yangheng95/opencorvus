@@ -623,6 +623,10 @@ fn startup_receipts_carry_database_failures_through_outcome_and_terminal_progres
         ("SQLITE_CORRUPT", DatabaseCorrupt, "databaseCorrupt"),
         ("SQLITE_NOTADB", DatabaseCorrupt, "databaseCorrupt"),
         ("SQLITE_IOERR_READ", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_CANTOPEN", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_CANTOPEN_ISDIR", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_READONLY", DatabaseCorrupt, "databaseCorrupt"),
+        ("SQLITE_READONLY_DBMOVED", DatabaseCorrupt, "databaseCorrupt"),
         ("SQLITE_FULL", DatabaseCorrupt, "databaseCorrupt"),
         ("UNCLASSIFIED", Other, "other"),
     ] {
@@ -664,6 +668,27 @@ fn startup_receipts_carry_database_failures_through_outcome_and_terminal_progres
             }
         });
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn transient_sharing_violation_on_startup_receipt_retries_until_readable() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    with_live_child(7878, |_, info, launch| {
+        let receipt_path = launch.startup_receipt_path();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&receipt_path)
+            .unwrap();
+        let releaser = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(60));
+            drop(lock);
+        });
+        assert_eq!(acknowledged(launch, &info), Ok(true));
+        releaser.join().unwrap();
+    });
 }
 
 #[test]

@@ -26,6 +26,7 @@ import { ManagedServerLifecycle } from "../../server/managed-server-lifecycle"
 import { assertStartedTaskProjectRecoverySucceeded, recoverStartedTaskExecutions } from "../../engine/host-recovery"
 import { Instance } from "../../project/instance"
 import type { ArgumentsCamelCase } from "yargs"
+import { Database } from "../../storage/db"
 import { extractDatabaseFailureDiagnostics } from "../../storage/db-errors"
 import {
   listenWithRecoveredServerRuntime,
@@ -74,7 +75,60 @@ function managedLifecycleInput(args: ArgumentsCamelCase<ServeOptions>) {
   )
 }
 
-function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, progress: ServerStartupProgress) {
+const STARTUP_RECEIPT_TRANSIENT_REPLACE_CODES = new Set(["EPERM", "EACCES", "EBUSY"])
+const STARTUP_RECEIPT_PROGRESS_REPLACE_ATTEMPTS = 6
+const STARTUP_RECEIPT_PROGRESS_REPLACE_DELAY_MS = 5
+const STARTUP_RECEIPT_TERMINAL_REPLACE_ATTEMPTS = 20
+const STARTUP_RECEIPT_TERMINAL_REPLACE_DELAY_MS = 20
+const STARTUP_RECEIPT_SYNC_WAIT = new Int32Array(new SharedArrayBuffer(4))
+
+function isTransientReceiptReplaceError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false
+  const code = (error as { code?: unknown }).code
+  return typeof code === "string" && STARTUP_RECEIPT_TRANSIENT_REPLACE_CODES.has(code)
+}
+
+function replaceReceiptFileSync(temporary: string, target: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(temporary, target)
+      return
+    } catch (error) {
+      if (!isTransientReceiptReplaceError(error) || attempt + 1 >= STARTUP_RECEIPT_PROGRESS_REPLACE_ATTEMPTS) {
+        throw error
+      }
+      Atomics.wait(STARTUP_RECEIPT_SYNC_WAIT, 0, 0, STARTUP_RECEIPT_PROGRESS_REPLACE_DELAY_MS)
+    }
+  }
+}
+
+async function replaceReceiptFile(temporary: string, target: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await fsp.rename(temporary, target)
+      return
+    } catch (error) {
+      if (!isTransientReceiptReplaceError(error) || attempt + 1 >= STARTUP_RECEIPT_TERMINAL_REPLACE_ATTEMPTS) {
+        throw error
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RECEIPT_TERMINAL_REPLACE_DELAY_MS))
+    }
+  }
+}
+
+export function startupFailureDiagnostics(error: unknown, databasePath = Database.Path()) {
+  const diagnostics = extractDatabaseFailureDiagnostics(error)
+  if (
+    diagnostics.errorCode &&
+    !diagnostics.databasePath &&
+    /^(SQLITE_|SCHEMA_|DATA_|DATABASE_)/.test(diagnostics.errorCode)
+  ) {
+    diagnostics.databasePath = databasePath
+  }
+  return diagnostics
+}
+
+export function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, progress: ServerStartupProgress) {
   const target = args["startup-receipt"]
   const occurrenceID = args["startup-occurrence"]
   // Only the supervisor's occurrence receipt carries intermediate facts.
@@ -92,7 +146,7 @@ function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, prog
       updatedAtMs: Date.now(),
     })
     writeFileSync(temporary, body, "utf8")
-    renameSync(temporary, target)
+    replaceReceiptFileSync(temporary, target)
   } catch {
     try {
       rmSync(temporary, { force: true })
@@ -102,7 +156,7 @@ function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, prog
   }
 }
 
-async function publishStartupReceipt(
+export async function publishStartupReceipt(
   args: ArgumentsCamelCase<ServeOptions>,
   fact:
     | { outcome: "listening"; url: string; pid: number }
@@ -115,7 +169,7 @@ async function publishStartupReceipt(
   const temporary = `${target}.${process.pid}.tmp`
   try {
     await fsp.writeFile(temporary, body, "utf8")
-    await fsp.rename(temporary, target)
+    await replaceReceiptFile(temporary, target)
   } catch (error) {
     await fsp.rm(temporary, { force: true }).catch(() => undefined)
     // The receipt IS the readiness protocol for a managed launch. A publish
@@ -137,7 +191,7 @@ async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, err
     await publishStartupReceipt(args, {
       outcome: "failed",
       error: error instanceof Error ? error.message : String(error),
-      ...extractDatabaseFailureDiagnostics(error),
+      ...startupFailureDiagnostics(error),
     })
   } catch (publishError) {
     console.error("[serve] failed to publish the terminal startup receipt:", publishError)

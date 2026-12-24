@@ -505,12 +505,13 @@ export namespace Database {
         state.lastSchemaReceipt = migration
       } catch (cause) {
         if (!(cause instanceof SchemaMigrationError)) throw cause
+        const sqliteUnavailable = cause.code === "SCHEMA_MIGRATION_FAILED" ? sqliteUnavailableSource(cause) : undefined
         throw new DatabaseUnavailableError(
           {
             message: cause.message + (cause.backupPath ? ` The pre-upgrade backup is at ${cause.backupPath}.` : ""),
             path: dbPath,
             operation: "Database.Client.schemaMigration",
-            code: cause.code,
+            code: sqliteUnavailable?.code ?? cause.code,
           },
           { cause },
         )

@@ -120,7 +120,12 @@ fn create_archive_dir(data_dir: &Path) -> Result<PathBuf, String> {
 
 pub(crate) fn archive_database_files(data_dir: &Path) -> Result<DatabaseArchiveReceipt, String> {
     let mut files = Vec::new();
-    for name in ["opencorvus.db", "opencorvus.db-wal", "opencorvus.db-shm"] {
+    for name in [
+        "opencorvus.db",
+        "opencorvus.db-wal",
+        "opencorvus.db-shm",
+        "opencorvus.db-journal",
+    ] {
         match fs::symlink_metadata(data_dir.join(name)) {
             Ok(meta) if meta.is_file() => files.push(name),
             Ok(_) => return Err(format!("Expected a regular database file: {name}")),
@@ -671,7 +676,12 @@ mod tests {
     #[test]
     fn database_archive_preserves_the_complete_file_set_and_its_contents() {
         let data = tempfile::tempdir().unwrap();
-        let names = ["opencorvus.db", "opencorvus.db-wal", "opencorvus.db-shm"];
+        let names = [
+            "opencorvus.db",
+            "opencorvus.db-wal",
+            "opencorvus.db-shm",
+            "opencorvus.db-journal",
+        ];
         for (i, name) in names.iter().enumerate() {
             fs::write(data.path().join(name), [i as u8, 0, 255]).unwrap();
         }

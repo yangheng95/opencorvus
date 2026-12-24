@@ -647,9 +647,14 @@
             : [copy.preparingTitle, copy.preparingDescription]
           title.textContent = heading
           description.textContent = explanation
-          status.textContent = stageMessage(value)
-          progress.textContent = status.textContent
-          progress.setAttribute("aria-label", status.textContent)
+          const statusText = failed ? "" : stageMessage(value)
+          status.textContent = statusText
+          progress.textContent = statusText
+          progress.setAttribute("aria-label", statusText)
+          startupSurface.setAttribute(
+            "aria-describedby",
+            failed ? "oc-startup-description" : "oc-startup-description oc-startup-status",
+          )
           if (total > 0 && (value.phase === "extracting" || value.phase === "ready")) {
             progress.value = percent
             detail.textContent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(percent / 100)

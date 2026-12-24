@@ -216,3 +216,47 @@
 4. **有头可见 Node.js Playwright GUI 视觉复核（`headless: false`，`1280×800`）**：
    - 在真实编译产物 `packages/overlay/dist-vite` 上逐张渲染并人工复核 5 组实屏截图（深色中文 `migrating` v20→v26 进度态、深色中文 `databaseMigrationBlocked` 卡片、深色中文展开技术详情 + 内联归档二次确认与点击触发 `overlay_startup_archive_database` → `overlay_startup_retry`、浅色英文 `databaseLocked`、浅色中文 `databaseVersionAhead`），零控制台错误、零页面错误、布局排版与对比度均符合规范。
 
+---
+
+## 五、二次对抗式全链路复核与根因加固（Post-`4c4f9ea37` Re-Audit）
+
+### 5.1 复核目标与范围
+用户要求**“再次检查和修复问题”**。主代理对提交 `4c4f9ea37` 覆盖的后端存储引擎、命令行启动回执、Tauri 监管器、诊断恢复命令及桌面启动页开展逐行对抗式审计，并通过独立 `bun -e` 实测验证假设（排除了 `bun:sqlite` URI `immutable=1` 支持、`tauri-plugin-opener` `\\?\` 路径解包与 `NamedError` cause 透传等误报），共确认 **6 项真实缺陷**：
+
+1. **Windows 并发读写 `<occurrenceID>.startup.json` 共享冲突竞态（Critical）**：
+   - **触发点**：[serve-impl.ts](../../../packages/opencorvus/src/cli/cmd/serve-impl.ts) 的 `publishStartupProgressSync` / `publishStartupReceipt` 与 [health.rs](../../../packages/overlay/src-tauri/src/supervisor/health.rs) 的 `read_startup_receipt`（每 100ms 轮询一次）。
+   - **根因**：迁移期间后端连续原子重命名替换 `<occurrenceID>.startup.json` 8–15+ 次；在 Windows 上，若 Tauri 恰好持有读取句柄，`fsp.rename` / `renameSync` 会瞬时抛 `EPERM` / `EACCES` / `EBUSY`（导致刚升级完成并成功监听的服务被终态报错杀死或丢失关键 `backing_up`/`migrating` 心跳），而 `fs::read` 也会瞬时遇到 `PermissionDenied`（`os error 5`）或 `ERROR_SHARING_VIOLATION`（`os error 32`）并立即中止健康等待、误杀迁移中的后端。
+   - **修复**：后端对瞬态 Windows 替换错误（`EPERM`/`EACCES`/`EBUSY`）增加有界重试（异步终态回执最多 20 次 × 20ms，同步进度心跳最多 6 次 × 5ms）；Tauri `read_startup_receipt` 对 `PermissionDenied` 与 Windows 错误码 `5`/`32` 增加有界重试（最多 15 次 × 15ms），同时覆盖轮询循环与早退 `Terminal` 回执回读路径。
+2. **独占锁争用时 `migrateSchema` 清理误报为 `SCHEMA_MIGRATION_FAILED` 并额外卡顿 15 秒（Critical）**：
+   - **触发点**：[schema-migration.ts](../../../packages/opencorvus/src/storage/schema-migration.ts) `migrateSchema` 清理段。
+   - **根因**：两进程并发打开待升级库时，若进程 A 先获得 `EXCLUSIVE` 锁而进程 B 已进入 `guardedMutation` 并因 `SQLITE_BUSY` 失败，清理阶段在尚未恢复 `busy_timeout`（仍为 15s）的情况下调用 `schemaVersion(sqlite)` 触发第二次 15s 等待并再抛 `SQLITE_BUSY`，进而落入 `cleanupErrors` 被改写为 `SchemaMigrationError("SCHEMA_MIGRATION_FAILED")`——导致前端把“进程占用”误判为“升级失败”并错误展示危险的“归档旧库并全新启动”按钮。
+   - **修复**：先恢复 `busy_timeout`；确认 `PRAGMA main.locking_mode` 已回到 `normal` 且无活动事务后，再调用 `schemaVersion(sqlite)` 释放可能持有的文件锁；若未提交迁移且主错误与释放探针同属 SQLite 锁争用（证明独占锁被他进程持有而非本连接持有），则保留原始 `SQLITE_BUSY`/`SQLITE_LOCKED` 错误不覆盖。
+3. **故障分类与诊断字段缺口（High）**：
+   - **触发点**：[db.ts](../../../packages/opencorvus/src/storage/db.ts)、[serve-impl.ts](../../../packages/opencorvus/src/cli/cmd/serve-impl.ts)、[health.rs](../../../packages/overlay/src-tauri/src/supervisor/health.rs)。
+   - **根因**：
+     1. 备份（`VACUUM INTO`）或迁移期间发生 `SQLITE_FULL`/`SQLITE_IOERR*`/`SQLITE_CORRUPT*`/`SQLITE_READONLY*`/`SQLITE_CANTOPEN*`/`SQLITE_NOTADB` 等物理存储异常时，外层 `DatabaseUnavailableError` 使用了 `SCHEMA_MIGRATION_FAILED`，掩盖了真实磁盘/权限根因；
+     2. `SQLITE_BUSY`/`SQLITE_LOCKED` 未经 `DatabaseUnavailableError` 包装，`publishStartupFailure` 上报的回执缺失 `databasePath`，导致“打开备份目录”按钮隐藏且诊断缺少库路径；
+     3. `health.rs:classify_failure_kind` 遗漏 `SQLITE_CANTOPEN*` 与 `SQLITE_READONLY*`（与 `db-errors.ts` 不可用码表不一致），回落到泛化 `Other`。
+   - **修复**：`db.ts` 在 `cause.code === "SCHEMA_MIGRATION_FAILED"` 且根因命中 `sqliteUnavailableSource` 时保留物理 SQLite 错误码（同时保持 `cause` 链上的 `backupPath`）；`serve-impl.ts` 在存在数据库 `errorCode`（`SQLITE_*`/`SCHEMA_*`/`DATA_*`/`DATABASE_*`）但缺少 `databasePath` 时自动补全 `Database.Path()`；`health.rs` 将 `SQLITE_CANTOPEN*` 与 `SQLITE_READONLY*` 归入 `StartupFailureKind::DatabaseCorrupt`。
+4. **受控归档遗漏回滚日志文件 `opencorvus.db-journal`（High）**：
+   - **触发点**：[lifecycle.rs](../../../packages/overlay/src-tauri/src/lifecycle.rs) `archive_database_files`。
+   - **根因**：仅移动 `opencorvus.db`、`-wal`、`-shm`；若旧库处于 Rollback 模式（例如从备份恢复后崩溃）并遗留热日志 `opencorvus.db-journal`，归档不完整且重启新建空库时会重放残留旧日志导致立刻损坏。
+   - **修复**：将 `opencorvus.db-journal` 纳入原子归档与失败回迁集合。
+5. **同版本大修（FTS5 / 索引重建）前跳过 `verifying` 心跳（Medium）**：
+   - **触发点**：[schema-migration.ts](../../../packages/opencorvus/src/storage/schema-migration.ts) `migrateSchemaTransaction`。
+   - **根因**：仅在 `migrated` / `rebuilt` 发送 `verifying` 进度；当同版本库触发大量 FTS5 或声明式对象重建后进入 `PRAGMA foreign_key_check` 与 `assertCurrentDataIntegrity` 时，看门狗时间窗未刷新。
+   - **修复**：当 `reconciledSchemaObjects.length > 0 || (rebuiltDerivedIndexes?.length ?? 0) > 0` 时同样发送 `verifying` 心跳（零修复热路径不增加写盘）。
+6. **失败启动页无障碍描述残留准备中文案（Medium）**：
+   - **触发点**：[index.html](../../../packages/overlay/src/index.html) `renderProgress`。
+   - **根因**：`<main aria-describedby="oc-startup-description oc-startup-status">` 引用了 `#oc-startup-status`，失败态下该元素虽被 CSS `display: none` 隐藏，但文本仍被 `stageMessage` 设为 `copy.preparingMessage`；按 WAI-ARIA 规范，`aria-describedby` 会朗读隐藏元素文本。
+   - **修复**：失败态清空 `status`/`progress` 文本并将 `aria-describedby` 切换为 `oc-startup-description`，非失败态恢复。
+
+### 5.2 二次加固验证结果
+- **后端存储与启动回执正向测试（6 文件）**：**115 passed / 0 failed**（1,116 断言），涵盖独占锁争用保留 `SQLITE_BUSY` 与立即恢复 `busy_timeout`/`locking_mode`/`foreign_keys`、只读文件升级暴露 `SQLITE_READONLY` 并保留可读取的 `v20` `backupPath`、同版本声明式修复发送 `verifying` 心跳、`startupFailureDiagnostics` 为 `SQLITE_BUSY` 补全 `databasePath`、以及 Windows 高频并发读取下的进度与终态回执原子替换。
+- **Tauri Rust 监管器测试**：`cargo test` **124 passed / 0 failed**，新增 Windows `share_mode(0)` 瞬态共享锁重试恢复验证、`SQLITE_CANTOPEN*`/`SQLITE_READONLY*` 故障分类验证、以及 `archive_database_files` 完整归档 `opencorvus.db-journal` 验证。
+- **全仓门禁与构建**：`check:database-migrations`、`packages/opencorvus typecheck`、`packages/overlay typecheck`、`check:i18n`、`check:css-tokens`、`packages/overlay build`（`build:vite` + `check:renderer-surface`）、`check:module-topology`、`check:package-topology`、`check:dead-code`（knip）、`check:architecture-index` 全部通过。
+- **有头可见 Node.js Playwright GUI 与无障碍复核（`headless: false`，`1280×800`）**：在最新编译产物 `packages/overlay/dist-vite` 上完成 5 组实屏视觉复核，零控制台/页面错误；验证迁移态 `aria-describedby="oc-startup-description oc-startup-status"`、失败态 `aria-describedby="oc-startup-description"` 且 `#oc-startup-status` 文本清空。
+- **用户生产库隔离只读副本复验**（未触碰原生产库）：`db doctor`（`v20`, `upgrade_available`）→ `db repair`（`v20→v26`，自愈 3 索引并落盘备份）→ `db doctor`（`v26`, `healthy`）再次通过。
+
+
+

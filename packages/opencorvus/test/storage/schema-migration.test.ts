@@ -1140,3 +1140,101 @@ test("migration backup stages VACUUM INTO at an uncreated file inside a private 
     backup.close(true)
   }
 })
+
+test("exclusive lock contention during upgrade preserves SQLITE_BUSY and restores pragmas without extra timeout", () => {
+  using value = fixture()
+  value.sqlite.exec(
+    "PRAGMA journal_mode=DELETE; PRAGMA busy_timeout=25; PRAGMA foreign_keys=ON; INSERT INTO note(id,body) VALUES('a','kept')",
+  )
+  using holder = new SQLite(value.databasePath)
+  const originalExec = value.sqlite.exec.bind(value.sqlite)
+  let grabbed = false
+  value.sqlite.exec = ((sql: string) => {
+    if (!grabbed && sql === "PRAGMA main.locking_mode = EXCLUSIVE") {
+      grabbed = true
+      holder.exec("BEGIN EXCLUSIVE; INSERT INTO note(id,body) VALUES('holder','locked')")
+    }
+    return originalExec(sql)
+  }) as typeof value.sqlite.exec
+
+  const started = performance.now()
+  let error: unknown
+  try {
+    run(value, priorityMigrations)
+  } catch (caught) {
+    error = caught
+  } finally {
+    value.sqlite.exec = originalExec
+  }
+  const elapsed = performance.now() - started
+
+  expect(grabbed).toBe(true)
+  expect(error).toMatchObject({ code: "SQLITE_BUSY" })
+  expect(extractDatabaseFailureDiagnostics(error)).toEqual({ errorCode: "SQLITE_BUSY" })
+  // Restoring busy_timeout before cleanup prevents a second 15s wait (~44s total on Windows) during lock release.
+  expect(elapsed).toBeLessThan(30_000)
+  expect(read(value.sqlite, "PRAGMA main.locking_mode")).toEqual([{ locking_mode: "normal" }])
+  expect(read(value.sqlite, "PRAGMA busy_timeout")).toEqual([{ timeout: 25 }])
+  expect(read(value.sqlite, "PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }])
+
+  holder.exec("ROLLBACK")
+  expect(run(value, priorityMigrations)).toMatchObject({ action: "migrated", from: 1, to: 2 })
+  expect(read(value.sqlite, "SELECT id,body,priority FROM note")).toEqual([{ id: "a", body: "kept", priority: 3 }])
+}, 35_000)
+
+test("current-version declarative reconciliation emits verifying progress before data validation", () => {
+  using value = fixture()
+  const events: (SchemaMigrationProgress | string)[] = []
+  const receipt = migrateSchema({
+    ...value,
+    migrations: [{ version: 1, name: "baseline", ddl: first }],
+    currentDDL: first + 'CREATE INDEX "note_body" ON "note"("body");',
+    onProgress(event) {
+      events.push(event)
+    },
+    validate() {
+      events.push("validate")
+    },
+  })
+  expect(receipt).toEqual({
+    action: "validated",
+    from: 1,
+    to: 1,
+    reconciledSchemaObjects: ["index:note_body"],
+  })
+  expect(events).toEqual([
+    { stage: "reconciling_schema", from: 1, to: 1 },
+    { stage: "verifying", from: 1, to: 1 },
+    "validate",
+  ])
+})
+
+test("read-only physical storage failure during upgrade surfaces SQLITE_READONLY instead of SCHEMA_MIGRATION_FAILED", async () => {
+  await resetDatabase()
+  const databasePath = Database.Path()
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true })
+  editTestDatabase((sqlite) => {
+    sqlite.exec("PRAGMA journal_mode=WAL")
+    for (const step of DATABASE_MIGRATIONS.slice(0, 20)) sqlite.exec(step.ddl ?? step.sql!)
+    sqlite.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = 20;`)
+  })
+  fs.chmodSync(databasePath, 0o444)
+  let error: unknown
+  try {
+    Database.prepareClient()
+  } catch (caught) {
+    error = caught
+  } finally {
+    fs.chmodSync(databasePath, 0o666)
+  }
+  expect(DatabaseUnavailableError.isInstance(error)).toBe(true)
+  const unavailable = error as InstanceType<typeof DatabaseUnavailableError>
+  expect(unavailable.data.code).toMatch(/^SQLITE_READONLY/)
+  expect(unavailable.data.path).toBe(databasePath)
+  const diagnostics = extractDatabaseFailureDiagnostics(error)
+  expect(diagnostics.errorCode).toMatch(/^SQLITE_READONLY/)
+  expect(diagnostics.databasePath).toBe(databasePath)
+  expect(diagnostics.backupPath).toBeTruthy()
+  using backup = new SQLite(diagnostics.backupPath!, { readonly: true })
+  expect(schemaVersion(backup)).toBe(20)
+}, 35_000)

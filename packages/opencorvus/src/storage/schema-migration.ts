@@ -410,6 +410,15 @@ export type MigrationReceipt = {
   reconciledSchemaObjects?: string[]
 }
 
+function isSqliteLockContention(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    /^(SQLITE_BUSY|SQLITE_LOCKED)(_|$)/.test(String(error.code))
+  )
+}
+
 function migrateSchemaTransaction(input: MigrationInput, version: number, guarded: boolean): MigrationReceipt {
   const { sqlite, migrations } = input
   let transaction = false
@@ -523,7 +532,12 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
         `Database version ${version} differs from its declared schema: ${drift}. A versioned migration is required.`,
       ),
     )
-    if (action === "migrated" || action === "rebuilt") {
+    if (
+      action === "migrated" ||
+      action === "rebuilt" ||
+      reconciledSchemaObjects.length > 0 ||
+      (rebuiltDerivedIndexes?.length ?? 0) > 0
+    ) {
       reportSchemaProgress(input.onProgress, { stage: "verifying", from, to: version })
     }
     const violations = queryAllFinalized<{ table: string; rowid: number | null; parent: string; fkid: number }>(
@@ -547,14 +561,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
       ...(reconciledSchemaObjects.length ? { reconciledSchemaObjects } : {}),
     }
   } catch (cause) {
-    if (
-      !transaction &&
-      !backupPath &&
-      typeof cause === "object" &&
-      cause !== null &&
-      "code" in cause &&
-      String(cause.code).startsWith("SQLITE_BUSY")
-    ) {
+    if (!transaction && !backupPath && isSqliteLockContention(cause)) {
       throw cause
     }
     if (transaction) {
@@ -570,13 +577,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
         )
       }
     }
-    if (
-      typeof cause === "object" &&
-      cause !== null &&
-      "code" in cause &&
-      /^(SQLITE_BUSY|SQLITE_LOCKED)(_|$)/.test(String(cause.code))
-    )
-      throw cause
+    if (isSqliteLockContention(cause)) throw cause
     if (cause instanceof SchemaMigrationError) {
       throw new SchemaMigrationError(cause.code, cause.message, backupPath ?? cause.backupPath, { cause })
     }
@@ -642,14 +643,29 @@ export function migrateSchema(input: MigrationInput): MigrationReceipt {
   } catch (error) {
     primary = { error }
   }
+  if (busyTimeout !== undefined) {
+    try {
+      sqlite.exec(`PRAGMA busy_timeout = ${busyTimeout}`)
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+  }
   if (guardAttempted) {
     try {
       sqlite.exec("PRAGMA main.locking_mode = NORMAL")
       if (sqlite.inTransaction)
         throw new Error("Migration rollback left an active transaction; its file lock has not been released.")
-      schemaVersion(sqlite)
       const mode = queryAllFinalized<{ locking_mode: string }>(sqlite, "PRAGMA main.locking_mode")[0]?.locking_mode
       if (mode !== "normal") throw new Error(`Migration file lock remains in ${mode ?? "unknown"} mode.`)
+      try {
+        schemaVersion(sqlite)
+      } catch (error) {
+        // When another process still holds an exclusive lock after lock contention prevented
+        // us from committing, this connection holds no exclusive lock and NORMAL is already set.
+        if (!(primary && !receipt && isSqliteLockContention(primary.error) && isSqliteLockContention(error))) {
+          throw error
+        }
+      }
     } catch (error) {
       cleanupErrors.push(error)
     }
@@ -660,13 +676,6 @@ export function migrateSchema(input: MigrationInput): MigrationReceipt {
     sqlite.exec(`PRAGMA foreign_keys = ${foreignKeys ? "ON" : "OFF"}`)
   } catch (error) {
     cleanupErrors.push(error)
-  }
-  if (busyTimeout !== undefined) {
-    try {
-      sqlite.exec(`PRAGMA busy_timeout = ${busyTimeout}`)
-    } catch (error) {
-      cleanupErrors.push(error)
-    }
   }
   if (cleanupErrors.length) {
     const errors = [...(primary ? [primary.error] : []), ...cleanupErrors]

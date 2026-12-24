@@ -48,7 +48,11 @@ fn classify_failure_kind(error_code: Option<&str>, timed_out: bool) -> StartupFa
         | "SCHEMA_MIGRATION_FAILED"
         | "DATA_INTEGRITY_ERROR"
         | "DATA_MIGRATION_REQUIRED" => DatabaseMigrationBlocked,
-        code if code.starts_with("SQLITE_CORRUPT") || code.starts_with("SQLITE_IOERR") => {
+        code if code.starts_with("SQLITE_CORRUPT")
+            || code.starts_with("SQLITE_IOERR")
+            || code.starts_with("SQLITE_CANTOPEN")
+            || code.starts_with("SQLITE_READONLY") =>
+        {
             DatabaseCorrupt
         }
         "SQLITE_NOTADB" | "SQLITE_FULL" => DatabaseCorrupt,
@@ -133,14 +137,46 @@ enum StartupReceiptObservation {
     Failed(StartupHealthFailure),
 }
 
+const STARTUP_RECEIPT_READ_MAX_ATTEMPTS: usize = 15;
+const STARTUP_RECEIPT_READ_RETRY_DELAY: Duration = Duration::from_millis(15);
+
+fn is_transient_receipt_read_error(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        // ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33)
+        if matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn read_startup_receipt_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
+    for attempt in 0..STARTUP_RECEIPT_READ_MAX_ATTEMPTS {
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error)
+                if is_transient_receipt_read_error(&error)
+                    && attempt + 1 < STARTUP_RECEIPT_READ_MAX_ATTEMPTS =>
+            {
+                thread::sleep(STARTUP_RECEIPT_READ_RETRY_DELAY);
+            }
+            Err(error) => return Err(format!("Cannot read startup receipt: {error}")),
+        }
+    }
+    unreachable!("startup receipt read loop returns on the final attempt")
+}
+
 fn read_startup_receipt(
     launch: &ManagedProcessOccurrence,
     expected: &OverlayServerInfo,
 ) -> Result<Option<StartupReceiptObservation>, String> {
-    let bytes = match fs::read(launch.startup_receipt_path()) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("Cannot read startup receipt: {error}")),
+    let Some(bytes) = read_startup_receipt_bytes(&launch.startup_receipt_path())? else {
+        return Ok(None);
     };
     let receipt: StartupReceipt = serde_json::from_slice(&bytes)
         .map_err(|error| format!("Invalid startup receipt: {error}"))?;
