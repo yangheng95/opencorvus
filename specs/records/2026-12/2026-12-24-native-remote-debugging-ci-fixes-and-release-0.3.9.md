@@ -45,17 +45,20 @@
      - `BrowserExtensionInstallPrompt`（左下角提醒）在 `currentMode === "remote_debugging"` 且 `nativeRemoteDebugging.available` 时自动退场，不再反复提醒安装插件。
      - 右侧停靠栏（`BrowserPreviewPanel` / `BrowserDockLive`）在用户选「真实浏览器」时，若当前配置为 `remote_debugging`（或免插件直连已就绪而插件未连），直接以 `mode: "remote_debugging"` 打开实时画面。
 
-### 1.2 主线 CI 4 处失败根因与修复
+### 1.2 主线 CI 5 处失败根因与修复
 1. **`packages/overlay/test/wave56-css-token-policy.test.ts`（`service tests` 必败）**：
    - `packages/overlay/script/css-token-policy.ts` 在 `9fe9443e8` 为 `contrastPairs` 新增了 `["--text-muted", "--dialog-inset"]`，但该单元测试的 `palette()` 夹具未同步声明 `--dialog-inset`，导致 `sample: missing color --dialog-inset`。
    - **修复**：同步补齐 `palette()` 中的 `--dialog-inset: var(--paper)`、期望对列表及失败场景循环。
-2. **`packages/opencorvus/test/wave19-database-v23-mcp-app.test.ts`（三平台 `unit 2/4` 必败）**：
+2. **`packages/overlay/test/wave50-ownership.test.ts`（`service tests` 必败，由并行提交 `a7ab9ef09` 引入）**：
+   - `a7ab9ef09` 将 `formatCompactTokens` 统一委托给 `formatTokenCount`（启用 `useGrouping: true`）并在 `wave34-overlay.test.ts` 确立契约：`zh-CN` 在低于「万」阈值时保留千位分组（如 `9,303`、`1,000`），但遗漏更新 `wave50-ownership.test.ts:124` 的旧断言 `"1000"`。
+   - **修复**：将 `wave50-ownership.test.ts:124` 更新为 `"1,000"`，并在本机全量运行全部 275 个 `overlay` 单元测试文件（及 `transport-protocol`、`sdk/js`、`channel-runtime`、发布契约）确认零失败。
+3. **`packages/opencorvus/test/wave19-database-v23-mcp-app.test.ts`（三平台 `unit 2/4` 必败）**：
    - 测试第 84/96/105/116 行硬编码校验数据库目标版本 `25`，但主线结构已演进至 `v26`。
    - **修复**：改为动态读取 `DATABASE_MIGRATIONS.at(-1)!.version`，消除每次迁移升级后的硬编码过期。
-3. **`packages/opencorvus/src/rsi/genome-repo.ts`（Windows `unit 4/4` `W2` 必败）**：
+4. **`packages/opencorvus/src/rsi/genome-repo.ts`（Windows `unit 4/4` `W2` 必败）**：
    - `createGitCommitPlumbing` 调用 `git fast-import --quiet` 写入纯对象库提交（从不检出工作区），但 GitHub Actions `windows-latest` 上的新版 Git for Windows 默认开启 `core.protectNTFS=true`，在 `fast-import` 校验树路径时拒绝含引号的虚拟路径 `'skills/demo-skill/notes "v1"/sub dir/spec.txt'`（`fatal: invalid path`）。
    - **修复**：在 `createGitCommitPlumbing` 中显式传入 `["-c", "core.protectNTFS=false", "fast-import", "--quiet"]`（仅影响该纯对象库管道调用，不修改宿主任何全局配置）。
-4. **`packages/opencorvus/src/rsi/runtime-health.ts` + `genome-repo.ts` + `test/rsi/gateway-rsi-genome.test.ts`（Windows `unit 1/4` 偶发/高频必败）**：
+5. **`packages/opencorvus/src/rsi/runtime-health.ts` + `genome-repo.ts` + `test/rsi/gateway-rsi-genome.test.ts`（Windows `unit 1/4` 偶发/高频必败）**：
    - `gateway-rsi-genome.test.ts` 第 3 个测试触发了异步 `SessionStart` 钩子（`genome-start-hook-v2`）但未等待 `RuntimeExecutionSettlement` 收敛便删除临时目录并进入下一个测试的 `resetMemoryDatabase()`；该迟到异步钩子退出非零后触发 `GenomeTreeCache.reportHookFault` → `genome-repo.ts:1088` 将 `deploymentHealth.get().record(...)` 放入 `Database.effect(async () => ...)`，而外层同步 `try/catch` 无法捕获异步异常；同时 `runtime-health.ts:55` 未校验目标 `activationID` 是否仍存在于 `rsi_activation`，直接插入触发 `SQLITE_CONSTRAINT_FOREIGNKEY` 未捕获拒绝，击穿下一个测试 `mounts QuickJS WASM micro-tools`（0.60ms 瞬败）。
    - **修复**：
      - `runtime-health.ts`：在事务内插入健康事件前核验 `rsi_activation` 行仍存在，不存在时安全返回 `undefined`（真实生产中同样保护延迟异步钩子与历史清理并发）；

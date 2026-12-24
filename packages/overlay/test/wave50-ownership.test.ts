@@ -121,7 +121,7 @@ test("continuous revisions share a fixed deadline and queue the latest while a r
 test("locale thresholds and fractional telemetry preserve near-complete cache precision", () => {
   const format = (locale: string) => [999, 1000, 12345, 1000000].map(value => formatCompactTokens(value, locale))
   expect(format("en-US")).toEqual(["999", "1K", "12.3K", "1M"])
-  expect(format("zh-CN")).toEqual(["999", "1000", "1.2万", "100万"])
+  expect(format("zh-CN")).toEqual(["999", "1,000", "1.2万", "100万"])
   expect(formatTokenRate(68.36, "en-US")).toBe("68.4")
   expect(formatTokenRate(0.01, "zh-CN")).toBe("<0.1")
   expect(formatDurationCompact(1240, "en-US")).toBe("1.24s")
