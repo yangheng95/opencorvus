@@ -81,7 +81,7 @@ pub(crate) struct DatabaseArchiveReceipt {
     pub(crate) moved_files: Vec<String>,
 }
 
-fn create_archive_dir(data_dir: &Path) -> Result<PathBuf, String> {
+fn recovery_root(data_dir: &Path) -> Result<PathBuf, String> {
     let root = data_dir.join("recovery-backups");
     match fs::create_dir(&root) {
         Ok(()) => {}
@@ -99,6 +99,10 @@ fn create_archive_dir(data_dir: &Path) -> Result<PathBuf, String> {
         Err(error) => return Err(format!("Cannot create recovery directory: {error}")),
     }
     crate::paths::ensure_private_dir(&root).map_err(|error| error.to_string())?;
+    Ok(root)
+}
+
+fn create_archive_dir(root: &Path) -> Result<PathBuf, String> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
@@ -118,52 +122,245 @@ fn create_archive_dir(data_dir: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-pub(crate) fn archive_database_files(data_dir: &Path) -> Result<DatabaseArchiveReceipt, String> {
+const DATABASE_FILES: [&str; 4] = [
+    "opencorvus.db",
+    "opencorvus.db-wal",
+    "opencorvus.db-shm",
+    "opencorvus.db-journal",
+];
+
+#[derive(Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveProgress {
+    attempt_id: u64,
+    directory: String,
+    files: Vec<String>,
+    identities: Vec<ArchiveFileIdentity>,
+    moved_files: Vec<String>,
+}
+
+#[derive(Serialize, serde::Deserialize, PartialEq)]
+struct ArchiveFileIdentity {
+    volume: u64,
+    file: u64,
+    length: u64,
+    modified: SystemTime,
+}
+
+impl ArchiveFileIdentity {
+    fn read(file: &fs::File) -> std::io::Result<Self> {
+        let metadata = file.metadata()?;
+        #[cfg(windows)]
+        let (volume, id) = {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Storage::FileSystem::{
+                GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+            };
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            (
+                info.dwVolumeSerialNumber as u64,
+                ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64,
+            )
+        };
+        #[cfg(unix)]
+        let (volume, id) = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        Ok(Self {
+            volume,
+            file: id,
+            length: metadata.len(),
+            modified: metadata.modified()?,
+        })
+    }
+}
+
+impl ArchiveProgress {
+    fn persist(&self, root: &Path) -> std::io::Result<()> {
+        let mut temp = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer(&mut temp, self)?;
+        temp.as_file().sync_all()?;
+        temp.persist(root.join("pending.json"))?;
+        sync_directory(root)
+    }
+}
+
+fn sync_directory(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    #[cfg(windows)]
+    let _ = dir;
+    Ok(())
+}
+
+// Migration uses SQLite's physical database lock, not the desktop mutex.
+// Pin every member before moving anything. On Windows deny read/write opens
+// but allow rename. On Unix lockf covers SQLite's byte-range locks, including
+// its high shared-lock region beyond EOF.
+fn pin_database_file(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        extern "C" {
+            fn lockf(fd: i32, cmd: i32, len: i64) -> i32;
+        }
+        const F_TLOCK: i32 = 2;
+        if unsafe { lockf(file.as_raw_fd(), F_TLOCK, 0) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(file)
+}
+
+fn regular_member(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(format!(
+            "Expected a regular database file: {}",
+            path.display()
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub(crate) fn archive_database_files(
+    data_dir: &Path,
+    attempt_id: u64,
+) -> Result<DatabaseArchiveReceipt, String> {
+    let root = recovery_root(data_dir)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("opencorvus.db.maintenance.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock()
+        .map_err(|e| format!("database_ownership_conflict: {e}"))?;
+    let pending = root.join("pending.json");
+    let existing = if regular_member(&pending)? {
+        let progress: ArchiveProgress =
+            serde_json::from_reader(fs::File::open(&pending).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("archive_receipt_invalid: {e}"))?;
+        let dir = root.join(&progress.directory);
+        if !progress
+            .directory
+            .strip_prefix("opencorvus.db.archived.")
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+            || dir.canonicalize().map_err(|e| e.to_string())?
+                != root
+                    .canonicalize()
+                    .map_err(|e| e.to_string())?
+                    .join(&progress.directory)
+        {
+            return Err("archive_receipt_invalid: destination".into());
+        }
+        Some(progress)
+    } else {
+        None
+    };
     let mut files = Vec::new();
-    for name in [
-        "opencorvus.db",
-        "opencorvus.db-wal",
-        "opencorvus.db-shm",
-        "opencorvus.db-journal",
-    ] {
-        match fs::symlink_metadata(data_dir.join(name)) {
-            Ok(meta) if meta.is_file() => files.push(name),
-            Ok(_) => return Err(format!("Expected a regular database file: {name}")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Cannot inspect {name}: {error}")),
+    let mut pins = Vec::new();
+    let mut moved = Vec::new();
+    for name in DATABASE_FILES {
+        let path = data_dir.join(name);
+        let archived = existing
+            .as_ref()
+            .map(|p| root.join(&p.directory).join(name));
+        let at_target = archived
+            .as_ref()
+            .map(|path| regular_member(path))
+            .transpose()?
+            .unwrap_or(false);
+        let at_source = regular_member(&path)?;
+        if at_source && at_target {
+            return Err(format!("archive_conflict: {name} exists on both sides"));
+        }
+        if at_source || at_target {
+            let target = if at_target {
+                moved.push(name.to_owned());
+                archived.unwrap()
+            } else {
+                path
+            };
+            pins.push(
+                pin_database_file(&target)
+                    .map_err(|e| format!("database_ownership_conflict: {name}: {e}"))?,
+            );
+            files.push(name.to_owned());
         }
     }
     if files.is_empty() {
         return Err("No database file found to archive".into());
     }
-    let dir = create_archive_dir(data_dir)?;
-    for (index, name) in files.iter().enumerate() {
-        if let Err(error) = fs::rename(data_dir.join(name), dir.join(name)) {
-            let mut detail = format!("Cannot archive {name}: {error}");
-            for moved in files[..index].iter().rev() {
-                let original = data_dir.join(moved);
-                // Never replace a database recreated by a different process during rollback.
-                let restored = match fs::symlink_metadata(&original) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        fs::rename(dir.join(moved), original)
-                    }
-                    Err(e) => Err(e),
-                    Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
-                };
-                if let Err(error) = restored {
-                    detail.push_str(&format!(
-                        "\nCannot restore {moved} from {}: {error}",
-                        dir.display()
-                    ));
-                }
-            }
-            let _ = fs::remove_dir(&dir);
-            return Err(detail);
+    let identities = pins
+        .iter()
+        .map(ArchiveFileIdentity::read)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let mut progress = if let Some(progress) = existing {
+        if progress.files != files
+            || progress.identities != identities
+            || !moved.ends_with(&progress.moved_files)
+            || !files.ends_with(&moved)
+        {
+            return Err("archive_conflict: database inventory changed".into());
         }
+        ArchiveProgress {
+            moved_files: moved,
+            ..progress
+        }
+    } else {
+        let dir = create_archive_dir(&root)?;
+        ArchiveProgress {
+            attempt_id,
+            directory: dir.file_name().unwrap().to_string_lossy().into_owned(),
+            files,
+            identities,
+            moved_files: Vec::new(),
+        }
+    };
+    let dir = root.join(&progress.directory);
+    progress.persist(&root).map_err(|e| e.to_string())?;
+    // Move the main file last so new SQLite users cannot create a replacement
+    // database midway through the transfer. A crash between rename and receipt
+    // is resolved from the unique source/destination inventory on next entry.
+    for name in progress.files.iter().rev() {
+        if progress.moved_files.contains(name) {
+            continue;
+        }
+        let target = dir.join(name);
+        if regular_member(&target)? {
+            return Err(format!("archive_conflict: {name}"));
+        }
+        fs::rename(data_dir.join(name), &target)
+            .map_err(|e| format!("Cannot archive {name}: {e}"))?;
+        sync_directory(&dir)
+            .and_then(|_| sync_directory(data_dir))
+            .map_err(|e| e.to_string())?;
+        progress.moved_files.insert(0, name.clone());
+        progress.persist(&root).map_err(|e| e.to_string())?;
     }
+    fs::rename(pending, dir.join("receipt.json")).map_err(|e| e.to_string())?;
+    sync_directory(&dir)
+        .and_then(|_| sync_directory(&root))
+        .map_err(|e| e.to_string())?;
     Ok(DatabaseArchiveReceipt {
         archive_dir: dir.to_string_lossy().into_owned(),
-        moved_files: files.into_iter().map(String::from).collect(),
+        moved_files: progress.moved_files,
     })
 }
 
@@ -251,6 +448,27 @@ fn launch_managed<R: Runtime>(
 ) -> Result<OverlayServerInfo, String> {
     let server = app.state::<Server>();
     *stage = StartupStage::Prepare;
+    let data_dir = overlay_runtime_paths(app)?.data_dir;
+    let pending = data_dir.join("recovery-backups/pending.json");
+    if regular_member(&pending)? {
+        *stage = StartupStage::HealthFailure(StartupFailureDetails {
+            failure_kind: Some(StartupFailureKind::DatabaseMigrationBlocked),
+            error_code: Some("DATABASE_ARCHIVE_PENDING".into()),
+            database_path: Some(
+                data_dir
+                    .join("opencorvus.db")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            backup_path: Some(pending.to_string_lossy().into_owned()),
+        });
+        return Err(locale
+            .text(
+                "Database archival was interrupted. Confirm archival to resume.",
+                "数据库归档中断，请确认归档以继续。",
+            )
+            .into());
+    }
     if intent == StartupIntent::Initial {
         let _operation = server.operation()?;
         if let Some(info) = observe_server_process(&server).current_server_info()? {
@@ -513,7 +731,7 @@ fn emit_startup_progress<R: Runtime>(
 
 // The worker serializes preparation, replacement and health admission. The
 // document observes the result of its own attempt, even if a prior owner lives.
-fn run_startup_locked<R: Runtime>(
+pub(crate) fn run_startup_locked<R: Runtime>(
     app: &AppHandle<R>,
     intent: StartupIntent,
     attempt: Option<u64>,
@@ -639,7 +857,7 @@ pub(crate) enum InstallFailure {
 pub(crate) fn install_with_recovery<R: Runtime>(
     app: &AppHandle<R>,
     install: impl FnOnce() -> Result<(), String>,
-) -> Result<(), InstallFailure> {
+) -> Result<std::convert::Infallible, InstallFailure> {
     let server = app.state::<Server>();
     let _worker = server.worker.acquire().map_err(InstallFailure::Shutdown)?;
     {
@@ -651,289 +869,10 @@ pub(crate) fn install_with_recovery<R: Runtime>(
     install().map_err(|detail| InstallFailure::Install {
         detail,
         recovery: run_startup_locked(app, StartupIntent::UpdateRecovery, None),
-    })
+    })?;
+    app.restart()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_log_rotates_the_full_generation_before_appending() {
-        let dir = tempfile::tempdir().unwrap();
-        let previous = dir.path().join("overlay-startup.prev.log");
-        let current = dir.path().join("overlay-startup.log");
-        fs::write(&previous, b"older generation").unwrap();
-        let full = vec![b'x'; OVERLAY_STARTUP_LOG_MAX_BYTES as usize];
-        fs::write(&current, &full).unwrap();
-        let log = append_overlay_startup_diagnostic(dir.path(), "new failure").unwrap();
-        assert_eq!(log, current);
-        assert_eq!(fs::read(previous).unwrap(), full);
-        let entry = fs::read_to_string(log).unwrap();
-        assert_eq!(entry.split_once("] ").unwrap().1, "new failure\n\n");
-    }
-
-    #[test]
-    fn database_archive_preserves_the_complete_file_set_and_its_contents() {
-        let data = tempfile::tempdir().unwrap();
-        let names = [
-            "opencorvus.db",
-            "opencorvus.db-wal",
-            "opencorvus.db-shm",
-            "opencorvus.db-journal",
-        ];
-        for (i, name) in names.iter().enumerate() {
-            fs::write(data.path().join(name), [i as u8, 0, 255]).unwrap();
-        }
-        let receipt = archive_database_files(data.path()).unwrap();
-        let dir = Path::new(&receipt.archive_dir);
-        let root = data.path().join("recovery-backups");
-        assert_eq!(dir.parent().unwrap(), root);
-        let stamp = dir
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .strip_prefix("opencorvus.db.archived.")
-            .unwrap();
-        assert!(stamp.parse::<u128>().unwrap() > 0);
-        assert_eq!(receipt.moved_files, names);
-        for (i, name) in names.iter().enumerate() {
-            assert_eq!(fs::read(dir.join(name)).unwrap(), [i as u8, 0, 255]);
-        }
-        let inventory: Vec<_> = fs::read_dir(data.path())
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        assert_eq!(inventory, [root]);
-        assert_eq!(
-            archive_database_files(data.path()),
-            Err("No database file found to archive".into())
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn locked_sidecar_restores_previously_moved_database_files() {
-        use std::os::windows::fs::OpenOptionsExt;
-
-        let data = tempfile::tempdir().unwrap();
-        let db = data.path().join("opencorvus.db");
-        let wal = data.path().join("opencorvus.db-wal");
-        fs::write(&db, b"original database").unwrap();
-        fs::write(&wal, b"committed frames").unwrap();
-        let lock = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(&wal)
-            .unwrap();
-        let error = archive_database_files(data.path()).unwrap_err();
-        assert!(error.starts_with("Cannot archive opencorvus.db-wal:"));
-        drop(lock);
-        assert_eq!(fs::read(&db).unwrap(), b"original database");
-        assert_eq!(fs::read(&wal).unwrap(), b"committed frames");
-        assert_eq!(
-            fs::read_dir(data.path().join("recovery-backups"))
-                .unwrap()
-                .count(),
-            0
-        );
-        assert_eq!(
-            archive_database_files(data.path()).unwrap().moved_files,
-            ["opencorvus.db", "opencorvus.db-wal"]
-        );
-    }
-
-    #[test]
-    fn database_archival_is_bound_to_the_current_recoverable_attempt() {
-        let snapshot = StartupSnapshot::default();
-        for kind in [
-            StartupFailureKind::DatabaseMigrationBlocked,
-            StartupFailureKind::DatabaseCorrupt,
-        ] {
-            let id = snapshot.begin(None).unwrap();
-            let outcome = ManagedServerOutcome::Failed(ManagedStartupFailure {
-                execution_id: id.to_string(),
-                stage: StartupStage::HealthFailure(StartupFailureDetails {
-                    failure_kind: Some(kind),
-                    ..Default::default()
-                }),
-                detail: "Database unavailable".into(),
-                log_path: None,
-                recovery: StartupRecovery::Stopped,
-            });
-            let progress = terminal_progress(&outcome, NativeLocale::EnUs, 10, 10);
-            snapshot.publish(id, progress, Some(&outcome)).unwrap();
-            assert_eq!(snapshot.require_archive_attempt(id), Ok(()));
-            snapshot.begin(Some(id)).unwrap();
-            assert_eq!(
-                snapshot.require_archive_attempt(id),
-                Err("Startup attempt superseded".into())
-            );
-        }
-    }
-
-    #[test]
-    fn startup_failure_diagnostic_exposes_log_write_failure() {
-        let outcome = start_configured_server(
-            &Server::default(),
-            Err("path resolution failed".into()),
-            |_| unreachable!(),
-            |_| Err("app_log_dir unavailable".into()),
-        )
-        .unwrap();
-        let ManagedServerOutcome::Failed(failure) = outcome else {
-            panic!("expected failure")
-        };
-        assert_eq!(failure.stage, StartupStage::Settings);
-        assert_eq!(failure.recovery, StartupRecovery::NotRequired);
-        assert_eq!(
-            failure.detail,
-            "path resolution failed\noverlay diagnostic log unavailable: app_log_dir unavailable"
-        );
-    }
-
-    #[test]
-    fn startup_failure_receipt_projects_localized_stage_log_and_recovery() {
-        let server = Server::default();
-        let result = start_configured_server(
-            &server,
-            Ok(None),
-            |stage| {
-                *stage = StartupStage::Spawn;
-                Err("OS error 2".into())
-            },
-            |_| Ok("startup.log".into()),
-        )
-        .unwrap();
-        let payload = serde_json::to_value(&result).unwrap();
-        assert_eq!(payload["kind"], "failed");
-        assert_eq!(payload["value"]["stage"], "spawn");
-        assert_eq!(payload["value"]["recovery"]["kind"], "notRequired");
-        assert_eq!(payload["value"]["logPath"], "startup.log");
-        let zh = terminal_progress(&result, NativeLocale::ZhCn, 23, 34);
-        assert_eq!(
-            zh.message,
-            "无法启动后端进程\n\nOS error 2\n\n桌面端诊断日志: startup.log"
-        );
-        let en = terminal_progress(&result, NativeLocale::EnUs, 23, 34);
-        assert_eq!(
-            en.message,
-            "Cannot start the backend process\n\nOS error 2\n\nOverlay diagnostic log: startup.log"
-        );
-    }
-
-    #[test]
-    fn startup_attempt_retires_predecessor_and_its_late_publications() {
-        let snapshot = StartupSnapshot::default();
-        let previous = snapshot.begin(None).unwrap();
-        snapshot
-            .publish(
-                previous,
-                StartupProgress::ready(10, "ready"),
-                Some(&ManagedServerOutcome::External),
-            )
-            .unwrap();
-        let current = snapshot.begin(None).unwrap();
-        assert_eq!(
-            snapshot.read(previous).err().as_deref(),
-            Some("Startup attempt superseded")
-        );
-        assert_eq!(
-            snapshot
-                .read(current)
-                .unwrap()
-                .map(|e| e.generation)
-                .unwrap_or(0),
-            0
-        );
-        snapshot
-            .publish(
-                current,
-                StartupProgress::starting(10, NativeLocale::EnUs),
-                None,
-            )
-            .unwrap();
-        snapshot
-            .publish(previous, StartupProgress::ready(10, "late"), None)
-            .unwrap();
-        let event = snapshot.read(current).unwrap().unwrap();
-        assert_eq!(
-            (
-                event.attempt_id,
-                event.generation,
-                event.progress.phase.as_str()
-            ),
-            (current, 1, "starting")
-        );
-        let ready = snapshot
-            .publish(
-                current,
-                StartupProgress::ready(10, "current"),
-                Some(&ManagedServerOutcome::External),
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(snapshot.read(current).unwrap()).unwrap(),
-            serde_json::to_value(ready).unwrap()
-        );
-        assert_eq!(
-            snapshot.begin(Some(previous)),
-            Err("Startup retry belongs to a retired document".into())
-        );
-        let retry = snapshot.begin(Some(current)).unwrap();
-        let event = snapshot
-            .publish(retry, StartupProgress::failed(0, 10, "failed", None), None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            (
-                event.attempt_id,
-                event.generation,
-                event.progress.phase.as_str()
-            ),
-            (retry, 1, "failed")
-        );
-    }
-
-    #[test]
-    fn health_failure_publishes_one_receipt_to_startup_and_readers() {
-        let server = Server::default();
-        let outcome = start_configured_server(
-            &server,
-            Ok(None),
-            |_| {
-                Ok(OverlayServerInfo {
-                    url: "http://127.0.0.1:7878".into(),
-                    port: 7878,
-                    pid: 42,
-                    occurrence_id: "launch-42".into(),
-                    sidecar_log_path: None,
-                })
-            },
-            |_| Ok("startup.log".into()),
-        )
-        .unwrap();
-        let snapshot = StartupSnapshot::default();
-        let id = snapshot.begin(None).unwrap();
-        let event = serde_json::to_value(
-            snapshot
-                .publish(
-                    id,
-                    terminal_progress(&outcome, NativeLocale::EnUs, 100, 100),
-                    Some(&outcome),
-                )
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(event["attemptId"], id);
-        assert_eq!(event["phase"], "failed");
-        assert_eq!(
-            event["outcome"],
-            serde_json::to_value(server.current_outcome().unwrap()).unwrap()
-        );
-        assert_eq!(event["outcome"]["value"]["stage"], "health");
-        assert_eq!(event["outcome"]["value"]["recovery"]["kind"], "stopped");
-    }
-}
+#[path = "lifecycle_tests.rs"]
+mod lifecycle_tests;

@@ -257,13 +257,52 @@ pub(crate) fn publish_managed_process_occurrence_locator(
     replace_file_atomically(&temporary, &target)
 }
 
+pub(crate) struct TerminalEvidence {
+    pub(crate) occurrence: ManagedProcessOccurrence,
+    pub(crate) observed_state: &'static str,
+    pub(crate) shutdown_source: Option<&'static str>,
+    pub(crate) settlement: crate::platform::TreeSettlement,
+    pub(crate) observed_at: SystemTime,
+}
+
+impl TerminalEvidence {
+    pub(crate) fn publish(&self) -> Result<&'static str, String> {
+        publish_terminal(
+            &self.occurrence,
+            self.observed_state,
+            self.shutdown_source,
+            Some(self.settlement),
+            self.observed_at,
+        )
+    }
+}
+
 pub(crate) fn terminalize_managed_process_occurrence(
     occurrence: &ManagedProcessOccurrence,
     observed_state: &'static str,
     shutdown_source: Option<&str>,
     settlement: Option<crate::platform::TreeSettlement>,
 ) -> Result<&'static str, String> {
-    let terminal_at_ms = unix_time_millis()?;
+    publish_terminal(
+        occurrence,
+        observed_state,
+        shutdown_source,
+        settlement,
+        SystemTime::now(),
+    )
+}
+
+fn publish_terminal(
+    occurrence: &ManagedProcessOccurrence,
+    observed_state: &'static str,
+    shutdown_source: Option<&str>,
+    settlement: Option<crate::platform::TreeSettlement>,
+    observed_at: SystemTime,
+) -> Result<&'static str, String> {
+    let terminal_at_ms = observed_at
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
     let exit_status = settlement.map(|result| result.root_status);
     #[cfg(unix)]
     let exit_signal = exit_status.and_then(|status| {

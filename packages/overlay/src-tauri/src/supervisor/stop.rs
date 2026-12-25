@@ -1,15 +1,14 @@
 use super::{
     constants::MANAGED_SHUTDOWN_TIMEOUT,
     health::acknowledged,
-    state::{server_info_with_pid_and_log, Server, ServerState},
+    state::{server_info_with_pid_and_log, Server},
 };
 use crate::{
     contracts::{RootExit, ShutdownAdmission, StopReceipt},
-    occurrence::terminalize_managed_process_occurrence,
+    platform::Child,
     process_http::request_server_shutdown,
 };
 use std::{
-    process::Child,
     thread,
     time::{Duration, Instant},
 };
@@ -24,9 +23,12 @@ pub(crate) enum StopPolicy {
 
 impl Server {
     // Caller owns the startup worker across both the stop and mode publication.
-    pub(crate) fn retire_for_external(&self) -> Result<(), String> {
+    pub(crate) fn retire_for_external(&self) -> Result<bool, String> {
         let _operation = self.operation()?;
-        stop_server_state(self, StopPolicy::Replacement)?.require_clean()
+        let receipt = stop_server_state(self, StopPolicy::Replacement)?;
+        let retired = matches!(receipt, StopReceipt::Settled { .. });
+        receipt.require_clean()?;
+        Ok(retired)
     }
 }
 
@@ -97,22 +99,17 @@ pub(super) fn stop_with_timeout(
     }
     let sidecar = state.sidecar.as_mut().ok_or("managed child missing")?;
     let settlement = sidecar.settle()?;
-    let classification = if let Some(occurrence) = state.process_occurrence.as_ref() {
-        terminalize_managed_process_occurrence(
-            occurrence,
-            if admitted {
-                "shutdown_failed"
-            } else {
-                "early_exit"
-            },
-            (admitted || settlement.root_forced || settlement.descendants_forced)
-                .then_some("tauri-supervisor"),
-            Some(settlement),
-        )?
-    } else {
-        "early_exit"
-    };
-    *state = ServerState::default();
+    let classification = server.retire_settled(
+        &mut state,
+        if admitted {
+            "shutdown_failed"
+        } else {
+            "early_exit"
+        },
+        (admitted || settlement.root_forced || settlement.descendants_forced)
+            .then_some("tauri-supervisor"),
+        settlement,
+    )?;
     Ok(StopReceipt::Settled {
         root: match classification {
             "forced_exit" => RootExit::Forced,

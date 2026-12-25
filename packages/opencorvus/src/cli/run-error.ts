@@ -41,7 +41,14 @@ export function isJsonRun(args: string[]) {
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {
-  if (cause instanceof NamedError) return cause.toObject()
+  if (cause instanceof NamedError) {
+    const obj = cause.toObject()
+    const data =
+      obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
+        ? (obj.data as Record<string, unknown>)
+        : { message: cause.message, value: obj.data }
+    return { name: obj.name, data }
+  }
   if (
     cause &&
     typeof cause === "object" &&

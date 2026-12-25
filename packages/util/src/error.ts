@@ -2,7 +2,7 @@ import z from "zod"
 
 function safeStringify(value: unknown): string {
   try {
-    return JSON.stringify(value)
+    return JSON.stringify(value) ?? String(value)
   } catch {
     try {
       return String(value)
@@ -14,7 +14,7 @@ function safeStringify(value: unknown): string {
 
 export abstract class NamedError extends Error {
   abstract schema(): z.core.$ZodType
-  abstract toObject(): { name: string; data: any }
+  abstract toObject(): { name: string; data: unknown }
 
   static create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data) {
     const schema = z
@@ -56,8 +56,8 @@ export abstract class NamedError extends Error {
         this.name = name
       }
 
-      static isInstance(input: any): input is InstanceType<typeof result> {
-        return input !== null && typeof input === "object" && "name" in input && input.name === name
+      static isInstance(input: unknown): input is InstanceType<typeof result> {
+        return input instanceof result || schema.safeParse(input).success
       }
 
       schema() {

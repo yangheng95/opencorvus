@@ -57,6 +57,7 @@ pub(crate) async fn overlay_settings_save<R: Runtime>(
             &overlay_settings_path(&app)?,
             mutation,
             &app.state::<Server>(),
+            || crate::lifecycle::run_startup_locked(&app, StartupIntent::Initial, None),
         )
     })
     .await
@@ -88,7 +89,7 @@ pub(crate) async fn overlay_menu_refresh<R: Runtime>(app: AppHandle<R>) -> Resul
 #[cfg(test)]
 #[test]
 fn settings_worker_orders_disk_transactions_while_the_async_runtime_advances() {
-    use crate::settings::{save_overlay_settings, tests::overlay_test_settings};
+    use crate::settings::{save_overlay_settings, settings_tests::overlay_test_settings};
     use tauri::async_runtime::{block_on, channel, spawn};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("overlay.jsonc");
@@ -212,7 +213,7 @@ pub(crate) async fn overlay_startup_archive_database<R: Runtime>(
             return Err("Cannot archive while the managed backend is running".into());
         }
         stop_server_state(&server, StopPolicy::FailedStartup)?.require_clean()?;
-        archive_database_files(&overlay_runtime_paths(&app)?.data_dir)
+        archive_database_files(&overlay_runtime_paths(&app)?.data_dir, attempt_id)
     })
     .await
     .map_err(|error| error.to_string())?

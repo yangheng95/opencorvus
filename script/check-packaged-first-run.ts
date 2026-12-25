@@ -53,7 +53,36 @@ type Created = { id: string; projectID: string; directory: string; metadata: Rec
 const created: Created[] = []
 const auditRoot = path.join(root, "provider-audit")
 const resultPath = path.join(root, "result.json")
-const result: Record<string, any> = { executable, realProvider, maxRequests: realProvider ? maxRequests : undefined, status: "running", evidenceRoot: root }
+type ProviderCatalog = { all: Array<{ id: string; models: Record<string, { api: { id: string } }> }> }
+type PersistedMessage = {
+  info: { role: string; parentID?: string; time: { completed?: number }; error?: unknown }
+  parts: Array<{ type: string; text?: string }>
+}
+type PackagedFirstRunResult = Partial<NonNullable<Awaited<ReturnType<typeof verifyPackagedTask>>>> & {
+  executable: string
+  realProvider: boolean
+  maxRequests?: number
+  status: "running" | "passed" | "failed" | "budget_exhausted"
+  evidenceRoot: string
+  binarySHA256?: string
+  auditPluginSHA256?: string
+  auditHelperSHA256?: string
+  auditSnapshotHelperSHA256?: string
+  serverURL?: string
+  taskRestart?: "passed"
+  taskExecution?: "passed"
+  taskID?: string
+  taskDirectory?: string
+  fileRoutes?: { status: "passed"; file: string; bytes: number }
+  pluginLoading?: { status: "passed"; physicalProcesses: number }
+  preflight?: { status: "passed"; sessionID: string; model: string; actualModel: string; streaming: true }
+  credentialCleanup?: "passed" | "failed"
+  cleanupErrors?: string[]
+  audits?: Awaited<ReturnType<typeof audits>> | null
+  auditError?: string
+  error?: string
+}
+const result: PackagedFirstRunResult = { executable, realProvider, maxRequests: realProvider ? maxRequests : undefined, status: "running", evidenceRoot: root }
 let failure: unknown
 let taskID: string | undefined
 let taskDirectory: string | undefined
@@ -80,7 +109,7 @@ try {
     const auth = JSON.parse(await fs.readFile(authSource!, "utf8"))
     redactor.collect(auth)
     const modelSource = path.join(path.dirname(authSource!), "models.json")
-    const catalog = JSON.parse(await fs.readFile(modelSource, "utf8"))
+    const catalog: Record<string, { models?: Record<string, unknown> }> = JSON.parse(await fs.readFile(modelSource, "utf8"))
     assert(catalog.openai?.models?.["gpt-5.6-luna"], "Authorized model catalog entry must be transferred")
     await fs.mkdir(path.join(root, "runtime/data"), { recursive: true })
     await fs.copyFile(authSource!, path.join(root, "runtime/data/auth.json"))
@@ -143,9 +172,9 @@ try {
         const probeBytes = Buffer.from("packaged koffi realpath + download verification\n", "utf8")
         await fs.writeFile(path.join(probeDir, probeFileName), probeBytes)
         const dirQuery = `directory=${encodeURIComponent(probeDir)}`
-        const listed = await request(`/file?path=&${dirQuery}`, 200)
+        const listed: Array<{name:string;type:string}> = await request(`/file?path=&${dirQuery}`, 200)
         assert.ok(
-          Array.isArray(listed) && listed.some((entry: any) => entry.name === probeFileName && entry.type === "file"),
+          Array.isArray(listed) && listed.some((entry) => entry.name === probeFileName && entry.type === "file"),
           "Packaged /file listing must resolve physical paths and include the probe file",
         )
         const content = await request(`/file/content?path=${encodeURIComponent(probeFileName)}&includeDiff=false&${dirQuery}`, 200)
@@ -173,20 +202,20 @@ try {
       }
       result.pluginLoading = { status: "passed", physicalProcesses: probeProcesses.length }
       if (realProvider && occurrence === 0) {
-        const providers = await request(`/provider?directory=${encodeURIComponent(created[0]!.directory)}`, 200)
-        const projected = providers.all.find((provider: any) => provider.id === "openai")?.models?.["gpt-5.6-luna"]
+        const providers: ProviderCatalog = await request(`/provider?directory=${encodeURIComponent(created[0]!.directory)}`, 200)
+        const projected = providers.all.find((provider) => provider.id === "openai")?.models?.["gpt-5.6-luna"]
         assert.equal(projected?.api?.id, "gpt-5.6-luna", "Native Provider must project the exact authorized API model")
         const chat = await request("/global/chat/start", 202, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requestID: crypto.randomUUID(), text: "Reply with OK.", model }) })
         let signature = ""
         let lastActivity = Date.now()
         for (;;) {
-          const messages = await request(`/session/${chat.session.id}/message?directory=${encodeURIComponent(chat.session.directory)}`, 200)
+          const messages: PersistedMessage[] = await request(`/session/${chat.session.id}/message?directory=${encodeURIComponent(chat.session.directory)}`, 200)
           const next = JSON.stringify(messages)
           if (next !== signature) { signature = next; lastActivity = Date.now() }
-          const assistant = messages.find((item: any) => item.info.role === "assistant" && item.info.parentID === chat.messageID)
+          const assistant = messages.find((item) => item.info.role === "assistant" && item.info.parentID === chat.messageID)
           if (assistant?.info.error) throw new Error(`Native preflight: ${JSON.stringify(assistant.info.error)}`)
           if (assistant?.info.time.completed) {
-            assert(assistant.parts.some((part: any) => part.type === "text" && part.text.trim()), "Native preflight requires a real persisted reply")
+            assert(assistant.parts.some((part) => part.type === "text" && part.text?.trim()), "Native preflight requires a real persisted reply")
             const observed = await audits()
             assert(observed.some((entry) => path.resolve(entry.executable) === executable && entry.requests.some((request) => request.model === "gpt-5.6-luna" && request.streaming && request.status === 200)), "Native outgoing streaming model request must be observed")
             result.preflight = { status: "passed", sessionID: chat.session.id, model, actualModel: "gpt-5.6-luna", streaming: true }
@@ -267,7 +296,7 @@ try {
     result.credentialCleanup = cleanupErrors.length ? "failed" : "passed"
     result.cleanupErrors = cleanupErrors
     try { result.audits = await audits() } catch (error) { failure ??= error; result.auditError = String(error); result.audits = null; result.status = "failed" }
-    if (result.audits?.some((entry: any) => entry.exhausted)) result.status = "budget_exhausted"
+    if (result.audits?.some((entry) => entry.exhausted)) result.status = "budget_exhausted"
     if (failure) result.error = failure instanceof Error ? failure.message : String(failure)
     if (cleanupErrors.length) result.status = "failed"
     await fs.writeFile(resultPath, redactor.redact(JSON.stringify(result, null, 2)))

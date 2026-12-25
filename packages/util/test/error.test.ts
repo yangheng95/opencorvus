@@ -34,6 +34,19 @@ describe("NamedError", () => {
     expect(err.message).toContain("42")
   })
 
+  test("serialized errors require the declared data envelope", () => {
+    const envelope: unknown = JSON.parse(JSON.stringify(new SampleError({ message: "confirmed" }).toObject()))
+    if (!SampleError.isInstance(envelope)) throw new Error("expected SampleError")
+    expect(envelope.data.message).toBe("confirmed")
+    for (const malformed of [{ name: "SampleError" }, { name: "SampleError", data: { message: 7 } }]) {
+      expect(SampleError.isInstance(malformed)).toBe(false)
+      const parsed = SampleError.Schema.safeParse(malformed)
+      expect(parsed.error?.issues[0]?.code).toBe("invalid_type")
+    }
+    const Detail = NamedError.create("Detail", z.unknown())
+    expect(new Detail(Symbol("unavailable")).message).toBe("Detail: Symbol(unavailable)")
+  })
+
   test("structured data still readable via .data", () => {
     const err = new SampleError({ message: "head missing" })
     expect(err.data.message).toBe("head missing")

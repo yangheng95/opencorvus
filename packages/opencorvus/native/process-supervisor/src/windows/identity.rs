@@ -10,6 +10,16 @@ use windows_sys::Win32::System::Threading::{
 /// process-occurrence observer computes, so a successor process can prove
 /// this process dead without any live settlement handshake.
 pub(super) fn process_instance_id(process: HANDLE) -> Result<String, String> {
+    Ok(format!("win32:{}", process_lifetime(process)?.0))
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ProcessIdentity {
+    pub pid: u32,
+    pub creation_time: u64,
+}
+
+pub(super) fn process_lifetime(process: HANDLE) -> Result<(u64, Option<u64>), String> {
     let mut creation: FILETIME = unsafe { std::mem::zeroed() };
     let mut exit: FILETIME = unsafe { std::mem::zeroed() };
     let mut kernel: FILETIME = unsafe { std::mem::zeroed() };
@@ -22,10 +32,20 @@ pub(super) fn process_instance_id(process: HANDLE) -> Result<String, String> {
     }
     let filetime = ((creation.dwHighDateTime as u64) << 32) | creation.dwLowDateTime as u64;
     const DOTNET_EPOCH_OFFSET: u64 = 504_911_232_000_000_000;
-    Ok(format!("win32:{}", filetime + DOTNET_EPOCH_OFFSET))
+    let ended = ((exit.dwHighDateTime as u64) << 32) | exit.dwLowDateTime as u64;
+    Ok((
+        filetime + DOTNET_EPOCH_OFFSET,
+        (ended != 0).then_some(ended + DOTNET_EPOCH_OFFSET),
+    ))
 }
 
 pub(super) fn current_parent_pid() -> Result<u32, String> {
+    process_parent_pid(unsafe { GetCurrentProcess() }, unsafe {
+        GetCurrentProcessId()
+    })
+}
+
+pub(super) fn process_parent_pid(process: HANDLE, pid: u32) -> Result<u32, String> {
     type QueryInformation =
         unsafe extern "system" fn(HANDLE, i32, *mut c_void, u32, *mut u32) -> NTSTATUS;
     // Ntdll is loaded for this process's lifetime; this is a borrowed module.
@@ -51,7 +71,7 @@ pub(super) fn current_parent_pid() -> Result<u32, String> {
     let mut returned_length = 0;
     let status = unsafe {
         query(
-            GetCurrentProcess(),
+            process,
             0,
             &mut information as *mut _ as *mut c_void,
             expected_length,
@@ -66,10 +86,9 @@ pub(super) fn current_parent_pid() -> Result<u32, String> {
     if returned_length != expected_length {
         return Err(format!("Windows parent process query returned {returned_length} bytes; expected {expected_length}"));
     }
-    let helper_pid = unsafe { GetCurrentProcessId() };
-    if information.UniqueProcessId != helper_pid as usize {
+    if information.UniqueProcessId != pid as usize {
         return Err(format!(
-            "Windows parent process query identity {} does not match helper {helper_pid}",
+            "Windows parent process query identity {} does not match process {pid}",
             information.UniqueProcessId
         ));
     }

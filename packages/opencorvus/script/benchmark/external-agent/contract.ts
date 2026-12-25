@@ -1619,9 +1619,9 @@ export type AutomationBenchTrialLease = {
   batch_plan_sha256: string
 }
 
-export function acquireAutomationBenchTrialLease(input: {
-  active: AutomationBenchTrialLease[]
-  candidate: AutomationBenchTrialLease
+export function acquireAutomationBenchTrialLease<Lease extends AutomationBenchTrialLease>(input: {
+  active: Lease[]
+  candidate: Lease
   maxConcurrent: number
   maxPerBatch: number
 }) {

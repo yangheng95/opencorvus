@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test"
+import {
+  decodeNativeResult,
+  NATIVE_COMMAND_KINDS,
+  type NativeCommand,
+} from "../packages/transport-protocol/src/native-commands"
 import { __setHostTransportForTest } from "../packages/overlay/src/services/host-transport-runtime"
 import {
   checkDesktopUpdate,
@@ -11,30 +16,55 @@ import {
 } from "../packages/overlay/src/services/desktop-update"
 
 test("startup downloads an update and a successful retry confirms the prepared version and size after a failed check", async () => {
-  const savedWindow = (globalThis as any).window
-  ;(globalThis as any).window = { __TAURI__: { event: { listen: async () => () => undefined } } }
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { __TAURI__: { event: { listen: async () => () => undefined } } },
+  })
   const calls: string[] = []
   let failNextCheck = false
   let finishDownload!: () => void
   const downloaded = new Promise<void>((resolve) => (finishDownload = resolve))
-  __setHostTransportForTest({
+  type HostTransport = NonNullable<Parameters<typeof __setHostTransportForTest>[0]>
+  const host: HostTransport = {
     kind: "tauri",
-    capabilities: { nativeCommands: { "desktopUpdate.check": true } },
-    native: async (command: { kind: string }) => {
+    capabilities: {
+      nativeCommands: Object.fromEntries(
+        NATIVE_COMMAND_KINDS.map((kind) => [kind, kind === "desktopUpdate.check" || kind === "desktopUpdate.download"]),
+      ) as HostTransport["capabilities"]["nativeCommands"],
+      ui: {
+        overlayZoomHotkeys: false,
+        manualWorkspacePathEntry: false,
+        externalUrlNeedsUserGesture: false,
+        desktopNotificationsRequirePermission: false,
+        projectEditors: [],
+        notificationReplacementTag: false,
+      },
+    },
+    request: async () => {
+      throw new Error("Unexpected request")
+    },
+    openStream: () => {
+      throw new Error("Unexpected stream")
+    },
+    native: async <C extends NativeCommand>(command: C) => {
       calls.push(command.kind)
       if (command.kind === "desktopUpdate.check") {
         if (failNextCheck) throw { code: "DESKTOP_UPDATE_CHECK_FAILED", message: "Channel unreachable" }
-        return {
-          currentVersion: "0.1.12",
-          available: true,
-          version: "0.1.13",
-          downloadedBytes: calls.length > 1 ? 256 : undefined,
-        }
+      } else if (command.kind === "desktopUpdate.download") {
+        finishDownload()
+      } else {
+        throw new Error("Unexpected native command " + command.kind)
       }
-      finishDownload()
-      return { currentVersion: "0.1.12", available: true, version: "0.1.13", downloadedBytes: 256 }
+      return decodeNativeResult<C["kind"]>(command.kind, {
+        currentVersion: "0.1.12",
+        available: true,
+        version: "0.1.13",
+        downloadedBytes: calls.length > 1 ? 256 : undefined,
+      })
     },
-  } as any)
+  }
+  __setHostTransportForTest(host)
   try {
     startDesktopUpdateMonitor()
     await downloaded
@@ -71,6 +101,7 @@ test("startup downloads an update and a successful retry confirms the prepared v
   } finally {
     stopDesktopUpdateMonitor()
     __setHostTransportForTest(undefined)
-    ;(globalThis as any).window = savedWindow
+    if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow)
+    else Reflect.deleteProperty(globalThis, "window")
   }
 })

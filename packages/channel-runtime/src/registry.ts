@@ -4,9 +4,7 @@ import type { ChannelAdapter } from "./adapter"
 type Env = Record<string, string | undefined>
 type Values = Record<string, string | undefined>
 
-type AdapterFactory = Partial<Record<ChannelName, (options: any, id: ChannelName) => ChannelAdapter>>
-
-const nativeOptions: Partial<Record<ChannelName, (values: Values, port?: number) => unknown>> = {
+const projectors = {
   slack: (values) => ({
     token: values.botToken!,
     appToken: values.appToken!,
@@ -81,6 +79,22 @@ const nativeOptions: Partial<Record<ChannelName, (values: Values, port?: number)
     path: values.webhookPath,
     defaultWebhook: values.defaultWebhook,
   }),
+} satisfies Partial<Record<ChannelName, (values: Values, port?: number) => unknown>>
+
+type NativeID = keyof typeof projectors
+type AdapterOptions = { [I in NativeID]: ReturnType<(typeof projectors)[I]> }
+type AdapterFactory = { [I in NativeID]?: (options: AdapterOptions[I], id: I) => ChannelAdapter }
+
+const nativeOptions: { [I in NativeID]: (values: Values, port?: number) => AdapterOptions[I] } = projectors
+
+function isNative(id: ChannelName): id is NativeID {
+  return Object.hasOwn(projectors, id)
+}
+
+function buildNative<I extends NativeID>(id: I, create: AdapterFactory, values: Values, port?: number) {
+  const factory = create[id]
+  if (!factory) throw new Error("Native channel " + id + " is missing its adapter factory.")
+  return factory(nativeOptions[id](values, port), id)
 }
 
 export const ADAPTER_HINT = `Set one chat channel token set: ${ChannelCatalog.flatMap((item) =>
@@ -110,21 +124,6 @@ function need(id: ChannelName) {
     .join(", ")
 }
 
-function build(id: ChannelName, create: AdapterFactory, values: Values, port?: number): ChannelAdapter {
-  const info = ChannelCatalog.find((entry) => entry.id === id)
-  if (!info) throw new Error(`Unknown channel adapter: ${id}`)
-
-  const explicitFactory = create[id]
-  if (explicitFactory) {
-    const projector = nativeOptions[id]
-    return explicitFactory(projector ? projector(values, port) : values, id)
-  }
-  if (info.implementation.kind === "planned") {
-    throw new Error(`Channel ${id} is planned: ${info.implementation.reason}`)
-  }
-  throw new Error(`Native channel ${id} is missing its adapter factory.`)
-}
-
 export function registerAdapters(
   runtime: { register(adapter: ChannelAdapter): unknown },
   env: Env,
@@ -152,7 +151,8 @@ export function registerAdapters(
     }
     let adapter: ChannelAdapter
     try {
-      adapter = build(item.id, create, state.values, state.port)
+      if (!isNative(item.id)) throw new Error("Native channel " + item.id + " is missing its projector.")
+      adapter = buildNative(item.id, create, state.values, state.port)
     } catch {
       const message = `Invalid ${item.id} adapter configuration.`
       diagnostics.push({ channel: item.id, code: "invalid_configuration", message })

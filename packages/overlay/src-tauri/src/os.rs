@@ -41,7 +41,10 @@ fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
     {
         if let Some(dir) = home {
             let mut resolved = dir.to_path_buf();
-            for segment in rest.split(['/', '\\']).filter(|segment| !segment.is_empty()) {
+            for segment in rest
+                .split(['/', '\\'])
+                .filter(|segment| !segment.is_empty())
+            {
                 resolved.push(segment);
             }
             return resolved.to_string_lossy().to_string();
@@ -121,36 +124,121 @@ pub(crate) fn sanitize_download_filename(raw: &str) -> String {
     }
 }
 
-pub(crate) fn resolve_unique_download_path(dir: &Path, filename: &str) -> PathBuf {
-    let safe_name = sanitize_download_filename(filename);
-    let candidate = dir.join(&safe_name);
-    if !candidate.exists() {
-        return candidate;
+pub(crate) fn handle_download<R: Runtime>(
+    webview: tauri::Webview<R>,
+    event: tauri::webview::DownloadEvent<'_>,
+) -> bool {
+    use std::sync::{LazyLock, Mutex};
+    use tauri::webview::DownloadEvent;
+    static ACTIVE: LazyLock<Mutex<Downloads>> = LazyLock::new(Default::default);
+    let active = || ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    match event {
+        DownloadEvent::Requested {
+            url, destination, ..
+        } => {
+            let suggested = destination
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("download");
+            let downloads = match webview.app_handle().path().download_dir() {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("overlay: [download_directory_unavailable] {error}");
+                    return false;
+                }
+            };
+            if let Err(error) = fs::create_dir_all(&downloads) {
+                eprintln!("overlay: [download_directory_failed] {error}");
+                return false;
+            }
+            match active().reserve(url.as_str(), &downloads, suggested) {
+                Ok(path) => *destination = path,
+                Err(error) => {
+                    eprintln!("overlay: [download_reservation_failed] {error}");
+                    return false;
+                }
+            }
+        }
+        DownloadEvent::Finished { url, path, .. } => active().finish(url.as_str(), path.as_deref()),
+        _ => {}
     }
-    let path = Path::new(&safe_name);
-    let stem = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("download");
-    let ext = path.extension().and_then(|value| value.to_str());
-    for index in 1..10_000_u32 {
-        let next_name = match ext {
-            Some(ext) if !ext.is_empty() => format!("{stem} ({index}).{ext}"),
-            _ => format!("{stem} ({index})"),
-        };
-        let next = dir.join(next_name);
-        if !next.exists() {
-            return next;
+    true
+}
+
+#[derive(Default)]
+struct Downloads {
+    // Some platforms supply only a URL at completion. Keep all ambiguous
+    // paths until the last concurrent transfer of that URL settles.
+    active: std::collections::HashMap<String, (usize, Vec<PathBuf>)>,
+}
+
+impl Downloads {
+    fn reserve(&mut self, url: &str, dir: &Path, filename: &str) -> Result<PathBuf, String> {
+        self.reserve_from(url, dir, filename, 0)
+    }
+
+    fn reserve_from(
+        &mut self,
+        url: &str,
+        dir: &Path,
+        filename: &str,
+        start: u32,
+    ) -> Result<PathBuf, String> {
+        let safe = sanitize_download_filename(filename);
+        let name = Path::new(&safe);
+        let stem = name
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("download");
+        let ext = name
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| format!(".{s}"))
+            .unwrap_or_default();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        for index in start..=u32::MAX {
+            let path = match index {
+                0 => dir.join(&safe),
+                1..=9999 => dir.join(format!("{stem} ({index}){ext}")),
+                _ => dir.join(format!("{stem}-{stamp}-{index}{ext}")),
+            };
+            if self
+                .active
+                .values()
+                .any(|(_, paths)| paths.iter().any(|p| same_destination(p, &path)))
+                || path.try_exists().map_err(|e| e.to_string())?
+            {
+                continue;
+            }
+            let (count, paths) = self.active.entry(url.to_owned()).or_default();
+            *count += 1;
+            paths.push(path.clone());
+            return Ok(path);
+        }
+        Err("Download destination exhausted".into())
+    }
+
+    fn finish(&mut self, url: &str, path: Option<&Path>) {
+        if let Some((count, paths)) = self.active.get_mut(url) {
+            *count -= 1;
+            if *count == 0 {
+                self.active.remove(url);
+            } else if let Some(path) = path {
+                paths.retain(|p| !same_destination(p, path));
+            }
         }
     }
-    dir.join(format!(
-        "{stem}-{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    ))
+}
+
+fn same_destination(left: &Path, right: &Path) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
+    } else {
+        left == right
+    }
 }
 
 pub(crate) fn open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<bool, String> {
@@ -745,15 +833,38 @@ mod tests {
     }
 
     #[test]
+    fn timestamp_download_keeps_sanitized_extension_and_pathless_completions_settle() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut downloads = Downloads::default();
+        let path = downloads
+            .reserve_from("a", dir.path(), "../export.p?df", 10000)
+            .unwrap();
+        assert_eq!(path.extension().unwrap(), "pdf");
+        downloads.finish("a", None);
+        assert_eq!(
+            downloads
+                .reserve("b", dir.path(), path.file_name().unwrap().to_str().unwrap())
+                .unwrap(),
+            path
+        );
+    }
+
+    #[test]
     fn resolve_unique_download_path_avoids_overwriting_existing_files() {
         let dir = tempfile::tempdir().expect("create temp downloads dir");
-        let first = resolve_unique_download_path(dir.path(), "report.pdf");
+        let mut downloads = Downloads::default();
+        let first = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
         assert_eq!(first, dir.path().join("report.pdf"));
         fs::write(&first, b"one").expect("seed existing file");
-        let second = resolve_unique_download_path(dir.path(), "report.pdf");
+        let second = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
         assert_eq!(second, dir.path().join("report (1).pdf"));
-        fs::write(&second, b"two").expect("seed second file");
-        let third = resolve_unique_download_path(dir.path(), "report.pdf");
+
+        let third = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
         assert_eq!(third, dir.path().join("report (2).pdf"));
+        downloads.finish("a", Some(&second));
+        assert_eq!(
+            downloads.reserve("b", dir.path(), "report.pdf").unwrap(),
+            second
+        );
     }
 }

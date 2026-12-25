@@ -299,12 +299,40 @@ async function preserveGeneratedBodyArguments(output: string) {
 // Apply transport fixes to the pinned fetch template before compiling and publishing it.
 async function patchGeneratedTransport(output: string) {
   const file = path.join(output, "core", "serverSentEvents.gen.ts")
-  let source = await fs.readFile(file, "utf8")
+  await fs.writeFile(file, patchTransportTemplate("events", await fs.readFile(file, "utf8")))
+  const fetchClient = path.join(output, "client", "client.gen.ts")
+  await fs.writeFile(fetchClient, patchTransportTemplate("fetch", await fs.readFile(fetchClient, "utf8")))
+
+  // Byte ranges can bisect text or JSON. The resource Content-Type is metadata only.
+  const sdk = path.join(output, "sdk.gen.ts")
+  const client = await fs.readFile(sdk, "utf8")
+  const artifact = /url:\s*['"]\/task\/\{taskID\}\/artifact-read['"],/
+  if ([...client.matchAll(new RegExp(artifact, "g"))].length !== 1) {
+    throw new Error("Review generated Task artifact byte-range operation")
+  }
+  await fs.writeFile(sdk, client.replace(artifact, '$&\nparseAs: "blob",'))
+}
+
+export function patchTransportTemplate(kind: "events" | "fetch", source: string) {
   function replace(pattern: RegExp, replacement: string) {
     if ([...source.matchAll(new RegExp(pattern, "g"))].length !== 1) {
-      throw new Error("SSE template changed, review transport ownership: " + pattern.source)
+      throw new Error(kind + " template changed, review transport ownership: " + pattern.source)
     }
     source = source.replace(pattern, replacement)
+  }
+
+  if (kind === "fetch") {
+    replace(/body\?: any\b/, 'body?: RequestInit["body"]')
+    replace(/body: getValidRequestBody\(opts\),/, 'body: getValidRequestBody(opts) as RequestInit["body"],')
+    replace(/let emptyData: any\b/, "let emptyData: unknown")
+    replace(/let data: any\b/, "let data: unknown")
+    // The operation-specific response type is known only to the generated caller.
+    replace(
+      /const request: Client\[['"]request['"]\] = async \(options\) => \{/,
+      "const request = (async (options: RequestOptions) => {",
+    )
+    replace(/\};?\s*(?=const makeMethodFn =)/, '}) as Client["request"]\n\n  ')
+    return source
   }
 
   replace(
@@ -368,16 +396,25 @@ async function patchGeneratedTransport(output: string) {
   replace(/onSseError\?\.\(error\)/, "if (signal.aborted) return\nonSseError?.(error)")
   replace(/await sleep\(backoff\)/, "await sleep(backoff, signal)")
   replace(/for \(const chunk of chunks\) \{/, "for (const chunk of chunks) {\nif (signal.aborted) return")
-  await fs.writeFile(file, source)
-
-  // Byte ranges can bisect text or JSON. The resource Content-Type is metadata only.
-  const sdk = path.join(output, "sdk.gen.ts")
-  const client = await fs.readFile(sdk, "utf8")
-  const artifact = /url:\s*['"]\/task\/\{taskID\}\/artifact-read['"],/
-  if ([...client.matchAll(new RegExp(artifact, "g"))].length !== 1) {
-    throw new Error("Review generated Task artifact byte-range operation")
-  }
-  await fs.writeFile(sdk, client.replace(artifact, '$&\nparseAs: "blob",'))
+  replace(
+    /for \(const line of lines\) \{[\s\S]*?(?=let data: unknown)/,
+    String.raw`for (const line of lines) {
+      const colon = line.indexOf(":")
+      const field = colon < 0 ? line : line.slice(0, colon)
+      const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
+      if (field === "data") dataLines.push(value)
+      else if (field === "event") eventName = value
+      else if (field === "id" && !value.includes("\0")) lastEventId = value
+      else if (field === "retry" && /^[0-9]+$/.test(value)) retryDelay = Number(value)
+    }
+    if (dataLines.length === 0) continue
+    `,
+  )
+  replace(
+    /if \(dataLines.length\) \{\s*yield data as any;?\s*\}/,
+    "yield data as (TData extends Record<string, unknown> ? TData[keyof TData] : TData)",
+  )
+  return source
 }
 
 const transactionRelative = ".tmp-sdk-build"

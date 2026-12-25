@@ -1,8 +1,8 @@
 use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
-#[cfg(any(not(windows), test))]
-use tauri_plugin_notification::PermissionState;
 #[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
+#[cfg(any(not(windows), test))]
+use tauri_plugin_notification::PermissionState;
 #[cfg(windows)]
 use winrt_toast_reborn::{register, Toast, ToastManager};
 
@@ -25,9 +25,7 @@ fn evaluate_windows_notification_permission(
     global_toast_enabled: Option<u32>,
     app_enabled: Option<u32>,
 ) -> &'static str {
-    if policy_toast_disabled == Some(1)
-        || global_toast_enabled == Some(0)
-        || app_enabled == Some(0)
+    if policy_toast_disabled == Some(1) || global_toast_enabled == Some(0) || app_enabled == Some(0)
     {
         "denied"
     } else {
@@ -98,8 +96,11 @@ fn read_windows_registry_dword(root_key: isize, subkey: &str, value_name: &str) 
 #[cfg(windows)]
 fn windows_notification_permission(application_id: &str) -> &'static str {
     let policy_subkey = r"Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications";
-    let hkcu_policy =
-        read_windows_registry_dword(HKEY_CURRENT_USER, policy_subkey, "NoToastApplicationNotification");
+    let hkcu_policy = read_windows_registry_dword(
+        HKEY_CURRENT_USER,
+        policy_subkey,
+        "NoToastApplicationNotification",
+    );
     let hklm_policy = read_windows_registry_dword(
         HKEY_LOCAL_MACHINE,
         policy_subkey,
@@ -119,10 +120,16 @@ fn windows_notification_permission(application_id: &str) -> &'static str {
         r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{application_id}"
     );
     let app_enabled = read_windows_registry_dword(HKEY_CURRENT_USER, &app_key, "Enabled");
-    evaluate_windows_notification_permission(policy_toast_disabled, global_toast_enabled, app_enabled)
+    evaluate_windows_notification_permission(
+        policy_toast_disabled,
+        global_toast_enabled,
+        app_enabled,
+    )
 }
 
-pub(crate) fn notification_permission<R: Runtime>(app: &AppHandle<R>) -> Result<&'static str, String> {
+pub(crate) fn notification_permission<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<&'static str, String> {
     #[cfg(windows)]
     {
         Ok(windows_notification_permission(

@@ -76,9 +76,11 @@ try {
   let data: Record<string, unknown> = {}
   if (e instanceof NamedError) {
     const obj = e.toObject()
-    Object.assign(data, {
-      ...obj.data,
-    })
+    if (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)) {
+      Object.assign(data, obj.data)
+    } else if (obj.data !== undefined) {
+      data.data = obj.data
+    }
   }
 
   if (e instanceof Error) {

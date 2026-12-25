@@ -13,13 +13,19 @@ export function resolveWindowsHelper() {
   })
 }
 
-export async function terminateWindowsProcessTree(pid: number, label: string) {
-  const helper = resolveWindowsHelper()
-  await runWindowsProcessTreeCleanup(helper, pid, label)
-}
+export type ProcessIdentity = { pid: number; processInstanceID: string }
 
-async function runWindowsProcessTreeCleanup(helper: string, pid: number, label: string) {
-  const proc = spawn(helper, ["--kill-tree", String(pid)], {
+export async function terminateWindowsProcessTree(owner: ProcessIdentity | number, label: string) {
+  // A PID alone cannot authorize a destructive operation. Never obtain
+  // replacement evidence at cleanup time.
+  const ticks = typeof owner === "object" && /^win32:([1-9]\d*)$/.exec(owner.processInstanceID)?.[1]
+  if (typeof owner === "number" || !ticks || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) {
+    throw Object.assign(new Error(label + " requires an observed Windows process instance"), {
+      code: "owner_identity_required",
+    })
+  }
+  const helper = resolveWindowsHelper()
+  const proc = spawn(helper, ["--kill-tree", String(owner.pid), "--creation-time", ticks], {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   })
@@ -50,13 +56,16 @@ async function runWindowsProcessTreeCleanup(helper: string, pid: number, label: 
       TERMINATION_CLEANUP_TIMEOUT_MS,
       `${label} Windows process tree cleanup timed out after ${TERMINATION_CLEANUP_TIMEOUT_MS}ms`,
     )
+    if (code === 126) {
+      throw Object.assign(new Error(label + ": owner_identity_mismatch"), { code: "owner_identity_mismatch" })
+    }
     if (code !== 0) {
       const detail = [stderr, stdout].filter(Boolean).join("\n").trim()
       throw new Error(detail || `${label} Windows process tree cleanup failed with exit code ${code}`)
     }
   } catch (error) {
     void exited.catch(() => undefined)
-    proc.kill("SIGKILL")
+    if (exitCode === null && exitSignal === null) proc.kill("SIGKILL")
     proc.stdout?.destroy()
     proc.stderr?.destroy()
     proc.unref()

@@ -4,7 +4,7 @@ use crate::{
     process_http::tests::{http_response, respond_once},
     settings::{
         format_overlay_settings_text, load_overlay_settings, overlay_settings_filename,
-        parse_overlay_settings_text, save_overlay_settings, tests::overlay_test_settings,
+        parse_overlay_settings_text, save_overlay_settings, settings_tests::overlay_test_settings,
         OverlaySettings, ProjectComposerIntent,
     },
     supervisor::{tests::with_live_child, Server},

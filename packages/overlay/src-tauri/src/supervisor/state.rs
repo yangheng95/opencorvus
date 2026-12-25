@@ -1,6 +1,6 @@
 use crate::{
     contracts::{ManagedServerOutcome, OverlayServerInfo, LOCAL_SERVER_HOST},
-    occurrence::ManagedProcessOccurrence,
+    occurrence::{ManagedProcessOccurrence, TerminalEvidence},
     payload::EmbeddedPayloadLease,
     platform::Sidecar,
 };
@@ -19,6 +19,7 @@ pub(super) struct ServerState {
 
 pub(crate) struct Server {
     pub(super) state: Mutex<ServerState>,
+    pending: Mutex<Vec<(TerminalEvidence, String)>>,
     operation: Mutex<()>,
     pub(crate) worker: StartupWorker,
 }
@@ -27,6 +28,7 @@ impl Default for Server {
     fn default() -> Self {
         Self {
             state: Mutex::new(ServerState::default()),
+            pending: Mutex::default(),
             operation: Mutex::new(()),
             worker: StartupWorker::default(),
         }
@@ -44,7 +46,50 @@ impl StartupWorker {
 
 impl Server {
     pub(super) fn owner(&self) -> Result<std::sync::MutexGuard<'_, ServerState>, String> {
-        crate::lock_state(&self.state, "managed backend owner")
+        let owner = crate::lock_state(&self.state, "managed backend owner")?;
+        // Historical write failures never block a new physical owner.
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain_mut(|(item, error)| {
+                if let Err(detail) = item.publish() {
+                    *error = detail;
+                    true
+                } else {
+                    false
+                }
+            });
+        Ok(owner)
+    }
+
+    pub(super) fn retire_settled(
+        &self,
+        owner: &mut ServerState,
+        observed_state: &'static str,
+        shutdown_source: Option<&'static str>,
+        settlement: crate::platform::TreeSettlement,
+    ) -> Result<&'static str, String> {
+        let observed_at = std::time::SystemTime::now();
+        let occurrence = owner.process_occurrence.take();
+        *owner = ServerState::default();
+        let Some(occurrence) = occurrence else {
+            return Ok(observed_state);
+        };
+        let item = TerminalEvidence {
+            occurrence,
+            observed_state,
+            shutdown_source,
+            settlement,
+            observed_at,
+        };
+        item.publish().map_err(|detail| {
+            let error = format!("terminal_evidence_pending {}: {detail}", item.occurrence.id);
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((item, detail));
+            error
+        })
     }
 
     pub(crate) fn operation(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {

@@ -66,9 +66,19 @@ export function specsIndexTargetBelongsToArchitecture(input: {
   return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
 }
 
+export async function readArchitectureSource(file: string) {
+  try {
+    return await readFile(file, "utf8")
+  } catch (cause) {
+    throw Object.assign(new Error("architecture_source_unreadable: " + file, { cause }), {
+      code: "architecture_source_unreadable", file,
+    })
+  }
+}
+
 async function main() {
   const documents = (await markdownFilesUnder(architectureRoot)).filter((entry) => entry !== "README.md")
-  const index = await readFile(indexFile, "utf8")
+  const index = await readArchitectureSource(indexFile)
   // Reachability is a real markdown link whose target is the document, not the
   // document's name appearing somewhere in the file.
   const indexed = new Set(linkTargets(index).map((target) => path.posix.normalize(target.replace(/^\.\//, ""))))
@@ -96,9 +106,9 @@ async function main() {
       architectureTargetsOnly: true,
     },
   ]
+  let checked = 0
   for (const source of sources) {
-    const body = await readFile(source.file, "utf8").catch(() => undefined)
-    if (body === undefined) continue
+    const body = source.file === indexFile ? index : await readArchitectureSource(source.file)
     for (const target of linkTargets(body)) {
       if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue
       if (!target.endsWith(".md")) continue
@@ -108,6 +118,7 @@ async function main() {
       ) {
         continue
       }
+      checked++
       if (!(await isLiveFile(path.resolve(source.root, target)))) {
         failures.push(`${source.label} links a document that is not live: ${target}`)
       }
@@ -119,7 +130,7 @@ async function main() {
     console.error(`architecture-index FAILED (${failures.length} problem${failures.length === 1 ? "" : "s"})`)
     process.exit(1)
   }
-  console.log(`architecture-index ok — ${documents.length} current documents indexed, every link live`)
+  console.log(`architecture-index ok — ${documents.length} current documents indexed, ${checked} local Markdown targets verified`)
 }
 
 if (import.meta.main) await main()

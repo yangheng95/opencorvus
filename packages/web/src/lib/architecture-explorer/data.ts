@@ -313,7 +313,7 @@ export const architectureDomains: ArchDomain[] = [
   {
     id: "agent-team",
     index: "04",
-    color: "#b06c22",
+    color: "#965710",
     layer: { en: "Agents", zh: "智能体" },
     title: { en: "Specialist agent team", zh: "专家智能体团队" },
     summary: {

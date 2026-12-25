@@ -5,7 +5,7 @@ const OverlayServerInfoSchema = z
     url: z.string().url(),
     port: z.number().int().min(1).max(65535),
     pid: z.number().int().positive().max(0xffff_ffff),
-    occurrenceId: z.string().min(1).optional(),
+    occurrenceId: z.string().trim().min(1),
     sidecarLogPath: z.string().min(1).optional(),
   })
   .strict()

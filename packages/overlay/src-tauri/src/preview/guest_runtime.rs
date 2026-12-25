@@ -8,6 +8,8 @@
 pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
 (function () {
   if (window.__OPENCORVUS_PREVIEW_SELECTION__) return;
+  var generation = "__SCOPE_GENERATION__";
+  var pending = null;
   var state = { enabled: false, hover: null, selection: null, presentation: null, contextSelection: null, contextRequested: false, pointerTimer: null };
   var ROOT_ID = "__opencorvus_preview_selection_root__";
   var root = null;
@@ -51,11 +53,25 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   // The guest publishes only completed comment/cancel results. The host drains
   // this value through `eval_with_callback` while selection mode is active.
   function publishResult(result) {
-    window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__ = JSON.stringify(result);
+    if (generation !== null) pending = { generation: generation, payload: JSON.stringify(result) };
   }
   function hasPublishedResult() {
-    var result = window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__;
-    return typeof result === "string" && result.trim().length > 0;
+    return pending !== null && pending.generation === generation;
+  }
+  function clearScope() {
+    generation = null;
+    pending = null;
+    state.enabled = false;
+    state.presentation = null;
+    state.contextRequested = false;
+    cleanup();
+  }
+  function bindScope(next) {
+    if (generation === next) return true;
+    if (generation !== null && BigInt(next) < BigInt(generation)) return false;
+    clearScope();
+    generation = next;
+    return true;
   }
   function ensureRoot() {
     if (root && root.isConnected) return root;
@@ -111,8 +127,10 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     state.hover = null;
     state.selection = null;
     state.contextSelection = null;
-    document.documentElement.style.cursor = "";
-    document.documentElement.style.userSelect = "";
+    if (document.documentElement) {
+      document.documentElement.style.cursor = "";
+      document.documentElement.style.userSelect = "";
+    }
   }
   function cssEscapeIdent(value) {
     if (window.CSS && typeof window.CSS.escape === "function") return window.CSS.escape(value);
@@ -280,6 +298,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   // z-orders above the host page, the comment UI must live INSIDE the webview
   // (matching open-mirror-app's DOM overlay) so the live preview stays visible.
   function showCommentPanel(selection) {
+    var owner = generation;
     ensureRoot();
     if (!outline || !panel || !selection) return;
     outline.style.display = "block";
@@ -314,6 +333,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var sendBtn = panel.querySelector("#__oc_preview_send__");
     if (textarea) { try { textarea.focus(); } catch (err) {} }
     function submit() {
+      if (owner !== generation) return;
       var comment = textarea && typeof textarea.value === "string" ? textarea.value.trim() : "";
       if (!comment) { if (textarea) { try { textarea.focus(); } catch (err) {} } return; }
       var payloadSelection = state.selection || selection;
@@ -321,6 +341,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       publishResult({ kind: "comment", selection: payloadSelection, comment: comment });
     }
     function cancel() {
+      if (owner !== generation) return;
       cleanup();
       publishResult({ kind: "canceled" });
     }
@@ -336,6 +357,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   }
   function commentOpen() { return !!(panel && panel.style.display !== "none"); }
   function showContextMenu(selection, x, y) {
+    var owner = generation;
     ensureRoot();
     if (!contextMenu || !state.presentation) return;
     contextMenu.innerHTML = "<button type='button' role='menuitem' class='oc-annotation-menu-item'>" + label("annotate") + "</button>";
@@ -350,6 +372,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var annotate = contextMenu.querySelector("button");
     if (annotate) {
       annotate.addEventListener("click", function (event) {
+        if (owner !== generation) return;
         event.preventDefault();
         event.stopPropagation();
         hideContextMenu();
@@ -420,7 +443,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     cleanup();
     publishResult({ kind: "canceled" });
   }
-  function setEnabled(value, presentation) {
+  function setEnabled(scope, value, presentation) {
+    if (!bindScope(scope)) return;
     state.enabled = !!value;
     if (presentation) applyPresentation(presentation);
     if (state.enabled) {
@@ -435,7 +459,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
         state.enabled = false;
         return;
       }
-      try { window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__ = ""; } catch (err) {}
+      pending = null;
       cleanup();
       ensureRoot();
       document.documentElement.style.cursor = "crosshair";
@@ -452,6 +476,14 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   window.addEventListener("blur", clearPointerHint, true);
   document.addEventListener("mouseleave", clearPointerHint, true);
   window.__OPENCORVUS_PREVIEW_SELECTION__ = {
+    bindScope: bindScope,
+    clearScope: clearScope,
+    drain: function (scope) {
+      if (scope !== generation || !hasPublishedResult()) return JSON.stringify({ kind: "waiting" });
+      var result = pending.payload;
+      pending = null;
+      return result;
+    },
     setEnabled: setEnabled,
     takeContextRequest: function () {
       var requested = state.contextRequested;

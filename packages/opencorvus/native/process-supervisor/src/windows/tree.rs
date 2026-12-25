@@ -1,4 +1,5 @@
 use super::handles::Handle;
+use super::identity::{process_lifetime, process_parent_pid, ProcessIdentity};
 use super::protocol::ProcessInfo;
 use windows_sys::Win32::Foundation::{
     GetLastError, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE,
@@ -71,6 +72,7 @@ pub(super) fn snapshot_processes() -> Result<Vec<ProcessInfo>, String> {
     Ok(processes)
 }
 
+#[cfg(test)]
 pub(super) fn descendant_pids(root_pid: u32, processes: &[ProcessInfo]) -> Vec<u32> {
     let mut result = Vec::new();
     let mut stack = vec![root_pid];
@@ -90,7 +92,15 @@ pub(super) fn descendant_pids(root_pid: u32, processes: &[ProcessInfo]) -> Vec<u
 }
 
 pub(super) fn open_terminable_process(pid: u32) -> Result<Option<Handle>, String> {
-    let handle = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid) };
+    let handle = unsafe {
+        OpenProcess(
+            windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION
+                | PROCESS_TERMINATE
+                | PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        )
+    };
     if handle.is_null() {
         let err = unsafe { GetLastError() };
         if err == ERROR_INVALID_PARAMETER {
@@ -101,42 +111,61 @@ pub(super) fn open_terminable_process(pid: u32) -> Result<Option<Handle>, String
     Ok(Some(Handle(handle)))
 }
 
-pub(super) fn terminate_process_tree(pid: u32) -> Result<(), String> {
-    // Pin opened process objects across scans. A terminated member's PID
-    // remains an ancestry link for children born during the previous pass.
-    let mut owned = std::collections::BTreeMap::<u32, Handle>::new();
-    let mut roots = vec![pid];
+#[derive(Debug, PartialEq)]
+pub(super) enum CleanupError {
+    OwnerIdentityMismatch,
+    Unresolved(String),
+}
+
+impl From<String> for CleanupError {
+    fn from(error: String) -> Self {
+        Self::Unresolved(error)
+    }
+}
+
+pub(super) fn terminate_process_tree(owner: ProcessIdentity) -> Result<(), CleanupError> {
+    let pid = owner.pid;
+    let root = open_terminable_process(pid)?.ok_or_else(|| format!("owner {pid} unavailable"))?;
+    if process_lifetime(root.0)?.0 != owner.creation_time {
+        return Err(CleanupError::OwnerIdentityMismatch);
+    }
+    // A snapshot supplies candidates only. Pin each edge from an already
+    // owned parent and check the opened child's parent and lifetime. Never
+    // traverse an unverified intermediate PID, even on a later pass.
+    let mut owned = std::collections::BTreeMap::from([(pid, root)]);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
     let mut empty_passes = 0;
     loop {
         let snapshot = snapshot_processes()?;
-        let mut candidates = roots.clone();
-        for root in &roots {
-            for member in descendant_pids(*root, &snapshot) {
-                if !candidates.contains(&member) {
-                    candidates.push(member);
+        let mut queue: Vec<_> = owned.keys().copied().collect();
+        while let Some(parent) = queue.pop() {
+            for candidate in snapshot.iter().filter(|p| p.parent_pid == parent) {
+                let member = candidate.pid;
+                if owned.contains_key(&member) {
+                    continue;
                 }
-            }
-        }
-        let mut found = false;
-        for member in candidates {
-            if std::time::Instant::now() >= deadline {
-                return Err(format!(
-                    "Process tree {pid} membership unresolved at {member}"
-                ));
-            }
-            if let std::collections::btree_map::Entry::Vacant(entry) = owned.entry(member) {
                 let Some(handle) = open_terminable_process(member)? else {
                     continue;
                 };
-                entry.insert(handle);
-                if member != pid {
-                    roots.push(member);
+                if process_parent_pid(handle.0, member)? != parent {
+                    continue;
                 }
+                let born = process_lifetime(handle.0)?.0;
+                let (start, end) = process_lifetime(owned[&parent].0)?;
+                if born < start || end.is_some_and(|end| born > end) {
+                    continue;
+                }
+                owned.insert(member, handle);
+                queue.push(member);
             }
-            let handle = owned[&member].0;
-            if unsafe { WaitForSingleObject(handle, 0) } != WAIT_OBJECT_0 {
-                terminate_process_handle(handle, member)?;
+        }
+        let mut found = false;
+        for (&member, handle) in &owned {
+            if std::time::Instant::now() >= deadline {
+                return Err(format!("Process tree {pid} membership unresolved at {member}").into());
+            }
+            if unsafe { WaitForSingleObject(handle.0, 0) } != WAIT_OBJECT_0 {
+                terminate_process_handle(handle.0, member)?;
                 found = true;
             }
         }

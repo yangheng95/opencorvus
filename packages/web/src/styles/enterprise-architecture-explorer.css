@@ -63,11 +63,11 @@
 
 .oc-arch-title-block h2 {
   margin: 0;
-  color: var(--oc-ink) !important;
-  font-size: clamp(1.9rem, 3vw, 3.05rem) !important;
-  font-weight: 760 !important;
+  color: var(--oc-ink);
+  font-size: clamp(1.9rem, 3vw, 3.05rem);
+  font-weight: 760;
   line-height: 1.02;
-  text-transform: none !important;
+  text-transform: none;
 }
 
 .oc-arch-title-block p {
@@ -166,7 +166,7 @@
   display: block;
   color: var(--oc-ink);
   font-size: 1.35rem;
-  font-weight: 780 !important;
+  font-weight: 780;
   line-height: 1.05;
 }
 
@@ -258,8 +258,9 @@
 }
 
 .oc-arch-domain-button[data-match="false"],
-.oc-arch-domain-card[data-match="false"] {
-  opacity: 0.34;
+.oc-arch-domain-card[data-focused="false"]:not([data-selected="true"]) {
+  border-color: color-mix(in srgb, var(--oc-line) 55%, transparent);
+  box-shadow: none;
 }
 
 .oc-arch-domain-line {
@@ -367,16 +368,16 @@
   border-radius: 999px;
   padding: 0.18rem 0.45rem;
   background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 12%, #fff);
-  color: var(--domain-color, var(--oc-control));
+  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
   font-size: 0.68rem;
   font-weight: 800;
 }
 
 .oc-arch-domain-card h3 {
   margin: 0;
-  color: var(--oc-ink) !important;
-  font-size: 0.98rem !important;
-  font-weight: 780 !important;
+  color: var(--oc-ink);
+  font-size: 0.98rem;
+  font-weight: 780;
   line-height: 1.22;
 }
 
@@ -471,16 +472,16 @@
   border-radius: 999px;
   padding: 0.22rem 0.5rem;
   background: color-mix(in srgb, var(--domain-color, var(--oc-control)) 14%, #fff);
-  color: var(--domain-color, var(--oc-control));
+  color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
   font-size: 0.7rem;
   font-weight: 820;
 }
 
 .oc-arch-inspector h3 {
   margin: 0;
-  color: var(--oc-ink) !important;
-  font-size: 1.25rem !important;
-  font-weight: 800 !important;
+  color: var(--oc-ink);
+  font-size: 1.25rem;
+  font-weight: 800;
   line-height: 1.15;
 }
 
@@ -496,9 +497,9 @@
 
 .oc-arch-detail-block h4 {
   margin: 0;
-  color: var(--oc-ink) !important;
-  font-size: 0.78rem !important;
-  font-weight: 800 !important;
+  color: var(--oc-ink);
+  font-size: 0.78rem;
+  font-weight: 800;
   text-transform: uppercase;
 }
 
@@ -556,7 +557,7 @@
   overflow-wrap: anywhere;
   color: var(--oc-ink);
   font-size: 0.74rem;
-  font-weight: 780 !important;
+  font-weight: 780;
   line-height: 1.28;
 }
 

@@ -1,19 +1,18 @@
 use super::{
     constants::SIDECAR_STARTUP_FAILURE_TAIL_BYTES,
-    state::{server_info_with_pid_and_log, Server, ServerState},
+    state::{server_info_with_pid_and_log, Server},
 };
 use crate::{
     contracts::{
         ManagedServerOutcome, ManagedStartupFailure, OverlayServerInfo, StartupRecovery,
         StartupStage,
     },
-    occurrence::terminalize_managed_process_occurrence,
+    platform::Child,
 };
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    process::Child,
 };
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ProcessDiagnostic {
@@ -148,21 +147,11 @@ pub(super) fn observe_server_process_with(
                 }
             };
             let mut reason = format!("managed backend exited: {status}");
-            if let Some(occurrence) = lock.process_occurrence.as_ref() {
-                if let Err(err) = terminalize_managed_process_occurrence(
-                    occurrence,
-                    "early_exit",
-                    Some("health-observer"),
-                    Some(settlement),
-                ) {
-                    reason.push_str(&format!("; supervisor evidence persistence failed: {err}"));
-                    return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
-                        message: reason,
-                        sidecar_log_path,
-                    });
-                }
+            if let Err(error) =
+                server.retire_settled(&mut lock, "early_exit", Some("health-observer"), settlement)
+            {
+                reason.push_str(&format!("; {error}"));
             }
-            *lock = ServerState::default();
             ManagedBackendProcessObservation::Terminal(managed_backend_terminal_failure(
                 reason,
                 sidecar_log_path,

@@ -12,9 +12,7 @@ pub(crate) use selection::{
 };
 
 use guest_runtime::BROWSER_PREVIEW_SELECTION_RUNTIME;
-use navigation::{
-    is_allowed_browser_preview_navigation_url, parse_browser_preview_navigation_url,
-};
+use navigation::{is_allowed_browser_preview_navigation_url, parse_browser_preview_navigation_url};
 use page_info::{clear_browser_preview_page_info_store, BROWSER_PREVIEW_PAGE_INFO};
 use scope::{
     browser_preview_scope_state, browser_preview_webview_label,
@@ -147,6 +145,12 @@ where
     browser_preview_sync_error_with_cleanup(operation_error, cleanup_errors, surface_hidden)
 }
 
+fn clear_guest_selection<R: Runtime>(webview: &tauri::Webview<R>) -> Result<(), String> {
+    webview
+        .eval("window.__OPENCORVUS_PREVIEW_SELECTION__?.clearScope()")
+        .map_err(|e| e.to_string())
+}
+
 fn browser_preview_sync_preflight_failed<R: Runtime>(
     app: &AppHandle<R>,
     surface_id: &str,
@@ -168,7 +172,9 @@ fn browser_preview_sync_preflight_failed<R: Runtime>(
         operation_error,
         || {
             if let Some(webview) = app.get_webview(webview_label) {
+                let cleared = clear_guest_selection(&webview);
                 webview.hide().map_err(|error| error.to_string())?;
+                cleared?;
             }
             Ok(())
         },
@@ -185,6 +191,9 @@ fn browser_preview_sync_mutation_failed<R: Runtime>(
 ) -> BrowserPreviewSyncError {
     let mut cleanup_errors = Vec::new();
     let surface_hidden = if let Some(webview) = app.get_webview(webview_label) {
+        if let Err(error) = clear_guest_selection(&webview) {
+            cleanup_errors.push(format!("guest selection cleanup failed: {error}"));
+        }
         match webview.hide() {
             Ok(()) => true,
             Err(error) => {
@@ -249,26 +258,37 @@ pub(crate) async fn sync<R: Runtime>(
     let position = browser_preview_position(bounds);
     let size = browser_preview_size(bounds);
     if let Some(webview) = app.get_webview(&webview_label) {
-        return replace_browser_preview_scope(&surface_id, scope_key, false, |_, scope_changed| {
-            let mutation = (|| -> Result<bool, String> {
-                if scope_changed && webview.url().map_err(|err| err.to_string())? != mount_url {
-                    clear_browser_preview_page_info_store(&surface_id)?;
-                    clear_browser_preview_selection_state(&surface_id)?;
+        return replace_browser_preview_scope(
+            &surface_id,
+            scope_key,
+            false,
+            |owner, scope_changed| {
+                let mutation = (|| -> Result<bool, String> {
+                    if scope_changed {
+                        clear_browser_preview_page_info_store(&surface_id)?;
+                        clear_browser_preview_selection_state(&surface_id)?;
+                        let bind = owner.guest_script(
+                            "window.__OPENCORVUS_PREVIEW_SELECTION__?.bindScope('__SCOPE_GENERATION__')",
+                        );
+                        webview.eval(bind).map_err(|err| err.to_string())?;
+                        if webview.url().map_err(|err| err.to_string())? != mount_url {
+                            webview
+                                .navigate(mount_url.clone())
+                                .map_err(|err| err.to_string())?;
+                        }
+                    }
                     webview
-                        .navigate(mount_url.clone())
+                        .set_position(position)
                         .map_err(|err| err.to_string())?;
-                }
-                webview
-                    .set_position(position)
-                    .map_err(|err| err.to_string())?;
-                webview.set_size(size).map_err(|err| err.to_string())?;
-                webview.show().map_err(|err| err.to_string())?;
-                Ok(true)
-            })();
-            mutation.map_err(|error| {
-                browser_preview_sync_mutation_failed(&app, &surface_id, &webview_label, error)
-            })
-        });
+                    webview.set_size(size).map_err(|err| err.to_string())?;
+                    webview.show().map_err(|err| err.to_string())?;
+                    Ok(true)
+                })();
+                mutation.map_err(|error| {
+                    browser_preview_sync_mutation_failed(&app, &surface_id, &webview_label, error)
+                })
+            },
+        );
     }
 
     let window = app.get_window("main").ok_or_else(|| {
@@ -283,10 +303,12 @@ pub(crate) async fn sync<R: Runtime>(
         &webview_label,
         tauri::WebviewUrl::External(mount_url),
     )
-    .initialization_script_for_all_frames(BROWSER_PREVIEW_SELECTION_RUNTIME)
     .on_navigation(|url| is_allowed_browser_preview_navigation_url(url))
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
-    replace_browser_preview_scope(&surface_id, scope_key, true, |_, _| {
+    replace_browser_preview_scope(&surface_id, scope_key, true, |owner, _| {
+        let builder = builder.initialization_script_for_all_frames(
+            owner.guest_script(BROWSER_PREVIEW_SELECTION_RUNTIME),
+        );
         let mutation = (|| -> Result<bool, String> {
             clear_browser_preview_page_info_store(&surface_id)?;
             clear_browser_preview_selection_state(&surface_id)?;
@@ -313,12 +335,14 @@ pub(crate) fn close<R: Runtime>(
     let state = browser_preview_scope_state(&surface_id)?;
     let mut state = state.lock().map_err(|err| err.to_string())?;
     require_browser_preview_scope_owner(&state, &scope_key)?;
+    let mut cleared = Ok(());
     let hidden = if let Some(webview) = app.get_webview(&webview_label) {
         // Reuse the single preview child webview across scope changes. Tauri's
         // `close()` removes the manager entry before native teardown finishes,
         // which can race a same-label `add_child(...)` and surface
         // "webview ... already exists" on fast reopen. Hiding keeps the label
         // stable and lets `sync` show/navigate/resize the same surface.
+        cleared = clear_guest_selection(&webview);
         webview.hide().map_err(|err| err.to_string())?;
         true
     } else {
@@ -328,6 +352,7 @@ pub(crate) fn close<R: Runtime>(
     clear_browser_preview_page_info_store(&surface_id)?;
     clear_browser_preview_selection_state(&surface_id)?;
     drop(state);
+    cleared?;
     Ok(hidden)
 }
 

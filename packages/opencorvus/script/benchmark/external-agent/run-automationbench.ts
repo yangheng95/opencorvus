@@ -1,3 +1,4 @@
+import { currentLeaseOwner, observeLeaseOwner } from "./lease-owner"
 import { queryAllFinalized } from "../../../src/storage/sqlite-statement"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -13,6 +14,7 @@ import { prepareTestProcessSupervisor } from "../../prepare-test-process-supervi
 import {
   EXTERNAL_BENCHMARK_SCHEMA_VERSION,
   acquireAutomationBenchTrialLease,
+  type AutomationBenchTrialLease,
   advanceBenchmarkActivityWindow,
   benchmarkActivitySignature,
   benchmarkSessionActivity,
@@ -79,16 +81,7 @@ async function within<T>(promise: Promise<T>, timeoutMs: number, label: string) 
   })
 }
 
-type ActiveLease = {
-  run_id: string
-  pid: number
-  case_id: string
-  profile: Profile
-  started_at: number
-  batch_run_id: string
-  batch_index: number
-  batch_plan_sha256: string
-}
+type ActiveLease = AutomationBenchTrialLease & ReturnType<typeof currentLeaseOwner>
 
 type Arguments = {
   profile: Profile
@@ -198,7 +191,7 @@ async function loadBatchAuthority(input: Arguments, frozenCase: FrozenCase) {
     output_root: string
     batch_plan: string
     batch_plan_sha256: string
-    coordinator_pid: number
+    coordinator: ReturnType<typeof currentLeaseOwner>
   }
   const plan = JSON.parse(bytes.toString("utf8")) as {
     launch_mode: string
@@ -226,7 +219,7 @@ async function loadBatchAuthority(input: Arguments, frozenCase: FrozenCase) {
     path.resolve(authorization.output_root) !== input.output ||
     path.resolve(authorization.batch_plan) !== input.batchPlan ||
     authorization.batch_plan_sha256 !== planSHA256 ||
-    !processIsAlive(authorization.coordinator_pid) ||
+    observeLeaseOwner(authorization.coordinator) !== "exact_live" ||
     plan.batch_run_id !== input.batchRunID ||
     plan.batch_index !== input.batchIndex ||
     frozenCase.batch_index !== input.batchIndex ||
@@ -321,15 +314,6 @@ async function verifySourceProjection(input: Arguments) {
 }
 
 
-function processIsAlive(pid: number) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 async function updateActiveLeases<T extends { active: ActiveLease[] }>(
   outputRoot: string,
   update: (active: ActiveLease[]) => T,
@@ -344,7 +328,7 @@ async function updateActiveLeases<T extends { active: ActiveLease[] }>(
   })
   try {
     const parsed = JSON.parse((await fs.readFile(statePath, "utf8")) || '{"active":[]}') as { active?: ActiveLease[] }
-    const live = (parsed.active ?? []).filter((lease) => processIsAlive(lease.pid))
+    const live = (parsed.active ?? []).filter((lease) => observeLeaseOwner(lease) !== "dead_or_reused")
     const next = update(live)
     await fs.writeFile(statePath, JSON.stringify({ schema_version: 1, active: next.active }, null, 2) + "\n", "utf8")
     return next
@@ -1430,7 +1414,7 @@ try {
       active,
       candidate: {
         run_id: runID,
-        pid: process.pid,
+        ...currentLeaseOwner(),
         case_id: caseID,
         profile: arguments_.profile,
         started_at: startedAt,
@@ -2281,7 +2265,7 @@ try {
   if (leaseAcquired) {
     try {
       await updateActiveLeases(arguments_.output, (active) => ({
-        active: active.filter((lease) => lease.run_id !== runID),
+        active: active.filter((lease) => lease.run_id !== runID || lease.occurrenceID !== currentLeaseOwner().occurrenceID),
       }))
     } catch (error) {
       failures.push(error)

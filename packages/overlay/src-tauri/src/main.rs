@@ -32,7 +32,6 @@ use crate::{
     icons::set_window_icon,
     lifecycle::restart_from_tray,
     menus::build_tray,
-    os::{resolve_unique_download_path, sanitize_download_filename},
     paths::{ensure_private_dir, overlay_runtime_paths},
     settings::{load_overlay_settings, overlay_settings_path},
     supervisor::{stop_server, Server},
@@ -42,7 +41,6 @@ use crate::{
         overlay_main_window_placement, OVERLAY_STARTUP_SURFACE_DARK, OVERLAY_STARTUP_SURFACE_LIGHT,
     },
 };
-use std::fs;
 #[cfg(target_os = "macos")]
 use tauri::Emitter;
 use tauri::Manager;
@@ -199,28 +197,7 @@ fn main() {
                 .inner_size(placement.size.width, placement.size.height)
                 .position(placement.position.x, placement.position.y)
                 .data_directory(runtime_paths.webview_dir)
-                .on_download(|webview, event| {
-                    if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
-                        let suggested = destination
-                            .file_name()
-                            .and_then(|name| name.to_str())
-                            .unwrap_or("download");
-                        let safe_name = sanitize_download_filename(suggested);
-                        let downloads = match webview.app_handle().path().download_dir() {
-                            Ok(path) => path,
-                            Err(error) => {
-                                eprintln!("overlay: [download_directory_unavailable] {error}");
-                                return false;
-                            }
-                        };
-                        if let Err(error) = fs::create_dir_all(&downloads) {
-                            eprintln!("overlay: [download_directory_failed] {error}");
-                            return false;
-                        }
-                        *destination = resolve_unique_download_path(&downloads, &safe_name);
-                    }
-                    true
-                })
+                .on_download(os::handle_download)
                 .build()?;
             // bundle.icon applies to packaged apps; set the runtime icon as well
             // so development builds use the same native taskbar/Alt+Tab identity.

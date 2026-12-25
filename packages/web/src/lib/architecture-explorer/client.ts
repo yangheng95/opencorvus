@@ -227,7 +227,7 @@ function initArchitectureExplorer(root: HTMLElement): void {
       card.style.setProperty("--domain-color", domain.color)
       card.dataset.match = isMatch ? "true" : "false"
       card.dataset.selected = domain.id === activeDomainID ? "true" : "false"
-      if (!focused.has(domain.id)) card.style.opacity = search.length > 0 && isMatch ? "0.72" : "0.46"
+      card.dataset.focused = String(focused.has(domain.id))
 
       const select = control("oc-arch-domain-select", domain.id)
       select.dataset.domainId = domain.id

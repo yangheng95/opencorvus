@@ -535,7 +535,10 @@ removals supersede the removed identity, and a complete Task-root Message move
 supersedes its source and destination copies. This avoids replaying historical
 empty text over an already hydrated body. Connected subscribers still receive
 every original live event. Compaction does not advance the retention floor;
-the existing expiration, terminal retirement and epoch rules remain authoritative.
+expiry and settlement do. Reopenable `task.settled` and `task.stop.settled`
+trim replay payloads and advance the floor while preserving the live sequence
+in the same epoch. Only irreversible `task.deleted` retires all process-local
+replay identity for that Task, including its sequence and retention floor.
 
 A zero Task live sequence paired with its snapshot's known epoch is a resume
 cursor, including before the first live event. Retention expiry applies to that

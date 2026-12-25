@@ -102,6 +102,10 @@ export function isHttpBrowserPreviewUrl(value: unknown): value is string {
   if (!isNonBlankString(value)) return false
   try {
     const url = new URL(value)
+    const host = url.hostname.toLowerCase().replace(/\.+$/, "")
+    if (["tauri.localhost", "ipc.localhost"].some((internal) => host === internal || host.endsWith("." + internal))) {
+      return false
+    }
     return url.protocol === "http:" || url.protocol === "https:"
   } catch {
     return false

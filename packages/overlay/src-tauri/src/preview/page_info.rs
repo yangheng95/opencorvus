@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, Runtime};
 const BROWSER_PREVIEW_PAGE_INFO_SCRIPT: &str = r#"(function () {
   try {
     var runtime = window.__OPENCORVUS_PREVIEW_SELECTION__;
+    if (runtime) runtime.bindScope("__SCOPE_GENERATION__");
     var annotationRequested = !!(runtime && typeof runtime.takeContextRequest === "function" && runtime.takeContextRequest());
     var interactionReady = !!(runtime && typeof runtime.interactionReady === "function" && runtime.interactionReady());
     return JSON.stringify({ kind: "page", url: location.href, title: document.title || "", annotationRequested: annotationRequested, interactionReady: interactionReady });
@@ -142,8 +143,9 @@ pub(crate) fn current_page<R: Runtime>(
         if let Some(owner) = request_owner {
             let callback_owner = owner.clone();
             let callback_store = std::sync::Arc::downgrade(&page_info_store);
-            if let Err(error) =
-                webview.eval_with_callback(BROWSER_PREVIEW_PAGE_INFO_SCRIPT, move |raw| {
+            if let Err(error) = webview.eval_with_callback(
+                scope.guest_script(BROWSER_PREVIEW_PAGE_INFO_SCRIPT),
+                move |raw| {
                     let Some(callback_store) = callback_store.upgrade() else {
                         return;
                     };
@@ -152,8 +154,8 @@ pub(crate) fn current_page<R: Runtime>(
                     {
                         eprintln!("browser preview page callback store failed: {error}");
                     }
-                })
-            {
+                },
+            ) {
                 return browser_preview_callback_start_failed(
                     &page_info_store,
                     &owner,

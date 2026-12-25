@@ -1,8 +1,8 @@
 use super::handles::Handle;
-use super::identity::process_instance_id;
+use super::identity::{process_instance_id, ProcessIdentity};
 use super::protocol::{Request, READY_PROTOCOL};
 use super::supervise::run_request;
-use super::tree::terminate_process_tree;
+use super::tree::{terminate_process_tree, CleanupError};
 use std::ptr::null_mut;
 use std::{env, fs};
 use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
@@ -99,9 +99,23 @@ pub fn main() {
                     std::process::exit(2);
                 }
             };
-            match terminate_process_tree(pid) {
+            let Some(creation_time) = args
+                .next()
+                .filter(|arg| arg == "--creation-time")
+                .and_then(|_| args.next())
+                .and_then(|arg| arg.parse::<u64>().ok())
+                .filter(|ticks| *ticks > 0 && args.next().is_none())
+            else {
+                eprintln!("--kill-tree requires --creation-time <ticks>");
+                std::process::exit(2);
+            };
+            match terminate_process_tree(ProcessIdentity { pid, creation_time }) {
                 Ok(()) => std::process::exit(0),
-                Err(err) => {
+                Err(CleanupError::OwnerIdentityMismatch) => {
+                    eprintln!("owner_identity_mismatch");
+                    std::process::exit(126);
+                }
+                Err(CleanupError::Unresolved(err)) => {
                     eprintln!("opencorvus process tree cleanup failed: {err}");
                     std::process::exit(125);
                 }
@@ -109,7 +123,7 @@ pub fn main() {
         }
         _ => {
             eprintln!(
-                "usage: opencorvus-process-supervisor --version | --request <json> | --process-instance-id <pid> | --kill-tree <pid>"
+                "usage: opencorvus-process-supervisor --version | --request <json> | --process-instance-id <pid> | --kill-tree <pid> --creation-time <ticks>"
             );
             std::process::exit(2);
         }

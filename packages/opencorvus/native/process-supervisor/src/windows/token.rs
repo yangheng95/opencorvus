@@ -4,10 +4,10 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
 use windows_sys::Win32::Security::{
-    AllocateAndInitializeSid, CreateRestrictedToken, FreeSid, GetLengthSid, SetTokenInformation,
-    TokenIntegrityLevel, DISABLE_MAX_PRIVILEGE, PSID, SID_AND_ATTRIBUTES, SID_IDENTIFIER_AUTHORITY,
-    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL,
-    TOKEN_QUERY,
+    AllocateAndInitializeSid, CreateRestrictedToken, FreeSid, GetLengthSid, GetTokenInformation,
+    SetTokenInformation, TokenIntegrityLevel, TokenRestrictedSids, DISABLE_MAX_PRIVILEGE, PSID,
+    SID_AND_ATTRIBUTES, SID_IDENTIFIER_AUTHORITY, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY,
+    TOKEN_DUPLICATE, TOKEN_GROUPS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -29,6 +29,54 @@ pub(super) fn create_sandbox_token(profile: SandboxProfile) -> Result<Handle, St
     }
     let base_token = Handle(base_token);
 
+    // A supervisor may itself run with restricting SIDs. A nested filter
+    // intersects the two lists. Preserve the parent's complete restriction
+    // set and continue to disable privileges for both sandbox profiles.
+    let mut bytes = 0;
+    unsafe {
+        GetTokenInformation(base_token.0, TokenRestrictedSids, null_mut(), 0, &mut bytes);
+    }
+    if bytes < std::mem::size_of::<u32>() as u32 {
+        return Err(format!(
+            "Cannot size TokenRestrictedSids (win32={})",
+            unsafe { GetLastError() }
+        ));
+    }
+    let mut storage = vec![0usize; (bytes as usize).div_ceil(std::mem::size_of::<usize>())];
+    let groups = storage.as_mut_ptr().cast::<TOKEN_GROUPS>();
+    if unsafe {
+        GetTokenInformation(
+            base_token.0,
+            TokenRestrictedSids,
+            groups.cast(),
+            bytes,
+            &mut bytes,
+        )
+    } == 0
+    {
+        return Err(format!(
+            "Cannot read TokenRestrictedSids (win32={})",
+            unsafe { GetLastError() }
+        ));
+    }
+    let count = unsafe { (*groups).GroupCount };
+    let sids = if count == 0 {
+        null()
+    } else {
+        if (bytes as usize)
+            < std::mem::offset_of!(TOKEN_GROUPS, Groups)
+                + count as usize * std::mem::size_of::<SID_AND_ATTRIBUTES>()
+        {
+            return Err("Truncated TokenRestrictedSids information".into());
+        }
+        // CreateRestrictedToken requires zero Attributes for SidsToRestrict.
+        let first =
+            unsafe { std::ptr::addr_of_mut!((*groups).Groups).cast::<SID_AND_ATTRIBUTES>() };
+        for group in unsafe { std::slice::from_raw_parts_mut(first, count as usize) } {
+            group.Attributes = 0;
+        }
+        first.cast_const()
+    };
     let mut restricted_token: HANDLE = null_mut();
     let created = unsafe {
         CreateRestrictedToken(
@@ -38,8 +86,8 @@ pub(super) fn create_sandbox_token(profile: SandboxProfile) -> Result<Handle, St
             null(),
             0,
             null(),
-            0,
-            null(),
+            count,
+            sids,
             &mut restricted_token,
         )
     };

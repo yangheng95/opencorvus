@@ -145,7 +145,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 3 版**对 `session_prompt_owner` 原表增加 `inbox_wake_seq`。该列仅标记当前持有代次获准唤醒时的队列序号，不改变持有代次或进程身份。历史行和普通持有者从 0 开始。由明确唤醒启动的队列执行者在取得持有权时登记本次请求的队列序号，旧代次的序号不继承。旧输入与事件原样保留。第 1 版基线不含该列，新库和升级共用同一增量语句。
 - **OCV2 第 4 版**对 `session_prompt_owner` 增加 `inbox_closing`。旧行默认未关闭，既有游标、进程身份和消息保留。关闭时将该代次的旧唤醒序号清零，关闭后的显式请求仍写入原列。按代次删除持有者并同时读出关闭状态和序号，避免先读后删漏掉其他进程已提交的请求。
 - **旧纪元归档重建**。仅当 `application_id = 0` 且存在用户对象或 `user_version > 0` 时识别为旧库。文件库在独占保护下先发布可独立读取的 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`，重新进入写事务核验版本，再按当前 `SCHEMA_DDL` 原地重建。旧行保留在归档中，新库从空数据开始。重建回执记录 `action: "rebuilt"`、`legacyVersion` 和 `backupPath`。已有 `OCV2` 业务行随版本增量迁移。未知纪元、缺少基线或版本超前时返回明确错误并保留原库。
-- **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts`、`conversation_user_fts` 与 `memory_rollout_fts` 及其相关触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
+- **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）** 统一声明 `memory_fts`、`conversation_user_fts`、`memory_rollout_fts` 及关联触发器的归属。`database_derived_index.definition_version` 记录定义版本。协调同时检查物理虚拟表与定义记录，缺表或记录缺失、过期时从权威行回填。与受管名称冲突的普通表属于权威漂移，禁止覆盖。
 
 - **OCV2 第 6 版**增加部分表达式索引 `permission_auto_reply_idx`，仅收录 `permission.replied` 中 `autoReply` 为布尔真的发布。任务交互按项目和请求编号查找来源，再核对会话、决定与操作方。历史授权、发布内容和交互编号均原样保留。新建与升级使用同一条建索引语句。
 - **OCV2 第 7 版**为 `session_inbox_item` 追加可空文本列 `variant`，保存用户指定的模型变体。原有记录保留空值，按准入时的默认规则处理。模型标识和变体可以分别省略，队列事件及历史消息保持原样。
@@ -176,11 +176,13 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - `rsi_operation` 按作用域和幂等键唯一。每次模型调用由 `rsi_budget_reservation` 按准入日记录整数微美元，`rsi_usage_link` 唯一关联 `provider_usage_event`。旧日支出转为期初余额，旧预留转为待确认金额。每个激活与执行轮次的健康结果保存在 `rsi_runtime_health_event`。审计正文仅存在 `rsi_audit_log`，`rsi_event` 提供自增顺序与操作关联。历史审计在迁移时按时间及编号确定初始序号，读取一律按事件序号翻页。
 - **OCV2 第 19 版**追加可空的 `project.replay_run_id` 外键。仅当历史回放会话、运行、计划、工作树及独占关系一致时补录。启动、配置更新和普通列表只枚举正式项目。回放结束保留指向运行的证据，物化目录由运行所有者释放。
 - **OCV2 第 21 版**只修正历史文件资格。已合格样本的校准运行若有同一回放项目的 `QuestionUnavailableError` 工具失败回执，将该修订转为隔离状态。原提问、产物、操作结论、运行与用量记录保留。未提供该回执的样本保持原状态。
-- **OCV2 第 22 版**在 `storage/migrations/rsi-conversation-v22.ts` 中新增 `rsi_conversation_message` 表及按 `(correlation_id, seq)`、`(scope_key, time_created)` 与 `(operation_id, seq)` 组织的索引，持久化同一 `correlation_id` 关联下网关进化流水线的真实参与者消息（用户确认/补充说明、自动巡检触发、网关分析 `curator`、方案提案 `proposer`、技能沉淀 `crystallizer`、真实只读检查 `tool_call`、回放评测 `evaluation`、独立审核 `critic` 与网关结果 `outcome`），支持实时流式增量更新与历史审计回溯；新建库与存量 `OCV2` 升级共用同一增量 DDL，原有表与数据原样保留，超过 180 天的终态历史对话记录由 RSI 留存维护按有限批次清理。
+- **OCV2 第 22 版**在 `storage/migrations/rsi-conversation-v22.ts` 中新增 `rsi_conversation_message` 表及按 `(correlation_id, seq)`、`(scope_key, time_updated)` 组织的索引，持久化同一 `correlation_id` 关联下网关进化流水线的真实参与者消息（用户确认/补充说明、自动巡检触发、网关分析 `curator`、方案提案 `proposer`、技能沉淀 `crystallizer`、真实只读检查 `tool_call`、回放评测 `evaluation`、独立审核 `critic` 与网关结果 `outcome`），支持实时流式增量更新与历史审计回溯；新建库与存量 `OCV2` 升级共用同一增量 DDL，原有表与数据原样保留，超过 180 天的终态历史对话记录由 RSI 留存维护按有限批次清理。
 
 - **OCV2 第 23 版**在 `interactive_artifact` 增加可空的 `mcp_tool_call_id`。部分唯一索引 `interactive_artifact_mcp_call_idx` 仅约束调用编号非空的 `(message_id, mcp_tool_call_id)`。模型上下文协议（Model Context Protocol，MCP）应用首次发布时与显示 Part 同事务落库，重入时核对服务器、工具定义、授权和资源身份。工具结算与产物终态同事务提交，已确认终态不可逆。复制和 Rollout 重放保留调用编号，历史空值保持原样。升级在备份后删除已停用的 `memory_embedding` 表，保留 `memory_file`、`memory_chunk` 正文和 `memory_fts` 全文索引。第 1 版历史表和索引定义已独立冻结。
-- **OCV2 第 25 版**由 `packages/opencorvus/src/storage/migrations/incident-index-v25.ts` 新建 `engine_artifact_incident_idx`。仅对基础设施事件按任务、时间、标识和裁剪后的载荷建立 SQLite 表达式索引。建库和自动升级使用同一定义。SQLite 在写入、更新和删除事务内维护索引。看板直接读取这份投影，原始载荷和证据身份保留在产物表。已有数据库首次升级会执行备份和索引构建。
 - **OCV2 第 24 版**由 `packages/opencorvus/src/storage/migrations/channel-delivery-v24.ts` 新建 `channel_delivery`，持久化每条渠道消息的分片和服务商回执。第 23 版及更早的已接收结果没有发送回执，迁移保留原记录，不据此补发。
+- **OCV2 第 25 版**由 `packages/opencorvus/src/storage/migrations/incident-index-v25.ts` 新建 `engine_artifact_incident_idx`。仅对基础设施事件按任务、时间、标识和裁剪后的载荷建立 SQLite 表达式索引。建库和自动升级使用同一定义。SQLite 在写入、更新和删除事务内维护索引。看板直接读取这份投影，原始载荷和证据身份保留在产物表。已有数据库首次升级会执行备份和索引构建。
+- **OCV2 第 26 版**（`rsi-convergence-scalability-v26.ts`）新增 `rsi_budget_resolution`，按 `(call_id, kind)` 唯一记录不确定费用结算和超支确认。另建范围、排队运行、方案成员修订和操作读取索引。
+- **OCV2 第 27 版**（`rsi-receipts-v27.ts`）增加可空外键 `rsi_budget_resolution.priced_usage_id`，仅回填归属、服务商、模型和计价身份唯一匹配的历史系统回执。非空身份由部分唯一索引约束。插入触发器核对预留调用的操作范围、重复结算、既有用量关联和价格证据，更新与删除触发器保证记录只能追加。`rsi_conversation_revision` 按 `correlation_id` 汇总历史消息和非 `observe`、非 `import` 操作，后续由相应插入、更新触发器递增。
   - 每个索引都以 `(project_id, project_generation)` 开头，隔离同一项目的不同代次。`channel_delivery_identity` 在此范围内以 `(occurrence, result_id, platform, channel, thread, ordinal)` 唯一标识一次执行结果的一个分片。`channel_delivery_pending` 按平台、状态和行号查找待处理项，`channel_delivery_order` 按平台、渠道、线程和行号维护顺序，`channel_delivery_reply` 按平台、渠道和服务商消息标识定位回复。
   - `pending` 尚无发送尝试和回执，`ambiguous` 已记录 `attempt`、尚无回执，`confirmed` 同时持有 `attempt` 与 `receipt`。仅已确认分片可记录可选的 `provider_id`。发送结果不明的分片与尚未尝试的分片必须分开处理。
 - 第三阶段沿用第 18 版。元评测的两个后继代际由同一操作下的 `purpose=meta` 计划及冻结家族区分。行为精英档案根据完整计划、激活和逐调用费用派生。客户端以数据库实例、主体及订阅范围隔离 IndexedDB 收件箱，事务同时保存通知与扫描位置。它不决定部署状态。
@@ -218,7 +220,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 命令行、服务及子执行进程经 `Database.Client` 在业务访问和恢复前进入同一个迁移器。
 生产开库以 `skipRegistryReplay` 跳过历史重放，仍检查注册表连续性、基线、准备步骤和实库结构。
 进程内只缓存一份当前建库语句解析出的目标对象和结构。检查器 `check:database-migrations`
-在内存中从第 1 版逐步重放至当前版本（第 26 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
+在内存中从第 1 版逐步重放至当前版本（第 27 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
 另从第 20 版移除全部可协调对象，再走生产升级路径，验证结构收敛和 SQLite 完整性。
 
 `OCV2` 文件升级和旧纪元文件重建共用锁保护。将 `busy_timeout` 临时提高到至少 15 秒，
@@ -242,10 +244,9 @@ fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不
 
 每版可用同步函数转换明确的数据语义，再按目标 schema 更新表、索引、视图和触发器。
 表重建显式复制共同列和 rowid，新增列使用声明的默认值；字段移除、改名、类型或虚拟表
-变化需要显式语义转换，不能猜测丢弃。待升级链完成后（同版本开库也执行以下检查），先按定义版本
-协调第五代全文检索（Full-Text Search 5，FTS5）索引，再核对表、列、约束、唯一索引和隐式索引。
-权威结构漂移返回 `SCHEMA_MIGRATION_REQUIRED` 并回滚。只有权威结构一致时，才依次移除受影响的
-触发器、视图、显式非唯一索引，按相反顺序补建目标声明，包括随视图删除的关联触发器。
+变化需要显式语义转换，不能猜测丢弃。待升级链完成后（同版本开库也执行以下检查），先核对权威表、列、约束、唯一索引、隐式索引及受管虚拟表归属。
+权威结构漂移返回 `SCHEMA_MIGRATION_REQUIRED` 并回滚。校验通过后移除需替换的声明式触发器、视图与显式非唯一索引，
+再协调第五代全文检索（Full-Text Search 5，FTS5）索引，随后按依赖顺序安装目标声明，包括随视图删除的关联触发器。
 最终逐项检查所有对象。整条待升级链、最终 schema、外键与当前业务完整性
 校验处于同一事务，完成后提交版本。失败回滚并保留备份路径；进程中断由 SQLite 恢复
 最后已提交状态，再次开库重试。所有保护路径恢复原 `busy_timeout`、`foreign_keys` 和 NORMAL locking mode，
@@ -255,9 +256,10 @@ fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不
 `opencorvus db doctor [--json]` 只读诊断，不进入迁移器。WAL 库在私有临时目录检查主文件和已提交日志，
 复制期间源文件变化时提示重试。报告包含路径、文件大小、纪元、版本、日志模式、备份统计和双语建议，
 当前版本另列权威漂移、声明式漂移和过期全文索引。状态为 `missing`、`healthy`、`upgrade_available`、
-`reconcilable_drift`、`legacy_rebuild_available`、`version_ahead`、`authoritative_drift` 或
+`reconcilable_drift`、`legacy_rebuild_available`、`version_ahead`、`authoritative_drift`、`integrity_error` 或
 `locked_or_unreadable`。`opencorvus db repair [--rebuild-fts] [--json]` 走正式开库路径并返回同一迁移回执，
-显式指定 `--rebuild-fts` 时另行重建全部全文索引并列出结果。
+`--rebuild-fts` 经 `Database.prepareClient` 在开库事务内、最终结构校验前强制重建全部受管索引，结果见 `rebuiltDerivedIndexes`。
+诊断与修复使用相同的物理归属规则。仅重建同版本索引不产生升级备份。
 
 桌面端以 `<occurrenceID>.startup.json` 第 1 版回执绑定本次启动。后端通过临时文件原子替换发布
 `outcome: "starting"`、阶段、`updatedAtMs` 及适用的 `fromVersion`、`toVersion`、`currentVersion`。
@@ -275,9 +277,12 @@ fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不
 
 备份目录入口只打开数据目录内经规范化的子目录。未指定路径时优先打开 `migration-backups`，
 缺失时打开数据目录。只有迁移受阻或数据库读写故障可由用户二次确认归档。桌面端串行取得启动和操作锁，
-核对启动轮次并确认托管后端已停止，逐个将现有的 `opencorvus.db`、`-wal`、`-shm` 原样重命名到
-私有的 `recovery-backups/opencorvus.db.archived.<unix_ms>/`，同毫秒冲突时追加序号。
-移动失败时逆序回迁已移动的文件，回迁受阻时保留文件并报告位置。归档成功返回 `archiveDir` 和
+核对启动轮次并确认托管后端已停止，再取得 `recovery-backups/opencorvus.db.maintenance.lock` 跨进程归档锁。
+另在移动前取得数据库文件的实际排他访问权，遇到占用报告 `database_ownership_conflict`。归档清单包括现有的
+`opencorvus.db`、`opencorvus.db-wal`、`opencorvus.db-shm` 和 `opencorvus.db-journal`。先移附属文件，最后移主文件。
+`recovery-backups/pending.json` 逐次记录启动轮次、目标目录、清单与已移动项。中断后再次归档会核对两端文件，
+遇到重名、文件身份、修改时间、大小或清单变化时停止。存在未完成回执时，桌面启动报告 `DATABASE_ARCHIVE_PENDING`，需再次确认归档。成功后将回执移入 `opencorvus.db.archived.<unix_ms>/receipt.json`。同毫秒冲突时目录追加序号。
+归档成功返回 `archiveDir` 和
 `movedFiles` 后再发起新一轮启动。归档操作不删除数据库文件。
 
 > 本文下方沿用的版本 2 至 21 编号指引入 `OCV2` 前的历史变更。当前纪元的第 2 版仅增加执行编号索引，实际升级顺序以 `src/storage/migrations/index.ts` 为准。

@@ -31,7 +31,7 @@ use std::{
     fs,
     net::TcpListener,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::Mutex,
     thread,
     time::{Duration, Instant},
@@ -226,12 +226,11 @@ pub(crate) fn with_live_child(
     let mut occurrence =
         prepare_managed_process_occurrence(root.path(), port, Path::new("sort"), root.path())
             .unwrap();
-    let (stdout, stderr) = sidecar_stdio_targets(&occurrence.sidecar_log_path).unwrap();
+    let log_target = sidecar_stdio_targets(&occurrence.sidecar_log_path).unwrap();
     // sort waits for end of input, giving the test a real owned process without a timer.
-    let mut command = Command::new("sort");
+    let mut command = Command::new(if cfg!(windows) { "sort.exe" } else { "sort" });
 
-    let mut child =
-        Sidecar::spawn(command.stdin(Stdio::piped()).stdout(stdout).stderr(stderr)).unwrap();
+    let mut child = Sidecar::spawn(&mut command, Some(log_target), true).unwrap();
     child.start().unwrap();
     let pid = child.child.id();
     occurrence.pid = Some(pid);
@@ -433,7 +432,7 @@ fn migration_heartbeats_extend_readiness_and_report_localized_steps_until_listen
 fn configured_startup_forwards_health_progress_in_the_saved_locale() {
     use crate::{
         lifecycle::start_configured_server_with_progress, payload::embedded_payload_total_bytes,
-        settings::tests::overlay_test_settings,
+        settings::settings_tests::overlay_test_settings,
     };
     let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
     with_live_child(
@@ -626,7 +625,11 @@ fn startup_receipts_carry_database_failures_through_outcome_and_terminal_progres
         ("SQLITE_CANTOPEN", DatabaseCorrupt, "databaseCorrupt"),
         ("SQLITE_CANTOPEN_ISDIR", DatabaseCorrupt, "databaseCorrupt"),
         ("SQLITE_READONLY", DatabaseCorrupt, "databaseCorrupt"),
-        ("SQLITE_READONLY_DBMOVED", DatabaseCorrupt, "databaseCorrupt"),
+        (
+            "SQLITE_READONLY_DBMOVED",
+            DatabaseCorrupt,
+            "databaseCorrupt",
+        ),
         ("SQLITE_FULL", DatabaseCorrupt, "databaseCorrupt"),
         ("UNCLASSIFIED", Other, "other"),
     ] {
@@ -724,11 +727,9 @@ fn managed_backend_process_observation_returns_terminal_exit_evidence() {
         .expect("captured startup output should be written");
 
     let mut child = Sidecar::spawn(
-        Command::new(std::env::current_exe().unwrap())
-            .arg("--help")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null()),
+        Command::new(std::env::current_exe().unwrap()).arg("--help"),
+        None,
+        false,
     )
     .unwrap();
     child.start().unwrap();
@@ -995,4 +996,38 @@ fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
             exit.join().unwrap();
         },
     );
+}
+
+#[test]
+fn malformed_shutdown_retains_only_evidence_and_retries_original_exit() {
+    with_live_child(43317, |server, _, launch| {
+        fs::write(&launch.shutdown_request_path, "{").unwrap();
+        exit_live_child(server);
+        let ManagedBackendProcessObservation::Terminal(failure) = observe_server_process(server)
+        else {
+            panic!("expected terminal observation")
+        };
+        assert!(failure.message.contains("terminal_evidence_pending"));
+        let lease_path = launch
+            .sidecar_log_path
+            .parent()
+            .unwrap()
+            .join(".opencorvus-sidecar-leases/sidecar-test.lock");
+        let lease = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(lease_path)
+            .unwrap();
+        lease
+            .try_lock()
+            .expect("retired payload admits an exclusive lease");
+        fs::remove_file(&launch.shutdown_request_path).unwrap();
+        assert!(matches!(
+            observe_server_process(server),
+            ManagedBackendProcessObservation::Inactive
+        ));
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+        assert_eq!(receipt["state"], "early_exit");
+    })
 }

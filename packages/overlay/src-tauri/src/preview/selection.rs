@@ -334,23 +334,8 @@ fn browser_preview_selection_set_enabled_script(
     enabled: bool,
     presentation: Option<&BrowserPreviewSelectionPresentation>,
 ) -> Result<String, String> {
-    let presentation_json = presentation
-        .map(|value| serde_json::to_string(value).map_err(|err| err.to_string()))
-        .transpose()?;
-    if enabled {
-        let presentation_json = presentation_json.ok_or_else(|| {
-            "browser preview selection presentation is required when enabling selection".to_string()
-        })?;
-        Ok(format!(
-            "window.__OPENCORVUS_PREVIEW_SELECTION__ && window.__OPENCORVUS_PREVIEW_SELECTION__.setEnabled(true, {presentation_json});"
-        ))
-    } else if let Some(presentation_json) = presentation_json {
-        Ok(format!(
-            "window.__OPENCORVUS_PREVIEW_SELECTION__ && window.__OPENCORVUS_PREVIEW_SELECTION__.setEnabled(false, {presentation_json});"
-        ))
-    } else {
-        Ok("window.__OPENCORVUS_PREVIEW_SELECTION__ && window.__OPENCORVUS_PREVIEW_SELECTION__.setEnabled(false);".to_string())
-    }
+    let presentation_json = serde_json::to_string(&presentation).map_err(|err| err.to_string())?;
+    Ok(format!("window.__OPENCORVUS_PREVIEW_SELECTION__?.setEnabled('__SCOPE_GENERATION__', {enabled}, {presentation_json});"))
 }
 
 pub(super) fn clear_browser_preview_selection_state(surface_id: &str) -> Result<(), String> {
@@ -416,7 +401,7 @@ pub(crate) fn selection_set_enabled<R: Runtime>(
             None
         };
         let script = browser_preview_selection_set_enabled_script(enabled, presentation.as_ref())?;
-        if let Err(error) = webview.eval(script) {
+        if let Err(error) = webview.eval(scope.guest_script(&script)) {
             if let Some(owner) = owner.as_ref() {
                 invalidate_browser_preview_selection_owner(&surface_id, owner)?;
             }
@@ -427,7 +412,7 @@ pub(crate) fn selection_set_enabled<R: Runtime>(
 }
 
 // Deserialization mirror of the guest runtime's published selection payload
-// (`window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__`). The host reads this global
+// in a generation-bound slot. The host reads it
 // via `eval_with_callback` while the overlay is polling for completion.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -443,18 +428,12 @@ enum GuestSelectionPayload {
     },
 }
 
-// Read and clear the guest global that stores the latest selection/cancel. The
+// Read and clear the generation-bound guest slot that stores the latest selection/cancel. The
 // expression always returns one JSON document as a string, which wry serializes
 // into the callback as a JSON string. This is the sole callback wire format.
 const BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT: &str = r#"(function () {
   try {
-    var value = window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__;
-    window.__OPENCORVUS_PREVIEW_SELECTION_RESULT__ = null;
-    if (value == null || value === "") return JSON.stringify({ kind: "waiting" });
-    if (typeof value !== "string") {
-      return JSON.stringify({ kind: "error", message: "guest selection result must be a JSON string" });
-    }
-    return value;
+    return window.__OPENCORVUS_PREVIEW_SELECTION__?.drain("__SCOPE_GENERATION__") ?? JSON.stringify({ kind: "waiting" });
   } catch (err) {
     return JSON.stringify({ kind: "error", message: String(err && err.message ? err.message : err) });
   }
@@ -504,7 +483,7 @@ fn store_guest_selection_payload(
 
 // Pull-and-clear the latest guest selection state. The overlay polls this after
 // entering selection mode; returns None while the guest comment panel remains
-// open. A host-side pull reads the guest global via `eval_with_callback`; its
+// open. A host-side pull reads the guest slot via `eval_with_callback`; its
 // callback populates the store for the next poll.
 pub(crate) fn selection_take<R: Runtime>(
     app: AppHandle<R>,
@@ -535,8 +514,9 @@ pub(crate) fn selection_take<R: Runtime>(
         if let Some(owner) = request_owner {
             let callback_owner = owner.clone();
             let callback_state = std::sync::Arc::downgrade(&selection_state);
-            if let Err(error) =
-                webview.eval_with_callback(BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT, move |raw| {
+            if let Err(error) = webview.eval_with_callback(
+                scope.guest_script(BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT),
+                move |raw| {
                     let Some(callback_state) = callback_state.upgrade() else {
                         return;
                     };
@@ -545,8 +525,8 @@ pub(crate) fn selection_take<R: Runtime>(
                     {
                         eprintln!("browser preview selection callback store failed: {error}");
                     }
-                })
-            {
+                },
+            ) {
                 let mut state = selection_state.lock().map_err(|err| err.to_string())?;
                 state.callbacks.cancel(&owner);
                 return Err(error.to_string());

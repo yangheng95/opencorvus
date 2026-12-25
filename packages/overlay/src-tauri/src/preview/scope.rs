@@ -27,6 +27,13 @@ pub(super) struct BrowserPreviewScopeOwner {
     pub(super) generation: u64,
 }
 
+impl BrowserPreviewScopeOwner {
+    pub(super) fn guest_script(&self, template: &str) -> String {
+        // u64 generations cross the JavaScript boundary as decimal strings.
+        template.replace("__SCOPE_GENERATION__", &self.generation.to_string())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct BrowserPreviewScopeState {
     pub(super) active: Option<BrowserPreviewScopeOwner>,

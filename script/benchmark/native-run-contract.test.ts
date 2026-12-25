@@ -8,6 +8,9 @@ import {
   auditNativeTerminalEnvelope,
   awaitNativeOperation,
   nativeStreamEvidence,
+  readNativeTerminal,
+  nativeInputEnvelope,
+  type NativeCase,
   parseNativeCaseIndexes,
   requireScorableNativeCompletion,
 } from "./native-run-contract"
@@ -37,12 +40,49 @@ test("normal operation and natural completion enter official scoring", async () 
 })
 
 test("transport headers use the existing provider redaction contract", () => {
-  const evidence = nativeStreamEvidence({ type: "finish-step", response: { headers: {
-    "set-cookie": "session=test-value", "content-type": "text/event-stream",
-  } } }, ProviderError.redactSensitiveProviderHeaders)
-  expect(evidence).toEqual({ type: "finish-step", response: { headers: {
-    "set-cookie": "<redacted>", "content-type": "text/event-stream",
-  } } })
+  const step = {
+    type: "finish-step" as const,
+    finishReason: "stop" as const,
+    rawFinishReason: "stop",
+    providerMetadata: undefined,
+    usage: {
+      inputTokens: 4,
+      outputTokens: 1,
+      totalTokens: 5,
+      inputTokenDetails: { noCacheTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      outputTokenDetails: { textTokens: 1, reasoningTokens: 0 },
+    },
+    performance: {
+      effectiveOutputTokensPerSecond: 1,
+      effectiveTotalTokensPerSecond: 5,
+      outputTokensPerSecond: 1,
+      inputTokensPerSecond: 4,
+      stepTimeMs: 1000,
+      responseTimeMs: 1000,
+      timeToFirstOutputMs: 100,
+      toolExecutionMs: {},
+    },
+    response: {
+      id: "step-1",
+      timestamp: new Date(0),
+      modelId: "test",
+      headers: {
+        "set-cookie": "session=test-value",
+        "content-type": "text/event-stream",
+      },
+    },
+  }
+  const evidence = nativeStreamEvidence(step, ProviderError.redactSensitiveProviderHeaders)
+  expect(evidence).toEqual({
+    ...step,
+    response: {
+      ...step.response,
+      headers: {
+        "set-cookie": "<redacted>",
+        "content-type": "text/event-stream",
+      },
+    },
+  })
 })
 
 test("native batch selection and terminal settlement preserve infrastructure failures in the fixed cohort", () => {
@@ -80,18 +120,17 @@ test("native terminal identity requires a nonempty run and monotonic safe timest
   ).toEqual({ passed: true, reason: null })
 })
 
-test("native batch coordinator replays source-bound terminals and publishes complete coverage", async () => {
+test("fresh and resumed terminals use the frozen nested case and replay independently of runner edits", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-native-batch-"))
   const output = path.join(root, "output")
-  const manifest = path.join(root, "manifest.json")
   const harness = path.join(root, "harness")
-  const runtime = path.join(root, "runtime")
+  const runner = path.join(root, "runner.ts")
   const python = Bun.which("python") ?? Bun.which("python3")
   if (!python) throw new Error("Python is required for the native replay contract test")
   const manifestBody = JSON.stringify({
     selection: { count: 2 },
     cases: [
-      { case_index: 1, domain: "test", task: "test.one" },
+      { case_index: 1, domain: "test", task: "test.one", example_id: "one", task_contract_sha256: "contract" },
       { case_index: 2, domain: "test", task: "test.two" },
     ],
   })
@@ -100,41 +139,29 @@ test("native batch coordinator replays source-bound terminals and publishes comp
     fs.mkdir(path.join(output, "case-001-attempt-1"), { recursive: true }),
     fs.mkdir(path.join(output, "case-002-attempt-1"), { recursive: true }),
     fs.mkdir(harness, { recursive: true }),
-    fs.mkdir(runtime, { recursive: true }),
   ])
   await Promise.all([
-    fs.writeFile(manifest, manifestBody),
-    fs.writeFile(path.join(harness, "automationbench_bridge.py"), "# bridge\n"),
     fs.writeFile(
       path.join(harness, "verify_automationbench_replay.py"),
-      "import json, sys\njson.load(sys.stdin)\nprint(json.dumps({'passed': True}))\n",
+      [
+        "import json, sys, pathlib",
+        "options = dict(zip(sys.argv[1::2],sys.argv[2::2]))",
+        "score = json.load(sys.stdin)",
+        "events = pathlib.Path(options['--events']).read_text()",
+        "passed = options['--task'] == 'test.one' and score['score'] == len(events.splitlines())",
+        "print(json.dumps({'passed': passed}))",
+      ].join("\n"),
     ),
-    fs.writeFile(path.join(runtime, "source.txt"), "frozen runtime\n"),
+    fs.writeFile(runner, "// original runner\n"),
   ])
-  const git = (args: string[]) => Bun.spawnSync(["git", "-C", runtime, ...args])
-  for (const args of [
-    ["init"],
-    ["config", "user.email", "benchmark@example.invalid"],
-    ["config", "user.name", "Benchmark Test"],
-    ["add", "source.txt"],
-    ["commit", "-m", "frozen runtime"],
-  ]) {
-    const result = git(args)
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+  const selected: NativeCase = JSON.parse(manifestBody).cases[0]
+  const runtimeRevision = "frozen-runtime"
+  const sourceIdentity = {
+    "runner.ts": crypto
+      .createHash("sha256")
+      .update(await fs.readFile(runner))
+      .digest("hex"),
   }
-  const runtimeRevision = git(["rev-parse", "HEAD"]).stdout.toString().trim()
-  const sourceFiles = [
-    path.join(import.meta.dir, "run-native-automationbench.ts"),
-    path.join(import.meta.dir, "run-native-automationbench-batch.ts"),
-    path.join(import.meta.dir, "native-run-contract.ts"),
-    path.join(import.meta.dir, "process-lifecycle.ts"),
-    path.join(import.meta.dir, "native-automationbench-world.py"),
-    path.join(harness, "automationbench_bridge.py"),
-    path.join(harness, "verify_automationbench_replay.py"),
-  ]
-  const sourceIdentity = Object.fromEntries(
-    await Promise.all(sourceFiles.map(async (file) => [path.basename(file), crypto.createHash("sha256").update(await fs.readFile(file)).digest("hex")])),
-  )
   const identity = {
     runtime_revision: runtimeRevision,
     model: "openai/gpt-5.6-luna",
@@ -144,45 +171,83 @@ test("native batch coordinator replays source-bound terminals and publishes comp
     inactivity_ms: 600_000,
   }
   await Promise.all([
-    fs.writeFile(path.join(output, "case-001-attempt-1/run-start.json"), JSON.stringify({ run_id: "run-1", started_at: 1, case_index: 1, ...identity })),
-    fs.writeFile(path.join(output, "case-001-attempt-1/input.json"), JSON.stringify({ run_id: "run-1", case_index: 1, source_files: sourceIdentity, ...identity })),
-    fs.writeFile(path.join(output, "case-001-attempt-1/result.json"), JSON.stringify({ run_id: "run-1", started_at: 1, finished_at: 2, case_index: 1, status: "scored", score: { score: 1 }, replay: { passed: true }, ...identity })),
-    fs.writeFile(path.join(output, "case-002-attempt-1/run-start.json"), JSON.stringify({ run_id: "run-2", started_at: 3, case_index: 2, ...identity })),
+    fs.writeFile(
+      path.join(output, "case-001-attempt-1/run-start.json"),
+      JSON.stringify({ run_id: "run-1", started_at: 1, case_index: 1, ...identity }),
+    ),
+    fs.writeFile(
+      path.join(output, "case-001-attempt-1/input.json"),
+      JSON.stringify({
+        ...nativeInputEnvelope({ run_id: "run-1", started_at: 1, case_index: 1, ...identity }, selected),
+        source_files: sourceIdentity,
+      }),
+    ),
+    fs.writeFile(
+      path.join(output, "case-001-attempt-1/result.json"),
+      JSON.stringify({
+        run_id: "run-1",
+        started_at: 1,
+        finished_at: 2,
+        case_index: 1,
+        status: "scored",
+        score: { score: 1 },
+        replay: { passed: true },
+        ...identity,
+      }),
+    ),
+    fs.writeFile(
+      path.join(output, "case-002-attempt-1/run-start.json"),
+      JSON.stringify({ run_id: "run-2", started_at: 3, case_index: 2, ...identity }),
+    ),
     fs.mkdir(path.join(output, "case-001-attempt-1/world"), { recursive: true }),
     fs.writeFile(
       path.join(output, "case-002-attempt-1/result.json"),
-      JSON.stringify({ run_id: "run-2", started_at: 3, finished_at: 4, case_index: 2, status: "unscored_infrastructure_failure", failure_stage: "setup", error: "setup failed", ...identity }),
+      JSON.stringify({
+        run_id: "run-2",
+        started_at: 3,
+        finished_at: 4,
+        case_index: 2,
+        status: "unscored_infrastructure_failure",
+        failure_stage: "setup",
+        error: "setup failed",
+        ...identity,
+      }),
     ),
   ])
   await Promise.all([
-    fs.writeFile(path.join(output, "case-001-attempt-1/world/automationbench-events.jsonl"), ""),
+    fs.writeFile(path.join(output, "case-001-attempt-1/world/automationbench-events.jsonl"), '{"event":"completed"}\n'),
     fs.writeFile(path.join(output, "case-001-attempt-1/world/automationbench-initial-world.json"), "{}"),
     fs.writeFile(path.join(output, "case-001-attempt-1/world/automationbench-final-world.json"), "{}"),
   ])
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      path.join(import.meta.dir, "run-native-automationbench-batch.ts"),
-      "--runtime", runtime,
-      "--runtime-revision", runtimeRevision,
-      "--runtime-home", path.join(root, "unused-home"),
-      "--python", python,
-      "--harness", harness,
-      "--manifest", manifest,
-      "--reasoning-effort", "medium",
-      "--output", output,
-      "--case-index", "1-2",
-    ],
-    { stdout: "pipe", stderr: "pipe" },
-  )
+  const read = (selectedCase: NativeCase) =>
+    readNativeTerminal({
+      identity: { ...identity, case_index: selectedCase.case_index },
+      selectedCase,
+      caseOutput: path.join(output, selectedCase.case_index === 1 ? "case-001-attempt-1" : "case-002-attempt-1"),
+      children: new Set(),
+      python,
+      harness,
+      admission: { assertOpen() {} },
+    })
   try {
-    const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
-    const progress = JSON.parse(await fs.readFile(path.join(output, "native-batch-progress.json"), "utf8"))
-    expect({ exitCode, stderr, status: progress.status, settlement: progress.settlement }).toEqual({
-      exitCode: 0,
-      stderr: "",
-      status: "completed",
-      settlement: { passed: true, violations: [] },
+    const fresh = await read(selected)
+    expect(fresh).toMatchObject({ run_id: "run-1", status: "scored", score: { score: 1 }, replay: { passed: true } })
+    await fs.appendFile(runner, "// harmless comment\n")
+    expect(await read(selected)).toEqual(fresh)
+    const failed = await read({ ...selected, case_index: 2 })
+    expect(failed).toMatchObject({ status: "unscored_infrastructure_failure", failure_stage: "setup" })
+    expect(auditNativeBatchSettlement({ selected: [1, 2], outcomes: [fresh, failed] })).toEqual({
+      passed: true,
+      violations: [],
+    })
+    await fs.writeFile(path.join(output, "case-001-attempt-1/world/automationbench-events.jsonl"), "")
+    await expect(read(selected)).rejects.toThrow("native_terminal_replay_mismatch:1")
+    const file = path.join(output, "case-001-attempt-1/input.json")
+    const input = JSON.parse(await fs.readFile(file, "utf8"))
+    await fs.writeFile(file, JSON.stringify({ ...input, case: { ...selected, case_index: 2 } }))
+    await expect(read(selected)).rejects.toMatchObject({
+      code: "native_terminal_input_identity_mismatch",
+      case_index: 1,
     })
   } finally {
     await fs.rm(root, { recursive: true, force: true })

@@ -10,8 +10,7 @@ Review layout and model-independent published Artifact byte reads.
 Every file in this directory is a current fact source and is listed below. The
 index is the authority graph's entry point, so a document that exists here and
 is not listed is unreachable authority — `bun run check:architecture-index`
-fails on an unlisted document and on any link that does not resolve to a live
-file.
+checks the listed documents and local Markdown targets.
 
 ## Runtime planes
 
@@ -52,3 +51,31 @@ file.
 ## Expert Squad scheduling authority
 
 - [Identity, capabilities and optional scheduling guidance](expert-squad-scheduling.md)
+
+## Recall — Wave 70 contract review
+
+Round 12 Slice AR calls for process-instance ownership, recoverable desktop
+maintenance, typed transport and benchmark evidence, and bilingual website
+and architecture alignment. The December consolidation plan, Slice AR audit,
+Rust manifests and tests, package scripts, schema migrations and runtime
+ownership call sites define the review scope. Generated clients belong to
+Wave 71. This review excludes overlay client edits, Git writes, automated
+interface tests and mutable-source acceptance checks.
+
+Repository searches traced process identifier (PID) only cleanup and benchmark leases past the
+shared occurrence observer, terminal writes before resource release, and
+archive moves guarded only by local startup serialization. Migration takes
+SQLite file locks. Recovery must serialize archivers, exclude database users
+and persist each move. Launch must bind the Job at creation, retain identity
+through settlement and release settled payloads independently of evidence.
+Bind guest results to scope, compensate failed settings replacement, and
+serialize verified updates and destination reservations.
+
+The producer stores case identity under `case`. Decode it there, compare
+frozen input and runtime identity, and retain independent replay. Validate
+native ready and preview envelopes, channel projections, error data and
+stream framing at their boundaries. Verify with both offline Rust suites and
+format checks, package type checks and focused runtime tests, a syntax-tree
+scan for explicit `any` and suppressions, the architecture index and visible
+website review. Physical interruption and independent client contention
+require runtime evidence. No schema or release change belongs to this review.

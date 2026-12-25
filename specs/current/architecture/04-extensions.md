@@ -357,7 +357,7 @@ check and publish modes run the same preparation and isolated consumer verificat
 write. `check:process-package-publication`
 then lets offline npm resolve and install the archives one at a time in that order before the Node runtime import and
 deadline check; manually copying all three packages into one `node_modules` tree is not release evidence. The SDK observes
-its atomic startup receipt through an abortable directory watcher; the receipt remains the only readiness fact and its
+its atomic startup receipt through a bounded, abortable, stat-based `watchFile` on that exact receipt file; the receipt remains the only readiness fact and its
 positive safe-integer PID must equal the spawned root before acceptance releases the startup control lease.
 
 Plugin 提供生命周期回调、auth 和 rewrite 能力，不承担 Task 调度身份。OpenAI Codex 和

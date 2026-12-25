@@ -35,7 +35,6 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk"
 import fs from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
 
 const INACTIVITY_MS = 120_000

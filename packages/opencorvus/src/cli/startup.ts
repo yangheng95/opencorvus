@@ -26,8 +26,13 @@ export async function startRuntime(options: StartupOptions, command: string, fla
   return async (error: unknown) => {
     const { errorDiagnostic } = await import("../util/error-diagnostics")
     const { NamedError } = await import("@opencorvus-ai/util/error")
+    const namedData = error instanceof NamedError ? error.toObject().data : undefined
     Log.Default.error("fatal", {
-      ...(error instanceof NamedError ? error.toObject().data : {}),
+      ...(namedData && typeof namedData === "object" && !Array.isArray(namedData)
+        ? (namedData as Record<string, unknown>)
+        : namedData !== undefined
+          ? { data: namedData }
+          : {}),
       ...(error instanceof Error ? errorDiagnostic(error) : {}),
       ...(error instanceof ResolveMessage && {
         code: error.code,

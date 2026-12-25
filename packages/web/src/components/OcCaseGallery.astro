@@ -115,6 +115,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
                   data-demo-chapter
                   data-seconds={String(chapter.seconds)}
                   data-active={cIdx === 0 ? "true" : "false"}
+                  aria-current={cIdx === 0 ? "step" : undefined}
                 >
                   <span class="case-chapter-time">{chapter.time}</span>
                   <span>{chapter.label}</span>
@@ -546,6 +547,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         }
         buttons.forEach((btn, idx) => {
           btn.dataset.active = idx === activeIdx ? "true" : "false"
+          if (idx === activeIdx) btn.setAttribute("aria-current", "step")
+          else btn.removeAttribute("aria-current")
         })
       }
 

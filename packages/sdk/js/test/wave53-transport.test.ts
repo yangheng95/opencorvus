@@ -130,3 +130,26 @@ for (const mime of ["text/plain", "application/json", "image/png", "application/
     expect(result.data.type.split(";")[0]).toBe(mime)
   })
 }
+
+test("the installed fetch generator preserves SSE field whitespace and dispatches only data blocks", async () => {
+  const { patchTransportTemplate } = await import("../script/build")
+  const base = new URL("../node_modules/@hey-api/openapi-ts/dist/clients/", import.meta.url)
+  const template = await Bun.file(new URL("core/serverSentEvents.ts", base)).text()
+  const code = new Bun.Transpiler({ loader: "ts" }).transformSync(patchTransportTemplate("events", template))
+  const generated: typeof import("../src/gen/core/serverSentEvents.gen") = await import(
+    "data:text/javascript;base64," + Buffer.from(code).toString("base64")
+  )
+  const events: unknown[] = []
+  const { stream } = generated.createSseClient({
+    url,
+    fetch: transport(
+      () => new Response(": heartbeat\n\nid: 4\n\nevent: ignored\n\ndata:  a\ndata:\tb\ndata\n\ndata\n\n"),
+    ),
+    onSseEvent: (event) => events.push([event.id, event.data]),
+  })
+  expect(await Array.fromAsync(stream)).toEqual([" a\n\tb\n", ""])
+  expect(events).toEqual([
+    ["4", " a\n\tb\n"],
+    ["4", ""],
+  ])
+})

@@ -1,6 +1,6 @@
 use super::{
     constants::MANAGED_SHUTDOWN_TIMEOUT,
-    state::{server_info_with_pid_and_log, Server, ServerState},
+    state::{server_info_with_pid_and_log, Server},
 };
 use crate::{
     contracts::{
@@ -15,12 +15,7 @@ use crate::{
     payload::{embedded_payload_total_bytes, ensure_embedded_server_path, ResolvedEmbeddedServer},
     platform::Sidecar,
 };
-use std::{
-    fs,
-    net::TcpListener,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, net::TcpListener, path::Path, process::Command};
 use tauri::{AppHandle, Manager, Runtime};
 fn next_server_port() -> Result<u16, String> {
     if let Ok(listener) = TcpListener::bind((LOCAL_SERVER_HOST, DEFAULT_SERVER_PORT)) {
@@ -53,9 +48,9 @@ pub(super) fn ensure_sidecar_cwd_dir(sidecar_cwd: &Path) -> Result<(), String> {
         )
     })
 }
-/// Build (stdout, stderr) targets for the managed sidecar. Both streams use a
+/// Build the shared log target for the managed sidecar. Both streams use a
 /// single per-launch file so startup failures remain observable in event order.
-pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<(Stdio, Stdio), String> {
+pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<fs::File, String> {
     let log_dir = path.parent().ok_or("sidecar log path has no parent")?;
     crate::paths::ensure_private_dir(log_dir).map_err(|err| {
         format!(
@@ -74,13 +69,7 @@ pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<(Stdio, Stdio), Strin
             path.to_string_lossy()
         )
     })?;
-    let dup = file.try_clone().map_err(|err| {
-        format!(
-            "cannot clone sidecar log handle {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
-    Ok((Stdio::from(file), Stdio::from(dup)))
+    Ok(file)
 }
 
 pub(crate) struct PreparedServer {
@@ -137,7 +126,7 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     // Capture failures before the backend initializes its own logging, including
     // on Windows where the packaged supervisor has no console.
     let sidecar_log_path = process_occurrence.sidecar_log_path.clone();
-    let (stdout_target, stderr_target) = sidecar_stdio_targets(&sidecar_log_path)?;
+    let log_target = sidecar_stdio_targets(&sidecar_log_path)?;
     write_managed_process_occurrence(
         &process_occurrence,
         "launching",
@@ -181,10 +170,7 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         // route trace into a stale temp path instead of the project directory,
         // and the overlay's debug surfaces would never see it. Strip it before
         // spawn so the env override only applies where it's set on purpose.
-        .env_remove("OPENCORVUS_AGENT_TRACE_DIR")
-        .stdin(Stdio::null())
-        .stdout(stdout_target)
-        .stderr(stderr_target);
+        .env_remove("OPENCORVUS_AGENT_TRACE_DIR");
     cmd.env("OPENCORVUS_HOME", &runtime_paths.root);
     if let Some(predecessor_path) = process_occurrence.predecessor_path.as_ref() {
         cmd.env(
@@ -202,7 +188,7 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     // Establish writable ownership before creating a child, even on lock failure.
     let state = app.state::<Server>();
     let mut lock = state.owner()?;
-    let sidecar = Sidecar::spawn(&mut cmd).map_err(|err| {
+    let sidecar = Sidecar::spawn(&mut cmd, Some(log_target), false).map_err(|err| {
         let evidence_error = terminalize_managed_process_occurrence(
             &process_occurrence,
             "spawn_failed",
@@ -254,14 +240,9 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         let settlement = owner
             .settle()
             .map_err(|cleanup| format!("{error}; {cleanup}"))?;
-        terminalize_managed_process_occurrence(
-            &process_occurrence,
-            stage,
-            Some("supervisor-publish"),
-            Some(settlement),
-        )
-        .map_err(|e| format!("{error}; {e}"))?;
-        *lock = ServerState::default();
+        state
+            .retire_settled(&mut lock, stage, Some("supervisor-publish"), settlement)
+            .map_err(|e| format!("{error}; {e}"))?;
         return Err(error);
     }
     Ok(info)

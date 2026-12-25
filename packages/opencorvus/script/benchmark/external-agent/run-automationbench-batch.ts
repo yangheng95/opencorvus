@@ -1,3 +1,4 @@
+import { currentLeaseOwner, observeLeaseOwner } from "./lease-owner"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -178,14 +179,12 @@ try {
     const staleAuthorization = (await fs
       .readFile(activeAuthorizationPath, "utf8")
       .then(JSON.parse)
-      .catch(() => undefined)) as { coordinator_pid?: number } | undefined
-    if (staleAuthorization?.coordinator_pid) {
-      try {
-        process.kill(staleAuthorization.coordinator_pid, 0)
-        throw new Error("A live batch authorization exists while acquiring the coordinator lock")
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith("A live batch authorization")) throw error
-      }
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error
+        return undefined
+      })) as { coordinator?: ReturnType<typeof currentLeaseOwner> } | undefined
+    if (staleAuthorization !== undefined && observeLeaseOwner(staleAuthorization?.coordinator) !== "dead_or_reused") {
+      throw new Error("A live or unobservable batch authorization exists while acquiring the coordinator lock")
     }
     await fs.rm(activeAuthorizationPath, { force: true })
     const batchRunID = crypto.randomUUID()
@@ -205,7 +204,7 @@ try {
 const activeChildren = new Set<ReturnType<typeof Bun.spawn>>()
 const admission = createBenchmarkAdmissionGate("Batch coordinator")
 const childStops = createBenchmarkRunnerStopController<ReturnType<typeof Bun.spawn>>({
-  isAlive: (child) => processIsAlive(child.pid),
+  isAlive: (child) => child.exitCode === null && child.signalCode === null,
   signal: (child, signal) => child.kill(signal),
   exited: (child) => child.exited,
 })
@@ -214,15 +213,6 @@ const terminate = (signal: "SIGINT" | "SIGTERM") => {
   for (const child of activeChildren) void childStops.stop(child)
 }
 const removeTerminationHandlers = installBenchmarkTerminationHandlers(terminate)
-
-function processIsAlive(pid: number) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
 
 async function stopChild(child: ReturnType<typeof Bun.spawn>) {
   await childStops.stop(child)
@@ -287,10 +277,6 @@ async function refreshCatalog() {
   }
 }
 
-function eligibleByCase(catalog: { leaderboard: Array<Record<string, any>> }, profile: Profile) {
-  return reusableProfileRuns({ ...catalog, candidates: [] }, profile, model, "mission", executionIdentity)
-}
-
 function waveCandidateByCase(
   catalog: {
     attempts: Array<Record<string, any>>
@@ -325,7 +311,7 @@ async function ensureBatchAuthorization(context: BatchContext) {
         output_root: output,
         batch_plan: context.planPath,
         batch_plan_sha256: context.planSHA256,
-        coordinator_pid: process.pid,
+        coordinator: currentLeaseOwner(),
       },
       null,
       2,

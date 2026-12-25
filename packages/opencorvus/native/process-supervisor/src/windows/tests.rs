@@ -260,7 +260,24 @@ fn terminate_tree_reclaims_owner_and_snapshotted_descendants() {
         "cmd process-tree owner did not publish a descendant"
     );
 
-    terminate_process_tree(owner_pid).expect("terminate owner and descendants");
+    let handle = open_terminable_process(owner_pid).unwrap().unwrap();
+    let creation_time = super::identity::process_lifetime(handle.0).unwrap().0;
+    let identity = super::identity::ProcessIdentity {
+        pid: owner_pid,
+        creation_time,
+    };
+    assert_eq!(
+        terminate_process_tree(super::identity::ProcessIdentity {
+            creation_time: creation_time + 1,
+            ..identity
+        }),
+        Err(super::tree::CleanupError::OwnerIdentityMismatch)
+    );
+    assert_eq!(
+        unsafe { WaitForSingleObject(handle.0, 0) },
+        windows_sys::Win32::Foundation::WAIT_TIMEOUT
+    );
+    terminate_process_tree(identity).expect("terminate owner and descendants");
     let owner_status = owner.wait().expect("wait for terminated owner");
     assert_eq!(
         owner_status.code(),

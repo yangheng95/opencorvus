@@ -14,7 +14,8 @@ import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database } from "@/storage/db"
 import { runtimePackageRequire } from "@/runtime/package-require"
-import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { observedProcessOccurrence } from "@/runtime/process-occurrence"
+import { terminateWindowsProcessTree, type ProcessIdentity } from "@/shell/process-supervisor/windows-helper"
 import { Log } from "@/util/log"
 
 const MAX_BUFFER_BYTES = 1_000_000
@@ -317,10 +318,13 @@ async function waitForBridgeExit(child: ChildProcess, timeoutMs: number): Promis
   })
 }
 
-async function forceKillBridgeChild(child: ChildProcess) {
+async function forceKillBridgeChild(child: ChildProcess, owner: ProcessIdentity | undefined) {
   if (bridgeExited(child) || !child.pid) return
   if (process.platform === "win32") {
-    await ProcessSupervisor.terminateProcessTree(child.pid, `PTY bridge process tree ${child.pid}`)
+    if (!owner || owner.pid !== child.pid) {
+      throw Object.assign(new Error("PTY bridge creation identity is unavailable"), { code: "owner_identity_required" })
+    }
+    await terminateWindowsProcessTree(owner, `PTY bridge process tree ${child.pid}`)
     return
   }
   child.kill("SIGKILL")
@@ -328,14 +332,15 @@ async function forceKillBridgeChild(child: ChildProcess) {
   throw new Error(`PTY bridge process ${child.pid} did not exit after SIGKILL`)
 }
 
-async function terminateBridgeChild(child: ChildProcess) {
+async function terminateBridgeChild(child: ChildProcess, owner: ProcessIdentity | undefined) {
   if (bridgeExited(child)) return
   bridgeMessage(child, { type: "kill" })
   child.stdin?.end()
   if (await waitForBridgeExit(child, 1_000)) return
+  if (process.platform === "win32") return forceKillBridgeChild(child, owner)
   child.kill("SIGTERM")
   if (await waitForBridgeExit(child, 1_000)) return
-  await forceKillBridgeChild(child)
+  await forceKillBridgeChild(child, owner)
 }
 
 async function waitForBridgeSpawn(child: ChildProcess, executable: string): Promise<void> {
@@ -388,6 +393,7 @@ async function nodeBridgePtyProcess(input: {
     windowsHide: true,
   })
   await waitForBridgeSpawn(child, runtime.nodeExecutable)
+  const owner = process.platform === "win32" && child.pid ? observedProcessOccurrence(child.pid) : undefined
   child.stdin?.on("error", () => {
     // The Pseudo Terminal (PTY) child may exit before a late kill/input message reaches stdin.
   })
@@ -500,7 +506,7 @@ async function nodeBridgePtyProcess(input: {
   try {
     await bridgeReady
   } catch (startupError) {
-    const cleanup = () => forceKillBridgeChild(child)
+    const cleanup = () => forceKillBridgeChild(child, owner)
     try {
       await cleanup()
     } catch (cleanupError) {
@@ -520,7 +526,7 @@ async function nodeBridgePtyProcess(input: {
     resize: (cols, rows) => bridgeMessage(child, { type: "resize", cols, rows }),
     kill: () => {
       if (termination) return termination
-      const operation = terminateBridgeChild(child)
+      const operation = terminateBridgeChild(child, owner)
       termination = operation
       void operation.catch(() => {
         if (termination === operation) {

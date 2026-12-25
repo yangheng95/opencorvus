@@ -528,6 +528,20 @@ describe("native command validation", () => {
     }
   })
 
+  test("native launch identity and public preview origins are validated", () => {
+    const info = { port: 7878, url: "http://127.0.0.1:7878", pid: 45 }
+    const ready = (occurrenceId?: string) => ManagedServerOutcomeSchema.safeParse({ kind: "ready", value: { ...info, occurrenceId } })
+    expect(ready(" launch ").data).toEqual({ kind: "ready", value: { ...info, occurrenceId: "launch" } })
+    for (const id of [undefined, "   "]) expect(ready(id).error?.issues[0]?.path).toEqual(["value", "occurrenceId"])
+    const navigate = (url: string) => parseNativeCommand({
+      kind: "browserPreview.navigateUrl", surfaceID: "tab", scopeKey: "project", url,
+    }, { notificationReplacementTag: false })
+    expect(navigate("http://localhost:8080/").kind).toBe("browserPreview.navigateUrl")
+    for (const host of ["tauri.localhost", "a.tauri.localhost.", "ipc.localhost", "b.IPC.localhost"]) {
+      expect(() => navigate("https://" + host)).toThrow(new TypeError("Invalid native command payload"))
+    }
+  })
+
   test("managed startup failures preserve minimal and structured database receipts", () => {
     const failure = {
       executionId: "launch-24", stage: "health", detail: "Startup failed", recovery: { kind: "stopped" },
@@ -546,7 +560,7 @@ describe("native command validation", () => {
   })
 
   test("native result decoders validate managed lifecycle receipts and host-specific values", () => {
-    const server = { port: 7878, url: "http://127.0.0.1:7878", pid: 45, sidecarLogPath: "server.log" }
+    const server = { port: 7878, url: "http://127.0.0.1:7878", occurrenceId: "launch-24", pid: 45, sidecarLogPath: "server.log" }
     const failure = {
       executionId: "launch-23", stage: "health", detail: "Health deadline exceeded",
       logPath: "overlay-startup.log", recovery: { kind: "stopped" },

@@ -254,9 +254,6 @@ pub(crate) async fn download<R: Runtime>(
     let progress_bytes = downloaded.clone();
     let progress_app = app.clone();
     let progress_version = update.version.clone();
-    let finish_bytes = downloaded.clone();
-    let finish_app = app.clone();
-    let finish_version = update.version.clone();
     let bytes = update
         .download(
             move |chunk_length, content_length| {
@@ -273,17 +270,7 @@ pub(crate) async fn download<R: Runtime>(
                     },
                 );
             },
-            move || {
-                emit_desktop_update_progress(
-                    &finish_app,
-                    DesktopUpdateProgress {
-                        version: finish_version,
-                        downloaded_bytes: finish_bytes.load(Ordering::Acquire),
-                        total_bytes: None,
-                        finished: true,
-                    },
-                );
-            },
+            || {},
         )
         .await
         .map_err(|error| {
@@ -294,7 +281,14 @@ pub(crate) async fn download<R: Runtime>(
             )
         })?;
     let info = DesktopUpdateInfo::available(&update, Some(bytes.len() as u64));
+    let finished = DesktopUpdateProgress {
+        version: update.version.clone(),
+        downloaded_bytes: bytes.len() as u64,
+        total_bytes: Some(bytes.len() as u64),
+        finished: true,
+    };
     *coordinator.prepared()? = Some(PreparedDesktopUpdate { update, bytes });
+    emit_desktop_update_progress(&app, finished);
     Ok(info)
 }
 
@@ -349,7 +343,7 @@ fn install_desktop_update<R: Runtime>(
             .install(&prepared.bytes)
             .map_err(|error| error.to_string())
     }) {
-        Ok(()) => app.restart(),
+        Ok(never) => match never {},
         Err(InstallFailure::Shutdown(error)) => {
             restore(prepared)?;
             Err(desktop_update_error(

@@ -4,9 +4,14 @@ pub(crate) mod macos_webview_keyboard;
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 use std::{
-    process::{Child, Command, ExitStatus},
+    process::{Command, ExitStatus},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+pub(crate) use std::process::Child;
+#[cfg(windows)]
+pub(crate) use windows::Child;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TreeSettlement {
@@ -20,34 +25,42 @@ pub(crate) struct Sidecar {
     pub(crate) child: Child,
     #[cfg(windows)]
     job: windows::Job,
-    #[cfg(windows)]
-    assigned: bool,
     root_forced: bool,
     descendants_forced: bool,
 }
 
 impl Sidecar {
-    pub(crate) fn spawn(command: &mut Command) -> Result<Self, String> {
+    pub(crate) fn spawn(
+        command: &mut Command,
+        log: Option<std::fs::File>,
+        piped: bool,
+    ) -> Result<Self, String> {
         #[cfg(unix)]
-        {
+        let child = {
             use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        #[cfg(windows)]
-        let job = {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(
-                CREATE_NO_WINDOW | windows_sys::Win32::System::Threading::CREATE_SUSPENDED,
-            );
-            windows::Job::new()?
+            use std::process::Stdio;
+            command
+                .process_group(0)
+                .stdin(if piped { Stdio::piped() } else { Stdio::null() });
+            if let Some(log) = log {
+                command
+                    .stderr(log.try_clone().map_err(|e| e.to_string())?)
+                    .stdout(log);
+            } else {
+                command.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+            command.spawn().map_err(|e| e.to_string())?
         };
-        let child = command.spawn().map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        let job = windows::Job::new()?;
+        #[cfg(windows)]
+        let child = job
+            .spawn(command, log, piped)
+            .map_err(|e| format!("CreateProcessW: {e}"))?;
         Ok(Self {
             child,
             #[cfg(windows)]
             job,
-            #[cfg(windows)]
-            assigned: false,
             root_forced: false,
             descendants_forced: false,
         })
@@ -56,9 +69,7 @@ impl Sidecar {
     pub(crate) fn start(&mut self) -> Result<(), String> {
         #[cfg(windows)]
         {
-            self.job.assign(&self.child)?;
-            self.assigned = true;
-            windows::resume_initial_thread(self.child.id())?;
+            self.child.resume()?;
         }
         Ok(())
     }
@@ -106,7 +117,7 @@ impl Sidecar {
                 }
             };
             #[cfg(windows)]
-            let empty = if !self.assigned || self.job.empty()? {
+            let empty = if self.job.active_processes()? == 0 {
                 true
             } else {
                 if Instant::now() >= drain_until && !self.descendants_forced {
@@ -141,24 +152,20 @@ extern "C" {
 #[cfg(windows)]
 mod windows {
     use std::{
+        ffi::{OsStr, OsString},
+        fs::File,
         io,
-        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-        process::Child,
+        os::windows::{
+            ffi::OsStrExt,
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+            process::ExitStatusExt,
+        },
+        process::{Command, ExitStatus},
         ptr::{null, null_mut},
     };
     use windows_sys::Win32::{
-        Foundation::INVALID_HANDLE_VALUE,
-        System::{
-            Diagnostics::ToolHelp::{
-                CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD,
-                THREADENTRY32,
-            },
-            JobObjects::*,
-            Threading::{
-                GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION,
-                THREAD_SUSPEND_RESUME,
-            },
-        },
+        Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::{JobObjects::*, Threading::*},
     };
     pub(super) struct Job(OwnedHandle);
     fn check(result: i32) -> Result<(), String> {
@@ -187,15 +194,10 @@ mod windows {
             })?;
             Ok(job)
         }
-        pub(super) fn assign(&self, child: &Child) -> Result<(), String> {
-            check(unsafe {
-                AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle())
-            })
-        }
         pub(super) fn terminate(&self) -> Result<(), String> {
             check(unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) })
         }
-        pub(super) fn empty(&self) -> Result<bool, String> {
+        pub(super) fn active_processes(&self) -> Result<u32, String> {
             let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
             check(unsafe {
                 QueryInformationJobObject(
@@ -206,70 +208,284 @@ mod windows {
                     null_mut(),
                 )
             })?;
-            Ok(info.ActiveProcesses == 0)
+            Ok(info.ActiveProcesses)
         }
     }
 
-    // std::process::Child exposes only the process handle on stable Rust.
-    // A freshly suspended process has one initial thread. Pin it and check
-    // its owner again after opening so a stale thread ID cannot be resumed.
-    pub(super) fn resume_initial_thread(pid: u32) -> Result<(), String> {
-        let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
-        if raw == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error().to_string());
+    pub(crate) struct Child {
+        process: OwnedHandle,
+        thread: OwnedHandle,
+        pid: u32,
+        #[cfg(test)]
+        pub(crate) stdin: Option<io::PipeWriter>,
+    }
+    impl Child {
+        pub(crate) fn id(&self) -> u32 {
+            self.pid
         }
-        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
-        let mut entry = THREADENTRY32::default();
-        entry.dwSize = std::mem::size_of_val(&entry) as u32;
-        let mut more = unsafe { Thread32First(snapshot.as_raw_handle(), &mut entry) };
-        while more != 0 {
-            if entry.th32OwnerProcessID == pid {
-                let raw = unsafe {
-                    OpenThread(
-                        THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
-                        0,
-                        entry.th32ThreadID,
-                    )
-                };
-                if raw.is_null() {
-                    return Err(io::Error::last_os_error().to_string());
-                }
-                let thread = unsafe { OwnedHandle::from_raw_handle(raw) };
-                if unsafe { GetProcessIdOfThread(thread.as_raw_handle()) } != pid {
-                    return Err("Suspended sidecar thread owner changed".into());
-                }
-                if unsafe { ResumeThread(thread.as_raw_handle()) } != 1 {
-                    return Err(format!(
-                        "Cannot resume suspended sidecar {pid}: {}",
-                        io::Error::last_os_error()
-                    ));
-                }
-                return Ok(());
+        pub(super) fn resume(&self) -> Result<(), String> {
+            if unsafe { ResumeThread(self.thread.as_raw_handle()) } != 1 {
+                return Err(format!(
+                    "Cannot resume sidecar {}: {}",
+                    self.pid,
+                    io::Error::last_os_error()
+                ));
             }
-            more = unsafe { Thread32Next(snapshot.as_raw_handle(), &mut entry) };
+            Ok(())
         }
-        Err(format!(
-            "Cannot identify initial thread for suspended sidecar {pid}"
-        ))
+        pub(super) fn kill(&mut self) -> io::Result<()> {
+            if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
+                let error = io::Error::last_os_error();
+                if self.try_wait()?.is_none() {
+                    return Err(error);
+                }
+            }
+            Ok(())
+        }
+        pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+            let raw = self.process.as_raw_handle();
+            match unsafe { WaitForSingleObject(raw, 0) } {
+                WAIT_OBJECT_0 => {
+                    let mut status = 0;
+                    if unsafe { GetExitCodeProcess(raw, &mut status) } == 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(Some(ExitStatus::from_raw(status)))
+                }
+                WAIT_TIMEOUT => Ok(None),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
+        #[cfg(test)]
+        pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
+            self.stdin.take();
+            if unsafe { WaitForSingleObject(self.process.as_raw_handle(), 15000) } != WAIT_OBJECT_0
+            {
+                return Err(io::Error::other("sidecar wait failed"));
+            }
+            self.try_wait()?
+                .ok_or_else(|| io::Error::other("missing sidecar status"))
+        }
+    }
+
+    fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
+        let mut value: Vec<_> = value.encode_wide().collect();
+        if value.contains(&0) {
+            return Err(io::Error::other("embedded nul in sidecar launch"));
+        }
+        value.push(0);
+        Ok(value)
+    }
+
+    fn command_line(command: &Command) -> io::Result<Vec<u16>> {
+        let mut line = Vec::new();
+        for arg in std::iter::once(command.get_program()).chain(command.get_args()) {
+            if !line.is_empty() {
+                line.push(32);
+            }
+            if !arg.is_empty() && arg.encode_wide().all(|c| c > 32 && c != 34) {
+                line.extend(arg.encode_wide());
+                continue;
+            }
+            line.push(34);
+            let mut slashes = 0;
+            for c in arg.encode_wide() {
+                if c == 0 {
+                    return Err(io::Error::other("nul in argument"));
+                }
+                if c == 92 {
+                    slashes += 1;
+                    continue;
+                }
+                line.extend(std::iter::repeat_n(
+                    92,
+                    if c == 34 { 2 * slashes + 1 } else { slashes },
+                ));
+                slashes = 0;
+                line.push(c);
+            }
+            line.extend(std::iter::repeat_n(92, 2 * slashes));
+            line.push(34);
+        }
+        line.push(0);
+        Ok(line)
+    }
+
+    fn environment(command: &Command) -> io::Result<Vec<u16>> {
+        let mut vars = std::collections::BTreeMap::new();
+        for (key, value) in std::env::vars_os().map(|(k, v)| (k, Some(v))).chain(
+            command
+                .get_envs()
+                .map(|(k, v)| (k.to_owned(), v.map(OsString::from))),
+        ) {
+            let normalized = key.to_string_lossy().to_uppercase();
+            if let Some(value) = value {
+                let mut entry = key;
+                entry.push("=");
+                entry.push(value);
+                vars.insert(normalized, wide(&entry)?);
+            } else {
+                vars.remove(&normalized);
+            }
+        }
+        let mut block: Vec<_> = vars.into_values().flatten().collect();
+        block.push(0);
+        Ok(block)
+    }
+
+    fn inherit(handle: &impl AsRawHandle) -> io::Result<OwnedHandle> {
+        let mut duplicate = null_mut();
+        unsafe {
+            let process = GetCurrentProcess();
+            if DuplicateHandle(
+                process,
+                handle.as_raw_handle(),
+                process,
+                &mut duplicate,
+                0,
+                1,
+                DUPLICATE_SAME_ACCESS,
+            ) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(OwnedHandle::from_raw_handle(duplicate))
+        }
+    }
+    struct Attributes(*mut std::ffi::c_void);
+    impl Drop for Attributes {
+        fn drop(&mut self) {
+            unsafe { DeleteProcThreadAttributeList(self.0) }
+        }
+    }
+    impl Job {
+        pub(super) fn spawn(
+            &self,
+            cmd: &Command,
+            log: Option<File>,
+            piped: bool,
+        ) -> io::Result<Child> {
+            let (input, stdin) = if piped {
+                let (read, write) = io::pipe()?;
+                (inherit(&read)?, Some(write))
+            } else {
+                (inherit(&File::open("NUL")?)?, None)
+            };
+            #[cfg(not(test))]
+            drop(stdin);
+            let output = inherit(&match log {
+                Some(file) => file,
+                None => File::create("NUL")?,
+            })?;
+            let handles = [input.as_raw_handle(), output.as_raw_handle()];
+            let jobs = [self.0.as_raw_handle()];
+            let mut line = command_line(cmd)?;
+            let program = std::path::Path::new(cmd.get_program());
+            let app = if program.is_absolute() {
+                wide(cmd.get_program())?
+            } else {
+                wide(
+                    std::path::PathBuf::from(
+                        std::env::var_os("SystemRoot")
+                            .ok_or_else(|| io::Error::other("SystemRoot unavailable"))?,
+                    )
+                    .join("System32")
+                    .join(program)
+                    .as_os_str(),
+                )?
+            };
+            let cwd = cmd
+                .get_current_dir()
+                .map(|dir| wide(dir.as_os_str()))
+                .transpose()?;
+            let env = environment(cmd)?;
+            // The attribute list borrows both arrays until CreateProcessW returns.
+            // Only the two intended stream handles are inheritable by this child.
+            unsafe {
+                let mut bytes = 0;
+                InitializeProcThreadAttributeList(null_mut(), 2, 0, &mut bytes);
+                if bytes == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let mut storage = vec![0usize; bytes.div_ceil(std::mem::size_of::<usize>())];
+                let list = storage.as_mut_ptr().cast();
+                if InitializeProcThreadAttributeList(list, 2, 0, &mut bytes) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let attrs = Attributes(list);
+                for (key, values) in [
+                    (PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs[..]),
+                    (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles[..]),
+                ] {
+                    if UpdateProcThreadAttribute(
+                        attrs.0,
+                        0,
+                        key as usize,
+                        values.as_ptr().cast(),
+                        std::mem::size_of_val(values),
+                        null_mut(),
+                        null(),
+                    ) == 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                let mut startup = STARTUPINFOEXW::default();
+                startup.lpAttributeList = attrs.0;
+                startup.StartupInfo.cb = std::mem::size_of_val(&startup) as u32;
+                startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+                startup.StartupInfo.hStdInput = handles[0];
+                startup.StartupInfo.hStdOutput = handles[1];
+                startup.StartupInfo.hStdError = handles[1];
+                let mut info = PROCESS_INFORMATION::default();
+                if CreateProcessW(
+                    app.as_ptr(),
+                    line.as_mut_ptr(),
+                    null(),
+                    null(),
+                    1,
+                    CREATE_NO_WINDOW
+                        | CREATE_SUSPENDED
+                        | CREATE_UNICODE_ENVIRONMENT
+                        | EXTENDED_STARTUPINFO_PRESENT,
+                    env.as_ptr().cast(),
+                    cwd.as_ref().map_or(null(), |d| d.as_ptr()),
+                    &startup.StartupInfo,
+                    &mut info,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(Child {
+                    process: OwnedHandle::from_raw_handle(info.hProcess),
+                    thread: OwnedHandle::from_raw_handle(info.hThread),
+                    pid: info.dwProcessId,
+                    #[cfg(test)]
+                    stdin,
+                })
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Stdio;
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_job_before_resume_reaps_the_suspended_root() {
+        let mut owner = Sidecar::spawn(&mut Command::new("sort.exe"), None, true).unwrap();
+        assert_eq!(owner.job.active_processes().unwrap(), 1);
+        drop(owner.job);
+        assert!(owner.child.wait().unwrap().code().is_some());
+    }
 
     #[test]
     fn isolated_root_exit_and_forced_root_reap_have_distinct_receipts() {
         for force in [false, true] {
-            let mut command = Command::new("sort");
-            let mut owner = Sidecar::spawn(
-                command
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null()),
-            )
-            .unwrap();
+            let mut command = Command::new(if cfg!(windows) { "sort.exe" } else { "sort" });
+            let mut owner = Sidecar::spawn(&mut command, None, true).unwrap();
             owner.start().unwrap();
             if !force {
                 assert!(owner.child.wait().unwrap().success());
@@ -300,13 +516,7 @@ mod tests {
             cmd.args(["-c", "sleep 30 & exit 7"]);
             cmd
         };
-        let mut owner = Sidecar::spawn(
-            command
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null()),
-        )
-        .unwrap();
+        let mut owner = Sidecar::spawn(&mut command, None, false).unwrap();
         owner.start().unwrap();
         let root = owner.child.wait().unwrap();
         assert_eq!(root.code(), Some(7));
@@ -341,7 +551,7 @@ mod tests {
         assert_eq!(evidence["exit_code"], 7);
         assert_eq!(evidence["shutdown_reason"], "descendants_forced=true");
         #[cfg(windows)]
-        assert!(owner.job.empty().unwrap());
+        assert_eq!(owner.job.active_processes().unwrap(), 0);
         #[cfg(unix)]
         assert_eq!(unsafe { kill(-(owner.child.id() as i32), 0) }, -1);
     }

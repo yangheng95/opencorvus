@@ -407,7 +407,7 @@ Scheduled `wait` remains a distinct decision that names an external event and ca
 
 Task detail and list APIs project real-time `status: "running" | "inactive"` plus optional transient stop metadata (`cancellation`). Conversation turn-artifact summaries bind each `task.settled` / `task.stop.settled` occurrence to its real owning assistant Message and deliverables produced in that interval without fabricating a terminal lifecycle status.
 
-Live Task message streams preserve per-Task live sequences across idle settlements and wave stops; only `task.deleted` retires live replay payloads.
+On `task.settled` and `task.stop.settled`, the runtime trims replay payloads and moves the retention floor to the current live sequence. A reopened Task continues that sequence in the same process epoch so mounted subscribers can receive new events. Irreversible `task.deleted` retires all process-local replay identity for that Task, including payloads, sequence and retention floor.
 
 ## Physical leases
 

@@ -28,11 +28,12 @@ export async function archiveRuntimeEvidence(root: string, prefixes: string[], o
   const archive = "runtime-evidence.tar.gz"
   const errors: Array<{ path: string; code: string; message: string }> = []
   const endpoints: Array<{ path: string; kind: "fifo" | "socket"; mode: number; mtimeMs: number }> = []
-  function record(name: string, error: any) {
+  function record(name: string, error: unknown) {
+    const detail = error instanceof Error ? error : new Error(String(error))
     errors.push({
       path: name,
-      code: String(error.code ?? error.name ?? "Error"),
-      message: String(error.message ?? error),
+      code: String(typeof error === "object" && error && "code" in error ? error.code : detail.name),
+      message: detail.message,
     })
   }
   const writer = archiver("tar", { gzip: true })
