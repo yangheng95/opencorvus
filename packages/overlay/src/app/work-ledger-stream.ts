@@ -46,6 +46,7 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
     return
   }
   if (event.type === "work-ledger.connected") {
+    bumpArtifactSpaceRefresh()
     requestOpenFileDiskCheck()
     if (appStore.config !== null) refreshWorkspaceConfiguration(activeDirectory())
     if (boardStore.vcsDirectory) void refreshActiveProjectMetadata().catch(() => undefined)
@@ -65,10 +66,24 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
     return
   }
   if (event.type === "work-ledger.changed" && event.sourceType === "global.disposed") {
+    bumpArtifactSpaceRefresh()
     if (!activeDirectory()) refreshWorkspaceConfiguration("")
     return
   }
   if (event.type === "work-ledger.changed" && event.sourceType === "automation.execution.changed") return
+  if (
+    event.type === "work-ledger.changed" &&
+    (event.titleChanged ||
+      event.archiveUpdated ||
+      event.sessionArchived ||
+      event.sourceType === "session.deleted" ||
+      event.sourceType === "task.deleted" ||
+      event.sourceType === "task.archived" ||
+      event.sourceType === "task.restored" ||
+      event.sourceType === "project.updated")
+  ) {
+    bumpArtifactSpaceRefresh()
+  }
   const authority = captureApiAuthority()
   const selectedSource = boardStore.selectedSource
   refreshWorkLedgerViews(event.type === "work-ledger.changed" ? event : undefined)

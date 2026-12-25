@@ -40,6 +40,16 @@ const ArtifactSpaceListQuerySchema = z
       .optional(),
   })
   .superRefine(compoundCursor("cursorPinned", "cursorTime", "cursorID"))
+  .superRefine((value, ctx) => {
+    const hasCursor = value.cursorPinned !== undefined || value.cursorTime !== undefined || value.cursorID !== undefined
+    if (hasCursor && value.sort === "name" && value.cursorName === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["cursorName"],
+        message: 'Pagination with sort="name" requires cursorName',
+      })
+    }
+  })
 
 export function ArtifactSpaceRoutes() {
   return new Hono()

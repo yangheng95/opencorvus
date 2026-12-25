@@ -319,7 +319,7 @@ export function ProjectDeliveriesPanel() {
                 size="sm"
                 tone="neutral"
                 data-ui="deliveries-open-space"
-                onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined })}
+                onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined, resetFilters: true })}
               >
                 <Icon name="expert-squad-catalog" size="compact" />
                 <span>{t("space.open_all")}</span>
@@ -388,7 +388,7 @@ export function ProjectDeliveriesPanel() {
           tone="neutral"
           data-ui="deliveries-open-space"
           title={t("space.open_all")}
-          onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined })}
+          onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined, resetFilters: true })}
         >
           <span>{t("space.navigation")}</span>
           <Icon name="arrow-up-right" size="compact" />

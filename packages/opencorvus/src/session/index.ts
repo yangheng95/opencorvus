@@ -34,7 +34,6 @@ import {
   interactivePublicationID,
   settleMcpAppsInTransaction
 } from "@/interactive-artifact/persist"
-import { ArtifactSpace } from "@/artifact-space"
 import { SessionEventLog } from "./event-log"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
@@ -1288,16 +1287,6 @@ export namespace Session {
         })
       }
       const completed = updatePartRow(tool, { publish: true, mcpAppResult: input.mcpAppResult }, db).outputPart as Message.ToolPart
-      if (completed.state.status === "completed" && toolAttachments.length > 0) {
-        ArtifactSpace.syncToolOutcomeAttachmentsInTransaction(db, {
-          sessionID: tool.sessionID,
-          messageID: tool.messageID,
-          toolPartID: tool.id,
-          toolName: tool.tool,
-          attachments: toolAttachments,
-          timeCreated: completed.state.time.end ?? Date.now(),
-        })
-      }
       const parts: Message.Part[] = []
       for (const part of display) {
         const written = updatePartRow({ ...part, toolPartID: tool.id }, { publish: true, settledToolPartID: tool.id }, db)

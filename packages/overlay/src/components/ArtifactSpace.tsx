@@ -87,6 +87,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
   const [downloadBusyID, setDownloadBusyID] = createSignal<string | null>(null)
 
   let searchTimer: number | undefined
+  let sseRefreshTimer: number | undefined
   let activeFetchController: AbortController | undefined
   let activeMoreController: AbortController | undefined
   let fetchSequence = 0
@@ -95,6 +96,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
   onCleanup(() => {
     disposed = true
     if (searchTimer !== undefined) window.clearTimeout(searchTimer)
+    if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
     activeFetchController?.abort()
     activeMoreController?.abort()
   })
@@ -112,6 +114,19 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
     const intent = pendingArtifactSpaceIntent()
     if (!intent || !props.active()) return
     setPendingArtifactSpaceIntent(null)
+    if (intent.resetFilters) {
+      setSearchInput("")
+      setDebouncedSearch("")
+      setPinnedOnly(false)
+      setIncludeArchived(false)
+      setIncludeForkCopies(false)
+      setCategory("all")
+      if (!intent.entryID) {
+        setSelectedID(null)
+        setDirectSelectedItem(null)
+        setInspectorExpanded(false)
+      }
+    }
     if (intent.directory !== undefined) setDirectory(intent.directory)
     if (intent.category !== undefined) setCategory(intent.category)
     if (intent.entryID) {
@@ -123,7 +138,12 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
             setDirectSelectedItem(entry)
           }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (!disposed && isApiAuthorityCurrent(authority) && selectedID() === intent.entryID) {
+            setSelectedID(null)
+            setDirectSelectedItem(null)
+          }
+        })
     }
   })
 
@@ -229,13 +249,17 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
     void reload(false)
   })
 
-  // Incremental background refresh on live SSE `space.artifact-changed` notifications.
+  // Coalesced background refresh on live SSE `space.artifact-changed` & lifecycle notifications.
   createEffect(
     on(
       artifactSpaceRefreshToken,
       () => {
         if (!props.active()) return
-        void reload(true)
+        if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
+        sseRefreshTimer = window.setTimeout(() => {
+          sseRefreshTimer = undefined
+          if (!disposed && props.active()) void reload(true)
+        }, 250)
       },
       { defer: true },
     ),

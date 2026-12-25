@@ -19,6 +19,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
 import { cardTreeStore } from "../store/card-tree"
+import { boardStore } from "../store/board"
 
 export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void {
   supersedePendingWorkspaceSelection()
@@ -90,6 +91,7 @@ export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promis
 }
 
 export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Promise<void> {
+  if (item.archived !== null) return
   await jumpToArtifactSpaceSource(item)
   const label =
     item.locator.kind === "task_resource"
@@ -98,5 +100,18 @@ export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Pro
         ? item.sourceDownload.filename
         : item.title
   const formatted = formatFileContextForChat({ path: label })
-  if (formatted) sendContextToChat(formatted)
+  if (!formatted) return
+  const epoch = boardStore.selectEpoch
+  if (sendContextToChat(formatted)) return
+  let attempts = 0
+  const maxAttempts = 12
+  const retry = () => {
+    if (boardStore.selectEpoch !== epoch) return
+    if (sendContextToChat(formatted)) return
+    attempts++
+    if (attempts < maxAttempts) {
+      window.setTimeout(retry, 80)
+    }
+  }
+  window.setTimeout(retry, 60)
 }

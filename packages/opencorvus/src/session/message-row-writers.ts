@@ -518,6 +518,20 @@ export function updatePartRow(
             data: outcome,
             time_created: time,
           }).run()
+          if (outcome.outcome === "completed" && Array.isArray(outcome.attachments) && outcome.attachments.length > 0) {
+            ArtifactSpace.syncToolOutcomeAttachmentsInTransaction(db, {
+              sessionID,
+              messageID,
+              toolPartID: id,
+              toolName: part.tool,
+              attachments: outcome.attachments.map((att) => ({
+                url: att.url,
+                mime: att.mime,
+                ...(att.filename ? { filename: att.filename } : {}),
+              })),
+              timeCreated: outcome.time?.end ?? time,
+            })
+          }
           const startMs = existingToolRequest?.data.time?.start ?? request.time.start
           const endMs = outcome.time?.end
           const toolDurationMs =

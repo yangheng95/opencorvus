@@ -150,3 +150,14 @@
 3. **详情检视器顶栏标题被挤压竖排**：重构 `.artifact-space-inspector__header` 为三行层次（首行完整宽度标题 + 展开/关闭窗口控件；次行分类/格式/项目/会话/时间元信息；末行打开来源对话/引用续聊/下载原件/置顶操作条）。
 4. **画廊/列表切换无响应**：`ArtifactSpaceCard` 原使用 SolidJS 非响应式顶层 `if (props.layout === "list")`，改为 `<Show>` 后列表行视图即时切换且紧凑缩略图、置顶置顶排序与快捷操作正常对齐。
 5. **来源会话跳转 404 根因**：`ownerKindFromSession` 原读取 `metadata.rightSidebarConversation`，与真实会话契约 `rightSidebarConversationExperience`（`metadata.conversation.experience`）不一致；统一改为调用 `@/chat/identity` 权威函数后，点击「Open source conversation」准确跳转回源会话并高亮定位至对应消息气泡。
+
+### 5.3 第二轮广度与深度专项测试及加固
+对全链路数据面、写路径、搜索分面、分页、SSE 刷新与前端交互开展二次深测并修复 8 处边界问题：
+1. **软删除任务（`task.deleted`）全链路一致性**：在 `query.ts`（`list` / `get` / `setPin`）、`indexer.ts` 与 `backfill.ts` 补齐 `protocol_event` `task.deleted` 过滤，且在 `populateArtifactSpaceFtsSqlite` 重建索引时清理已失效/孤儿条目并保留有效置顶。
+2. **Engine Artifact 更新资源对账**：`patchEngineArtifact` / `updateEngineArtifactsWhere` 变更或移除资源时实时清理过期 `task_resource` Space 条目并下发 `removed` 事件。
+3. **单写者统一与会话分支 `work_office` 对齐**：将工具附件同步统一下沉至 `message-row-writers.ts` 的 `ToolPartOutcomeTable` 唯一写者（移除 `session/index.ts` 重复调用）；`syncInteractiveArtifactInTransaction` 在会话 Fork 拷贝期间自动从持久化工具记录回查 `work_artifact_deliver` 附件，实现实时分支拷贝与 `backfill.ts` 100% 一致。
+4. **附件路径合法性收敛**：`indexer.ts` 与 `backfill.ts` 统一改用权威 `attachmentNameFromUrl` 校验 `/attachment/:projectID/:name`，拒绝越界或非规范路径。
+5. **实时改名检索、分面作用域与分页校验**：在 FTS 分支补齐对最新联表 `live_owner_title` 的匹配；`projectID` 与 `directory` 冲突时返回空页；`facets.pinned` 与 `facets.projects` 严格对齐交付物/截图当前作用域；`sort=name` 游标分页缺少 `cursorName` 时返回 `400`。
+6. **SSE 生命周期同步与请求合并**：`work-ledger-stream.ts` 在重连及会话/任务改名、归档、删除事件上触发刷新，并在 `ArtifactSpace.tsx` 中以 250ms 合并高频通知防止请求风暴。
+7. **引用续聊竞态与检视器状态隔离**：`quoteArtifactSpaceItemInChat` 在切换回源会话后有界等待 Composer 桥接就绪并稳定写入引用文本；归档只读产物自动隐藏引用按钮；检视器内容按 `item.id` keyed 切换防状态残留并扩展常见文本类 MIME 预览；损坏的 `?entryID=` 深链自动自愈清理 URL；Right Dock「产物空间」跳转重置陈旧筛选与检视器选中态。
+8. **扩展深测结果**：[artifact-space-index.test.ts](file:///d:/myhexin-local/opencorvus/packages/opencorvus/test/artifact-space-index.test.ts)、[artifact-space.test.ts](file:///d:/myhexin-local/opencorvus/packages/opencorvus/test/server/artifact-space.test.ts)、[artifact-space-model.test.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/test/artifact-space-model.test.ts) 与 [contract.test.ts](file:///d:/myhexin-local/opencorvus/packages/transport-protocol/test/contract.test.ts) 扩展至 **51 pass / 0 fail（1,374 assertions）**，并在可见 GUI 下完成项目筛选、中文检索、含已归档/分支副本开关、Markdown `FilePart` 检视、引用续聊自动填充输入框、Right Dock 交付物跳转预筛、外部 PATCH 实时 SSE 置顶刷新、损坏深链自愈与空筛选恢复共 8 组场景人工视觉复核通过。

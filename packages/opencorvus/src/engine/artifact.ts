@@ -255,6 +255,7 @@ export function patchEngineArtifact(db: Database.TxOrDb, input: EngineArtifactUp
       payload: updated.payload,
       timeCreated: updated.time_created,
       timeUpdated: updated.time_updated,
+      reconcileRemoved: true,
     })
     appendPatchedMutationReceipt(db, updated, patch)
     EngineProtocol.emitInTransaction(
@@ -298,6 +299,7 @@ export function updateEngineArtifactsWhere(db: Database.TxOrDb, input: EngineArt
         payload: updated.payload,
         timeCreated: updated.time_created,
         timeUpdated: updated.time_updated,
+        reconcileRemoved: true,
       })
       appendPatchedMutationReceipt(db, updated, patch)
       EngineProtocol.emitInTransaction(
@@ -342,6 +344,7 @@ export function updateEngineArtifactWhereReturning(
         payload: updated.payload,
         timeCreated: updated.time_created,
         timeUpdated: updated.time_updated,
+        reconcileRemoved: true,
       })
       appendPatchedMutationReceipt(db, updated, patch)
       EngineProtocol.emitInTransaction(

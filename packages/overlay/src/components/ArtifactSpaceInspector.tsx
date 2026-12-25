@@ -123,7 +123,19 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
           </div>
         )}
       </Match>
-      <Match when={(mime() === "application/pdf" || mime().startsWith("text/") || mime() === "application/json") && fileLocator()}>
+      <Match
+        when={
+          (mime() === "application/pdf" ||
+            mime().startsWith("text/") ||
+            mime() === "application/json" ||
+            mime() === "application/xml" ||
+            mime() === "application/javascript" ||
+            mime() === "application/typescript" ||
+            mime() === "application/yaml" ||
+            mime() === "application/x-yaml") &&
+          fileLocator()
+        }
+      >
         {(loc) => (
           <FilePreviewArtifact
             stateKey={`space:file:${props.item.id}`}
@@ -247,18 +259,20 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
             <Icon name="arrow-up-right" size="compact" />
             <span>{t("space.action.jump_to_source")}</span>
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            tone="neutral"
-            data-ui="space-inspector-quote"
-            title={t("space.action.quote_in_chat")}
-            onClick={() => props.onQuoteInChat(props.item)}
-          >
-            <Icon name="quotation" size="compact" />
-            <span>{t("space.action.quote_in_chat")}</span>
-          </Button>
+          <Show when={props.item.archived === null}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="space-inspector-quote"
+              title={t("space.action.quote_in_chat")}
+              onClick={() => props.onQuoteInChat(props.item)}
+            >
+              <Icon name="quotation" size="compact" />
+              <span>{t("space.action.quote_in_chat")}</span>
+            </Button>
+          </Show>
           <Show when={canDownload()}>
             <Button
               type="button"
@@ -298,32 +312,36 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
         </div>
       </header>
       <div class="artifact-space-inspector__body">
-        <Switch>
-          <Match when={interactivePart()}>
-            {(part) => (
-              <div class="artifact-space-inspector__renderer">
-                <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
-              </div>
-            )}
-          </Match>
-          <Match when={props.item.locator.kind === "task_resource" ? props.item.locator : undefined}>
-            {(loc) => (
-              <div class="artifact-space-inspector__renderer">
-                <ConversationArtifactInspector
-                  taskID={loc().taskID}
-                  title={props.item.title}
-                  locator={loc().locator as ArtifactReadLocator}
-                  scope={{ authority: captureApiAuthority(), directory: props.item.directory }}
-                />
-              </div>
-            )}
-          </Match>
-          <Match when={props.item.locator.kind === "session_file"}>
-            <div class="artifact-space-inspector__renderer">
-              <SessionFileSpacePreview item={props.item} />
-            </div>
-          </Match>
-        </Switch>
+        <Show when={props.item.id} keyed>
+          {(_id) => (
+            <Switch>
+              <Match when={interactivePart()}>
+                {(part) => (
+                  <div class="artifact-space-inspector__renderer">
+                    <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
+                  </div>
+                )}
+              </Match>
+              <Match when={props.item.locator.kind === "task_resource" ? props.item.locator : undefined}>
+                {(loc) => (
+                  <div class="artifact-space-inspector__renderer">
+                    <ConversationArtifactInspector
+                      taskID={loc().taskID}
+                      title={props.item.title}
+                      locator={loc().locator as ArtifactReadLocator}
+                      scope={{ authority: captureApiAuthority(), directory: props.item.directory }}
+                    />
+                  </div>
+                )}
+              </Match>
+              <Match when={props.item.locator.kind === "session_file"}>
+                <div class="artifact-space-inspector__renderer">
+                  <SessionFileSpacePreview item={props.item} />
+                </div>
+              </Match>
+            </Switch>
+          )}
+        </Show>
       </div>
     </aside>
   )

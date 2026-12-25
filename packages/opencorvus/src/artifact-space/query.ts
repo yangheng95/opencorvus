@@ -11,7 +11,7 @@ import {
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
-import { ArtifactSpaceEntryTable, ArtifactSpacePinTable } from "./artifact-space.sql"
+import { ArtifactSpacePinTable } from "./artifact-space.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { memoryFtsPhrases } from "@/memory/search-text"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
@@ -151,7 +151,16 @@ function buildAliveConditions() {
   return sql`
     p.replay_run_id IS NULL
     AND (e.session_id IS NULL OR (s.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("s.id"))}))
-    AND (e.task_id IS NULL OR t.id IS NOT NULL)
+    AND (
+      e.task_id IS NULL
+      OR (
+        t.id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM protocol_event pe
+          WHERE pe.aggregate_type = 'task' AND pe.aggregate_id = t.id AND pe.type = 'task.deleted'
+        )
+      )
+    )
   `
 }
 
@@ -166,6 +175,7 @@ function buildSearchCondition(searchRaw?: string) {
       e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
       OR lower(e.title) LIKE ${likePattern} ESCAPE '\\'
       OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
+      OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
     )`
   }
   return sql`AND (
@@ -193,11 +203,15 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
   const includeScreenshots = input.includeScreenshots === true || input.category === "screenshot"
 
   let scopedProjectID = input.projectID?.trim() || undefined
-  if (!scopedProjectID && input.directory?.trim()) {
-    scopedProjectID = resolveProjectIDByDirectory(input.directory.trim())
-    if (!scopedProjectID) {
+  if (input.directory?.trim()) {
+    const resolvedByDir = resolveProjectIDByDirectory(input.directory.trim())
+    if (!resolvedByDir) {
       return emptyPage()
     }
+    if (scopedProjectID && scopedProjectID !== resolvedByDir) {
+      return emptyPage()
+    }
+    scopedProjectID = resolvedByDir
   }
 
   return Database.use((db) => {
@@ -210,6 +224,13 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
     const searchCond = buildSearchCondition(input.search)
     const projectCond = scopedProjectID ? sql`AND e.project_id = ${scopedProjectID}` : sql``
+
+    const projectFacetScopeCond =
+      input.category === "screenshot"
+        ? sql`AND e.category = 'screenshot'`
+        : includeScreenshots
+          ? sql``
+          : sql`AND e.category != 'screenshot'`
 
     // Facets across all projects (ignoring current project filter for projects list, but applying project filter for category counts).
     const projectFacetRows = db.all<{ project_id: string; directory: string; project_name: string | null; count: number }>(
@@ -229,7 +250,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
           ${ownerCond}
           ${sourceCond}
           ${searchCond}
-          AND e.category != 'screenshot'
+          ${projectFacetScopeCond}
         GROUP BY e.project_id, p.worktree, p.name
         ORDER BY count DESC, p.worktree ASC
       `,
@@ -272,15 +293,22 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     let pinnedTotal = 0
     let screenshots = 0
     for (const row of categoryFacetRows) {
+      const count = Number(row.count) || 0
+      const pinnedCount = Number(row.pinned_count) || 0
       if ((ARTIFACT_SPACE_CATEGORIES as readonly string[]).includes(row.category)) {
-        byCategory[row.category] = Number(row.count) || 0
+        byCategory[row.category] = count
       }
       if (row.category === "screenshot") {
-        screenshots = Number(row.count) || 0
+        screenshots = count
+        if (input.category === "screenshot" || (includeScreenshots && !input.category)) {
+          pinnedTotal += pinnedCount
+        }
       } else {
-        total += Number(row.count) || 0
+        total += count
+        if (input.category === row.category || (!input.category)) {
+          pinnedTotal += pinnedCount
+        }
       }
-      pinnedTotal += Number(row.pinned_count) || 0
     }
 
     const categoryCond = input.category
@@ -392,16 +420,17 @@ export function setArtifactSpacePin(input: {
 }): ArtifactSpacePinResult {
   const now = Date.now()
   return Database.immediateTransaction((db) => {
-    const entry = db
-      .select({
-        id: ArtifactSpaceEntryTable.id,
-        projectID: ArtifactSpaceEntryTable.project_id,
-      })
-      .from(ArtifactSpaceEntryTable)
-      .where(
-        and(eq(ArtifactSpaceEntryTable.id, input.entryID), eq(ArtifactSpaceEntryTable.project_id, input.projectID)),
-      )
-      .get()
+    const entry = db.all<{ id: string; project_id: string }>(sql`
+      SELECT e.id, e.project_id
+      FROM artifact_space_entry e
+      JOIN project p ON p.id = e.project_id
+      LEFT JOIN session s ON s.id = e.session_id
+      LEFT JOIN engine_task t ON t.id = e.task_id
+      WHERE e.id = ${input.entryID}
+        AND e.project_id = ${input.projectID}
+        AND ${buildAliveConditions()}
+      LIMIT 1
+    `)[0]
     if (!entry) {
       throw new NotFoundError({ message: `Artifact Space entry not found in project: ${input.entryID}` })
     }

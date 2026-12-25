@@ -48,6 +48,7 @@ export interface ArtifactSpaceNavigationIntent {
   directory?: string
   category?: ArtifactSpaceCategory
   entryID?: string
+  resetFilters?: boolean
 }
 
 const [artifactSpaceRefreshToken, setArtifactSpaceRefreshToken] = createSignal(0)

@@ -1,10 +1,11 @@
 import type { Database as SQLite } from "bun:sqlite"
-import type {
-  ArtifactSpaceCategory,
-  ArtifactSpaceDownloadTarget,
-  ArtifactSpaceLocator,
-  ArtifactSpaceOwnerKind,
-  ArtifactSpaceSourceKind,
+import {
+  attachmentNameFromUrl,
+  type ArtifactSpaceCategory,
+  type ArtifactSpaceDownloadTarget,
+  type ArtifactSpaceLocator,
+  type ArtifactSpaceOwnerKind,
+  type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
@@ -157,7 +158,8 @@ function buildResourceIdentity(resource: Record<string, unknown>): string | unde
   return fields.map(String).join("\u0000")
 }
 
-function upsertRow(sqlite: SQLite, stmt: ReturnType<SQLite["query"]>, row: UpsertRow): void {
+function upsertRow(sqlite: SQLite, stmt: ReturnType<SQLite["query"]>, row: UpsertRow, validIDs?: Set<string>): void {
+  validIDs?.add(row.id)
   stmt.run(
     row.id,
     row.project_id,
@@ -220,7 +222,12 @@ function resolveRootTaskBySession(sqlite: SQLite): Map<string, { taskID: string;
     `SELECT t.id, t.session_id, t.title
      FROM engine_task t
      JOIN project p ON p.id = t.project_id
-     WHERE p.replay_run_id IS NULL AND t.session_id IS NOT NULL`,
+     WHERE p.replay_run_id IS NULL
+       AND t.session_id IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM protocol_event pe
+         WHERE pe.aggregate_type = 'task' AND pe.aggregate_id = t.id AND pe.type = 'task.deleted'
+       )`,
   )
   for (const task of tasks) {
     if (task.session_id) taskByRootSession.set(task.session_id, { taskID: task.id, title: task.title })
@@ -258,7 +265,7 @@ function resolveRootTaskBySession(sqlite: SQLite): Map<string, { taskID: string;
  * (`interactive_artifact`, `tool_part_outcome`, `part`, `engine_artifact`).
  * Runs synchronously inside v28 upgrade transactions and `db repair --rebuild-fts`.
  */
-export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
+export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneStale?: boolean }): void {
   const tableExists = queryAllFinalized<{ name: string }>(
     sqlite,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'artifact_space_entry' LIMIT 1",
@@ -267,6 +274,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
 
   const taskBySession = resolveRootTaskBySession(sqlite)
   const upsert = sqlite.query(UPSERT_ENTRY_SQL)
+  const validIDs = options?.pruneStale ? new Set<string>() : undefined
 
   try {
     // 1. Interactive artifacts (including work_artifact_deliver office merges and MCP Apps).
@@ -386,7 +394,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
         search_text: boundedSearchText([meta.searchText, officeMerge?.sourceFilename, owner.ownerTitle]),
         time_created: row.time_created,
         time_updated: row.time_updated,
-      })
+      }, validIDs)
     }
 
     // 2. Non-work-artifact tool outcome attachments (generated media, PDFs, files, screenshots).
@@ -459,7 +467,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
         const url = typeof att.url === "string" ? att.url.trim() : ""
         const mime = typeof att.mime === "string" ? att.mime.trim() : ""
         const filename = typeof att.filename === "string" && att.filename.trim() ? att.filename.trim() : basenameOfPath(url)
-        if (!url || !mime || !url.startsWith("/attachment/")) continue
+        if (!url || !mime || !attachmentNameFromUrl(url)) continue
         if (isInternalReceiptOrNoiseAttachment({ url, mime, filename })) continue
 
         const category = categoryForMimeAndPath(mime, filename, { isScreenshotTool: screenshotTool })
@@ -504,7 +512,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
           search_text: boundedSearchText([filename, mime, row.tool_name, owner.ownerTitle]),
           time_created: row.time_created,
           time_updated: row.time_created,
-        })
+        }, validIDs)
       }
     }
 
@@ -558,7 +566,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
       const url = typeof partData.url === "string" ? partData.url.trim() : ""
       const mime = typeof partData.mime === "string" ? partData.mime.trim() : ""
       const filename = typeof partData.filename === "string" && partData.filename.trim() ? partData.filename.trim() : basenameOfPath(url)
-      if (!url || !mime || !url.startsWith("/attachment/")) continue
+      if (!url || !mime || !attachmentNameFromUrl(url)) continue
       if (isInternalReceiptOrNoiseAttachment({ url, mime, filename })) continue
 
       const messageData = asRecord(safeParseJson(row.message_data))
@@ -607,7 +615,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
         search_text: boundedSearchText([filename, mime, owner.ownerTitle]),
         time_created: row.time_created,
         time_updated: row.time_updated,
-      })
+      }, validIDs)
     }
 
     // 4. Engine artifact transport envelopes (Task / Mission declared deliverable resources).
@@ -643,6 +651,10 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
        WHERE p.replay_run_id IS NULL
          AND ea.kind IN ('expert_output', 'browser_preview_evidence', 'frontend_research_brief')
          AND ea.catalog_resource_count > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM protocol_event pe
+           WHERE pe.aggregate_type = 'task' AND pe.aggregate_id = t.id AND pe.type = 'task.deleted'
+         )
        ORDER BY ea.time_created ASC, ea.id ASC`,
     )
 
@@ -705,7 +717,19 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
           search_text: boundedSearchText([title, resourcePath, row.label, mediaType, row.task_title]),
           time_created: row.time_created,
           time_updated: row.time_updated,
-        })
+        }, validIDs)
+      }
+    }
+
+    if (validIDs) {
+      const existing = queryAllFinalized<{ id: string }>(sqlite, `SELECT id FROM artifact_space_entry`)
+      const removeStmt = sqlite.query(`DELETE FROM artifact_space_entry WHERE id = ?`)
+      try {
+        for (const row of existing) {
+          if (!validIDs.has(row.id)) removeStmt.run(row.id)
+        }
+      } finally {
+        removeStmt.finalize()
       }
     }
   } finally {
@@ -720,7 +744,7 @@ export function populateArtifactSpaceFtsSqlite(sqlite: SQLite): void {
   )
   if (tableExists.length === 0) return
 
-  backfillArtifactSpaceSqlite(sqlite)
+  backfillArtifactSpaceSqlite(sqlite, { pruneStale: true })
 
   const rows = queryAllFinalized<{
     rowid: number

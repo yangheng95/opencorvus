@@ -87,11 +87,37 @@ test("GET /space/artifacts, GET /space/artifacts/:entryID, and PATCH /space/arti
   expect(filteredPage.items).toHaveLength(1)
   expect(filteredPage.items[0]!.id).toBe(secondPublished.entryID)
 
-  // Invalid partial cursor returns 400.
+  // Invalid partial cursor returns 400; sort=name without cursorName also returns 400.
   const badCursorResp = await runOutsideInstanceContext(() =>
     Server.App().request("/space/artifacts?cursorPinned=true"),
   )
   expect(badCursorResp.status).toBe(400)
+
+  const missingNameCursorResp = await runOutsideInstanceContext(() =>
+    Server.App().request(
+      `/space/artifacts?sort=name&cursorPinned=false&cursorTime=1000&cursorID=${encodeURIComponent(firstPublished.entryID)}`,
+    ),
+  )
+  expect(missingNameCursorResp.status).toBe(400)
+
+  // Valid sort=name cursor pagination succeeds across pages.
+  const namePage1Resp = await runOutsideInstanceContext(() =>
+    Server.App().request("/space/artifacts?sort=name&limit=1"),
+  )
+  expect(namePage1Resp.status).toBe(200)
+  const namePage1 = ArtifactSpacePage.parse(await namePage1Resp.json())
+  expect(namePage1.items.map((item) => item.title)).toEqual(["KPI Metrics"])
+  expect(namePage1.nextCursor?.name).toBe("kpi metrics")
+
+  const namePage2Resp = await runOutsideInstanceContext(() =>
+    Server.App().request(
+      `/space/artifacts?sort=name&limit=1&cursorPinned=${namePage1.nextCursor!.pinned}&cursorTime=${namePage1.nextCursor!.time}&cursorName=${encodeURIComponent(namePage1.nextCursor!.name!)}&cursorID=${encodeURIComponent(namePage1.nextCursor!.id)}`,
+    ),
+  )
+  expect(namePage2Resp.status).toBe(200)
+  const namePage2 = ArtifactSpacePage.parse(await namePage2Resp.json())
+  expect(namePage2.items.map((item) => item.title)).toEqual(["System Proposal"])
+  expect(namePage2.nextCursor).toBeNull()
 
   // Single-entry read succeeds for existing entry and returns 404 for unknown entry.
   const detailResp = await runOutsideInstanceContext(() =>
@@ -194,6 +220,28 @@ test("GET /work-ledger/events emits space.artifact-changed when an artifact is p
       events.some(
         (event) =>
           event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "upserted",
+      ),
+    ).toBe(true)
+
+    const pinResp = await runOutsideInstanceContext(() =>
+      Server.App().request(`/space/artifacts/${encodeURIComponent(published.entryID)}/pin`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          "x-opencorvus-directory": project.path,
+        },
+        body: JSON.stringify({ pinned: true }),
+      }),
+    )
+    expect(pinResp.status).toBe(200)
+
+    await readUntil(() =>
+      events.some((event) => event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "pinned"),
+    )
+    expect(
+      events.some(
+        (event) =>
+          event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "pinned",
       ),
     ).toBe(true)
   } finally {

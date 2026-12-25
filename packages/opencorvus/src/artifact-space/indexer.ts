@@ -1,17 +1,20 @@
-import type {
-  ArtifactSpaceCategory,
-  ArtifactSpaceDownloadTarget,
-  ArtifactSpaceLocator,
-  ArtifactSpaceOwnerKind,
-  ArtifactSpaceSourceKind,
+import {
+  attachmentNameFromUrl,
+  type ArtifactSpaceCategory,
+  type ArtifactSpaceDownloadTarget,
+  type ArtifactSpaceLocator,
+  type ArtifactSpaceOwnerKind,
+  type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
-import { Database, eq, sql } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { ArtifactSpaceEntryTable } from "./artifact-space.sql"
-import { EngineTaskTable, type EngineArtifactKind } from "@/engine/engine.sql"
+import { EngineArtifactTable, EngineTaskTable, type EngineArtifactKind } from "@/engine/engine.sql"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ProjectTable } from "@/project/project.sql"
-import { MessageTable, SessionTable, type PartData } from "@/session/session.sql"
+import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable, type PartData } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { taskNotDeleted } from "@/engine/task-scope"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import type { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import {
@@ -55,7 +58,7 @@ function resolveTaskForSessionInTransaction(
     const task = db
       .select({ id: EngineTaskTable.id, title: EngineTaskTable.title })
       .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.session_id, cursor))
+      .where(and(eq(EngineTaskTable.session_id, cursor), taskNotDeleted))
       .get()
     if (task) return { taskID: task.id, title: task.title }
     visited.add(cursor)
@@ -87,7 +90,7 @@ function resolveSessionOwnerContextInTransaction(
     .from(MessageTable)
     .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
     .innerJoin(ProjectTable, eq(SessionTable.project_id, ProjectTable.id))
-    .where(eq(MessageTable.id, messageID))
+    .where(and(eq(MessageTable.id, messageID), sessionNotDeletedSql(sql`${SessionTable.id}`)))
     .get()
 
   if (!row || row.replayRunID !== null || row.sessionKind === "system") return null
@@ -180,6 +183,54 @@ export type ToolAttachmentInput = {
   size?: number
 }
 
+function resolvePersistedToolContextForInteractiveArtifact(
+  db: Database.TxOrDb,
+  messageID: string,
+  artifactID: string,
+): { toolName: string; toolAttachments: ToolAttachmentInput[] } | undefined {
+  const displayPart = db
+    .select({ data: PartTable.data })
+    .from(PartTable)
+    .where(
+      and(
+        eq(PartTable.message_id, messageID),
+        sql`json_extract(${PartTable.data}, '$.type') = 'interactive-artifact'`,
+        sql`json_extract(${PartTable.data}, '$.artifactID') = ${artifactID}`,
+      ),
+    )
+    .get()
+  const displayData = asRecord(displayPart?.data)
+  const toolPartID = typeof displayData?.toolPartID === "string" ? displayData.toolPartID.trim() : ""
+  if (!toolPartID) return undefined
+  const req = db
+    .select({ data: ToolPartRequestTable.data })
+    .from(ToolPartRequestTable)
+    .where(eq(ToolPartRequestTable.id, toolPartID))
+    .get()
+  const reqData = asRecord(req?.data)
+  const toolName = typeof reqData?.tool === "string" ? reqData.tool.trim() : ""
+  if (!toolName) return undefined
+  const outcome = db
+    .select({ data: ToolPartOutcomeTable.data })
+    .from(ToolPartOutcomeTable)
+    .where(eq(ToolPartOutcomeTable.request_part_id, toolPartID))
+    .get()
+  const outcomeData = asRecord(outcome?.data)
+  const rawAttachments = Array.isArray(outcomeData?.attachments) ? outcomeData.attachments : []
+  const toolAttachments: ToolAttachmentInput[] = []
+  for (const item of rawAttachments) {
+    const rec = asRecord(item)
+    if (!rec) continue
+    const url = typeof rec.url === "string" ? rec.url.trim() : ""
+    const mime = typeof rec.mime === "string" ? rec.mime.trim() : ""
+    if (!url || !mime) continue
+    const filename = typeof rec.filename === "string" && rec.filename.trim() ? rec.filename.trim() : undefined
+    const size = typeof rec.size === "number" && Number.isFinite(rec.size) ? rec.size : undefined
+    toolAttachments.push({ url, mime, ...(filename ? { filename } : {}), ...(size !== undefined ? { size } : {}) })
+  }
+  return { toolName, toolAttachments }
+}
+
 export function syncInteractiveArtifactInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -194,7 +245,13 @@ export function syncInteractiveArtifactInTransaction(
   const payload = asRecord(input.record.payload)
   if (!payload) return
   const meta = extractInteractivePreviewMeta(payload)
-  const isWorkOfficeDeliver = input.toolName === "work_artifact_deliver"
+  const persistedTool =
+    input.toolName === undefined
+      ? resolvePersistedToolContextForInteractiveArtifact(db, input.record.messageID, input.record.id)
+      : undefined
+  const resolvedToolName = input.toolName ?? persistedTool?.toolName
+  const resolvedToolAttachments = input.toolAttachments ?? persistedTool?.toolAttachments
+  const isWorkOfficeDeliver = resolvedToolName === "work_artifact_deliver"
 
   let officeSourceDownload: ArtifactSpaceDownloadTarget | null = null
   let officeCoverUrl = meta.coverUrl
@@ -202,8 +259,8 @@ export function syncInteractiveArtifactInTransaction(
   let officeSourceFilename: string | null = null
   let officeByteSize: number | null = null
 
-  if (isWorkOfficeDeliver && input.toolAttachments?.length) {
-    for (const att of input.toolAttachments) {
+  if (isWorkOfficeDeliver && resolvedToolAttachments?.length) {
+    for (const att of resolvedToolAttachments) {
       if (!att.url || !att.mime) continue
       if (isInternalReceiptOrNoiseAttachment(att)) continue
       if (!officeSourceDownload && isEditableOfficeSourceMime(att.mime, att.filename)) {
@@ -294,7 +351,7 @@ export function syncToolOutcomeAttachmentsInTransaction(
     const url = att.url?.trim() ?? ""
     const mime = att.mime?.trim() ?? ""
     const filename = att.filename?.trim() || basenameOfPath(url)
-    if (!url || !mime || !url.startsWith("/attachment/")) continue
+    if (!url || !mime || !attachmentNameFromUrl(url)) continue
     if (isInternalReceiptOrNoiseAttachment({ url, mime, filename })) continue
 
     const category: ArtifactSpaceCategory = categoryForMimeAndPath(mime, filename, {
@@ -363,7 +420,7 @@ export function syncAssistantFilePartInTransaction(
   const url = typeof part.url === "string" ? part.url.trim() : ""
   const mime = typeof part.mime === "string" ? part.mime.trim() : ""
   const filename = typeof part.filename === "string" && part.filename.trim() ? part.filename.trim() : basenameOfPath(url)
-  if (!url || !mime || !url.startsWith("/attachment/")) return
+  if (!url || !mime || !attachmentNameFromUrl(url)) return
   if (isInternalReceiptOrNoiseAttachment({ url, mime, filename })) return
 
   const ctx = resolveSessionOwnerContextInTransaction(db, input.sessionID, input.messageID)
@@ -426,6 +483,31 @@ function buildResourceIdentity(ref: Record<string, unknown>): string | undefined
   return fields.map(String).join("\u0000")
 }
 
+function collectValidTaskResourceEntryIDsInTransaction(db: Database.TxOrDb, taskID: string): Set<string> {
+  const valid = new Set<string>()
+  const rows = db
+    .select({ kind: EngineArtifactTable.kind, payload: EngineArtifactTable.payload })
+    .from(EngineArtifactTable)
+    .where(eq(EngineArtifactTable.task_id, taskID))
+    .all()
+  for (const row of rows) {
+    if (!engineArtifactUsesTransportEnvelope(row.kind)) continue
+    const parsed = EngineArtifactEnvelopeSchema.safeParse(row.payload)
+    if (!parsed.success) continue
+    for (const item of parsed.data.resources) {
+      const ref = asRecord(item)
+      if (!ref) continue
+      const resourcePath = typeof ref.path === "string" ? ref.path.trim() : ""
+      const mediaType = typeof ref.media_type === "string" ? ref.media_type.trim() : "application/octet-stream"
+      const identity = buildResourceIdentity(ref)
+      if (!resourcePath || !identity) continue
+      if (isInternalReceiptOrNoiseAttachment({ mime: mediaType, filename: resourcePath })) continue
+      valid.add(taskResourceSpaceEntryID(taskID, identity))
+    }
+  }
+  return valid
+}
+
 export function syncEngineArtifactInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -435,12 +517,10 @@ export function syncEngineArtifactInTransaction(
     payload: unknown
     timeCreated: number
     timeUpdated: number
+    reconcileRemoved?: boolean
   },
 ): void {
   if (!engineArtifactUsesTransportEnvelope(input.kind)) return
-  const parsedEnvelope = EngineArtifactEnvelopeSchema.safeParse(input.payload)
-  if (!parsedEnvelope.success || parsedEnvelope.data.resources.length === 0) return
-  const resources = parsedEnvelope.data.resources
 
   const taskRow = db
     .select({
@@ -452,9 +532,12 @@ export function syncEngineArtifactInTransaction(
     })
     .from(EngineTaskTable)
     .innerJoin(ProjectTable, eq(EngineTaskTable.project_id, ProjectTable.id))
-    .where(eq(EngineTaskTable.id, input.taskID))
+    .where(and(eq(EngineTaskTable.id, input.taskID), taskNotDeleted))
     .get()
   if (!taskRow || taskRow.replayRunID !== null) return
+
+  const parsedEnvelope = EngineArtifactEnvelopeSchema.safeParse(input.payload)
+  const resources = parsedEnvelope.success ? parsedEnvelope.data.resources : []
 
   for (const item of resources) {
     const ref = asRecord(item)
@@ -510,5 +593,29 @@ export function syncEngineArtifactInTransaction(
       time_created: input.timeCreated,
       time_updated: input.timeUpdated,
     })
+  }
+
+  if (input.reconcileRemoved) {
+    const validIDs = collectValidTaskResourceEntryIDsInTransaction(db, input.taskID)
+    const existingRows = db
+      .select({ id: ArtifactSpaceEntryTable.id })
+      .from(ArtifactSpaceEntryTable)
+      .where(
+        and(
+          eq(ArtifactSpaceEntryTable.task_id, input.taskID),
+          eq(ArtifactSpaceEntryTable.source_kind, "task_resource"),
+        ),
+      )
+      .all()
+    for (const existing of existingRows) {
+      if (validIDs.has(existing.id)) continue
+      db.delete(ArtifactSpaceEntryTable).where(eq(ArtifactSpaceEntryTable.id, existing.id)).run()
+      emitArtifactSpaceChangedAfterCommit({
+        projectID: taskRow.projectID,
+        directory: taskRow.directory,
+        entryID: existing.id,
+        action: "removed",
+      })
+    }
   }
 }
