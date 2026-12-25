@@ -280,6 +280,20 @@ async function getSDK(
   }
 }
 
+function freezeRequestContext(caller?: PhysicalRequestContext): PhysicalRequestContext | undefined {
+  if (!caller) return undefined
+  return "streamRequest" in caller
+    ? Object.freeze({
+        sessionID: caller.sessionID,
+        affinity: caller.affinity,
+        interaction: caller.interaction,
+        origin: caller.origin,
+        streamRequest: Object.freeze({ ...caller.streamRequest }),
+        ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
+      })
+    : Object.freeze({ origin: caller.origin })
+}
+
 export async function resolveLanguageRoute(
   model: Model,
   opts?: { config?: Config.Info; state?: Promise<ProviderState> },
@@ -329,18 +343,7 @@ export async function resolveLanguageRoute(
   async function language(caller?: PhysicalRequestContext): Promise<LanguageModel> {
     // A delayed SDK step retains this caller's immutable provenance. Shared
     // models and SDKs only own context-free declarative Provider state.
-    const requestContext: PhysicalRequestContext | undefined = !caller
-      ? undefined
-      : "streamRequest" in caller
-        ? Object.freeze({
-            sessionID: caller.sessionID,
-            affinity: caller.affinity,
-            interaction: caller.interaction,
-            origin: caller.origin,
-            streamRequest: Object.freeze({ ...caller.streamRequest }),
-            ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
-          })
-        : Object.freeze({ origin: caller.origin })
+    const requestContext = freezeRequestContext(caller)
     if (!requestContext && s.models.has(key)) return s.models.get(key)!
 
     const sdk = await getSDK(route, boundProvider, s, requestContext)
@@ -367,8 +370,11 @@ export async function getLanguage(
   model: Model,
   opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
 ): Promise<LanguageModel> {
+  // Snapshot caller provenance synchronously before awaiting route resolution
+  // so subsequent caller mutations cannot contaminate delayed physical fetches.
+  const requestContext = freezeRequestContext(opts?.requestContext)
   const route = await resolveLanguageRoute(model, opts)
-  return route.language(opts?.requestContext)
+  return route.language(requestContext)
 }
 
 export async function getLanguageGlobal(
@@ -376,6 +382,7 @@ export async function getLanguageGlobal(
   config: Config.Info,
   requestContext?: PhysicalRequestContext,
 ): Promise<LanguageModel> {
+  const frozenContext = freezeRequestContext(requestContext)
   const globalState = globalStateFor(config)
-  return getLanguage(model, { config, state: globalState, requestContext })
+  return getLanguage(model, { config, state: globalState, requestContext: frozenContext })
 }

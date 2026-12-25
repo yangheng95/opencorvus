@@ -493,6 +493,15 @@ export type ChannelIngressConflict =
     }
   | {
       data: {
+        acceptedID: string
+        code: "CHANNEL_INGRESS_PAYLOAD_CONFLICT"
+        message: string
+        requestID: string
+      }
+      name: "ChannelIngressPayloadConflictError"
+    }
+  | {
+      data: {
         code: "CHANNEL_INGRESS_OWNER_CONFLICT"
         diagnostic: {
           acceptedAt: number
@@ -10620,6 +10629,10 @@ export type ChannelAttachmentGetData = {
 
 export type ChannelAttachmentGetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -10822,7 +10835,7 @@ export type ChannelMessageErrors = {
    */
   400: BadRequestError
   /**
-   * The original outcome is unknown, still processing, or belongs to a conflicting project occurrence.
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
   409: ChannelIngressConflict
 }
@@ -10926,6 +10939,10 @@ export type ChannelMessageInspectData = {
 }
 
 export type ChannelMessageInspectErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -11967,6 +11984,10 @@ export type CommandListData = {
 }
 
 export type CommandListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Command changed while its template was being read
    */
@@ -30207,6 +30228,10 @@ export type PtyOutputData = {
 
 export type PtyOutputErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -30847,6 +30872,7 @@ export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateRe
 export type SessionAbortData = {
   body?: {
     clearInbox?: boolean
+    expectedControlID?: string
     expectedInputMessageID?: string
   }
   path: {
@@ -32770,6 +32796,10 @@ export type SessionDiffData = {
 }
 
 export type SessionDiffErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Session or message not found
    */
@@ -39824,7 +39854,9 @@ export type TaskConversationResponses = {
       oldestOrderKey: string | null
       oldestTimestamp: number | null
     }
+    lastLiveSequence: number
     lastSequence: number
+    liveEpoch: number
     transcript: Array<VisibleMessageWithParts>
     turnArtifacts: Array<{
       messageID: string

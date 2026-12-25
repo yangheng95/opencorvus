@@ -2,7 +2,7 @@
 
 > **日期**：2026-12-25
 > **基线提交**：`bd546deb0`（`origin/main` 同步，工作区 100% 干净）
-> **状态**：已由主 Agent 完成全仓 4 路只读 Astra（`gpt-6.3-astra`，`model_reasoning_effort="xhigh"`）深度审计、关键 P0/P1 源码原文核验与首席架构师裁决，按 `Waves 72–76` 分波次实施、独立验证、双语有头视觉复核与原子提交。
+> **状态**：**已完成并验证通过（Waves 72–76）** — 全部 70 项审计问题（2 P0 + 31 P1 + 37 P2）及追加发现的 `provider-language.ts` 同步上下文冻结竞态均已修复；20+ 项零环/等序单体拆解落地；全仓 3,247 个非测试文件达到 **`0` 显式 `any` / `0` TS 压制指令**；已完成真实可见有头 Chromium（`headless: false`）双语/明暗实机视觉复核、法证 `ls-tree` 核查与全量 `HEAD` 硬门禁。
 
 ---
 
@@ -94,13 +94,13 @@
 
 ---
 
-## 提交台账（按实施波次实时更新）
+## 提交台账（已完成）
 
 | 波次 | 范围 | 提交哈希 | 验证摘要 |
 |---|---|---|---|
-| Master Plan | 第 13 轮方案与规格索引 | _待写入_ | `check:architecture-index` |
-| Wave 72 | Slice AT：后端入口与协议设施加固及 5 项零环拆分 | _待实施_ | — |
-| Wave 73 | Slice AU：调度/Mission/记忆/工作树/产物/工具加固及 7 项零环拆分 | _待实施_ | — |
-| Wave 74 | Slice AS：Overlay 跨端契约对齐、违规 UI 测试清理与 8 项拆分 | _待实施_ | — |
-| Wave 75 | Slice AV：基准/运维 P0、340 非测试 `any` 清零、官网注册表/落地页与测试合规 | _待实施_ | — |
-| Wave 76 | OpenAPI/SDK 同步、全量 `HEAD` 门禁、Overlay + 官网双语有头视觉验收与推送 | _待实施_ | — |
+| Master Plan | 第 13 轮方案与规格索引（3 文件） | `b4eed903b` | `check:architecture-index` PASS |
+| Wave 72 | Slice AT：后端入口与协议设施 18 项加固及 5 项零环拆分（68 文件） | `5bd728e1f` | 后端 `typecheck` 0 错，161/161 导出保持，206/206 聚焦测试通过，0/0/0 环，0 `any` |
+| Wave 73 | Slice AU：调度/Mission/记忆/工作树/产物/工具 16 项加固及 7 项 >1.1K 零环拆分（79 文件，含 `wave60-publication.test.ts` 同步） | `b8c2972ac` | 后端 `typecheck` 0 错，129/129 导出保持，217+8 聚焦测试通过，0/0/0 环，0 `any`，0 Knip 发现 |
+| Wave 74 | Slice AS：Overlay 20 项跨端契约对齐、违规 UI 测试删除（3 删除）与 8 项拆解（85 文件） | `dcb62700c` | Overlay `typecheck`/`check:i18n`（5,618 键）/`check:css-tokens`（288 无环令牌，119 样式表）/`build` 全绿；186+10 纯服务测试、107 协议测试、8 后端契约测试全过，0 环，0 `any` |
+| Wave 75 | Slice AV：基准/运维 2 P0 + 10 P1 + 9 P2、全仓剩余 340 非测试 `any` 清零（3,247 文件 `0` `any`）、3 项大型拆解、官网注册表/落地页加固与测试合规 + 119 核心测试 `any` 清零（125 文件） | `f9a6ace71` | Benchmark/`packages/script` `tsc` 0 错，Astro `check`/`build`/`test:web`（6/6）/`test:registry`（15/15）/`runtime:smoke` 全绿，323/323 后端测试通过，`docs:check`（474 ops）通过 |
+| Wave 76 | `provider-language.ts` 同步冻结竞态修复、OpenAPI/SDK 重新同步、全量 `HEAD` 硬门禁、Overlay + 官网双语有头视觉验收、法证核查与本台账收敛（5 文件） | _本提交_ | `provider-request-association.test.ts` 连续 3 次 15/15 通过；`packages/sdk/js` 250/250 通过；`api:routes-check`、`docs:check`、全仓 `typecheck`、拓扑 0/0/0 环、Knip 0 发现；有头 Chromium EN/ZH-CN 深浅色 18 张实机截图全通过（0 报错） |

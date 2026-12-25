@@ -1931,6 +1931,43 @@
             "properties": {
               "data": {
                 "properties": {
+                  "acceptedID": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "const": "CHANNEL_INGRESS_PAYLOAD_CONFLICT",
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "requestID": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "requestID",
+                  "acceptedID"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "const": "ChannelIngressPayloadConflictError",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "properties": {
                   "code": {
                     "const": "CHANNEL_INGRESS_OWNER_CONFLICT",
                     "type": "string"
@@ -3325,6 +3362,7 @@
             "description": "Shared assistant runtime activity and parallelism configuration",
             "properties": {
               "activity": {
+                "additionalProperties": false,
                 "description": "Inactivity thresholds for session LLM chunks, durable live Tool progress, and provider execution work.",
                 "properties": {
                   "execution_progress_idle_ms": {
@@ -3422,6 +3460,7 @@
           },
           "command": {
             "additionalProperties": {
+              "additionalProperties": false,
               "properties": {
                 "agent": {
                   "enum": [
@@ -3454,6 +3493,7 @@
             "type": "object"
           },
           "compaction": {
+            "additionalProperties": false,
             "properties": {
               "auto": {
                 "description": "Enable automatic compaction when context is full",
@@ -3590,6 +3630,7 @@
             "$ref": "#/components/schemas/ExecutionCapacityConfig"
           },
           "experimental": {
+            "additionalProperties": false,
             "properties": {
               "auto_question": {
                 "default": true,
@@ -3603,6 +3644,7 @@
                 "type": "integer"
               },
               "memory": {
+                "additionalProperties": false,
                 "description": "Persistent memory configuration",
                 "properties": {
                   "auto_inject": {
@@ -3771,6 +3813,7 @@
               },
               {
                 "additionalProperties": {
+                  "additionalProperties": false,
                   "properties": {
                     "command": {
                       "items": {
@@ -37227,6 +37270,16 @@
             },
             "description": "Attachment content"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -37955,7 +38008,7 @@
                 }
               }
             },
-            "description": "The original outcome is unknown, still processing, or belongs to a conflicting project occurrence."
+            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence."
           }
         },
         "summary": "Handle channel message",
@@ -38258,6 +38311,16 @@
               }
             },
             "description": "Original ingress evidence"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -40543,6 +40606,16 @@
               }
             },
             "description": "List of commands"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "409": {
             "content": {
@@ -94258,6 +94331,16 @@
             },
             "description": "PTY output stream"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -95656,6 +95739,11 @@
                 "properties": {
                   "clearInbox": {
                     "type": "boolean"
+                  },
+                  "expectedControlID": {
+                    "format": "starts_with",
+                    "pattern": "^sctl.*",
+                    "type": "string"
                   },
                   "expectedInputMessageID": {
                     "format": "starts_with",
@@ -103621,6 +103709,16 @@
             },
             "description": "Successfully retrieved diff"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -105529,7 +105627,7 @@
     },
     "/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events": {
       "get": {
-        "description": "Authorize with one message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.",
+        "description": "Authorize each connection with a currently subscribed message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.",
         "operationId": "interactiveArtifact.eventsMcpApp",
         "parameters": [
           {
@@ -126022,7 +126120,17 @@
                       ],
                       "type": "object"
                     },
+                    "lastLiveSequence": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "lastSequence": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "liveEpoch": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
                       "type": "integer"
@@ -127093,7 +127201,9 @@
                     "history",
                     "agentView",
                     "view",
-                    "turnArtifacts"
+                    "turnArtifacts",
+                    "lastLiveSequence",
+                    "liveEpoch"
                   ],
                   "type": "object"
                 }

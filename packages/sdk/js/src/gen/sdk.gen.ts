@@ -16940,6 +16940,7 @@ export class Session4 extends HeyApiClient {
       sessionID: string
       directory?: string
       clearInbox?: boolean
+      expectedControlID?: string
       expectedInputMessageID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -16952,6 +16953,7 @@ export class Session4 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "clearInbox" },
+            { in: "body", key: "expectedControlID" },
             { in: "body", key: "expectedInputMessageID" },
           ],
         },
@@ -17995,7 +17997,7 @@ export class InteractiveArtifact extends HeyApiClient {
   /**
    * Subscribe to MCP App capability changes
    *
-   * Authorize with one message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.
+   * Authorize each connection with a currently subscribed message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.
    */
   public eventsMcpApp<ThrowOnError extends boolean = false>(
     parameters: {
