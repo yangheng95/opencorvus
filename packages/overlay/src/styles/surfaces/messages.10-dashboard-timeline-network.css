@@ -520,42 +520,8 @@
 }
 
 .msg-execution-overview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  display: block;
   min-width: 0;
-}
-
-.msg-execution-overview > .msg-work-details {
-  flex: 1 1 calc(240px * var(--ui-scale));
-  min-width: 0;
-  max-width: 100%;
-}
-
-.msg-execution-overview:has(> .msg-work-details[data-expanded="true"]) > .msg-work-details {
-  flex-basis: 100%;
-}
-
-.msg-execution-overview > .msg-sources {
-  flex: 0 1 auto;
-  max-width: 100%;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-block: 0;
-}
-
-.msg-execution-overview > .msg-sources:has(details[open]) {
-  flex-basis: 100%;
-}
-
-/* A run's latest operation cannot identify its first source. Keep aggregate
-   operations and their complete source group on separate rows. */
-.msg-execution-overview:has(> .msg-work-details[data-multiple-tools="true"]) > .msg-work-details,
-.msg-execution-overview:has(> .msg-work-details[data-multiple-tools="true"]) > .msg-sources {
-  flex-basis: 100%;
 }
 
 .msg-work-details__count {

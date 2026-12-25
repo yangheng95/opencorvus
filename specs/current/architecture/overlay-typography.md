@@ -120,8 +120,10 @@ The fixed border therefore participates correctly at every UI scale, without
 copied pixel offsets or a second body-width calculation.
 
 Within one card, adjacent messages consisting only of execution and sources
-share a compact overview: actual call count, latest invocation, all current
-activity/error counts and the existing SourceParts controls. The view keeps
+share a compact overview: actual call count, latest invocation, and all current
+activity/error counts; associated SourceParts stay inside the expanded
+execution body while retaining their source identities on the folded wrapper so
+search navigation auto-expands to the original source. The view keeps
 narrative, delegated-context, interaction, artifact and failure boundaries.
 Expansion renders original Parts in order with their original message IDs.
 Neither persistence nor participant/message ownership is regrouped.

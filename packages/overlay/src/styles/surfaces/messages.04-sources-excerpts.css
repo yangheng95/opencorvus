@@ -1,9 +1,8 @@
 .msg-sources {
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-3xs);
   min-width: 0;
   margin-block: var(--ui-gap-3xs);
 }
@@ -47,10 +46,17 @@
   color: var(--text-soft);
 }
 
-.msg-sources__list,
+.msg-sources__list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
 .msg-sources__footer {
   display: flex;
-  flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-xs) var(--ui-gap-sm);
@@ -233,9 +239,14 @@ button.msg-source-chip .msg-source-chip__filename {
   white-space: nowrap;
 }
 
-/* DSH Source inline row: quiet 24px flow row aligned with DisclosureRow (no heavy pill box). */
+/* Source row: quiet 24px vertical entry aligned with DisclosureRow (no heavy pill box). */
 .msg-source-entry {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .msg-source-entry__row {
@@ -265,14 +276,6 @@ button.msg-source-chip .msg-source-chip__filename {
   color: inherit;
 }
 
-.msg-source-entry__row > .msg-source-chip .msg-source-chip__filename,
-.msg-source-entry__row > a.msg-source-chip .msg-source-chip__label {
-  text-decoration: underline dotted;
-  text-decoration-color: currentColor;
-  text-decoration-thickness: var(--oc-border-width);
-  text-underline-offset: calc(3px * var(--ui-scale));
-}
-
 .msg-source-copy.oc-button,
 .msg-source-excerpt-open.oc-button {
   --oc-button-height: calc(20px * var(--ui-scale));
@@ -289,7 +292,7 @@ button.msg-source-chip .msg-source-chip__filename {
 @media (hover: hover) {
   .msg-source-entry__row .msg-source-copy.oc-button,
   .msg-source-entry__row .msg-source-excerpt-open.oc-button {
-    opacity: var(--ui-opacity-dim);
+    opacity: var(--ui-opacity-hidden);
   }
 
   .msg-source-entry__row:is(:hover, :focus-within) .msg-source-copy.oc-button,

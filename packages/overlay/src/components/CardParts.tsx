@@ -322,35 +322,19 @@ function ExecutionEventRun(props: PartCollectionProps) {
 
 function ExecutionOverview(props: PartCollectionProps) {
   const key = createMemo(() => executionDisclosureKey(props.parts))
-  const summary = createMemo(() => {
-    if (cardExpanded(key(), false)) return
-    const seen = new Set<string>()
-    const repeated: string[] = []
-    const sources = sourceParts(props.parts).filter((source) => {
-      // A repeated read of the same file is one location in the overview.
-      // Saved excerpts and images retain their individual read identities.
-      if (source.type !== "source-file" || !source.sessionID || !source.sourceId || !source.path ||
-          source.snippet !== undefined || isProjectImageRead(source)) return true
-      const location = JSON.stringify([
-        source.sessionID, source.sourceId, source.path, source.range, source.origin, source.provider, source.title,
-      ])
-      if (seen.has(location)) {
-        repeated.push(conversationSourceIdentity(source))
-        return false
-      }
-      seen.add(location)
-      return true
-    })
-    return { sources, repeated }
+  const collapsedSourceIdentities = createMemo(() => {
+    if (cardExpanded(key(), false)) return []
+    return sourceParts(props.parts).map(conversationSourceIdentity)
   })
   return (
-    <div class="msg-execution-overview"
-      data-turn-process-key={summary()?.repeated.length ? key() : undefined}
-      data-turn-process-source-identities={summary()?.repeated.length ? JSON.stringify(summary()?.repeated) : undefined}>
+    <div
+      class="msg-execution-overview"
+      data-turn-process-key={collapsedSourceIdentities().length ? key() : undefined}
+      data-turn-process-source-identities={
+        collapsedSourceIdentities().length ? JSON.stringify(collapsedSourceIdentities()) : undefined
+      }
+    >
       <ExecutionEventRun {...props} />
-      <Show when={summary()?.sources.length}>
-        <SourceParts sources={summary()!.sources} contextSources={props.contextSources} sourceTools={props.sourceTools} />
-      </Show>
     </div>
   )
 }
