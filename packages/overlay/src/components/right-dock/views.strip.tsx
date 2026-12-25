@@ -174,6 +174,7 @@ export function renderDockStrip(controller: DockController, props: RightDockProp
                   tone="neutral"
                   data-chrome="icon-action"
                   class="right-dock-tab__close"
+                  disabled={!isOpen() || hidden().has(tabID)}
                   aria-label={closeLabel()}
                   onPointerDown={(event: PointerEvent) => event.stopPropagation()}
                   onKeyDown={(event: KeyboardEvent) => event.stopPropagation()}

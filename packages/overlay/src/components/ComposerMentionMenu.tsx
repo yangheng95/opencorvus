@@ -71,8 +71,9 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     if (revealSelectedFrame !== undefined) window.cancelAnimationFrame(revealSelectedFrame)
     revealSelectedFrame = window.requestAnimationFrame(() => {
       revealSelectedFrame = undefined
+      if (!listboxElement?.isConnected) return
       listboxElement
-        ?.querySelector<HTMLElement>(".composer-mention-option[data-selected]")
+        .querySelector<HTMLElement>(".composer-mention-option[data-selected]")
         ?.scrollIntoView({ block: "nearest", inline: "nearest" })
     })
   })
@@ -82,6 +83,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   })
 
   const availableHeightOnFrame = createAnimationFrameScheduler(() => {
+    if (!menuElement?.isConnected) return
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
     const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
     if (!panel || !listbox) return

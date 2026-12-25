@@ -164,7 +164,7 @@ export function createRightDockController(props: RightDockProps) {
   function reflow(): void {
     const strip = stripEl
     const moreBtn = moreBtnEl
-    if (!strip) return
+    if (!strip?.isConnected || !strip.parentElement) return
     const tabEls = Array.from(strip.querySelectorAll<HTMLElement>('.right-dock-tab-shell[data-open="true"]'))
     const avail = strip.clientWidth
     if (avail === 0) return
@@ -256,6 +256,7 @@ export function createRightDockController(props: RightDockProps) {
     focusReturn = undefined
     if (!request || disposed || !props.open()) return
     if (request.tabID !== undefined && (props.active() !== request.tabID || props.overflowMenuOpen())) return
+    if (!stripEl?.isConnected) return
     const dock = stripEl.closest<HTMLElement>("#rightDock")
     if (dock) restoreRightDockFocus(dock, request.origin)
   }

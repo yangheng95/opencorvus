@@ -198,7 +198,11 @@ export function TeamCollaborationSection() {
                           {t(`team.messages.kind.${msg.kind}`)}
                         </span>
                         <Show when={formatMessageTime(msg.createdAt)}>
-                          {(time) => <span class="team-collab-message__time">{time()}</span>}
+                          {(time) => (
+                            <time class="team-collab-message__time" dateTime={new Date(msg.createdAt).toISOString()}>
+                              {time()}
+                            </time>
+                          )}
                         </Show>
                       </span>
                     </div>

@@ -136,8 +136,11 @@ export function MissionBoardCard(props: {
           aria-label={t("mission_board.open_mission", { title: props.mission.title })}
           aria-labelledby={props.project ? `${openLabelID}${projectLabelRefs()}` : undefined}
           aria-keyshortcuts={props.searchResult ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
-          disabled={props.actionBusy}
-          onClick={props.onOpen}
+          aria-disabled={props.actionBusy || undefined}
+          aria-busy={props.deleting || undefined}
+          onClick={() => {
+            if (!props.actionBusy) props.onOpen()
+          }}
         >
           <strong id={titleID} class="mission-board-card__title">{props.mission.title}</strong>
           <span class="mission-board-card__project" title={props.mission.directory}>
@@ -205,8 +208,10 @@ export function MissionBoardCard(props: {
                     title: task.title,
                     status: taskActivityStatusLabel(task.activityStatus),
                   })}
-                  disabled={props.actionBusy}
-                  onClick={() => props.onOpenTask(task)}
+                  aria-disabled={props.actionBusy || undefined}
+                  onClick={() => {
+                    if (!props.actionBusy) props.onOpenTask(task)
+                  }}
                 >
                   <span class="mission-board-card__task-title">{task.title}</span>
                   <span class="mission-board-card__task-meta">
@@ -264,8 +269,10 @@ export function MissionBoardCard(props: {
                 size="sm"
                 tone="neutral"
                 aria-labelledby={`${editLabelID} ${titleID}${projectLabelRefs()}`}
-                disabled={props.actionBusy}
-                onClick={props.onEdit}
+                aria-disabled={props.actionBusy || undefined}
+                onClick={() => {
+                  if (!props.actionBusy) props.onEdit()
+                }}
               >
                 <Icon name="edit" size="compact" />
                 <span id={editLabelID}>{t("mission_board.edit.action")}</span>
@@ -277,8 +284,11 @@ export function MissionBoardCard(props: {
                 tone="accent"
                 data-ui="mission-board-dispatch"
                 aria-labelledby={`${startLabelID} ${titleID}${projectLabelRefs()}`}
-                disabled={props.actionBusy}
-                onClick={props.onDispatch}
+                aria-disabled={props.actionBusy || undefined}
+                aria-busy={props.dispatching || undefined}
+                onClick={() => {
+                  if (!props.actionBusy) props.onDispatch()
+                }}
               >
                 <Icon name={props.dispatching ? "loading" : "send"} size="compact" />
                 <span id={startLabelID}>

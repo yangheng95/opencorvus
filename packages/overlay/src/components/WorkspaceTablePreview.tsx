@@ -96,7 +96,7 @@ export function WorkspaceTablePreview(props: {
     if (!cell) return true
     if (composing) setFailure(t("table_edit.composing"))
     else if (batch(() => apply(cell.doc, cell.owner, { ...cell, kind: "set", value: buffer }))) return true
-    input?.focus()
+    if (input?.isConnected) input.focus()
     return false
   }
 
@@ -166,10 +166,17 @@ export function WorkspaceTablePreview(props: {
             const region = td?.closest<HTMLElement>('[role="region"]')
             if (isEscape) cancel()
             else if (!commit()) return
-            if (td && region) {
-              const selector = 'td[data-source-record="' + td.dataset.sourceRecord + '"][data-column="' + td.dataset.column + '"]'
+            if (td && region?.isConnected) {
+              const escapeAttr = (value: string | undefined) =>
+                typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(value ?? "") : (value ?? "")
+              const selector =
+                'td[data-source-record="' +
+                escapeAttr(td.dataset.sourceRecord) +
+                '"][data-column="' +
+                escapeAttr(td.dataset.column) +
+                '"]'
               const next = region.querySelector<HTMLElement>(selector) ?? region
-              next.focus({ preventScroll: true })
+              if (next.isConnected) next.focus({ preventScroll: true })
             }
           }} />
         <Button type="button" size="sm" variant="outline" tone="accent" onClick={commit}>{t("table_edit.apply")}</Button>

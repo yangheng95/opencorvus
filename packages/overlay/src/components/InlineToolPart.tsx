@@ -565,8 +565,11 @@ function ToolContents(props: InlineToolProps) {
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={persistedPart.loading}
-                onClick={() => void refetch()}
+                aria-disabled={persistedPart.loading || undefined}
+                aria-busy={persistedPart.loading || undefined}
+                onClick={() => {
+                  if (!persistedPart.loading) void refetch()
+                }}
               >
                 {t(persistedPart.loading ? "common.retrying" : "common.retry")}
               </Button>
@@ -623,7 +626,8 @@ function ToolContents(props: InlineToolProps) {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={opening() || fileEditorReserved()}
+                      disabled={fileEditorReserved()}
+                      aria-disabled={opening() || undefined}
                       aria-busy={opening() || undefined}
                       onClick={() => void open()}
                     >
@@ -805,13 +809,16 @@ function ToolContents(props: InlineToolProps) {
               actions={(
                 <Show when={failure().diagnostic}>
                   <Button
+                    type="button"
                     variant="outline"
                     tone="neutral"
                     size="icon"
                     aria-label={failureClipboard.label()}
                     aria-disabled={failureClipboard.pending() || undefined}
                     aria-busy={failureClipboard.pending() || undefined}
-                    onClick={() => void failureClipboard.copy()}
+                    onClick={() => {
+                      if (!failureClipboard.pending()) void failureClipboard.copy()
+                    }}
                   >
                     <Icon name={failureClipboard.copied() ? "check" : "copy"} size="compact" />
                   </Button>

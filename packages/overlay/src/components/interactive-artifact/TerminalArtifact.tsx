@@ -198,10 +198,10 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
             search?.findNext(value, searchOptions(true))
           }}
         />
-        <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} aria-label={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>
+        <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findPrevious} aria-label={`${t("artifact.terminal.previous_match")} (Shift+Enter)`}>
           {t("artifact.terminal.previous_match")}
         </Button>
-        <Button variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findNext}>
+        <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!query()} onClick={findNext} aria-label={`${t("artifact.terminal.next_match")} (Enter)`}>
           {t("artifact.terminal.next_match")}
         </Button>
         <Show when={query()}>

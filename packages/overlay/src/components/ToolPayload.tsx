@@ -357,12 +357,13 @@ export function ToolPayload(props: {
       <div class="msg-tool-payload__toolbar">
         <span id={`${id}-label`} class="msg-tool-payload__label">{props.label}</span>
         <Show when={contentVisible() && heldEnd() !== undefined}>
-          <Button variant="outline" tone="neutral" size="mini" aria-controls={`${id}-content`} onClick={followInput}>
+          <Button type="button" variant="outline" tone="neutral" size="mini" aria-controls={`${id}-content`} onClick={followInput}>
             {t("tool.follow_input")}
           </Button>
         </Show>
         <Show when={parsed() || hasReadableText()}>
           <Button
+            type="button"
             variant="outline"
             tone="neutral"
             size="mini"
@@ -376,6 +377,7 @@ export function ToolPayload(props: {
           </Button>
         </Show>
         <Button
+          type="button"
           variant="outline"
           tone="neutral"
           size="mini"
@@ -387,13 +389,16 @@ export function ToolPayload(props: {
           {t(expanded() ? "tool.collapse_output" : "tool.expand_output")}
         </Button>
         <Button
+          type="button"
           variant="outline"
           tone="neutral"
           size="icon"
           aria-label={clipboard.label()}
           aria-disabled={clipboard.pending() || undefined}
           aria-busy={clipboard.pending() || undefined}
-          onClick={() => void clipboard.copy()}
+          onClick={() => {
+            if (!clipboard.pending()) void clipboard.copy()
+          }}
         >
           <Icon name={clipboard.copied() ? "check" : "copy"} size="compact" />
         </Button>

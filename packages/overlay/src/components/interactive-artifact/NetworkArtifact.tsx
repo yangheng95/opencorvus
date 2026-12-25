@@ -387,6 +387,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           onValueChange={setFilter}
         />
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           tone="neutral"
@@ -397,6 +398,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           {t("artifact.network.previous_node")}
         </Button>
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           tone="neutral"
@@ -406,10 +408,11 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         >
           {t("artifact.network.next_node")}
         </Button>
-        <Button variant="ghost" size="sm" tone="neutral" onClick={() => fitGraph("all")}>
+        <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => fitGraph("all")}>
           {t("artifact.network.fit")}
         </Button>
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           tone="neutral"
@@ -425,7 +428,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         >
           {t("artifact.network.center_selection")}
         </Button>
-        <Button variant="ghost" size="sm" tone="neutral" onClick={() => graph?.elements(":selected").unselect()}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          disabled={selectedNodes().length + selectedEdges().length === 0}
+          onClick={() => graph?.elements(":selected").unselect()}
+        >
           {t("artifact.network.clear_selection")}
         </Button>
         <span role="status">

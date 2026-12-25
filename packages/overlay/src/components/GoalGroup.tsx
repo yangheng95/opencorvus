@@ -6,7 +6,7 @@
  * the conversation timeline, not duplicated here as a second Executor pane.
  */
 import { createMemo, createSignal, Show } from "solid-js"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import { formatGoalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
@@ -199,9 +199,9 @@ export function GoalList(props: { goals: GoalProjection[] }) {
             value={statusFilter()}
             ariaLabel={t("task_scope.filter_status_label")}
             options={[
-              { value: "all", label: `${t("task_scope.filter.all")} ${counts().all}` },
-              { value: "pending", label: `${t("task_scope.filter.pending")} ${counts().pending}` },
-              { value: "accepted", label: `${t("task_scope.filter.accepted")} ${counts().accepted}` },
+              { value: "all", label: `${t("task_scope.filter.all")} ${formatNumber(counts().all)}` },
+              { value: "pending", label: `${t("task_scope.filter.pending")} ${formatNumber(counts().pending)}` },
+              { value: "accepted", label: `${t("task_scope.filter.accepted")} ${formatNumber(counts().accepted)}` },
             ]}
             onChange={setStatusFilter}
           />

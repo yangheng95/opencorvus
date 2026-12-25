@@ -228,16 +228,16 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Timeline">
       <div>
         <div class="msg-artifact-timeline__toolbar">
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => fitAll(true)}>
+          <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => fitAll(true)}>
             {t("artifact.timeline.fit")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" disabled={!selected()} onClick={locateSelected}>
+          <Button type="button" variant="ghost" size="sm" tone="neutral" disabled={!selected()} onClick={locateSelected}>
             {t("artifact.timeline.locate_selected")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomIn(0.4, { animation: allowsMotion() }) }}>
+          <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomIn(0.4, { animation: allowsMotion() }) }}>
             {t("artifact.timeline.zoom_in")}
           </Button>
-          <Button variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomOut(0.4, { animation: allowsMotion() }) }}>
+          <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => { fitted = false; timeline?.zoomOut(0.4, { animation: allowsMotion() }) }}>
             {t("artifact.timeline.zoom_out")}
           </Button>
           <span>{t("artifact.timeline.time_zone", { zone: presentation().timeZone })}</span>

@@ -59,7 +59,7 @@ export function AttachmentPreviewHost() {
         (!origin.isConnected && document.activeElement === document.body))
       setReference({ ...value, filename: entry.downloadFilename ?? value.filename })
       setError(undefined)
-      if (restoreFocus) closeButton?.focus({ preventScroll: true })
+      if (restoreFocus && closeButton?.isConnected) closeButton.focus({ preventScroll: true })
     }).catch((failure) => {
       if (!controller.signal.aborted) setError(failure)
     }).finally(() => {

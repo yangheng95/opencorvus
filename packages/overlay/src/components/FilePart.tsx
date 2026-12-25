@@ -351,6 +351,7 @@ function FolderReference(props: { url: string; name: string; label: string; stor
             size="sm"
             tone="neutral"
             disabled={!selectedConversationDirectory()}
+            aria-disabled={opening() || undefined}
             aria-busy={opening() || undefined}
             aria-label={t("file.open_folder_named", { name: props.label })}
             onClick={(event) => void open(event.currentTarget)}
@@ -421,6 +422,7 @@ function LocalTextReference(props: { url: string; name: string; label: string })
           size="sm"
           tone="neutral"
           disabled={!selectedConversationDirectory() || fileEditorReserved()}
+          aria-disabled={opening() || undefined}
           aria-busy={opening() || undefined}
           aria-label={`${t("chat.source_open_current_file")}: ${props.label}`}
           onClick={() => void open()}
@@ -721,6 +723,7 @@ function LoadError(props: {
             size="sm"
             tone="neutral"
             aria-disabled={props.loading || undefined}
+            aria-busy={props.loading || undefined}
             aria-label={`${t("file.retry_preview")}: ${props.name}`}
             onClick={() => { if (!props.loading) props.onRetry() }}
           >

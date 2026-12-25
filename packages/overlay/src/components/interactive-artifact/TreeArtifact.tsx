@@ -98,9 +98,10 @@ function TreeBranch(props: {
       ref={(element) => {
         item = element
         props.registerNode(props.node.id, () => {
+          if (!item.isConnected) return
           item.focus({ preventScroll: true })
           const row = children().length ? trigger : leaf
-          row?.scrollIntoView({ block: "nearest" })
+          if (row?.isConnected) row.scrollIntoView({ block: "nearest" })
         })
       }}
       onFocus={(event) => {
