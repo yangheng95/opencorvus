@@ -10374,3 +10374,31 @@ badge + action header).
   and the popover is closed, or when initial status probing fails on a remote
   server where local extension management is unavailable, the prompt
   automatically retires with zero idle background polling.
+
+## Artifact Space (`ArtifactSpace`)
+
+Artifact Space is a peer top-level primary workspace surface (`primarySurface: "space"`,
+navigated from the left Work Ledger rail, Command Palette, `?surface=space` URL
+locations, and the Right Dock Deliverables panel's "View all in Space" action).
+It queries the global cross-project projection `GET /space/artifacts` (with
+optional project directory scoping, category/pinned/archive/fork filters, FTS5
+search, compound cursor pagination, and live category/project facets), toggles
+project-scoped pins via `PATCH /space/artifacts/:entryID/pin`, and refreshes
+incrementally from `space.artifact-changed` notifications on the existing
+`/work-ledger/events` SSE stream without polling or opening a second event
+stream.
+
+Gallery cards lazy-load cover thumbnails via `IntersectionObserver` and
+`AttachmentStore` `?variant=thumbnail` URLs while keeping heavy renderers
+unmounted until a card is selected. Selecting an entry opens the inline
+`ArtifactSpaceInspector` (supporting full-surface expand and Escape dismiss),
+which renders directly through the existing authoritative viewers
+(`InteractiveArtifactPart`, `ConversationArtifactInspector`, `OfficePreview`,
+`FilePreviewArtifact`, `PreviewableImage`) rather than duplicating content
+renderers. Its header actions download the editable original (preferring the
+linked `.pptx`/`.docx`/`.xlsx` source for merged `work_artifact_deliver`
+deliverables), jump directly to the producing Chat/Work/Mission/Task and scroll
+to highlight the owning `messageID`, or quote the artifact back into the
+conversation composer. All Space labels, category chips, filters, empty states,
+and error notices follow the active UI locale (`zh-CN` / `en-US`), while
+preserving original artifact titles and filenames verbatim.

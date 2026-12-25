@@ -569,6 +569,14 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `NotFoundError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `NotFoundError`, `QuestionAnswerValidationError`. | `question.reply` |
 
+### 产物空间（Artifact Space）
+
+| 方法 | 路径 | 说明 | operationId |
+|---|---|---|---|
+| GET | `/space/artifacts` | 分页查询跨会话聚合的产物空间列表与分面统计 错误: `BadRequestError`. | `space.listArtifacts` |
+| GET | `/space/artifacts/{entryID}` | 读取单条产物空间记录的元数据与定位信息 错误: `BadRequestError`, `NotFoundError`. | `space.getArtifact` |
+| PATCH | `/space/artifacts/{entryID}/pin` | 置顶或取消置顶指定产物空间条目 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`. | `space.setArtifactPin` |
+
 ### 伪终端
 
 | 方法 | 路径 | 说明 | operationId |

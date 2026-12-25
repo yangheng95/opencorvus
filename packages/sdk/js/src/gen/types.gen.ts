@@ -1506,6 +1506,7 @@ export type Event =
   | EventAgentCoordinationRequested
   | EventAgentCoordinationResponded
   | EventAgentExecutionLifecycle
+  | EventArtifactSpaceChanged
   | EventArtifactPersisted
   | EventAutomationDefinitionChanged
   | EventAutomationExecutionChanged
@@ -1638,6 +1639,17 @@ export type EventAgentExecutionLifecycle = {
     taskID?: string
   }
   type: "agent.execution.lifecycle"
+}
+
+export type EventArtifactSpaceChanged = {
+  properties: {
+    action: "upserted" | "removed" | "pinned"
+    directory: string
+    entryID?: string
+    projectID: string
+    sequence: number
+  }
+  type: "artifact-space.changed"
 }
 
 export type EventArtifactPersisted = {
@@ -35939,6 +35951,341 @@ export type SkillUpdateResponses = {
 
 export type SkillUpdateResponse = SkillUpdateResponses[keyof SkillUpdateResponses]
 
+export type SpaceListArtifactsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    projectID?: string
+    category?:
+      | "document"
+      | "presentation"
+      | "spreadsheet"
+      | "chart_dashboard"
+      | "code_diff"
+      | "interactive_app"
+      | "media"
+      | "file"
+      | "screenshot"
+    ownerKind?: "chat" | "work" | "mission" | "task"
+    sourceKind?: "work_office" | "interactive" | "task_resource" | "session_file"
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    pinnedOnly?: "true" | "false"
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    includeArchived?: "true" | "false"
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    includeForkCopies?: "true" | "false"
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    includeScreenshots?: "true" | "false"
+    search?: string
+    sort?: "newest" | "updated" | "name"
+    limit?: number
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    cursorPinned?: "true" | "false"
+    cursorTime?: number
+    cursorName?: string
+    cursorID?: string
+  }
+  url: "/space/artifacts"
+}
+
+export type SpaceListArtifactsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SpaceListArtifactsError = SpaceListArtifactsErrors[keyof SpaceListArtifactsErrors]
+
+export type SpaceListArtifactsResponses = {
+  /**
+   * Aggregated Artifact Space page with facets and next cursor
+   */
+  200: {
+    facets: {
+      byCategory: {
+        chart_dashboard: number
+        code_diff: number
+        document: number
+        file: number
+        interactive_app: number
+        media: number
+        presentation: number
+        screenshot: number
+        spreadsheet: number
+      }
+      pinned: number
+      projects: Array<{
+        count: number
+        directory: string
+        name: string
+        projectID: string
+      }>
+      screenshots: number
+      total: number
+    }
+    items: Array<{
+      archived: number | null
+      byteSize: number | null
+      category:
+        | "document"
+        | "presentation"
+        | "spreadsheet"
+        | "chart_dashboard"
+        | "code_diff"
+        | "interactive_app"
+        | "media"
+        | "file"
+        | "screenshot"
+      coverUrl: string | null
+      directory: string
+      id: string
+      isForkCopy: boolean
+      locator:
+        | {
+            artifactID: string
+            kind: "interactive"
+            messageID: string
+            renderer: string
+            sessionID: string
+          }
+        | {
+            kind: "task_resource"
+            locator: {
+              [key: string]: unknown
+            }
+            mediaType: string
+            path: string
+            taskID: string
+          }
+        | {
+            filename: string
+            kind: "session_file"
+            messageID: string
+            mime: string
+            sessionID: string
+            url: string
+          }
+      messageID: string | null
+      ownerID: string
+      ownerKind: "chat" | "work" | "mission" | "task"
+      ownerTitle: string
+      pinned: boolean
+      pinnedAt: number | null
+      projectID: string
+      projectName: string
+      rendererOrMime: string
+      sessionID: string | null
+      sourceDownload:
+        | {
+            bytes?: number
+            filename?: string
+            kind: "attachment"
+            mime: string
+            sha?: string
+            url: string
+          }
+        | {
+            bytes?: number
+            filename: string
+            kind: "task_resource"
+            locator: {
+              [key: string]: unknown
+            }
+            mime: string
+            taskID: string
+          }
+        | null
+      sourceKind: "work_office" | "interactive" | "task_resource" | "session_file"
+      subtitle: string | null
+      taskID: string | null
+      timeCreated: number
+      timeUpdated: number
+      title: string
+    }>
+    nextCursor: {
+      id: string
+      name?: string
+      pinned: boolean
+      time: number
+    } | null
+  }
+}
+
+export type SpaceListArtifactsResponse = SpaceListArtifactsResponses[keyof SpaceListArtifactsResponses]
+
+export type SpaceGetArtifactData = {
+  body?: never
+  path: {
+    entryID: string
+  }
+  query?: never
+  url: "/space/artifacts/{entryID}"
+}
+
+export type SpaceGetArtifactErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+}
+
+export type SpaceGetArtifactError = SpaceGetArtifactErrors[keyof SpaceGetArtifactErrors]
+
+export type SpaceGetArtifactResponses = {
+  /**
+   * Artifact Space entry
+   */
+  200: {
+    archived: number | null
+    byteSize: number | null
+    category:
+      | "document"
+      | "presentation"
+      | "spreadsheet"
+      | "chart_dashboard"
+      | "code_diff"
+      | "interactive_app"
+      | "media"
+      | "file"
+      | "screenshot"
+    coverUrl: string | null
+    directory: string
+    id: string
+    isForkCopy: boolean
+    locator:
+      | {
+          artifactID: string
+          kind: "interactive"
+          messageID: string
+          renderer: string
+          sessionID: string
+        }
+      | {
+          kind: "task_resource"
+          locator: {
+            [key: string]: unknown
+          }
+          mediaType: string
+          path: string
+          taskID: string
+        }
+      | {
+          filename: string
+          kind: "session_file"
+          messageID: string
+          mime: string
+          sessionID: string
+          url: string
+        }
+    messageID: string | null
+    ownerID: string
+    ownerKind: "chat" | "work" | "mission" | "task"
+    ownerTitle: string
+    pinned: boolean
+    pinnedAt: number | null
+    projectID: string
+    projectName: string
+    rendererOrMime: string
+    sessionID: string | null
+    sourceDownload:
+      | {
+          bytes?: number
+          filename?: string
+          kind: "attachment"
+          mime: string
+          sha?: string
+          url: string
+        }
+      | {
+          bytes?: number
+          filename: string
+          kind: "task_resource"
+          locator: {
+            [key: string]: unknown
+          }
+          mime: string
+          taskID: string
+        }
+      | null
+    sourceKind: "work_office" | "interactive" | "task_resource" | "session_file"
+    subtitle: string | null
+    taskID: string | null
+    timeCreated: number
+    timeUpdated: number
+    title: string
+  }
+}
+
+export type SpaceGetArtifactResponse = SpaceGetArtifactResponses[keyof SpaceGetArtifactResponses]
+
+export type SpaceSetArtifactPinData = {
+  body: {
+    pinned: boolean
+  }
+  path: {
+    entryID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/space/artifacts/{entryID}/pin"
+}
+
+export type SpaceSetArtifactPinErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+}
+
+export type SpaceSetArtifactPinError = SpaceSetArtifactPinErrors[keyof SpaceSetArtifactPinErrors]
+
+export type SpaceSetArtifactPinResponses = {
+  /**
+   * Updated pin state
+   */
+  200: {
+    entryID: string
+    pinned: boolean
+    pinnedAt: number | null
+  }
+}
+
+export type SpaceSetArtifactPinResponse = SpaceSetArtifactPinResponses[keyof SpaceSetArtifactPinResponses]
+
 export type TaskCreateData = {
   body: {
     artifactSources?: Array<{
@@ -45180,6 +45527,15 @@ export type WorkLedgerEventsResponses = {
         sourceSessionID: string
         sourceType: "session.created" | "session.updated" | "session.deleted"
         type: "work-ledger.side-chat-changed"
+      }
+    | {
+        action: "upserted" | "removed" | "pinned"
+        directory: string
+        entryID?: string
+        projectID: string
+        sequence: number
+        sourceType: string
+        type: "space.artifact-changed"
       }
     | {
         messageID: string

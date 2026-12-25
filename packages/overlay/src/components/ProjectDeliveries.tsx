@@ -17,6 +17,7 @@ import {
   openTaskArtifactInRightDock,
 } from "../services/right-dock-artifact"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { openArtifactSpace } from "../app/artifact-space-actions"
 import { retrySelectedTaskSelection } from "../services/task"
 import { localeTag, t } from "../utils/i18n"
 import { filterDeliveries, type DeliveryKindFilter } from "../utils/deliveries-filter"
@@ -312,6 +313,17 @@ export function ProjectDeliveriesPanel() {
               </span>
               <strong>{t("deliveries.title")}</strong>
               <p>{emptyMessage()}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="deliveries-open-space"
+                onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined })}
+              >
+                <Icon name="expert-squad-catalog" size="compact" />
+                <span>{t("space.open_all")}</span>
+              </Button>
             </div>
           }
         >
@@ -369,6 +381,18 @@ export function ProjectDeliveriesPanel() {
             onChange={setKindFilter}
           />
         </Show>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          tone="neutral"
+          data-ui="deliveries-open-space"
+          title={t("space.open_all")}
+          onClick={() => openArtifactSpace({ directory: activeProjectDirectory().trim() || undefined })}
+        >
+          <span>{t("space.navigation")}</span>
+          <Icon name="arrow-up-right" size="compact" />
+        </Button>
       </div>
       <Show
         when={filteredDeliveries().length > 0}

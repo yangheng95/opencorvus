@@ -1,0 +1,464 @@
+import path from "node:path"
+import {
+  ARTIFACT_SPACE_CATEGORIES,
+  ArtifactSpaceItem,
+  ArtifactSpacePage,
+  ArtifactSpacePinResult,
+  type ArtifactSpaceCategory,
+  type ArtifactSpaceCursor,
+  type ArtifactSpaceOwnerKind,
+  type ArtifactSpaceSort,
+  type ArtifactSpaceSourceKind,
+} from "@opencorvus-ai/transport-protocol"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { ArtifactSpaceEntryTable, ArtifactSpacePinTable } from "./artifact-space.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { memoryFtsPhrases } from "@/memory/search-text"
+import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
+import { Filesystem } from "@/util/filesystem"
+import { basenameOfPath } from "./classify"
+import { emitArtifactSpaceChangedAfterCommit } from "./events"
+
+const DEFAULT_LIMIT = 40
+const MAX_LIMIT = 100
+const MAX_FTS_TOKENS = 12
+
+export type ArtifactSpaceListQuery = {
+  directory?: string
+  projectID?: string
+  category?: ArtifactSpaceCategory
+  ownerKind?: ArtifactSpaceOwnerKind
+  sourceKind?: ArtifactSpaceSourceKind
+  pinnedOnly?: boolean
+  includeArchived?: boolean
+  includeForkCopies?: boolean
+  includeScreenshots?: boolean
+  search?: string
+  sort?: ArtifactSpaceSort
+  limit?: number
+  cursor?: ArtifactSpaceCursor
+}
+
+type RawJoinedRow = {
+  id: string
+  project_id: string
+  directory: string
+  project_name: string | null
+  owner_kind: ArtifactSpaceOwnerKind
+  owner_id: string
+  live_owner_title: string
+  session_id: string | null
+  task_id: string | null
+  message_id: string | null
+  source_kind: ArtifactSpaceSourceKind
+  category: ArtifactSpaceCategory
+  renderer_or_mime: string
+  title: string
+  subtitle: string | null
+  byte_size: number | null
+  cover_url: string | null
+  source_download_json: string | null
+  locator_json: string
+  is_fork_copy: number
+  time_created: number
+  time_updated: number
+  time_pinned: number | null
+  live_archived: number | null
+}
+
+function normalizeDirectoryKey(directory: string): string {
+  const resolved = Filesystem.normalizePath(path.resolve(directory))
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+function safeParseJson<T>(raw: string | null): T | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+
+function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
+  const projectName = row.project_name?.trim() || basenameOfPath(row.directory) || row.project_id
+  return ArtifactSpaceItem.parse({
+    id: row.id,
+    projectID: row.project_id,
+    directory: row.directory,
+    projectName,
+    ownerKind: row.owner_kind,
+    ownerID: row.owner_id,
+    ownerTitle: row.live_owner_title,
+    sessionID: row.session_id,
+    taskID: row.task_id,
+    messageID: row.message_id,
+    sourceKind: row.source_kind,
+    category: row.category,
+    rendererOrMime: row.renderer_or_mime,
+    title: row.title,
+    subtitle: row.subtitle,
+    byteSize: row.byte_size,
+    coverUrl: row.cover_url,
+    sourceDownload: safeParseJson(row.source_download_json),
+    locator: JSON.parse(row.locator_json),
+    pinned: row.time_pinned !== null,
+    pinnedAt: row.time_pinned,
+    archived: row.live_archived,
+    isForkCopy: row.is_fork_copy === 1,
+    timeCreated: row.time_created,
+    timeUpdated: row.time_updated,
+  })
+}
+
+const BASE_SELECT_SQL = sql`
+  SELECT
+    e.id,
+    e.project_id,
+    p.worktree AS directory,
+    p.name AS project_name,
+    e.owner_kind,
+    e.owner_id,
+    COALESCE(
+      CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END,
+      e.owner_title
+    ) AS live_owner_title,
+    e.session_id,
+    e.task_id,
+    e.message_id,
+    e.source_kind,
+    e.category,
+    e.renderer_or_mime,
+    e.title,
+    e.subtitle,
+    e.byte_size,
+    e.cover_url,
+    e.source_download_json,
+    e.locator_json,
+    e.is_fork_copy,
+    e.time_created,
+    e.time_updated,
+    pin.time_pinned AS time_pinned,
+    CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE s.time_archived END AS live_archived
+  FROM artifact_space_entry e
+  JOIN project p ON p.id = e.project_id
+  LEFT JOIN session s ON s.id = e.session_id
+  LEFT JOIN engine_task t ON t.id = e.task_id
+  LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
+`
+
+function buildAliveConditions() {
+  return sql`
+    p.replay_run_id IS NULL
+    AND (e.session_id IS NULL OR (s.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("s.id"))}))
+    AND (e.task_id IS NULL OR t.id IS NOT NULL)
+  `
+}
+
+function buildSearchCondition(searchRaw?: string) {
+  const cleaned = sanitizeConversationSearchText(searchRaw ?? "").trim()
+  if (!cleaned) return sql``
+  const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
+  const likePattern = `%${cleaned.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`
+  if (phrases.length > 0) {
+    const ftsQuery = phrases.join(" ")
+    return sql`AND (
+      e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
+      OR lower(e.title) LIKE ${likePattern} ESCAPE '\\'
+      OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
+    )`
+  }
+  return sql`AND (
+    lower(e.title) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
+  )`
+}
+
+function resolveProjectIDByDirectory(directory: string): string | undefined {
+  const target = normalizeDirectoryKey(directory)
+  return Database.use((db) => {
+    const rows = db.all<{ id: string; worktree: string }>(
+      sql`SELECT id, worktree FROM project WHERE replay_run_id IS NULL`,
+    )
+    return rows.find((row) => normalizeDirectoryKey(row.worktree) === target)?.id
+  })
+}
+
+export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactSpacePage {
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
+  const sort: ArtifactSpaceSort = input.sort ?? "newest"
+  const includeArchived = input.includeArchived === true
+  const includeForkCopies = input.includeForkCopies === true
+  const includeScreenshots = input.includeScreenshots === true || input.category === "screenshot"
+
+  let scopedProjectID = input.projectID?.trim() || undefined
+  if (!scopedProjectID && input.directory?.trim()) {
+    scopedProjectID = resolveProjectIDByDirectory(input.directory.trim())
+    if (!scopedProjectID) {
+      return emptyPage()
+    }
+  }
+
+  return Database.use((db) => {
+    const alive = buildAliveConditions()
+    const archiveCond = includeArchived
+      ? sql``
+      : sql`AND (CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE s.time_archived END) IS NULL`
+    const forkCond = includeForkCopies ? sql`` : sql`AND e.is_fork_copy = 0`
+    const ownerCond = input.ownerKind ? sql`AND e.owner_kind = ${input.ownerKind}` : sql``
+    const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
+    const searchCond = buildSearchCondition(input.search)
+    const projectCond = scopedProjectID ? sql`AND e.project_id = ${scopedProjectID}` : sql``
+
+    // Facets across all projects (ignoring current project filter for projects list, but applying project filter for category counts).
+    const projectFacetRows = db.all<{ project_id: string; directory: string; project_name: string | null; count: number }>(
+      sql`
+        SELECT
+          e.project_id,
+          p.worktree AS directory,
+          p.name AS project_name,
+          COUNT(*) AS count
+        FROM artifact_space_entry e
+        JOIN project p ON p.id = e.project_id
+        LEFT JOIN session s ON s.id = e.session_id
+        LEFT JOIN engine_task t ON t.id = e.task_id
+        WHERE ${alive}
+          ${archiveCond}
+          ${forkCond}
+          ${ownerCond}
+          ${sourceCond}
+          ${searchCond}
+          AND e.category != 'screenshot'
+        GROUP BY e.project_id, p.worktree, p.name
+        ORDER BY count DESC, p.worktree ASC
+      `,
+    )
+
+    const categoryFacetRows = db.all<{ category: ArtifactSpaceCategory; count: number; pinned_count: number }>(
+      sql`
+        SELECT
+          e.category,
+          COUNT(*) AS count,
+          SUM(CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END) AS pinned_count
+        FROM artifact_space_entry e
+        JOIN project p ON p.id = e.project_id
+        LEFT JOIN session s ON s.id = e.session_id
+        LEFT JOIN engine_task t ON t.id = e.task_id
+        LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
+        WHERE ${alive}
+          ${projectCond}
+          ${archiveCond}
+          ${forkCond}
+          ${ownerCond}
+          ${sourceCond}
+          ${searchCond}
+        GROUP BY e.category
+      `,
+    )
+
+    const byCategory: Record<ArtifactSpaceCategory, number> = {
+      document: 0,
+      presentation: 0,
+      spreadsheet: 0,
+      chart_dashboard: 0,
+      code_diff: 0,
+      interactive_app: 0,
+      media: 0,
+      file: 0,
+      screenshot: 0,
+    }
+    let total = 0
+    let pinnedTotal = 0
+    let screenshots = 0
+    for (const row of categoryFacetRows) {
+      if ((ARTIFACT_SPACE_CATEGORIES as readonly string[]).includes(row.category)) {
+        byCategory[row.category] = Number(row.count) || 0
+      }
+      if (row.category === "screenshot") {
+        screenshots = Number(row.count) || 0
+      } else {
+        total += Number(row.count) || 0
+      }
+      pinnedTotal += Number(row.pinned_count) || 0
+    }
+
+    const categoryCond = input.category
+      ? sql`AND e.category = ${input.category}`
+      : includeScreenshots
+        ? sql``
+        : sql`AND e.category != 'screenshot'`
+    const pinnedCond = input.pinnedOnly ? sql`AND pin.time_pinned IS NOT NULL` : sql``
+
+    let cursorCond = sql``
+    if (input.cursor) {
+      const cPinned = input.cursor.pinned ? 1 : 0
+      const cTime = input.cursor.time
+      const cID = input.cursor.id
+      const isPinnedExpr = sql`(CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END)`
+      if (sort === "name") {
+        const cName = (input.cursor.name ?? "").toLowerCase()
+        cursorCond = sql`AND (
+          ${isPinnedExpr} < ${cPinned}
+          OR (${isPinnedExpr} = ${cPinned} AND lower(e.title) > ${cName})
+          OR (${isPinnedExpr} = ${cPinned} AND lower(e.title) = ${cName} AND e.id > ${cID})
+        )`
+      } else {
+        const timeCol = sort === "updated" ? sql`e.time_updated` : sql`e.time_created`
+        cursorCond = sql`AND (
+          ${isPinnedExpr} < ${cPinned}
+          OR (${isPinnedExpr} = ${cPinned} AND ${timeCol} < ${cTime})
+          OR (${isPinnedExpr} = ${cPinned} AND ${timeCol} = ${cTime} AND e.id < ${cID})
+        )`
+      }
+    }
+
+    const orderBy =
+      sort === "name"
+        ? sql`ORDER BY (CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END) DESC, lower(e.title) ASC, e.id ASC`
+        : sort === "updated"
+          ? sql`ORDER BY (CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END) DESC, e.time_updated DESC, e.id DESC`
+          : sql`ORDER BY (CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END) DESC, e.time_created DESC, e.id DESC`
+
+    const rawRows = db.all<RawJoinedRow>(sql`
+      ${BASE_SELECT_SQL}
+      WHERE ${alive}
+        ${projectCond}
+        ${archiveCond}
+        ${forkCond}
+        ${ownerCond}
+        ${sourceCond}
+        ${categoryCond}
+        ${pinnedCond}
+        ${searchCond}
+        ${cursorCond}
+      ${orderBy}
+      LIMIT ${limit + 1}
+    `)
+
+    const hasMore = rawRows.length > limit
+    const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows
+    const items = pageRows.map(mapRowToItem)
+    const last = items[items.length - 1]
+    const nextCursor: ArtifactSpaceCursor | null =
+      hasMore && last
+        ? {
+            pinned: last.pinned,
+            time: sort === "updated" ? last.timeUpdated : last.timeCreated,
+            ...(sort === "name" ? { name: last.title.toLowerCase() } : {}),
+            id: last.id,
+          }
+        : null
+
+    return ArtifactSpacePage.parse({
+      items,
+      nextCursor,
+      facets: {
+        total,
+        pinned: pinnedTotal,
+        screenshots,
+        byCategory,
+        projects: projectFacetRows.map((row) => ({
+          projectID: row.project_id,
+          directory: row.directory,
+          name: row.project_name?.trim() || basenameOfPath(row.directory) || row.project_id,
+          count: Number(row.count) || 0,
+        })),
+      },
+    })
+  })
+}
+
+export function getArtifactSpaceEntry(entryID: string): ArtifactSpaceItem {
+  const row = Database.use((db) =>
+    db.all<RawJoinedRow>(sql`
+      ${BASE_SELECT_SQL}
+      WHERE e.id = ${entryID}
+        AND ${buildAliveConditions()}
+      LIMIT 1
+    `)[0],
+  )
+  if (!row) {
+    throw new NotFoundError({ message: `Artifact Space entry not found: ${entryID}` })
+  }
+  return mapRowToItem(row)
+}
+
+export function setArtifactSpacePin(input: {
+  entryID: string
+  projectID: string
+  directory: string
+  pinned: boolean
+}): ArtifactSpacePinResult {
+  const now = Date.now()
+  return Database.immediateTransaction((db) => {
+    const entry = db
+      .select({
+        id: ArtifactSpaceEntryTable.id,
+        projectID: ArtifactSpaceEntryTable.project_id,
+      })
+      .from(ArtifactSpaceEntryTable)
+      .where(
+        and(eq(ArtifactSpaceEntryTable.id, input.entryID), eq(ArtifactSpaceEntryTable.project_id, input.projectID)),
+      )
+      .get()
+    if (!entry) {
+      throw new NotFoundError({ message: `Artifact Space entry not found in project: ${input.entryID}` })
+    }
+
+    if (input.pinned) {
+      db.insert(ArtifactSpacePinTable)
+        .values({
+          entry_id: input.entryID,
+          project_id: input.projectID,
+          time_pinned: now,
+        })
+        .onConflictDoUpdate({
+          target: ArtifactSpacePinTable.entry_id,
+          set: { time_pinned: now },
+        })
+        .run()
+    } else {
+      db.delete(ArtifactSpacePinTable)
+        .where(and(eq(ArtifactSpacePinTable.entry_id, input.entryID), eq(ArtifactSpacePinTable.project_id, input.projectID)))
+        .run()
+    }
+
+    emitArtifactSpaceChangedAfterCommit({
+      projectID: input.projectID,
+      directory: input.directory,
+      entryID: input.entryID,
+      action: "pinned",
+    })
+
+    return ArtifactSpacePinResult.parse({
+      entryID: input.entryID,
+      pinned: input.pinned,
+      pinnedAt: input.pinned ? now : null,
+    })
+  })
+}
+
+function emptyPage(): ArtifactSpacePage {
+  return ArtifactSpacePage.parse({
+    items: [],
+    nextCursor: null,
+    facets: {
+      total: 0,
+      pinned: 0,
+      screenshots: 0,
+      byCategory: {
+        document: 0,
+        presentation: 0,
+        spreadsheet: 0,
+        chart_dashboard: 0,
+        code_diff: 0,
+        interactive_app: 0,
+        media: 0,
+        file: 0,
+        screenshot: 0,
+      },
+      projects: [],
+    },
+  })
+}

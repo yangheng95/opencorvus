@@ -1,4 +1,5 @@
 import { RSI_RECEIPTS_V27_DDL } from "./rsi-receipts-v27"
+import { ARTIFACT_SPACE_V28_DDL, migrateArtifactSpaceV28 } from "./artifact-space-v28"
 import { CHANNEL_DELIVERY_V24_DDL } from "./channel-delivery-v24"
 import { INCIDENT_INDEX_V25_DDL } from "./incident-index-v25"
 import { RSI_CONVERGENCE_SCALABILITY_V26_DDL } from "./rsi-convergence-scalability-v26"
@@ -157,4 +158,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     sql: RSI_CONVERGENCE_SCALABILITY_V26_DDL,
   },
   { version: 27, name: "Bind late-priced RSI receipts and track conversation revisions", sql: RSI_RECEIPTS_V27_DDL },
+  {
+    version: 28,
+    name: "Add Artifact Space aggregated index, pins, and full-text search",
+    sql: ARTIFACT_SPACE_V28_DDL,
+    migrate: migrateArtifactSpaceV28,
+  },
 ]

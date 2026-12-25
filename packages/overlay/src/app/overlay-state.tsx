@@ -276,7 +276,8 @@ export function createOverlayState() {
   })
 
   createEffect(() => {
-    if (primaryWorkspaceSurface() === "mission-board" && rightDockOpen()) setRightDockVisible(false)
+    const surface = primaryWorkspaceSurface()
+    if ((surface === "mission-board" || surface === "space") && rightDockOpen()) setRightDockVisible(false)
   })
 
   // body.dataset.workspace / .connection writes were dead — no CSS or JS in
@@ -337,6 +338,11 @@ export function createOverlayState() {
     if (missionBoard) {
       missionBoard.dataset.open = String(primarySurface === "mission-board")
       missionBoard.dataset.active = String(primarySurface === "mission-board")
+    }
+    const artifactSpace = document.getElementById("centerWorkbenchSpace")
+    if (artifactSpace) {
+      artifactSpace.dataset.open = String(primarySurface === "space")
+      artifactSpace.dataset.active = String(primarySurface === "space")
     }
     if (workbench) {
       workbench.dataset.open = "true"

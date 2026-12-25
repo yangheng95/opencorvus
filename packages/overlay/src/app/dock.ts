@@ -130,7 +130,7 @@ export function resetCenterWorkbenchToPrimaryPanel(
 }
 
 export function showRightDockForExplicitAction(): void {
-  if (primaryWorkspaceSurface() === "mission-board") setPrimaryWorkspaceSurface("conversation")
+  if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
   setRightDockVisible(true)
 }
 

@@ -569,6 +569,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `NotFoundError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `NotFoundError`, `QuestionAnswerValidationError`. | `question.reply` |
 
+### Artifact Space
+
+| Method | Path | Summary | operationId |
+|---|---|---|---|
+| GET | `/space/artifacts` | List aggregated Artifact Space entries Errors: `BadRequestError`. | `space.listArtifacts` |
+| GET | `/space/artifacts/{entryID}` | Read one Artifact Space entry metadata record Errors: `BadRequestError`, `NotFoundError`. | `space.getArtifact` |
+| PATCH | `/space/artifacts/{entryID}/pin` | Pin or unpin an Artifact Space entry Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`. | `space.setArtifactPin` |
+
 ### PTY
 
 | Method | Path | Summary | operationId |

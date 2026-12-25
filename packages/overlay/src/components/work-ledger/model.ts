@@ -46,12 +46,13 @@ type RenderWorkLedgerRow = RenderWorkLedgerProjectRow | RenderWorkLedgerTopLevel
 
 export interface WorkLedgerProps {
   onOpenConversations: () => void
-  primarySurface: "conversation" | "mission-board"
+  primarySurface: "conversation" | "mission-board" | "space"
   selectedTaskID?: string
   selectedSessionID?: string
   refreshToken?: number
   missionBoardRefreshToken: number
   onOpenMissionBoard: () => void | Promise<void>
+  onOpenArtifactSpace: () => void | Promise<void>
   onSelectMission: (row: WorkLedgerMissionRow) => void | Promise<void>
   onSelectTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onSelectChat: (row: WorkLedgerChatRow) => void | Promise<void>

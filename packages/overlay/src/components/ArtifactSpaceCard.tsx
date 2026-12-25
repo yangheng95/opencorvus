@@ -1,0 +1,302 @@
+import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
+import type { ArtifactSpaceItem } from "../services/artifact-space"
+import {
+  artifactSpaceCategoryIcon,
+  artifactSpaceCategoryLabelKey,
+  artifactSpaceFormatBadge,
+  artifactSpaceThumbnailUrl,
+} from "../services/artifact-space"
+import {
+  captureApiAuthority,
+  fetchResourceAsObjectUrl,
+  isApiAuthorityCurrent,
+  peekResourceObjectUrl,
+} from "../services/api"
+import { artifactByteCount } from "./ConversationArtifactInspector"
+import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { fullStampWithRelative, shortStamp } from "../utils/time"
+import { t } from "../utils/i18n"
+
+function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
+  let hostRef: HTMLDivElement | undefined
+  let controller: AbortController | undefined
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    controller?.abort()
+  })
+
+  const thumbUrl = createMemo(() => artifactSpaceThumbnailUrl(props.item.coverUrl))
+  const [visible, setVisible] = createSignal(false)
+
+  createEffect(() => {
+    const url = thumbUrl()
+    if (!url || visible() || !hostRef) return
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        if (!disposed) setVisible(true)
+        observer.disconnect()
+      },
+      { rootMargin: "240px" },
+    )
+    observer.observe(hostRef)
+    onCleanup(() => observer.disconnect())
+  })
+
+  const fetchSource = createMemo(() => {
+    const url = thumbUrl()
+    if (!url || !visible()) return null
+    return { url, authority: captureApiAuthority() }
+  })
+
+  const [imageObjectUrl] = createResource(fetchSource, async (source) => {
+    controller?.abort()
+    const cached = peekResourceObjectUrl(source.url)
+    if (cached) return { source, url: cached }
+    const next = new AbortController()
+    controller = next
+    try {
+      const url = await fetchResourceAsObjectUrl(source.url, { signal: next.signal, authority: source.authority })
+      return { source, url }
+    } finally {
+      if (controller === next) controller = undefined
+    }
+  })
+
+  const resolvedSrc = () => {
+    const current = fetchSource()
+    if (!current || imageObjectUrl.loading || imageObjectUrl.error) return null
+    const loaded = imageObjectUrl()
+    return loaded && loaded.source === current && isApiAuthorityCurrent(loaded.source.authority) ? loaded.url : null
+  }
+
+  const formatBadge = () => artifactSpaceFormatBadge(props.item)
+
+  return (
+    <div
+      ref={hostRef}
+      class={props.compact ? "artifact-space-row__thumb" : "artifact-space-card__cover"}
+      data-category={props.item.category}
+      data-has-image={String(Boolean(resolvedSrc()))}
+    >
+      <Show
+        when={resolvedSrc()}
+        fallback={
+          <div class="artifact-space-card__cover-fallback">
+            <span class="artifact-space-card__cover-icon" aria-hidden="true">
+              <Icon name={artifactSpaceCategoryIcon(props.item.category)} size={props.compact ? "medium" : "large"} />
+            </span>
+            <Show when={!props.compact}>
+              <span class="artifact-space-card__format-pill">{formatBadge()}</span>
+              <Show when={props.item.subtitle}>
+                {(subtitle) => <p class="artifact-space-card__cover-excerpt">{subtitle()}</p>}
+              </Show>
+            </Show>
+          </div>
+        }
+      >
+        {(src) => (
+          <>
+            <img
+              src={src()}
+              alt={props.item.title}
+              class="artifact-space-card__cover-image"
+              decoding="async"
+              loading="lazy"
+            />
+            <Show when={!props.compact}>
+              <span class="artifact-space-card__format-pill artifact-space-card__format-pill--overlay">
+                {formatBadge()}
+              </span>
+            </Show>
+          </>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+export interface ArtifactSpaceCardProps {
+  item: ArtifactSpaceItem
+  layout: "grid" | "list"
+  selected: boolean
+  pinBusy: boolean
+  downloadBusy: boolean
+  onSelect: (item: ArtifactSpaceItem) => void
+  onTogglePin: (item: ArtifactSpaceItem) => void
+  onDownload: (item: ArtifactSpaceItem) => void
+  onJumpToSource: (item: ArtifactSpaceItem) => void
+}
+
+export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
+  const canDownload = () =>
+    Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
+
+  const metaLine = () => {
+    const parts = [props.item.projectName, props.item.ownerTitle]
+    if (props.item.byteSize !== null && props.item.byteSize > 0) {
+      parts.push(artifactByteCount(props.item.byteSize))
+    }
+    return parts.filter(Boolean).join(" · ")
+  }
+
+  return (
+    <Show
+      when={props.layout === "list"}
+      fallback={
+        <article
+          class="artifact-space-card"
+          data-ui="artifact-space-item"
+          data-entry-id={props.item.id}
+          data-category={props.item.category}
+          data-selected={props.selected ? "true" : undefined}
+          data-pinned={props.item.pinned ? "true" : undefined}
+        >
+          <div class="artifact-space-card__floating-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              class="artifact-space-card__pin-btn"
+              data-pinned={props.item.pinned ? "true" : undefined}
+              aria-pressed={props.item.pinned}
+              aria-disabled={props.pinBusy || undefined}
+              title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
+              aria-label={`${t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}: ${props.item.title}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (!props.pinBusy) props.onTogglePin(props.item)
+              }}
+            >
+              <Icon name="pin" size="compact" />
+            </Button>
+          </div>
+          <button
+            type="button"
+            class="artifact-space-card__trigger"
+            aria-pressed={props.selected}
+            onClick={() => props.onSelect(props.item)}
+          >
+            <SpaceCardCover item={props.item} />
+            <div class="artifact-space-card__body">
+              <div class="artifact-space-card__title-row">
+                <strong title={props.item.title}>{props.item.title}</strong>
+              </div>
+              <div class="artifact-space-card__meta-row" title={metaLine()}>
+                <span class="artifact-space-card__project">{props.item.projectName}</span>
+                <span aria-hidden="true">·</span>
+                <span class="artifact-space-card__owner">{props.item.ownerTitle}</span>
+              </div>
+              <div class="artifact-space-card__footer">
+                <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
+                <Show when={props.item.archived !== null}>
+                  <span class="artifact-space-badge artifact-space-badge--muted">{t("space.badge.archived")}</span>
+                </Show>
+                <time
+                  class="artifact-space-card__time"
+                  datetime={new Date(props.item.timeCreated).toISOString()}
+                  title={fullStampWithRelative(props.item.timeCreated)}
+                >
+                  {shortStamp(props.item.timeCreated)}
+                </time>
+              </div>
+            </div>
+          </button>
+        </article>
+      }
+    >
+      <article
+        class="artifact-space-row"
+        data-ui="artifact-space-item"
+        data-entry-id={props.item.id}
+        data-category={props.item.category}
+        data-selected={props.selected ? "true" : undefined}
+        data-pinned={props.item.pinned ? "true" : undefined}
+      >
+        <button
+          type="button"
+          class="artifact-space-row__main"
+          aria-pressed={props.selected}
+          onClick={() => props.onSelect(props.item)}
+        >
+          <SpaceCardCover item={props.item} compact />
+          <div class="artifact-space-row__copy">
+            <div class="artifact-space-row__title-line">
+              <strong title={props.item.title}>{props.item.title}</strong>
+              <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
+              <Show when={props.item.sourceKind === "work_office"}>
+                <span class="artifact-space-badge artifact-space-badge--office">{artifactSpaceFormatBadge(props.item)}</span>
+              </Show>
+              <Show when={props.item.archived !== null}>
+                <span class="artifact-space-badge artifact-space-badge--muted">{t("space.badge.archived")}</span>
+              </Show>
+            </div>
+            <div class="artifact-space-row__meta" title={metaLine()}>
+              <span>{metaLine()}</span>
+            </div>
+          </div>
+          <time
+            class="artifact-space-row__time"
+            datetime={new Date(props.item.timeCreated).toISOString()}
+            title={fullStampWithRelative(props.item.timeCreated)}
+          >
+            {shortStamp(props.item.timeCreated)}
+          </time>
+        </button>
+        <div class="artifact-space-row__actions">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            class="artifact-space-action-pin"
+            data-pinned={props.item.pinned ? "true" : undefined}
+            aria-pressed={props.item.pinned}
+            aria-disabled={props.pinBusy || undefined}
+            title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
+            aria-label={`${t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}: ${props.item.title}`}
+            onClick={() => {
+              if (!props.pinBusy) props.onTogglePin(props.item)
+            }}
+          >
+            <Icon name="pin" size="compact" />
+          </Button>
+          <Show when={canDownload()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              aria-disabled={props.downloadBusy || undefined}
+              title={t("space.action.download")}
+              aria-label={`${t("space.action.download")}: ${props.item.title}`}
+              onClick={() => {
+                if (!props.downloadBusy) props.onDownload(props.item)
+              }}
+            >
+              <Icon name={props.downloadBusy ? "loading" : "download"} size="compact" />
+            </Button>
+          </Show>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            title={t("space.action.jump_to_source")}
+            aria-label={`${t("space.action.jump_to_source")}: ${props.item.ownerTitle}`}
+            onClick={() => props.onJumpToSource(props.item)}
+          >
+            <Icon name="arrow-up-right" size="compact" />
+          </Button>
+        </div>
+      </article>
+    </Show>
+  )
+}

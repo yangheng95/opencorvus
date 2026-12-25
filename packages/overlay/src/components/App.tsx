@@ -60,9 +60,11 @@ export interface AppProps {
   leftPanelActions: JSX.Element
   workLedger: JSX.Element
   mailbox: JSX.Element
-  primarySurface: () => "conversation" | "mission-board"
+  primarySurface: () => "conversation" | "mission-board" | "space"
   sideChatVisible: boolean
   missionBoard: JSX.Element
+  artifactSpace: JSX.Element
+  onOpenSpace?: () => void
   conversation: (container: HTMLDivElement) => JSX.Element
   composer: (onGoal: () => (() => void) | undefined, goalHud: () => JSX.Element) => JSX.Element
   homeActive: boolean
@@ -600,6 +602,17 @@ export function App(props: AppProps) {
                           {props.missionBoard}
                         </div>
                       </div>
+                      <div
+                        class="center-workbench-view"
+                        id="centerWorkbenchSpace"
+                        data-workbench-view="space"
+                        data-open={String(props.primarySurface() === "space")}
+                        data-active={String(props.primarySurface() === "space")}
+                      >
+                        <div class="center-workbench-activity artifact-space-activity">
+                          {props.artifactSpace}
+                        </div>
+                      </div>
                       <Show when={props.primarySurface() !== "conversation" && !dialogStore.config.open}>
                         <FloatingStatusHud variant="floating" />
                       </Show>
@@ -691,6 +704,7 @@ export function App(props: AppProps) {
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}
           onQuickOpenFile={filesAvailable() ? openQuickOpenDialog : undefined}
+          onOpenSpace={props.onOpenSpace}
           onOpenRightDockPanel={props.onOpenRightDockPanel}
           onOpenTerminal={activeDirectory().trim() ? props.onOpenTerminal : undefined}
           onOpenSearch={activeDirectory().trim() ? props.onOpenWorkspaceSearch : undefined}

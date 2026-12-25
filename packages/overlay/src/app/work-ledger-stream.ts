@@ -16,6 +16,7 @@ import { refreshActiveProjectMetadata } from "../services/meta"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { refreshWorkLedgerViews, setComposerIntent, setPrimaryCenterPanel } from "./composer-runtime"
 import { refreshProjectMemory } from "../services/project-memory"
+import { bumpArtifactSpaceRefresh } from "../services/artifact-space"
 import { activeMissionHandoff } from "../services/mission"
 import { runMainAsync } from "./diagnostics"
 import { openMissionSession } from "./navigation"
@@ -35,6 +36,10 @@ function refreshWorkspaceConfiguration(directory: string): void {
 }
 
 export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void {
+  if (event.type === "space.artifact-changed") {
+    bumpArtifactSpaceRefresh()
+    return
+  }
   if (event.type === "work-ledger.side-chat-changed") return
   if (event.type === "work-ledger.file-changed") {
     requestOpenFileDiskCheck(event)

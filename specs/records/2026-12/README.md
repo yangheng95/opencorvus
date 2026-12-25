@@ -1,6 +1,7 @@
 # 2026-12 Records
 
 - [折叠态工具行移除外挂来源串与 `SourceParts` 排版清理方案](2026-12-26-hide-collapsed-tool-sources-and-clean-source-rows.md)
+- [Artifact Space（产物空间）跨会话聚合展示多阶段交付方案](2026-12-26-artifact-space-phased-delivery.md)
 - [方向 A 配色层级重构与消息流工具状态降噪方案（黑白建筑基调 + 信号蓝活跃态）](2026-12-26-color-hierarchy-and-tool-status-redesign.md)
 - [将 Skills & Squads（技能与专家团）移入输入框 `+` 菜单方案](2026-12-26-composer-references-in-plus-menu.md)
 - [推理强度（Reasoning Effort / `variant`）全链路补齐方案](2026-12-26-reasoning-effort-setting.md)

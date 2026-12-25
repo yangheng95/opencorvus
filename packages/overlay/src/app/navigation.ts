@@ -41,6 +41,8 @@ import { batch } from "solid-js"
 import { loadConversationUiStateForSource } from "../store/conversation-ui"
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
+import { setPendingArtifactSpaceIntent } from "../services/artifact-space"
+import { setRightDockVisible } from "../store/right-dock"
 
 export function assertUserNavigationCurrent(selectionEpoch: number): void {
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Workspace navigation superseded", "AbortError")
@@ -56,7 +58,7 @@ async function revealCurrentConversationFromBoard(
   await dismissSettings(selectionEpoch)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
-  if (primaryWorkspaceSurface() === "mission-board") setPrimaryWorkspaceSurface("conversation")
+  if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
 }
 
 export async function selectTaskWithUILifecycle(
@@ -311,6 +313,20 @@ export function focusInitialRestoredTaskWorkspace(): void {
 
 export async function restoreClientLocation(location: ClientWorkspaceLocation, authority: ApiAuthority): Promise<void> {
   assertApiAuthorityCurrent(authority)
+  if (location.kind === "space") {
+    await closeConfigDialog()
+    assertApiAuthorityCurrent(authority)
+    batch(() => {
+      setPendingArtifactSpaceIntent({
+        ...(location.directory ? { directory: location.directory } : {}),
+        ...(location.category ? { category: location.category } : {}),
+        ...(location.entryID ? { entryID: location.entryID } : {}),
+      })
+      setRightDockVisible(false)
+      setPrimaryWorkspaceSurface("space")
+    })
+    return
+  }
   if (location.kind === "launcher") {
     await openGlobalComposer({ productPillar: location.productPillar, conversationTarget: location.conversationTarget })
     return

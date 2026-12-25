@@ -799,6 +799,12 @@ import type {
   SkillSetMountOverrideResponses,
   SkillUpdateErrors,
   SkillUpdateResponses,
+  SpaceGetArtifactErrors,
+  SpaceGetArtifactResponses,
+  SpaceListArtifactsErrors,
+  SpaceListArtifactsResponses,
+  SpaceSetArtifactPinErrors,
+  SpaceSetArtifactPinResponses,
   TaskBindingsErrors,
   TaskBindingsResponses,
   TaskBoardErrors,
@@ -18683,6 +18689,135 @@ export class Skill2 extends HeyApiClient {
   }
 }
 
+export class Space extends HeyApiClient {
+  /**
+   * List aggregated Artifact Space entries
+   *
+   * Query generated interactive artifacts, Office deliverables, Task artifact resources, and assistant-created files across registered projects or within one project directory, with category/project facets and compound cursor pagination.
+   */
+  public listArtifacts<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      projectID?: string
+      category?:
+        | "document"
+        | "presentation"
+        | "spreadsheet"
+        | "chart_dashboard"
+        | "code_diff"
+        | "interactive_app"
+        | "media"
+        | "file"
+        | "screenshot"
+      ownerKind?: "chat" | "work" | "mission" | "task"
+      sourceKind?: "work_office" | "interactive" | "task_resource" | "session_file"
+      pinnedOnly?: "true" | "false"
+      includeArchived?: "true" | "false"
+      includeForkCopies?: "true" | "false"
+      includeScreenshots?: "true" | "false"
+      search?: string
+      sort?: "newest" | "updated" | "name"
+      limit?: number
+      cursorPinned?: "true" | "false"
+      cursorTime?: number
+      cursorName?: string
+      cursorID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "category" },
+            { in: "query", key: "ownerKind" },
+            { in: "query", key: "sourceKind" },
+            { in: "query", key: "pinnedOnly" },
+            { in: "query", key: "includeArchived" },
+            { in: "query", key: "includeForkCopies" },
+            { in: "query", key: "includeScreenshots" },
+            { in: "query", key: "search" },
+            { in: "query", key: "sort" },
+            { in: "query", key: "limit" },
+            { in: "query", key: "cursorPinned" },
+            { in: "query", key: "cursorTime" },
+            { in: "query", key: "cursorName" },
+            { in: "query", key: "cursorID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SpaceListArtifactsResponses, SpaceListArtifactsErrors, ThrowOnError>({
+      url: "/space/artifacts",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read one Artifact Space entry metadata record
+   *
+   * Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.
+   */
+  public getArtifact<ThrowOnError extends boolean = false>(
+    parameters: {
+      entryID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "entryID" }] }])
+    return (options?.client ?? this.client).get<SpaceGetArtifactResponses, SpaceGetArtifactErrors, ThrowOnError>({
+      url: "/space/artifacts/{entryID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Pin or unpin an Artifact Space entry
+   *
+   * Persist user pin state for one Artifact Space entry owned by the active project directory.
+   */
+  public setArtifactPin<ThrowOnError extends boolean = false>(
+    parameters: {
+      entryID: string
+      directory?: string
+      pinned: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "entryID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "pinned" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).patch<
+      SpaceSetArtifactPinResponses,
+      SpaceSetArtifactPinErrors,
+      ThrowOnError
+    >({
+      url: "/space/artifacts/{entryID}/pin",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class BrowserPreview extends HeyApiClient {
   /**
    * Resolve task browser preview target
@@ -20167,6 +20302,11 @@ export class OpenCorvusClient extends HeyApiClient {
   private _skill?: Skill2
   get skill(): Skill2 {
     return (this._skill ??= new Skill2({ client: this.client }))
+  }
+
+  private _space?: Space
+  get space(): Space {
+    return (this._space ??= new Space({ client: this.client }))
   }
 
   private _browserPreview?: BrowserPreview

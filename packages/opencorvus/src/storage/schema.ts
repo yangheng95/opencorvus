@@ -103,6 +103,10 @@ import { ProviderUsageEventTable } from "../usage/usage.sql"
 import { RuntimeExecutionCapacityLeaseTable } from "../runtime/execution-capacity.sql"
 import { ExpertSquadMutationReceiptTable } from "../expert-squad/mutation-receipt.sql"
 import {
+  ArtifactSpaceEntryTable,
+  ArtifactSpacePinTable,
+} from "../artifact-space/artifact-space.sql"
+import {
   RsiFamilyTable,
   RsiCapsuleRevisionTable,
   RsiEvaluationPlanTable,
@@ -240,6 +244,8 @@ export {
   RsiSkillUsageEventTable,
   RsiEvidenceEdgeTable,
   RsiAuditLogTable,
+  ArtifactSpaceEntryTable,
+  ArtifactSpacePinTable,
 }
 
 export const ApplicationSchema = {
@@ -357,4 +363,6 @@ export const ApplicationSchema = {
   RsiSkillUsageEventTable,
   RsiEvidenceEdgeTable,
   RsiAuditLogTable,
+  ArtifactSpaceEntryTable,
+  ArtifactSpacePinTable,
 } as const satisfies Record<string, AnySQLiteTable>

@@ -24,7 +24,7 @@ export const [logOpen, setLogOpen] = createSignal(false)
 
 export type PrimaryCenterPanel = "task" | "mission" | "chat"
 
-type PrimaryWorkspaceSurface = "conversation" | "mission-board"
+type PrimaryWorkspaceSurface = "conversation" | "mission-board" | "space"
 
 export const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
 

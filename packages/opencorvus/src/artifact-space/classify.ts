@@ -1,0 +1,372 @@
+import { createHash } from "node:crypto"
+import path from "node:path"
+import type {
+  ArtifactSpaceCategory,
+  ArtifactSpaceDownloadTarget,
+  ArtifactSpaceOwnerKind,
+} from "@opencorvus-ai/transport-protocol"
+import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
+import { rightSidebarConversationExperience } from "@/chat/identity"
+
+const MAX_SEARCH_TEXT_CHARS = 4_000
+const WORK_ARTIFACT_VALIDATION_RECEIPT_MIME = "application/vnd.opencorvus.work-artifact-validation-receipt+json"
+
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+const SCREENSHOT_TOOL_PREFIXES = ["browser_", "computer_", "desktop_", "cua_"] as const
+
+export function interactiveSpaceEntryID(sessionID: string, artifactID: string): string {
+  return `ia:${sessionID}:${artifactID}`
+}
+
+export function taskResourceSpaceEntryID(taskID: string, locatorIdentity: string): string {
+  const digest = createHash("sha256").update(locatorIdentity).digest("hex").slice(0, 24)
+  return `tr:${taskID}:${digest}`
+}
+
+export function sessionFileSpaceEntryID(messageID: string, urlOrPartID: string): string {
+  const digest = createHash("sha256").update(urlOrPartID).digest("hex").slice(0, 24)
+  return `sf:${messageID}:${digest}`
+}
+
+export function isScreenshotToolName(toolName?: string | null): boolean {
+  if (!toolName) return false
+  const lower = toolName.trim().toLowerCase()
+  if (!lower) return false
+  if (lower.includes("screenshot") || lower.includes("screen_capture")) return true
+  return SCREENSHOT_TOOL_PREFIXES.some((prefix) => lower.startsWith(prefix))
+}
+
+export function isInternalReceiptOrNoiseAttachment(input: {
+  url?: string | null
+  mime?: string | null
+  filename?: string | null
+}): boolean {
+  const mime = (input.mime ?? "").trim().toLowerCase()
+  const filename = (input.filename ?? "").trim().toLowerCase()
+  if (mime === WORK_ARTIFACT_VALIDATION_RECEIPT_MIME) return true
+  if (filename.endsWith("validation-receipt.json") || filename.endsWith("validation_receipt.json")) return true
+  return false
+}
+
+export function isEditableOfficeSourceMime(mime?: string | null, filename?: string | null): boolean {
+  const normalizedMime = (mime ?? "").trim().toLowerCase()
+  if (normalizedMime === PPTX_MIME || normalizedMime === DOCX_MIME || normalizedMime === XLSX_MIME) return true
+  const ext = path.extname((filename ?? "").trim().toLowerCase())
+  return ext === ".pptx" || ext === ".docx" || ext === ".xlsx"
+}
+
+export function officeCategoryFromMimeOrFilename(
+  mime?: string | null,
+  filename?: string | null,
+): "presentation" | "document" | "spreadsheet" | undefined {
+  const normalizedMime = (mime ?? "").trim().toLowerCase()
+  const ext = path.extname((filename ?? "").trim().toLowerCase())
+  if (normalizedMime === PPTX_MIME || ext === ".pptx") return "presentation"
+  if (normalizedMime === DOCX_MIME || ext === ".docx") return "document"
+  if (normalizedMime === XLSX_MIME || ext === ".xlsx") return "spreadsheet"
+  return undefined
+}
+
+export function categoryForInteractiveRenderer(
+  renderer: string,
+  options?: { officeSourceMime?: string | null; officeSourceFilename?: string | null; payload?: Record<string, unknown> },
+): ArtifactSpaceCategory {
+  const officeCategory = officeCategoryFromMimeOrFilename(options?.officeSourceMime, options?.officeSourceFilename)
+  if (officeCategory) return officeCategory
+  switch (renderer) {
+    case "document@1":
+    case "file-preview@1":
+      return "document"
+    case "presentation@1":
+      return "presentation"
+    case "spreadsheet@1":
+    case "table@1":
+      return "spreadsheet"
+    case "chart@1":
+    case "dashboard@1":
+    case "candlestick@1":
+    case "diagram@1":
+    case "timeline@1":
+    case "network@1":
+    case "tree@1":
+    case "map@1":
+      return "chart_dashboard"
+    case "code@1":
+    case "diff@1":
+    case "notebook@1":
+    case "terminal@1":
+      return "code_diff"
+    case "mcp-app@1":
+      return "interactive_app"
+    case "media@1":
+    case "model-3d@1":
+      return "media"
+    default:
+      return "file"
+  }
+}
+
+const CODE_EXTENSIONS = new Set([
+  ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".go", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp",
+  ".cs", ".rb", ".php", ".swift", ".sh", ".bash", ".zsh", ".ps1", ".sql", ".css", ".scss", ".less", ".json", ".jsonc",
+  ".yaml", ".yml", ".toml", ".xml", ".graphql", ".proto", ".diff", ".patch", ".ipynb",
+])
+
+export function categoryForMimeAndPath(
+  mime?: string | null,
+  filenameOrPath?: string | null,
+  options?: { isScreenshotTool?: boolean },
+): ArtifactSpaceCategory {
+  const normalizedMime = (mime ?? "").trim().toLowerCase().split(";", 1)[0]?.trim() ?? ""
+  const ext = path.extname((filenameOrPath ?? "").trim().toLowerCase())
+
+  const office = officeCategoryFromMimeOrFilename(normalizedMime, filenameOrPath)
+  if (office) return office
+
+  if (normalizedMime.startsWith("image/")) {
+    return options?.isScreenshotTool ? "screenshot" : "media"
+  }
+  if (normalizedMime.startsWith("audio/") || normalizedMime.startsWith("video/") || normalizedMime.startsWith("model/")) {
+    return "media"
+  }
+  if (normalizedMime === "text/html" || ext === ".html" || ext === ".htm") {
+    return "interactive_app"
+  }
+  if (
+    normalizedMime === "text/csv" ||
+    normalizedMime === "text/tab-separated-values" ||
+    ext === ".csv" ||
+    ext === ".tsv" ||
+    ext === ".xls" ||
+    ext === ".ods"
+  ) {
+    return "spreadsheet"
+  }
+  if (
+    normalizedMime === "application/pdf" ||
+    normalizedMime === "text/markdown" ||
+    ext === ".pdf" ||
+    ext === ".md" ||
+    ext === ".markdown" ||
+    ext === ".doc" ||
+    ext === ".rtf" ||
+    ext === ".txt"
+  ) {
+    return "document"
+  }
+  if (ext === ".ppt" || ext === ".key" || ext === ".odp") {
+    return "presentation"
+  }
+  if (
+    CODE_EXTENSIONS.has(ext) ||
+    normalizedMime.includes("javascript") ||
+    normalizedMime.includes("typescript") ||
+    normalizedMime.includes("python") ||
+    normalizedMime === "application/json" ||
+    normalizedMime === "text/css" ||
+    normalizedMime === "text/x-diff"
+  ) {
+    return "code_diff"
+  }
+  return "file"
+}
+
+export function ownerKindFromSession(input: {
+  kind: string
+  metadata?: Record<string, unknown> | null
+  taskID?: string | null
+}): ArtifactSpaceOwnerKind {
+  if (input.taskID) return "task"
+  if (input.kind === "mission") return "mission"
+  if (
+    rightSidebarConversationExperience({
+      kind: input.kind as "assistant" | "mission" | "system",
+      metadata: input.metadata,
+    }) === "work"
+  ) {
+    return "work"
+  }
+  const meta = input.metadata
+  if (meta && typeof meta === "object" && meta.mission && typeof meta.mission === "object") {
+    return "mission"
+  }
+  return "chat"
+}
+
+export function boundedSearchText(parts: ReadonlyArray<string | null | undefined>): string {
+  const joined = parts
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter(Boolean)
+    .join(" ")
+  if (!joined) return ""
+  const sanitized = sanitizeConversationSearchText(joined).trim()
+  return sanitized.length > MAX_SEARCH_TEXT_CHARS ? sanitized.slice(0, MAX_SEARCH_TEXT_CHARS) : sanitized
+}
+
+export function extractInteractivePreviewMeta(payload: Record<string, unknown>): {
+  title: string
+  renderer: string
+  subtitle: string | null
+  coverUrl: string | null
+  byteSize: number | null
+  sourceDownload: ArtifactSpaceDownloadTarget | null
+  searchText: string
+} {
+  const renderer = typeof payload.renderer === "string" && payload.renderer.trim() ? payload.renderer.trim() : "document@1"
+  const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : renderer
+  let subtitle: string | null = null
+  let coverUrl: string | null = null
+  let byteSize: number | null = null
+  let sourceDownload: ArtifactSpaceDownloadTarget | null = null
+  const extraSearch: string[] = [title, renderer]
+
+  const sourceObj = payload.source && typeof payload.source === "object" ? (payload.source as Record<string, unknown>) : undefined
+  if (sourceObj && typeof sourceObj.url === "string" && typeof sourceObj.mime === "string") {
+    const size = typeof sourceObj.size === "number" && Number.isFinite(sourceObj.size) ? Math.max(0, Math.floor(sourceObj.size)) : undefined
+    const filename = typeof sourceObj.filename === "string" && sourceObj.filename.trim() ? sourceObj.filename.trim() : undefined
+    const sha = typeof sourceObj.sha === "string" && sourceObj.sha.trim() ? sourceObj.sha.trim() : undefined
+    if (size !== undefined) byteSize = size
+    if (filename) extraSearch.push(filename)
+    sourceDownload = {
+      kind: "attachment",
+      url: sourceObj.url,
+      mime: sourceObj.mime,
+      ...(filename ? { filename } : {}),
+      ...(size !== undefined ? { bytes: size } : {}),
+      ...(sha ? { sha } : {}),
+    }
+    if (renderer === "media@1" && payload.kind === "image") {
+      coverUrl = sourceObj.url
+    }
+  }
+
+  switch (renderer) {
+    case "presentation@1": {
+      const slides = Array.isArray(payload.slides) ? payload.slides : []
+      subtitle = slides.length > 0 ? `${slides.length} slides` : null
+      const firstSlide = slides[0] && typeof slides[0] === "object" ? (slides[0] as Record<string, unknown>) : undefined
+      const firstImage = firstSlide?.image && typeof firstSlide.image === "object" ? (firstSlide.image as Record<string, unknown>) : undefined
+      if (typeof firstImage?.url === "string" && firstImage.url) coverUrl = firstImage.url
+      for (const slide of slides.slice(0, 20)) {
+        if (slide && typeof slide === "object" && typeof (slide as Record<string, unknown>).title === "string") {
+          extraSearch.push(String((slide as Record<string, unknown>).title))
+        }
+      }
+      break
+    }
+    case "document@1": {
+      const markdown = typeof payload.markdown === "string" ? payload.markdown : ""
+      if (markdown) {
+        byteSize = Buffer.byteLength(markdown, "utf8")
+        const snippet = markdown.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim().slice(0, 140)
+        subtitle = snippet || null
+        extraSearch.push(markdown.slice(0, 1_500))
+      }
+      break
+    }
+    case "table@1": {
+      const columns = Array.isArray(payload.columns) ? payload.columns : []
+      const rows = Array.isArray(payload.rows) ? payload.rows : []
+      subtitle = `${columns.length} × ${rows.length}`
+      for (const col of columns.slice(0, 30)) {
+        if (col && typeof col === "object" && typeof (col as Record<string, unknown>).label === "string") {
+          extraSearch.push(String((col as Record<string, unknown>).label))
+        }
+      }
+      break
+    }
+    case "spreadsheet@1": {
+      const sheets = Array.isArray(payload.sheets) ? payload.sheets : []
+      const names = sheets
+        .map((sheet) => (sheet && typeof sheet === "object" && typeof (sheet as Record<string, unknown>).name === "string" ? String((sheet as Record<string, unknown>).name) : ""))
+        .filter(Boolean)
+      subtitle = names.slice(0, 3).join(", ") || null
+      extraSearch.push(...names)
+      break
+    }
+    case "code@1": {
+      const filename = typeof payload.filename === "string" && payload.filename.trim() ? payload.filename.trim() : null
+      const language = typeof payload.language === "string" ? payload.language : null
+      const source = typeof payload.source === "string" ? payload.source : ""
+      if (source) byteSize = Buffer.byteLength(source, "utf8")
+      subtitle = [filename, language].filter(Boolean).join(" · ") || null
+      if (filename) extraSearch.push(filename)
+      if (language) extraSearch.push(language)
+      break
+    }
+    case "diff@1": {
+      const language = typeof payload.language === "string" ? payload.language : null
+      const modifiedLabel = typeof payload.modifiedLabel === "string" ? payload.modifiedLabel : null
+      subtitle = [modifiedLabel, language].filter(Boolean).join(" · ") || null
+      if (modifiedLabel) extraSearch.push(modifiedLabel)
+      break
+    }
+    case "dashboard@1": {
+      const views = Array.isArray(payload.views) ? payload.views : []
+      const metrics = Array.isArray(payload.metrics) ? payload.metrics : []
+      subtitle = [metrics.length ? `${metrics.length} metrics` : "", views.length ? `${views.length} views` : ""]
+        .filter(Boolean)
+        .join(" · ") || null
+      for (const view of views.slice(0, 12)) {
+        if (view && typeof view === "object" && typeof (view as Record<string, unknown>).title === "string") {
+          extraSearch.push(String((view as Record<string, unknown>).title))
+        }
+      }
+      break
+    }
+    case "media@1": {
+      const caption = typeof payload.caption === "string" && payload.caption.trim() ? payload.caption.trim() : null
+      const alt = typeof payload.alt === "string" && payload.alt.trim() ? payload.alt.trim() : null
+      subtitle = caption ?? alt
+      if (caption) extraSearch.push(caption)
+      if (alt) extraSearch.push(alt)
+      break
+    }
+    case "model-3d@1": {
+      const poster = payload.poster && typeof payload.poster === "object" ? (payload.poster as Record<string, unknown>) : undefined
+      if (typeof poster?.url === "string" && poster.url) coverUrl = poster.url
+      subtitle = typeof payload.alt === "string" && payload.alt.trim() ? payload.alt.trim() : null
+      break
+    }
+    case "mcp-app@1": {
+      const server = payload.server && typeof payload.server === "object" ? (payload.server as Record<string, unknown>) : undefined
+      const tool = payload.tool && typeof payload.tool === "object" ? (payload.tool as Record<string, unknown>) : undefined
+      subtitle = [typeof server?.id === "string" ? server.id : "", typeof tool?.name === "string" ? tool.name : ""]
+        .filter(Boolean)
+        .join(" · ") || null
+      if (subtitle) extraSearch.push(subtitle)
+      break
+    }
+    case "notebook@1": {
+      const cells = Array.isArray(payload.cells) ? payload.cells : []
+      subtitle = cells.length ? `${cells.length} cells` : null
+      break
+    }
+    case "file-preview@1": {
+      const filename = typeof sourceObj?.filename === "string" && sourceObj.filename.trim() ? sourceObj.filename.trim() : null
+      subtitle = filename ?? (typeof payload.kind === "string" ? payload.kind.toUpperCase() : null)
+      break
+    }
+    default:
+      break
+  }
+
+  return {
+    title,
+    renderer,
+    subtitle,
+    coverUrl,
+    byteSize,
+    sourceDownload,
+    searchText: boundedSearchText(extraSearch),
+  }
+}
+
+export function basenameOfPath(value: string): string {
+  const normalized = value.replace(/\\/g, "/").replace(/\/+$/, "")
+  const index = normalized.lastIndexOf("/")
+  return index >= 0 ? normalized.slice(index + 1) || normalized : normalized
+}

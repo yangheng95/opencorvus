@@ -1,4 +1,5 @@
 import { RSI_RECEIPTS_V27_DDL } from "./migrations/rsi-receipts-v27"
+import { ARTIFACT_SPACE_V28_DDL } from "./migrations/artifact-space-v28"
 import { SQL } from "drizzle-orm"
 import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from "drizzle-orm/sqlite-core"
 import { ApplicationSchema } from "./schema"
@@ -234,6 +235,8 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.RsiSkillUsageEventTable,
   ApplicationSchema.RsiEvidenceEdgeTable,
   ApplicationSchema.RsiAuditLogTable,
+  ApplicationSchema.ArtifactSpaceEntryTable,
+  ApplicationSchema.ArtifactSpacePinTable,
 ])
 
 // Only fresh databases read the live registry. Keep the original trigger text
@@ -340,4 +343,5 @@ export const SCHEMA_DDL = [
   INCIDENT_INDEX_V25_DDL,
   RSI_CONVERGENCE_SCALABILITY_V26_DDL,
   RSI_RECEIPTS_V27_DDL,
+  ARTIFACT_SPACE_V28_DDL,
 ].join("\n\n")

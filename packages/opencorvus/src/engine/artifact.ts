@@ -15,6 +15,7 @@ import {
 import { engineArtifactCatalogLabelIndex } from "./artifact-catalog-constants"
 import { Event } from "./model"
 import { EngineProtocol } from "./protocol"
+import { ArtifactSpace } from "@/artifact-space"
 import {
   appendExpertSquadMutationReceipt,
   assertExpertSquadMutationReceiptProjection,
@@ -200,6 +201,14 @@ export function insertEngineArtifact(db: Database.TxOrDb, input: EngineArtifactI
       payloadText,
     })
     db.insert(EngineArtifactTable).values(values).run()
+    ArtifactSpace.syncEngineArtifactInTransaction(db, {
+      taskID: input.taskID,
+      kind: input.kind,
+      label: values.label,
+      payload: input.payload,
+      timeCreated: values.time_created,
+      timeUpdated: values.time_updated,
+    })
     appendExpertSquadMutationReceipt(db, {
       artifactID: values.id,
       taskID: input.taskID,
@@ -239,6 +248,14 @@ export function patchEngineArtifact(db: Database.TxOrDb, input: EngineArtifactUp
       .returning()
       .get()
     if (!updated) return
+    ArtifactSpace.syncEngineArtifactInTransaction(db, {
+      taskID: updated.task_id,
+      kind: updated.kind,
+      label: updated.label,
+      payload: updated.payload,
+      timeCreated: updated.time_created,
+      timeUpdated: updated.time_updated,
+    })
     appendPatchedMutationReceipt(db, updated, patch)
     EngineProtocol.emitInTransaction(
       Event.ArtifactPersisted,
@@ -274,6 +291,14 @@ export function updateEngineArtifactsWhere(db: Database.TxOrDb, input: EngineArt
         .returning()
         .get()
       if (!updated) continue
+      ArtifactSpace.syncEngineArtifactInTransaction(db, {
+        taskID: updated.task_id,
+        kind: updated.kind,
+        label: updated.label,
+        payload: updated.payload,
+        timeCreated: updated.time_created,
+        timeUpdated: updated.time_updated,
+      })
       appendPatchedMutationReceipt(db, updated, patch)
       EngineProtocol.emitInTransaction(
         Event.ArtifactPersisted,
@@ -310,6 +335,14 @@ export function updateEngineArtifactWhereReturning(
         .returning()
         .get()
       if (!updated) continue
+      ArtifactSpace.syncEngineArtifactInTransaction(db, {
+        taskID: updated.task_id,
+        kind: updated.kind,
+        label: updated.label,
+        payload: updated.payload,
+        timeCreated: updated.time_created,
+        timeUpdated: updated.time_updated,
+      })
       appendPatchedMutationReceipt(db, updated, patch)
       EngineProtocol.emitInTransaction(
         Event.ArtifactPersisted,

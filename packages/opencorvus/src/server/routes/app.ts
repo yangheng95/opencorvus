@@ -45,6 +45,7 @@ import { AttachmentRoutes } from "./attachment"
 import { GatewayRoutes } from "./gateway"
 import { MissionRoutes } from "./mission"
 import { WorkLedgerRoutes } from "./work-ledger"
+import { ArtifactSpaceRoutes } from "./space"
 import { MailboxRoutes } from "./mailbox"
 import { BrowserPreviewRoutes } from "./browser-preview"
 import { InteractiveArtifactRoutes } from "./interactive-artifact"
@@ -179,6 +180,7 @@ export function AppRoutes() {
     .route("/gateway", GatewayRoutes())
     .route("/mission", MissionRoutes())
     .route("/work-ledger", WorkLedgerRoutes())
+    .route("/space", ArtifactSpaceRoutes())
     .route("/mailbox", MailboxRoutes())
     .route("/api/v1", QuickNoteRoutes())
     .route("/", BrowserPreviewRoutes())

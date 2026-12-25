@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
+import { ArtifactSpaceChangedEvent } from "./artifact-space"
 import { MailboxChangeStreamEvent } from "./stream-contracts"
 
 // ── Work Ledger projection and change stream ──
@@ -268,6 +269,7 @@ export const WorkLedgerActionEvent = z.discriminatedUnion("type", [
   WorkLedgerMissionHandoffEvent,
   WorkLedgerConversationHandoffEvent,
   WorkLedgerSideChatChangedEvent,
+  ArtifactSpaceChangedEvent,
 ])
 export const WorkLedgerEvent = z.discriminatedUnion("type", [
   WorkLedgerConnectedEvent,

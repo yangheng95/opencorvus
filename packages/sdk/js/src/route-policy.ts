@@ -19,6 +19,7 @@ export const PROJECT_DIRECTORY_BYPASS_PATHS = [
   "/work-ledger",
   "/work-ledger/archive",
   "/work-ledger/events",
+  "/space/artifacts",
 ] as const
 
 /**
@@ -52,6 +53,7 @@ const GLOBAL_MIXED_ROUTER_ROUTES = [
   /^GET \/session\/global$/,
   /^PATCH \/work-ledger\/project\/[^/]+\/pin$/,
   /^GET \/attachment\/[^/]+\/[^/]+(?:\/reference)?$/,
+  /^GET \/space\/artifacts\/[^/]+$/,
 ] as const
 
 export const REQUEST_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const

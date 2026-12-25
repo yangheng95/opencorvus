@@ -1,0 +1,203 @@
+import { afterEach, expect, test } from "bun:test"
+import { ArtifactSpaceItem, ArtifactSpacePage, ArtifactSpacePinResult } from "@opencorvus-ai/transport-protocol"
+import { interactiveSpaceEntryID } from "../../src/artifact-space/classify"
+import { Identifier } from "../../src/id/id"
+import { publishInteractiveArtifact } from "../../src/interactive-artifact/persist"
+import type { InteractiveArtifactPayload } from "../../src/interactive-artifact/schema"
+import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { Server } from "../../src/server/server"
+import { Session } from "../../src/session"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  Server.resetProjectRoutesAppForTest()
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+async function publishInProject(directory: string, title: string, payload: InteractiveArtifactPayload) {
+  return Instance.provide({
+    directory,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title })
+      const user = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: session.id,
+        role: "user",
+        author: "user",
+        agent: "test-agent",
+        time: { created: Date.now() },
+        model: { providerID: "test", modelID: "test" },
+      })
+      const message = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: session.id,
+        role: "assistant",
+        author: "test-agent",
+        time: { created: Date.now(), completed: Date.now() + 1 },
+        parentID: user.id,
+        modelID: "test",
+        providerID: "test",
+        mode: "test",
+        agent: "test-agent",
+        path: { cwd: directory, root: directory },
+        cost: 0,
+        tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      })
+      const record = await publishInteractiveArtifact({ sessionID: session.id, messageID: message.id, payload })
+      return { sessionID: session.id, messageID: message.id, record, entryID: interactiveSpaceEntryID(session.id, record.id) }
+    },
+  })
+}
+
+test("GET /space/artifacts, GET /space/artifacts/:entryID, and PATCH /space/artifacts/:entryID/pin enforce contracts", async () => {
+  await using first = await memoryProject("space-http-first")
+  await using second = await memoryProject("space-http-second")
+
+  const firstPublished = await publishInProject(first.path, "Design Session", {
+    schemaVersion: "1",
+    renderer: "document@1",
+    title: "System Proposal",
+    markdown: "# Proposal\nUnified artifact gallery.",
+  })
+  const secondPublished = await publishInProject(second.path, "Metrics Session", {
+    schemaVersion: "1",
+    renderer: "table@1",
+    title: "KPI Metrics",
+    columns: [{ id: "k", label: "Metric", dataType: "string" }],
+    rows: [{ k: "Latency" }],
+  })
+
+  // Global list across projects (no directory header required).
+  const listResp = await runOutsideInstanceContext(() => Server.App().request("/space/artifacts"))
+  expect(listResp.status).toBe(200)
+  const listPage = ArtifactSpacePage.parse(await listResp.json())
+  expect(listPage.items).toHaveLength(2)
+  expect(listPage.facets.total).toBe(2)
+  expect(listPage.facets.projects).toHaveLength(2)
+
+  // Filter by directory & category.
+  const filteredResp = await runOutsideInstanceContext(() =>
+    Server.App().request(
+      `/space/artifacts?directory=${encodeURIComponent(second.path)}&category=spreadsheet`,
+    ),
+  )
+  expect(filteredResp.status).toBe(200)
+  const filteredPage = ArtifactSpacePage.parse(await filteredResp.json())
+  expect(filteredPage.items).toHaveLength(1)
+  expect(filteredPage.items[0]!.id).toBe(secondPublished.entryID)
+
+  // Invalid partial cursor returns 400.
+  const badCursorResp = await runOutsideInstanceContext(() =>
+    Server.App().request("/space/artifacts?cursorPinned=true"),
+  )
+  expect(badCursorResp.status).toBe(400)
+
+  // Single-entry read succeeds for existing entry and returns 404 for unknown entry.
+  const detailResp = await runOutsideInstanceContext(() =>
+    Server.App().request(`/space/artifacts/${encodeURIComponent(firstPublished.entryID)}`),
+  )
+  expect(detailResp.status).toBe(200)
+  const detail = ArtifactSpaceItem.parse(await detailResp.json())
+  expect(detail.title).toBe("System Proposal")
+  expect(detail.locator.kind).toBe("interactive")
+
+  const missingResp = await runOutsideInstanceContext(() =>
+    Server.App().request("/space/artifacts/ia%3Ases_missing%3Aart_missing"),
+  )
+  expect(missingResp.status).toBe(404)
+
+  // Pin succeeds in owning project and rejects cross-project directory with 404.
+  const crossPinResp = await runOutsideInstanceContext(() =>
+    Server.App().request(`/space/artifacts/${encodeURIComponent(firstPublished.entryID)}/pin`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-opencorvus-directory": second.path,
+      },
+      body: JSON.stringify({ pinned: true }),
+    }),
+  )
+  expect(crossPinResp.status).toBe(404)
+
+  const pinResp = await runOutsideInstanceContext(() =>
+    Server.App().request(`/space/artifacts/${encodeURIComponent(firstPublished.entryID)}/pin`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-opencorvus-directory": first.path,
+      },
+      body: JSON.stringify({ pinned: true }),
+    }),
+  )
+  expect(pinResp.status).toBe(200)
+  const pinResult = ArtifactSpacePinResult.parse(await pinResp.json())
+  expect(pinResult.pinned).toBe(true)
+  expect(pinResult.entryID).toBe(firstPublished.entryID)
+
+  const pinnedListResp = await runOutsideInstanceContext(() =>
+    Server.App().request("/space/artifacts?pinnedOnly=true"),
+  )
+  expect(pinnedListResp.status).toBe(200)
+  const pinnedPage = ArtifactSpacePage.parse(await pinnedListResp.json())
+  expect(pinnedPage.items.map((item) => item.id)).toEqual([firstPublished.entryID])
+})
+
+test("GET /work-ledger/events emits space.artifact-changed when an artifact is published and pinned", async () => {
+  await using project = await memoryProject("space-http-sse")
+
+  const abort = new AbortController()
+  const sseResp = await runOutsideInstanceContext(() =>
+    Server.App().request("/work-ledger/events", { signal: abort.signal }),
+  )
+  expect(sseResp.status).toBe(200)
+  const reader = sseResp.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  const events: Array<{ type: string; entryID?: string; action?: string }> = []
+
+  const readUntil = async (predicate: () => boolean) => {
+    const deadline = Date.now() + 8_000
+    while (!predicate() && Date.now() < deadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<{ done: true; value: undefined }>((resolve) => setTimeout(() => resolve({ done: true, value: undefined }), 1_000)),
+      ])
+      if (next.done || !next.value) continue
+      buffer += decoder.decode(next.value, { stream: true })
+      const chunks = buffer.split("\n\n")
+      buffer = chunks.pop() ?? ""
+      for (const chunk of chunks) {
+        const line = chunk.split("\n").find((row) => row.startsWith("data:"))
+        if (!line) continue
+        events.push(JSON.parse(line.slice(5).trim()))
+      }
+    }
+  }
+
+  try {
+    await readUntil(() => events.some((event) => event.type === "work-ledger.connected"))
+
+    const published = await publishInProject(project.path, "Live Stream Session", {
+      schemaVersion: "1",
+      renderer: "code@1",
+      title: "Live Snippet",
+      language: "typescript",
+      source: "export const live = 1\n",
+      editable: false,
+    })
+
+    await readUntil(() =>
+      events.some((event) => event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "upserted"),
+    )
+    expect(
+      events.some(
+        (event) =>
+          event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "upserted",
+      ),
+    ).toBe(true)
+  } finally {
+    abort.abort()
+    await reader.cancel().catch(() => undefined)
+  }
+})

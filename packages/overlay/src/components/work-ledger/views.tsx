@@ -121,6 +121,14 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           onClick={() => void props.onOpenMissionBoard()}
         />
         <WorkLedgerNavigationAction
+          data-ui="work-ledger-space"
+          icon="expert-squad-catalog"
+          label={t("space.navigation")}
+          description={t("space.navigation_description")}
+          active={!dialogStore.config.open && props.primarySurface === "space"}
+          onClick={() => void props.onOpenArtifactSpace()}
+        />
+        <WorkLedgerNavigationAction
           data-ui="work-ledger-automations"
           icon="scheduled"
           label={t("automations.menu")}

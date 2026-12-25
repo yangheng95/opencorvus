@@ -243,6 +243,14 @@ function evolutionSummaries(scope: "global" | "gateway") {
 
 // Operation IDs stay stable when a route changes path or its English summary is edited.
 const chineseReference: Record<string, { title: string; summaries: Record<string, string> }> = {
+  "space": {
+    title: "产物空间（Artifact Space）",
+    summaries: {
+      "space.listArtifacts": "分页查询跨会话聚合的产物空间列表与分面统计",
+      "space.getArtifact": "读取单条产物空间记录的元数据与定位信息",
+      "space.setArtifactPin": "置顶或取消置顶指定产物空间条目",
+    },
+  },
   "global": {
     title: "全局",
     summaries: {

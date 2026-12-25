@@ -154,6 +154,7 @@ export function CommandPalette(props: {
   goalReadOnly?: boolean
   onOpenFiles?: () => void
   onQuickOpenFile?: () => void
+  onOpenSpace?: () => void
   onOpenRightDockPanel?: (panel: RightDockPanel) => void
   onOpenTerminal?: () => void
   onOpenSearch?: () => void
@@ -297,6 +298,19 @@ export function CommandPalette(props: {
         runAfterClose: true,
         run: () => openDockPanel("deliveries"),
       })
+      if (props.onOpenSpace) {
+        const openSpace = props.onOpenSpace
+        cmds.push({
+          id: "workspace:space",
+          label: t("cmdk.space.open"),
+          hint: t("space.navigation_description"),
+          group: t("cmdk.group.commands"),
+          keywords: "space artifacts gallery deliverables outputs 产物空间 画廊 交付物",
+          icon: "expert-squad-catalog",
+          runAfterClose: true,
+          run: openSpace,
+        })
+      }
       cmds.push({
         id: "right-dock:screenshots",
         label: t("cmdk.right_dock.screenshots"),

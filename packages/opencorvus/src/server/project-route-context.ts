@@ -100,6 +100,7 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^PATCH \/mission\/[^/]+\/(?:draft|title)$/,
   /^PATCH \/task\/[^/]+\/title$/,
   /^PATCH \/work-ledger\/item\/(?:mission|task|chat)\/[^/]+\/pin$/,
+  /^PATCH \/space\/artifacts\/[^/]+\/pin$/,
   /^GET \/mission\/[^/]+\/(?:status|activity-cursor|project-archive)$/,
   /^GET \/task\/[^/]+\/(?:turn-artifacts(?:\/detail)?|project-archive)$/,
   /^POST \/task\/[^/]+\/artifact-read$/,

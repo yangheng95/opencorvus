@@ -24,6 +24,12 @@ import {
 } from "./composer-runtime"
 import { rightDockOpen, rightDockActiveTabID, setRightDockVisible, rightDockActiveTab } from "../store/right-dock"
 import { MissionBoard } from "../components/MissionBoard"
+import { ArtifactSpace } from "../components/ArtifactSpace"
+import {
+  jumpToArtifactSpaceSource,
+  openArtifactSpace,
+  quoteArtifactSpaceItemInChat,
+} from "./artifact-space-actions"
 import {
   missionBoardProjectDirectories,
   openExpertSquadMarketForProject,
@@ -136,6 +142,7 @@ import { optionalConversationSourceDirectory } from "../services/conversation"
 import { moveComposerDraft, workspaceComposerDraftKey } from "../services/composer-draft"
 import { resolveComposerSubmitRoute } from "../services/composer-submit-route"
 import { appStore } from "../store/app"
+import { dialogStore } from "../store/dialog"
 import { isMissionSessionSource } from "./work-ledger-stream"
 import { WorkspacePanels } from "./WorkspacePanels"
 import { LogViewer } from "../components/LogViewer"
@@ -216,6 +223,24 @@ export function OverlayRoot() {
           onConfirmDeleteMission={confirmDeleteMissionBoardMission}
           onDeleteConfirmedMission={deleteMissionBoardMission}
         />
+      }
+      artifactSpace={
+        <ArtifactSpace
+          active={() => primaryWorkspaceSurface() === "space" && !dialogStore.config.open}
+          projectDirectories={missionBoardProjectDirectories()}
+          onJumpToSource={(item) =>
+            runUserNavigation("artifact-space.jump-to-source", () => jumpToArtifactSpaceSource(item))
+          }
+          onQuoteInChat={(item) =>
+            runUserNavigation("artifact-space.quote-in-chat", () => quoteArtifactSpaceItemInChat(item))
+          }
+        />
+      }
+      onOpenSpace={() =>
+        runMainAsync("artifact-space.open", async () => {
+          await closeConfigDialog()
+          openArtifactSpace()
+        })
       }
       composerDraftKey={panelComposerDraftKey()}
       hasStagedAttachments={messageStore.chatAttachments.length > 0}
@@ -330,6 +355,12 @@ export function OverlayRoot() {
             runMainAsync("work-ledger.open-mission-board", async () => {
               await closeConfigDialog()
               openMissionBoard()
+            })
+          }
+          onOpenArtifactSpace={() =>
+            runMainAsync("work-ledger.open-space", async () => {
+              await closeConfigDialog()
+              openArtifactSpace()
             })
           }
           onSelectMission={(row) => runUserNavigation("work-ledger.select-mission", () => openWorkLedgerMission(row))}

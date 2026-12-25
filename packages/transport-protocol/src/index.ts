@@ -22,6 +22,7 @@ export * from "./task-requests"
 export * from "./visible-mentions"
 export * from "./stream-contracts"
 export * from "./work-ledger"
+export * from "./artifact-space"
 export * from "./project-worktree"
 export {
   type ConversationMessageOrigin,

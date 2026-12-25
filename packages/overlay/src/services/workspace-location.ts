@@ -1,19 +1,42 @@
+import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
+
 export type SessionWorkspaceLocation =
   | { kind: "conversation"; sessionID: string; directory: string; experience: "chat" | "work" }
   | { kind: "mission"; sessionID: string; directory: string }
 
-export type ClientWorkspaceLocation = SessionWorkspaceLocation | {
-  kind: "launcher"
-  productPillar: "code" | "work"
-  conversationTarget: "chat" | "mission"
+export type SpaceWorkspaceLocation = {
+  kind: "space"
+  directory?: string
+  category?: ArtifactSpaceCategory
+  entryID?: string
 }
+
+export type ClientWorkspaceLocation =
+  | SessionWorkspaceLocation
+  | SpaceWorkspaceLocation
+  | {
+      kind: "launcher"
+      productPillar: "code" | "work"
+      conversationTarget: "chat" | "mission"
+    }
 export type WorkspaceLocation = { kind: "task"; taskID: string } | ClientWorkspaceLocation
 
 export class WorkspaceLocationError extends Error {
   override readonly name = "WorkspaceLocationError"
 }
 
-const LOCATION_PARAMS = ["taskID", "sessionID", "sessionKind", "directory", "experience", "launcher", "productPillar"] as const
+const LOCATION_PARAMS = [
+  "taskID",
+  "sessionID",
+  "sessionKind",
+  "directory",
+  "experience",
+  "launcher",
+  "productPillar",
+  "surface",
+  "category",
+  "entryID",
+] as const
 const UNSUPPORTED_TASK_PARAMS = ["task", "taskId", "task_id"]
 
 function canonicalValue(params: URLSearchParams, name: string): string | undefined {
@@ -37,6 +60,26 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   const experience = canonicalValue(params, "experience")
   const launcher = canonicalValue(params, "launcher")
   const productPillar = canonicalValue(params, "productPillar")
+  const surface = canonicalValue(params, "surface")
+  const category = canonicalValue(params, "category")
+  const entryID = canonicalValue(params, "entryID")
+  if (surface || category || entryID) {
+    if (surface !== "space") {
+      throw new WorkspaceLocationError("Unsupported workspace surface location parameter")
+    }
+    if (taskID || sessionID || sessionKind || experience || launcher || productPillar) {
+      throw new WorkspaceLocationError("Space location cannot be combined with conversation or task parameters")
+    }
+    if (category && !(ARTIFACT_SPACE_CATEGORIES as readonly string[]).includes(category)) {
+      throw new WorkspaceLocationError(`Unsupported Artifact Space category "${category}"`)
+    }
+    return {
+      kind: "space",
+      ...(directory ? { directory } : {}),
+      ...(category ? { category: category as ArtifactSpaceCategory } : {}),
+      ...(entryID ? { entryID } : {}),
+    }
+  }
   if (launcher || productPillar) {
     if (taskID || sessionID || sessionKind || directory || experience) throw new WorkspaceLocationError("Launcher location must contain only its creation intent")
     if ((launcher === "chat" || launcher === "mission") && (productPillar === "code" || productPillar === "work")) {
@@ -68,7 +111,12 @@ export function replaceWorkspaceLocation(location: WorkspaceLocation | null): vo
   const url = new URL(window.location.href)
   for (const name of [...LOCATION_PARAMS, ...UNSUPPORTED_TASK_PARAMS]) url.searchParams.delete(name)
   if (location?.kind === "task") url.searchParams.set("taskID", location.taskID)
-  else if (location?.kind === "launcher") {
+  else if (location?.kind === "space") {
+    url.searchParams.set("surface", "space")
+    if (location.directory) url.searchParams.set("directory", location.directory)
+    if (location.category) url.searchParams.set("category", location.category)
+    if (location.entryID) url.searchParams.set("entryID", location.entryID)
+  } else if (location?.kind === "launcher") {
     url.searchParams.set("launcher", location.conversationTarget)
     url.searchParams.set("productPillar", location.productPillar)
   }

@@ -1,0 +1,157 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import z from "zod"
+import {
+  ArtifactSpaceCategory,
+  ArtifactSpaceItem,
+  ArtifactSpaceOwnerKind,
+  ArtifactSpacePage,
+  ArtifactSpacePinInput,
+  ArtifactSpacePinResult,
+  ArtifactSpaceSort,
+  ArtifactSpaceSourceKind,
+} from "@opencorvus-ai/transport-protocol"
+import { ArtifactSpace } from "@/artifact-space"
+import { Instance } from "@/project/instance"
+import { validator } from "@/server/validator"
+import { errors } from "../error"
+import { compoundCursor, HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+
+const ArtifactSpaceListQuerySchema = z
+  .object({
+    directory: z.string().optional(),
+    projectID: z.string().min(1).optional(),
+    category: ArtifactSpaceCategory.optional(),
+    ownerKind: ArtifactSpaceOwnerKind.optional(),
+    sourceKind: ArtifactSpaceSourceKind.optional(),
+    pinnedOnly: HttpQueryBoolean.optional(),
+    includeArchived: HttpQueryBoolean.optional(),
+    includeForkCopies: HttpQueryBoolean.optional(),
+    includeScreenshots: HttpQueryBoolean.optional(),
+    search: z.string().optional(),
+    sort: ArtifactSpaceSort.optional(),
+    limit: HttpQueryLimit.max(100).optional(),
+    cursorPinned: HttpQueryBoolean.optional(),
+    cursorTime: HttpCursorTime.optional(),
+    cursorName: z.string().optional(),
+    cursorID: z
+      .string()
+      .refine((id) => id.trim().length > 0, "Expected an Artifact Space cursor ID")
+      .optional(),
+  })
+  .superRefine(compoundCursor("cursorPinned", "cursorTime", "cursorID"))
+
+export function ArtifactSpaceRoutes() {
+  return new Hono()
+    .get(
+      "/artifacts",
+      describeRoute({
+        summary: "List aggregated Artifact Space entries",
+        description:
+          "Query generated interactive artifacts, Office deliverables, Task artifact resources, and assistant-created files across registered projects or within one project directory, with category/project facets and compound cursor pagination.",
+        operationId: "space.listArtifacts",
+        responses: {
+          200: {
+            description: "Aggregated Artifact Space page with facets and next cursor",
+            content: {
+              "application/json": {
+                schema: resolver(ArtifactSpacePage),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator("query", ArtifactSpaceListQuerySchema),
+      (c) => {
+        const query = c.req.valid("query")
+        const cursor =
+          query.cursorPinned !== undefined && query.cursorTime !== undefined && query.cursorID !== undefined
+            ? {
+                pinned: query.cursorPinned,
+                time: query.cursorTime,
+                ...(query.cursorName !== undefined ? { name: query.cursorName } : {}),
+                id: query.cursorID,
+              }
+            : undefined
+        c.header("Cache-Control", "no-store")
+        return c.json(
+          ArtifactSpace.list({
+            directory: query.directory,
+            projectID: query.projectID,
+            category: query.category,
+            ownerKind: query.ownerKind,
+            sourceKind: query.sourceKind,
+            pinnedOnly: query.pinnedOnly,
+            includeArchived: query.includeArchived,
+            includeForkCopies: query.includeForkCopies,
+            includeScreenshots: query.includeScreenshots,
+            search: query.search,
+            sort: query.sort,
+            limit: query.limit,
+            cursor,
+          }),
+        )
+      },
+    )
+    .get(
+      "/artifacts/:entryID",
+      describeRoute({
+        summary: "Read one Artifact Space entry metadata record",
+        description:
+          "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.",
+        operationId: "space.getArtifact",
+        responses: {
+          200: {
+            description: "Artifact Space entry",
+            content: {
+              "application/json": {
+                schema: resolver(ArtifactSpaceItem),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ entryID: z.string().min(1) })),
+      (c) => {
+        const { entryID } = c.req.valid("param")
+        c.header("Cache-Control", "no-store")
+        return c.json(ArtifactSpace.get(entryID))
+      },
+    )
+    .patch(
+      "/artifacts/:entryID/pin",
+      describeRoute({
+        summary: "Pin or unpin an Artifact Space entry",
+        description:
+          "Persist user pin state for one Artifact Space entry owned by the active project directory.",
+        operationId: "space.setArtifactPin",
+        responses: {
+          200: {
+            description: "Updated pin state",
+            content: {
+              "application/json": {
+                schema: resolver(ArtifactSpacePinResult),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ entryID: z.string().min(1) })),
+      validator("json", ArtifactSpacePinInput),
+      (c) => {
+        const { entryID } = c.req.valid("param")
+        const { pinned } = c.req.valid("json")
+        return c.json(
+          ArtifactSpace.setPin({
+            entryID,
+            projectID: Instance.project.id,
+            directory: Instance.directory,
+            pinned,
+          }),
+        )
+      },
+    )
+}

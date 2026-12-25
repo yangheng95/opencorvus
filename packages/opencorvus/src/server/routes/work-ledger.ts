@@ -40,6 +40,7 @@ import { Question } from "@/question"
 import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
+import { ArtifactSpace } from "@/artifact-space"
 import { errors, TaskProjectConflict } from "../error"
 import { Event as ServerEvent } from "../event"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
@@ -386,6 +387,21 @@ export function WorkLedgerRoutes() {
           }
           const globalBusListener = bind((event: { directory?: string; payload?: unknown }) => {
             const envelope = event.payload as { type?: unknown; properties?: unknown } | undefined
+            if (envelope?.type === ArtifactSpace.Event.Changed.type) {
+              const parsed = ArtifactSpace.Event.Changed.properties.safeParse(envelope.properties)
+              if (parsed.success) {
+                writeWorkLedgerEventData(writeData, {
+                  type: "space.artifact-changed",
+                  sourceType: ArtifactSpace.Event.Changed.type,
+                  projectID: parsed.data.projectID,
+                  directory: parsed.data.directory,
+                  ...(parsed.data.entryID ? { entryID: parsed.data.entryID } : {}),
+                  action: parsed.data.action,
+                  sequence: parsed.data.sequence,
+                })
+              }
+              return
+            }
             if (envelope?.type === SideChatDeleted.type) {
               writeWorkLedgerEventData(writeData, {
                 type: "work-ledger.side-chat-changed",

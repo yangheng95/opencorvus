@@ -5010,6 +5010,9 @@
             "$ref": "#/components/schemas/Event.agent.execution.lifecycle"
           },
           {
+            "$ref": "#/components/schemas/Event.artifact-space.changed"
+          },
+          {
             "$ref": "#/components/schemas/Event.artifact.persisted"
           },
           {
@@ -5480,6 +5483,53 @@
           },
           "type": {
             "const": "agent.execution.lifecycle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.artifact-space.changed": {
+        "properties": {
+          "properties": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "upserted",
+                  "removed",
+                  "pinned"
+                ],
+                "type": "string"
+              },
+              "directory": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "entryID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "projectID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sequence": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "projectID",
+              "directory",
+              "action",
+              "sequence"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "artifact-space.changed",
             "type": "string"
           }
         },
@@ -112669,6 +112719,1371 @@
         ]
       }
     },
+    "/space/artifacts": {
+      "get": {
+        "description": "Query generated interactive artifacts, Office deliverables, Task artifact resources, and assistant-created files across registered projects or within one project directory, with category/project facets and compound cursor pagination.",
+        "operationId": "space.listArtifacts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "enum": [
+                "document",
+                "presentation",
+                "spreadsheet",
+                "chart_dashboard",
+                "code_diff",
+                "interactive_app",
+                "media",
+                "file",
+                "screenshot"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ownerKind",
+            "schema": {
+              "enum": [
+                "chat",
+                "work",
+                "mission",
+                "task"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sourceKind",
+            "schema": {
+              "enum": [
+                "work_office",
+                "interactive",
+                "task_resource",
+                "session_file"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "pinnedOnly",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "includeArchived",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "includeForkCopies",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "includeScreenshots",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "enum": [
+                "newest",
+                "updated",
+                "name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "cursorPinned",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursorTime",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursorName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursorID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "facets": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "byCategory": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "chart_dashboard": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "code_diff": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "document": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "file": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "interactive_app": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "media": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "presentation": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "screenshot": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "spreadsheet": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "document",
+                            "presentation",
+                            "spreadsheet",
+                            "chart_dashboard",
+                            "code_diff",
+                            "interactive_app",
+                            "media",
+                            "file",
+                            "screenshot"
+                          ],
+                          "type": "object"
+                        },
+                        "pinned": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "projects": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "count": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "directory": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "projectID": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "projectID",
+                              "directory",
+                              "name",
+                              "count"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "screenshots": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "total": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "pinned",
+                        "screenshots",
+                        "byCategory",
+                        "projects"
+                      ],
+                      "type": "object"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "archived": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "byteSize": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "category": {
+                            "enum": [
+                              "document",
+                              "presentation",
+                              "spreadsheet",
+                              "chart_dashboard",
+                              "code_diff",
+                              "interactive_app",
+                              "media",
+                              "file",
+                              "screenshot"
+                            ],
+                            "type": "string"
+                          },
+                          "coverUrl": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "directory": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "isForkCopy": {
+                            "type": "boolean"
+                          },
+                          "locator": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "artifactID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "interactive",
+                                    "type": "string"
+                                  },
+                                  "messageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "renderer": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "sessionID",
+                                  "artifactID",
+                                  "renderer",
+                                  "messageID"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "task_resource",
+                                    "type": "string"
+                                  },
+                                  "locator": {
+                                    "additionalProperties": {},
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "mediaType": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "taskID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "taskID",
+                                  "locator",
+                                  "path",
+                                  "mediaType"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "filename": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "session_file",
+                                    "type": "string"
+                                  },
+                                  "messageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "mime": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "sessionID",
+                                  "messageID",
+                                  "url",
+                                  "mime",
+                                  "filename"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "messageID": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "ownerID": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ownerKind": {
+                            "enum": [
+                              "chat",
+                              "work",
+                              "mission",
+                              "task"
+                            ],
+                            "type": "string"
+                          },
+                          "ownerTitle": {
+                            "type": "string"
+                          },
+                          "pinned": {
+                            "type": "boolean"
+                          },
+                          "pinnedAt": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "projectID": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "projectName": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "rendererOrMime": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sessionID": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sourceDownload": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "bytes": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "filename": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "const": "attachment",
+                                        "type": "string"
+                                      },
+                                      "mime": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "sha": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "url",
+                                      "mime"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "bytes": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "filename": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "const": "task_resource",
+                                        "type": "string"
+                                      },
+                                      "locator": {
+                                        "additionalProperties": {},
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "mime": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "taskID": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "taskID",
+                                      "locator",
+                                      "filename",
+                                      "mime"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sourceKind": {
+                            "enum": [
+                              "work_office",
+                              "interactive",
+                              "task_resource",
+                              "session_file"
+                            ],
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "taskID": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "timeCreated": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "timeUpdated": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "title": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "projectID",
+                          "directory",
+                          "projectName",
+                          "ownerKind",
+                          "ownerID",
+                          "ownerTitle",
+                          "sessionID",
+                          "taskID",
+                          "messageID",
+                          "sourceKind",
+                          "category",
+                          "rendererOrMime",
+                          "title",
+                          "subtitle",
+                          "byteSize",
+                          "coverUrl",
+                          "sourceDownload",
+                          "locator",
+                          "pinned",
+                          "pinnedAt",
+                          "archived",
+                          "isForkCopy",
+                          "timeCreated",
+                          "timeUpdated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "pinned": {
+                              "type": "boolean"
+                            },
+                            "time": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "pinned",
+                            "time",
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor",
+                    "facets"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Aggregated Artifact Space page with facets and next cursor"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "List aggregated Artifact Space entries",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.space.listArtifacts({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/space/artifacts/{entryID}": {
+      "get": {
+        "description": "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.",
+        "operationId": "space.getArtifact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entryID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archived": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "byteSize": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "category": {
+                      "enum": [
+                        "document",
+                        "presentation",
+                        "spreadsheet",
+                        "chart_dashboard",
+                        "code_diff",
+                        "interactive_app",
+                        "media",
+                        "file",
+                        "screenshot"
+                      ],
+                      "type": "string"
+                    },
+                    "coverUrl": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "directory": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "isForkCopy": {
+                      "type": "boolean"
+                    },
+                    "locator": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "artifactID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "const": "interactive",
+                              "type": "string"
+                            },
+                            "messageID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "renderer": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sessionID": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "sessionID",
+                            "artifactID",
+                            "renderer",
+                            "messageID"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "task_resource",
+                              "type": "string"
+                            },
+                            "locator": {
+                              "additionalProperties": {},
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "mediaType": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "path": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "taskID": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "taskID",
+                            "locator",
+                            "path",
+                            "mediaType"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "filename": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "const": "session_file",
+                              "type": "string"
+                            },
+                            "messageID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "mime": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sessionID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "url": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "sessionID",
+                            "messageID",
+                            "url",
+                            "mime",
+                            "filename"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "messageID": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ownerID": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ownerKind": {
+                      "enum": [
+                        "chat",
+                        "work",
+                        "mission",
+                        "task"
+                      ],
+                      "type": "string"
+                    },
+                    "ownerTitle": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "pinnedAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "projectID": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "projectName": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "rendererOrMime": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "sessionID": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sourceDownload": {
+                      "anyOf": [
+                        {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "bytes": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "filename": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "const": "attachment",
+                                  "type": "string"
+                                },
+                                "mime": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sha": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "url",
+                                "mime"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "bytes": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "filename": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "const": "task_resource",
+                                  "type": "string"
+                                },
+                                "locator": {
+                                  "additionalProperties": {},
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                },
+                                "mime": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "taskID": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "taskID",
+                                "locator",
+                                "filename",
+                                "mime"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sourceKind": {
+                      "enum": [
+                        "work_office",
+                        "interactive",
+                        "task_resource",
+                        "session_file"
+                      ],
+                      "type": "string"
+                    },
+                    "subtitle": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "taskID": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "timeCreated": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "timeUpdated": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectID",
+                    "directory",
+                    "projectName",
+                    "ownerKind",
+                    "ownerID",
+                    "ownerTitle",
+                    "sessionID",
+                    "taskID",
+                    "messageID",
+                    "sourceKind",
+                    "category",
+                    "rendererOrMime",
+                    "title",
+                    "subtitle",
+                    "byteSize",
+                    "coverUrl",
+                    "sourceDownload",
+                    "locator",
+                    "pinned",
+                    "pinnedAt",
+                    "archived",
+                    "isForkCopy",
+                    "timeCreated",
+                    "timeUpdated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Artifact Space entry"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Read one Artifact Space entry metadata record",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.space.getArtifact({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/space/artifacts/{entryID}/pin": {
+      "patch": {
+        "description": "Persist user pin state for one Artifact Space entry owned by the active project directory.",
+        "operationId": "space.setArtifactPin",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pinned"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entryID": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "pinnedAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "entryID",
+                    "pinned",
+                    "pinnedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated pin state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Pin or unpin an Artifact Space entry",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.space.setArtifactPin({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/task": {
       "post": {
         "operationId": "task.create",
@@ -144759,6 +146174,51 @@
                         "directory",
                         "sourceSessionID",
                         "sessionID",
+                        "sequence"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "action": {
+                          "enum": [
+                            "upserted",
+                            "removed",
+                            "pinned"
+                          ],
+                          "type": "string"
+                        },
+                        "directory": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "entryID": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "projectID": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "type": "number"
+                        },
+                        "sourceType": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "space.artifact-changed",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "sourceType",
+                        "projectID",
+                        "directory",
+                        "action",
                         "sequence"
                       ],
                       "type": "object"

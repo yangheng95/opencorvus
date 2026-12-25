@@ -10,6 +10,10 @@ import { createHash } from "node:crypto"
 import z from "zod"
 import { InteractiveArtifactPayload, type InteractiveArtifactRecord } from "./schema"
 import {
+  syncInteractiveArtifactInTransaction,
+  type ToolAttachmentInput,
+} from "@/artifact-space/indexer"
+import {
   InteractiveArtifactConflictError,
   InteractiveArtifactCorruptionError,
   McpAppLifecycleChanged,
@@ -235,7 +239,11 @@ export async function prepareInteractiveArtifact(input: {
   return record
 }
 
-export function insertInteractiveArtifactInTransaction(db: Database.TxOrDb, record: InteractiveArtifactRecord) {
+export function insertInteractiveArtifactInTransaction(
+  db: Database.TxOrDb,
+  record: InteractiveArtifactRecord,
+  options?: { toolName?: string; toolAttachments?: readonly ToolAttachmentInput[] },
+) {
   const { id, messageID, sessionID, payload } = record
   const callID = record.mcpToolCallID ?? null
   if (callID !== null && (!callID.trim() || payload.renderer !== "mcp-app@1")) {
@@ -256,7 +264,13 @@ export function insertInteractiveArtifactInTransaction(db: Database.TxOrDb, reco
         artifactID: id,
         message: `Conflicting interactive artifact publication ${id}`,
       })
-    return { ...record, timeCreated: prior.time_created, timeUpdated: prior.time_updated }
+    const existing = { ...record, timeCreated: prior.time_created, timeUpdated: prior.time_updated }
+    syncInteractiveArtifactInTransaction(db, {
+      record: existing,
+      toolName: options?.toolName,
+      toolAttachments: options?.toolAttachments,
+    })
+    return existing
   }
   db.insert(table)
     .values({
@@ -268,6 +282,11 @@ export function insertInteractiveArtifactInTransaction(db: Database.TxOrDb, reco
       time_updated: record.timeUpdated,
     })
     .run()
+  syncInteractiveArtifactInTransaction(db, {
+    record,
+    toolName: options?.toolName,
+    toolAttachments: options?.toolAttachments,
+  })
   return record
 }
 
@@ -307,6 +326,17 @@ export function copyMessageInteractiveArtifactsInTransaction(
       db.insert(InteractiveArtifactTable).values({
         ...source.artifact, id, message_id: message.messageID,
       }).run()
+      syncInteractiveArtifactInTransaction(db, {
+        record: {
+          id,
+          sessionID: input.sessionID,
+          messageID: message.messageID,
+          ...(source.artifact.mcp_tool_call_id ? { mcpToolCallID: source.artifact.mcp_tool_call_id } : {}),
+          payload: source.artifact.payload,
+          timeCreated: source.artifact.time_created,
+          timeUpdated: source.artifact.time_updated,
+        },
+      })
     }
     settleMcpAppsInTransaction(db, { sessionID: input.sessionID, messageID: message.messageID }, {
       reason: "Copied history has no live MCP App tool execution",

@@ -1,6 +1,7 @@
 import { Database as SQLite } from "bun:sqlite"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
+import { populateArtifactSpaceFtsSqlite } from "@/artifact-space/backfill"
 import { quoteIdentifier, readSchemaObjects, SchemaMigrationError, type SchemaObject } from "./schema-contract"
 import { queryAllFinalized } from "./sqlite-statement"
 
@@ -35,6 +36,15 @@ const CONVERSATION_USER_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS conversati
   content,
   part_id UNINDEXED,
   message_id UNINDEXED
+);`
+
+export const ARTIFACT_SPACE_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS artifact_space_fts USING fts5(
+  title,
+  subtitle,
+  owner_title,
+  search_text,
+  entry_id UNINDEXED,
+  project_id UNINDEXED
 );`
 
 const CONVERSATION_DELETE_TRIGGER = `CREATE TRIGGER IF NOT EXISTS conversation_user_fts_part_delete
@@ -212,6 +222,12 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
     ddl: CONVERSATION_USER_FTS_DDL,
     triggerDDL: CONVERSATION_DELETE_TRIGGER,
     populate: populateConversationUserFts,
+  }),
+  Object.freeze({
+    name: "artifact_space_fts",
+    definitionVersion: "artifact_space_fts@v1-han-space",
+    ddl: ARTIFACT_SPACE_FTS_DDL,
+    populate: populateArtifactSpaceFtsSqlite,
   }),
 ])
 

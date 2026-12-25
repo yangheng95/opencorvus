@@ -31,6 +31,7 @@ import { SessionRuntimeContext } from "./runtime-context"
 import { requireTimelineEntityOrderKey, timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
 import { ConversationHistory } from "@/memory/conversation-history"
+import { ArtifactSpace } from "@/artifact-space"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import {
   type CopiedToolFacts,
@@ -615,6 +616,15 @@ export function updatePartRow(
       messageData: message.data,
       partData: data as PartData,
       isNewPart,
+    })
+    ArtifactSpace.syncAssistantFilePartInTransaction(db, {
+      partID: id,
+      messageID,
+      sessionID,
+      messageRole: parent.role ?? "",
+      partData: data as PartData,
+      timeCreated: created,
+      timeUpdated: time,
     })
     if (isNewPart && part.type === "compaction") {
       SessionEventLog.appendInTransaction(db, {
