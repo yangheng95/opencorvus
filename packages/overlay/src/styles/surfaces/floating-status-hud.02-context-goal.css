@@ -11,7 +11,7 @@
 }
 
 .oc-ctx-dialog__percent {
-  color: var(--text-soft);
+  color: var(--info);
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;
 }
@@ -449,7 +449,7 @@
 
 .oc-goal-pill[data-tone="accent"] > .oc-icon,
 .oc-goal-pill[data-tone="accent"] .oc-goal-pill__status {
-  color: var(--accent-fg);
+  color: var(--info);
   font-weight: var(--ui-font-weight-medium);
 }
 

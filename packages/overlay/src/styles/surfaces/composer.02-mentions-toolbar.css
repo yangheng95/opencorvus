@@ -463,10 +463,10 @@
   justify-content: center;
   min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--info) 24%, var(--border));
   border-radius: var(--oc-radius-pill);
-  background: var(--accent-dim);
-  color: var(--accent-fg);
+  background: var(--info-dim);
+  color: var(--info);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;

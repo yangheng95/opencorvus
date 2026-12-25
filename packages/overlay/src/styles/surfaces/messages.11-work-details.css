@@ -21,7 +21,7 @@
 }
 
 .msg-work-details[data-active="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-icon {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .msg-transcript-disclosure__label {
@@ -80,7 +80,7 @@
 }
 
 .msg-work-details__tool-detail[data-status="error"] {
-  color: var(--bad);
+  color: var(--text-soft);
 }
 
 .msg-work-details
@@ -181,22 +181,22 @@
 }
 
 .msg-work-details__status [data-status="running"] {
-  color: var(--accent-fg);
+  color: var(--info);
   font-weight: var(--ui-font-weight-medium);
 }
 
 .msg-work-details__status [data-status="pending"] {
-  color: var(--warn);
+  color: var(--text-soft);
 }
 
 .msg-work-details__status [data-status="error"] {
-  color: var(--bad);
+  color: color-mix(in srgb, var(--bad) 72%, var(--text-soft));
 }
 
 .msg-work-details__status[data-command-exit="nonzero"],
 .msg-work-details__status [data-status="nonzero"],
 .msg-tool-state[data-command-exit="nonzero"] {
-  color: var(--warn);
+  color: color-mix(in srgb, var(--warn) 68%, var(--text-soft));
 }
 
 .msg-work-details__body {
@@ -305,14 +305,14 @@
 }
 
 .msg-work-details__event[data-status="running"] > .msg-work-details__event-content {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface-inset));
+  border-color: color-mix(in srgb, var(--info) 24%, var(--border));
+  background: color-mix(in srgb, var(--info) 4%, var(--surface-inset));
 }
 
 .msg-work-details__event[data-status="error"] > .msg-work-details__event-content {
   border-color: var(--border);
   background: var(--surface-inset);
-  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
+  box-shadow: inset calc(2px * var(--ui-scale)) 0 0 color-mix(in srgb, var(--bad) 52%, var(--border));
 }
 
 .msg-work-details__event[data-status="error"] .oc-feedback.msg-tool-failure {
@@ -334,30 +334,30 @@
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="running"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--info) 26%, var(--border));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
-  color: var(--accent-fg);
+  background: var(--info-dim);
+  color: var(--info);
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
 }
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="pending"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 28%, var(--border));
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface-inset));
-  color: var(--warn);
-  font-weight: var(--ui-font-weight-medium);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
 }
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="error"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--border));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 20%, var(--border));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
-  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
+  color: color-mix(in srgb, var(--bad) 76%, var(--text-soft));
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
 }

@@ -487,8 +487,8 @@
   width: calc(10px * var(--ui-scale));
   height: calc(10px * var(--ui-scale));
   border-radius: 50%;
-  border: calc(1.6px * var(--ui-scale)) solid var(--warn-dim);
-  border-top-color: var(--warn);
+  border: calc(1.6px * var(--ui-scale)) solid var(--info-dim);
+  border-top-color: var(--info);
   animation: oc-spin var(--ui-duration-loop-agent-spin) linear infinite;
 }
 

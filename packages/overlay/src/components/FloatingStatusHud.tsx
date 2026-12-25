@@ -171,6 +171,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     const pct = snapshot().kv.hitRateCompact
     return pct === null ? null : t("floating_hud.cache_hit_pill", { percent: formatPercent(Number(pct), 6) })
   })
+  const cacheHitHealthy = createMemo(() => {
+    const pct = snapshot().kv.hitRateCompact
+    return pct !== null && Number(pct) >= 70
+  })
 
   const contextReading = createMemo(() => {
     const ctx = snapshot().context
@@ -427,7 +431,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
               </Show>
               <Show when={hasUsageTokens() && cacheHitPillText()}>
                 {(hitText) => (
-                  <span class="oc-stat-pill__cache">
+                  <span
+                    class="oc-stat-pill__cache"
+                    data-cache-health={cacheHitHealthy() ? "good" : undefined}
+                  >
                     <span class="oc-stat-pill__sep" aria-hidden="true">
                       ·
                     </span>

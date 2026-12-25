@@ -54,7 +54,7 @@
 }
 
 .oc-status-indicator:is([data-status="active"], [data-status="running"]) {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .oc-status-indicator[data-status="completed"] {
@@ -66,15 +66,19 @@
 }
 
 .oc-status-indicator[data-status="cancelled"] {
-  color: var(--warn);
+  color: var(--text-muted);
 }
 
-.oc-status-indicator:is([data-status="pending"], [data-status="idle"]) {
-  color: var(--warn);
+.oc-status-indicator[data-status="pending"] {
+  color: var(--text-soft);
+}
+
+.oc-status-indicator[data-status="idle"] {
+  color: var(--text-muted);
 }
 
 .oc-status-indicator:is([data-status="active"], [data-status="running"])[data-appearance="dot"] {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .oc-status-indicator:is([data-status="queued"], [data-status="active"], [data-status="running"], [data-status="failed"], [data-status="error"])[data-appearance="dot"]

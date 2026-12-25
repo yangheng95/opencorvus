@@ -39,6 +39,7 @@ const contrastPairs = [
   ["--text-muted", "--surface-hover"],
   ["--bad", "--surface-inset"],
   ["--good", "--surface-inset"],
+  ["--info", "--surface-inset"],
 ] as const
 
 export function checkThemeContrast(theme: string, tokens: ReadonlyMap<string, string>) {

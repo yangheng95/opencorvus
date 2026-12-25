@@ -479,12 +479,12 @@
 }
 
 .subagent-conversation-panel__list-summary [data-status="running"] {
-  color: var(--accent-fg);
+  color: var(--info);
   font-weight: var(--ui-font-weight-medium);
 }
 
 .subagent-conversation-panel__list-summary [data-status="pending"] {
-  color: var(--warn);
+  color: var(--text-soft);
 }
 
 .subagent-conversation-panel__list-summary [data-status="error"] {
@@ -611,7 +611,7 @@
 }
 
 .subagent-conversation-panel__agent-status[data-status="running"] {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .subagent-conversation-panel__agent-status[data-status="completed"] {
@@ -624,7 +624,7 @@
 }
 
 .subagent-conversation-panel__agent-status:is([data-status="pending"], [data-status="idle"]) {
-  color: var(--warn);
+  color: var(--text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

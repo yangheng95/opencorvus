@@ -122,7 +122,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .sidebar-evolution-state[data-status="operation_in_flight"] {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .sidebar-evolution-state[data-status="staged_approval_pending"] {

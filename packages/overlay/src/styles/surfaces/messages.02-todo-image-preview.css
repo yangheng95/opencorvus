@@ -58,9 +58,9 @@
   text-transform: uppercase;
 }
 .msg-todo-card__stat[data-status="in_progress"] {
-  color: var(--accent-fg);
-  background: var(--accent-dim);
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--info);
+  background: var(--info-dim);
+  border-color: color-mix(in srgb, var(--info) 24%, transparent);
 }
 .msg-todo-card__stat[data-status="pending"] {
   color: var(--text-soft);
@@ -71,8 +71,8 @@
   border-color: transparent;
 }
 .msg-todo-card__stat[data-status="cancelled"] {
-  color: var(--bad);
-  background: var(--bad-dim);
+  color: var(--text-muted);
+  background: var(--surface-inset);
   border-color: transparent;
 }
 .msg-todo-list {

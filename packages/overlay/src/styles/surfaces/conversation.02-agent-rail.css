@@ -275,7 +275,7 @@
 
 /* Strictly restrained ticks: muted signal for active/error so the margin stays calm. */
 .conversation-agent-rail__row[data-status="running"] .conversation-agent-rail__tick-line {
-  background: color-mix(in srgb, var(--accent) 65%, var(--border-strong));
+  background: color-mix(in srgb, var(--info) 74%, var(--border-strong));
 }
 
 .conversation-agent-rail__row[data-status="completed"] .conversation-agent-rail__tick-line {
@@ -425,7 +425,7 @@
 }
 
 .conversation-agent-rail-tooltip__status[data-status="running"] {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .conversation-agent-rail-tooltip__status[data-status="completed"] {
@@ -437,7 +437,7 @@
 }
 
 .conversation-agent-rail-tooltip__status:is([data-status="pending"], [data-status="idle"]) {
-  color: var(--warn);
+  color: var(--text-muted);
 }
 
 .conversation-agent-rail-tooltip__time {

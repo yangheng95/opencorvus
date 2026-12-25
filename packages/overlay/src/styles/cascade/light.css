@@ -40,8 +40,8 @@
   --accent-start: var(--palette-light-accent);
   --accent-end: var(--palette-light-accent);
   --accent-ring: rgb(24 24 27 / 0.18);
-  --info: #2563eb;
-  --info-dim: rgb(37 99 235 / 0.09);
+  --info: #1d57d6;
+  --info-dim: rgb(29 87 214 / 0.1);
   --good: #137438;
   --good-dim: rgb(21 128 61 / 0.09);
   --warn: #b45309;

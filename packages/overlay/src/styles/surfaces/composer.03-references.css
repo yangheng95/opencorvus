@@ -39,7 +39,13 @@
 }
 
 .composer-reasoning-trigger.oc-button[data-active="true"] {
-  --oc-button-color: var(--accent-fg);
+  --oc-button-color: var(--info);
+  --oc-button-bg: color-mix(in srgb, var(--info) 8%, transparent);
+}
+
+.composer-reasoning-trigger.oc-button[data-active="true"]:is(:hover, :focus-visible) {
+  --oc-button-color: var(--info);
+  --oc-button-bg: color-mix(in srgb, var(--info) 13%, transparent);
 }
 
 .composer-reasoning-label {
@@ -60,8 +66,8 @@
   margin-inline-start: var(--ui-gap-lg);
   padding-inline: var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-inset));
-  color: var(--accent-fg);
+  background: var(--info-dim);
+  color: var(--info);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;

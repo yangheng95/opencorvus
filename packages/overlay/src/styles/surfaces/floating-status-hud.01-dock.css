@@ -109,8 +109,18 @@
   margin: 0 var(--ui-gap-sm);
 }
 
+.oc-stat-pill[data-running="true"] > .oc-icon {
+  color: var(--info);
+}
+
 .oc-stat-pill__live {
-  color: var(--accent-fg);
+  color: var(--info);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.oc-stat-pill__cache[data-cache-health="good"] > span:last-child {
+  color: color-mix(in srgb, var(--good) 84%, var(--text-soft));
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .oc-stat-pill__speed {
@@ -163,13 +173,13 @@
 
 .oc-ctx-ring__track {
   fill: none;
-  stroke: var(--border-strong);
+  stroke: color-mix(in srgb, var(--border-strong) 85%, transparent);
   stroke-width: 2;
 }
 
 .oc-ctx-ring__fill {
   fill: none;
-  stroke: var(--text-soft);
+  stroke: var(--info);
   stroke-width: 2;
   stroke-linecap: round;
   transition:
@@ -179,11 +189,19 @@
 
 .oc-ctx-pill:hover .oc-ctx-ring__fill,
 .oc-ctx-pill[aria-expanded="true"] .oc-ctx-ring__fill {
-  stroke: var(--text-soft);
+  stroke: var(--info);
+}
+
+.oc-ctx-pill[data-tone="warn"] {
+  color: var(--warn);
 }
 
 .oc-ctx-pill[data-tone="warn"] .oc-ctx-ring__fill {
   stroke: var(--warn);
+}
+
+.oc-ctx-pill[data-tone="bad"] {
+  color: var(--bad);
 }
 
 .oc-ctx-pill[data-tone="bad"] .oc-ctx-ring__fill {
@@ -293,8 +311,8 @@
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border: 0;
   border-radius: var(--oc-radius-pill);
-  background: var(--accent-dim);
-  color: var(--accent-fg);
+  background: var(--info-dim);
+  color: var(--info);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
 }
@@ -330,7 +348,8 @@ dt.oc-stat-dialog__mono {
 }
 
 .oc-stat-dialog__speed-live {
-  color: var(--accent-fg);
+  color: var(--info);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .oc-stat-dialog__foot {

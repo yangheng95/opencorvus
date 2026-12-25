@@ -1,6 +1,25 @@
+import stripAnsi from "strip-ansi"
 import { localeTag, t } from "./i18n"
 import { ToolFailureCause, renderToolFailureCause, toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { record, toolPayloadText } from "./tool.values"
+
+const FAILURE_SUMMARY_MAX_CHARS = 110
+const OPAQUE_FAILURE_LINE = /^(?:at\s+\S+|[\[{]|stack:|traceback\b)/i
+const REDUNDANT_ERROR_PREFIX = /^(?:(?:[A-Z][A-Za-z0-9_]*Error|Error):\s*)+/
+
+function summarizeFailureMessage(raw: string, errorName: string): string | undefined {
+  const cleaned = stripAnsi(raw)
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed || OPAQUE_FAILURE_LINE.test(trimmed)) continue
+    const normalized = trimmed.replace(REDUNDANT_ERROR_PREFIX, "").replace(/\s+/g, " ").trim()
+    if (!normalized) continue
+    if (normalized.toLowerCase() === errorName.trim().toLowerCase()) continue
+    if (normalized.length <= FAILURE_SUMMARY_MAX_CHARS) return normalized
+    return `${normalized.slice(0, FAILURE_SUMMARY_MAX_CHARS - 1).trimEnd()}…`
+  }
+  return undefined
+}
 
 export function nativeFailureText(name: string, code: unknown) {
   if (typeof code !== "string") return
@@ -82,6 +101,9 @@ export function toolFailurePresentation(value: unknown): {
     const scriptResult = script?.reason === "worker_result"
     const interruption = parsed.data.kind === "repeated-tool-call-hard-break" ? t("tool.repeat_stopped")
       : parsed.data.kind === "process-execution-interrupted" ? t("tool.execution_interrupted") : undefined
+    const permissionDenied = parsed.data.name === "RejectedError" || parsed.data.kind === "permission-denied"
+    const invalidArguments = parsed.data.classification === "tool-input-invalid"
+    const streamInterrupted = parsed.data.classification === "llm-activity"
     const headline = missing
       ? t("tool.file_not_found")
       : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
@@ -92,15 +114,41 @@ export function toolFailurePresentation(value: unknown): {
             ? t("tool.work_artifact_receipt_source")
             : scriptExit
               ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
-              : scriptResult ? t("tool.script_worker_result") : interruption
+              : scriptResult
+                ? t("tool.script_worker_result")
+                : interruption
+                  ? interruption
+                  : permissionDenied
+                    ? t("tool.permission_denied")
+                    : invalidArguments
+                      ? t("tool.invalid_arguments")
+                      : streamInterrupted
+                        ? t("tool.stream_interrupted")
+                        : undefined
+    const cleanedMessage = stripAnsi(parsed.data.message).trim()
+    const summary = summarizeFailureMessage(parsed.data.message, parsed.data.name)
+    const resolvedHeadline = headline ?? summary ?? t("tool.failure_summary")
     const genericFailure = !headline
+    const bodyMessage = missing
+      ? typeof path === "string" ? t("explorer.error.not_found", { path }) : resolvedHeadline
+      : receiptSource
+        ? t("tool.work_artifact_receipt_source_hint")
+        : textDecoding
+          ? t("tool.text_decoding_failed_hint")
+          : scriptExit || scriptResult || interruption
+            ? t("tool.failure_details_hint")
+            : genericFailure
+              ? summary && cleanedMessage !== summary
+                ? cleanedMessage
+                : t("tool.failure_details_hint")
+              : permissionDenied || invalidArguments || streamInterrupted
+                ? summary && summary !== resolvedHeadline
+                  ? cleanedMessage
+                  : t("tool.failure_details_hint")
+                : cleanedMessage || t("tool.failure_details_hint")
     return {
-      message: missing
-        ? typeof path === "string" ? t("explorer.error.not_found", { path }) : headline!
-        : receiptSource ? t("tool.work_artifact_receipt_source_hint")
-        : textDecoding ? t("tool.text_decoding_failed_hint")
-        : genericFailure || scriptExit || scriptResult || interruption ? t("tool.failure_details_hint") : parsed.data.message,
-      headline: headline ?? t("tool.failure_summary"),
+      message: bodyMessage,
+      headline: resolvedHeadline,
       diagnostic: renderToolFailureCause(parsed.data),
       cancelled: false,
     }
