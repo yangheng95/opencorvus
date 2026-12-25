@@ -78,8 +78,20 @@ export function categoryForInteractiveRenderer(
   if (officeCategory) return officeCategory
   switch (renderer) {
     case "document@1":
-    case "file-preview@1":
       return "document"
+    case "file-preview@1": {
+      const source =
+        options?.payload && typeof options.payload.source === "object" && options.payload.source !== null
+          ? (options.payload.source as Record<string, unknown>)
+          : undefined
+      const mime = typeof source?.mime === "string" ? source.mime : undefined
+      const filename = typeof source?.filename === "string" ? source.filename : undefined
+      if (mime || filename) {
+        const derived = categoryForMimeAndPath(mime, filename)
+        if (derived !== "file") return derived
+      }
+      return "document"
+    }
     case "presentation@1":
       return "presentation"
     case "spreadsheet@1":
@@ -172,6 +184,14 @@ export function categoryForMimeAndPath(
     return "code_diff"
   }
   return "file"
+}
+
+export function sideChatSourceSessionID(metadata?: Record<string, unknown> | null): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined
+  const sideChat = metadata.sideChat
+  if (!sideChat || typeof sideChat !== "object" || Array.isArray(sideChat)) return undefined
+  const source = (sideChat as Record<string, unknown>).sourceSessionID
+  return typeof source === "string" && source.trim() ? source.trim() : undefined
 }
 
 export function ownerKindFromSession(input: {
@@ -343,6 +363,96 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     case "notebook@1": {
       const cells = Array.isArray(payload.cells) ? payload.cells : []
       subtitle = cells.length ? `${cells.length} cells` : null
+      for (const cell of cells.slice(0, 30)) {
+        if (!cell || typeof cell !== "object") continue
+        const cellRec = cell as Record<string, unknown>
+        if (typeof cellRec.source === "string" && cellRec.source.trim()) {
+          extraSearch.push(cellRec.source.slice(0, 300))
+        }
+        if (typeof cellRec.markdown === "string" && cellRec.markdown.trim()) {
+          extraSearch.push(cellRec.markdown.slice(0, 300))
+        }
+        if (!coverUrl && Array.isArray(cellRec.outputs)) {
+          for (const output of cellRec.outputs) {
+            if (!output || typeof output !== "object") continue
+            const outRec = output as Record<string, unknown>
+            const outSrc = outRec.source && typeof outRec.source === "object" ? (outRec.source as Record<string, unknown>) : undefined
+            if (
+              outRec.kind === "media" &&
+              typeof outSrc?.url === "string" &&
+              typeof outSrc?.mime === "string" &&
+              outSrc.mime.toLowerCase().startsWith("image/")
+            ) {
+              coverUrl = outSrc.url
+              break
+            }
+          }
+        }
+      }
+      break
+    }
+    case "chart@1": {
+      const data = Array.isArray(payload.data) ? payload.data : []
+      subtitle = data.length ? `${data.length} rows` : null
+      break
+    }
+    case "diagram@1": {
+      const source = typeof payload.source === "string" ? payload.source.trim() : ""
+      const firstLine = source.split(/\r?\n/, 1)[0]?.trim() ?? ""
+      const diagramKind = firstLine.split(/\s+/, 1)[0]?.trim() || null
+      subtitle = diagramKind
+      if (source) extraSearch.push(source.slice(0, 500))
+      break
+    }
+    case "candlestick@1": {
+      const series = Array.isArray(payload.series) ? payload.series : []
+      subtitle = series.length ? `${series.length} bars` : null
+      break
+    }
+    case "timeline@1": {
+      const items = Array.isArray(payload.items) ? payload.items : []
+      subtitle = items.length ? `${items.length} items` : null
+      for (const item of items.slice(0, 20)) {
+        if (item && typeof item === "object" && typeof (item as Record<string, unknown>).content === "string") {
+          extraSearch.push(String((item as Record<string, unknown>).content))
+        }
+      }
+      break
+    }
+    case "network@1": {
+      const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
+      const edges = Array.isArray(payload.edges) ? payload.edges : []
+      subtitle = nodes.length ? `${nodes.length} nodes · ${edges.length} edges` : null
+      for (const node of nodes.slice(0, 25)) {
+        if (node && typeof node === "object" && typeof (node as Record<string, unknown>).label === "string") {
+          extraSearch.push(String((node as Record<string, unknown>).label))
+        }
+      }
+      break
+    }
+    case "tree@1": {
+      const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
+      subtitle = nodes.length ? `${nodes.length} nodes` : null
+      for (const node of nodes.slice(0, 25)) {
+        if (node && typeof node === "object" && typeof (node as Record<string, unknown>).label === "string") {
+          extraSearch.push(String((node as Record<string, unknown>).label))
+        }
+      }
+      break
+    }
+    case "map@1": {
+      const geojson = payload.geojson && typeof payload.geojson === "object" ? (payload.geojson as Record<string, unknown>) : undefined
+      const features = Array.isArray(geojson?.features) ? geojson.features : []
+      subtitle = features.length ? `${features.length} features` : null
+      break
+    }
+    case "terminal@1": {
+      const command = typeof payload.command === "string" && payload.command.trim() ? payload.command.trim() : null
+      const workingDirectory =
+        typeof payload.workingDirectory === "string" && payload.workingDirectory.trim() ? payload.workingDirectory.trim() : null
+      subtitle = command ?? workingDirectory
+      if (command) extraSearch.push(command)
+      if (workingDirectory) extraSearch.push(workingDirectory)
       break
     }
     case "file-preview@1": {

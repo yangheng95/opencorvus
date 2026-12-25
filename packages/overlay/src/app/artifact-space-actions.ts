@@ -13,6 +13,7 @@ import {
   selectConversationWithUILifecycle,
   selectTaskWithUILifecycle,
 } from "./navigation"
+import { openSubagentConversation } from "./dock"
 import { requestConversationCardScroll } from "../services/conversation-scroll"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services/api"
@@ -60,6 +61,24 @@ function scheduleMessageAnchorScroll(messageID: string, sessionID?: string | nul
   window.setTimeout(tryScroll, 80)
 }
 
+async function revealChildSubagentIfApplicable(
+  item: ArtifactSpaceItem,
+  rootSessionID: string,
+  authority: ReturnType<typeof captureApiAuthority>,
+): Promise<void> {
+  if (!item.sessionID || item.sessionID === rootSessionID) return
+  try {
+    const child = await apiJson<{ parentID?: string | null }>(
+      directoryScopedPath(`session/${encodeURIComponent(item.sessionID)}`, item.directory),
+      { authority },
+    )
+    if (!isApiAuthorityCurrent(authority)) return
+    if (child.parentID) openSubagentConversation(item.sessionID)
+  } catch {
+    // Root conversation is already open; leave subagent panel closed if child lookup fails.
+  }
+}
+
 export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promise<void> {
   await closeConfigDialog()
   if (item.ownerKind === "task" && item.taskID) {
@@ -67,10 +86,11 @@ export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promis
     if (item.messageID) scheduleMessageAnchorScroll(item.messageID, item.sessionID)
     return
   }
-  if (item.ownerKind === "mission" && item.sessionID) {
+  const rootSessionID = item.ownerID || item.sessionID
+  if (item.ownerKind === "mission" && rootSessionID) {
     const authority = captureApiAuthority()
     const session = await apiJson<{ metadata?: { mission?: { id?: string } } }>(
-      directoryScopedPath(`session/${encodeURIComponent(item.sessionID)}`, item.directory),
+      directoryScopedPath(`session/${encodeURIComponent(rootSessionID)}`, item.directory),
       { authority },
     )
     if (!isApiAuthorityCurrent(authority)) return
@@ -79,14 +99,24 @@ export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promis
       const mission = await loadMissionStatus({ missionID, directory: item.directory, authority })
       if (!isApiAuthorityCurrent(authority)) return
       await openMissionWithUILifecycle(mission, mission.directory)
-      if (item.messageID) scheduleMessageAnchorScroll(item.messageID, item.sessionID)
+      if (item.sessionID === rootSessionID && item.messageID) {
+        scheduleMessageAnchorScroll(item.messageID, item.sessionID)
+      } else {
+        await revealChildSubagentIfApplicable(item, rootSessionID, authority)
+      }
       return
     }
   }
-  if (item.sessionID) {
+  if (rootSessionID) {
+    const authority = captureApiAuthority()
     const experience = item.ownerKind === "work" ? "work" : "chat"
-    await selectConversationWithUILifecycle(item.sessionID, item.directory, experience)
-    if (item.messageID) scheduleMessageAnchorScroll(item.messageID, item.sessionID)
+    await selectConversationWithUILifecycle(rootSessionID, item.directory, experience)
+    if (!isApiAuthorityCurrent(authority)) return
+    if (item.sessionID === rootSessionID && item.messageID) {
+      scheduleMessageAnchorScroll(item.messageID, item.sessionID)
+    } else {
+      await revealChildSubagentIfApplicable(item, rootSessionID, authority)
+    }
   }
 }
 

@@ -784,3 +784,245 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
     expect(forkEntry.sourceDownload.filename).toBe("Policy-Memo.docx")
   }
 })
+
+test("Subagent and side-chat artifacts resolve canonical root owner, obey root lifecycle, and rebuild prunes orphaned pins", async () => {
+  await using project = await memoryProject("space-lineage")
+  const root = await createAssistantTurn(project.path, { title: "Executive Work Root", experience: "work" })
+
+  const { subagentSession, sideChatSession, subagentEntryID, sideChatEntryID } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const subagentSession = await Session.create({
+        kind: "assistant",
+        title: "Delegated Worker Subagent",
+        parentID: root.session.id,
+      })
+      const subUser = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: subagentSession.id,
+        role: "user",
+        author: "work",
+        agent: "subagent",
+        time: { created: Date.now() },
+        model: { providerID: "test", modelID: "test" },
+      })
+      const subAssistant = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: subagentSession.id,
+        role: "assistant",
+        author: "subagent",
+        time: { created: Date.now(), completed: Date.now() + 1 },
+        parentID: subUser.id,
+        modelID: "test",
+        providerID: "test",
+        mode: "subagent",
+        agent: "subagent",
+        path: { cwd: project.path, root: project.path },
+        cost: 0,
+        tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      })
+      const subArt = await publishInteractiveArtifact({
+        sessionID: subagentSession.id,
+        messageID: subAssistant.id,
+        payload: {
+          schemaVersion: "1",
+          renderer: "diagram@1",
+          title: "Subagent Architecture Diagram",
+          source: "flowchart LR\n  A[Root] --> B[Subagent]",
+        },
+      })
+
+      const sideChatSession = await Session.create({
+        kind: "assistant",
+        title: "Side Question Thread",
+        metadata: {
+          sideChat: {
+            sourceSessionID: root.session.id,
+            inheritedMessageIDs: [],
+          },
+        },
+      })
+      const sideUser = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: sideChatSession.id,
+        role: "user",
+        author: "user",
+        agent: "chat",
+        time: { created: Date.now() },
+        model: { providerID: "test", modelID: "test" },
+      })
+      const sideAssistant = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: sideChatSession.id,
+        role: "assistant",
+        author: "chat",
+        time: { created: Date.now(), completed: Date.now() + 1 },
+        parentID: sideUser.id,
+        modelID: "test",
+        providerID: "test",
+        mode: "chat",
+        agent: "chat",
+        path: { cwd: project.path, root: project.path },
+        cost: 0,
+        tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      })
+      const sideArt = await publishInteractiveArtifact({
+        sessionID: sideChatSession.id,
+        messageID: sideAssistant.id,
+        payload: {
+          schemaVersion: "1",
+          renderer: "terminal@1",
+          title: "Diagnostic Shell Output",
+          command: "bun run check:module-topology",
+          workingDirectory: project.path,
+          output: "0 cycles",
+        },
+      })
+
+      return {
+        subagentSession,
+        sideChatSession,
+        subagentEntryID: interactiveSpaceEntryID(subagentSession.id, subArt.id),
+        sideChatEntryID: interactiveSpaceEntryID(sideChatSession.id, sideArt.id),
+      }
+    },
+  })
+
+  // Both subagent & side-chat artifacts resolve canonical root Work owner while preserving exact producing sessionID.
+  const listed = ArtifactSpace.list()
+  expect(listed.items).toHaveLength(2)
+  const subItem = listed.items.find((item) => item.id === subagentEntryID)!
+  const sideItem = listed.items.find((item) => item.id === sideChatEntryID)!
+  expect(subItem.ownerKind).toBe("work")
+  expect(subItem.ownerID).toBe(root.session.id)
+  expect(subItem.ownerTitle).toBe("Executive Work Root")
+  expect(subItem.sessionID).toBe(subagentSession.id)
+  expect(subItem.subtitle).toBe("flowchart")
+  expect(sideItem.ownerKind).toBe("work")
+  expect(sideItem.ownerID).toBe(root.session.id)
+  expect(sideItem.sessionID).toBe(sideChatSession.id)
+  expect(sideItem.subtitle).toBe("bun run check:module-topology")
+
+  // Root session rename updates ownerTitle and live search across both subagent and side-chat artifacts.
+  await Instance.provide({
+    directory: project.path,
+    fn: () => Session.setTitle({ sessionID: root.session.id, title: "Renamed Root Steering" }),
+  })
+  const searchRenamed = ArtifactSpace.list({ search: "Steering" })
+  expect(searchRenamed.items).toHaveLength(2)
+  expect(searchRenamed.items.every((item) => item.ownerTitle === "Renamed Root Steering")).toBe(true)
+
+  // Root archive hides both; includeArchived reveals both; unarchive restores both.
+  await Instance.provide({
+    directory: project.path,
+    fn: () => Session.setArchived({ sessionID: root.session.id, time: Date.now() }),
+  })
+  expect(ArtifactSpace.list().items).toHaveLength(0)
+  expect(ArtifactSpace.list({ includeArchived: true }).items).toHaveLength(2)
+  await Instance.provide({
+    directory: project.path,
+    fn: () => Session.setArchived({ sessionID: root.session.id, time: null }),
+  })
+  expect(ArtifactSpace.list().items).toHaveLength(2)
+
+  // Pin subagent item, rebuild FTS -> parity preserved, live pin preserved.
+  ArtifactSpace.setPin({ entryID: subagentEntryID, projectID: root.projectID, directory: project.path, pinned: true })
+  const sqlite = (Database.Client() as unknown as { $client: SQLite }).$client
+  Database.immediateTransaction(() => {
+    reconcileDerivedIndexesInTransaction(sqlite, { forceNames: new Set(["artifact_space_fts"]) })
+  })
+  const rebuilt = ArtifactSpace.list()
+  expect(rebuilt.items).toHaveLength(2)
+  expect(rebuilt.items[0]!.id).toBe(subagentEntryID)
+  expect(rebuilt.items[0]!.ownerKind).toBe("work")
+  expect(rebuilt.items[0]!.ownerID).toBe(root.session.id)
+  expect(rebuilt.items[0]!.pinned).toBe(true)
+
+  // Soft-deleting the root session hides both child/side-chat artifacts and prunes entries + orphaned pin on rebuild.
+  Database.immediateTransaction((db) => {
+    db.insert(ProtocolEventTable)
+      .values({
+        kind: "fact",
+        aggregate_type: "session",
+        aggregate_id: root.session.id,
+        project_id: root.projectID,
+        type: "session.deleted",
+        source: "test",
+        seq: 200,
+        emitted_at: Date.now(),
+        payload: {},
+      })
+      .run()
+  })
+  expect(ArtifactSpace.list().items).toHaveLength(0)
+  expect(() => ArtifactSpace.get(subagentEntryID)).toThrow(NotFoundError)
+
+  Database.immediateTransaction(() => {
+    reconcileDerivedIndexesInTransaction(sqlite, { forceNames: new Set(["artifact_space_fts"]) })
+  })
+  const remainingPins = Database.use((db) =>
+    db.all<{ entry_id: string }>(sql`SELECT entry_id FROM artifact_space_pin WHERE entry_id = ${subagentEntryID}`),
+  )
+  expect(remainingPins).toHaveLength(0)
+})
+
+test("Standalone file-preview@1 classifies by source MIME and notebook@1 extracts media cover and searchable cell content", async () => {
+  await using project = await memoryProject("space-renderers")
+  const turn = await createAssistantTurn(project.path, { title: "Multi-Renderer Session", experience: "chat" })
+
+  const { csvEntryID, notebookEntryID } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const csvRef = await AttachmentStore.write(turn.projectID, Buffer.from("id,amount\n1,42\n"), "text/csv", "ledger.csv")
+      const plotRef = await AttachmentStore.write(turn.projectID, TINY_PNG, "image/png", "plot.png")
+
+      const csvPreview = await publishInteractiveArtifact({
+        sessionID: turn.session.id,
+        messageID: turn.assistant.id,
+        payload: {
+          schemaVersion: "1",
+          renderer: "file-preview@1",
+          kind: "text",
+          title: "Exported Ledger Preview",
+          source: { sha: csvRef.sha, url: csvRef.url, mime: csvRef.mime, size: csvRef.size, filename: csvRef.filename },
+        },
+      })
+
+      const notebook = await publishInteractiveArtifact({
+        sessionID: turn.session.id,
+        messageID: turn.assistant.id,
+        payload: {
+          schemaVersion: "1",
+          renderer: "notebook@1",
+          title: "Variance Analysis Notebook",
+          cells: [
+            {
+              kind: "code",
+              language: "python",
+              source: "compute_sharpe_ratio(returns)",
+              outputs: [
+                {
+                  kind: "media",
+                  alt: "Sharpe ratio chart",
+                  source: { sha: plotRef.sha, url: plotRef.url, mime: plotRef.mime, size: plotRef.size, filename: plotRef.filename },
+                },
+              ],
+            },
+          ],
+        },
+      })
+      return {
+        csvEntryID: interactiveSpaceEntryID(turn.session.id, csvPreview.id),
+        notebookEntryID: interactiveSpaceEntryID(turn.session.id, notebook.id),
+      }
+    },
+  })
+
+  const csvItem = ArtifactSpace.get(csvEntryID)
+  expect(csvItem.category).toBe("spreadsheet")
+
+  const nbItem = ArtifactSpace.get(notebookEntryID)
+  expect(nbItem.category).toBe("code_diff")
+  expect(nbItem.coverUrl).toMatch(/^\/attachment\//)
+  expect(ArtifactSpace.list({ search: "compute_sharpe_ratio" }).items.map((item) => item.id)).toEqual([notebookEntryID])
+})

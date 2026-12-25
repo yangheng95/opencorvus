@@ -24,6 +24,7 @@ import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { replaceWorkspaceLocation } from "../services/workspace-location"
 import { projectDirectoryLabel } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { ArtifactSpaceCard } from "./ArtifactSpaceCard"
 import { ArtifactSpaceInspector } from "./ArtifactSpaceInspector"
 import { Button } from "./ui/Button"
@@ -394,10 +395,13 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
       data-inspector-expanded={String(Boolean(selectedItem() && inspectorExpanded()))}
       aria-labelledby="artifactSpaceTitle"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && selectedItem()) {
-          event.preventDefault()
-          handleCloseInspector()
+        if (event.defaultPrevented || !selectedItem() || isImeKeyboardEvent(event) || !isPlainEscapeKey(event)) return
+        const target = event.target instanceof Element ? event.target : null
+        if (target?.closest('[role="dialog"], [role="menu"], [role="listbox"], input, textarea, [contenteditable="true"]')) {
+          return
         }
+        event.preventDefault()
+        handleCloseInspector()
       }}
     >
       <header class="artifact-space__header">

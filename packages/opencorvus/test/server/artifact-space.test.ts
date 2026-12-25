@@ -7,6 +7,8 @@ import type { InteractiveArtifactPayload } from "../../src/interactive-artifact/
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
+import { recordEngineArtifact } from "../../src/engine/artifact"
+import { createTask, publishResources } from "../fixture/conversation-artifact"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -248,4 +250,57 @@ test("GET /work-ledger/events emits space.artifact-changed when an artifact is p
     abort.abort()
     await reader.cancel().catch(() => undefined)
   }
+})
+
+test("Space task_resource locator round-trips real snapshot bytes via POST /task/:taskID/artifact-read", async () => {
+  await using project = await memoryProject("space-http-task-read")
+  const csvText = "account,quarter,revenue\nEnterprise,Q4,52.3\nSMB,Q4,18.9\n"
+  const task = await createTask(project.path, "Quarterly Revenue Ledger Task")
+  const publication = await publishResources(task.scope, [
+    { path: "finance/q4-revenue.csv", mediaType: "text/csv", bytes: Buffer.from(csvText, "utf8") },
+  ])
+  recordEngineArtifact({
+    taskID: task.taskID,
+    kind: "expert_output",
+    label: "Q4 Ledger Export",
+    payload: {
+      schema_version: 1,
+      artifact_type: "finance/q4-ledger",
+      producer: { owner_kind: "core", component_id: "ledger-worker", operation_id: "op_ledger_1" },
+      payload: { rows: 2 },
+      source_artifact_locators: [],
+      observed_artifact_locators: [],
+      resources: publication.artifacts,
+    },
+  })
+
+  const spaceResp = await runOutsideInstanceContext(() =>
+    Server.App().request(`/space/artifacts?directory=${encodeURIComponent(project.path)}&ownerKind=task`),
+  )
+  expect(spaceResp.status).toBe(200)
+  const page = ArtifactSpacePage.parse(await spaceResp.json())
+  expect(page.items).toHaveLength(1)
+  const item = page.items[0]!
+  expect(item.title).toBe("q4-revenue.csv")
+  expect(item.category).toBe("spreadsheet")
+  expect(item.locator.kind).toBe("task_resource")
+  if (item.locator.kind !== "task_resource") return
+
+  const readResp = await runOutsideInstanceContext(() =>
+    Server.App().request(`/task/${encodeURIComponent(item.locator.taskID)}/artifact-read`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-opencorvus-directory": project.path,
+      },
+      body: JSON.stringify({
+        locator: item.locator.locator,
+        byte_offset: 0,
+        max_bytes: 65_536,
+      }),
+    }),
+  )
+  expect(readResp.status).toBe(200)
+  expect(await readResp.text()).toBe(csvText)
+  expect(readResp.headers.get("etag")).toBe(`"sha256:${publication.artifacts[0]!.sha256}"`)
 })

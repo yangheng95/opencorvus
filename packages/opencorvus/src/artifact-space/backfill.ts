@@ -21,6 +21,7 @@ import {
   isScreenshotToolName,
   ownerKindFromSession,
   sessionFileSpaceEntryID,
+  sideChatSourceSessionID,
   taskResourceSpaceEntryID,
 } from "./classify"
 
@@ -64,32 +65,11 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
 
-function parseOwnerInfo(input: {
-  sessionID: string
-  sessionKind: string
-  sessionTitle: string
-  sessionMetadataRaw: string | null
+type ResolvedSessionOwner = {
+  ownerKind: ArtifactSpaceOwnerKind
+  ownerID: string
+  ownerTitle: string
   taskID: string | null
-  taskTitle: string | null
-}): { ownerKind: ArtifactSpaceOwnerKind; ownerID: string; ownerTitle: string } {
-  const metadata = asRecord(safeParseJson(input.sessionMetadataRaw))
-  const ownerKind = ownerKindFromSession({
-    kind: input.sessionKind,
-    metadata,
-    taskID: input.taskID,
-  })
-  if (ownerKind === "task" && input.taskID) {
-    return {
-      ownerKind: "task",
-      ownerID: input.taskID,
-      ownerTitle: input.taskTitle || input.sessionTitle || input.taskID,
-    }
-  }
-  return {
-    ownerKind,
-    ownerID: input.sessionID,
-    ownerTitle: input.sessionTitle || input.sessionID,
-  }
 }
 
 function extractWorkOfficeMergeFromAttachments(
@@ -215,7 +195,7 @@ ON CONFLICT(id) DO UPDATE SET
   time_created = excluded.time_created,
   time_updated = excluded.time_updated`
 
-function resolveRootTaskBySession(sqlite: SQLite): Map<string, { taskID: string; title: string }> {
+function resolveSessionOwnerMap(sqlite: SQLite): Map<string, ResolvedSessionOwner> {
   const taskByRootSession = new Map<string, { taskID: string; title: string }>()
   const tasks = queryAllFinalized<{ id: string; session_id: string | null; title: string }>(
     sqlite,
@@ -233,29 +213,82 @@ function resolveRootTaskBySession(sqlite: SQLite): Map<string, { taskID: string;
     if (task.session_id) taskByRootSession.set(task.session_id, { taskID: task.id, title: task.title })
   }
 
-  const parents = new Map<string, string | null>()
-  const sessions = queryAllFinalized<{ id: string; parent_id: string | null }>(
+  type SessionNode = {
+    id: string
+    kind: string
+    title: string
+    parentID: string | null
+    metadata: Record<string, unknown> | undefined
+  }
+  const byID = new Map<string, SessionNode>()
+  const sessions = queryAllFinalized<{
+    id: string
+    kind: string
+    title: string
+    parent_id: string | null
+    metadata: string | null
+  }>(
     sqlite,
-    `SELECT s.id, s.parent_id
+    `SELECT s.id, s.kind, s.title, s.parent_id, s.metadata
      FROM session s
      JOIN project p ON p.id = s.project_id
-     WHERE p.replay_run_id IS NULL`,
+     WHERE p.replay_run_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM protocol_event pe
+         WHERE pe.aggregate_type = 'session' AND pe.aggregate_id = s.id AND pe.type = 'session.deleted'
+       )`,
   )
-  for (const session of sessions) parents.set(session.id, session.parent_id)
+  for (const session of sessions) {
+    byID.set(session.id, {
+      id: session.id,
+      kind: session.kind,
+      title: session.title,
+      parentID: session.parent_id,
+      metadata: asRecord(safeParseJson(session.metadata)),
+    })
+  }
 
-  const resolved = new Map<string, { taskID: string; title: string }>()
+  const resolved = new Map<string, ResolvedSessionOwner>()
   for (const session of sessions) {
     let cursor: string | null | undefined = session.id
     const visited = new Set<string>()
+    let root: SessionNode | undefined
+    let taskHit: { taskID: string; title: string } | undefined
+    let broken = false
+
     while (cursor && !visited.has(cursor)) {
-      const hit = taskByRootSession.get(cursor)
-      if (hit) {
-        resolved.set(session.id, hit)
+      visited.add(cursor)
+      const node = byID.get(cursor)
+      if (!node) {
+        broken = true
         break
       }
-      visited.add(cursor)
-      cursor = parents.get(cursor)
+      const hit = taskByRootSession.get(node.id)
+      if (hit) {
+        taskHit = hit
+        root = node
+        break
+      }
+      root = node
+      const next = node.parentID ?? sideChatSourceSessionID(node.metadata) ?? null
+      cursor = next && !visited.has(next) ? next : null
     }
+    if (broken || !root) continue
+    if (taskHit) {
+      resolved.set(session.id, {
+        ownerKind: "task",
+        ownerID: taskHit.taskID,
+        ownerTitle: taskHit.title || root.title || taskHit.taskID,
+        taskID: taskHit.taskID,
+      })
+      continue
+    }
+    resolved.set(session.id, {
+      ownerKind: ownerKindFromSession({ kind: root.kind, metadata: root.metadata, taskID: null }),
+      ownerID: root.id,
+      ownerTitle: root.title || root.id,
+      taskID: null,
+    })
   }
   return resolved
 }
@@ -272,7 +305,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
   )
   if (tableExists.length === 0) return
 
-  const taskBySession = resolveRootTaskBySession(sqlite)
+  const ownerBySession = resolveSessionOwnerMap(sqlite)
   const upsert = sqlite.query(UPSERT_ENTRY_SQL)
   const validIDs = options?.pruneStale ? new Set<string>() : undefined
 
@@ -331,17 +364,10 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
     for (const row of interactiveRows) {
       const payload = asRecord(safeParseJson(row.payload))
       if (!payload) continue
+      const owner = ownerBySession.get(row.session_id)
+      if (!owner) continue
       const messageData = asRecord(safeParseJson(row.message_data))
       const isForkCopy = messageData && messageData.copySources !== undefined && messageData.copySources !== null ? 1 : 0
-      const taskInfo = taskBySession.get(row.session_id)
-      const owner = parseOwnerInfo({
-        sessionID: row.session_id,
-        sessionKind: row.session_kind,
-        sessionTitle: row.session_title,
-        sessionMetadataRaw: row.session_metadata,
-        taskID: taskInfo?.taskID ?? null,
-        taskTitle: taskInfo?.title ?? null,
-      })
 
       const meta = extractInteractivePreviewMeta(payload)
       const isWorkOfficeDeliver = row.tool_name === "work_artifact_deliver"
@@ -379,7 +405,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
         owner_id: owner.ownerID,
         owner_title: owner.ownerTitle,
         session_id: row.session_id,
-        task_id: taskInfo?.taskID ?? null,
+        task_id: owner.taskID,
         message_id: row.message_id,
         source_kind: sourceKind,
         category,
@@ -448,17 +474,10 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
       const outcomeData = asRecord(safeParseJson(row.outcome_data))
       const attachments = Array.isArray(outcomeData?.attachments) ? outcomeData.attachments : []
       if (attachments.length === 0) continue
+      const owner = ownerBySession.get(row.session_id)
+      if (!owner) continue
       const messageData = asRecord(safeParseJson(row.message_data))
       const isForkCopy = messageData && messageData.copySources !== undefined && messageData.copySources !== null ? 1 : 0
-      const taskInfo = taskBySession.get(row.session_id)
-      const owner = parseOwnerInfo({
-        sessionID: row.session_id,
-        sessionKind: row.session_kind,
-        sessionTitle: row.session_title,
-        sessionMetadataRaw: row.session_metadata,
-        taskID: taskInfo?.taskID ?? null,
-        taskTitle: taskInfo?.title ?? null,
-      })
       const screenshotTool = isScreenshotToolName(row.tool_name)
 
       for (const item of attachments) {
@@ -497,7 +516,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
           owner_id: owner.ownerID,
           owner_title: owner.ownerTitle,
           session_id: row.session_id,
-          task_id: taskInfo?.taskID ?? null,
+          task_id: owner.taskID,
           message_id: row.message_id,
           source_kind: "session_file",
           category,
@@ -569,17 +588,10 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
       if (!url || !mime || !attachmentNameFromUrl(url)) continue
       if (isInternalReceiptOrNoiseAttachment({ url, mime, filename })) continue
 
+      const owner = ownerBySession.get(row.session_id)
+      if (!owner) continue
       const messageData = asRecord(safeParseJson(row.message_data))
       const isForkCopy = messageData && messageData.copySources !== undefined && messageData.copySources !== null ? 1 : 0
-      const taskInfo = taskBySession.get(row.session_id)
-      const owner = parseOwnerInfo({
-        sessionID: row.session_id,
-        sessionKind: row.session_kind,
-        sessionTitle: row.session_title,
-        sessionMetadataRaw: row.session_metadata,
-        taskID: taskInfo?.taskID ?? null,
-        taskTitle: taskInfo?.title ?? null,
-      })
       const category = categoryForMimeAndPath(mime, filename)
       const isImage = mime.toLowerCase().startsWith("image/")
       const download: ArtifactSpaceDownloadTarget = { kind: "attachment", url, mime, filename }
@@ -600,7 +612,7 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite, options?: { pruneSta
         owner_id: owner.ownerID,
         owner_title: owner.ownerTitle,
         session_id: row.session_id,
-        task_id: taskInfo?.taskID ?? null,
+        task_id: owner.taskID,
         message_id: row.message_id,
         source_kind: "session_file",
         category,
@@ -745,6 +757,7 @@ export function populateArtifactSpaceFtsSqlite(sqlite: SQLite): void {
   if (tableExists.length === 0) return
 
   backfillArtifactSpaceSqlite(sqlite, { pruneStale: true })
+  sqlite.exec(`DELETE FROM artifact_space_pin WHERE entry_id NOT IN (SELECT id FROM artifact_space_entry)`)
 
   const rows = queryAllFinalized<{
     rowid: number

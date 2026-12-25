@@ -120,7 +120,7 @@ const BASE_SELECT_SQL = sql`
     e.owner_kind,
     e.owner_id,
     COALESCE(
-      CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END,
+      CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END,
       e.owner_title
     ) AS live_owner_title,
     e.session_id,
@@ -139,10 +139,11 @@ const BASE_SELECT_SQL = sql`
     e.time_created,
     e.time_updated,
     pin.time_pinned AS time_pinned,
-    CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE s.time_archived END AS live_archived
+    CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE COALESCE(os.time_archived, s.time_archived) END AS live_archived
   FROM artifact_space_entry e
   JOIN project p ON p.id = e.project_id
   LEFT JOIN session s ON s.id = e.session_id
+  LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
   LEFT JOIN engine_task t ON t.id = e.task_id
   LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
 `
@@ -151,6 +152,7 @@ function buildAliveConditions() {
   return sql`
     p.replay_run_id IS NULL
     AND (e.session_id IS NULL OR (s.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("s.id"))}))
+    AND (e.owner_kind = 'task' OR (os.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("os.id"))}))
     AND (
       e.task_id IS NULL
       OR (
@@ -175,13 +177,13 @@ function buildSearchCondition(searchRaw?: string) {
       e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
       OR lower(e.title) LIKE ${likePattern} ESCAPE '\\'
       OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
-      OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
+      OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
     )`
   }
   return sql`AND (
     lower(e.title) LIKE ${likePattern} ESCAPE '\\'
     OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE s.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
   )`
 }
 
@@ -218,7 +220,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const alive = buildAliveConditions()
     const archiveCond = includeArchived
       ? sql``
-      : sql`AND (CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE s.time_archived END) IS NULL`
+      : sql`AND (CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE COALESCE(os.time_archived, s.time_archived) END) IS NULL`
     const forkCond = includeForkCopies ? sql`` : sql`AND e.is_fork_copy = 0`
     const ownerCond = input.ownerKind ? sql`AND e.owner_kind = ${input.ownerKind}` : sql``
     const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
@@ -243,6 +245,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
         FROM artifact_space_entry e
         JOIN project p ON p.id = e.project_id
         LEFT JOIN session s ON s.id = e.session_id
+        LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
         LEFT JOIN engine_task t ON t.id = e.task_id
         WHERE ${alive}
           ${archiveCond}
@@ -265,6 +268,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
         FROM artifact_space_entry e
         JOIN project p ON p.id = e.project_id
         LEFT JOIN session s ON s.id = e.session_id
+        LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
         LEFT JOIN engine_task t ON t.id = e.task_id
         LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
         WHERE ${alive}
@@ -425,6 +429,7 @@ export function setArtifactSpacePin(input: {
       FROM artifact_space_entry e
       JOIN project p ON p.id = e.project_id
       LEFT JOIN session s ON s.id = e.session_id
+      LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
       LEFT JOIN engine_task t ON t.id = e.task_id
       WHERE e.id = ${input.entryID}
         AND e.project_id = ${input.projectID}

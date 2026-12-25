@@ -29,6 +29,7 @@ import {
   isScreenshotToolName,
   ownerKindFromSession,
   sessionFileSpaceEntryID,
+  sideChatSourceSessionID,
   taskResourceSpaceEntryID,
 } from "./classify"
 import { emitArtifactSpaceChangedAfterCommit } from "./events"
@@ -48,28 +49,71 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
 
-function resolveTaskForSessionInTransaction(
+function resolveCanonicalSessionOwnerInTransaction(
   db: Database.TxOrDb,
-  sessionID: string,
-): { taskID: string; title: string } | null {
-  let cursor: string | null = sessionID
+  initialSessionID: string,
+): {
+  ownerKind: ArtifactSpaceOwnerKind
+  ownerID: string
+  ownerTitle: string
+  taskID: string | null
+} | null {
+  let cursor: string | null = initialSessionID
   const visited = new Set<string>()
+  let rootSession:
+    | {
+        id: string
+        kind: string
+        title: string
+        metadata: Record<string, unknown> | undefined
+      }
+    | undefined
+
   while (cursor && !visited.has(cursor)) {
+    visited.add(cursor)
+    const session = db
+      .select({
+        id: SessionTable.id,
+        kind: SessionTable.kind,
+        title: SessionTable.title,
+        parentID: SessionTable.parent_id,
+        metadata: SessionTable.metadata,
+      })
+      .from(SessionTable)
+      .where(and(eq(SessionTable.id, cursor), sessionNotDeletedSql(sql`${SessionTable.id}`)))
+      .get()
+    if (!session) return null
     const task = db
       .select({ id: EngineTaskTable.id, title: EngineTaskTable.title })
       .from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.session_id, cursor), taskNotDeleted))
+      .where(and(eq(EngineTaskTable.session_id, session.id), taskNotDeleted))
       .get()
-    if (task) return { taskID: task.id, title: task.title }
-    visited.add(cursor)
-    const session = db
-      .select({ parentID: SessionTable.parent_id })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, cursor))
-      .get()
-    cursor = session?.parentID ?? null
+    if (task) {
+      return {
+        ownerKind: "task",
+        ownerID: task.id,
+        ownerTitle: task.title || session.title || task.id,
+        taskID: task.id,
+      }
+    }
+    const meta = asRecord(session.metadata)
+    rootSession = { id: session.id, kind: session.kind, title: session.title, metadata: meta }
+    const nextParent = session.parentID ?? sideChatSourceSessionID(meta) ?? null
+    cursor = nextParent && !visited.has(nextParent) ? nextParent : null
   }
-  return null
+
+  if (!rootSession) return null
+  const ownerKind = ownerKindFromSession({
+    kind: rootSession.kind,
+    metadata: rootSession.metadata,
+    taskID: null,
+  })
+  return {
+    ownerKind,
+    ownerID: rootSession.id,
+    ownerTitle: rootSession.title || rootSession.id,
+    taskID: null,
+  }
 }
 
 function resolveSessionOwnerContextInTransaction(
@@ -83,8 +127,6 @@ function resolveSessionOwnerContextInTransaction(
       directory: ProjectTable.worktree,
       replayRunID: ProjectTable.replay_run_id,
       sessionKind: SessionTable.kind,
-      sessionTitle: SessionTable.title,
-      sessionMetadata: SessionTable.metadata,
       messageData: MessageTable.data,
     })
     .from(MessageTable)
@@ -94,23 +136,19 @@ function resolveSessionOwnerContextInTransaction(
     .get()
 
   if (!row || row.replayRunID !== null || row.sessionKind === "system") return null
-  const taskInfo = resolveTaskForSessionInTransaction(db, sessionID)
-  const ownerKind = ownerKindFromSession({
-    kind: row.sessionKind,
-    metadata: asRecord(row.sessionMetadata),
-    taskID: taskInfo?.taskID ?? null,
-  })
+  const owner = resolveCanonicalSessionOwnerInTransaction(db, sessionID)
+  if (!owner) return null
   const msgData = asRecord(row.messageData)
   const isForkCopy = msgData && msgData.copySources !== undefined && msgData.copySources !== null ? 1 : 0
 
   return {
     projectID: row.projectID,
     directory: row.directory,
-    ownerKind,
-    ownerID: ownerKind === "task" && taskInfo ? taskInfo.taskID : sessionID,
-    ownerTitle: ownerKind === "task" && taskInfo ? taskInfo.title || row.sessionTitle : row.sessionTitle || sessionID,
+    ownerKind: owner.ownerKind,
+    ownerID: owner.ownerID,
+    ownerTitle: owner.ownerTitle,
     sessionID,
-    taskID: taskInfo?.taskID ?? null,
+    taskID: owner.taskID,
     isForkCopy,
   }
 }
