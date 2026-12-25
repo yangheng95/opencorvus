@@ -1,3 +1,4 @@
+import { currentRuntimeProcessOccurrence } from "../../src/runtime/process-occurrence"
 import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -1125,7 +1126,7 @@ test("J5 cohorts isolate verifier, provider, wire model, environment, deployment
 
 test("K1 workspace reclamation keeps live, linked, unrecognized and unrelated directories intact", async () => {
   const { plan } = await publication()
-  const [complete, running] = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  const [complete, running, draining] = Database.use((db) => EvaluationPlan.results(db, plan.id))
   Database.immediateTransaction((db) =>
     db.run(sql`UPDATE rsi_capsule_run SET state='running',ended_ms=NULL WHERE id=${running!.id}`),
   )
@@ -1135,6 +1136,12 @@ test("K1 workspace reclamation keeps live, linked, unrecognized and unrelated di
   const previous = process.env[env]
   const make = (id: string, suffix: string) => "oc-replay-" + id + "-" + suffix
   const finished = make(complete!.id, "abc123")
+  const held = make(draining!.id, "abc123")
+  Database.immediateTransaction((db) => {
+    db.run(sql`UPDATE rsi_capsule_run SET evidence_ref=json_set(evidence_ref,'$.workspaceReleased',1) WHERE id=${complete!.id}`)
+    db.run(sql`UPDATE rsi_capsule_run SET evidence_ref=json_set(evidence_ref,'$.workspaceOwner',
+      json(${JSON.stringify(currentRuntimeProcessOccurrence())})) WHERE id=${draining!.id}`)
+  })
   const linked = make(complete!.id, "xyz890")
   const survivors = [
     "unrelated",
@@ -1142,11 +1149,15 @@ test("K1 workspace reclamation keeps live, linked, unrecognized and unrelated di
     make(running!.id, "abc123"),
     make(complete!.id, "extra-prefix"),
   ]
-  for (const name of [finished, ...survivors]) await fs.mkdir(path.join(root.path, name))
+  for (const name of [finished, held, ...survivors]) await fs.mkdir(path.join(root.path, name))
   await fs.symlink(path.join(root.path, "unrelated"), path.join(root.path, linked), "junction")
   try {
     process.env[env] = root.path
     expect(path.resolve(os.tmpdir())).toBe(root.path)
+    await reclaimReplayWorkspaces()
+    expect((await fs.readdir(root.path)).sort()).toEqual([...survivors, linked, held].sort())
+    Database.immediateTransaction((db) => db.run(sql`UPDATE rsi_capsule_run
+      SET evidence_ref=json_set(evidence_ref,'$.workspaceReleased',1) WHERE id=${draining!.id}`))
     await reclaimReplayWorkspaces()
     expect((await fs.readdir(root.path)).sort()).toEqual([...survivors, linked].sort())
     expect((await fs.lstat(path.join(root.path, linked))).isSymbolicLink()).toBe(true)

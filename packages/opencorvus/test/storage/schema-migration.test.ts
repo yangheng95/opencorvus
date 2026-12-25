@@ -1238,3 +1238,76 @@ test("read-only physical storage failure during upgrade surfaces SQLITE_READONLY
   using backup = new SQLite(diagnostics.backupPath!, { readonly: true })
   expect(schemaVersion(backup)).toBe(20)
 }, 35_000)
+
+test("unknown nonzero application identity survives admission on an empty database", () => {
+  using sqlite = new SQLite(":memory:")
+  sqlite.exec("PRAGMA application_id=1234")
+  expect(() => migrateSchema({
+    sqlite, databasePath: ":memory:", currentDDL: first, migrations: [{ version: 1, name: "baseline", ddl: first }],
+    applicationId: DATABASE_APPLICATION_ID, rebuildLegacy: true, validate() {},
+  })).toThrow(expect.objectContaining({ code: "SCHEMA_BASELINE_REQUIRED" }))
+  expect(read(sqlite, "PRAGMA application_id")).toEqual([{ application_id: 1234 }])
+})
+
+test("independent backup validation rejects an altered staged version and preserves the source", () => {
+  using value = fixture()
+  value.sqlite.exec("INSERT INTO note(id,body) VALUES('source','retained')")
+  const runStatement = value.sqlite.run.bind(value.sqlite)
+  value.sqlite.run = (statement, ...args) => {
+    const result = runStatement(statement, ...args)
+    if (statement === "VACUUM main INTO ?" && Array.isArray(args[0]) && typeof args[0][0] === "string") {
+      using staged = new SQLite(args[0][0])
+      staged.exec("PRAGMA user_version=77")
+    }
+    return result
+  }
+  expect(() => run(value, priorityMigrations)).toThrow("Staged database backup differs")
+  expect(schemaVersion(value.sqlite)).toBe(1)
+  expect(read(value.sqlite, "SELECT body FROM note")).toEqual([{ body: "retained" }])
+})
+
+test.each([
+  [10, "DROP TRIGGER engine_task_root_ingress_disposition_insert"],
+  [12, "DROP INDEX engine_task_root_ingress_epoch_idx"],
+  [19, "DROP TRIGGER engine_control_activation_lease_grant_no_delete"],
+  [24, "CREATE INDEX engine_artifact_incident_idx ON engine_artifact(id)"],
+  [25, "CREATE INDEX rsi_run_queued ON rsi_capsule_run(id)"],
+] as const)("v%i restores immutable migration prerequisites before replay", (version, drift) => {
+  using sqlite = new SQLite(":memory:")
+  for (const step of DATABASE_MIGRATIONS.slice(0, version)) sqlite.exec(step.ddl ?? step.sql!)
+  sqlite.exec(`PRAGMA user_version=${version}; PRAGMA application_id=${DATABASE_APPLICATION_ID};
+    INSERT INTO database_authority VALUES('primary','retained',1); ${drift}`)
+  const result = migrateSchema({
+    sqlite, databasePath: ":memory:", currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
+    applicationId: DATABASE_APPLICATION_ID, skipRegistryReplay: true, validate() {},
+  })
+  expect(result).toMatchObject({ from: version, to: DATABASE_MIGRATIONS.length, action: "migrated" })
+  expect(read(sqlite, "SELECT instance_id FROM database_authority")).toEqual([{ instance_id: "retained" }])
+})
+
+test("v27 binds an unambiguous historical price while retaining both events and the v26 usage link", () => {
+  using sqlite = new SQLite(":memory:")
+  for (const step of DATABASE_MIGRATIONS.slice(0, 26)) sqlite.exec(step.ddl ?? step.sql!)
+  sqlite.exec(`PRAGMA user_version=26; PRAGMA application_id=${DATABASE_APPLICATION_ID};
+    INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+      VALUES('op','global','corr','idem','evolve','{}','done','done',1,1,1);
+    INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
+      VALUES('call','op','step',1,'2026-12-25',100,'{"providerID":"p","modelID":"m"}','settled',1,1);
+    INSERT INTO provider_usage_event(id,occurred_at,provider_id,model_id,purpose,input_tokens,output_tokens,
+      reasoning_tokens,cache_read_tokens,cache_write_tokens,total_tokens,cost_usd,billing_status)
+      VALUES('first',1,'p','m','session',1,1,0,0,0,2,0,'unpriced'),
+            ('late',2,'p','m','session',1,1,0,0,0,2,0.00001,'priced');
+    INSERT INTO rsi_usage_link VALUES('first','call',NULL);
+    INSERT INTO rsi_budget_resolution VALUES('settlement','call','global','settle_uncertain',10,'late_priced_usage:late','system',2);
+    CREATE TRIGGER unsafe BEFORE UPDATE ON rsi_budget_resolution BEGIN DELETE FROM rsi_usage_link; END;`)
+  const events = read(sqlite, "SELECT * FROM provider_usage_event ORDER BY id")
+  const receipt = migrateSchema({
+    sqlite, databasePath: ":memory:", currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
+    applicationId: DATABASE_APPLICATION_ID, skipRegistryReplay: true, validate() {},
+  })
+  expect(receipt).toMatchObject({ from: 26, action: "migrated", reconciledSchemaObjects: ["trigger:unsafe"] })
+  expect(read(sqlite, "SELECT * FROM provider_usage_event ORDER BY id")).toEqual(events)
+  expect(read(sqlite, "SELECT * FROM rsi_usage_link")).toEqual([{ usage_id: "first", call_id: "call", micro: null }])
+  expect(read(sqlite, "SELECT id,priced_usage_id,resolved_micro FROM rsi_budget_resolution"))
+    .toEqual([{ id: "settlement", priced_usage_id: "late", resolved_micro: 10 }])
+})

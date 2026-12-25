@@ -1,6 +1,7 @@
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { cachedRuntimeProcessOccurrenceObserver, type RuntimeProcessOccurrenceInfo } from "@/runtime/process-occurrence"
 import { Global } from "@/global"
 import { Database, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
@@ -17,29 +18,44 @@ export async function reclaimReplayWorkspaces(
   options?: { now?: number; projectedSkillsDir?: string },
 ) {
   if (signal?.aborted) return
+  const observe = cachedRuntimeProcessOccurrenceObserver()
   const root = path.resolve(os.tmpdir())
   for (const item of await fs.readdir(root, { withFileTypes: true })) {
     if (signal?.aborted) return
     if (!item.isDirectory() || item.isSymbolicLink()) continue
     const runMatch = /^oc-replay-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-[a-zA-Z0-9]{6}$/.exec(item.name)
-    const checkMatch = /^oc-replay-check-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-(?:before|after)-[a-zA-Z0-9]{6}$/.exec(
-      item.name,
-    )
+    const checkMatch =
+      /^oc-replay-check-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-(?:before|after)-[a-zA-Z0-9]{6}$/.exec(item.name)
     if (!runMatch && !checkMatch) continue
     const target = path.resolve(root, item.name)
     if (path.dirname(target) !== root) continue
-    const completed = runMatch
-      ? Database.use((db) =>
-          db.get(
-            sql`SELECT 1 FROM rsi_capsule_run WHERE id=${runMatch[1]!} AND ended_ms IS NOT NULL AND state IN ('pass','fail','infra','budget','timeout','cancelled')`,
-          ),
-        )
-      : Database.use((db) =>
-          db.get(
-            sql`SELECT 1 FROM rsi_operation WHERE id=${checkMatch![1]!} AND state NOT IN ('queued','running','cancelling','reconciling')`,
-          ),
-        )
-    if (completed) await fs.rm(target, { recursive: true, force: true, maxRetries: 3 })
+    // Interruption can commit a terminal outcome while sessions are still
+    // draining. Require a release receipt or proof of this exact owner's death.
+    const evidence = Database.use((db) =>
+      db.get<{ released: number; owner: string | null }>(
+        runMatch
+          ? sql`SELECT json_extract(evidence_ref,'$.workspaceReleased') released,
+          json_extract(evidence_ref,'$.workspaceOwner') owner FROM rsi_capsule_run
+          WHERE id=${runMatch[1]!} AND ended_ms IS NOT NULL AND state IN ('pass','fail','infra','budget','timeout','cancelled')`
+          : sql`SELECT json_extract(result,'$.settledAttempt')=attempt released,
+          json_extract(result,'$.owner') owner FROM rsi_operation
+          WHERE id=${checkMatch![1]!} AND state NOT IN ('queued','running','cancelling','reconciling')`,
+      ),
+    )
+    if (!evidence) continue
+    if (!evidence.released) {
+      if (!evidence.owner) continue
+      const owner: RuntimeProcessOccurrenceInfo = JSON.parse(evidence.owner)
+      if (
+        !Number.isSafeInteger(owner?.pid) ||
+        owner.pid <= 0 ||
+        !owner.processInstanceID ||
+        !owner.occurrenceID ||
+        observe(owner) !== "dead_or_reused"
+      )
+        continue
+    }
+    await fs.rm(target, { recursive: true, force: true, maxRetries: 3 })
   }
 
   // Reclaim stale temporary staging directories left behind by crashed Skill bundle materializations.
@@ -131,15 +147,21 @@ export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
    AND (json_type(a.details,'$.diagnostic') IS NOT NULL OR json_type(a.details,'$.debug') IS NOT NULL OR json_type(a.details,'$.trace') IS NOT NULL OR json_type(a.details,'$.stack') IS NOT NULL)
    LIMIT 1000)`)
     if (signal?.aborted) return
-    db.run(sql`DELETE FROM rsi_runtime_health_event WHERE seq IN (
+    // UNION visits each activation once, including in cyclic history. The
+    // number of activation rows is the upper bound across all live scopes.
+    db.run(sql`WITH RECURSIVE protected(id) AS (
+      SELECT active_id FROM rsi_genome_pointer
+      UNION
+      SELECT a.recovery_id FROM rsi_activation a JOIN protected p ON p.id=a.id
+        WHERE a.recovery_id IS NOT NULL
+      LIMIT (SELECT count(*) FROM rsi_activation)
+    )
+    DELETE FROM rsi_runtime_health_event WHERE seq IN (
       SELECT h.seq FROM rsi_runtime_health_event h
       WHERE h.time_ms < ${now - retentionDays.diagnostics * day}
-        AND NOT EXISTS (SELECT 1 FROM rsi_genome_pointer p WHERE p.active_id = h.activation_id)
-        AND NOT EXISTS (
-          SELECT 1 FROM rsi_genome_pointer p
-          JOIN rsi_activation a ON a.id = p.active_id
-          WHERE a.recovery_id = h.activation_id OR a.prior_id = h.activation_id
-        )
+        AND NOT EXISTS (SELECT 1 FROM protected WHERE id=h.activation_id)
+        AND NOT EXISTS (SELECT 1 FROM rsi_genome_pointer p JOIN rsi_activation a ON a.id=p.active_id
+          WHERE a.prior_id=h.activation_id)
       ORDER BY h.seq LIMIT 1000)`)
     if (signal?.aborted) return
     db.run(sql`UPDATE rsi_operation

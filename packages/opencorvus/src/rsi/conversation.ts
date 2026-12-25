@@ -215,47 +215,86 @@ export namespace RsiConversation {
       return state
     })
     const { id, correlationID } = buffer.message
-    // Incrementally sanitize with a bounded overlap tail so long streams stay O(L)
-    // while still redacting credentials and PEM private keys split across deltas.
-    const UNCLOSED_PEM = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*$/i
-    const STREAM_TAIL_OVERLAP = 512
-    const STREAM_FREEZE_THRESHOLD = 4096
-    const streamState = {
-      content: { rawTail: "", frozenClean: "" },
-      reasoning: { rawTail: "", frozenClean: "" },
+    const overlap = 512
+    const limit = 4096
+    const fieldState = () => ({ raw: "", visible: "", frozen: "", pem: false, masked: false })
+    const streamState = { content: fieldState(), reasoning: fieldState() }
+
+    // Consume an open private key or credential until its terminator, even
+    // across checkpoints. Keep only enough input to recognize a split footer.
+    function consume(s: ReturnType<typeof fieldState>, text: string) {
+      if (s.masked) {
+        const end = text.search(/[\s,;"'}]/)
+        if (end < 0) return
+        s.masked = false
+        text = text.slice(end)
+      }
+      s.raw += text
+      while (true) {
+        if (s.pem) {
+          const end = /-----END [A-Z0-9 ]*PRIVATE KEY-----/i.exec(s.raw)
+          if (!end) {
+            s.raw = s.raw.slice(-overlap)
+            return
+          }
+          s.raw = s.raw.slice(end.index + end[0].length)
+          s.pem = false
+        }
+        const begin = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i.exec(s.raw)
+        if (!begin) break
+        s.frozen += clean(s.raw.slice(0, begin.index)) + "<redacted>"
+        s.raw = s.raw.slice(begin.index + begin[0].length)
+        s.pem = true
+      }
+      if (s.raw.length <= limit) return
+      // Prefer a complete field. A compact JSON document or a single token
+      // may have no line breaks at all. Check that a cut preserves redaction
+      // before freezing either side of it.
+      const end = s.raw.length - overlap
+      const boundary = Math.max(
+        s.raw.lastIndexOf("\n", end),
+        s.raw.lastIndexOf(" ", end),
+        s.raw.lastIndexOf(",", end),
+        s.raw.lastIndexOf("}", end),
+      )
+      const cut = boundary >= Math.max(overlap, s.raw.length - limit) ? boundary + 1 : end
+      const head = clean(s.raw.slice(0, cut))
+      const tail = s.raw.slice(cut)
+      const full = clean(s.raw)
+      if (head + clean(tail) === full) {
+        s.frozen += head
+        s.raw = tail
+        return
+      }
+      // A redacted value straddles the cut. Consume it as a unit and
+      // suppress its continuation until the next value delimiter.
+      const delimiter = tail.search(/[\s,;"'}]/)
+      const through = delimiter < 0 ? s.raw.length : cut + delimiter
+      s.frozen += clean(s.raw.slice(0, through))
+      s.raw = s.raw.slice(through)
+      s.masked = delimiter < 0
     }
-    function sanitizeTail(tail: string) {
-      return clean(tail.replace(UNCLOSED_PEM, "<redacted>"))
-    }
+
     function append(field: "content" | "reasoning", delta: string) {
       if (!delta || buffers.get(id) !== buffer) return
       const s = streamState[field]
-      s.rawTail += delta
-      if (s.rawTail.length > STREAM_FREEZE_THRESHOLD && !UNCLOSED_PEM.test(s.rawTail)) {
-        const searchEnd = s.rawTail.length - STREAM_TAIL_OVERLAP
-        const cut = s.rawTail.lastIndexOf("\n", searchEnd)
-        if (cut > 0) {
-          const head = s.rawTail.slice(0, cut + 1)
-          // Avoid splitting across an open inline data URI that spans lines without whitespace
-          if (!/data:[^\s]{0,64}$/i.test(head)) {
-            s.frozenClean += clean(head)
-            s.rawTail = s.rawTail.slice(cut + 1)
-          }
-        }
-      }
-      const next = s.frozenClean + sanitizeTail(s.rawTail)
-      const prev = buffer.message[field]
-      if (next === prev) return
+      const frozenLength = s.frozen.length
+      const previous = s.visible
+      for (let offset = 0; offset < delta.length; offset += limit) consume(s, delta.slice(offset, offset + limit))
+      s.visible = s.pem ? "" : clean(s.raw)
+      const changed = s.frozen.slice(frozenLength) + s.visible
+      if (changed === previous) return
+      const next = s.frozen + s.visible
       const timeUpdated = Date.now()
       buffer.message = { ...buffer.message, [field]: next, timeUpdated }
       scheduleFlush(buffer)
-      if (next.startsWith(prev)) {
+      if (changed.startsWith(previous)) {
         emit(correlationID, {
           type: "message.delta",
           id,
           correlationID,
           field,
-          delta: next.slice(prev.length),
+          delta: changed.slice(previous.length),
           timeUpdated,
         })
       } else {
@@ -440,7 +479,8 @@ export namespace RsiConversation {
           .where(sql`scope_key=${scopeKey} AND commit_sha=${commitSha}`)
           .get()
       : undefined
-    const baseCommitSha = (first?.request as (RsiMutation & Record<string, unknown>) | undefined)?.expected?.commitSha ?? null
+    const baseCommitSha =
+      (first?.request as (RsiMutation & Record<string, unknown>) | undefined)?.expected?.commitSha ?? null
     const audit = generation
       ? undefined
       : db.get<{ title: string; summary: string }>(sql`
@@ -513,70 +553,45 @@ export namespace RsiConversation {
     })
   }
 
-  export function pollCommittedUpdates(
-    correlationID: string,
-    cursor: { maxSeq: number; maxMessageUpdatedAt: number; lastOpUpdatedAt: number },
-  ):
-    | {
-        messages: Message[]
-        snapshot?: RsiConversationSnapshot
-        maxSeq: number
-        maxMessageUpdatedAt: number
-        lastOpUpdatedAt: number
-      }
-    | undefined {
-    return Database.transaction((db) => {
-      const probe = db.get<{ maxSeq: number; maxMessageUpdatedAt: number; lastOpUpdatedAt: number }>(sql`
-        SELECT
-          coalesce((SELECT max(seq) FROM rsi_conversation_message WHERE correlation_id=${correlationID}), 0) maxSeq,
-          coalesce((SELECT max(time_updated) FROM rsi_conversation_message WHERE correlation_id=${correlationID}), 0) maxMessageUpdatedAt,
-          coalesce((SELECT max(updated_ms) FROM rsi_operation WHERE correlation_id=${correlationID}), 0) lastOpUpdatedAt`)!
-      if (
-        probe.maxSeq <= cursor.maxSeq &&
-        probe.maxMessageUpdatedAt <= cursor.maxMessageUpdatedAt &&
-        probe.lastOpUpdatedAt <= cursor.lastOpUpdatedAt
-      )
-        return undefined
-      const messages = db
+  function revision(db: Database.TxOrDb, correlationID: string) {
+    return (
+      db.get<{ revision: number }>(sql`SELECT revision FROM rsi_conversation_revision
+      WHERE correlation_id=${correlationID}`)?.revision ?? 0
+    )
+  }
+
+  export function readCommitted(correlationID: string) {
+    return Database.readSnapshot((db) => {
+      const snapshot = get(correlationID)
+      return { snapshot, cursor: { revision: revision(db, correlationID), maxSeq: snapshot.messages.at(-1)?.seq ?? 0 } }
+    })
+  }
+
+  export function pollCommittedUpdates(correlationID: string, cursor: { revision: number; maxSeq: number }) {
+    return Database.readSnapshot((db) => {
+      const current = revision(db, correlationID)
+      if (current === cursor.revision) return
+      const added = db
         .select()
         .from(Messages)
-        .where(
-          sql`correlation_id=${correlationID} AND (seq>${cursor.maxSeq} OR time_updated>${cursor.maxMessageUpdatedAt})`,
-        )
+        .where(sql`correlation_id=${correlationID} AND seq>${cursor.maxSeq}`)
         .orderBy(Messages.seq)
         .all()
-        .map((row) => (row.status === "streaming" ? (buffers.get(row.id)?.message ?? fromRow(row)) : fromRow(row)))
-      const stateChanged = probe.lastOpUpdatedAt > cursor.lastOpUpdatedAt
-      let snapshot: RsiConversationSnapshot | undefined
-      if (stateChanged) {
-        const [stats] = activity(db, { correlationID, limit: 1 })
-        const { summary, latest, ...state } = describe(db, correlationID, stats)
-        const allMessages = db
-          .select()
-          .from(Messages)
-          .where(eq(Messages.correlation_id, correlationID))
-          .orderBy(Messages.seq)
-          .all()
-          .map((row) => (row.status === "streaming" ? (buffers.get(row.id)?.message ?? fromRow(row)) : fromRow(row)))
-        snapshot = {
-          ...summary,
-          ...state,
-          latestOperation: latest ? projectRsiOperation(db, latest) : null,
-          messages: allMessages,
-        }
+      // Every insert contributes exactly one revision. Any other advance
+      // requires a snapshot, including updates to older messages at equal clocks.
+      if (current - cursor.revision !== added.length) {
+        const { snapshot, cursor: next } = readCommitted(correlationID)
+        return { ...next, messages: snapshot.messages, snapshot }
       }
-      return {
-        messages,
-        snapshot,
-        maxSeq: Math.max(cursor.maxSeq, probe.maxSeq),
-        maxMessageUpdatedAt: Math.max(cursor.maxMessageUpdatedAt, probe.maxMessageUpdatedAt),
-        lastOpUpdatedAt: Math.max(cursor.lastOpUpdatedAt, probe.lastOpUpdatedAt),
-      }
+      const messages = added.map((row) =>
+        row.status === "streaming" ? (buffers.get(row.id)?.message ?? fromRow(row)) : fromRow(row),
+      )
+      return { revision: current, maxSeq: messages.at(-1)?.seq ?? cursor.maxSeq, messages, snapshot: undefined }
     })
   }
 
   export function get(correlationID: string): RsiConversationSnapshot {
-    return Database.transaction((db) => {
+    return Database.readSnapshot((db) => {
       const [stats] = activity(db, { correlationID, limit: 1 })
       const { summary, latest, ...state } = describe(db, correlationID, stats)
       const messages = db

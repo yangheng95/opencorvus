@@ -232,23 +232,9 @@ async function runConversationStream(
     },
     () => finished.resolve(),
   )
-  const cursor = { maxSeq: 0, maxMessageUpdatedAt: 0, lastOpUpdatedAt: 0 }
-  const trackEvent = (event: RsiConversationStreamEvent) => {
-    if (event.type === "message.upsert") {
-      cursor.maxSeq = Math.max(cursor.maxSeq, event.message.seq)
-      cursor.maxMessageUpdatedAt = Math.max(cursor.maxMessageUpdatedAt, event.message.timeUpdated)
-    } else if (event.type === "state.updated" || event.type === "conversation.connected") {
-      for (const message of event.snapshot.messages) {
-        cursor.maxSeq = Math.max(cursor.maxSeq, message.seq)
-        cursor.maxMessageUpdatedAt = Math.max(cursor.maxMessageUpdatedAt, message.timeUpdated)
-      }
-      cursor.lastOpUpdatedAt = Math.max(cursor.lastOpUpdatedAt, event.snapshot.updatedAt)
-    }
-  }
   const unsubscribe = RsiConversation.subscribe(
     correlationID,
     bind((event: RsiConversationStreamEvent) => {
-      trackEvent(event)
       const data = JSON.stringify(event)
       if (pending) {
         bytes += Buffer.byteLength(data)
@@ -266,13 +252,12 @@ async function runConversationStream(
   }
   stream.onAbort(cleanup)
   try {
-    const snapshot = RsiConversation.get(correlationID)
+    const { snapshot, cursor } = RsiConversation.readCommitted(correlationID)
     // The read is synchronous. Every event through this point is already in
     // the snapshot, even if later deltas have the same millisecond timestamp.
     pending.length = 0
     bytes = 0
     const connected: RsiConversationStreamEvent = { type: "conversation.connected", snapshot }
-    trackEvent(connected)
     await writer.write(JSON.stringify(connected))
     if (stream.aborted) return
     for (const data of pending) void writer.write(data)
@@ -283,13 +268,12 @@ async function runConversationStream(
           const delta = RsiConversation.pollCommittedUpdates(correlationID, cursor)
           if (delta) {
             cursor.maxSeq = delta.maxSeq
-            cursor.maxMessageUpdatedAt = delta.maxMessageUpdatedAt
-            cursor.lastOpUpdatedAt = delta.lastOpUpdatedAt
-            for (const message of delta.messages) {
-              void writer.write(JSON.stringify({ type: "message.upsert", message }))
-            }
+            cursor.revision = delta.revision
             if (delta.snapshot) {
               void writer.write(JSON.stringify({ type: "state.updated", snapshot: delta.snapshot }))
+            } else {
+              for (const message of delta.messages)
+                void writer.write(JSON.stringify({ type: "message.upsert", message }))
             }
           }
         } catch {

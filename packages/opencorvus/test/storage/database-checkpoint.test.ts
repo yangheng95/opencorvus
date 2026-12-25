@@ -246,3 +246,33 @@ test("explicit truncation reports the reader pin and its completed retry", () =>
   expect(Database.checkpointTruncate()).toEqual({ busy: 0, log: 0, checkpointed: 0 })
   expect(mainFileRows()).toEqual(expected([before, after]))
 }, 30_000)
+
+test("an independent connection guards the full database family through reset including rollback journals", async () => {
+  await resetDatabase()
+  const file = Database.Path()
+  const identity = Database.Identity()
+  Database.close()
+  const peer = Bun.spawn([
+    process.execPath, "--config=" + path.resolve(import.meta.dir, "../empty-bunfig.toml"),
+    "-e", `import { Database } from "./src/storage/db"
+      if (Database.Path() !== process.env.PEER_FILE) throw new Error("Different test runtime root")
+      console.log(Database.Identity())
+      await Bun.stdin.text()
+      Database.close()`,
+  ], { cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, OPENCORVUS_HOME: Global.Path.root, PEER_FILE: file }, stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  try {
+    const ready = await peer.stdout.getReader().read()
+    expect(new TextDecoder().decode(ready.value).trim()).toBe(identity)
+    await expect(Database.resetFiles(file)).rejects.toMatchObject({ code: "SQLITE_BUSY" })
+    expect(Database.Identity()).toBe(identity)
+    Database.close()
+  } finally {
+    peer.stdin.end()
+    expect(await peer.exited, await new Response(peer.stderr).text()).toBe(0)
+  }
+  fs.writeFileSync(file + "-journal", "rollback sidecar")
+  const targets = await Database.resetFiles(file)
+  expect(targets.map(({ label }) => label)).toEqual(["db", "db-wal", "db-shm", "db-journal"])
+  fs.writeFileSync(file + "-journal", "new", { flag: "wx" })
+  expect(fs.readFileSync(file + "-journal", "utf8")).toBe("new")
+})

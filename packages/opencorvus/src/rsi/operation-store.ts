@@ -112,7 +112,8 @@ function recordPatrolRequest(db: Database.TxOrDb, op: Operation) {
     op.request.automatic &&
     !op.request.curation &&
     !RsiConversation.hasMessages(db, op.correlation_id)
-  ) recordEvolutionRequest(db, op)
+  )
+    recordEvolutionRequest(db, op)
 }
 
 export namespace RsiOperationStore {
@@ -144,7 +145,7 @@ export namespace RsiOperationStore {
           m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
           JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE p.op_id IN (${chain}) ORDER BY r.rowid`),
         charges: db.all(
-          sql`SELECT r.call_id callID,r.run_id runID,u.usage_id usageID,r.state,coalesce(u.micro,res.resolved_micro) micro
+          sql`SELECT r.call_id callID,r.run_id runID,coalesce(res.priced_usage_id,u.usage_id) usageID,r.state,coalesce(u.micro,res.resolved_micro) micro
               FROM rsi_budget_reservation r
               LEFT JOIN rsi_usage_link u USING(call_id)
               LEFT JOIN rsi_budget_resolution res ON res.call_id=r.call_id AND res.kind='settle_uncertain'
@@ -239,7 +240,11 @@ export namespace RsiOperationStore {
           status: "completed",
           metadata: target
             ? { action: target.state === "staged" ? "reject" : "cancel", targetOperationID: target.id }
-            : { action: "approve", stagedOperationID: request.stagedOperationID, candidateCommit: request.candidateCommit },
+            : {
+                action: "approve",
+                stagedOperationID: request.stagedOperationID,
+                candidateCommit: request.candidateCommit,
+              },
         })
         RsiConversation.notifyStateInTransaction(db, conversationID)
       }
@@ -372,9 +377,10 @@ export namespace RsiOperationStore {
   export function supersede(db: Database.TxOrDb, key: string, cause: "stage" | "revision") {
     // Only a committed revision changes another scope's baseline. Every project
     // depends on global, and a skill promotion also pins its source project.
-    const affected = cause === "stage"
-      ? sql`scope_key=${key}`
-      : sql`(${key}='global' OR scope_key=${key} OR json_extract(request,'$.source.scopeKey')=${key})`
+    const affected =
+      cause === "stage"
+        ? sql`scope_key=${key}`
+        : sql`(${key}='global' OR scope_key=${key} OR json_extract(request,'$.source.scopeKey')=${key})`
     for (const op of db
       .select()
       .from(Ops)
@@ -598,6 +604,14 @@ export namespace RsiOperationStore {
           })
         } finally {
           clearInterval(monitor)
+          // Preflight checkouts belong to this operation attempt. Losing the
+          // execution fence or cancelling a job is not a physical join.
+          if (claimed.request.mode === "qualify") {
+            Database.immediateTransaction((db) => {
+              db.run(sql`UPDATE rsi_operation SET result=json_set(result,'$.settledAttempt',attempt)
+                WHERE id=${claimed.id} AND attempt=${claimed.attempt}`)
+            })
+          }
         }
       },
       abort,

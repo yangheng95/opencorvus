@@ -18,7 +18,8 @@ import { listWorkLedger } from "../../src/work-ledger/projection"
 import { test, expect } from "bun:test"
 import { Database, sql } from "../../src/storage/db"
 import { EvalBank } from "../../src/rsi/eval-bank"
-import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { EvaluationPlan, verifierRevision, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { RsiRecovery } from "../../src/rsi/recovery"
 import { ReplayHarness } from "../../src/rsi/replay-harness"
 import { RsiOperationStore, withRsiLease } from "../../src/rsi/operation-store"
@@ -751,3 +752,36 @@ test("isolated replay settles host escalation as a durable denial and keeps work
     })
   })
 }, 60000)
+
+test("a replay retains exact owner evidence through interruption and records its later physical release", async () => {
+  const plan = await seal()
+  const row = Database.use((db) => EvaluationPlan.results(db, plan.id)[0]!)
+  const capsule = Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!))
+  const genome = EffectiveGenome.compile(new Map(), new Map(), {
+    projectID: null, modelFamily: "general", globalCommit: "factory", projectCommit: "factory",
+    factoryRevision: GenomeTreeCache.factoryRevision(), replayRunID: row.id,
+  })
+  const resume = Promise.withResolvers<void>()
+  const evidence = () => Database.use((db) => JSON.parse(db.get<{ evidence_ref: string }>(
+    sql`SELECT evidence_ref FROM rsi_capsule_run WHERE id=${row.id}`,
+  )!.evidence_ref))
+  Database.immediateTransaction((db) => db.run(sql`UPDATE rsi_capsule_run SET state='running',started_ms=1 WHERE id=${row.id}`))
+  ReplayHarness.registerExecutor({
+    describeIsolation: ReplayHarness.describeIsolation,
+    async run() {
+      await resume.promise
+      return { result: "cancelled" }
+    },
+  })
+  const work = ReplayHarness.run(plan, row, capsule, new AbortController().signal, genome)
+  try {
+    Database.immediateTransaction((db) => EvaluationPlan.recordAttempt(db, row.id, { result: "cancelled" }, 0))
+    expect(evidence()).toMatchObject({ result: "cancelled", workspaceOwner: { pid: process.pid } })
+  } finally {
+    resume.resolve()
+    ReplayHarness.registerExecutor(undefined)
+    await work
+  }
+  expect(evidence()).toMatchObject({ result: "cancelled", workspaceReleased: 1, workspaceOwner: { pid: process.pid } })
+  expect(verifierRevision).toBe("7:workspace-v1:micro-tool-v1:rubric-v1")
+})

@@ -432,19 +432,7 @@ export namespace RsiEvolutionEngine {
 
   function splitDiffByFile(diff: string): string[] {
     if (!diff) return []
-    const sections: string[] = []
-    const lines = diff.split("\n")
-    let current: string[] = []
-    for (const line of lines) {
-      if (line.startsWith("--- ") && current.length > 0) {
-        sections.push(current.join("\n"))
-        current = [line]
-      } else {
-        current.push(line)
-      }
-    }
-    if (current.length > 0) sections.push(current.join("\n"))
-    return sections
+    return diff.split(/(?<=\n)(?=--- )/)
   }
 
   function splitSectionByJsonBudget(
@@ -455,36 +443,41 @@ export namespace RsiEvolutionEngine {
     const encodedSize = (text: string) => JSON.stringify({ channel, text }).length + 2
     if (encodedSize(section) <= maxEncodedChars) return [section]
     const parts: string[] = []
-    const lines = section.split("\n")
+    const lines = section.split(/(?<=\n)/)
+    const overhead = encodedSize("")
     let buf = ""
+    let size = overhead
     for (const line of lines) {
-      if (encodedSize(line) > maxEncodedChars) {
+      const encoded = encodedSize(line)
+      if (encoded > maxEncodedChars) {
         if (buf) {
           parts.push(buf)
           buf = ""
+          size = overhead
         }
         // Binary-search safe UTF-16 slice sizes so escaped characters never exceed maxEncodedChars.
         let offset = 0
         while (offset < line.length) {
           let lo = 1
-          let hi = line.length - offset
+          let hi = Math.min(maxEncodedChars, line.length - offset)
           while (lo < hi) {
             const mid = Math.ceil((lo + hi) / 2)
             if (encodedSize(line.slice(offset, offset + mid)) <= maxEncodedChars) lo = mid
             else hi = mid - 1
           }
+          if (/[\uD800-\uDBFF]/.test(line[offset + lo - 1]!) && /[\uDC00-\uDFFF]/.test(line[offset + lo]!)) lo--
           parts.push(line.slice(offset, offset + lo))
           offset += lo
         }
         continue
       }
-      const next = buf ? `${buf}\n${line}` : line
-      if (encodedSize(next) > maxEncodedChars && buf) {
+      if (size + encoded - overhead > maxEncodedChars) {
         parts.push(buf)
-        buf = line
-      } else {
-        buf = next
+        buf = ""
+        size = overhead
       }
+      buf += line
+      size += encoded - overhead
     }
     if (buf) parts.push(buf)
     return parts

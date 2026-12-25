@@ -27,7 +27,14 @@ export function readSessionStats(input: { days?: number; projectID?: string; now
     const records = db
       .select()
       .from(usage)
-      .where(and(inArray(usage.session_id, scope), gte(usage.occurred_at, start), lte(usage.occurred_at, now)))
+      .where(
+        and(
+          UsageStats.effectiveUsage,
+          inArray(usage.session_id, scope),
+          gte(usage.occurred_at, start),
+          lte(usage.occurred_at, now),
+        ),
+      )
       .orderBy(asc(usage.occurred_at), asc(usage.id))
       .all()
 

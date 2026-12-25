@@ -9,7 +9,7 @@ import { Global } from "../global"
 import { Database } from "./db"
 import { extractDatabaseFailureDiagnostics, stringField } from "./db-errors"
 import { SCHEMA_DDL } from "./ddl"
-import { DERIVED_INDEX_DEFINITIONS } from "./derived-index"
+import { DERIVED_INDEX_DEFINITIONS, inspectDerivedOwnership } from "./derived-index"
 import { DATABASE_MIGRATIONS } from "./migrations"
 import {
   filterAuthoritativeSchemaShape,
@@ -21,6 +21,8 @@ import {
 } from "./schema-contract"
 import {
   assertMigrationRegistryMetadata,
+  assertQuickCheck,
+  assertForeignKeys,
   DATABASE_APPLICATION_ID,
   schemaApplicationId,
   schemaVersion as readUserVersion,
@@ -37,6 +39,7 @@ export type DatabaseDoctorStatus =
   | "legacy_rebuild_available"
   | "version_ahead"
   | "authoritative_drift"
+  | "integrity_error"
   | "locked_or_unreadable"
 
 export type DatabaseDoctorReport = {
@@ -91,6 +94,10 @@ const recommendations: Record<DatabaseDoctorStatus, DatabaseDoctorReport["recomm
     en: "Preserve the database and backups. Check the application version and seek a compatible migration before repair.",
     zh: "请保留原库及备份，核对应用版本，确认有兼容的迁移方案后再修复。",
   },
+  integrity_error: {
+    en: "Preserve the database and backups. Check the reported integrity errors before attempting recovery.",
+    zh: "请保留原库和备份，在恢复之前核查报告的完整性错误。",
+  },
   locked_or_unreadable: {
     en: "Close other apps using the database, check file permissions and retry. If the error persists, keep the database files and backups for recovery.",
     zh: "请关闭占用数据库的进程，检查文件权限后重试。若仍失败，请保留全部数据库文件和备份以便恢复。",
@@ -133,6 +140,28 @@ function walHeader(file: string) {
   }
 }
 
+// A WAL can be recycled in place with the same file size and modification
+// timestamp. Compare bytes in bounded blocks as well as file identities.
+function matchesSnapshot(source: string, copy: string) {
+  const a = fs.openSync(source, "r")
+  try {
+    const b = fs.openSync(copy, "r")
+    try {
+      const left = Buffer.allocUnsafe(256 * 1024)
+      const right = Buffer.allocUnsafe(left.length)
+      for (;;) {
+        const n = fs.readSync(a, left)
+        if (fs.readSync(b, right) !== n || !left.subarray(0, n).equals(right.subarray(0, n))) return false
+        if (!n) return true
+      }
+    } finally {
+      fs.closeSync(b)
+    }
+  } finally {
+    fs.closeSync(a)
+  }
+}
+
 function inspectReadOnly<T>(file: string, main: fs.Stats, wal: fs.Stats | undefined, read: (db: SQLite) => T): T {
   function inspect(databasePath: string) {
     const sqlite = new SQLite(databasePath, { readonly: true })
@@ -160,10 +189,21 @@ function inspectReadOnly<T>(file: string, main: fs.Stats, wal: fs.Stats | undefi
       const after = fs.statSync(name, { throwIfNoEntry: false })
       return before?.ino !== after?.ino || before?.size !== after?.size || before?.mtimeMs !== after?.mtimeMs
     }
-    if (changed(file, main) || changed(`${file}-wal`, wal)) {
+    if (
+      !matchesSnapshot(file, snapshot) ||
+      (wal && !matchesSnapshot(`${file}-wal`, `${snapshot}-wal`)) ||
+      changed(file, main) ||
+      changed(`${file}-wal`, wal)
+    ) {
       throw Object.assign(new Error("Database changed during inspection. Retry when idle."), { code: "EBUSY" })
     }
     return inspect(snapshot)
+  } catch (error) {
+    if (stringField(error, "code") === "ENOENT")
+      throw Object.assign(new Error("Database changed during inspection. Retry when idle.", { cause: error }), {
+        code: "EBUSY",
+      })
+    throw error
   } finally {
     removeManagedDirectoryTreeSync(directory)
   }
@@ -173,11 +213,15 @@ function inspectCurrentSchema(sqlite: SQLite, actual: SchemaObject[], ddl: strin
   using target = new SQLite(":memory:")
   target.exec(ddl)
   const expected = readSchemaObjects(target)
-  const expectedAuthority = filterAuthoritativeSchemaShape(expected)
+  const ownership = inspectDerivedOwnership(actual)
+  const expectedAuthority = filterAuthoritativeSchemaShape(
+    expected.filter((object) => object.type !== "table" || !ownership.absentTables.has(object.name)),
+  )
   const actualAuthority = filterAuthoritativeSchemaShape(actual)
   const reconcilable = (objects: SchemaObject[]) =>
     schemaObjectShapeFromObjects(objects.filter(isReconcilableSchemaObject))
   report.authoritativeDrift = listSchemaObjectDrifts(expectedAuthority, actualAuthority)
+  report.authoritativeDrift.push(...ownership.conflicts)
   report.reconcilableDrift = listSchemaObjectDrifts(reconcilable(expected), reconcilable(actual))
 
   // A missing or malformed metadata table is itself authoritative drift.
@@ -189,10 +233,12 @@ function inspectCurrentSchema(sqlite: SQLite, actual: SchemaObject[], ddl: strin
     )
     const recorded = new Map(rows.map((row) => [row.name, row.definition_version]))
     report.staleDerivedIndexes = DERIVED_INDEX_DEFINITIONS.filter(
-      (def) => recorded.get(def.name) !== def.definitionVersion,
+      (def) => ownership.missing.has(def.name) || recorded.get(def.name) !== def.definitionVersion,
     ).map((def) => def.name)
   }
   if (report.authoritativeDrift.length) return "authoritative_drift"
+  assertQuickCheck(sqlite)
+  assertForeignKeys(sqlite)
   if (report.reconcilableDrift.length || report.staleDerivedIndexes.length) return "reconcilable_drift"
   return "healthy"
 }
@@ -247,7 +293,11 @@ export function inspectDatabaseHealth(
       const populated = version > 0 || actual.length > 0
       report.epoch = appId === targetAppId ? "ocv2" : appId === 0 && populated ? "legacy" : "unknown"
       if (report.epoch === "legacy") return "legacy_rebuild_available"
-      if (appId !== targetAppId && populated) return "authoritative_drift"
+      if (appId !== targetAppId && appId !== 0) {
+        report.errorCode = "SCHEMA_BASELINE_REQUIRED"
+        report.errorMessage = `Unknown database application_id ${appId}`
+        return "authoritative_drift"
+      }
       if (version > targetVersion) return "version_ahead"
       if (version === 0 && actual.length) return "authoritative_drift"
       report.pendingMigrations = targetVersion - version
@@ -255,8 +305,11 @@ export function inspectDatabaseHealth(
       return inspectCurrentSchema(sqlite, actual, options.currentDDL ?? SCHEMA_DDL, report)
     })
   } catch (error) {
-    report.status = "locked_or_unreadable"
     report.errorCode = extractDatabaseFailureDiagnostics(error).errorCode ?? stringField(error, "code")
+    report.status =
+      report.errorCode === "DATA_INTEGRITY_ERROR" || report.errorCode?.startsWith("SQLITE_CORRUPT")
+        ? "integrity_error"
+        : "locked_or_unreadable"
     report.errorMessage = error instanceof Error ? error.message : String(error)
   }
   report.recommendation = { ...recommendations[report.status] }
@@ -270,9 +323,9 @@ export type DatabaseRepairReceipt = {
 }
 
 export function repairDatabase(options?: { rebuildFts?: boolean }): DatabaseRepairReceipt {
-  Database.Client()
+  Database.prepareClient(undefined, options ?? {})
   const receipt = Database.lastSchemaReceipt()
   if (!receipt) throw new Error("Database opened without a schema receipt.")
-  const rebuiltDerivedIndexes = options?.rebuildFts ? Database.rebuildDerivedIndexes().rebuilt : undefined
+  const rebuiltDerivedIndexes = options?.rebuildFts ? receipt.rebuiltDerivedIndexes : undefined
   return { path: Database.Path(), receipt, ...(rebuiltDerivedIndexes ? { rebuiltDerivedIndexes } : {}) }
 }

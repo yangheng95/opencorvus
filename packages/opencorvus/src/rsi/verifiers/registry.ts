@@ -34,62 +34,56 @@ export function validateRubricSpec(spec: Extract<VerifierSpec, { kind: "multi_tu
   if (!valid) throw new RsiDomainError("invalid_oracle")
 }
 
-const descriptors = new Map<VerifierKind, VerifierDescriptor<any>>()
-
-function registerBuiltin<K extends VerifierKind>(descriptor: VerifierDescriptor<K>) {
-  descriptors.set(descriptor.kind, descriptor)
+type DescriptorTable = { readonly [K in VerifierKind]: VerifierDescriptor<K> }
+const descriptors: DescriptorTable = {
+  workspace: {
+    kind: "workspace",
+    revision: "workspace-v1",
+    defaultDomain: "coding",
+    validate: validateWorkspaceSpec,
+    // Scope workspace path uniqueness to the owning project so independent projects
+    // targeting conventional artifact filenames (e.g. result.json) never collide.
+    goalKey: (spec, { projectID }) => [
+      spec.kind,
+      projectID,
+      spec.checkerID,
+      ...workspaceArtifacts(spec)
+        .map((file) => file.path)
+        .sort(),
+    ],
+  },
+  micro_tool: {
+    kind: "micro_tool",
+    revision: "micro-tool-v1",
+    defaultDomain: "tool_compilation",
+    validate: validateMicroToolSpec,
+    goalKey: (spec) => [spec.kind, spec.toolID],
+  },
+  multi_turn_rubric: {
+    kind: "multi_turn_rubric",
+    revision: "rubric-v1",
+    defaultDomain: "analysis",
+    validate: validateRubricSpec,
+    goalKey: (spec) => [spec.kind, spec.rubricID],
+  },
 }
-
-registerBuiltin({
-  kind: "workspace",
-  revision: "workspace-v1",
-  defaultDomain: "coding",
-  validate: validateWorkspaceSpec,
-  // Scope workspace path uniqueness to the owning project so independent projects
-  // targeting conventional artifact filenames (e.g. result.json) never collide.
-  goalKey: (spec, { projectID }) => [
-    spec.kind,
-    projectID,
-    spec.checkerID,
-    ...workspaceArtifacts(spec)
-      .map((file) => file.path)
-      .sort(),
-  ],
-})
-
-registerBuiltin({
-  kind: "micro_tool",
-  revision: "micro-tool-v1",
-  defaultDomain: "tool_compilation",
-  validate: validateMicroToolSpec,
-  goalKey: (spec) => [spec.kind, spec.toolID],
-})
-
-registerBuiltin({
-  kind: "multi_turn_rubric",
-  revision: "rubric-v1",
-  defaultDomain: "analysis",
-  validate: validateRubricSpec,
-  goalKey: (spec) => [spec.kind, spec.rubricID],
-})
 
 export namespace VerifierRegistry {
   export function get<K extends VerifierKind>(kind: K): VerifierDescriptor<K> {
-    const descriptor = descriptors.get(kind)
-    if (!descriptor) throw new RsiDomainError("invalid_oracle")
-    return descriptor as VerifierDescriptor<K>
+    if (!Object.hasOwn(descriptors, kind)) throw new RsiDomainError("invalid_oracle")
+    return descriptors[kind]
   }
 
-  export function list(): readonly VerifierDescriptor[] {
-    return [...descriptors.values()]
+  export function list(): readonly DescriptorTable[VerifierKind][] {
+    return Object.values(descriptors)
   }
 
   export function validate(spec: VerifierSpec): void {
-    get(spec.kind).validate(spec as never)
+    get(spec.kind).validate(spec)
   }
 
   export function goalKey(spec: VerifierSpec, context: { projectID: string }): readonly string[] {
-    return get(spec.kind).goalKey(spec as never, context)
+    return get(spec.kind).goalKey(spec, context)
   }
 
   export function defaultDomain(kind: VerifierKind): VerifierDomain {

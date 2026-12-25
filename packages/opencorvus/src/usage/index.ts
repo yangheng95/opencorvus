@@ -1,8 +1,9 @@
+import { RsiDomainError } from "@/rsi/types"
 import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
-import { Database, and, asc, eq, gte, lt } from "@/storage/db"
+import { Database, and, asc, eq, gte, lt, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
 import { Identifier } from "@/id/id"
@@ -25,15 +26,17 @@ export namespace UsageLedger {
     return Database.immediateTransaction((db) => {
       const prior = input.callID && RsiBudgetLedger.receipt(db, input.callID)
       if (prior && (prior.micro !== null || input.billing?.status !== "priced")) return prior.usage_id
+      const original = prior
+        ? db.select().from(ProviderUsageEventTable).where(eq(ProviderUsageEventTable.id, prior.usage_id)).get()
+        : undefined
       const id = Identifier.ascending("provider_usage")
-      db
-        .insert(ProviderUsageEventTable)
+      db.insert(ProviderUsageEventTable)
         .values({
           id,
-          occurred_at: input.occurredAt ?? Date.now(),
+          occurred_at: original?.occurred_at ?? input.occurredAt ?? Date.now(),
           provider_id: input.providerID,
           model_id: input.modelID,
-          purpose: input.purpose ?? "other",
+          purpose: original?.purpose ?? input.purpose ?? "other",
           input_tokens: input.tokens.input,
           output_tokens: input.tokens.output,
           reasoning_tokens: input.tokens.reasoning,
@@ -42,12 +45,15 @@ export namespace UsageLedger {
           total_tokens: input.tokens.total,
           cost_usd: input.costUSD,
           billing_status: input.billing?.status ?? "unknown",
-          session_id: input.sessionID ?? null,
-          agent_id: input.agentID ?? null,
+          session_id: original?.session_id ?? input.sessionID ?? null,
+          agent_id: original?.agent_id ?? input.agentID ?? null,
         })
         .run()
-      input.onRecorded?.(id, db)
-      if (input.callID) RsiBudgetLedger.bindUsageInTransaction(db, input.callID, id)
+      if (input.callID && RsiBudgetLedger.bindUsageInTransaction(db, input.callID, id).usage_id !== id)
+        throw new RsiDomainError("budget_ledger_inconsistent")
+      // A late price corrects an existing call. Its first receipt already
+      // attributed the call to the active continuous goal.
+      if (!prior) input.onRecorded?.(id, db)
       return id
     })
   }
@@ -314,10 +320,21 @@ export namespace UsageStats {
     return finishSummary(summary)
   }
 
+  // The original unpriced row remains audit evidence. Only its priced
+  // replacement contributes to token, call and billing totals.
+  export const effectiveUsage = sql`NOT EXISTS (
+    SELECT 1 FROM rsi_usage_link l JOIN rsi_budget_resolution res ON res.call_id=l.call_id
+    WHERE l.usage_id=${ProviderUsageEventTable.id} AND res.priced_usage_id IS NOT NULL
+  )`
+
   /** A fork owns only requests made under its own identity. */
   export function forSession(sessionID: string) {
     const rows = Database.use((db) =>
-      db.select().from(ProviderUsageEventTable).where(eq(ProviderUsageEventTable.session_id, sessionID)).all(),
+      db
+        .select()
+        .from(ProviderUsageEventTable)
+        .where(and(effectiveUsage, eq(ProviderUsageEventTable.session_id, sessionID)))
+        .all(),
     )
     return totalsFor(rows.map(fromLedgerRow))
   }
@@ -404,6 +421,7 @@ export namespace UsageStats {
         .from(ProviderUsageEventTable)
         .where(
           and(
+            effectiveUsage,
             gte(ProviderUsageEventTable.occurred_at, window.previous.start),
             lt(ProviderUsageEventTable.occurred_at, window.current.end),
           ),

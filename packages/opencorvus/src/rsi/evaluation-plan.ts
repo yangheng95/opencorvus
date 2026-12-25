@@ -7,8 +7,10 @@ import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { RsiDomainError } from "./types"
 import type { GenerationBasis } from "./generation-basis"
 import { InvariantVerifier, type PrefixMeasurement } from "./invariant-verifier"
+import { VerifierRegistry } from "./verifiers/registry"
 
-export const verifierRevision = "7"
+const protocolRevision = "7"
+export const verifierRevision = [protocolRevision, ...VerifierRegistry.list().map(({ revision }) => revision)].join(":")
 export type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
 export type PlanOutcome = "passed" | "regressed" | "insufficient" | "flaky" | Exclude<RunResult, "pass" | "fail">
 export type Arm = "base" | "candidate"
@@ -80,7 +82,8 @@ export namespace EvaluationPlan {
     const prefixes = prefixMeasurements(db, runID)
     const saved = db.get<{ planID: string }>(sql`
       UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},
-        evidence_ref=${JSON.stringify({ ...receipt, prefixes, costMicro })}
+        evidence_ref=json_patch(${JSON.stringify({ ...receipt, prefixes, costMicro })},
+          coalesce(evidence_ref,'{}'))
       WHERE id=${runID} AND state='running' RETURNING plan_id planID`)
     if (!saved) throw new RsiDomainError("evaluation_incomplete")
     db.run(sql`INSERT INTO rsi_evidence_edge(op_id,src,rel,dst) SELECT op_id,id,'run',${runID}

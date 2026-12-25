@@ -29,6 +29,8 @@ const QueryCommand = cmd({
     const { Database } = await import("../../storage/db")
     if (!args.query) throw new Error("db query requires a nonempty SQL query")
     const { Database: BunDatabase } = await import("bun:sqlite")
+    const { acquireDatabaseGuard } = await import("../../storage/db-lifecycle")
+    using guard = acquireDatabaseGuard(Database.Path(), false)
     const db = new BunDatabase(Database.Path(), { readonly: true })
     let result: Record<string, unknown>[] = []
     let failure: unknown
@@ -103,7 +105,9 @@ const DoctorCommand = cmd({
   handler: async (args: { json: boolean }) => {
     const { inspectDatabaseHealth } = await import("../../storage/db-doctor")
     const report = inspectDatabaseHealth()
-    process.exitCode = ["version_ahead", "authoritative_drift", "locked_or_unreadable"].includes(report.status)
+    process.exitCode = ["version_ahead", "authoritative_drift", "integrity_error", "locked_or_unreadable"].includes(
+      report.status,
+    )
       ? ExitCode.FAILURE
       : ExitCode.OK
     if (args.json) return console.log(JSON.stringify(report, null, 2))
@@ -116,6 +120,7 @@ const DoctorCommand = cmd({
       legacy_rebuild_available: local("Legacy database", "可归档重建的旧版数据库"),
       version_ahead: local("Newer database version", "数据库版本超前"),
       authoritative_drift: local("Incompatible database schema", "数据库结构不兼容"),
+      integrity_error: local("Database integrity error", "数据库完整性错误"),
       locked_or_unreadable: local("Locked or unreadable", "数据库被占用或无法读取"),
     }[report.status]
     console.log(`${local("Database", "数据库")}  ${report.path}`)
@@ -165,12 +170,28 @@ const RepairCommand = cmd({
     const { repairDatabase } = await import("../../storage/db-doctor")
     const { extractDatabaseFailureDiagnostics } = await import("../../storage/db-errors")
     let result
+    let failure: { error: unknown } | undefined
     try {
       result = repairDatabase({ rebuildFts: args.rebuildFts })
     } catch (error) {
-      // Startup configuration or a forced search rebuild may fail after the
-      // migration committed. Capture its receipt before close clears it.
-      const receipt = Database.lastSchemaReceipt()
+      failure = { error }
+    }
+    const receipt = Database.lastSchemaReceipt()
+    try {
+      Database.close()
+    } catch (closeError) {
+      failure = {
+        error: failure
+          ? new AggregateError(
+              [failure.error, closeError],
+              `${String(failure.error)}. Database close also failed: ${String(closeError)}`,
+              { cause: failure.error },
+            )
+          : closeError,
+      }
+    }
+    if (failure) {
+      const { error } = failure
       if (!args.json) {
         if (receipt?.backupPath) {
           UI.error(
@@ -181,20 +202,18 @@ const RepairCommand = cmd({
         throw error
       }
       process.exitCode = ExitCode.FAILURE
-      const failure = {
+      const diagnostic = {
         path: Database.Path(),
         receipt,
         ...extractDatabaseFailureDiagnostics(error),
         errorMessage: error instanceof Error ? error.message : String(error),
       }
-      console.log(JSON.stringify(failure, null, 2))
+      console.log(JSON.stringify(diagnostic, null, 2))
       return
-    } finally {
-      Database.close()
     }
+    if (!result || !receipt) throw new Error("Database repair did not return a receipt")
     if (args.json) return console.log(JSON.stringify(result, null, 2))
 
-    const { receipt } = result
     const none = local("none", "无")
     const action = {
       initialized: local("Initialized", "已初始化"),

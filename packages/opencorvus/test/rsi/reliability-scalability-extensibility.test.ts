@@ -1,3 +1,4 @@
+import { Database as SQLite } from "bun:sqlite"
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -8,7 +9,7 @@ import { Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
 import { Snapshot } from "../../src/snapshot"
 import { runtimeProfileID } from "../../src/snapshot/materialize"
-import { UsageLedger } from "../../src/usage"
+import { UsageLedger, UsageStats } from "../../src/usage"
 import { Skill } from "../../src/skill/skill"
 import { ProjectIdentityConvergence } from "../../src/project/identity-convergence"
 import { RsiBudgetLedger as Ledger } from "../../src/rsi/budget-ledger"
@@ -121,21 +122,55 @@ test("F3: late priced receipt and explicit budget_resolve converge uncertain cal
   await Store.launch(opLate, async (ctx) => {
     lateCallID = Ledger.reserve(ctx, "step-1", 1, quote)
     Ledger.sent(ctx, lateCallID)
-    UsageLedger.record({ ...baseUsage, costUSD: 0, billing: undefined, callID: lateCallID })
+    UsageLedger.record({
+      ...baseUsage,
+      sessionID: "priced-session",
+      costUSD: 0,
+      billing: undefined,
+      callID: lateCallID,
+    })
     Database.immediateTransaction((db) => Store.cancel(db, opLate.id, "global"))
     ctx.signal.throwIfAborted()
   })
   expect(Store.get(opLate.id)).toMatchObject({ state: "reconciling", pendingMicro: 80_000 })
 
-  const settledUsageID = UsageLedger.record({ ...baseUsage, costUSD: 0.03, billing: { status: "priced" }, callID: lateCallID })
-  const duplicateUsageID = UsageLedger.record({ ...baseUsage, costUSD: 0.03, billing: { status: "priced" }, callID: lateCallID })
-  const usageRowsForLateCall = Database.use((db) => db.get<{ n: number }>(sql`SELECT count(*) n FROM provider_usage_event`)!.n)
+  const settledUsageID = UsageLedger.record({
+    ...baseUsage,
+    costUSD: 0.03,
+    billing: { status: "priced" },
+    callID: lateCallID,
+  })
+  const duplicateUsageID = UsageLedger.record({
+    ...baseUsage,
+    costUSD: 0.03,
+    billing: { status: "priced" },
+    callID: lateCallID,
+  })
+  const usageRowsForLateCall = Database.use(
+    (db) => db.get<{ n: number }>(sql`SELECT count(*) n FROM provider_usage_event`)!.n,
+  )
   expect(usageRowsForLateCall).toBe(2)
-  expect(duplicateUsageID).toBeTruthy()
+  expect(duplicateUsageID).toBe(settledUsageID)
+  expect(Database.use((db) => Ledger.receipt(db, lateCallID))).toEqual({
+    call_id: lateCallID,
+    usage_id: settledUsageID,
+    micro: 30_000,
+  })
+  expect(UsageStats.forSession("priced-session")).toMatchObject({
+    calls: 1,
+    costUSD: 0.03,
+    tokens: { total: 20 },
+    billing: { pricedTokens: 20 },
+  })
   expect(settledUsageID).toBeTruthy()
   await RsiRecovery.scan(async () => {})
   expect(Store.get(opLate.id)).toMatchObject({ state: "cancelled", costMicro: 30_000, pendingMicro: 0 })
-  expect(Store.details(opLate.id).charges[0]).toMatchObject({ callID: lateCallID, state: "settled", micro: 30_000 })
+  expect(Store.details(opLate.id).charges[0]).toMatchObject({
+    callID: lateCallID,
+    usageID: settledUsageID,
+    state: "settled",
+    micro: 30_000,
+  })
 
   // 2) Operator explicit budget_resolve converges a permanently uncertain call with no usage link
   const opManual = await globalOperation("manual-settle")
@@ -163,6 +198,25 @@ test("F3: late priced receipt and explicit budget_resolve converge uncertain cal
   )
   expect(resolvedOp).toMatchObject({ state: "done", reasonCode: "settle_uncertain" })
   expect(Store.get(opManual.id)).toMatchObject({ state: "cancelled", costMicro: 80_000, pendingMicro: 0 })
+
+  expect(Store.details(opManual.id).charges[0]).toMatchObject({ usageID: null, micro: 80_000 })
+  const assertTrigger = (statement: string) => {
+    try {
+      using connection = new SQLite(Database.Path())
+      connection.exec(statement)
+      throw new Error("expected resolution constraint")
+    } catch (error) {
+      expect(error).toMatchObject({ code: "SQLITE_CONSTRAINT_TRIGGER" })
+    }
+  }
+  assertTrigger("UPDATE rsi_budget_resolution SET resolved_micro=1")
+  assertTrigger("DELETE FROM rsi_budget_resolution")
+  const insert = `INSERT INTO rsi_budget_resolution(id,call_id,scope_key,kind,reason,actor,created_ms)
+    VALUES('ack','${orphanCallID}','project:wrong','acknowledge_overrun','test','user',1)`
+  assertTrigger(insert)
+  assertTrigger(`INSERT INTO rsi_budget_resolution(id,call_id,scope_key,kind,resolved_micro,reason,actor,created_ms)
+    VALUES('duplicate','${orphanCallID}','global','settle_uncertain',1,'test','user',1)`)
+  expect(Database.use((db) => Ledger.totals(db, { operationID: opManual.id }).cost)).toBe(80_000)
 
   // 3) Quote overrun blocks paid admission until explicitly acknowledged with audit reason
   const opOverrun = await globalOperation("overrun-op")
@@ -277,6 +331,23 @@ test("F4: Global compatibility check catches broken Project skill dependencies a
         context: { scopeKey: "global", affectedProjectID: projectID },
       })
 
+      // Even a corrupt source must validate the requested recovery destination.
+      for (const kind of ["rollback", "circuit_break"] as const) {
+        const expected = globalPtr.deployment
+        const { op } = Store.enqueue(kind, {
+          scope: "global",
+          projectID: null,
+          expected,
+          idempotencyKey: kind,
+          targetActivationID: "factory",
+          failedActivationID: expected.activationID,
+        })
+        const { RsiPublicationAuthority } = await import("../../src/rsi/publication-authority")
+        await Store.launch(op, RsiPublicationAuthority.execute)
+        expect(Store.get(op.id)).toMatchObject({ state: "rejected", reasonCode: "skill_tool_unresolved" })
+        expect(GenomeRepository.getDeploymentSync("global")?.deployment).toEqual(expected)
+      }
+
       // Verify EffectiveGenome.compile attaches project scopeKey and RsiRuntimeHealth classifies it as 'contract'
       let compileError: unknown
       try {
@@ -369,7 +440,9 @@ test("F5: snapshot_transition verifies frozen terminal snapshot despite later wo
             proof: "snapshot_transition",
             failureRef: before.snapshotTreeOID,
             successRef: "a1",
-            expectedArtifactRefs: [JSON.stringify({ path: "deliverable.json", format: "json", content: { done: true } })],
+            expectedArtifactRefs: [
+              JSON.stringify({ path: "deliverable.json", format: "json", content: { done: true } }),
+            ],
           },
         },
         new AbortController().signal,
@@ -381,12 +454,37 @@ test("F5: snapshot_transition verifies frozen terminal snapshot despite later wo
       expect(transition?.after.snapshotTreeOID).toBe(after.snapshotTreeOID)
 
       // Verify owner-bound preflight workspace directory is reclaimed once its operation settles
-      const settledOp = await globalOperation("settled-check")
-      Database.immediateTransaction((db) => Store.finish(db, settledOp, "done", "ok"))
+      const settledOp = Store.enqueue("evolve", {
+        scope: "global",
+        projectID: null,
+        mode: "qualify",
+        idempotencyKey: "settled-check",
+        expected: (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment,
+      }).op
+      const releasing = Promise.withResolvers<void>()
+      const bound = Promise.withResolvers<void>()
+      const work = Store.launch(settledOp, async () => {
+        Database.immediateTransaction((db) => Store.finish(db, settledOp, "done", "ok"))
+        bound.resolve()
+        await releasing.promise
+      })
+      await bound.promise
       const leakedDir = path.join(os.tmpdir(), `oc-replay-check-${settledOp.id}-before-abc123`)
-      await fs.mkdir(leakedDir, { recursive: true })
+      try {
+        await fs.mkdir(leakedDir, { recursive: true })
+        await reclaimReplayWorkspaces()
+        expect((await fs.stat(leakedDir)).isDirectory()).toBe(true)
+      } finally {
+        releasing.resolve()
+        await work
+      }
+      expect(Database.use((db) => Store.row(db, settledOp.id))).toMatchObject({
+        state: "done",
+        attempt: 1,
+        result: { settledAttempt: 1 },
+      })
       await reclaimReplayWorkspaces()
-      expect(await fs.stat(leakedDir).catch(() => null)).toBeNull()
+      await expect(fs.stat(leakedDir)).rejects.toMatchObject({ code: "ENOENT" })
     },
   })
 }, 60_000)
@@ -424,7 +522,10 @@ test("F6: EvalBank filters eligible/summary by runtimeProfileID and scopes works
   Database.immediateTransaction((db) => {
     const compatID = EvalBank.draft(db, makeInput("proj-alpha", "fam-alpha", "Build alpha report", currentProfile))
     // Independent project targeting same conventional filename 'result.json' succeeds
-    const otherProjID = EvalBank.draft(db, makeInput("proj-beta", "fam-beta", "Parse beta telemetry", "obsolete/arch/v0"))
+    const otherProjID = EvalBank.draft(
+      db,
+      makeInput("proj-beta", "fam-beta", "Parse beta telemetry", "obsolete/arch/v0"),
+    )
     // Same project targeting same filename in a different family still triggers holdout_family_exposed
     expect(() =>
       EvalBank.draft(db, makeInput("proj-alpha", "fam-alpha-dup", "Different alpha wording", currentProfile)),
@@ -514,7 +615,7 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
       content: "peer-msg-1",
     })
   })
-  const firstPoll = RsiConversation.pollCommittedUpdates(corrID, { maxSeq: 0, maxMessageUpdatedAt: 0, lastOpUpdatedAt: 0 })
+  const firstPoll = RsiConversation.pollCommittedUpdates(corrID, { maxSeq: 0, revision: 0 })
   expect(firstPoll?.messages.map((m) => m.content)).toEqual(["peer-msg-1"])
   Database.immediateTransaction((db) => {
     RsiConversation.recordInTransaction(db, {
@@ -530,10 +631,20 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
   })
   const secondPoll = RsiConversation.pollCommittedUpdates(corrID, {
     maxSeq: firstPoll!.maxSeq,
-    maxMessageUpdatedAt: firstPoll!.maxMessageUpdatedAt,
-    lastOpUpdatedAt: firstPoll!.lastOpUpdatedAt,
+    revision: firstPoll!.revision,
   })
   expect(secondPoll?.messages.map((m) => m.content)).toEqual(["peer-msg-2"])
+
+  Database.immediateTransaction((db) =>
+    db.run(sql`UPDATE rsi_conversation_message
+    SET content='updated at the same time' WHERE correlation_id=${corrID} AND seq=${firstPoll!.maxSeq}`),
+  )
+  const update = RsiConversation.pollCommittedUpdates(corrID, secondPoll!)!
+  expect(update.revision).toBe(3)
+  expect(update.snapshot?.messages[0]).toMatchObject({
+    content: "updated at the same time",
+    timeUpdated: firstPoll!.messages[0]!.timeUpdated,
+  })
 
   // Skill materialization self-heals missing supporting file
   const bundleKey = "test-self-heal-" + crypto.randomUUID()
@@ -561,7 +672,9 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
   const canonicalID = await Instance.provide({ directory: dupProject.path, fn: () => Instance.project.id })
   const dupID = "dup_" + crypto.randomUUID()
   Database.immediateTransaction((db) => {
-    db.run(sql`INSERT INTO project(id,worktree,generation,time_created,time_updated,sandboxes) VALUES(${dupID},${dupProject.path},${crypto.randomUUID()},1,1,'[]')`)
+    db.run(
+      sql`INSERT INTO project(id,worktree,generation,time_created,time_updated,sandboxes) VALUES(${dupID},${dupProject.path},${crypto.randomUUID()},1,1,'[]')`,
+    )
     db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
       VALUES(${crypto.randomUUID()},${"project:" + dupID},${dupID},${dupID},'observe','{}','done','done',1,1,1)`)
   })
@@ -570,7 +683,11 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
   ).rejects.toThrow("immutable RSI operations")
 
   // VerifierRegistry single source of truth + ReplayExecutor pluggability
-  expect(VerifierRegistry.list().map((d) => d.kind).sort()).toEqual(["micro_tool", "multi_turn_rubric", "workspace"])
+  expect(
+    VerifierRegistry.list()
+      .map((d) => d.kind)
+      .sort(),
+  ).toEqual(["micro_tool", "multi_turn_rubric", "workspace"])
   expect(VerifierRegistry.defaultDomain("workspace")).toBe("coding")
   expect(VerifierRegistry.defaultDomain("micro_tool")).toBe("tool_compilation")
   expect(VerifierRegistry.defaultDomain("multi_turn_rubric")).toBe("analysis")
@@ -634,4 +751,25 @@ test("F9+F10+F11: cross-gateway conversation poll, skill cache self-heal, identi
   } finally {
     ReplayHarness.registerExecutor(undefined)
   }
+})
+
+test("Git maintenance failure reports its scope and returns the durable ready operation", async () => {
+  const op = await globalOperation("git-recovery")
+  const invalid = path.join(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "invalid-genome")
+  await fs.mkdir(path.join(invalid, ".git"), { recursive: true })
+  Database.immediateTransaction((db) =>
+    db.run(sql`UPDATE rsi_genome_pointer SET repo_path=${invalid} WHERE scope_key='global'`),
+  )
+  const recovery = await RsiRecovery.collectRecoverable()
+  expect(recovery.ready.map((item) => item.id)).toEqual([op.id])
+  expect(recovery.failures).toMatchObject([{ scopeKey: "global", error: expect.any(Error) }])
+})
+
+test("an operation update advances the peer revision without a clock change", async () => {
+  const op = await globalOperation("peer-state")
+  const initial = RsiConversation.readCommitted(op.correlation_id)
+  Database.immediateTransaction((db) => db.run(sql`UPDATE rsi_operation SET phase='peer_update' WHERE id=${op.id}`))
+  const update = RsiConversation.pollCommittedUpdates(op.correlation_id, initial.cursor)!
+  expect(update.revision).toBe(initial.cursor.revision + 1)
+  expect(update.snapshot?.latestOperation?.phase).toBe("peer_update")
 })

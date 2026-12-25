@@ -271,7 +271,12 @@ export namespace RsiBudgetLedger {
           day,
           cap_micro: cap,
           run_id: runID,
-          quote: { ...quote, metaArm: ctx.experiment?.arm, stepRoot: ctx.stepRoot, decisionID: ctx.decision?.decisionID },
+          quote: {
+            ...quote,
+            metaArm: ctx.experiment?.arm,
+            stepRoot: ctx.stepRoot,
+            decisionID: ctx.decision?.decisionID,
+          },
           state: "held",
           created_ms: at,
           updated_ms: at,
@@ -304,21 +309,17 @@ export namespace RsiBudgetLedger {
   export function receipt(db: Database.TxOrDb, callID: string) {
     return db.get<{ call_id: string; usage_id: string; micro: number | null }>(sql`
       SELECT coalesce(l.call_id, res.call_id) call_id,
-             coalesce(l.usage_id, res.id) usage_id,
+             coalesce(res.priced_usage_id, l.usage_id) usage_id,
              coalesce(l.micro, res.resolved_micro) micro
       FROM rsi_budget_reservation r
       LEFT JOIN rsi_usage_link l ON l.call_id=r.call_id
       LEFT JOIN rsi_budget_resolution res ON res.call_id=r.call_id AND res.kind='settle_uncertain'
-      WHERE r.call_id=${callID} AND (l.call_id IS NOT NULL OR res.call_id IS NOT NULL)`)
+      WHERE r.call_id=${callID} AND coalesce(res.priced_usage_id, l.usage_id) IS NOT NULL`)
   }
   export function bindUsageInTransaction(db: Database.TxOrDb, callID: string, usageID: string) {
     const prior = receipt(db, callID)
     if (prior) {
       if (prior.micro !== null) return prior
-      const existingResolution = db.get<{ resolved_micro: number }>(
-        sql`SELECT resolved_micro FROM rsi_budget_resolution WHERE call_id=${callID} AND kind='settle_uncertain'`,
-      )
-      if (existingResolution) return { ...prior, micro: existingResolution.resolved_micro }
       const late = db.get<{ billing_status: string; cost_usd: number; scope_key: string }>(
         sql`SELECT e.billing_status,e.cost_usd,o.scope_key
             FROM provider_usage_event e
@@ -336,6 +337,7 @@ export namespace RsiBudgetLedger {
           id: crypto.randomUUID(),
           call_id: callID,
           scope_key: late.scope_key,
+          priced_usage_id: usageID,
           kind: "settle_uncertain",
           resolved_micro: micro,
           reason: `late_priced_usage:${usageID}`,
@@ -372,7 +374,8 @@ export namespace RsiBudgetLedger {
           WHERE r.call_id=${input.callID} AND o.scope_key=${input.scopeKey}`,
     )
     if (!reservation) throw new RsiDomainError("operation_not_found")
-    if (reservation.state !== "uncertain") throw new RsiDomainError("invalid_request", {}, "Reservation is not uncertain")
+    if (reservation.state !== "uncertain")
+      throw new RsiDomainError("invalid_request", {}, "Reservation is not uncertain")
     const micro = input.resolvedMicro ?? reservation.cap_micro
     if (!Number.isSafeInteger(micro) || micro < 0) throw new RsiDomainError("invalid_request")
     const now = Date.now()
@@ -388,10 +391,7 @@ export namespace RsiBudgetLedger {
         created_ms: now,
       })
       .run()
-    db.update(Reservation)
-      .set({ state: "settled", updated_ms: now })
-      .where(eq(Reservation.call_id, input.callID))
-      .run()
+    db.update(Reservation).set({ state: "settled", updated_ms: now }).where(eq(Reservation.call_id, input.callID)).run()
     return {
       callID: input.callID,
       operationID: reservation.op_id,
@@ -432,6 +432,11 @@ export namespace RsiBudgetLedger {
         })
         .run()
     }
-    return { callID: input.callID, operationID: row.op_id, effectiveMicro: row.effective_micro, capMicro: row.cap_micro }
+    return {
+      callID: input.callID,
+      operationID: row.op_id,
+      effectiveMicro: row.effective_micro,
+      capMicro: row.cap_micro,
+    }
   }
 }

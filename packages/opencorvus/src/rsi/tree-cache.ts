@@ -5,7 +5,7 @@ import path from "node:path"
 import { Global } from "@/global"
 import { Context } from "@/util/context"
 import { FactoryGenomeAssets } from "./factory-assets"
-import { GenomeRepositoryCorruptError, RsiDomainError, rsiScopeKey, type RsiPointerState, type RsiScope } from "./types"
+import { GenomeRepositoryCorruptError, RsiDomainError, rsiScopeKey, type RsiScope } from "./types"
 
 export const COMMIT_SHA_REGEX = /^[a-f0-9]{40}$/
 const MAX_CACHED_TREES = 64
@@ -64,8 +64,7 @@ export interface DeploymentIdentitySummary {
 }
 
 interface DeploymentProvider {
-  read(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined
-  readDeployment?: (scope: RsiScope, projectID?: string | null) => DeploymentIdentitySummary | undefined
+  readDeployment: (scope: RsiScope, projectID?: string | null) => DeploymentIdentitySummary | undefined
   integrityFault(scopeKey: string, activationID: string, commit: string): void
   hookFault?: (input: { scopeKey: string; activationID: string; occurrenceID: string; detail: string }) => void
 }
@@ -238,25 +237,7 @@ export namespace GenomeTreeCache {
   export function getDeploymentSync(scope: RsiScope, projectID?: string | null): DeploymentIdentitySummary | undefined {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
-    if (deploymentProvider?.readDeployment) return deploymentProvider.readDeployment(scope, normalizedProjectID)
-    const full = deploymentProvider?.read(scope, normalizedProjectID)
-    if (!full) return undefined
-    return {
-      scopeKey: full.scopeKey,
-      scope: full.scope,
-      projectID: full.projectID,
-      repoPath: full.repoPath,
-      factoryMode: full.factoryMode,
-      deployment: full.deployment,
-      activeCommit: full.activeCommit,
-      allowBuiltinToolEvolution: full.allowBuiltinToolEvolution,
-    }
-  }
-
-  export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined {
-    const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
-    if (scope === "project" && !normalizedProjectID) return undefined
-    return deploymentProvider?.read(scope, normalizedProjectID)
+    return deploymentProvider?.readDeployment(scope, normalizedProjectID)
   }
 
   /**

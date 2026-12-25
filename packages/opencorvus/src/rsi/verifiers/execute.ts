@@ -23,15 +23,17 @@ export type VerifierRunner<K extends VerifierKind> = (
   context: VerifierExecutionContext,
 ) => Promise<{ pass: boolean; [key: string]: unknown }> | { pass: boolean; [key: string]: unknown }
 
-const runners: { [K in VerifierKind]: VerifierRunner<K> } = {
-  workspace: (spec, { root }) => verifyWorkspace(root, spec),
-  micro_tool: (spec, { tools, diffLines, root }) => verifyMicroTool(spec, tools, diffLines, root),
-  multi_turn_rubric: async (spec, { plan, sessionID, transcript, replies, artifactDiff, signal }) =>
-    verifyRubric(spec, plan, sessionID, transcript, replies, await artifactDiff(), signal),
-}
-
 export async function executeVerifier(spec: VerifierSpec, context: VerifierExecutionContext) {
-  const runner = runners[spec.kind] as VerifierRunner<VerifierKind> | undefined
-  if (!runner) throw new RsiDomainError("invalid_oracle")
-  return await runner(spec as never, context)
+  const { root, tools, diffLines, plan, sessionID, transcript, replies, artifactDiff, signal } = context
+  switch (spec.kind) {
+    case "workspace":
+      return verifyWorkspace(root, spec)
+    case "micro_tool":
+      return verifyMicroTool(spec, tools, diffLines, root)
+    case "multi_turn_rubric":
+      return verifyRubric(spec, plan, sessionID, transcript, replies, await artifactDiff(), signal)
+    default:
+      spec satisfies never
+      throw new RsiDomainError("invalid_oracle")
+  }
 }

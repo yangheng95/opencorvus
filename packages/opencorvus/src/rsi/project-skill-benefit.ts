@@ -114,10 +114,12 @@ export function projectSkillBenefit(db: Database.TxOrDb, plan: FrozenPlan, rows:
     WITH measured AS (
       SELECT r.id, r.pair_id, r.arm, r.state, r.ended_ms-r.started_ms elapsed,
         count(e.id) calls, sum(e.input_tokens) uncached, sum(e.cache_read_tokens) reads,
-        sum(e.cache_write_tokens) writes, sum(e.output_tokens) output, sum(l.micro) micro,
-        count(*) FILTER (WHERE b.state != 'released' AND (b.state != 'settled' OR l.micro IS NULL OR e.id IS NULL)) missing
+        sum(e.cache_write_tokens) writes, sum(e.output_tokens) output, sum(coalesce(l.micro,res.resolved_micro)) micro,
+        count(*) FILTER (WHERE b.state != 'released' AND (b.state != 'settled' OR coalesce(l.micro,res.resolved_micro) IS NULL OR e.id IS NULL)) missing
       FROM rsi_capsule_run r LEFT JOIN rsi_budget_reservation b ON b.run_id=r.id
-      LEFT JOIN rsi_usage_link l USING(call_id) LEFT JOIN provider_usage_event e ON e.id=l.usage_id
+      LEFT JOIN rsi_usage_link l USING(call_id)
+      LEFT JOIN rsi_budget_resolution res ON res.call_id=b.call_id AND res.kind='settle_uncertain'
+      LEFT JOIN provider_usage_event e ON e.id=coalesce(res.priced_usage_id,l.usage_id)
       WHERE r.plan_id=${plan.id} GROUP BY r.id
     )
     SELECT pair_id pair, arm, count(*) attempts, sum(state='pass') successes, sum(elapsed) elapsedMs,

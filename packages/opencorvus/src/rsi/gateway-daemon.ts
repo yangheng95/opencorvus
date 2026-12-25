@@ -379,14 +379,15 @@ export namespace GatewayRsiDaemon {
     if (input?.scope === "project" && !projectID) throw new RsiDomainError("project_identity_required")
     await GenomeRepository.ensureInitialized({ scope: "global" })
     if (projectID) await GenomeRepository.ensureInitialized({ scope: "project", projectID })
+    const gatewayInstanceID = Database.Identity()
     // All reads below (including effective assets and the log cursor) share
     // one SQLite snapshot. Immutable tree lookups are synchronous by commit.
     return Database.readSnapshot(() =>
-      overviewSnapshot(projectID, input?.scope, resolvedProject?.directory ?? process.cwd()),
+      overviewSnapshot(gatewayInstanceID, projectID, input?.scope, resolvedProject?.directory ?? process.cwd()),
     )
   }
 
-  function overviewSnapshot(projectID: string | null, scope: RsiScope | undefined, isolationRoot: string) {
+  function overviewSnapshot(gatewayInstanceID: string, projectID: string | null, scope: RsiScope | undefined, isolationRoot: string) {
     const globalPtr = GenomeRepository.getPointerSync("global")
     const projectPtr = projectID ? GenomeRepository.getPointerSync("project", projectID) ?? null : null
     if (!globalPtr || (projectID && !projectPtr)) throw new RsiDomainError("genome_conflict")
@@ -403,7 +404,7 @@ export namespace GatewayRsiDaemon {
 
     const key = activeViewScope === "project" ? projectPtr!.scopeKey : "global"
     return RsiOverviewResponseSchema.parse({
-      gatewayInstanceID: Database.Identity(),
+      gatewayInstanceID,
       replayIsolation: ReplayHarness.executor().describeIsolation(isolationRoot),
       eliteCommits: Database.transaction((db) => QualityDiversity.commits(db, key)),
       lineage: Database.use((db) =>

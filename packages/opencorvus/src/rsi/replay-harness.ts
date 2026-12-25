@@ -1,3 +1,4 @@
+import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { projectExecution, sessionExecution } from "@/application/execution"
 import { skillExposure, microToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
@@ -129,7 +130,22 @@ export namespace ReplayHarness {
     signal: AbortSignal,
     genome: EffectiveGenome.Compiled,
   ): Promise<ReplayReceipt> {
-    return activeExecutor.run(plan, row, capsule, signal, genome)
+    const owner = currentRuntimeProcessOccurrence()
+    const claimed = Database.immediateTransaction((db) =>
+      db.get(sql`UPDATE rsi_capsule_run
+      SET evidence_ref=json_object('workspaceOwner',json(${JSON.stringify(owner)}))
+      WHERE id=${row.id} AND plan_id=${plan.id} AND state='running' AND evidence_ref IS NULL RETURNING id`),
+    )
+    if (!claimed) throw new RsiDomainError("evaluation_incomplete")
+    const receipt = await activeExecutor.run(plan, row, capsule, signal, genome)
+    // A completed executor has joined its physical workers. This update is
+    // also valid after a concurrent cancellation committed the run outcome.
+    Database.immediateTransaction((db) =>
+      db.run(sql`UPDATE rsi_capsule_run
+      SET evidence_ref=json_set(evidence_ref,'$.workspaceReleased',1)
+      WHERE id=${row.id} AND json_extract(evidence_ref,'$.workspaceOwner.occurrenceID')=${owner.occurrenceID}`),
+    )
+    return receipt
   }
 
   async function runLocal(
@@ -156,6 +172,7 @@ export namespace ReplayHarness {
       fn: () => Snapshot.materialize(capsule.workspace, row.id, signal),
     })
     const root = workspace.root
+    let sessionsSettled = true
     try {
       const init = capsule.execution ? await projectExecution.get().initialize() : undefined
       return await Sandbox.withReplayIsolation(root, row.id, () =>
@@ -166,6 +183,7 @@ export namespace ReplayHarness {
             init,
             signal,
             fn: async (): Promise<ReplayReceipt> => {
+              sessionsSettled = false
               try {
                 const coordination = capsule.execution
                   ? await coordinate(capsule.execution, capsule.turns[0]!.text, plan, signal)
@@ -264,6 +282,7 @@ export namespace ReplayHarness {
                 }
               } finally {
                 await settleReplaySessions(row.id)
+                sessionsSettled = true
               }
             },
           }),
@@ -273,7 +292,7 @@ export namespace ReplayHarness {
       // Release the serving lease before closing admission. The controller,
       // task workers and publication callbacks can own other serving leases.
       await closeProject(root, row.id)
-      await workspace.dispose()
+      if (sessionsSettled) await workspace.dispose()
     }
   }
 

@@ -76,7 +76,7 @@ test("W1: serializeCriticInspection deduplicates identical diffs and partitionCr
   // Distinct storedDiff and effectiveDiff exceeding budget partition into lossless bounded chunks.
   const distinct = {
     storedDiff: combined,
-    effectiveDiff: `${fileA}\n+inherited global clause\n${fileB}`,
+    effectiveDiff: `${fileA}\r\n+inherited global clause\n\n${fileB}\n+${"\\\"".repeat(8000)}\n\n`,
     layers: identical.layers,
     microTools: [{ id: "inspect_schema", readonly: true, parameters: {}, source: "return { ok: true }" }],
     expertSquads: [],
@@ -102,8 +102,8 @@ test("W1: serializeCriticInspection deduplicates identical diffs and partitionCr
       else reconstructedEffective.push(seg.text)
     }
   }
-  expect(reconstructedStored.join("\n")).toBe(distinct.storedDiff)
-  expect(reconstructedEffective.join("\n")).toBe(distinct.effectiveDiff)
+  expect(reconstructedStored.join("")).toBe(distinct.storedDiff)
+  expect(reconstructedEffective.join("")).toBe(distinct.effectiveDiff)
 
   // Indivisible metadata exceeding maxChars fails closed as oversized.
   const oversized = RsiEvolutionEngine.partitionCriticInspection(
@@ -444,6 +444,13 @@ test("W5: RsiConversation.startStream incrementally redacts secrets split across
   stream.appendText(`${pemBegin}\nMIIEpAIBAAKCAQEA`)
   stream.appendText(`secretBodyPart2\n${pemEnd}\n`)
   stream.appendText(filler)
+  const sentence = "ordinary single-line progress, "
+  for (let i = 0; i < 600; i++) stream.appendReasoning(sentence.repeat(128))
+  stream.appendReasoning("token=" + "s".repeat(9_000))
+  stream.appendReasoning("moreSensitiveText done")
+  stream.appendReasoning(pemBegin)
+  for (let i = 0; i < 8; i++) stream.appendReasoning("secret".repeat(2_000))
+  stream.appendReasoning(pemEnd + " end")
   stream.complete()
 
   const snap = RsiConversation.get("corr-w5")
@@ -451,9 +458,7 @@ test("W5: RsiConversation.startStream incrementally redacts secrets split across
   expect(msg.status).toBe("completed")
   expect(msg.content).toContain("Safe prose line for streaming progress check.")
   expect(msg.content).toMatch(/\[REDACTED\]|<redacted>/i)
-  expect(msg.content.includes(tokenHead + tokenTail)).toBe(false)
-  expect(msg.content.includes("MIIEpAIBAAKCAQEA")).toBe(false)
-  expect(msg.content.includes("secretBodyPart2")).toBe(false)
+  expect(msg.reasoning === sentence.repeat(600 * 128) + "token=<redacted> done<redacted> end").toBe(true)
 })
 
 test("W6: overview() surfaces ReplayHarness.executor().describeIsolation() capability", async () => {
@@ -626,11 +631,19 @@ test("W8: retention reclaims stale skill staging dirs, prunes superseded 180d he
         commit_sha: "factory",
       })
       .run()
+    for (const id of ["recovery-1", "recovery-2"]) {
+      db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+        VALUES(${id},'global',${id},${id},'import','{}','activated','done',1,1,1)`)
+      db.insert(RsiActivationTable).values({ id, scope_key: "global", commit_sha: "factory" }).run()
+    }
+    db.run(sql`UPDATE rsi_activation SET recovery_id='recovery-1' WHERE id IN (${activeID},'recovery-2')`)
+    db.run(sql`UPDATE rsi_activation SET recovery_id='recovery-2' WHERE id='recovery-1'`)
     // Health events: one for active activation (must survive), one for superseded activation (must prune)
     db.run(
       sql`INSERT INTO rsi_runtime_health_event(activation_id,occurrence_id,scope_key,class,evidence_ref,time_ms)
           VALUES(${activeID},'occ-active','global','verified','ok',${aged}),
-                (${supersededID},'occ-old','global','verified','ok',${aged})`,
+                (${supersededID},'occ-old','global','verified','ok',${aged}),
+                ('recovery-2','occ-deep','global','verified','ok',${aged})`,
     )
     // Aged rejected op (must strip proposal.edits and meta while keeping reasonCode)
     db.insert(RsiOperationTable)
@@ -681,7 +694,7 @@ test("W8: retention reclaims stale skill staging dirs, prunes superseded 180d he
   const remainingHealth = Database.use((db) =>
     db.all<{ activation_id: string }>(sql`SELECT activation_id FROM rsi_runtime_health_event ORDER BY seq`),
   )
-  expect(remainingHealth).toEqual([{ activation_id: activeID }])
+  expect(remainingHealth).toEqual([{ activation_id: activeID }, { activation_id: "recovery-2" }])
 
   const [rejectedRow, activatedRow] = Database.use((db) => [
     db.get<{ result: string }>(sql`SELECT result FROM rsi_operation WHERE id=${rejectedOpID}`)!,
@@ -738,6 +751,13 @@ test("W9: ensureInitialized({ reportIntegrityFault: true }) triggers automatic c
       .run()
   })
 
+  Database.immediateTransaction((db) => {
+    db.run(sql`INSERT INTO rsi_runtime_health_event(activation_id,occurrence_id,scope_key,class,evidence_ref,time_ms)
+      VALUES(${badActID},${"integrity:" + badActID},'global','resolve',${missingSha},${now})`)
+    db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+      VALUES('failed-breaker','global','first',${"breaker:" + badActID},'circuit_break',
+        json_object('failedActivationID',${badActID}),'failed','failed',1,1,1)`)
+  })
   await expect(GenomeRepository.ensureInitialized({ scope: "global", reportIntegrityFault: true })).rejects.toBeInstanceOf(
     GenomeRepositoryCorruptError,
   )

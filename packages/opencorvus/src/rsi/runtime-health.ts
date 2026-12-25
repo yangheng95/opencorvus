@@ -58,23 +58,22 @@ export namespace RsiRuntimeHealth {
       const expected = deployment(db, scopeKey)
       const classification = expected?.activationID === activationID ? input.class : "stale"
       const inserted = appendHealth(db, scopeKey, activationID, occurrenceID, classification, input.evidenceRef)
-      if (!inserted)
-        return {
-          outcome: db.get<{ seq: number; class: string }>(
-            sql`SELECT seq,class FROM rsi_runtime_health_event WHERE activation_id=${activationID} AND occurrence_id=${occurrenceID} AND scope_key=${scopeKey}`,
-          )!,
-        }
+      const outcome = inserted ?? db.get<{ seq: number; class: string }>(
+        sql`SELECT seq,class FROM rsi_runtime_health_event WHERE activation_id=${activationID} AND occurrence_id=${occurrenceID} AND scope_key=${scopeKey}`,
+      )!
+      // One durable integrity fact may outlive a failed breaker attempt.
+      if (!inserted && !input.integrityFault) return { outcome }
       if (
         !expected ||
         expected.commitSha === "factory" ||
         !["boot", "resolve", "contract", "hook"].includes(classification)
       )
-        return { outcome: inserted }
+        return { outcome }
       // A corrupt Git object or uncompilable Genome cannot supply a trustworthy
       // policy. The kernel applies its emergency threshold so the breaker still fires.
       const max = breakerThreshold(projectID, input.integrityFault)
       const stats = GenomeRepository.healthStats(db, activationID, max * 2)
-      if (stats.failures < max && stats.windowFailures < max) return { outcome: inserted }
+      if (stats.failures < max && stats.windowFailures < max) return { outcome }
       const ids = db
         .all<{
           occurrence_id: string
@@ -89,7 +88,7 @@ export namespace RsiRuntimeHealth {
         attempts.length >= daemonLimits.breakerAttempts ||
         attempts.some(({ state }) => !["failed", "conflict"].includes(state))
       )
-        return { outcome: inserted }
+        return { outcome }
       const job = Store.enqueue("circuit_break", {
         scope: projectID ? "project" : "global",
         projectID,
@@ -98,7 +97,7 @@ export namespace RsiRuntimeHealth {
         failedActivationID: activationID,
         healthOccurrenceIDs: ids,
       })
-      return { outcome: inserted, job }
+      return { outcome, job }
     })
     if (job?.created) await Store.launch(job.op, RsiPublicationAuthority.execute)
     return outcome

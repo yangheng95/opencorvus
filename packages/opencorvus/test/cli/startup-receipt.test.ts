@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { ArgumentsCamelCase } from "yargs"
 import {
+  completeBoundStartup,
   publishStartupProgressSync,
   publishStartupReceipt,
   startupFailureDiagnostics,
@@ -87,3 +88,59 @@ test("startup progress and terminal receipt publication survive concurrent polli
   })
   fs.rmSync(directory, { recursive: true, force: true })
 })
+
+test("a bound launch installs lifecycle handlers before its single terminal receipt", async () => {
+  const directory = tempDir("managed-launch-")
+  const args = receiptArgs(directory, "managed-ready")
+  const read = () => JSON.parse(fs.readFileSync(args["startup-receipt"]!, "utf8"))
+  try {
+    publishStartupProgressSync(args, { stage: "preparing_runtime" })
+    await completeBoundStartup(
+      args,
+      "http://localhost:1234",
+      async () => {
+        expect(read().outcome).toBe("starting")
+      },
+      async () => {},
+    )
+    await publishStartupReceipt(args, { outcome: "failed", error: "late" })
+    publishStartupProgressSync(args, { stage: "opening_db" })
+    expect(read()).toMatchObject({ outcome: "listening", occurrenceID: "managed-ready", pid: process.pid })
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test.each(["watchdog", "receipt"])(
+  "a failed %s settles the bound listener before failure publication",
+  async (fault) => {
+    const directory = tempDir("managed-failure-")
+    const args = receiptArgs(directory, "managed-" + fault)
+    const target = args["startup-receipt"]!
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("bound") })
+    const events: string[] = []
+    try {
+      await completeBoundStartup(
+        args,
+        server.url.origin,
+        async () => {
+          events.push(await (await fetch(server.url)).text())
+          if (fault === "watchdog") throw new Error("watchdog")
+          fs.mkdirSync(target)
+        },
+        async () => {
+          await server.stop(true)
+          events.push("released")
+          if (fault === "receipt") fs.rmdirSync(target)
+        },
+      ).catch(async (error) => {
+        await publishStartupReceipt(args, { outcome: "failed", error: String(error) })
+        events.push(JSON.parse(fs.readFileSync(target, "utf8")).outcome)
+      })
+      expect(events).toEqual(["bound", "released", "failed"])
+    } finally {
+      await server.stop(true)
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  },
+)

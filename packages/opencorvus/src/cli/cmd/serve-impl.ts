@@ -128,12 +128,22 @@ export function startupFailureDiagnostics(error: unknown, databasePath = Databas
   return diagnostics
 }
 
+// A managed launch owns one atomic terminal replacement. Reserve the occurrence
+// before asynchronous I/O so late progress and competing terminal writes cannot win.
+const terminalOccurrences = new Set<string>()
+
 export function publishStartupProgressSync(args: ArgumentsCamelCase<ServeOptions>, progress: ServerStartupProgress) {
   const target = args["startup-receipt"]
   const occurrenceID = args["startup-occurrence"]
   // Only the supervisor's occurrence receipt carries intermediate facts.
   // Other launchers (including the SDK) settle on the first published fact.
-  if (!target || !occurrenceID || path.basename(target) !== `${occurrenceID}.startup.json`) return
+  if (
+    !target ||
+    !occurrenceID ||
+    terminalOccurrences.has(occurrenceID) ||
+    path.basename(target) !== `${occurrenceID}.startup.json`
+  )
+    return
   const temporary = `${target}.${process.pid}.tmp`
   try {
     const body = JSON.stringify({
@@ -164,14 +174,16 @@ export async function publishStartupReceipt(
 ) {
   const target = args["startup-receipt"]
   const occurrenceID = args["startup-occurrence"]
-  if (!target || !occurrenceID) return
+  if (!target || !occurrenceID || terminalOccurrences.has(occurrenceID)) return
   const body = JSON.stringify({ schemaVersion: 1, occurrenceID, ...fact })
   const temporary = `${target}.${process.pid}.tmp`
+  terminalOccurrences.add(occurrenceID)
   try {
     await fsp.writeFile(temporary, body, "utf8")
     await replaceReceiptFile(temporary, target)
   } catch (error) {
     await fsp.rm(temporary, { force: true }).catch(() => undefined)
+    terminalOccurrences.delete(occurrenceID)
     // The receipt IS the readiness protocol for a managed launch. A publish
     // that fails silently leaves the launcher polling a file that will never
     // appear until it times out and kills a server that is actually serving,
@@ -185,7 +197,25 @@ export async function publishStartupReceipt(
   }
 }
 
-/** Settle a managed launch that is failing before it ever bound. */
+export async function completeBoundStartup(
+  args: ArgumentsCamelCase<ServeOptions>,
+  url: string,
+  install: () => Promise<void>,
+  cleanup: () => Promise<void>,
+) {
+  try {
+    await install()
+    await publishStartupReceipt(args, { outcome: "listening", url, pid: process.pid })
+  } catch (error) {
+    try {
+      await cleanup()
+    } catch (releaseError) {
+      throw new AggregateError([error, releaseError], "Server startup and listener cleanup failed", { cause: error })
+    }
+    throw error
+  }
+}
+
 async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, error: unknown) {
   try {
     await publishStartupReceipt(args, {
@@ -220,7 +250,12 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   }
 
   if (!Flag.OPENCORVUS_SERVER_PASSWORD) {
-    console.log(local("Warning · OPENCORVUS_SERVER_PASSWORD is unset. The server is unsecured.", "警告 · 未设置 OPENCORVUS_SERVER_PASSWORD，服务未启用密码保护。"))
+    console.log(
+      local(
+        "Warning · OPENCORVUS_SERVER_PASSWORD is unset. The server is unsecured.",
+        "警告 · 未设置 OPENCORVUS_SERVER_PASSWORD，服务未启用密码保护。",
+      ),
+    )
   }
   const managed = managedLifecycleInput(args)
   const resolvedOptions = await resolveNetworkOptions(args)
@@ -285,13 +320,8 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
 
   let server = preparedRuntime.server
   const serverUrl = server.url.origin
-  // Publish actual server URL so ChannelSupervisor can connect channel runtime to it
+  const previousServerUrl = process.env.OPENCORVUS_SERVER_URL
   process.env.OPENCORVUS_SERVER_URL = serverUrl
-  console.log(`opencorvus server listening on ${serverUrl}`)
-  // The launcher's readiness protocol: a framed fact, published atomically,
-  // so console wording is diagnostics and never a contract.
-  await publishStartupReceipt(args, { outcome: "listening", url: serverUrl, pid: process.pid })
-  console.log(`overlay UI available at ${serverUrl}/ui/`)
 
   const managedBudget = Server.managedShutdownBudgetMilliseconds()
   let shutdownRequestedAt: number | undefined
@@ -393,14 +423,17 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   const requestShutdown = (request: ServerShutdownRequest) => {
     if (shutdownPromise) return shutdownPromise
     shutdownRequestedAt = Date.now()
-    const timer = managedBudget === undefined ? undefined : setTimeout(() => {
-      try {
-        publishShutdown(request, "failed")
-        writeSync(2, "[serve] managed shutdown deadline exceeded\n")
-      } finally {
-        process.exit(ExitCode.FAILURE)
-      }
-    }, managedBudget)
+    const timer =
+      managedBudget === undefined
+        ? undefined
+        : setTimeout(() => {
+            try {
+              publishShutdown(request, "failed")
+              writeSync(2, "[serve] managed shutdown deadline exceeded\n")
+            } finally {
+              process.exit(ExitCode.FAILURE)
+            }
+          }, managedBudget)
     const shutdown = (async () => {
       publishShutdown(request, "admitted")
       console.log(`[serve] shutdown requested via ${request.source}: ${request.reason}`)
@@ -418,11 +451,16 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
       await releaseRuntimeState()
       if (restartFailure !== undefined) throw restartFailure
       publishShutdown(request, "settled")
-    })().catch((error) => {
-      try { publishShutdown(request, "failed") }
-      catch (evidence) { throw new AggregateError([error, evidence], "Shutdown and evidence publication failed") }
-      throw error
-    }).finally(() => clearTimeout(timer))
+    })()
+      .catch((error) => {
+        try {
+          publishShutdown(request, "failed")
+        } catch (evidence) {
+          throw new AggregateError([error, evidence], "Shutdown and evidence publication failed")
+        }
+        throw error
+      })
+      .finally(() => clearTimeout(timer))
     shutdownPromise = shutdown
     void shutdown.then(
       () => {
@@ -439,21 +477,6 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
     )
     return shutdown
   }
-
-  if (managed) {
-    try {
-      managedLifecycle = ManagedServerLifecycle.start({
-        ...managed,
-        onParentExit: (reason) => {
-          void requestShutdown({ source: "managed-parent-watchdog", reason })
-        },
-      })
-    } catch (error) {
-      await server.stop(true)
-      throw error
-    }
-  }
-  registerServerShutdownHandler(requestShutdown)
 
   const actualPort = server.port!
   const actualHostname = server.hostname ?? opts.hostname
@@ -550,14 +573,10 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
     },
     execute: requestRestart,
   }
-  registerServerRestartHandler(restartHandler)
-
   const signals: NodeJS.Signals[] =
     process.platform === "win32" ? ["SIGINT", "SIGTERM", "SIGBREAK"] : ["SIGINT", "SIGTERM"]
-  for (const signal of signals) {
-    process.on(signal, () => {
-      void requestShutdown({ source: "process-signal", reason: signal })
-    })
+  const onSignal = (signal: NodeJS.Signals) => {
+    void requestShutdown({ source: "process-signal", reason: signal })
   }
 
   function recoverStartedTasks() {
@@ -585,9 +604,41 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
       })
   }
 
-  if (childHandoff) {
-    await sendRestartHandoffMessage({ type: "ready", url: serverUrl }, childHandoff)
-  }
+  await completeBoundStartup(
+    args,
+    serverUrl,
+    async () => {
+      if (managed) {
+        managedLifecycle = ManagedServerLifecycle.start({
+          ...managed,
+          onParentExit: (reason) => {
+            void requestShutdown({ source: "managed-parent-watchdog", reason })
+          },
+        })
+      }
+      registerServerShutdownHandler(requestShutdown)
+      registerServerRestartHandler(restartHandler)
+      for (const signal of signals) process.on(signal, onSignal)
+      if (childHandoff) await sendRestartHandoffMessage({ type: "ready", url: serverUrl }, childHandoff)
+      if (shutdownPromise) throw new Error("Shutdown requested during startup")
+    },
+    async () => {
+      clearServerShutdownHandler(requestShutdown)
+      clearServerRestartHandler(restartHandler)
+      for (const signal of signals) process.off(signal, onSignal)
+      if (previousServerUrl === undefined) delete process.env.OPENCORVUS_SERVER_URL
+      else process.env.OPENCORVUS_SERVER_URL = previousServerUrl
+      try {
+        // Server.stop owns cancellation, quiescence and runtime handoff release.
+        await (shutdownPromise ?? server.stop(true))
+        await startedTaskRecovery.catch(() => undefined)
+      } finally {
+        managedLifecycle?.release()
+      }
+    },
+  )
+  console.log(`opencorvus server listening on ${serverUrl}`)
+  console.log(`overlay UI available at ${serverUrl}/ui/`)
 
   await new Promise(() => {})
 }

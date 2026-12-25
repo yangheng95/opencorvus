@@ -275,7 +275,7 @@ test("repair restores current objects, refreshes stale metadata and explicitly r
       from: targetVersion,
       to: targetVersion,
       reconciledSchemaObjects: ["index:part_calendar_idx", "trigger:project_generation_required_insert"],
-      rebuiltDerivedIndexes: ["memory_fts"],
+      rebuiltDerivedIndexes: DERIVED_INDEX_DEFINITIONS.map(({ name }) => name),
     },
     rebuiltDerivedIndexes: DERIVED_INDEX_DEFINITIONS.map(({ name }) => name),
   })
@@ -283,4 +283,116 @@ test("repair restores current objects, refreshes stale metadata and explicitly r
   expect(Database.lastSchemaReceipt()?.from).toBe(targetVersion)
   Database.close()
   expect(inspectDatabaseHealth().status).toBe("healthy")
+})
+
+test("metadata triggers retire before the first rebuild write, preserving database identity", async () => {
+  await createTestDatabase()
+  const identity = Database.Identity()
+  editTestDatabase((db) =>
+    db.exec(`
+    UPDATE database_derived_index SET definition_version='old' WHERE name='memory_fts';
+    CREATE TRIGGER old_cleanup AFTER UPDATE ON database_derived_index BEGIN DELETE FROM database_authority; END;
+  `),
+  )
+  expect(repairDatabase().receipt).toMatchObject({
+    action: "validated",
+    rebuiltDerivedIndexes: ["memory_fts"],
+    reconciledSchemaObjects: ["trigger:old_cleanup"],
+  })
+  expect(Database.Identity()).toBe(identity)
+  Database.close()
+  expect(inspectDatabaseHealth().status).toBe("healthy")
+})
+
+test.each(DERIVED_INDEX_DEFINITIONS.map(({ name }) => name))("ordinary %s retains its original rows", async (name) => {
+  await createTestDatabase()
+  editTestDatabase((db) =>
+    db.exec(`DROP TABLE ${name}; CREATE TABLE ${name}(body TEXT);
+    INSERT INTO ${name} VALUES('preserved'); DELETE FROM database_derived_index WHERE name='${name}'`),
+  )
+  expect(inspectDatabaseHealth().status).toBe("authoritative_drift")
+  expect(() => repairDatabase({ rebuildFts: true })).toThrow("Unrecognized FTS5 ownership")
+  Database.close()
+  using retained = new SQLite(Database.Path(), { readonly: true })
+  expect(queryAllFinalized(retained, `SELECT body FROM ${name}`)).toEqual([{ body: "preserved" }])
+})
+
+test.each([false, true])("a missing projection with current metadata rebuilds from source, forced=%s", (force) => {
+  createDriftedV20()
+  repairDatabase()
+  editTestDatabase((db) => db.exec("DROP TABLE conversation_user_fts"))
+  expect(inspectDatabaseHealth()).toMatchObject({
+    status: "reconcilable_drift",
+    staleDerivedIndexes: ["conversation_user_fts"],
+  })
+  if (force) repairDatabase({ rebuildFts: true })
+  else Database.Client()
+  expect(Database.lastSchemaReceipt()?.rebuiltDerivedIndexes).toEqual(
+    force ? DERIVED_INDEX_DEFINITIONS.map(({ name }) => name) : ["conversation_user_fts"],
+  )
+  expect(
+    Database.allFinalized("SELECT part_id FROM conversation_user_fts WHERE conversation_user_fts MATCH 'preserved'"),
+  ).toEqual([{ part_id: "text" }])
+})
+
+test("doctor and admission identify the offending foreign key from committed WAL frames", async () => {
+  await createTestDatabase()
+  using writer = new SQLite(Database.Path())
+  writer.exec(`PRAGMA foreign_keys=OFF; PRAGMA wal_autocheckpoint=0;
+    INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
+    VALUES('orphan','missing','step',1,'2026-12-25',1,'{}','held',1,1)`)
+  expect(inspectDatabaseHealth()).toMatchObject({
+    status: "integrity_error",
+    errorCode: "DATA_INTEGRITY_ERROR",
+    errorMessage: expect.stringContaining('"parent":"rsi_operation"'),
+  })
+  try {
+    Database.Client()
+    throw new Error("expected integrity failure")
+  } catch (error) {
+    expect(error).toMatchObject({
+      data: { code: "DATA_INTEGRITY_ERROR", message: expect.stringContaining("rsi_budget_reservation") },
+    })
+  }
+  expect(queryAllFinalized(writer, "SELECT call_id FROM rsi_budget_reservation")).toEqual([{ call_id: "orphan" }])
+})
+
+test("doctor reports the unknown epoch of an otherwise empty database", () => {
+  editTestDatabase((db) => db.exec("PRAGMA application_id=1234"))
+  expect(inspectDatabaseHealth()).toMatchObject({
+    status: "authoritative_drift",
+    errorCode: "SCHEMA_BASELINE_REQUIRED",
+    applicationId: 1234,
+    userVersion: 0,
+  })
+})
+
+test("a live explicit rebuild retires a peer's stale trigger before touching metadata", async () => {
+  await createTestDatabase()
+  const identity = Database.Identity()
+  using peer = new SQLite(Database.Path())
+  peer.exec(
+    `CREATE TRIGGER stale_peer AFTER UPDATE ON database_derived_index BEGIN DELETE FROM database_authority; END`,
+  )
+  expect(Database.rebuildDerivedIndexes(["memory_fts"])).toEqual({ rebuilt: ["memory_fts"] })
+  expect(Database.Identity()).toBe(identity)
+  expect(inspectDatabaseHealth().status).toBe("healthy")
+})
+
+test("a WAL commit during the copy yields busy, then a coherent version on retry", async () => {
+  await createTestDatabase()
+  const file = Database.Path()
+  using writer = new SQLite(file)
+  writer.exec(`PRAGMA wal_autocheckpoint=0; PRAGMA user_version=${targetVersion}`)
+  const copy = fs.copyFileSync
+  fs.copyFileSync = (source, destination, flags) => {
+    copy(source, destination, flags)
+    if (source === file + "-wal") writer.exec(`PRAGMA user_version=${targetVersion + 1}`)
+  }
+  try {
+    expect(inspectDatabaseHealth()).toMatchObject({ status: "locked_or_unreadable", errorCode: "EBUSY" })
+  } finally {
+    fs.copyFileSync = copy
+  }
+  expect(inspectDatabaseHealth()).toMatchObject({ status: "version_ahead", userVersion: targetVersion + 1 })
 })

@@ -2,8 +2,10 @@ import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
+import { inspectDerivedOwnership } from "./derived-index"
 import { queryAllFinalized } from "./sqlite-statement"
 import {
+  SchemaMigrationError,
   createIndexesViewsAndTriggers,
   dropIndexesViewsAndTriggers,
   filterAuthoritativeSchemaShape,
@@ -41,21 +43,7 @@ export type SchemaMigration = {
   prepare?: { beforeVersion: number; run: (sqlite: SQLite, context: SchemaMigrationContext) => void }
 }
 
-export class SchemaMigrationError extends Error {
-  override readonly name = "SchemaMigrationError"
-  constructor(
-    readonly code:
-      | "SCHEMA_VERSION_AHEAD"
-      | "SCHEMA_BASELINE_REQUIRED"
-      | "SCHEMA_MIGRATION_REQUIRED"
-      | "SCHEMA_MIGRATION_FAILED",
-    message: string,
-    readonly backupPath?: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options)
-  }
-}
+export { SchemaMigrationError } from "./schema-contract"
 
 type Column = { name: string; type: string; hidden: number }
 type Table = { name: string; type: "table" | "virtual" | "shadow" | "view"; wr: number }
@@ -215,6 +203,16 @@ function saveSnapshotFile(
     fs.fsyncSync(descriptor)
     fs.closeSync(descriptor)
     descriptor = undefined
+    {
+      using restored = new SQLite(pending, { readonly: true })
+      if (
+        schemaApplicationId(restored) !== schemaApplicationId(sqlite) ||
+        schemaVersion(restored) !== schemaVersion(sqlite) ||
+        findSchemaObjectDrift(readSchemaObjectShape(sqlite), readSchemaObjectShape(restored))
+      )
+        throw new Error("Staged database backup differs from the source schema or epoch")
+      assertQuickCheck(restored)
+    }
     fs.renameSync(pending, destination)
     if (subdir === "migration-backups") pruneMigrationBackups(directory, prefix, name)
     return destination
@@ -222,6 +220,21 @@ function saveSnapshotFile(
     if (descriptor !== undefined) fs.closeSync(descriptor)
     fs.rmSync(staging, { recursive: true, force: true })
   }
+}
+
+export function assertQuickCheck(sqlite: SQLite) {
+  const rows = queryAllFinalized<{ quick_check: string }>(sqlite, "PRAGMA quick_check(8)")
+  if (rows.length !== 1 || rows[0]?.quick_check !== "ok")
+    throw new SchemaMigrationError("DATA_INTEGRITY_ERROR", "SQLite quick_check failed: " + JSON.stringify(rows))
+}
+
+export function assertForeignKeys(sqlite: SQLite) {
+  const violations = queryAllFinalized(sqlite, "SELECT * FROM pragma_foreign_key_check LIMIT 8")
+  if (violations.length)
+    throw new SchemaMigrationError(
+      "DATA_INTEGRITY_ERROR",
+      "Foreign-key integrity failed: " + JSON.stringify(violations),
+    )
 }
 
 export function schemaVersion(sqlite: SQLite): number {
@@ -269,14 +282,43 @@ function reconcileSchema(
   sqlite: SQLite,
   target: TargetSchemaSnapshot,
   fail: (drift: string) => never,
+  rebuild?: () => void,
 ): string[] {
   const actualObjects = readSchemaObjects(sqlite)
-  const authoritativeDrift = findAuthoritativeSchemaDrift(target, actualObjects)
+  const ownership = rebuild ? inspectDerivedOwnership(actualObjects) : undefined
+  if (ownership?.conflicts.length) fail(ownership.conflicts.join(", "))
+  const expected = ownership?.missing.size
+    ? target.objects.filter((object) => object.type !== "table" || !ownership.absentTables.has(object.name))
+    : target
+  const authoritativeDrift = findAuthoritativeSchemaDrift(expected, actualObjects)
   if (authoritativeDrift) fail(authoritativeDrift)
-  const { reconciled } = reconcileDeclarativeSchemaObjects(sqlite, target.objects)
+  const { reconciled } = reconcileDeclarativeSchemaObjects(sqlite, target.objects, rebuild)
   const drift = findSchemaObjectDrift(target.shape, readSchemaObjectShape(sqlite))
   if (drift) fail(drift)
   return reconciled
+}
+
+/** Used by both startup and explicit rebuilds on an already-open connection. */
+export function reconcileCurrentSchema(
+  sqlite: SQLite,
+  ddl: string,
+  version: number,
+  rebuild?: MigrationInput["reconcileDerivedIndexes"],
+) {
+  let rebuilt: string[] = []
+  const reconciled = reconcileSchema(
+    sqlite,
+    readTargetSchemaSnapshot(ddl),
+    (drift) =>
+      required(
+        `Database version ${version} differs from its declared schema: ${drift}. A versioned migration is required.`,
+      ),
+    rebuild &&
+      (() => {
+        rebuilt = rebuild(sqlite).rebuilt
+      }),
+  )
+  return { rebuilt, reconciled }
 }
 
 export function assertMigrationRegistryMetadata(migrations: readonly SchemaMigration[]): number {
@@ -337,24 +379,58 @@ function validateDeclarativeReferences(sqlite: SQLite, objects: readonly SchemaO
   }
 }
 
+// Replay only registry definitions in a private database. Semantic preparations
+// and data migrations belong exclusively to the live upgrade transaction.
+function replayDefinitions(replayed: SQLite, migrations: readonly SchemaMigration[]) {
+  let anchorIndex = migrations.length - 1
+  while (anchorIndex > 0 && migrations[anchorIndex]!.ddl === undefined) {
+    anchorIndex -= 1
+  }
+  const anchor = migrations[anchorIndex]!
+  replayed.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE")
+  replayed.exec(anchor.ddl!)
+  replayed.exec(`PRAGMA user_version = ${anchor.version}`)
+  for (const step of migrations.slice(anchorIndex + 1)) {
+    if (step.sql) replayed.exec(step.sql)
+    replayed.exec(`PRAGMA user_version = ${step.version}`)
+  }
+}
+
+function reconcilePredecessor(sqlite: SQLite, migrations: readonly SchemaMigration[], from: number) {
+  using model = new SQLite(":memory:")
+  replayDefinitions(model, migrations.slice(0, from))
+  const expected = readSchemaObjects(model)
+  const actual = readSchemaObjects(sqlite)
+  const { conflicts } = inspectDerivedOwnership(actual)
+  if (conflicts.length) required(conflicts.join(", "))
+  // A preparation may recognize an early copy of a table introduced in
+  // the next step. Restore its own indexes only for that exact definition.
+  const next = migrations[from]!
+  if (next.sql && migrations.some((step) => step.prepare?.beforeVersion === next.version)) {
+    model.exec(next.sql)
+    const future = readSchemaObjects(model)
+    const early = new Set(
+      future
+        .filter(
+          (object) =>
+            object.type === "table" &&
+            !expected.some((old) => old.name === object.name) &&
+            actual.some((old) => old.name === object.name && old.sql === object.sql),
+        )
+        .map((table) => table.name),
+    )
+    expected.push(...future.filter((object) => object.type === "index" && early.has(object.table_name)))
+  }
+  return reconcileDeclarativeSchemaObjects(sqlite, expected).reconciled
+}
+
 /** Replay the latest complete schema and its incremental revisions, then verify the declared objects. */
 export function validateMigrationRegistry(migrations: readonly SchemaMigration[], currentDDL: string): number {
   const version = assertMigrationRegistryMetadata(migrations)
   const target = readTargetSchemaSnapshot(currentDDL)
   const replayed = new SQLite(":memory:")
   try {
-    let anchorIndex = migrations.length - 1
-    while (anchorIndex > 0 && migrations[anchorIndex]!.ddl === undefined) {
-      anchorIndex -= 1
-    }
-    const anchor = migrations[anchorIndex]!
-    replayed.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE")
-    replayed.exec(anchor.ddl!)
-    replayed.exec(`PRAGMA user_version = ${anchor.version}`)
-    for (const step of migrations.slice(anchorIndex + 1)) {
-      if (step.sql) replayed.exec(step.sql)
-      replayed.exec(`PRAGMA user_version = ${step.version}`)
-    }
+    replayDefinitions(replayed, migrations)
     reconcileSchema(replayed, target, (drift) =>
       required(`The application schema requires a new versioned migration: ${drift}`),
     )
@@ -385,7 +461,7 @@ type MigrationInput = {
   applicationId?: number
   /** When true (and applicationId is set), archives pre-epoch legacy databases and rebuilds cleanly in-place. */
   rebuildLegacy?: boolean
-  /** Optional transactional hook to reconcile declarative derived indexes (e.g., FTS5) before drift validation. */
+  /** Optional transactional hook to reconcile declarative derived indexes (e.g., FTS5) after authority validation and trigger retirement. */
   reconcileDerivedIndexes?: (sqlite: SQLite) => { rebuilt: string[] }
   validate: () => void
 }
@@ -427,6 +503,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
   let action: MigrationAction = "validated"
   let legacyVersion: number | undefined
   let rebuiltDerivedIndexes: string[] | undefined
+  let predecessorRepairs: string[] = []
   const privateMemory = input.databasePath === ":memory:"
   function backup(directory: "migration-backups" | "legacy-backups", tag: string) {
     // Exclusive locking mode retains the physical file lock between these
@@ -466,7 +543,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
       action = "rebuilt"
       from = 0
     } else {
-      if (input.applicationId !== undefined && !fresh && appId !== input.applicationId) {
+      if (input.applicationId !== undefined && appId !== input.applicationId && !(fresh && appId === 0)) {
         throw new SchemaMigrationError(
           "SCHEMA_BASELINE_REQUIRED",
           `Database application_id ${appId} does not match the current schema epoch (${input.applicationId}).`,
@@ -498,6 +575,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
         if (!privateMemory) {
           backup("migration-backups", `v${from}-to-v${version}`)
         }
+        predecessorRepairs = reconcilePredecessor(sqlite, migrations, from)
         for (const migration of migrations) {
           if (migration.version <= from) continue
           reportSchemaProgress(input.onProgress, { stage: "migrating", from, to: version, current: migration.version })
@@ -520,18 +598,14 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
     }
 
     reportSchemaProgress(input.onProgress, { stage: "reconciling_schema", from, to: version })
-    if (input.reconcileDerivedIndexes) {
-      const reconciled = input.reconcileDerivedIndexes(sqlite)
-      if (reconciled.rebuilt.length > 0) {
-        rebuiltDerivedIndexes = reconciled.rebuilt
-      }
-    }
-
-    const reconciledSchemaObjects = reconcileSchema(sqlite, readTargetSchemaSnapshot(input.currentDDL), (drift) =>
-      required(
-        `Database version ${version} differs from its declared schema: ${drift}. A versioned migration is required.`,
-      ),
+    const { rebuilt, reconciled: targetRepairs } = reconcileCurrentSchema(
+      sqlite,
+      input.currentDDL,
+      version,
+      input.reconcileDerivedIndexes,
     )
+    if (rebuilt.length) rebuiltDerivedIndexes = rebuilt
+    const reconciledSchemaObjects = [...new Set([...predecessorRepairs, ...targetRepairs])].sort()
     if (
       action === "migrated" ||
       action === "rebuilt" ||
@@ -540,11 +614,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
     ) {
       reportSchemaProgress(input.onProgress, { stage: "verifying", from, to: version })
     }
-    const violations = queryAllFinalized<{ table: string; rowid: number | null; parent: string; fkid: number }>(
-      sqlite,
-      "PRAGMA foreign_key_check",
-    )
-    if (violations.length) throw new Error(`Foreign-key integrity failed: ${JSON.stringify(violations.slice(0, 8))}`)
+    assertForeignKeys(sqlite)
     const validation: unknown = input.validate()
     if (validation && typeof (validation as PromiseLike<unknown>).then === "function") {
       throw new Error("Database migration validation must complete synchronously before commit.")

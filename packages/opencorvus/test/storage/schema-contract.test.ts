@@ -789,3 +789,9 @@ test("gracefully retires a settled connection with a retained completed prepared
     await createTestDatabase()
   }
 })
+
+test("schema visibility reserves only the literal sqlite_ prefix", () => {
+  using sqlite = new BunDatabase(":memory:")
+  sqlite.exec("CREATE TABLE sqliteXdata(id INTEGER PRIMARY KEY AUTOINCREMENT)")
+  expect(readSchemaObjects(sqlite).map(({ name }) => name)).toEqual(["sqliteXdata"])
+})

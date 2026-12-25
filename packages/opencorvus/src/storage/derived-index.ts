@@ -1,6 +1,7 @@
-import type { Database as SQLite } from "bun:sqlite"
+import { Database as SQLite } from "bun:sqlite"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
+import { quoteIdentifier, readSchemaObjects, SchemaMigrationError, type SchemaObject } from "./schema-contract"
 import { queryAllFinalized } from "./sqlite-statement"
 
 const CONVERSATION_BACKFILL_BATCH_SIZE = 500
@@ -11,8 +12,7 @@ export type DerivedIndexDefinition = {
   readonly definitionVersion: string
   /** Authoritative CREATE statements included in SCHEMA_DDL and replayed on rebuild. */
   readonly ddl: string
-  /** Drop all SQLite objects owned exclusively by this derived index before recreating it. */
-  readonly dropSql: string
+  readonly triggerDDL?: string
   /** Deterministically populate the freshly created derived index from authoritative tables. */
   readonly populate: (sqlite: SQLite) => void
 }
@@ -35,9 +35,9 @@ const CONVERSATION_USER_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS conversati
   content,
   part_id UNINDEXED,
   message_id UNINDEXED
-);
+);`
 
-CREATE TRIGGER IF NOT EXISTS conversation_user_fts_part_delete
+const CONVERSATION_DELETE_TRIGGER = `CREATE TRIGGER IF NOT EXISTS conversation_user_fts_part_delete
 AFTER DELETE ON part
 FOR EACH ROW
 BEGIN
@@ -198,29 +198,68 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
     name: "memory_fts",
     definitionVersion: "memory_fts@v2-han-title",
     ddl: MEMORY_FTS_DDL,
-    dropSql: "DROP TABLE IF EXISTS memory_fts;",
     populate: populateMemoryFts,
   }),
   Object.freeze({
     name: "memory_rollout_fts",
     definitionVersion: "memory_rollout_fts@v1-han-rollout",
     ddl: MEMORY_ROLLOUT_FTS_DDL,
-    dropSql: "DROP TABLE IF EXISTS memory_rollout_fts;",
     populate: populateMemoryRolloutFts,
   }),
   Object.freeze({
     name: "conversation_user_fts",
     definitionVersion: "conversation_user_fts@v2-rowid-keyed",
     ddl: CONVERSATION_USER_FTS_DDL,
-    dropSql: "DROP TRIGGER IF EXISTS conversation_user_fts_part_delete; DROP TABLE IF EXISTS conversation_user_fts;",
+    triggerDDL: CONVERSATION_DELETE_TRIGGER,
     populate: populateConversationUserFts,
   }),
 ])
 
-export const DERIVED_INDEX_DDL = DERIVED_INDEX_DEFINITIONS.map((def) => def.ddl).join("\n\n")
+export const DERIVED_INDEX_DDL = DERIVED_INDEX_DEFINITIONS.flatMap((def) =>
+  def.triggerDDL ? [def.ddl, def.triggerDDL] : [def.ddl],
+).join("\n\n")
+
+// Obtain the exact virtual and shadow definitions from the same SQLite build.
+// A name, metadata row, or an arbitrary virtual-table module cannot grant ownership.
+const physicalDefinitions = new WeakMap<DerivedIndexDefinition, SchemaObject[]>()
+
+function physicalObjects(def: DerivedIndexDefinition) {
+  const cached = physicalDefinitions.get(def)
+  if (cached) return cached
+  using model = new SQLite(":memory:")
+  model.exec(def.ddl)
+  const objects = readSchemaObjects(model)
+  const owner = objects.find((object) => object.name === def.name)
+  if (!owner?.sql || !/^CREATE VIRTUAL TABLE .+ USING fts5\(/i.test(owner.sql))
+    throw new Error("Invalid FTS5 registry entry " + def.name)
+  physicalDefinitions.set(def, objects)
+  return objects
+}
+
+export function inspectDerivedOwnership(actual: readonly SchemaObject[], definitions = DERIVED_INDEX_DEFINITIONS) {
+  const existing = new Map(actual.map((object) => [object.name.toLowerCase(), object]))
+  const missing = new Set<string>()
+  const absentTables = new Set<string>()
+  const conflicts: string[] = []
+  for (const def of definitions) {
+    const objects = physicalObjects(def)
+    if (objects.every(({ name }) => !existing.has(name))) {
+      missing.add(def.name)
+      for (const { name } of objects) absentTables.add(name)
+      continue
+    }
+    for (const expected of objects) {
+      const found = existing.get(expected.name)
+      if (found?.type !== "table" || found.sql !== expected.sql) {
+        conflicts.push("Unrecognized FTS5 ownership for " + expected.name)
+      }
+    }
+  }
+  return { missing, absentTables, conflicts }
+}
 
 function rebuildSingleDerivedIndex(sqlite: SQLite, def: DerivedIndexDefinition, now: number): void {
-  sqlite.exec(def.dropSql)
+  sqlite.exec(`DROP TABLE IF EXISTS main.${quoteIdentifier(def.name)}`)
   sqlite.exec(def.ddl)
   def.populate(sqlite)
   const upsert = sqlite.query(
@@ -239,9 +278,8 @@ function rebuildSingleDerivedIndex(sqlite: SQLite, def: DerivedIndexDefinition, 
 
 /**
  * Reconcile all registered derived indexes against their recorded versions.
- * Must be called inside an active SQLite write transaction (such as during
- * schema admission) or via `rebuildDerivedIndexes` which owns its own transaction.
- * Fast-path: performs one metadata SELECT and zero writes when all versions match.
+ * The admission and explicit repair callers own an immediate transaction.
+ * Skip writes only when both the physical objects and metadata are current.
  */
 export function reconcileDerivedIndexesInTransaction(
   sqlite: SQLite,
@@ -251,6 +289,12 @@ export function reconcileDerivedIndexesInTransaction(
   },
 ): { rebuilt: string[] } {
   const definitions = options?.definitions ?? DERIVED_INDEX_DEFINITIONS
+  for (const name of options?.forceNames ?? []) {
+    if (!definitions.some((definition) => definition.name === name))
+      throw new Error(`Unknown derived SQLite index: ${JSON.stringify(name)}`)
+  }
+  const { missing, conflicts } = inspectDerivedOwnership(readSchemaObjects(sqlite), definitions)
+  if (conflicts.length) throw new SchemaMigrationError("SCHEMA_MIGRATION_REQUIRED", conflicts.join(", "))
   const forceNames = options?.forceNames
   const recorded = new Map(
     queryAllFinalized<{ name: string; definition_version: string }>(
@@ -262,48 +306,9 @@ export function reconcileDerivedIndexesInTransaction(
   const rebuilt: string[] = []
   for (const def of definitions) {
     const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
-    if (!force && recorded.get(def.name) === def.definitionVersion) continue
+    if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion) continue
     rebuildSingleDerivedIndex(sqlite, def, now)
     rebuilt.push(def.name)
   }
   return { rebuilt }
-}
-
-/**
- * Explicitly rebuild one or all registered derived SQLite indexes inside an
- * immediate SQLite transaction. Authoritative fact tables remain untouched.
- */
-export function rebuildDerivedIndexes(
-  sqlite: SQLite,
-  options?: {
-    names?: readonly string[]
-    definitions?: readonly DerivedIndexDefinition[]
-  },
-): { rebuilt: string[] } {
-  const definitions = options?.definitions ?? DERIVED_INDEX_DEFINITIONS
-  const known = new Set(definitions.map((def) => def.name))
-  if (options?.names) {
-    for (const name of options.names) {
-      if (!known.has(name)) {
-        throw new Error(`Unknown derived SQLite index: ${JSON.stringify(name)}`)
-      }
-    }
-  }
-  const forceNames = new Set(options?.names ?? [])
-  const ownTx = !sqlite.inTransaction
-  if (ownTx) sqlite.exec("BEGIN IMMEDIATE")
-  try {
-    const result = reconcileDerivedIndexesInTransaction(sqlite, { definitions, forceNames })
-    if (ownTx) sqlite.exec("COMMIT")
-    return result
-  } catch (error) {
-    if (ownTx && sqlite.inTransaction) {
-      try {
-        sqlite.exec("ROLLBACK")
-      } catch {
-        // preserve primary failure
-      }
-    }
-    throw error
-  }
 }

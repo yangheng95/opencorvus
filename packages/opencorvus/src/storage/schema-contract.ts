@@ -1,6 +1,23 @@
 import { queryAllFinalized } from "./sqlite-statement"
 import type { Database as BunDatabase } from "bun:sqlite"
 
+export class SchemaMigrationError extends Error {
+  override readonly name = "SchemaMigrationError"
+  constructor(
+    readonly code:
+      | "DATA_INTEGRITY_ERROR"
+      | "SCHEMA_VERSION_AHEAD"
+      | "SCHEMA_BASELINE_REQUIRED"
+      | "SCHEMA_MIGRATION_REQUIRED"
+      | "SCHEMA_MIGRATION_FAILED",
+    message: string,
+    readonly backupPath?: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
+  }
+}
+
 export type SchemaObjectShape = Map<string, string>
 
 export type SchemaObject = {
@@ -15,7 +32,7 @@ export function readSchemaObjects(sqlite: BunDatabase): SchemaObject[] {
     sqlite,
     `
     SELECT type, name, tbl_name AS table_name, sql
-    FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name
+    FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name
   `,
   )
 }
@@ -28,10 +45,7 @@ const objectKey = (object: SchemaObject) => `${object.type}:${object.name}`
 
 export function schemaObjectShapeFromObjects(objects: readonly SchemaObject[]): SchemaObjectShape {
   return new Map(
-    objects.map((row) => [
-      objectKey(row),
-      `${row.table_name}:${row.sql === null ? "<implicit>" : row.sql.trim()}`,
-    ]),
+    objects.map((row) => [objectKey(row), `${row.table_name}:${row.sql === null ? "<implicit>" : row.sql.trim()}`]),
   )
 }
 
@@ -104,6 +118,7 @@ function declarativeObjects(objects: readonly SchemaObject[]) {
 export function reconcileDeclarativeSchemaObjects(
   sqlite: BunDatabase,
   expectedObjects: readonly SchemaObject[],
+  rebuild?: () => void,
 ): { reconciled: string[] } {
   const expected = declarativeObjects(expectedObjects)
   const actual = declarativeObjects(readSchemaObjects(sqlite))
@@ -117,7 +132,7 @@ export function reconcileDeclarativeSchemaObjects(
   for (const key of expected.keys()) {
     if (!actual.has(key)) changed.add(key)
   }
-  if (changed.size === 0) return { reconciled: [] }
+  if (!rebuild && changed.size === 0) return { reconciled: [] }
   if (!sqlite.inTransaction) throw new Error("Schema reconciliation requires an active SQLite transaction.")
 
   // DROP VIEW also removes its INSTEAD OF triggers, including unchanged ones.
@@ -126,6 +141,7 @@ export function reconcileDeclarativeSchemaObjects(
   }
   const affected = (object: SchemaObject) => changed.has(objectKey(object))
   dropIndexesViewsAndTriggers(sqlite, [...actual.values()].filter(affected))
+  rebuild?.()
   createIndexesViewsAndTriggers(sqlite, [...expected.values()].filter(affected))
   return { reconciled: [...changed].sort() }
 }

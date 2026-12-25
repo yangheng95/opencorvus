@@ -1,4 +1,6 @@
-import { sqliteTable, text, integer, real, index, primaryKey } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+import { ProviderUsageEventTable } from "../usage/usage.sql"
+import { uniqueIndex, sqliteTable, text, integer, real, index, primaryKey } from "drizzle-orm/sqlite-core"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
@@ -104,15 +106,29 @@ export const RsiUsageLinkTable = sqliteTable("rsi_usage_link", {
   micro: integer(),
 })
 
-export const RsiBudgetResolutionTable = sqliteTable("rsi_budget_resolution", {
-  id: text().primaryKey().notNull(),
-  call_id: text().notNull(),
-  scope_key: text().notNull(),
-  kind: text().$type<"settle_uncertain" | "acknowledge_overrun">().notNull(),
-  resolved_micro: integer(),
-  reason: text().notNull(),
-  actor: text().notNull(),
-  created_ms: integer().notNull(),
+export const RsiBudgetResolutionTable = sqliteTable(
+  "rsi_budget_resolution",
+  {
+    id: text().primaryKey().notNull(),
+    call_id: text().notNull(),
+    scope_key: text().notNull(),
+    kind: text().$type<"settle_uncertain" | "acknowledge_overrun">().notNull(),
+    resolved_micro: integer(),
+    priced_usage_id: text().references(() => ProviderUsageEventTable.id),
+    reason: text().notNull(),
+    actor: text().notNull(),
+    created_ms: integer().notNull(),
+  },
+  (table) => [
+    uniqueIndex("rsi_resolution_usage")
+      .on(table.priced_usage_id)
+      .where(sql`${table.priced_usage_id} IS NOT NULL`),
+  ],
+)
+
+export const RsiConversationRevisionTable = sqliteTable("rsi_conversation_revision", {
+  correlation_id: text().primaryKey().notNull(),
+  revision: integer().notNull(),
 })
 
 export const RsiRuntimeHealthEventTable = sqliteTable("rsi_runtime_health_event", {

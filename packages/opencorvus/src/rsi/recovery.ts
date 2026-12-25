@@ -31,7 +31,8 @@ export namespace RsiRecovery {
         const queued = await withRsiLease("recover", key, async (fence) => {
           const pending = Database.immediateTransaction((db) => {
             assertControlLeaseInTransaction(db, fence)
-            if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`)) return []
+            if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`))
+              return []
             const pending: Operation[] = []
             const now = Date.now()
             const reviewExpiry = Store.reconcileStagedReview(db, key, now)
@@ -48,8 +49,20 @@ export namespace RsiRecovery {
               .all()) {
               const targetID = "rsi:operation:" + op.id
               const owner = activeControlLeaseInTransaction(db, "lifecycle", targetID, Date.now())
+              const evidence = op.result?.owner as RuntimeProcessOccurrenceInfo | undefined
+              // A preflight directory names the operation, not the attempt.
+              // Do not replace a live attempt's ownership on lease expiry.
+              if (
+                !owner &&
+                op.request.mode === "qualify" &&
+                evidence &&
+                op.result?.settledAttempt !== op.attempt &&
+                observeRuntimeProcessOccurrence(evidence) !== "dead_or_reused"
+              ) {
+                wakeAt(now + daemonLimits.maintenanceRetryMs)
+                continue
+              }
               if (owner) {
-                const evidence = op.result?.owner as RuntimeProcessOccurrenceInfo | undefined
                 if (
                   !evidence ||
                   evidence.occurrenceID !== owner.lease.owner_occurrence_id ||
@@ -93,7 +106,12 @@ export namespace RsiRecovery {
                 const exhausted = interrupted.some((row) => row.attempt >= KernelLimits.maxAttempts)
                 for (const row of interrupted) {
                   const costMicro = Ledger.totals(db, { runID: row.id }).cost
-                  EvaluationPlan.recordAttempt(db, row.id, { result: "infra", reason: "operation_interrupted" }, costMicro)
+                  EvaluationPlan.recordAttempt(
+                    db,
+                    row.id,
+                    { result: "infra", reason: "operation_interrupted" },
+                    costMicro,
+                  )
                   if (!exhausted && !bill.blocking) EvaluationPlan.retry(db, plan.id, row)
                 }
                 if (!exhausted && !bill.blocking) {
@@ -135,15 +153,20 @@ export namespace RsiRecovery {
           })
           // Run Git ref enumeration and batched deletion outside SQLite's write lock
           // while keeping the scope's recovery fence active.
-          const candidateRefs = listCandidateReferences(repo_path)
-          if (candidateRefs.length) {
-            const orphan = Database.transaction((db) => {
-              assertControlLeaseInTransaction(db, fence)
-              if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`))
-                return []
-              return findUnretainedCandidateReferences(db, key, candidateRefs)
-            })
-            deleteCandidateReferences(repo_path, orphan)
+          try {
+            const candidateRefs = listCandidateReferences(repo_path)
+            if (candidateRefs.length) {
+              const orphan = Database.transaction((db) => {
+                assertControlLeaseInTransaction(db, fence)
+                if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`))
+                  return []
+                return findUnretainedCandidateReferences(db, key, candidateRefs)
+              })
+              deleteCandidateReferences(repo_path, orphan)
+            }
+          } catch (error) {
+            failures.push({ scopeKey: key, error })
+            wakeAt(Date.now() + daemonLimits.maintenanceRetryMs)
           }
           return pending
         })
