@@ -309,6 +309,7 @@ export type BrowserExtensionStatus = {
   installed: boolean
   nativeRemoteDebugging: BrowserNativeRemoteDebuggingStatus
   paused: boolean
+  portSync: "pending" | "synced" | "mismatch" | "superseded" | "failed" | "not_installed" | "unpaired"
   relayUrl: string
   storeUrl: string | null
   tabCount: number
@@ -21024,9 +21025,9 @@ export type GlobalComposerReferencesResponses = {
         locations?: Array<string>
         message: string
         path: string
-        scanScope?: "project" | "global"
+        scanScope?: "project" | "global" | "remote"
         skillName?: string
-        sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
+        sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote" | "external"
       }>
       skills: Array<{
         description: string
@@ -35016,9 +35017,9 @@ export type SkillIssuesResponses = {
     locations?: Array<string>
     message: string
     path: string
-    scanScope?: "project" | "global"
+    scanScope?: "project" | "global" | "remote"
     skillName?: string
-    sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
+    sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote" | "external"
   }>
 }
 

@@ -151,13 +151,13 @@
 
 ---
 
-## 提交台账（按实施波次实时更新）
+## 提交台账（已完成）
 
 | 波次 | 范围 | 提交哈希 | 验证摘要 |
 |---|---|---|---|
-| Master Plan | 第 12 轮方案与规格索引 | _待写入_ | `check:architecture-index` |
-| Wave 67 | Slice AO：存储 P0/P1、OCV2 v27、RSI、零 `any` 与 4 项零环拆分 | _待实施_ | — |
-| Wave 68 | Slice AP：Provider/CUA/CDP/扩展/沙箱/Shell/权限/技能与 6 项零环拆分 | _待实施_ | — |
-| Wave 69 | Slice AQ：核心并发中枢与 7 项 >1.5K 零环拆分 | _待实施_ | — |
-| Wave 70 | Slice AR：Rust 壳/监管器、非 Overlay 包、脚本、官网与架构文档 | _待实施_ | — |
-| Wave 71 | OpenAPI/SDK 同步、全量 `HEAD` 门禁、双语官网有头视觉验收与推送 | _待实施_ | — |
+| Master Plan | 第 12 轮方案与规格索引 | `1223162e4` | `check:architecture-index`（21 篇）PASS |
+| Wave 67 | Slice AO：存储 2×P0 + P1、前向 OCV2 v27、RSI Wave 1/2、零 `any` 与 4 项零环拆分（53 文件） | `e99581971` | `tsc --noEmit`、`check:database-migrations`（OCV2 v27 / 27 步 / 114 Drizzle 映射）、`check:module-topology`（0/0/0 环）、`check:dead-code`（0）、`opencorvus/src` 0 `any`、285 项聚焦单测全过 |
+| Wave 68 | Slice AP：Provider/CUA/原生 CDP/扩展/沙箱/持久 Shell/权限/技能警告与 6 项零环拆分（50 文件） | `1b164dade` | `tsc --noEmit`、`check:module-topology`（1,928 模块，0/0/0 环，11/11 干净导入）、`check:dead-code`（0）、16/16 聚焦单测（含默认 Windows 受限令牌沙箱 `background-command-receipt` `71/71`）全过 |
+| Wave 69 | Slice AQ：核心运行时并发中枢 11×P1 + 6×P2 与 7 项 >1.5K 单体零环拆分（58 文件） | `bebd10f41` | `tsc --noEmit`、`check:module-topology`（1,938 模块，0/0/0 环，11/11 干净导入）、`check:dead-code`（0）、268/268 导出保真、21/21 聚焦单测（208+ 用例）全过 |
+| Wave 70 | Slice AR：Rust 双 crate 加固与测试拆离、非 Overlay 包/根脚本全量零 `any`、基准契约、官网对比度与双语 CLI 文档、架构文档同步（68 文件） | `f68cfc55e` | `cargo fmt --check`/`check`/`test`（`130 + 13` 全过）、`util`(236)/`channel-runtime`(198)/`transport-protocol`(107)/`sdk/js`(11)/根脚本(12) 全过、`astro check` 0 错误、6 树 AST 0 `any` / 0 压制 |
+| Wave 71 | OpenAPI & SDK 再生（WHATWG SSE + 生成模板 0 `any`）、架构图胶囊 CSS 视觉修复、全量 `HEAD` 门禁、双语有头官网 8 截图视觉复核、法证核查与推送 | _当前提交_ | `sdk/js` `250/250` PASS、全仓 11 树 3,092 文件 `0` 显式 `any` / `0` 压制、Astro 构建 394 页 + 有头 Chromium 中英文视觉复核（`TOTAL_ERRORS=0`）+ 全量 `HEAD` 门禁与 `.husky/pre-push` 推送 |

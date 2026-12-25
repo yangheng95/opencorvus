@@ -1146,6 +1146,18 @@
           "paused": {
             "type": "boolean"
           },
+          "portSync": {
+            "enum": [
+              "pending",
+              "synced",
+              "mismatch",
+              "superseded",
+              "failed",
+              "not_installed",
+              "unpaired"
+            ],
+            "type": "string"
+          },
           "relayUrl": {
             "type": "string"
           },
@@ -1218,6 +1230,7 @@
         },
         "required": [
           "installed",
+          "portSync",
           "installDir",
           "extensionVersion",
           "connected",
@@ -21273,8 +21286,8 @@
               "chunkTimeout": {
                 "anyOf": [
                   {
-                    "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -21294,8 +21307,8 @@
               "headerTimeout": {
                 "anyOf": [
                   {
-                    "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   {
@@ -68113,7 +68126,8 @@
                               "scanScope": {
                                 "enum": [
                                   "project",
-                                  "global"
+                                  "global",
+                                  "remote"
                                 ],
                                 "type": "string"
                               },
@@ -68125,7 +68139,8 @@
                                   "opencorvus",
                                   "configured",
                                   "configured_not_dir",
-                                  "remote"
+                                  "remote",
+                                  "external"
                                 ],
                                 "type": "string"
                               }
@@ -109261,7 +109276,8 @@
                       "scanScope": {
                         "enum": [
                           "project",
-                          "global"
+                          "global",
+                          "remote"
                         ],
                         "type": "string"
                       },
@@ -109273,7 +109289,8 @@
                           "opencorvus",
                           "configured",
                           "configured_not_dir",
-                          "remote"
+                          "remote",
+                          "external"
                         ],
                         "type": "string"
                       }

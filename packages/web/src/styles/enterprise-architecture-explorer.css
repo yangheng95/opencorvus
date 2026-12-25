@@ -311,6 +311,7 @@
 .oc-arch-flow-card {
   position: relative;
   display: grid;
+  align-content: start;
   gap: 0.35rem;
   min-height: 5.8rem;
   padding: 0.65rem;
@@ -362,6 +363,8 @@
 
 .oc-arch-layer-tag {
   display: inline-flex;
+  align-items: center;
+  align-self: start;
   width: max-content;
   max-width: 100%;
   border: 1px solid color-mix(in srgb, var(--domain-color, var(--oc-control)) 40%, var(--oc-line));
@@ -371,6 +374,7 @@
   color: color-mix(in srgb, var(--domain-color, var(--oc-control)) 80%, black);
   font-size: 0.68rem;
   font-weight: 800;
+  line-height: 1.2;
 }
 
 .oc-arch-domain-card h3 {

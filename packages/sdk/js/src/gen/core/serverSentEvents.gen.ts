@@ -186,20 +186,15 @@ export function createSseClient<TData = unknown>({
               let eventName: string | undefined
 
               for (const line of lines) {
-                if (line.startsWith("data:")) {
-                  dataLines.push(line.replace(/^data:\s*/, ""))
-                } else if (line.startsWith("event:")) {
-                  eventName = line.replace(/^event:\s*/, "")
-                } else if (line.startsWith("id:")) {
-                  lastEventId = line.replace(/^id:\s*/, "")
-                } else if (line.startsWith("retry:")) {
-                  const parsed = Number.parseInt(line.replace(/^retry:\s*/, ""), 10)
-                  if (!Number.isNaN(parsed)) {
-                    retryDelay = parsed
-                  }
-                }
+                const colon = line.indexOf(":")
+                const field = colon < 0 ? line : line.slice(0, colon)
+                const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
+                if (field === "data") dataLines.push(value)
+                else if (field === "event") eventName = value
+                else if (field === "id" && !value.includes("\0")) lastEventId = value
+                else if (field === "retry" && /^[0-9]+$/.test(value)) retryDelay = Number(value)
               }
-
+              if (dataLines.length === 0) continue
               let data: unknown
               let parsedJson = false
 
@@ -230,9 +225,7 @@ export function createSseClient<TData = unknown>({
                 retry: retryDelay,
               })
 
-              if (dataLines.length) {
-                yield data as any
-              }
+              yield data as TData extends Record<string, unknown> ? TData[keyof TData] : TData
             }
           }
         } finally {

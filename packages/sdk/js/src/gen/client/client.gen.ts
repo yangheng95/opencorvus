@@ -15,7 +15,7 @@ import {
 } from "./utils.gen.js"
 
 type ReqInit = Omit<RequestInit, "body" | "headers"> & {
-  body?: any
+  body?: RequestInit["body"]
   headers: ReturnType<typeof mergeHeaders>
 }
 
@@ -70,7 +70,7 @@ export const createClient = (config: Config = {}): Client => {
     return { opts: resolvedOpts, url }
   }
 
-  const request: Client["request"] = async (options) => {
+  const request = (async (options: RequestOptions) => {
     const throwOnError = options.throwOnError ?? _config.throwOnError
     const responseStyle = options.responseStyle ?? _config.responseStyle
 
@@ -82,7 +82,7 @@ export const createClient = (config: Config = {}): Client => {
       const requestInit: ReqInit = {
         redirect: "follow",
         ...opts,
-        body: getValidRequestBody(opts),
+        body: getValidRequestBody(opts) as RequestInit["body"],
       }
 
       request = new Request(url, requestInit)
@@ -115,7 +115,7 @@ export const createClient = (config: Config = {}): Client => {
           (opts.parseAs === "auto" ? getParseAs(response.headers.get("Content-Type")) : opts.parseAs) ?? "json"
 
         if (response.status === 204 || response.headers.get("Content-Length") === "0") {
-          let emptyData: any
+          let emptyData: unknown
           switch (parseAs) {
             case "arrayBuffer":
             case "blob":
@@ -141,7 +141,7 @@ export const createClient = (config: Config = {}): Client => {
               }
         }
 
-        let data: any
+        let data: unknown
         switch (parseAs) {
           case "arrayBuffer":
           case "blob":
@@ -217,7 +217,7 @@ export const createClient = (config: Config = {}): Client => {
             response,
           }
     }
-  }
+  }) as Client["request"]
 
   const makeMethodFn = (method: Uppercase<HttpMethod>) => (options: RequestOptions) => request({ ...options, method })
 
