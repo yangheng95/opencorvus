@@ -65,6 +65,7 @@ import {
   safeToolProgress,
   projectToolPartInTransaction,
 } from "./tool-part-facts"
+import { ArtifactSpace } from "@/artifact-space"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { completedToolExecutionResult } from "./tool-outcome-facts"
 import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
@@ -1027,6 +1028,7 @@ export namespace Session {
           current.timeCreated,
         )
         SessionRolloutMemory.invalidateConversation(db, input.sessionID)
+        ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
         const removed = db
           .delete(MessageTable)
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
@@ -1066,10 +1068,20 @@ export namespace Session {
         if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
         const removed = db.delete(PartTable)
           .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
-          .returning({ type: sql<string>`json_extract(${PartTable.data}, '$.type')` })
+          .returning({
+            type: sql<string>`json_extract(${PartTable.data}, '$.type')`,
+            url: sql<string | null>`json_extract(${PartTable.data}, '$.url')`,
+          })
           .get()
         const partType = removed?.type
         if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
+        if (partType === "file") {
+          ArtifactSpace.removeSessionFilePartInTransaction(db, {
+            messageID: input.messageID,
+            partID: input.partID,
+            url: removed.url,
+          })
+        }
         SessionRolloutMemory.invalidateConversation(db, input.sessionID)
         Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
           sessionID: input.sessionID,

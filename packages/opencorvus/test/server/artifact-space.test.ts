@@ -304,3 +304,84 @@ test("Space task_resource locator round-trips real snapshot bytes via POST /task
   expect(await readResp.text()).toBe(csvText)
   expect(readResp.headers.get("etag")).toBe(`"sha256:${publication.artifacts[0]!.sha256}"`)
 })
+
+test("Physical DELETE /session/:sessionID emits space.artifact-changed removed SSE and 404s deleted entry", async () => {
+  await using project = await memoryProject("space-http-delete-sse")
+  const published = await publishInProject(project.path, "Ephemeral Chat Session", {
+    schemaVersion: "1",
+    renderer: "document@1",
+    title: "Temporary Memo",
+    markdown: "# Temporary",
+  })
+
+  const beforeGet = await runOutsideInstanceContext(() =>
+    Server.App().request(`/space/artifacts/${encodeURIComponent(published.entryID)}`),
+  )
+  expect(beforeGet.status).toBe(200)
+
+  const abort = new AbortController()
+  const sseResp = await runOutsideInstanceContext(() =>
+    Server.App().request("/work-ledger/events", { signal: abort.signal }),
+  )
+  expect(sseResp.status).toBe(200)
+  const reader = sseResp.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  const events: Array<{ type: string; action?: string }> = []
+
+  const readUntil = async (predicate: () => boolean, timeoutMs = 4000) => {
+    const deadline = Date.now() + timeoutMs
+    while (!predicate() && Date.now() < deadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<{ done: true; value: undefined }>((resolve) =>
+          setTimeout(() => resolve({ done: true, value: undefined }), 150),
+        ),
+      ])
+      if (next.done || !next.value) continue
+      buffer += decoder.decode(next.value, { stream: true })
+      const chunks = buffer.split("\n\n")
+      buffer = chunks.pop() ?? ""
+      for (const chunk of chunks) {
+        const line = chunk
+          .split("\n")
+          .find((entry) => entry.startsWith("data:"))
+        if (!line) continue
+        events.push(JSON.parse(line.slice(5).trim()))
+      }
+    }
+  }
+
+  try {
+    await readUntil(() => events.some((event) => event.type === "work-ledger.connected"))
+
+    const delResp = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${encodeURIComponent(published.sessionID)}`, {
+        method: "DELETE",
+        headers: { "x-opencorvus-directory": project.path },
+      }),
+    )
+    expect(delResp.status).toBe(200)
+
+    await readUntil(() =>
+      events.some((event) => event.type === "space.artifact-changed" && event.action === "removed"),
+    )
+    expect(
+      events.some((event) => event.type === "space.artifact-changed" && event.action === "removed"),
+    ).toBe(true)
+
+    const afterGet = await runOutsideInstanceContext(() =>
+      Server.App().request(`/space/artifacts/${encodeURIComponent(published.entryID)}`),
+    )
+    expect(afterGet.status).toBe(404)
+
+    const afterList = await runOutsideInstanceContext(() =>
+      Server.App().request(`/space/artifacts?directory=${encodeURIComponent(project.path)}`),
+    )
+    expect(afterList.status).toBe(200)
+    expect(ArtifactSpacePage.parse(await afterList.json()).items).toEqual([])
+  } finally {
+    abort.abort()
+    await reader.cancel().catch(() => undefined)
+  }
+})

@@ -54,6 +54,7 @@ type RawJoinedRow = {
   category: ArtifactSpaceCategory
   renderer_or_mime: string
   title: string
+  sort_name: string
   subtitle: string | null
   byte_size: number | null
   cover_url: string | null
@@ -64,6 +65,10 @@ type RawJoinedRow = {
   time_updated: number
   time_pinned: number | null
   live_archived: number | null
+}
+
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (ch) => ch.toLowerCase())
 }
 
 function normalizeDirectoryKey(directory: string): string {
@@ -130,6 +135,7 @@ const BASE_SELECT_SQL = sql`
     e.category,
     e.renderer_or_mime,
     e.title,
+    lower(e.title) AS sort_name,
     e.subtitle,
     e.byte_size,
     e.cover_url,
@@ -170,7 +176,7 @@ function buildSearchCondition(searchRaw?: string) {
   const cleaned = sanitizeConversationSearchText(searchRaw ?? "").trim()
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
-  const likePattern = `%${cleaned.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`
+  const likePattern = `%${asciiLower(cleaned).replace(/[\\%_]/g, "\\$&")}%`
   if (phrases.length > 0) {
     const ftsQuery = phrases.join(" ")
     return sql`AND (
@@ -329,7 +335,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
       const cID = input.cursor.id
       const isPinnedExpr = sql`(CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END)`
       if (sort === "name") {
-        const cName = (input.cursor.name ?? "").toLowerCase()
+        const cName = asciiLower(input.cursor.name ?? "")
         cursorCond = sql`AND (
           ${isPinnedExpr} < ${cPinned}
           OR (${isPinnedExpr} = ${cPinned} AND lower(e.title) > ${cName})
@@ -371,13 +377,14 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const hasMore = rawRows.length > limit
     const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows
     const items = pageRows.map(mapRowToItem)
+    const lastRow = pageRows[pageRows.length - 1]
     const last = items[items.length - 1]
     const nextCursor: ArtifactSpaceCursor | null =
-      hasMore && last
+      hasMore && last && lastRow
         ? {
             pinned: last.pinned,
             time: sort === "updated" ? last.timeUpdated : last.timeCreated,
-            ...(sort === "name" ? { name: last.title.toLowerCase() } : {}),
+            ...(sort === "name" ? { name: lastRow.sort_name } : {}),
             id: last.id,
           }
         : null

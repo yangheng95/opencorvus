@@ -19,7 +19,7 @@ import {
   setArtifactSpacePin,
   setPendingArtifactSpaceIntent,
 } from "../services/artifact-space"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { replaceWorkspaceLocation } from "../services/workspace-location"
 import { projectDirectoryLabel } from "../utils/project-directory"
@@ -187,8 +187,13 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
     const seq = ++fetchSequence
     if (!preserveItems) setLoading(true)
     setError(null)
+    const baseParams = queryParams()
+    const requestParams =
+      preserveItems && items().length > baseParams.limit
+        ? { ...baseParams, limit: Math.min(100, items().length) }
+        : baseParams
     try {
-      const page = await listArtifactSpace(queryParams(), { authority, signal: controller.signal })
+      const page = await listArtifactSpace(requestParams, { authority, signal: controller.signal })
       if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return
       setItems(page.items)
       setFacets(page.facets)
@@ -196,7 +201,38 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
       const currentSelected = selectedID()
       if (currentSelected) {
         const refreshed = page.items.find((entry) => entry.id === currentSelected)
-        if (refreshed) setDirectSelectedItem(refreshed)
+        if (refreshed) {
+          setDirectSelectedItem(refreshed)
+        } else {
+          void getArtifactSpaceEntry(currentSelected, { authority, signal: controller.signal })
+            .then((entry) => {
+              if (
+                disposed ||
+                seq !== fetchSequence ||
+                !isApiAuthorityCurrent(authority) ||
+                selectedID() !== currentSelected
+              ) {
+                return
+              }
+              setDirectSelectedItem(entry)
+            })
+            .catch((cause) => {
+              if (
+                disposed ||
+                seq !== fetchSequence ||
+                !isApiAuthorityCurrent(authority) ||
+                selectedID() !== currentSelected
+              ) {
+                return
+              }
+              if (cause instanceof DOMException && cause.name === "AbortError") return
+              if (cause instanceof ApiError && cause.status === 404) {
+                setSelectedID(null)
+                setDirectSelectedItem(null)
+                setInspectorExpanded(false)
+              }
+            })
+        }
       }
     } catch (cause) {
       if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return

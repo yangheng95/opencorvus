@@ -3,6 +3,7 @@ import { joinAll } from "@/util/queue"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import fs from "node:fs/promises"
+import { emitArtifactSpaceChangedAfterCommit } from "@/artifact-space/events"
 import { Bus } from "@/bus"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { PermissionAuthority } from "@/permission/authority"
@@ -121,6 +122,11 @@ function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task: TaskR
     },
     { projectID: project.id, directory: Filesystem.resolve(project.directory) },
   )
+  emitArtifactSpaceChangedAfterCommit({
+    projectID: project.id,
+    directory: Filesystem.resolve(project.directory),
+    action: "removed",
+  })
 }
 
 function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, sessionID: string): void {
@@ -147,6 +153,11 @@ function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, sessionI
 }
 
 function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
+  emitArtifactSpaceChangedAfterCommit({
+    projectID: session.projectID,
+    directory: session.directory,
+    action: "removed",
+  })
   const parentID = session.parentID
   if (parentID) {
     const parent = db.select({ directory: SessionTable.directory }).from(SessionTable)

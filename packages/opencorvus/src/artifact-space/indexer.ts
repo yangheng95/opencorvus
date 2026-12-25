@@ -657,3 +657,46 @@ export function syncEngineArtifactInTransaction(
     }
   }
 }
+
+export function removeSessionFilePartInTransaction(
+  db: Database.TxOrDb,
+  input: { messageID: string; partID: string; url?: string | null },
+): void {
+  const trimmedUrl = typeof input.url === "string" ? input.url.trim() : ""
+  if (!trimmedUrl) return
+  const entryID = sessionFileSpaceEntryID(input.messageID, `${input.partID}:${trimmedUrl}`)
+  const removed = db
+    .delete(ArtifactSpaceEntryTable)
+    .where(eq(ArtifactSpaceEntryTable.id, entryID))
+    .returning({
+      id: ArtifactSpaceEntryTable.id,
+      projectID: ArtifactSpaceEntryTable.project_id,
+      directory: ArtifactSpaceEntryTable.directory,
+    })
+    .get()
+  if (!removed) return
+  emitArtifactSpaceChangedAfterCommit({
+    projectID: removed.projectID,
+    directory: removed.directory,
+    entryID: removed.id,
+    action: "removed",
+  })
+}
+
+export function notifyRemovedForMessageInTransaction(db: Database.TxOrDb, messageID: string): void {
+  const existing = db
+    .select({
+      projectID: ArtifactSpaceEntryTable.project_id,
+      directory: ArtifactSpaceEntryTable.directory,
+    })
+    .from(ArtifactSpaceEntryTable)
+    .where(eq(ArtifactSpaceEntryTable.message_id, messageID))
+    .limit(1)
+    .get()
+  if (!existing) return
+  emitArtifactSpaceChangedAfterCommit({
+    projectID: existing.projectID,
+    directory: existing.directory,
+    action: "removed",
+  })
+}
