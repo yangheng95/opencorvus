@@ -14,12 +14,22 @@ import { showComposerMessage, SUPPORTED_COMPOSER_FILE_ACCEPT } from "./ChatCompo
 interface ComposerAttachmentLoadersProps {
   draftTarget?: string
   disabled: boolean
+  attachmentsDisabled: boolean
+  goalDisabled?: boolean
+  referencesDisabled: boolean
+  referencesReadOnly: boolean
+  referenceCount: number
+  referenceContextLabel?: string
+  referenceActivePackageName?: string
+  anchorRef?: (element: HTMLDivElement) => void
+  triggerRef?: (element: HTMLButtonElement) => void
   parallelism: number | null
   unattended: boolean | null
   runControlBusy: boolean
   parallelismFailure?: { cause: unknown }
   onFiles: (files: readonly File[]) => void | Promise<void>
   onFolder: () => void | Promise<void>
+  onOpenReferences: () => void
   onParallelismChange: (value: number) => void
   onUnattendedChange: (enabled: boolean) => void
   onGoal?: () => void
@@ -28,10 +38,17 @@ interface ComposerAttachmentLoadersProps {
 export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.Element {
   let fileInputRef: HTMLInputElement | undefined
   let parallelismThumb: HTMLElement | undefined
-  let pendingGoalAfterClose: (() => void) | undefined
+  let pendingActionAfterClose: (() => void) | undefined
   const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
   const [parallelismDraft, setParallelismDraft] = createSignal(props.parallelism ?? 1)
   const [otherDrafts, setOtherDrafts] = createSignal<ComposerDraftRevision[]>([])
+  const referenceCountText = () => new Intl.NumberFormat(localeTag()).format(props.referenceCount)
+  const referenceReadOnlyBadge = () => props.referenceActivePackageName || props.referenceContextLabel
+  const referenceMenuTitle = () => {
+    if (!props.referencesReadOnly) return t("chat.references.trigger")
+    const badge = referenceReadOnlyBadge()
+    return badge ? `${t("chat.references.trigger")} — ${badge}` : t("chat.references.view")
+  }
 
   async function takeDraft(draft: ComposerDraftRevision) {
     const target = props.draftTarget
@@ -55,12 +72,12 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
   }
 
   function openFilePicker(): void {
-    if (props.disabled) return
+    if (props.attachmentsDisabled) return
     fileInputRef?.click()
   }
 
   function openFolderPicker(): void {
-    if (props.disabled || !canPickFolder) return
+    if (props.attachmentsDisabled || !canPickFolder) return
     void props.onFolder()
   }
 
@@ -73,7 +90,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
   }
 
   return (
-    <div class="composer-attachment-loaders" data-ui="composer-attachment-loaders">
+    <div ref={props.anchorRef} class="composer-attachment-loaders" data-ui="composer-attachment-loaders">
       <input
         ref={fileInputRef}
         class="composer-attachment-input"
@@ -81,7 +98,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
         type="file"
         multiple
         accept={SUPPORTED_COMPOSER_FILE_ACCEPT}
-        disabled={props.disabled}
+        disabled={props.attachmentsDisabled}
         tabIndex={-1}
         aria-hidden="true"
         onChange={handleFileSelection}
@@ -91,12 +108,13 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
         gutter={6}
         fitViewport
         onOpenChange={(open) => {
-          if (open) pendingGoalAfterClose = undefined
+          if (open) pendingActionAfterClose = undefined
           setOtherDrafts(open && props.draftTarget ? otherLauncherDrafts(props.draftTarget) : [])
         }}
       >
         <DropdownMenu.Trigger
           as={Button}
+          ref={props.triggerRef}
           variant="ghost"
           size="icon"
           tone="neutral"
@@ -113,11 +131,11 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
           <DropdownMenu.Content
             class="composer-attachment-menu"
             onCloseAutoFocus={(event) => {
-              const openGoal = pendingGoalAfterClose
-              if (!openGoal) return
-              pendingGoalAfterClose = undefined
+              const action = pendingActionAfterClose
+              if (!action) return
+              pendingActionAfterClose = undefined
               event.preventDefault()
-              openGoal()
+              action()
             }}
           >
             <DropdownMenu.Item
@@ -125,6 +143,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
               type="button"
               class="composer-attachment-menu-item"
               data-ui="composer-file-loader-trigger"
+              disabled={props.attachmentsDisabled}
               onSelect={openFilePicker}
             >
               <Icon name="attach" size="medium" />
@@ -135,7 +154,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
               type="button"
               class="composer-attachment-menu-item"
               data-ui="composer-folder-loader-trigger"
-              disabled={props.disabled || !canPickFolder}
+              disabled={props.attachmentsDisabled || !canPickFolder}
               title={canPickFolder ? undefined : t("chat.attachment_loader.folder_desktop_hint")}
               onSelect={openFolderPicker}
             >
@@ -145,6 +164,36 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                   canPickFolder ? "chat.attachment_loader.folder_title" : "chat.attachment_loader.folder_desktop_title",
                 )}
               </span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              as="button"
+              type="button"
+              class="composer-attachment-menu-item composer-attachment-menu-item--command"
+              data-ui={props.referencesReadOnly ? "composer-reference-view-trigger" : "composer-reference-select-trigger"}
+              aria-haspopup="dialog"
+              disabled={props.referencesDisabled}
+              title={referenceMenuTitle()}
+              onSelect={() => {
+                pendingActionAfterClose = props.onOpenReferences
+              }}
+            >
+              <Icon
+                name={props.referencesReadOnly && props.referenceActivePackageName ? "expert-squad" : "expert-squad-catalog"}
+                size="medium"
+              />
+              <span>{t("chat.references.trigger")}</span>
+              <Show
+                when={!props.referencesReadOnly}
+                fallback={
+                  <Show when={referenceReadOnlyBadge()}>
+                    {(badge) => <span class="composer-reference-menu-context">{badge()}</span>}
+                  </Show>
+                }
+              >
+                <Show when={props.referenceCount > 0}>
+                  <span class="composer-reference-menu-count">{referenceCountText()}</span>
+                </Show>
+              </Show>
             </DropdownMenu.Item>
             <Show when={otherDrafts().length > 0 && props.draftTarget}>
               <DropdownMenu.Sub gutter={6}>
@@ -179,8 +228,9 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                     type="button"
                     class="composer-attachment-menu-item composer-attachment-menu-item--command"
                     data-ui="composer-goal-trigger"
+                    disabled={props.goalDisabled}
                     onSelect={() => {
-                      pendingGoalAfterClose = openGoal()
+                      pendingActionAfterClose = openGoal()
                     }}
                   >
                     <Icon name="goals" size="medium" />

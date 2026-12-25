@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [将 Skills & Squads（技能与专家团）移入输入框 `+` 菜单方案](records/2026-12/2026-12-26-composer-references-in-plus-menu.md)
 - [推理强度（Reasoning Effort / `variant`）全链路补齐方案](records/2026-12/2026-12-26-reasoning-effort-setting.md)
 - [Windows 启动即报 `WorkspaceLocationError`（过期 `workspaceTaskID` 持久指针自愈与同项目/删除清理）根因修复方案](records/2026-12/2026-12-25-stale-workspace-task-startup-recovery.md)
 - [OpenCorvus 0.3.11 正式版发布](records/2026-12/2026-12-25-release-0.3.11.md)

@@ -5,19 +5,10 @@
   gap: var(--ui-gap-md);
 }
 
-.composer-reference-selector {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-  max-width: calc(210px * var(--ui-scale));
-  flex: 0 1 auto;
-  align-items: center;
-}
-
 /* Borderless pill triggers in the compose-meta row: launch-mode selector,
-   reference/expert-squad selector, and authorization-mode control. One recipe,
-   so the trio cannot drift apart in height, padding or glyph tone. */
-:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button {
+   authorization-mode control, and reasoning selector. One recipe, so the
+   controls cannot drift apart in height, padding or glyph tone. */
+:is(.composer-launch-mode-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button {
   --oc-button-height: var(--composer-pill-height);
   --oc-button-padding-x: calc(8px * var(--ui-scale));
   --oc-button-gap: calc(5px * var(--ui-scale));
@@ -32,7 +23,7 @@
   border-radius: var(--oc-radius-pill);
 }
 
-:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button:is(:hover, :focus-visible) {
+:is(.composer-launch-mode-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--ui-list-hover-bg);
   --oc-button-border: 0 solid transparent;
 }
@@ -51,8 +42,7 @@
   --oc-button-color: var(--accent-fg);
 }
 
-.composer-reasoning-label,
-.composer-reference-trigger-label {
+.composer-reasoning-label {
   min-width: 0;
   overflow: hidden;
   font-size: var(--ui-font-body);
@@ -61,19 +51,39 @@
   white-space: nowrap;
 }
 
-.composer-reference-trigger-count {
+.composer-reference-menu-count {
   display: inline-flex;
   min-width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
   align-items: center;
   justify-content: center;
+  margin-inline-start: var(--ui-gap-lg);
   padding-inline: var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface-inset));
   color: var(--accent-fg);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;
   line-height: var(--ui-line-height-flat);
+}
+
+.composer-reference-menu-context {
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(120px * var(--ui-scale));
+  margin-inline-start: var(--ui-gap-lg);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-reference-popover {

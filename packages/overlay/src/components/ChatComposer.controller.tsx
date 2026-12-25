@@ -2,7 +2,6 @@ import { createSignal, createMemo, createEffect, onCleanup, onMount } from "soli
 import { useDisclosure } from "../solid/disclosure"
 import { settingsStore } from "../store/settings"
 import { t } from "../utils/i18n"
-import { type IconName } from "./ui/Icon"
 import {
   clampComposerTextareaHeight,
   composerTextareaResizeBounds,
@@ -63,7 +62,7 @@ export function createChatComposerController(props: ChatComposerProps) {
     // Moving the controls into the overflow panel destroys their popovers.
     // Keep the current anchor until dismissal, even during a transient resize.
     const folded = toolbarLayout() === "overflow"
-    const keepInline = !folded && (launchModes.open() || references.open() || permissions.open() || models.open() || reasoning.open())
+    const keepInline = !folded && (launchModes.open() || permissions.open() || models.open() || reasoning.open())
     const next = resolveComposerToolbarLayout(width, {
       conversationActive: Boolean(props.conversationActive),
       keepInline,
@@ -218,14 +217,6 @@ export function createChatComposerController(props: ChatComposerProps) {
     if (context.kind === "task") return t("work_ledger.kind.task")
     return t(context.productPillar === "work" ? "chat.composer_mode_work" : "chat.composer_mode_code")
   }
-  const toolbarContextIcon = (): IconName | undefined => {
-    if (!props.conversationActive) return undefined
-    const context = composerContext()
-    if (!context) return undefined
-    if (context.kind === "mission") return "mission"
-    if (context.kind === "task") return "tasks"
-    return context.productPillar === "work" ? "work" : "terminal"
-  }
 
   return {
     composer: {
@@ -246,7 +237,7 @@ export function createChatComposerController(props: ChatComposerProps) {
       textareaResizeBounds, currentTextareaResizeHeight, handleResizePointerDown, handleResizePointerMove,
       handleResizePointerEnd, handleResizeKeyDown, primaryAction, stopMode, stopLabel, stopDescription, sendDisabled,
       sendTitle, sendAriaLabel, sendLabel, launchModeOptions, selectedLaunchMode, activeLaunchModeOption,
-      pickLaunchMode, toolbarContextLabel, toolbarContextIcon,
+      pickLaunchMode, toolbarContextLabel,
     },
     refs: {
       get textareaRef() { return elements.textareaRef },

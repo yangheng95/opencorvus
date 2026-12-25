@@ -1,5 +1,5 @@
 import { draftPersistenceError, reportDraftFailure, retryDraftPersistence } from "../services/composer-draft"
-import { batch, For, Show } from "solid-js"
+import { batch, createMemo, createSignal, For, Show } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
 import { Tooltip } from "./ui/Tooltip"
@@ -57,10 +57,24 @@ export function ChatComposer(props: ChatComposerProps) {
       textareaResizeBounds, currentTextareaResizeHeight, handleResizePointerDown, handleResizePointerMove,
       handleResizePointerEnd, handleResizeKeyDown, primaryAction, stopMode, stopLabel, stopDescription, sendDisabled,
       sendTitle, sendAriaLabel, sendLabel, launchModeOptions, selectedLaunchMode, activeLaunchModeOption,
-      pickLaunchMode, toolbarContextLabel, toolbarContextIcon,
+      pickLaunchMode, toolbarContextLabel,
     },
     refs,
   }: ChatComposerController = createChatComposerController(props)
+  const [loaderAnchor, setLoaderAnchor] = createSignal<HTMLElement>()
+  const [loaderTrigger, setLoaderTrigger] = createSignal<HTMLButtonElement>()
+  const activeExpertSquadPackage = () =>
+    props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null
+  const draftLaunchReferences = createMemo(() => visibleComposerReferences(text()))
+  const selectedReferenceCount = createMemo(() => {
+    const selected = draftLaunchReferences()
+    return new Set([
+      ...selected.skillNames.map((name) => `skill:${name}`),
+      ...selected.missionSkillNames.map((name) => `mission-skill:${name}`),
+      ...selected.expertSquadIDs.map((id) => `squad:${id}`),
+    ]).size
+  })
+  const referencesDisabled = () => !props.conversationActive && (!composerEnabled() || busy())
   const renderToolbarOptions = () => (
     <div class="composer-toolbar-options" data-presentation={toolbarLayout() === "overflow" ? "menu" : toolbarLayout()}>
       <Show when={!props.conversationActive}>
@@ -122,34 +136,6 @@ export function ChatComposer(props: ChatComposerProps) {
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </Show>
-      <ComposerReferenceSelector
-        disclosure={references}
-        text={props.conversationActive ? "" : text()}
-        onTextChange={(next) => {
-          writeDraftText(next)
-          setCaretPosition(next.length)
-          queueMicrotask(() => refs.textareaRef?.setSelectionRange(next.length, next.length))
-        }}
-        skills={props.skills}
-        missionSkills={props.missionSkills}
-        expertSquads={props.expertSquads}
-        expertSquadSearch={props.expertSquadSearch}
-        referenceCatalogKey={props.referenceCatalogKey}
-        referenceCatalogScopeKey={props.referenceCatalogScopeKey}
-        catalogError={props.referenceCatalogError}
-        onCatalogRetry={props.onReferenceCatalogRetry}
-        onExpertSquadQuery={props.onExpertSquadQuery}
-        onInstallMoreExpertSquads={props.onInstallMoreExpertSquads}
-        onMarketExpertSquadQuery={props.onMarketExpertSquadQuery}
-        onInstallMarketExpertSquad={props.onInstallMarketExpertSquad}
-        launchReferences={props.conversationActive ? props.launchContext.references : visibleComposerReferences(text())}
-        readOnly={Boolean(props.conversationActive)}
-        activePackage={props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null}
-        referenceOrigin={props.launchContext.origin}
-        contextLabel={toolbarContextLabel()}
-        contextIcon={toolbarContextIcon()}
-        disabled={!props.conversationActive && (!composerEnabled() || busy())}
-      />
       <ComposerPermissionControl disclosure={permissions} disabled={!composerEnabled()} />
       <ComposerModelSelector disclosure={models} disabled={!composerEnabled()} />
       <ComposerReasoningSelector disclosure={reasoning} disabled={!composerEnabled()} />
@@ -482,23 +468,61 @@ export function ChatComposer(props: ChatComposerProps) {
           <div class="chat-compose-meta-left">
             <ComposerAttachmentLoaders
               draftTarget={!busy() && !attachments().length && !text() ? props.draftKey : undefined}
-              disabled={!canAcceptComposerAttachment() || uploadingCount() > 0}
+              disabled={!props.conversationActive && !composerEnabled()}
+              attachmentsDisabled={!canAcceptComposerAttachment() || uploadingCount() > 0}
+              goalDisabled={!composerEnabled()}
+              referencesDisabled={referencesDisabled()}
+              referencesReadOnly={Boolean(props.conversationActive)}
+              referenceCount={selectedReferenceCount()}
+              referenceContextLabel={toolbarContextLabel()}
+              referenceActivePackageName={activeExpertSquadPackage()?.name}
+              anchorRef={setLoaderAnchor}
+              triggerRef={setLoaderTrigger}
               parallelism={runControlState().parallelism}
               unattended={runControlState().unattended}
               runControlBusy={savingRunControl() !== null || busy()}
               parallelismFailure={parallelismFailure()}
               onFiles={addFiles}
               onFolder={addFolder}
+              onOpenReferences={() => references.openIt()}
               onParallelismChange={setParallelism}
               onUnattendedChange={setUnattended}
               onGoal={props.onGoal}
+            />
+            <ComposerReferenceSelector
+              disclosure={references}
+              anchorRef={loaderAnchor}
+              returnFocusRef={loaderTrigger}
+              text={props.conversationActive ? "" : text()}
+              onTextChange={(next) => {
+                writeDraftText(next)
+                setCaretPosition(next.length)
+                queueMicrotask(() => refs.textareaRef?.setSelectionRange(next.length, next.length))
+              }}
+              skills={props.skills}
+              missionSkills={props.missionSkills}
+              expertSquads={props.expertSquads}
+              expertSquadSearch={props.expertSquadSearch}
+              referenceCatalogKey={props.referenceCatalogKey}
+              referenceCatalogScopeKey={props.referenceCatalogScopeKey}
+              catalogError={props.referenceCatalogError}
+              onCatalogRetry={props.onReferenceCatalogRetry}
+              onExpertSquadQuery={props.onExpertSquadQuery}
+              onInstallMoreExpertSquads={props.onInstallMoreExpertSquads}
+              onMarketExpertSquadQuery={props.onMarketExpertSquadQuery}
+              onInstallMarketExpertSquad={props.onInstallMarketExpertSquad}
+              launchReferences={props.conversationActive ? props.launchContext.references : draftLaunchReferences()}
+              readOnly={Boolean(props.conversationActive)}
+              activePackage={activeExpertSquadPackage()}
+              referenceOrigin={props.launchContext.origin}
+              contextLabel={toolbarContextLabel()}
+              disabled={referencesDisabled()}
             />
             <Show when={toolbarLayout() === "overflow"} fallback={renderToolbarOptions()}>
               <Popover.Root
                 open={overflowOpen()}
                 onOpenChange={(open) => {
                   if (!open) {
-                    references.close()
                     permissions.close()
                     models.close()
                     reasoning.close()

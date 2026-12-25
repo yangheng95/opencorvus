@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from "solid-js"
 import type { VisibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption } from "../services/expert-squad"
@@ -21,9 +21,9 @@ import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboar
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 import { Button } from "./ui/Button"
-import { Icon, type IconName } from "./ui/Icon"
+import { Icon } from "./ui/Icon"
 import { ListboxItem, ListboxRoot, ListboxSection } from "./ui/Listbox"
-import { Popover } from "./ui/Popover"
+import { focusPopoverContainer, Popover } from "./ui/Popover"
 import { SearchField } from "./ui/SearchField"
 import { Badge } from "./ui/Badge"
 import type { Disclosure as DisclosureState } from "../solid/disclosure"
@@ -76,8 +76,9 @@ export type ComposerReferenceOrigin = keyof typeof READ_ONLY_REFERENCE_COPY
 
 export interface ComposerReferenceSelectorProps {
   disclosure: DisclosureState
+  anchorRef: Accessor<HTMLElement | undefined>
+  returnFocusRef?: Accessor<HTMLElement | undefined>
   contextLabel?: string
-  contextIcon?: IconName
   text: string
   onTextChange?: (text: string) => void
   skills: readonly ComposerReferenceSkillOption[]
@@ -105,8 +106,9 @@ export interface ComposerReferenceSelectorProps {
 export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps) {
   const { open, set: setOpen } = props.disclosure
   const [query, setQuery] = createSignal("")
-  const [anchorRef, setAnchorRef] = createSignal<HTMLElement>()
   let disposed = false
+  let interactedOutside = false
+  let skipCloseReturnFocus = false
   let searchInputRef: HTMLInputElement | undefined
   let listboxElement: HTMLUListElement | undefined
   let popoverElement: HTMLDivElement | undefined
@@ -302,26 +304,30 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     }
   }
 
-  function updateOpen(next: boolean): void {
-    setOpen(next)
-    if (!next) {
-      setQuery("")
-      setMarketActionError("")
-      setMarketInstallOutcome(undefined)
-      props.onExpertSquadQuery?.("", props.launchReferences.expertSquadIDs)
-      return
-    }
-    if (!props.readOnly) {
-      if (shouldSyncComposerReferenceSquadSearch(props.expertSquadSearch, query())) {
-        props.onExpertSquadQuery?.(query(), props.launchReferences.expertSquadIDs)
-      }
-      queueMicrotask(() => {
-        if (!disposed && open() && !props.readOnly && searchInputRef?.isConnected) {
-          searchInputRef.focus()
+  createEffect(
+    on(
+      open,
+      (isOpen) => {
+        if (!isOpen) {
+          setQuery("")
+          setMarketActionError("")
+          setMarketInstallOutcome(undefined)
+          props.onExpertSquadQuery?.("", props.launchReferences.expertSquadIDs)
+          return
         }
-      })
-    }
-  }
+        interactedOutside = false
+        skipCloseReturnFocus = false
+        if (!props.readOnly && shouldSyncComposerReferenceSquadSearch(props.expertSquadSearch, query())) {
+          props.onExpertSquadQuery?.(query(), props.launchReferences.expertSquadIDs)
+        }
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(() => {
+    if (props.disabled && open()) setOpen(false)
+  })
 
   function applyListboxSelection(keys: Set<string>): void {
     if (!props.onTextChange) return
@@ -345,14 +351,8 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     if (event.defaultPrevented || !isPlainEscapeKey(event)) return false
     event.preventDefault()
     event.stopPropagation()
-    updateOpen(false)
+    setOpen(false)
     return true
-  }
-
-  function triggerLabel(): string {
-    if (props.readOnly && props.activePackage) return props.activePackage.name
-    if (props.contextLabel) return props.contextLabel
-    return t(props.readOnly ? "chat.references.view" : "chat.references.trigger")
   }
 
   function renderOptionCopy(option: ComposerReferenceOption) {
@@ -408,45 +408,54 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
   }
 
   function openExpertSquadMarket(): void {
-    updateOpen(false)
+    skipCloseReturnFocus = true
+    setOpen(false)
     props.onInstallMoreExpertSquads?.()
   }
 
   return (
     <Popover.Root
       open={open()}
-      onOpenChange={updateOpen}
-      anchorRef={anchorRef}
+      onOpenChange={setOpen}
+      anchorRef={props.anchorRef}
       placement="top-start"
       gutter={6}
       slide={false}
       fitViewport
     >
-      <div ref={setAnchorRef} class="composer-reference-selector" data-ui="composer-reference-selector">
-        <Popover.Trigger
-          as={Button}
-          type="button"
-          variant="outline"
-          size="sm"
-          tone="neutral"
-          class="composer-reference-trigger"
-          data-ui={props.readOnly ? "composer-reference-view-trigger" : "composer-reference-select-trigger"}
-          disabled={props.disabled}
-          title={triggerLabel()}
-          aria-label={triggerLabel()}
-        >
-          <Icon name={props.activePackage ? "expert-squad" : (props.contextIcon ?? "expert-squad-catalog")} size="compact" />
-          <span class="composer-reference-trigger-label">{triggerLabel()}</span>
-          <Show when={!props.readOnly && selectedCount() > 0}>
-            <span class="composer-reference-trigger-count">{selectedCountText()}</span>
-          </Show>
-        </Popover.Trigger>
-      </div>
       <Popover.Portal>
         <Popover.Content
           ref={popoverElement}
           class="composer-reference-popover"
           data-editable={props.readOnly ? undefined : "true"}
+          aria-label={t(props.readOnly ? "chat.references.context_title" : "chat.references.title")}
+          onOpenAutoFocus={(event) => {
+            if (!props.readOnly && searchInputRef?.isConnected) {
+              event.preventDefault()
+              searchInputRef.focus({ preventScroll: true })
+              return
+            }
+            focusPopoverContainer(event)
+          }}
+          onInteractOutside={() => {
+            interactedOutside = true
+          }}
+          onCloseAutoFocus={(event) => {
+            const shouldReturnFocus = !interactedOutside && !skipCloseReturnFocus
+            interactedOutside = false
+            skipCloseReturnFocus = false
+            if (!shouldReturnFocus) return
+            const trigger = props.returnFocusRef?.()
+            if (
+              !trigger?.isConnected ||
+              (trigger instanceof HTMLButtonElement && trigger.disabled) ||
+              trigger.getAttribute("aria-disabled") === "true"
+            ) {
+              return
+            }
+            event.preventDefault()
+            trigger.focus({ preventScroll: true })
+          }}
         >
           <Show when={props.readOnly}>
             <ComposerReferenceFeedback
