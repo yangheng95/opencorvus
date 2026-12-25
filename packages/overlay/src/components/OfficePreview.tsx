@@ -35,9 +35,12 @@ function action(icon: IconName, label: string, press: () => void, disabled = fal
       variant="ghost"
       size="icon"
       tone="neutral"
+      title={label}
       aria-label={label}
-      disabled={disabled}
-      onClick={press}
+      aria-disabled={disabled || undefined}
+      onClick={() => {
+        if (!disabled) press()
+      }}
     >
       <Icon name={icon} />
     </Button>
@@ -413,14 +416,15 @@ export function OfficePreview(props: {
   const openSearch = () => {
     setFinding(true)
     queueMicrotask(() => {
-      search?.focus()
-      search?.select()
+      if (!search?.isConnected) return
+      search.focus()
+      search.select()
     })
   }
   const closeSearch = () => {
     setFinding(false)
     setQuery("")
-    host.focus()
+    if (host?.isConnected) host.focus({ preventScroll: true })
   }
   createEffect(() => {
     const value = query().trim()

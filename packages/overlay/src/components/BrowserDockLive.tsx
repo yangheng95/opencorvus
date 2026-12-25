@@ -47,6 +47,7 @@ export function createDockBrowser(props: {
   const [openingMode, setOpeningMode] = createSignal<BrowserTargetMode>()
   const opening = () => openingMode() !== undefined
   const activeMode = () => connection()?.mode ?? openingMode()
+  const [switchingOwnership, setSwitchingOwnership] = createSignal(false)
   const [retry, setRetry] = createSignal(0)
   const current = createMemo(() => state()?.tabs.find((item) => item.active))
   const agent = createMemo(() => {
@@ -66,6 +67,7 @@ export function createDockBrowser(props: {
     batch(() => {
       setConnection(undefined)
       setOpeningMode(undefined)
+      setSwitchingOwnership(false)
       setState(undefined)
       setCapture(undefined)
       setError("")
@@ -215,6 +217,8 @@ export function createDockBrowser(props: {
   }
 
   function ownership() {
+    if (switchingOwnership()) return Promise.resolve()
+    setSwitchingOwnership(true)
     return enqueue(async (valid) => {
       const target = connection()
       const active = state()
@@ -224,6 +228,8 @@ export function createDockBrowser(props: {
         sessions.update(result)
         update({ ...active, ownership: result.ownership })
       }
+    }).finally(() => {
+      setSwitchingOwnership(false)
     })
   }
 
@@ -303,7 +309,7 @@ export function createDockBrowser(props: {
   })
 
   return {
-    activeMode, state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, attachRealTab,
+    activeMode, state, current, frame, agent, opening, switchingOwnership, error, capture, attach, navigate, openRealBrowser, attachRealTab,
     disconnect, input, ownership, screenshot, devtools,
     refreshRealTabs: props.onExtensionActivity,
     resize: (viewport: Viewport) => changeViewport(viewport),
@@ -539,7 +545,9 @@ export function BrowserLiveChrome(props: {
                     <button type="button" title={tab.url} aria-pressed={tab.active} onClick={() => void live.select(tab.tabId)}>
                       {tab.title || (tab.url === "about:blank" ? t("right_dock.tab.new") : tab.url.replace(/^https?:\/\//, "").split("/")[0])}
                     </button>
-                    <button type="button" data-ui="browser-live-tab-close" aria-label={t("browser_preview.live.close_tab", { title: tab.title || tab.url })}
+                    <button type="button" data-ui="browser-live-tab-close"
+                      title={t("browser_preview.live.close_tab", { title: tab.title || tab.url })}
+                      aria-label={t("browser_preview.live.close_tab", { title: tab.title || tab.url })}
                       onClick={() => void live.closeTab(tab.tabId)}><Icon name="close" size="compact" /></button>
                   </div>
                 )}
@@ -578,7 +586,18 @@ export function BrowserLiveChrome(props: {
               <span role="status">{t(`browser_preview.live.${status()}`)}</span>
               <span class="browser-preview-viewport-bar__badge">{t(state().ownership === "agent" ? "browser_preview.live.agent" : "browser_preview.live.human")}</span>
               <Show when={props.hasConversation}>
-                <Button type="button" tone="neutral" size="sm" variant="ghost" data-ui="browser-live-ownership-toggle" onClick={() => void live.ownership()}>
+                <Button
+                  type="button"
+                  tone="neutral"
+                  size="sm"
+                  variant="ghost"
+                  data-ui="browser-live-ownership-toggle"
+                  aria-disabled={live.switchingOwnership() || undefined}
+                  aria-busy={live.switchingOwnership() || undefined}
+                  onClick={() => {
+                    if (!live.switchingOwnership()) void live.ownership()
+                  }}
+                >
                   {t(state().ownership === "agent" ? "browser.live.takeover" : "browser.live.return")}
                 </Button>
               </Show>
@@ -600,7 +619,7 @@ export function BrowserLiveChrome(props: {
                 when={props.onToggleViewportBar}
                 fallback={
                   <span class="browser-preview-viewport-bar__badge">
-                    {state().viewport.width} × {state().viewport.height}
+                    {state().viewport.width.toLocaleString(localeTag())} × {state().viewport.height.toLocaleString(localeTag())}
                   </span>
                 }
               >
@@ -616,7 +635,7 @@ export function BrowserLiveChrome(props: {
                     title={t("browser_preview.viewport.toggle")}
                     onClick={() => toggleViewportBar()()}
                   >
-                    {state().viewport.width} × {state().viewport.height}
+                    {state().viewport.width.toLocaleString(localeTag())} × {state().viewport.height.toLocaleString(localeTag())}
                   </Button>
                 )}
               </Show>
@@ -655,7 +674,7 @@ export function BrowserLiveChrome(props: {
           <a class="browser-live-shot__link" download={shot().filename} href={`data:image/png;base64,${shot().dataBase64}`}>
             {t("browser_preview.live.download")}
           </a>
-          <Button type="button" tone="neutral" variant="ghost" size="icon" aria-label={t("common.dismiss")} onClick={live.clearCapture}>
+          <Button type="button" tone="neutral" variant="ghost" size="icon" title={t("common.dismiss")} aria-label={t("common.dismiss")} onClick={live.clearCapture}>
             <Icon name="close" size="compact" />
           </Button>
         </div>}

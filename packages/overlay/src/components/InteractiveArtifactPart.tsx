@@ -11,7 +11,9 @@ import {
 } from "../services/right-dock-artifact"
 import { InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
+import { formatErrorDetails } from "../utils/error-details"
 import { Button } from "./ui/Button"
+import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { t } from "../utils/i18n"
@@ -120,7 +122,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
   createEffect(() => {
     if (!source()) subscription.retire()
   })
-  const [artifact] = createResource(source, (current) =>
+  const [artifact, { refetch }] = createResource(source, (current) =>
     loadSessionInteractiveArtifact({ ...current, signal: subscription.replace() }),
   )
   const readingStateKey = () => {
@@ -169,9 +171,28 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
             <Show
               when={!artifact.error && artifact()}
               fallback={
-                <div class="msg-artifact-state msg-tool-error" role="alert">
+                <Feedback
+                  tone="error"
+                  class="msg-artifact-state"
+                  details={artifact.error ? formatErrorDetails(artifact.error) : undefined}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      aria-disabled={artifact.loading || undefined}
+                      aria-busy={artifact.loading || undefined}
+                      onClick={() => {
+                        if (!artifact.loading) void refetch()
+                      }}
+                    >
+                      {t(artifact.loading ? "common.retrying" : "common.retry")}
+                    </Button>
+                  }
+                >
                   {t("artifact.load_failed")}
-                </div>
+                </Feedback>
               }
             >
               {(record) => (

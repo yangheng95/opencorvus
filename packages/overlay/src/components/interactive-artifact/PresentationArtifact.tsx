@@ -295,6 +295,7 @@ export function PresentationArtifact(props: {
       headerActions={
         <Show when={props.payload.slides.some((slide) => slide.notes?.trim())}>
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             tone="neutral"

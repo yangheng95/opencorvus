@@ -183,6 +183,7 @@ export function WorkspaceHtmlPreview(props: {
     window.removeEventListener("message", connect)
     channel?.close()
     channel = undefined
+    for (const index of [...requested.keys()]) releaseImage(index)
   })
 
   // Only a disk check on the same accepted draft may reuse its successful reads.
@@ -290,7 +291,15 @@ export function WorkspaceHtmlPreview(props: {
       <Show when={props.active && ready() && pendingPage()}>
         <Feedback class="file-editor-load-feedback" tone="info"
           actions={
-            <Button variant="outline" tone="neutral" size="sm" disabled={pendingPage() === "checking"} onClick={switchPreview}>
+            <Button
+              type="button"
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              aria-disabled={pendingPage() === "checking" || undefined}
+              aria-busy={pendingPage() === "checking" || undefined}
+              onClick={switchPreview}
+            >
               {t("file_editor.preview_switch")}
             </Button>
           }
@@ -302,7 +311,21 @@ export function WorkspaceHtmlPreview(props: {
         {(error) => (
           <Feedback class="file-editor-load-feedback" tone={document() === undefined ? "error" : "warning"}
             details={formatErrorDetails(error().cause)}
-            actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => setRetry(n => n + 1)}>{t("common.retry")}</Button>}
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="sm"
+                aria-disabled={!ready() || undefined}
+                aria-busy={!ready() || undefined}
+                onClick={() => {
+                  if (ready()) setRetry(n => n + 1)
+                }}
+              >
+                {t(!ready() ? "common.retrying" : "common.retry")}
+              </Button>
+            }
           >
             {error().names.length === 1
               ? t("file_editor.preview_resource_failed", { name: error().names[0] })

@@ -482,8 +482,11 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                     variant="outline"
                     size="sm"
                     tone="danger"
-                    onClick={retryTaskLoad}
-                    disabled={boardStore.taskSwitching}
+                    aria-disabled={boardStore.taskSwitching || undefined}
+                    aria-busy={boardStore.taskSwitching || undefined}
+                    onClick={() => {
+                      if (!boardStore.taskSwitching) retryTaskLoad()
+                    }}
                   >
                     {boardStore.taskSwitching ? t("common.retrying") : t("common.retry")}
                   </Button>
@@ -611,6 +614,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                   <DropdownMenu.Root placement="bottom-end" fitViewport>
                     <DropdownMenu.Trigger
                       as={Button}
+                      type="button"
                       variant="ghost"
                       size="sm"
                       tone="neutral"
@@ -651,11 +655,17 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                     tone="neutral"
                     class="chat-home-suggestion-refresh"
                     data-ui="home-suggestions-refresh"
+                    title={t(
+                      refreshingSuggestions() ? "chat.home_suggestion.refreshing" : "chat.home_suggestion.refresh",
+                    )}
                     aria-label={t(
                       refreshingSuggestions() ? "chat.home_suggestion.refreshing" : "chat.home_suggestion.refresh",
                     )}
-                    disabled={refreshingSuggestions()}
-                    onClick={() => void handleManualRefreshSuggestions()}
+                    aria-disabled={refreshingSuggestions() || undefined}
+                    aria-busy={refreshingSuggestions() || undefined}
+                    onClick={() => {
+                      if (!refreshingSuggestions()) void handleManualRefreshSuggestions()
+                    }}
                   >
                     <Icon name={refreshingSuggestions() ? "loading" : "refresh"} size="standard" />
                   </Button>

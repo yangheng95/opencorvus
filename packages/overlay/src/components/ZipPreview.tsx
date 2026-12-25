@@ -157,8 +157,16 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
   onCleanup(() => controller?.abort())
   const [member, { refetch, mutate }] = createResource(() => props.open ? props.member : undefined, async () => {
     controller?.abort()
-    controller = new AbortController()
-    return readZipMember(props.blob, props.member, controller.signal)
+    const active = new AbortController()
+    controller = active
+    try {
+      return await readZipMember(props.blob, props.member, active.signal)
+    } catch (error) {
+      if (active.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return undefined
+      throw error
+    } finally {
+      if (controller === active) controller = undefined
+    }
   })
   createEffect(() => { if (!props.open) { controller?.abort(); mutate(undefined) } })
   const binaryPreview = createMemo(() => {
@@ -184,6 +192,7 @@ function ZipMemberPreview(props: { open: boolean; blob: Blob; member: ZipMember;
     <div class="attachment-preview-dialog__body">
       <Show when={!member.error} fallback={<Feedback tone="error" details={formatErrorDetails(member.error)} actions={
         <Button type="button" variant="outline" size="sm" tone="neutral" aria-disabled={member.loading || undefined}
+          aria-busy={member.loading || undefined}
           aria-label={`${t("file.retry_preview")}: ${props.member.path}`} onClick={() => { if (!member.loading) void refetch() }}>{t(member.loading ? "common.retrying" : "file.retry_preview")}</Button>
       }>{member.error instanceof ZipPreviewError && member.error.code === "MEMBER_BYTES_LIMIT"
         ? t("zip_preview.member_bytes_limit", { size: new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(ZIP_PREVIEW_LIMITS.memberBytes) })

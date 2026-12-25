@@ -346,7 +346,7 @@ export function TokenComposition(props: { data: UsageStatistics }) {
         <For each={values()}>
           {(value) => (
             <div class="usage-composition__item">
-              <span class={`usage-composition__swatch usage-composition__swatch--${value.key}`} />
+              <span class={`usage-composition__swatch usage-composition__swatch--${value.key}`} aria-hidden="true" />
               <span>{value.label}</span>
               <strong>{exactNumber(value.value)}</strong>
             </div>

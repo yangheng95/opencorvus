@@ -189,6 +189,7 @@ export function TableArtifact(props: TableArtifactProps) {
         </span>
         <div class="msg-artifact-table__toolbar-actions">
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             tone="neutral"
@@ -234,6 +235,7 @@ export function TableArtifact(props: TableArtifactProps) {
                         }
                       >
                         <Button
+                          type="button"
                           variant="ghost"
                           size="sm"
                           tone="neutral"
@@ -327,11 +329,15 @@ export function TableArtifact(props: TableArtifactProps) {
       </Show>
       <div class="msg-artifact-table__pagination">
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={editing() || !table.getCanPreviousPage()}
-          onClick={() => table.previousPage()}
+          disabled={editing()}
+          aria-disabled={!table.getCanPreviousPage() || undefined}
+          onClick={() => {
+            if (!editing() && table.getCanPreviousPage()) table.previousPage()
+          }}
         >
           {t("artifact.table.previous")}
         </Button>
@@ -339,11 +345,15 @@ export function TableArtifact(props: TableArtifactProps) {
           {(table.getState().pagination.pageIndex + 1).toLocaleString(localeTag())} / {Math.max(table.getPageCount(), 1).toLocaleString(localeTag())}
         </span>
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={editing() || !table.getCanNextPage()}
-          onClick={() => table.nextPage()}
+          disabled={editing()}
+          aria-disabled={!table.getCanNextPage() || undefined}
+          onClick={() => {
+            if (!editing() && table.getCanNextPage()) table.nextPage()
+          }}
         >
           {t("artifact.table.next")}
         </Button>

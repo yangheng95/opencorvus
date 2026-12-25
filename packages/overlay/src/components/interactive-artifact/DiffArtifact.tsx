@@ -79,11 +79,13 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   }
   const language = () => editorLanguage(artifactCodeFilename(props.payload.language))
   const [languageFailed, setLanguageFailed] = createSignal(false)
+  const [languageLoading, setLanguageLoading] = createSignal(false)
   const loadLanguage = () => {
     const current = merge
     const description = language()
-    if (!current || !description) return
+    if (!current || !description || languageLoading()) return
     setLanguageFailed(false)
+    setLanguageLoading(true)
     void description.load().then(
       (support) => {
         if (merge !== current) return
@@ -93,7 +95,9 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       () => {
         if (merge === current) setLanguageFailed(true)
       },
-    )
+    ).finally(() => {
+      if (merge === current) setLanguageLoading(false)
+    })
   }
 
   onMount(() => {
@@ -227,8 +231,16 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       <Show when={languageFailed()}>
         <div class="file-editor-language" role="status">
           <span>{t("file_editor.highlight_failed", { language: language()?.name ?? "" })}</span>
-          <Button variant="ghost" tone="neutral" size="sm" onClick={loadLanguage}>
-            {t("common.retry")}
+          <Button
+            type="button"
+            variant="ghost"
+            tone="neutral"
+            size="sm"
+            aria-disabled={languageLoading() || undefined}
+            aria-busy={languageLoading() || undefined}
+            onClick={loadLanguage}
+          >
+            {t(languageLoading() ? "common.retrying" : "common.retry")}
           </Button>
         </div>
       </Show>

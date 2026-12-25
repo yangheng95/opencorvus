@@ -159,15 +159,25 @@ function createArtifactContentResource(source: () => ArtifactContentRequest | un
   return [resource, ready, error, refetch] as const
 }
 
-function ArtifactReadFailure(props: { error: unknown; retry: () => unknown }) {
+function ArtifactReadFailure(props: { error: unknown; loading?: boolean; retry: () => unknown }) {
   return (
     <Feedback
       tone="error"
       title={t("chat.artifacts.read_failed")}
       details={formatErrorDetails(props.error)}
       actions={
-        <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void props.retry()}>
-          {t("common.retry")}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          tone="neutral"
+          aria-disabled={props.loading || undefined}
+          aria-busy={props.loading || undefined}
+          onClick={() => {
+            if (!props.loading) void props.retry()
+          }}
+        >
+          {t(props.loading ? "common.retrying" : "common.retry")}
         </Button>
       }
     >
@@ -267,6 +277,14 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [initialNavigation, setInitialNavigation] = createSignal<DocumentLinkIntent>()
   const [navigationError, setNavigationError] = createSignal<unknown>()
   const [htmlViewMode, setHtmlViewMode] = createSignal<"preview" | "source">("preview")
+  const [downloading, setDownloading] = createSignal(false)
+  let disposed = false
+  let snapshotHtmlAbort: AbortController | undefined
+  onCleanup(() => {
+    disposed = true
+    snapshotHtmlAbort?.abort()
+    snapshotHtmlAbort = undefined
+  })
   const openDocumentLink: MarkdownFileLinkHandler = (reference, trigger) => {
     const content = props.content
     const locator = content.locator as CanonicalArtifactReadLocator
@@ -338,9 +356,21 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
       authority: props.scope.authority,
     }
   })
-  const [snapshotHtmlDocument] = createResource(snapshotHtmlSource, (input) =>
-    buildSnapshotHtmlPreviewDocument(input),
-  )
+  const [snapshotHtmlDocument] = createResource(snapshotHtmlSource, async (input) => {
+    snapshotHtmlAbort?.abort()
+    const controller = new AbortController()
+    snapshotHtmlAbort = controller
+    try {
+      return await buildSnapshotHtmlPreviewDocument({ ...input, signal: controller.signal })
+    } catch (error) {
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        return undefined
+      }
+      throw error
+    } finally {
+      if (snapshotHtmlAbort === controller) snapshotHtmlAbort = undefined
+    }
+  })
   const filename = () => props.content.filename ?? props.title
   const officeSelection = createDocumentSelection(() => [readingStateKey(), props.content, props.scope.authority])
   const officeSource = createMemo(() => {
@@ -388,36 +418,36 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         content={props.content}
         onBrowseSnapshot={snapshotLocator() ? () => { setInitialNavigation(undefined); setSnapshotOpen(true) } : undefined}
       />
-      <Show when={snapshotOpen() && snapshotLocator()}>
-        {(locator) => (
-          <Dialog
-            open={snapshotOpen()}
-            onClose={() => setSnapshotOpen(false)}
-            title={t("chat.artifacts.source_snapshot_title", { name: filename() })}
-            wider
-            formClass="artifact-preview-dialog-form"
-            headerActions={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                title={t("common.close")}
-                aria-label={t("common.close")}
-                onClick={() => setSnapshotOpen(false)}
-              >
-                <Icon name="close" />
-              </Button>
-            }
+      <Dialog
+        open={snapshotOpen() && Boolean(snapshotLocator())}
+        onClose={() => setSnapshotOpen(false)}
+        title={t("chat.artifacts.source_snapshot_title", { name: filename() })}
+        wider
+        formClass="artifact-preview-dialog-form"
+        headerActions={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            title={t("common.close")}
+            aria-label={t("common.close")}
+            onClick={() => setSnapshotOpen(false)}
           >
+            <Icon name="close" />
+          </Button>
+        }
+      >
+        <Show when={snapshotOpen() && snapshotLocator()}>
+          {(locator) => (
             <div class="artifact-preview-dialog-body">
               <p class="conversation-artifact-inspector__status">{t("chat.artifacts.source_snapshot_hint")}</p>
               <ConversationArtifactInspector taskID={props.taskID} title={props.title} locator={locator()} scope={props.scope}
                 initialNavigation={initialNavigation()} />
             </div>
-          </Dialog>
-        )}
-      </Show>
+          )}
+        </Show>
+      </Dialog>
       <Show when={navigationError()}><ArtifactRenderFailure error={navigationError()} /></Show>
       <Show when={isHtmlPreviewable()}>
         <div class="conversation-artifact-inspector__html-toolbar">
@@ -582,22 +612,30 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
                 variant="outline"
                 size="sm"
                 tone="neutral"
+                aria-disabled={downloading() || undefined}
+                aria-busy={downloading() || undefined}
                 onClick={() => {
                   const bytes = props.content.bytes
-                  if (!bytes) return
+                  if (!bytes || downloading()) return
+                  setDownloading(true)
                   void downloadBlob(
                     new Blob([new Uint8Array(bytes).buffer], { type: props.content.mediaType }),
                     filename(),
-                  ).catch((error) => {
-                    reportError({
-                      id: "artifact-download",
-                      title: t("common.error"),
-                      message: error instanceof Error ? error.message : String(error),
+                  )
+                    .catch((error) => {
+                      if (disposed) return
+                      reportError({
+                        id: "artifact-download",
+                        title: t("common.error"),
+                        message: error instanceof Error ? error.message : String(error),
+                      })
                     })
-                  })
+                    .finally(() => {
+                      if (!disposed) setDownloading(false)
+                    })
                 }}
               >
-                {t("chat.artifacts.download")}
+                {t(downloading() ? "file.downloading" : "chat.artifacts.download")}
               </Button>
             </div>
           </ArtifactFrame>
@@ -695,7 +733,11 @@ function SnapshotArtifactView(props: {
             placeholder={t("chat.artifacts.search_resources")}
             onValueChange={setQuery}
           />
-          <span>{tc("chat.artifacts.resource_count", filteredResources().length)}</span>
+          <span>
+            {tc("chat.artifacts.resource_count", filteredResources().length, {
+              count: filteredResources().length.toLocaleString(localeTag()),
+            })}
+          </span>
         </div>
         <div class="conversation-artifact-inspector__resources">
           <DeliveryRows
@@ -736,7 +778,7 @@ function SnapshotArtifactView(props: {
           </div>
         </Show>
         <Show when={resourceError()}>
-          <ArtifactReadFailure error={resourceError()} retry={retryResource} />
+          <ArtifactReadFailure error={resourceError()} loading={resourceContent.loading} retry={retryResource} />
         </Show>
         <Show when={readyResource()} keyed>
           {(resolved) => <ArtifactContentView taskID={resolved.request.input.taskID} title={resolved.request.input.title} content={resolved.content} scope={resolved.request.scope} insideSnapshot
@@ -780,7 +822,7 @@ function ArtifactInspectorContent(props: ArtifactInspectorProps) {
         </div>
       </Show>
       <Show when={error()}>
-        <ArtifactReadFailure error={error()} retry={retry} />
+        <ArtifactReadFailure error={error()} loading={content.loading} retry={retry} />
       </Show>
       <Show when={ready()} keyed>
         {(loaded) => (

@@ -370,7 +370,9 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                   event.preventDefault()
                   event.stopPropagation()
                   setOutlineOpen(false)
-                  controller.outlineTrigger?.focus({ preventScroll: true })
+                  if (controller.outlineTrigger?.isConnected) {
+                    controller.outlineTrigger.focus({ preventScroll: true })
+                  }
                 }}
               >
                 <Show
@@ -386,6 +388,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                           size="sm"
                           tone="neutral"
                           aria-disabled={outline.loading || undefined}
+                          aria-busy={outline.loading || undefined}
                           onClick={(event) => {
                             if (outline.loading) return
                             const origin = event.currentTarget,
@@ -396,10 +399,11 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                                   if (
                                     currentDocument() === documentOwner &&
                                     outlineOpen() &&
+                                    controller.outlineRegion?.isConnected &&
                                     (document.activeElement === origin ||
                                       (!origin.isConnected && document.activeElement === document.body))
                                   )
-                                    controller.outlineRegion?.focus({ preventScroll: true })
+                                    controller.outlineRegion.focus({ preventScroll: true })
                                 }),
                               () => undefined,
                             )
