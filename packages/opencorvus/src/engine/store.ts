@@ -12,7 +12,7 @@ import {
   eq,
   gt, inArray, isNull, sql
 } from "@/storage/db"
-import { taskDeletionCondition, taskNotDeleted, missionTaskConditions, currentMissionTasks } from "./task-scope"
+import { taskExecutionEligible, taskDeletionCondition, taskNotDeleted, missionTaskConditions, currentMissionTasks } from "./task-scope"
 import {
   EngineArtifactTable,
   EngineGoalTable, EngineProgressSnapshotTable,
@@ -904,10 +904,10 @@ export function listRecoverableTaskIDs(input?: { projectID?: string }): string[]
     const rows = db
       .select({ id: EngineTaskTable.id })
       .from(EngineTaskTable)
-      .where(and(isNull(EngineTaskTable.time_archived), input?.projectID ? eq(EngineTaskTable.project_id, input.projectID) : belongsToRegisteredProject(EngineTaskTable.project_id)))
+      .where(and(taskExecutionEligible, input?.projectID ? eq(EngineTaskTable.project_id, input.projectID) : belongsToRegisteredProject(EngineTaskTable.project_id)))
       .all()
     return rows
-      .filter((row) => !taskDeletedInTransaction(db, row.id) && taskHasRecoverableWorkInTransaction(db, row.id))
+      .filter((row) => taskHasRecoverableWorkInTransaction(db, row.id))
       .map((row) => row.id)
   })
 }

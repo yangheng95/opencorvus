@@ -12,6 +12,10 @@ export function taskDeletionCondition(taskID: string | SQL) {
 
 export const taskNotDeleted = sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`
 
+// Shared by writer admission and the recovery frontier. A settled Task
+// can reopen, while an archived Task must first be explicitly restored.
+export const taskExecutionEligible = and(isNull(EngineTaskTable.time_archived), taskNotDeleted)!
+
 export function missionTaskConditions(input: { projectID: string; missionID: string; sessionID: string }) {
   return [
     eq(EngineTaskTable.project_id, input.projectID),
@@ -23,5 +27,5 @@ export function missionTaskConditions(input: { projectID: string; missionID: str
 }
 
 export function currentMissionTasks(input: Parameters<typeof missionTaskConditions>[0]) {
-  return and(...missionTaskConditions(input), isNull(EngineTaskTable.time_archived), taskNotDeleted)
+  return and(...missionTaskConditions(input), taskExecutionEligible)
 }

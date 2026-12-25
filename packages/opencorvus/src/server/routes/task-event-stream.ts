@@ -177,15 +177,17 @@ export function TaskEventStreamRoutes() {
             })
             if (closed) stopPeer()
             stream.onAbort(() => cleanup())
+          // Fence the live cursor while subscribing. Durable replay can take
+          // long enough for a future cursor to become deceptively current.
+          const liveReplay = shouldReplayLive
+            ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLive, { liveEpoch: afterLiveEpoch })
+            : undefined
           const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
           for (const event of replayed) {
             if (closed) return
             await replay.deliver(event)
           }
-          if (shouldReplayLive) {
-            const liveReplay = ProtocolStore.listTaskLiveEventsAfter(taskID, afterLive, {
-              liveEpoch: afterLiveEpoch,
-            })
+          if (liveReplay) {
             if (liveReplay.expired) {
               await writeData(JSON.stringify(protocolTaskEvent(liveReplay.event)))
               cleanup()

@@ -1,9 +1,12 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { ConfigPaths } from "@/config/paths"
 import { createContinuousGoal, readContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
+import { Worktree } from "@/worktree"
+import { EngineService } from "@/task-api"
+import { TaskExecutionIneligibleError } from "@/engine/task"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { projectTaskRowInTransaction } from "@/engine/store"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
@@ -134,6 +137,12 @@ test("cold Task archive settles running activity and restoration retains idle hi
     task: { id: task.id, time_archived: expect.any(Number) },
     projected: { activity_status: "inactive" },
   })
+  await Instance.provideProjectIdentity({ directory: project.path, fn: () => {
+    expect(() => Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+      taskID: task.id, source: "inline", sourceID: "archived-operator", inlinePayload: { note: "resume" },
+      executionEpoch: "current", semanticTurnLimit: 10, activationLimit: 20, now: Date.now(),
+    }))).toThrow(TaskExecutionIneligibleError)
+  } })
   const restored = await request(project.path, route, { archived: false })
   expect({ status: restored.status, body: await restored.json() }).toEqual({ status: 200, body: true })
   const final = await Instance.provideProjectIdentity({ directory: project.path, fn: projection })
@@ -204,3 +213,27 @@ test("cold Mission archive closes its original child Task and restoration retain
   expect({ status: restored.status, body: await restored.json() }).toMatchObject({ status: 200, body: { sessionID: fixture.mission.id } })
   expect(await Instance.provideProjectIdentity({ directory: project.path, fn: projection })).toEqual(terminal)
 }, 60_000)
+
+test("final archive writer detects new ingress committed after physical settlement", async () => {
+  await using project = await memoryProject("archive-writer")
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const { id } = await openedTask()
+    const release = Worktree.releaseManagedWorktreeTaskOwners
+    using competingWriter = spyOn(Worktree, "releaseManagedWorktreeTaskOwners").mockImplementation(async taskID => {
+      const result = await release(taskID)
+      Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+        taskID, source: "inline", sourceID: "concurrent-input", inlinePayload: { note: "accepted during cleanup" },
+        executionEpoch: "current", semanticTurnLimit: 10, activationLimit: 20, now: Date.now(),
+      }))
+      return result
+    })
+    await expect(EngineService.setTaskArchived(id, true, {
+      origin: { actor: "user", source: "task.archive", surface: "api", reason: "Archive", requestID: "race" },
+    })).rejects.toMatchObject({
+      name: "TaskCancellationIncompleteError", data: { taskID: id, handle: `Task archive ${id}` },
+    })
+    const state = Database.use(db => projectTaskRowInTransaction(db,
+      db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, id)).get()!))
+    expect(state).toMatchObject({ activity_status: "running", time_archived: null })
+  } })
+}, 30_000)

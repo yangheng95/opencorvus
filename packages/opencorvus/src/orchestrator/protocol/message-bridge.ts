@@ -43,30 +43,57 @@ import { awaitWithAbort } from "@/util/abort"
 const log = Log.create({ service: "task-message-protocol-bridge" })
 let globalRelayInitialized = false
 const initializedLocalDirectories = new Set<string>()
-type RelayQueue = { directory: string; tail: Promise<void>; failures: unknown[] }
+type RelayReceipt = { settled: Promise<void>; failure?: { error: unknown } }
+type RelayQueue = { directory: string; tail: Promise<void>; receipts: Set<RelayReceipt> }
+const publication = Context.create<{ sessionID: string; receipts: Set<RelayReceipt> }>("session-bridge-publication")
 const relays = new Map<string, RelayQueue>()
 
 function relayQueue(hostDirectory: string): RelayQueue {
   const key = Filesystem.normalizeForCompare(hostDirectory)
   let queue = relays.get(key)
   if (!queue) {
-    queue = { directory: key, tail: Promise.resolve(), failures: [] }
+    queue = { directory: key, tail: Promise.resolve(), receipts: new Set() }
     relays.set(key, queue)
   }
   return queue
 }
 
-function trackRelay(queue: RelayQueue, operation: Promise<void>, signal?: AbortSignal) {
-  const observed = operation.catch((error) => {
-    if (!signal?.aborted || signal.reason !== error) queue.failures.push(error)
-  })
+function trackRelay(queue: RelayQueue, operation: Promise<void>, signal?: AbortSignal, sessionID?: string) {
+  const owner = publication.tryUse()
+  const scoped = owner && owner.sessionID === sessionID ? owner : undefined
+  const receipt: RelayReceipt = { settled: operation.catch(error => {
+    if (!signal?.aborted || signal.reason !== error) receipt.failure = { error }
+  }) }
+  scoped?.receipts.add(receipt)
+  queue.receipts.add(receipt)
   // An aborted waiter can return before the previous relay physically settles.
-  const tail = Promise.all([queue.tail, observed]).then(() => {
-    if (queue.tail === tail && !queue.failures.length && relays.get(queue.directory) === queue) {
+  const tail = Promise.all([queue.tail, receipt.settled]).then(() => {
+    if (scoped || !receipt.failure) queue.receipts.delete(receipt)
+    if (queue.tail === tail && !queue.receipts.size && relays.get(queue.directory) === queue) {
       relays.delete(queue.directory)
     }
   })
   queue.tail = tail
+}
+
+/** Each invocation owns its exact relay operations, even for overlapping
+ * publications of the same Session. Directory tails only serialize execution. */
+export async function withSessionBridgePublication<T>(sessionID: string, publish: () => Promise<T>): Promise<T> {
+  const receipts = new Set<RelayReceipt>()
+  const failures = new Set<unknown>()
+  let result: T
+  try {
+    result = await publication.provide({ sessionID, receipts }, publish)
+  } catch (error) {
+    failures.add(error)
+  }
+  for (const receipt of receipts) {
+    await receipt.settled
+    if (receipt.failure) failures.add(receipt.failure.error)
+  }
+  if (failures.size === 1) throw failures.values().next().value
+  if (failures.size) throw new AggregateError(failures, `Session ${sessionID} publication failed`)
+  return result!
 }
 
 const projectDeletionBridgeAdmission = Context.create<ProjectDeletionAdmission>(
@@ -80,7 +107,7 @@ export function provideTaskMessageProtocolBridgeProjectDeletionAdmission<R>(
   return projectDeletionBridgeAdmission.provide(admission, fn)
 }
 
-/** Session publication drains its host. Process shutdown drains every host. */
+/** Shutdown drains every unresolved relay, optionally limited to one host. */
 export async function awaitTaskMessageProtocolBridgeIdle(hostDirectory?: string) {
   const key = hostDirectory === undefined ? undefined : Filesystem.normalizeForCompare(hostDirectory)
   const failures: unknown[] = []
@@ -92,24 +119,22 @@ export async function awaitTaskMessageProtocolBridgeIdle(hostDirectory?: string)
       await tail
       if (queue.tail !== tail || relays.get(directory) !== queue) return
       relays.delete(directory)
-      failures.push(...queue.failures)
+      for (const receipt of queue.receipts) {
+        if (receipt.failure) failures.push(receipt.failure.error)
+      }
     }))
   }
   if (failures.length === 1) throw failures[0]
   if (failures.length > 1) throw new AggregateError(failures, "Cross-instance message bridge operations failed")
 }
 
-export function awaitSessionMessageBridgeIdle(sessionID: string) {
-  return awaitTaskMessageProtocolBridgeIdle(hostProjectDirectoryForSession(sessionID))
-}
-
 export const TaskMessageProtocolBridgeTestHooks = {
-  trackLifecycle(operation: Promise<void>, directory = Instance.current()?.directory ?? "test-held-bridge"): Promise<void> {
+  trackLifecycle(operation: Promise<void>, directory = Instance.current()?.directory ?? "test-held-bridge", sessionID?: string): Promise<void> {
     const queue = relayQueue(directory)
     const queued = queue.tail.then(() =>
       Database.runLifecycleActivity("test-held message bridge", () => operation),
     )
-    trackRelay(queue, queued)
+    trackRelay(queue, queued, undefined, sessionID)
     return queued
   },
   enqueueRelay(input: {
@@ -788,7 +813,6 @@ async function persistPublishedSessionLifecycle(type: string, properties: Record
   await enqueueCrossInstanceBridge(type, properties, hostDirectory, Instance.directory, async (props) => {
     await persistSessionLifecycle(type, props)
   })
-  await awaitTaskMessageProtocolBridgeIdle(hostDirectory)
 }
 
 function sessionErrorSummary(properties: Record<string, unknown>): string {
@@ -1159,7 +1183,7 @@ function enqueueCrossInstanceBridge(
         })
         throw err
       })
-    trackRelay(queue, operation, signal)
+    trackRelay(queue, operation, signal, sessionFromProperties(props))
     queued = operation
   })
   if (!queued) throw new Error(`cross-instance message bridge ${type} was not queued`)

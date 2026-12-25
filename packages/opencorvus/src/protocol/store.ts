@@ -72,7 +72,8 @@ type EventSubscription = {
 
 async function publishEventSideEffects(input: EventInput, event: EventView) {
   if (input.aggregate === "task" && TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES.has(input.type)) {
-    retireTaskLiveReplay(input.aggregate_id)
+    if (input.type === "task.deleted") ProtocolStore.forgetDeletedTaskLiveReplay(input.aggregate_id)
+    else retireTaskLiveReplay(input.aggregate_id)
   }
   await dispatchEvent(event)
 }
@@ -852,6 +853,12 @@ export namespace ProtocolStore {
 
   /** A peer's committed Messages are outside this runtime's replay window.
    * Discard the stale payloads before directing readers to the durable tail. */
+  export function forgetDeletedTaskLiveReplay(taskID: string) {
+    taskLiveReplayEvents.delete(taskID)
+    taskLiveSequences.delete(taskID)
+    taskLiveRetentionFloors.delete(taskID)
+  }
+
   export function expireTaskLiveReplayForPeer(taskID: string) {
     retireTaskLiveReplay(taskID)
     return taskLiveReplayExpiredEvent(taskID, "selected task conversation changed in another runtime")
@@ -864,11 +871,14 @@ export namespace ProtocolStore {
   ): TaskLiveReplayResult {
     compactTaskLiveReplay(Date.now())
     const after = Math.max(0, Math.floor(Number(liveSequence) || 0))
-    if (typeof opts?.liveEpoch === "number" && opts.liveEpoch !== TASK_LIVE_EPOCH) {
+    if ((after > 0 || opts?.liveEpoch !== undefined) && opts?.liveEpoch !== TASK_LIVE_EPOCH) {
       return {
         expired: true,
         event: taskLiveReplayExpiredEvent(taskID, "selected task live replay epoch changed"),
       }
+    }
+    if (after > (taskLiveSequences.get(taskID) ?? 0)) {
+      return { expired: true, event: taskLiveReplayExpiredEvent(taskID, "selected task live replay cursor is ahead") }
     }
     // Zero without an epoch is a fresh subscription after conversation hydration.
     // A snapshot can also issue a valid zero cursor before the first live event:

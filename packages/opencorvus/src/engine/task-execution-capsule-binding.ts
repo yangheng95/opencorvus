@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm"
 import { realpathSync } from "node:fs"
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { ProjectGitLock } from "@/worktree/git-lock"
 import { Ownership } from "@/engine/ownership"
 import { activeExecutionCapsuleRuntimeFact, ExecutionCapsuleRuntimeUnavailableError } from "@/execution-capsule/runtime"
 import { executionCapsuleSourceTreeDigest } from "@/execution-capsule/tree-digest"
@@ -43,11 +45,19 @@ export async function prepareTaskProcessBinding(input: {
   taskID: string
   projectID: string
   rootDirectory: string
+  primaryWorktreeDir?: string
   packageRevisionSHA256: string
   timeCreated: number
 }): Promise<TaskProcessBindingPayload> {
   const logicalRoot = Filesystem.resolve(input.rootDirectory)
   const root = physicalTaskRoot(input.rootDirectory)
+  // Keep the same lock order as execution checkpoints, including native Tasks.
+  const initialDigest = () => ProcessSupervisor.withTaskCheckpointLease(input.taskID, () =>
+    ProjectGitLock.withLease(
+      { projectID: input.projectID, primaryWorktreeDir: input.primaryWorktreeDir ?? logicalRoot },
+      () => executionCapsuleSourceTreeDigest(root),
+    ),
+  )
   if (input.mode === "native") {
     return TaskNativeProcessBindingPayloadSchema.parse({
       protocol: TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
@@ -57,7 +67,7 @@ export async function prepareTaskProcessBinding(input: {
       mode: "native",
       logical_workspace_root: logicalRoot,
       workspace_root: root,
-      initial_tree_sha256: await executionCapsuleSourceTreeDigest(root),
+      initial_tree_sha256: await initialDigest(),
       time_created: input.timeCreated,
     })
   }
@@ -80,7 +90,7 @@ export async function prepareTaskProcessBinding(input: {
     logical_workspace_root: logicalRoot,
     workspace: {
       root,
-      initial_tree_sha256: await executionCapsuleSourceTreeDigest(root),
+      initial_tree_sha256: await initialDigest(),
       access: "read_write",
     },
     network: runtime.network,
@@ -109,6 +119,7 @@ export function assertTaskProcessBindingCreation(input: {
   taskID: string
   projectID: string
   rootDirectory: string
+  primaryWorktreeDir?: string
   packageRevisionSHA256: string
   timeCreated: number
 }): void {

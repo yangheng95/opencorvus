@@ -583,7 +583,12 @@ async function drainSchedulerRecipientFrontier(input: {
           const { wake } = item
           const closure = currentMissionExecutionClosure(wake.sessionID)
           if (closure?.state === "closing" || closure?.state === "closed") return
-          if (!schedulerSessionWakeNeedsRecovery(wake)) return
+          try {
+            if (!schedulerSessionWakeNeedsRecovery(wake)) return
+          } catch (error) {
+            log.error("scheduler wake recovery validation failed", { projectID: input.projectID, ...wake, error })
+            throw error
+          }
           const mission = await requireMissionSession(wake.sessionID)
           try {
             const reconciliation = await admitMissionExecutionWake({
@@ -646,12 +651,7 @@ async function pollSchedulerMessageDeliveries(signal: AbortSignal): Promise<void
       })
       if (projectIDs.length === 0) return
       afterProjectID = projectIDs.at(-1)
-      for (const projectID of projectIDs) {
-        const now = Date.now()
-        const dueAt = nextSchedulerDeliveryDueAt(projectID, now)
-        const hasUnansweredWake = listUnansweredSchedulerSessionWakes({ projectID, limit: 1 }).length > 0
-        if (hasUnansweredWake || (dueAt !== undefined && dueAt <= now)) yield projectID
-      }
+      yield* projectIDs
     }
   }
   const discovery = schedulerDiscovery({ scan: projects, key: (projectID) => projectID, signal })
@@ -665,6 +665,9 @@ async function pollSchedulerMessageDeliveries(signal: AbortSignal): Promise<void
     },
     run: async (projectID) => {
       try {
+        const now = Date.now()
+        const dueAt = nextSchedulerDeliveryDueAt(projectID, now)
+        if ((dueAt === undefined || dueAt > now) && !listUnansweredSchedulerSessionWakes({ projectID, limit: 1 }).length) return
         const project = Project.get(projectID)
         if (project) await requestSchedulerMessageDrainForProject(projectID, project.worktree, signal)
       } finally {

@@ -33,6 +33,7 @@ import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import path from "node:path"
 import { EvidenceLocatorInputListSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { resolveTaskEvidenceLocators } from "@/engine/evidence-locator"
+import { statSync } from "node:fs"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Session } from "@/session"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -196,7 +197,25 @@ function workerTurnSettlementFailureOutcome(input: {
   return outcome
 }
 
+export class DispatchRepositoryInspectionError extends Error {
+  override readonly name = "DispatchRepositoryInspectionError"
+  constructor(readonly taskID: string, cause: unknown) {
+    super(`Cannot inspect dispatch repository for Task ${taskID}: ${String(cause)}`, { cause })
+  }
+}
+
+export function inspectDispatchRepository(taskID: string) {
+  try {
+    const root = taskPrimaryProjectRoot(taskID)
+    if (!statSync(root).isDirectory()) throw new Error(`Task root is not a directory: ${root}`)
+    return { root, isGitVcs: Project.isGitRepo(root) }
+  } catch (error) {
+    throw new DispatchRepositoryInspectionError(taskID, error)
+  }
+}
+
 export async function detachDispatchExecution(input: {
+  disposeForwarding?: () => void
   execute: () => Promise<DispatchOutcomeResult>
   runDetached: RunDetachedDispatch
   runDetachedRecovery: RunDetachedDispatch
@@ -210,8 +229,16 @@ export async function detachDispatchExecution(input: {
   }) => void | Promise<void>
   onPipelineOwnerCleanupFailure: (input: { sessionID: string; error: unknown }) => void | Promise<void>
 }): Promise<DispatchOutcomeResult> {
-  const commitPipelineReservation = reserveDetachedDispatchPipeline()
-  const execution = Promise.resolve().then(() => input.runDetached(input.execute))
+  // Until the Project actually invokes execute, the admission scope owns
+  // abort forwarding. A committed lineage may win the race before that.
+  let commitPipelineReservation: ReturnType<typeof reserveDetachedDispatchPipeline>
+  try {
+    commitPipelineReservation = reserveDetachedDispatchPipeline()
+  } catch (error) {
+    input.disposeForwarding?.()
+    throw error
+  }
+  const execution = Promise.resolve().then(() => input.runDetached(input.execute)).finally(input.disposeForwarding)
   let first:
     | { kind: "completed"; outcome: DispatchOutcomeResult }
     | { kind: "accepted"; lineage: { sessionID: string; artifactID: string } }
@@ -604,6 +631,7 @@ export function createDispatchAgentTool(input: {
           workerAbortController.abort(input.signal.reason)
         }
         cleanupSignalForwarding = () => {
+          cleanupSignalForwarding = undefined
           dispatch.signal.removeEventListener("abort", forwardDispatchAbort)
           input.signal?.removeEventListener("abort", forwardCallerAbort)
         }
@@ -623,7 +651,7 @@ export function createDispatchAgentTool(input: {
         // one-occurrence fence.
         const requestedUseWorktree = dispatch.existingSessionID
           ? path.resolve((await Session.get(dispatch.existingSessionID)).directory) !==
-            path.resolve(taskPrimaryProjectRoot(input.taskID))
+            path.resolve(inspectDispatchRepository(input.taskID).root)
           : (dispatch.preparedUseWorktree ?? initialTurn?.use_worktree ?? false)
         let useWorktree = requestedUseWorktree
         if (
@@ -631,12 +659,7 @@ export function createDispatchAgentTool(input: {
           !requestedUseWorktree &&
           DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
         ) {
-          let isGitVcs = false
-          try {
-            isGitVcs = Project.isGitRepo(taskPrimaryProjectRoot(input.taskID))
-          } catch {
-            isGitVcs = false
-          }
+          const { isGitVcs } = inspectDispatchRepository(input.taskID)
           if (isGitVcs) {
             const { frontierWriteMemberCount } = dispatch
             const guarded = resolveConcurrentWriteWorktreeUsage({
@@ -748,8 +771,10 @@ export function createDispatchAgentTool(input: {
           }
           return parsed
         }
-        const executeDetached = async () => {
-          try {
+        return await detachDispatchExecution({
+          disposeForwarding: () => cleanupSignalForwarding?.(),
+          execute: async () => {
+            detachedExecutionStarted = true
             if (
               useWorktree &&
               !DispatchAdapterContractRegistry.ownsWorktreeUsage(projectedAgent.identity.dispatchAdapterID)
@@ -768,13 +793,7 @@ export function createDispatchAgentTool(input: {
               })
             }
             return await run()
-          } finally {
-            cleanupSignalForwarding?.()
-          }
-        }
-        detachedExecutionStarted = true
-        return await detachDispatchExecution({
-          execute: executeDetached,
+          },
           runDetached: input.runDetached,
           runDetachedRecovery: input.runDetachedRecovery,
           committedLineage,
@@ -1015,7 +1034,7 @@ export function createDispatchAgentTool(input: {
           const currentTurnAccepted =
             acceptedTurn && acceptedTurn.payload.dispatchTurn?.current_dispatch_id === dispatchID
           const failure = DispatchOutcome.infrastructureFailure({
-            operation: `${projectedAgent.identity.dispatchAdapterID}_adapter`,
+            operation: error instanceof DispatchRepositoryInspectionError ? "inspect-dispatch-repository" : `${projectedAgent.identity.dispatchAdapterID}_adapter`,
             message: error instanceof Error ? error.message : String(error),
             sessionID: currentTurnAccepted ? childSessionID : undefined,
             recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID: input.taskID, dispatchID }),

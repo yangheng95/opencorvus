@@ -280,10 +280,14 @@ export namespace SessionWakeHub {
       scheduleWakeDeadline()
 
       check()
-      if (!settled) input.onIdle?.({
-        isReady: () => settled || input.isReady(),
-        finish: () => settle(),
-      })
+      try {
+        if (!settled) input.onIdle?.({
+          isReady: () => settled || input.isReady(),
+          finish: () => settle(),
+        })
+      } catch (error) {
+        settle(error)
+      }
     })
   }
 

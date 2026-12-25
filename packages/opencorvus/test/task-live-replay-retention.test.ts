@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { HttpTaskEventQuery } from "@/server/query-schema"
 import { ProtocolStore } from "@/protocol/store"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
@@ -190,7 +191,7 @@ test("text replay retains the latest complete field value while live subscribers
         { liveSequence: 7, payload: { delta: "D", value: "ABCD" } },
       ],
     })
-    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor)).toEqual(replay)
+    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch: ProtocolStore.currentTaskLiveEpoch() })).toEqual(replay)
     snapshot("Final")
     expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0)).toMatchObject({
       expired: false,
@@ -324,3 +325,37 @@ test("pending Tool snapshots replay the latest input per call and retire at real
   expect(retired.events.map((event) => event.type)).toEqual(["message.part.updated", "message.part.removed"])
   expect(retired.events[0]!.payload?.part).toMatchObject({ id: "prt_second", state: { status: "pending" } })
 })
+
+test("positive live cursors require an epoch and a future sequence requests recovery", () => {
+  const query = HttpTaskEventQuery.safeParse({ after_live: "8" })
+  if (query.success) throw new Error("Expected the paired live cursor error")
+  expect(query.error.issues[0]).toMatchObject({ code: "custom", path: ["after_live_epoch"] })
+  expect(HttpTaskEventQuery.parse({ after_live: "0" })).toEqual({ after_live: 0 })
+  const taskID = Identifier.ascending("task")
+  const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
+  expect(HttpTaskEventQuery.parse({ after_live: "8", after_live_epoch: String(liveEpoch) }))
+    .toEqual({ after_live: 8, after_live_epoch: liveEpoch })
+  dispatchDelta(taskID, 1)
+  expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 1)).toMatchObject({
+    expired: true, event: { type: "task.live_replay_expired" },
+  })
+  const result = ProtocolStore.listTaskLiveEventsAfter(taskID, 8, { liveEpoch })
+  expect(result).toMatchObject({ expired: true, event: { type: "task.live_replay_expired" } })
+})
+
+test("irreversible Task deletion releases both the live sequence and the retention floor", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Delete live Task" })
+    const before = ProtocolStore.liveReplayStats()
+    dispatchDelta(taskID, 1)
+    ProtocolStore.expireTaskLiveReplayForPeer(taskID)
+    expect(ProtocolStore.liveReplayStats()).toMatchObject({
+      sequenceTasks: before.sequenceTasks + 1, retentionFloorTasks: before.retentionFloorTasks + 1,
+    })
+    await EngineProtocol.emit(Event.TaskDeleted, { taskID, summary: "Deleted" }, { source: "task.delete" })
+    expect(ProtocolStore.liveReplayStats()).toMatchObject({
+      sequenceTasks: before.sequenceTasks, retentionFloorTasks: before.retentionFloorTasks,
+    })
+  } })
+}, 30_000)

@@ -5,6 +5,14 @@ import { CapabilityRules } from "@/capability/rules"
 
 type SessionRow = typeof SessionTable.$inferSelect
 
+/** The ownerless inbox cursor is internal execution state. Public Session
+ * metadata, forks and metadata patches cannot copy or replace it. */
+export function publicSessionMetadata(metadata: Info["metadata"]) {
+  if (!metadata || !Object.hasOwn(metadata, "inboxHandoff")) return metadata
+  const { inboxHandoff: _cursor, ...visible } = metadata
+  return visible
+}
+
 export function fromRow(row: SessionRow): Info {
   const summary =
     row.summary_additions !== null || row.summary_deletions !== null || row.summary_files !== null
@@ -24,7 +32,7 @@ export function fromRow(row: SessionRow): Info {
     title: row.title,
     version: row.version,
     kind: row.kind,
-    metadata: row.metadata ?? undefined,
+    metadata: publicSessionMetadata(row.metadata ?? undefined),
     summary,
     share,
     permission: row.permission ?? undefined,
@@ -47,7 +55,7 @@ export function toRow(info: Info) {
     title: info.title,
     version: info.version,
     kind: info.kind,
-    metadata: info.metadata ?? null,
+    metadata: publicSessionMetadata(info.metadata) ?? null,
     share_url: info.share?.url,
     summary_additions: info.summary?.additions,
     summary_deletions: info.summary?.deletions,

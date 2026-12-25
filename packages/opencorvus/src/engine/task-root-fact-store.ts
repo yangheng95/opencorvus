@@ -45,6 +45,7 @@ import {
   TaskRootIngressIntegrityError,
 } from "./task-root-ingress-integrity"
 import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
+import { requireExecutableTask } from "./task"
 import { TaskDeletedError, taskDeletedInTransaction } from "./store"
 import {
   DEFAULT_TASK_ROOT_INGRESS_POLICY,
@@ -157,6 +158,8 @@ export function acceptTaskRootIngressInTransaction(
   request: AcceptTaskRootIngressInput,
 ): typeof EngineTaskRootIngressTable.$inferSelect {
   if (taskDeletedInTransaction(db, request.taskID)) throw new TaskDeletedError(request.taskID)
+  const row = requireExecutableTask(db, request.taskID)
+  const task = { projectID: row.project_id, sessionID: row.session_id }
   const frontier = latestTaskIngressFrontierInTransaction(db, request.taskID)
   const input = { ...request, executionEpoch: request.executionEpoch === "current" ? frontier.epoch : request.executionEpoch }
   if (!Number.isSafeInteger(input.executionEpoch) || input.executionEpoch <= 0) {
@@ -202,12 +205,6 @@ export function acceptTaskRootIngressInTransaction(
     }
     return existing
   }
-  const task = db
-    .select({ projectID: EngineTaskTable.project_id, sessionID: EngineTaskTable.session_id })
-    .from(EngineTaskTable)
-    .where(eq(EngineTaskTable.id, input.taskID))
-    .get()
-  if (!task) throw new Error(`Task-root ingress Task does not exist: ${input.taskID}`)
   if (frontier.epoch !== input.executionEpoch) {
     throw new Error(
       `Task-root source ${input.source}:${input.sourceID} targets epoch ${input.executionEpoch}, current epoch is ${frontier.epoch}`,
@@ -431,13 +428,8 @@ export function acquireTaskRootIngressLease(input: {
   }
   return Database.immediateTransaction((db) => {
     const facts = taskRootIngressFactsInTransaction(db, input.ingressID, input.readEvidence)
-    const task = db
-      .select({ projectID: EngineTaskTable.project_id })
-      .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.id, facts.ingress.taskID))
-      .get()
-    if (!task) throw new Error(`Task-root ingress ${input.ingressID} references a missing Task`)
-    Project.assertDurableAdmissionOpen(db, task.projectID)
+    const task = requireExecutableTask(db, facts.ingress.taskID)
+    Project.assertDurableAdmissionOpen(db, task.project_id)
     const projection = reduceTaskRootIngressFacts(facts, input.now)
     if (projection.state !== "ready") return { acquired: false, projection }
     let after: TaskRootIngressFrontierCursor | undefined
@@ -569,6 +561,7 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
     .get()
   if (!ingress) throw new Error(`Task-root activation ${input.activationID} has no accepted ingress`)
   if (taskDeletedInTransaction(db, ingress.task_id)) throw new TaskDeletedError(ingress.task_id)
+  requireExecutableTask(db, ingress.task_id)
   const stops = listTaskStopWavesInTransaction(db, ingress.task_id)
   const stoppedIngress = stops.some(
     (wave) =>

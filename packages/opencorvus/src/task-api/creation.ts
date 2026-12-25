@@ -581,6 +581,7 @@ async function createTaskInner(
     taskID,
     projectID: Instance.project.id,
     rootDirectory: Instance.directory,
+    primaryWorktreeDir: Instance.project.worktree,
     packageRevisionSHA256: packageRevision.packageDigest,
     timeCreated: now,
   })

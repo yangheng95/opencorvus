@@ -148,6 +148,7 @@ export namespace SessionPromptOwner {
     if (removed?.sessionID !== expected.session_id) {
       throw new Error(`Session ${expected.session_id} Prompt owner ${current.generation} changed during recovery claim`)
     }
+    if (current.inbox_wake_seq) transferWake(db, current.session_id, current.inbox_wake_seq)
     // The same death proof retires this generation's interrupted summary attempts.
     // Keep the controls pending so the successor can reuse a checkpoint or retry.
     const now = Date.now()
@@ -180,6 +181,40 @@ export namespace SessionPromptOwner {
 
   export function currentInTransaction(db: Database.TxOrDb, sessionID: string): Authority | undefined {
     return db.select().from(SessionPromptOwnerTable).where(eq(SessionPromptOwnerTable.session_id, sessionID)).get()
+  }
+
+  // During the ownerless interval the cursor belongs to the Session.
+  // Move it (never copy it) in the same writer transaction as the owner row.
+  function transferWake(db: Database.TxOrDb, sessionID: string, through: number) {
+    const table = SessionTable
+    // Moving ownership is not conversation activity. A Drizzle update would
+    // apply the Session time_updated hook before a claim has even started.
+    const metadata = through
+      ? sql`json_set(coalesce(${table.metadata}, '{}'), '$.inboxHandoff', json_object('sessionID', ${sessionID}, 'through', ${through}))`
+      : sql`json_remove(${table.metadata}, '$.inboxHandoff')`
+    db.run(sql`UPDATE ${table} SET metadata = ${metadata} WHERE ${table.id} = ${sessionID}`)
+  }
+
+  export function pendingHandoff(sessionID: string): number {
+    return Database.use(db => db.select({
+      through: sql<number>`json_extract(${SessionTable.metadata}, '$.inboxHandoff.through')`,
+    }).from(SessionTable).where(and(eq(SessionTable.id, sessionID),
+      sql`json_extract(${SessionTable.metadata}, '$.inboxHandoff.sessionID') = ${sessionID}`,
+    )).get()?.through ?? 0)
+  }
+
+  export function requestInboxWake(db: Database.TxOrDb, sessionID: string, through: number) {
+    Database.requireActiveTransaction("SessionPromptOwner.requestInboxWake")
+    const table = SessionPromptOwnerTable
+    const held = db.update(table).set({ inbox_wake_seq: through })
+      .where(eq(table.session_id, sessionID)).returning({ generation: table.generation }).get()
+    if (!held) transferWake(db, sessionID, through)
+  }
+
+  export function stopHandoff(sessionID: string) {
+    Database.immediateTransaction(db => {
+      if (pendingHandoff(sessionID)) transferWake(db, sessionID, 0)
+    })
   }
 
   export function current(sessionID: string): Authority | undefined {
@@ -382,6 +417,9 @@ export namespace SessionPromptOwner {
             .run()
         }
 
+        const handoff = pendingHandoff(input.sessionID)
+        const through = Math.max(handoff, prior?.inbox_wake_seq ?? 0, input.inboxWake?.() ?? 0)
+        if (handoff) transferWake(db, input.sessionID, 0)
         const authority: Authority = {
           session_id: input.sessionID,
           project_id: input.projectID,
@@ -393,7 +431,7 @@ export namespace SessionPromptOwner {
           time_acquired: Date.now(),
           active_input_message_id: null,
           inbox_closing: false,
-          inbox_wake_seq: input.inboxWake?.() ?? 0,
+          inbox_wake_seq: through,
         }
         db.insert(SessionPromptOwnerTable).values(authority).run()
         return { acquired: true as const, authority }
@@ -449,6 +487,7 @@ export namespace SessionPromptOwner {
         .where(and(eq(table.session_id, authority.session_id), eq(table.generation, authority.generation)))
         .returning({ through: table.inbox_wake_seq })
         .get()
+      if (removed?.through) transferWake(db, authority.session_id, removed.through)
       if (removed) return removed.through
       return currentInTransaction(db, authority.session_id) ? undefined : 0
     })

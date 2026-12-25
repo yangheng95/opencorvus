@@ -97,8 +97,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
     )
     signal?.throwIfAborted()
   }
-  const retireToolInputDraft = async (part: Message.ToolPart | undefined, signal?: AbortSignal) => {
-    signal?.throwIfAborted()
+  const retireToolInputDraft = async (part: Message.ToolPart | undefined) => {
     if (part?.state.status !== "pending") return
     await Bus.publish(
       Message.Event.PartRemoved,
@@ -108,9 +107,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
         partID: part.id,
         partType: "tool",
       },
-      { signal },
     )
-    signal?.throwIfAborted()
   }
 
   // Completed calls leave the active map. A redelivery must reuse the durable

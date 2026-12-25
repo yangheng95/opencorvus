@@ -27,7 +27,8 @@ import { SessionWake } from "@/session/wake"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { ensureMissionDeleteRetentionIntentInTransaction } from "@/mission/retention-facts"
-import { Database } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
+import { MessageTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { ProtocolStore } from "@/protocol/store"
 import {
@@ -35,7 +36,7 @@ import {
   listUnansweredSchedulerSessionWakes,
   schedulerTargetOccurrenceIdentity,
 } from "@/protocol/delivery"
-import { drainSchedulerMessagesForProject, sendSchedulerMessage } from "@/protocol/scheduler-message"
+import { SchedulerMessageTestHooks, drainSchedulerMessagesForProject, sendSchedulerMessage } from "@/protocol/scheduler-message"
 import "@/task-api"
 
 afterEach(async () => {
@@ -716,3 +717,33 @@ describe("canonical Mission close and process reconciliation", () => {
     })
   }, 30_000)
 })
+
+test("one malformed Mission wake reports its conflict after the other recipient and Project run", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  const occurrences: Array<{ projectID: string; inboxID: string; messageID: string }> = []
+  for (const [index, directory] of [first.path, second.path].entries()) {
+    await Instance.provide({ directory, init: InstanceBootstrap, fn: async () => {
+      for (let recipient = 0; recipient < 2; recipient++) {
+        const label = `isolation-${index}-${recipient}`
+        const { mission } = await missionFixture(label)
+        const { receipt, wakeMessageID } = await materializeChildTaskSchedulerWake({
+          missionID: mission.missionID, sessionID: mission.id, label,
+        })
+        occurrences.push({ projectID: Instance.project.id, inboxID: receipt.inboxID, messageID: wakeMessageID })
+      }
+    } })
+  }
+  occurrences.sort((a, b) => a.projectID < b.projectID ? -1 : a.projectID === b.projectID ? 0 : 1)
+  const [invalid, ...healthy] = occurrences
+  Database.immediateTransaction(db => {
+    db.update(MessageTable).set({
+      data: sql`json_set(${MessageTable.data}, '$.extra.wake_reason.inboxID', ${healthy[0]!.inboxID})`,
+    }).where(eq(MessageTable.id, invalid!.messageID)).run()
+  })
+  const resumed = new Set<string>()
+  using loop = SessionWake.TestHooks.installWakeLoopExecutor(async ({ messageID }) => { resumed.add(messageID) })
+  await expect(SchedulerMessageTestHooks.poll(AbortSignal.timeout(25_000)))
+    .rejects.toMatchObject({ name: "SchedulerMessageConflictError" })
+  expect([...resumed].sort()).toEqual(healthy.map(item => item.messageID).sort())
+}, 60_000)

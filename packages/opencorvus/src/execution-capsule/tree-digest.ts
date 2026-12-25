@@ -9,6 +9,7 @@ import {
   inspectionConflict,
   pathInside,
   stableLstat,
+  sameEntryState,
   captureStableRoot,
   assertRootStable,
   captureDirectory,
@@ -164,5 +165,12 @@ export async function executionCapsuleSourceTreeDigest(root: string) {
   const finalListed = await EngineGitProcess.sourceSnapshotPaths(root)
   await assertRootStable(stableRoot)
   assertExecutionCapsuleSourceEnumerationStable(root, initialSourcePaths, sourcePaths(finalListed))
+  // A writer can replace an early entry while later files are streaming
+  // without changing the enumerated paths. Recheck the captured identities.
+  await mapBounded(entries, SOURCE_READ_CONCURRENCY, async entry => {
+    const current = await stableLstat(entry.absolute, "file_identity_changed")
+    if (!sameEntryState(entry.stat, current)) inspectionConflict(entry.absolute, "file_identity_changed")
+  })
+  await assertRootStable(stableRoot)
   return digest
 }

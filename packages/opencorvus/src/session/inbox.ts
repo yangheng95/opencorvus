@@ -596,15 +596,24 @@ export namespace SessionInbox {
 
   function requestWake(db: Database.TxOrDb, queue: Queue) {
     RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
-    db.update(SessionPromptOwnerTable).set({ inbox_wake_seq: queue.revision })
-      .where(eq(SessionPromptOwnerTable.session_id, queue.sessionID)).run()
+    SessionPromptOwner.requestInboxWake(db, queue.sessionID, queue.revision)
+  }
+
+  function pendingThrough(queue: Pick<Queue, "nextTurn" | "nextStep">, through: number) {
+    const requested = (item: Position) => item.enqueueSeq <= through
+    return queue.nextTurn.some(requested) || queue.nextStep.some(requested)
   }
 
   export function hasPendingThrough(sessionID: string, through: number): boolean {
-    if (through <= 0) return false
-    const { nextTurn, nextStep } = membership(sessionID)
-    const requested = (item: Position) => item.enqueueSeq <= through
-    return nextTurn.some(requested) || nextStep.some(requested)
+    return through > 0 && pendingThrough(membership(sessionID), through)
+  }
+
+  function acknowledgeWake(db: Database.TxOrDb, owner: SessionPromptOwner.Authority) {
+    const table = SessionPromptOwnerTable
+    db.update(table).set({ inbox_wake_seq: 0 }).where(and(
+      eq(table.session_id, owner.session_id), eq(table.generation, owner.generation),
+      eq(table.inbox_closing, false), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
+    )).run()
   }
 
   /** Only an explicit wake issued to this physical owner can leave standby.
@@ -615,11 +624,7 @@ export namespace SessionInbox {
       SessionPromptState.localOwnerGeneration(sessionID, owner.directory) !== owner.generation) return false
     if (hasPendingThrough(sessionID, owner.inbox_wake_seq)) return true
     // A concurrent, newer wake must survive this owner's return to standby.
-    const table = SessionPromptOwnerTable
-    Database.immediateTransaction((db) => db.update(table).set({ inbox_wake_seq: 0 }).where(and(
-      eq(table.session_id, sessionID), eq(table.generation, owner.generation),
-      eq(table.inbox_closing, false), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
-    )).run())
+    Database.immediateTransaction(db => acknowledgeWake(db, owner))
     return false
   }
 
@@ -1072,10 +1077,15 @@ export namespace SessionInbox {
     if (current.activeClaim?.claimID !== input.claimID) {
       throw new Error(`Session ${input.sessionID} inbox claim ${input.claimID} is not active during admission`)
     }
+    const generation = current.activeClaim.ownerGeneration
     appendEvent(db, current, "admitted", {
       claimID: input.claimID,
       admittedMessageIDs: [...input.admittedMessageIDs],
     }, input.now)
+    const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
+    if (owner?.generation === generation && owner.inbox_wake_seq && !pendingThrough(current, owner.inbox_wake_seq)) {
+      acknowledgeWake(db, owner)
+    }
     publishView(buildViewInTransaction(db, materialize(db, current), true))
   }
 

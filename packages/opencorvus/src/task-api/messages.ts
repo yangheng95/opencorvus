@@ -20,7 +20,8 @@ import { MessageTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { Database, and, eq } from "@/storage/db"
-import { EngineArtifactTable, EngineTaskTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
+import { requireExecutableTask } from "@/engine/task"
+import { EngineArtifactTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { OperatorSteerRequestConflictError } from "@/engine/agent-coordination-errors"
 import { requireTaskPackageRevisionBinding } from "@/engine/task-package-revision-binding"
 import { appendTaskRewindClearedInTransaction } from "@/engine/rewind"
@@ -46,7 +47,7 @@ import {
 import { OperatorSteerTargetError } from "@/orchestrator/operator-steer"
 import { projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
 import { taskIDForSession } from "@/engine/task-session-lineage"
-import { type TaskRow, projectTaskRowInTransaction, taskDeletedInTransaction } from "@/engine/store"
+import { type TaskRow, projectTaskRowInTransaction } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import type { AttachmentStore } from "@/storage/attachment-store"
 import { TaskEmptyMessageError, TaskOperatorMessageRequestConflictError } from "./contracts"
@@ -220,6 +221,7 @@ async function appendAndWakeTaskOperatorMessage(input: {
     }
     const replay = readAcceptedTaskOperatorMessage(db, current, input.identity)
     if (replay) return replay
+    requireExecutableTask(db, task.id)
     let ingressID: string | undefined
     Session.persistMessageWithCommitInTransaction(bundle, () => {
       const now = bundle.info.time.created
@@ -305,9 +307,9 @@ export async function materializeClaimedSchedulerMessageToTask(input: {
     bundle,
     () => {
       Database.use((db) => {
-        const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, task.id)).get()
-        const currentTask = persistedTask ? projectTaskRowInTransaction(db, persistedTask) : undefined
-        if (!currentTask || taskDeletedInTransaction(db, task.id) || currentTask.session_id !== target.root_session_id) {
+        const persistedTask = requireExecutableTask(db, task.id)
+        const currentTask = projectTaskRowInTransaction(db, persistedTask)
+        if (currentTask.session_id !== target.root_session_id) {
           throw new Error(
             `Scheduler delivery ${delivery.id} cannot materialize into Task ${task.id} after its root changed or was deleted.`,
           )

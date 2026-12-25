@@ -1,5 +1,6 @@
 import { Database, and, eq, inArray, isNull } from "@/storage/db"
 import { EngineTaskTable, type EngineMetadata } from "./engine.sql"
+import { taskExecutionEligible, taskNotDeleted } from "./task-scope"
 import { Project } from "@/project/project"
 
 type EngineTaskInsert = typeof EngineTaskTable.$inferInsert
@@ -54,11 +55,28 @@ export function setEngineTaskTitle(db: Database.TxOrDb, input: { taskID: string;
   db.update(EngineTaskTable).set({ title: input.title }).where(eq(EngineTaskTable.id, input.taskID)).run()
 }
 
+export class TaskExecutionIneligibleError extends Error {
+  override readonly name = "TaskExecutionIneligibleError"
+  constructor(readonly taskID: string) {
+    super(`Task ${taskID} must be present and unarchived to accept execution`)
+  }
+}
+
+export function requireExecutableTask(db: Database.TxOrDb, taskID: string) {
+  Database.requireActiveTransaction("requireExecutableTask")
+  const task = db.select().from(EngineTaskTable).where(and(eq(EngineTaskTable.id, taskID), taskExecutionEligible)).get()
+  if (!task) throw new TaskExecutionIneligibleError(taskID)
+  return task
+}
+
 export function setEngineTaskArchived(
   db: Database.TxOrDb,
   input: { taskID: string; timeArchived: number | null; timeUpdated: number },
 ): void {
-  db.update(EngineTaskTable).set({ time_archived: input.timeArchived }).where(eq(EngineTaskTable.id, input.taskID)).run()
+  const changed = db.update(EngineTaskTable).set({ time_archived: input.timeArchived })
+    .where(and(eq(EngineTaskTable.id, input.taskID), input.timeArchived === null ? taskNotDeleted : taskExecutionEligible))
+    .returning({ id: EngineTaskTable.id }).get()
+  if (!changed) throw new TaskExecutionIneligibleError(input.taskID)
 }
 
 export function setEngineTaskPinned(db: Database.TxOrDb, input: { taskID: string; timePinned: number | null }): void {

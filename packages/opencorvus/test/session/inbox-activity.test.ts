@@ -434,7 +434,7 @@ test("normal release transfers only the latest outstanding wake after a prior re
       }
       expect(transfer).toHaveBeenCalledWith(sessionID, project.path, revision)
       using next = holdPromptOwner(sessionID)
-      expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation: next.generation, inbox_wake_seq: 0 })
+      expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation: next.generation, inbox_wake_seq: revision })
       expect(SessionInbox.view(sessionID)).toMatchObject({ nextTurn: [{ textPreview: "wait for resume" }], parked: true })
     },
   })
@@ -842,3 +842,29 @@ test("a committed closing wake reaches one reply even when worktree release fail
     expect(provider.promptRequests()).toHaveLength(1)
   })
 }, 90_000)
+
+test("transport retry recovers an interrupted handoff after reopening the database", async () => {
+  await withInboxModel(async (model, provider) => {
+    const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Interrupted handoff" })
+    const request = {
+      sessionID, directory, model, agent: "chat", requestID: "recover-transfer",
+      parts: [{ type: "text" as const, text: "Recover" }],
+    }
+    const owner = SessionPromptState.start(sessionID, directory)!
+    SessionPromptState.beginTermination(sessionID, owner, directory)
+    const accepted = SessionInboxRunner.enqueueAndWake(request)
+    {
+      using interrupted = spyOn(SessionInboxRunner, "wakeReleased").mockReturnValueOnce(false)
+      await SessionPromptState.finish(sessionID, owner, directory)
+    }
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    expect(SessionPromptOwner.pendingHandoff(sessionID)).toBe(accepted.view.revision)
+    expect(SessionInboxRunner.enqueueAndWake(request)).toMatchObject({ deduplicated: true, item: { id: accepted.item.id } })
+    await SessionInboxRunner.waitForDrainForTest(sessionID)
+    const history = await Session.messages({ sessionID })
+    expect(history.map(row => row.parts.find(part => part.type === "text")?.text)).toEqual(["Recover", "provider reply 1"])
+    expect(provider.promptRequests()).toHaveLength(1)
+    expect(SessionPromptOwner.pendingHandoff(sessionID)).toBe(0)
+  })
+}, 60_000)

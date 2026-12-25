@@ -23,6 +23,7 @@ import { SessionPromptOwner } from "./prompt/owner"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import * as SessionOwnership from "./ownership-reader"
 import { Info, fromRow } from "./session-tree"
+import { publicSessionMetadata } from "./session-model"
 
 export const Event = {
   Created: BusEvent.define(
@@ -64,6 +65,7 @@ export const Event = {
 }
 
 export function normalizeMetadataOverlay(metadata: Info["metadata"]) {
+  metadata = publicSessionMetadata(metadata)
   if (metadata?.configOverlay === undefined) return metadata
   return { ...metadata, configOverlay: Config.applyOverlayPatch({}, Config.Overlay.parse(metadata.configOverlay)) }
 }
@@ -112,7 +114,7 @@ export function assertConfigurableRoot(session: Info): void {
  */
 export const MetadataPatchInput = z.object({
   sessionID: Identifier.schema("session"),
-  patch: z.record(z.string(), z.any()),
+  patch: z.record(z.string(), z.unknown()),
 })
 
 export function mergeMetadataInTransaction(

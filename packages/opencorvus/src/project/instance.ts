@@ -1,3 +1,4 @@
+import { createRollbackCleanup, rollbackError, retainRollbackOwner, claimEntryFailure, markEntryFailureReported, disposeEntry } from "./instance-rollback"
 import { hasCatalogOwner, withCatalogMutationOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
 import { Log } from "@/util/log"
@@ -6,7 +7,6 @@ import { Project } from "./project"
 import { ProjectDirectoryAdmission } from "./directory-admission"
 import { State } from "./state"
 import { iife } from "@/util/iife"
-import { GlobalBus } from "@/bus/global"
 import { Filesystem } from "@/util/filesystem"
 import { ProjectRuntimePaths } from "./runtime-paths"
 import { ProjectOpenLifecycle } from "./open-lifecycle"
@@ -30,7 +30,6 @@ import { sleepAbortable, awaitWithAbort } from "@/util/abort"
 
 import {
   type TurnRelease,
-  type RollbackOwner,
   type CacheEntry,
   type Lease,
   entryTurnContext,
@@ -425,6 +424,8 @@ function provideLeaseContext<R>(
   )
 }
 
+const { retryRollbackCleanup, rollbackContextTransaction } = createRollbackCleanup(provideLeaseContext)
+
 class ReplacedInstanceError extends Error {}
 
 function assertEntryCurrent(key: string, entry: CacheEntry) {
@@ -448,6 +449,15 @@ function assertNotDisposing(directory?: string, ifProcessClosing?: "decline"): b
     }
   }
   return true
+}
+
+function requestConvergenceIfOpen() {
+  if (processSettlementGate || !assertNotDisposing(undefined, "decline")) return
+  try {
+    Instance.scheduleConvergence({ maximumRetained: scheduledMaximumRetained })
+  } catch (error) {
+    Log.Default.error("instance cache convergence rescheduling failed", { error })
+  }
 }
 
 function assertContextHealthy(entry: CacheEntry) {
@@ -475,86 +485,6 @@ function initializers(entry: CacheEntry, extra?: InstanceInit) {
   const result = [...entry.initRuns.keys()]
   if (extra && !entry.initRuns.has(extra)) result.push(extra)
   return result
-}
-
-function flattenErrors(errors: readonly unknown[]): Error[] {
-  const result: Error[] = []
-  for (const error of errors) {
-    const values =
-      error instanceof AggregateError
-        ? flattenErrors(Array.from(error.errors))
-        : [lifecycleError(error, "Instance rollback")]
-    for (const value of values) if (!result.includes(value)) result.push(value)
-  }
-  return result
-}
-
-function rollbackError(owner: RollbackOwner): Error {
-  const errors = flattenErrors([owner.primaryError, ...owner.cleanupErrors])
-  if (errors.length === 1) return errors[0]
-  return new AggregateError(errors, `Instance bootstrap and rollback failed for ${owner.ctx.directory}`)
-}
-
-function retainRollbackOwner(entry: CacheEntry, ctx: Context, primaryError: unknown): RollbackOwner {
-  const failure = lifecycleError(primaryError, `Instance lifecycle for ${ctx.directory}`)
-  const owner: RollbackOwner = { ctx, primaryError: failure, cleanupErrors: [] }
-  entry.failure = { error: failure }
-  entry.rollback = owner
-  return owner
-}
-
-function claimEntryFailure(entry: CacheEntry) {
-  const failure = entry.failure
-  entry.failure = undefined
-  return failure
-}
-
-function markEntryFailureReported(entry: CacheEntry, reported: unknown) {
-  if (entry.failure?.error === reported) entry.failure = undefined
-}
-
-async function retryRollbackCleanup(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  owner = entry.rollback,
-): Promise<void> {
-  SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance rollback cleanup")
-  if (!owner || entry.rollback !== owner) return
-  if (owner.cleanupAttempt) return await owner.cleanupAttempt
-  const attempt = Promise.resolve()
-    .then(() =>
-      provideLeaseContext(lease, owner.ctx, () => State.dispose(owner.ctx.directory), { allowRollback: true }),
-    )
-    .then(() => {
-      if (entry.rollback === owner) entry.rollback = undefined
-      if (cache.get(key) === entry) cache.delete(key)
-    })
-    .catch((error) => {
-      const cleanupError = lifecycleError(error, `Instance rollback cleanup for ${owner.ctx.directory}`)
-      if (!owner.cleanupErrors.includes(cleanupError)) owner.cleanupErrors.push(cleanupError)
-      const failure = rollbackError(owner)
-      entry.failure = { error: failure }
-      throw failure
-    })
-    .finally(() => {
-      if (owner.cleanupAttempt === attempt) owner.cleanupAttempt = undefined
-    })
-  owner.cleanupAttempt = attempt
-  return await attempt
-}
-
-async function rollbackContextTransaction(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  ctx: Context,
-  error: unknown,
-): Promise<never> {
-  const owner = retainRollbackOwner(entry, ctx, error)
-  if (SchedulerTaskOwner.isActive()) throw owner.primaryError
-  await retryRollbackCleanup(key, entry, lease, owner)
-  throw owner.primaryError
 }
 
 const TEARDOWN_REQUIRED = Symbol("instance-teardown-required")
@@ -935,27 +865,6 @@ async function runContextInit(entry: CacheEntry, init?: InstanceInit) {
   await run
 }
 
-async function disposeEntry(key: string, entry: CacheEntry, ctx: Context) {
-  Log.Default.info("disposing instance", { directory: ctx.directory })
-  try {
-    await State.dispose(ctx.directory)
-  } catch (error) {
-    const owner = retainRollbackOwner(entry, ctx, error)
-    throw owner.primaryError
-  }
-  if (entry.abandoned) return
-  if (cache.get(key) === entry) cache.delete(key)
-  GlobalBus.emit("event", {
-    directory: ctx.directory,
-    payload: {
-      type: "server.instance.disposed",
-      properties: {
-        directory: ctx.directory,
-      },
-    },
-  })
-}
-
 /**
  * Run work in the background of the current instance, cancelled by teardown.
  *
@@ -1097,9 +1006,7 @@ export const Instance: InstanceApi = {
       [Symbol.dispose]() {
         if (processSettlementGate !== token) return
         processSettlementGate = undefined
-        if (convergenceRequested && !scheduledConvergence) {
-          Instance.scheduleConvergence({ maximumRetained: scheduledMaximumRetained })
-        }
+        if (convergenceRequested && !scheduledConvergence) requestConvergenceIfOpen()
       },
     }
   },
@@ -1811,14 +1718,10 @@ export const Instance: InstanceApi = {
         }
         if (outcome.status === "timed-out") {
           const scheduled = !!scheduledConvergence
-          void disposal.then((settled) =>
-            Promise.resolve().then(() => {
-              Log.Default.info("delayed Project runtime convergence settled", { directory, outcome: settled })
-              if (scheduled && !processSettlementGate) {
-                Instance.scheduleConvergence({ maximumRetained: scheduledMaximumRetained })
-              }
-            }),
-          )
+          void disposal.then(settled => {
+            Log.Default.info("delayed Project runtime convergence settled", { directory, outcome: settled })
+            if (scheduled) requestConvergenceIfOpen()
+          }).catch(error => Log.Default.error("delayed Project runtime convergence failed", { directory, error }))
         }
       }
       let active = 0
@@ -1858,9 +1761,7 @@ export const Instance: InstanceApi = {
       })
       .finally(() => {
         scheduledConvergence = undefined
-        if (convergenceRequested && !processSettlementGate) {
-          Instance.scheduleConvergence({ maximumRetained: scheduledMaximumRetained })
-        }
+        if (convergenceRequested) requestConvergenceIfOpen()
       })
   },
   async disposeAll() {

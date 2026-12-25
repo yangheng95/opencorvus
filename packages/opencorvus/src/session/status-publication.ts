@@ -1,5 +1,5 @@
 import {
-  awaitSessionMessageBridgeIdle,
+  withSessionBridgePublication,
   ensureTaskMessageProtocolBridge,
   provideTaskMessageProtocolBridgeProjectDeletionAdmission,
 } from "@/orchestrator/protocol/message-bridge"
@@ -39,7 +39,7 @@ export async function publishSessionStatus(
   const publishStatus = () => {
     options?.signal?.throwIfAborted()
     ensureTaskMessageProtocolBridge()
-    return SessionStatus.set(session.id, status, options)
+    return withSessionBridgePublication(session.id, () => SessionStatus.set(session.id, status, options))
   }
   const publish = () =>
     options?.projectDeletionAdmission
@@ -54,7 +54,6 @@ export async function publishSessionStatus(
     : runWithIndependentProjectIdentity({ directory: session.directory, fn: publish })
   await awaitWithAbort(publication, options?.signal)
   options?.signal?.throwIfAborted()
-  if (options?.taskID) await awaitWithAbort(awaitSessionMessageBridgeIdle(session.id), options.signal)
 }
 
 /**
@@ -70,14 +69,12 @@ async function persistSettledSessionTerminalStatus(
 ): Promise<Extract<SessionStatus.Info, { type: "terminal" }>> {
   input.signal?.throwIfAborted()
   ensureTaskMessageProtocolBridge()
-  const terminal = await SessionStatus.settle(
+  const terminal = await withSessionBridgePublication(input.session.id, () => SessionStatus.settle(
     input.session.id,
     input.status,
     { taskID: input.taskID, inputMessageID: input.inputMessageID },
     () => readSessionTerminalReceipt(input.session.id, input.inputMessageID, input.taskID)?.status,
-  )
-  input.signal?.throwIfAborted()
-  await awaitWithAbort(awaitSessionMessageBridgeIdle(input.session.id), input.signal)
+  ))
   input.signal?.throwIfAborted()
   return terminal
 }

@@ -115,6 +115,13 @@ export class TeamBoardInvalidTransitionError extends Error {
   }
 }
 
+export class TeamMessageCursorError extends Error {
+  override readonly name = "TeamMessageCursorError"
+  constructor(readonly taskID: string, readonly afterID: string) {
+    super(`Team message cursor ${afterID} is unresolved for Task ${taskID}`)
+  }
+}
+
 export class TeamMessageTargetError extends Error {
   override readonly name = "TeamMessageTargetError"
   readonly code = "TEAM_MESSAGE_TARGET_ERROR"
@@ -380,9 +387,10 @@ export function listTaskTeamMessages(
     : Database.use((db) => listTaskTeamMessageRowsInTx(db, taskID))
   let items = rows.map(toTeamMessageItem)
 
-  if (options?.afterID) {
+  if (options?.afterID !== undefined) {
     const idx = items.findIndex((item) => item.id === options.afterID)
-    items = idx >= 0 ? items.slice(idx + 1) : items.filter((item) => item.id > options.afterID!)
+    if (idx < 0) throw new TeamMessageCursorError(taskID, options.afterID)
+    items = items.slice(idx + 1)
   }
   if (options?.kind) {
     items = items.filter((item) => item.kind === options.kind)
@@ -395,13 +403,13 @@ export function listTaskTeamMessages(
       if (viewerSessionID && item.sessionID === viewerSessionID) return false
       if (item.recipientType === "all") return true
       if (item.recipientType === "orchestrator") return isOrchestrator
-      if (item.recipientSessionID && viewerSessionID && item.recipientSessionID === viewerSessionID) return true
+      if (item.recipientSessionID) return item.recipientSessionID === viewerSessionID
       if (item.recipientMemberName && viewerMemberName && item.recipientMemberName === viewerMemberName) return true
       return false
     })
   }
   if (options?.limit !== undefined && options.limit > 0 && items.length > options.limit) {
-    items = items.slice(items.length - options.limit)
+    items = options.afterID !== undefined ? items.slice(0, options.limit) : items.slice(-options.limit)
   }
   return items
 }
@@ -442,12 +450,16 @@ export function recordTeamMessage(input: {
             `Recipient session ${resolvedRecipientSessionID} is not a dispatched member of Task ${input.taskID}`,
           )
         }
-        resolvedRecipientMemberName ??= match.memberName
+        if (resolvedRecipientMemberName && resolvedRecipientMemberName !== match.memberName) {
+          throw new TeamMessageTargetError(`Recipient Session ${match.sessionID} belongs to ${match.memberName}`)
+        }
+        resolvedRecipientMemberName = match.memberName
       } else if (resolvedRecipientMemberName) {
         const matches = roster.filter((member) => member.memberName === resolvedRecipientMemberName)
-        if (matches.length === 1) {
-          resolvedRecipientSessionID = matches[0]!.sessionID
+        if (matches.length !== 1) {
+          throw new TeamMessageTargetError(`Expected one dispatched Session for member ${resolvedRecipientMemberName}, found ${matches.length}`)
         }
+        resolvedRecipientSessionID = matches[0]!.sessionID
       } else {
         throw new TeamMessageTargetError("Member-addressed message requires recipientMemberName or recipientSessionID")
       }

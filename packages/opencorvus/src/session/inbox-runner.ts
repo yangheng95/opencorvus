@@ -77,11 +77,12 @@ export namespace SessionInboxRunner {
    */
   export function wakeReleased(sessionID: string, directory: string, through: number): boolean {
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) return false
-    if (!SessionInbox.hasPendingThrough(sessionID, through)) return false
+    const outstanding = SessionPromptOwner.pendingHandoff(sessionID)
+    if (outstanding < through || !SessionInbox.hasPendingThrough(sessionID, outstanding)) return false
     const previous = currentDrain(sessionID)
     if (previous) {
       // The previous project may still be unwinding after releasing its prompt.
-      previous.retryThrough = Math.max(previous.retryThrough ?? 0, through)
+      previous.retryThrough = Math.max(previous.retryThrough ?? 0, outstanding)
       return true
     }
     const reservation = RuntimeExecutionSettlement.reserve("session_wake_loop", `session-inbox-drain:${sessionID}`)
@@ -96,8 +97,8 @@ export namespace SessionInboxRunner {
     const inboxWake = () => {
       // Preparation and waiting for a closing owner may span edits, removals
       // or a later explicit resume. Only an outstanding request can start work.
-      const revision = Math.max(through, turn.retryThrough ?? 0)
-      if (revision && !SessionInbox.hasPendingThrough(sessionID, revision)) throw withdrawn
+      const revision = SessionPromptOwner.pendingHandoff(sessionID)
+      if ((through || turn.retryThrough) && !SessionInbox.hasPendingThrough(sessionID, revision)) throw withdrawn
       return revision
     }
 
@@ -184,9 +185,16 @@ export namespace SessionInboxRunner {
     const { directory, wakeup = true, admitNew, ...submission } = input
     const result = SessionInbox.enqueue(submission, { wakeup, admitNew })
 
-    // A transport replay acknowledges the original submission. A later Stop
-    // still owns the queue, including while its prompt is being released.
-    if (!wakeup || result.deduplicated) return result
+    if (!wakeup) return result
+    if (result.deduplicated) {
+      // A replay can recover an interrupted ownerless transfer. It cannot
+      // manufacture a new wake or reopen a Stop that already retired it.
+      SessionInbox.afterCommit(() => {
+        const outstanding = SessionPromptOwner.pendingHandoff(input.sessionID)
+        if (outstanding) wakeReleased(input.sessionID, directory, outstanding)
+      })
+      return result
+    }
 
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
     wakeAfterCommit(input.sessionID, directory, "enqueue", result.view.revision)
@@ -232,6 +240,7 @@ export namespace SessionInboxRunner {
     const starting = [...(turns.get(input.session.id) ?? [])].filter((turn) => turn.directory === input.session.directory)
     const running = starting.filter(turn => turn.kind !== "preparing")
     for (const turn of running) turn.retryThrough = undefined
+    SessionPromptOwner.stopHandoff(input.session.id)
     const generation = SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory)
     if (generation && SessionPromptState.promptPhase(input.session.id, input.session.directory) === "closing") {
       // A repeated stop can join a retained cancellation receipt without aborting again.

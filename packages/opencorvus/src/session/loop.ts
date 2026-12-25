@@ -252,15 +252,23 @@ export namespace SessionLoop {
     const contract = SessionRuntimeContractStore.get(input.sessionID)
     let pending: SessionWakeHub.IdleWait | undefined
     const waitForWake = waitForUserMessage(input, wait => { pending = wait })
-    await SessionPromptState.enterStandby(input.sessionID, input.abort, {
-      idle: input.waitingControlID === undefined,
-    })
-    if (contract) SessionRuntimeContractStore.settleConsumedWake(input.sessionID, contract)
-    if (pending && input.ordinaryChat && !contract && !input.waitingControlID) {
-      SessionPromptState.retainIdleChat(input.sessionID, input.abort, pending)
+    // A wake can fail before admission has returned a consumer for it.
+    void waitForWake.catch(() => undefined)
+    try {
+      await SessionPromptState.enterStandby(input.sessionID, input.abort, {
+        idle: input.waitingControlID === undefined,
+      })
+      if (contract) SessionRuntimeContractStore.settleConsumedWake(input.sessionID, contract)
+      if (pending && input.ordinaryChat && !contract && !input.waitingControlID) {
+        SessionPromptState.retainIdleChat(input.sessionID, input.abort, pending)
+      }
+      await standbyObserverForTest?.(input.sessionID)
+      return { waitForWake }
+    } catch (error) {
+      pending?.finish()
+      SessionPromptState.leaveStandby(input.sessionID, input.abort)
+      throw error
     }
-    await standbyObserverForTest?.(input.sessionID)
-    return { waitForWake }
   }
 
   let standbyObserverForTest: ((sessionID: string) => void | Promise<void>) | undefined

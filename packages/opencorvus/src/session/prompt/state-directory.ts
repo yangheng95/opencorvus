@@ -25,7 +25,7 @@ export type PromptState = Record<
     finished: Promise<void>
     finish(error?: unknown): void
     reusable: Promise<void>
-    reuse(): void
+    reuse(error?: unknown): void
     standby?: { wait?: SessionWakeHub.IdleWait }
     terminating?: "closing" | "releasing"
     cancellationSettlementRequired?: boolean

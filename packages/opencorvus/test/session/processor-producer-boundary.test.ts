@@ -11,6 +11,7 @@ import { EngineConfig } from "@/engine/config"
 import { Identifier } from "@/id/id"
 import { DefaultLLMActivityPolicy } from "@/llm/activity"
 import { Provider } from "@/provider/provider"
+import * as providerLanguage from "@/provider/provider-language"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
@@ -83,7 +84,7 @@ test("a nested discriminator reports the actual branch when both versions share 
 
 test("an exact tool name with a missing argument keeps its own input error across case collisions", async () => {
   await processorFixture(async ({ process, processor }) => {
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["Lookup", "lookup"]))
+    using provider = useStreamLanguage(toolCallModel(["Lookup", "lookup"]))
     await process({
       lookup: tool({ inputSchema: z.object({}), execute: async () => "List all" }),
       Lookup: tool({ inputSchema: z.object({ item: z.string() }), execute: async ({ item }) => item }),
@@ -103,7 +104,7 @@ test("an exact tool name with a missing argument keeps its own input error acros
 test("real SDK input rejection and dynamic execution failures persist their actual failure stage", async () => {
   await processorFixture(async ({ process, processor }) => {
     const names = ["dynamic-execution", "static-input", "dynamic-input", "static-execution", "branch-input", "successful"]
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(names))
+    using provider = useStreamLanguage(toolCallModel(names))
     await process({
       "dynamic-execution": dynamicTool({
         inputSchema: z.object({}),
@@ -277,7 +278,7 @@ const toolIdleMs = 1_000
 test("a silent managed Tool finishes beyond the parent pause observation window", async () => {
   await processorFixture(async ({ directory, process, processor, controller }) => {
     const file = path.join(directory, "managed-result.txt")
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["managed"]))
+    using provider = useStreamLanguage(toolCallModel(["managed"]))
     using backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
     try {
       await process({
@@ -309,7 +310,7 @@ test("a silent managed Tool finishes beyond the parent pause observation window"
 
 test.each(["preparation", "execution"])("an unmanaged SDK Tool reports the timeout during %s", async phase => {
   await processorFixture(async ({ process, processor, controller }) => {
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["unmanaged"]))
+    using provider = useStreamLanguage(toolCallModel(["unmanaged"]))
     const track = Snapshot.track
     using preparation = spyOn(Snapshot, "track").mockImplementation(async () => {
       if (phase === "preparation") await Bun.sleep(toolIdleMs + 250)
@@ -348,7 +349,7 @@ test.each(["preparation", "execution"])("an unmanaged SDK Tool reports the timeo
 
 test("parallel SDK calls retain their own finite execution owners", async () => {
   await processorFixture(async ({ directory, process, processor, controller }) => {
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["first", "second"]))
+    using provider = useStreamLanguage(toolCallModel(["first", "second"]))
     const tools = Object.fromEntries(
       ["first", "second"].map((name, index) => [
         name,
@@ -393,7 +394,7 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
 test("Stream-then-Execute ToolPipeline preserves a Tool's direct AsyncIterable output", async () => {
   await processorFixture(async ({ process, processor }) => {
     const observed: string[] = []
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["progress"]))
+    using provider = useStreamLanguage(toolCallModel(["progress"]))
     await process({
       progress: tool({
         inputSchema: z.object({}),
@@ -465,7 +466,7 @@ test("terminal settlement targets the outstanding calls in request order with th
 test("a redelivered Tool call executes once while distinct call IDs keep their own results", async () => {
   await processorFixture(async ({ directory, process, processor }) => {
     const file = path.join(directory, "receipts.txt")
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(
+    using provider = useStreamLanguage(
       toolCallModel(["first", "first", "second"].map(id => ({ name: "append", id }))),
     )
     await process({
@@ -485,6 +486,14 @@ test("a redelivered Tool call executes once while distinct call IDs keep their o
     ])
   })
 }, 60_000)
+
+function useStreamLanguage(language: MockLanguageModelV3) {
+  const resolve = providerLanguage.resolveLanguageRoute
+  return spyOn(providerLanguage, "resolveLanguageRoute").mockImplementation(async (...args) => ({
+    ...await resolve(...args),
+    language: async () => language,
+  }))
+}
 
 function toolCallModel(calls: (string | { name: string; id: string })[]) {
   return new MockLanguageModelV3({
@@ -520,8 +529,8 @@ async function processorFixture(
     controller: AbortController
     processor: ReturnType<typeof SessionProcessor.create>
     process: (
-      tools: any,
-      stream?: any,
+      tools: LLM.StreamInput["tools"],
+      stream?: LLM.StreamInput["stream"],
       prepareStep?: Parameters<ReturnType<typeof SessionProcessor.create>["process"]>[0]["prepareStep"],
     ) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
   }) => Promise<void>,
@@ -652,7 +661,7 @@ test("Stream-then-Execute defers local side effects until stream completion so a
         }
       },
     })
-    const provider = spyOn(Provider, "getLanguage").mockResolvedValue(language)
+    const provider = useStreamLanguage(language)
     const engine = spyOn(EngineConfig, "get").mockResolvedValue({
       ...EngineConfig.defaults,
       activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 150 },
@@ -671,7 +680,7 @@ test("Stream-then-Execute defers local side effects until stream completion so a
           }),
         },
         {
-          onChunk: async ({ chunk }: any) => {
+          onChunk: async ({ chunk }) => {
             if (chunk.type === "tool-call" && streamCalls === 1) {
               observedCountDuringFirstToolCall = executeCount
               await Bun.sleep(250)
@@ -800,7 +809,7 @@ test("an aborted current attempt records its exact pending JSON structure throug
       yield { type: "tool-input-delta", id: "partial-input", delta: '{"x":' }
       yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
     })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
-    const running = process({}, { onChunk: async ({ chunk }: any) => {
+    const running = process({}, { onChunk: async ({ chunk }) => {
       if (chunk.type === "finish") { entered.resolve(); await release.promise }
     } })
     try {
@@ -1113,7 +1122,7 @@ test("cancelling paused step preparation settles its activity only after the pro
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     let releasedAt = 0
-    const provider = spyOn(Provider, "getLanguage").mockResolvedValue(
+    const provider = useStreamLanguage(
       new MockLanguageModelV3({ doStream: async () => ({ stream: simulateReadableStream({ chunks: [] }) }) }),
     )
     try {
@@ -1354,7 +1363,7 @@ test("Phase-1 ECONNRESET after handled local and speculative tool-call chunks re
 
 test.each(["cancelled", "fatal"])("%s local batch persists the observed provider finish and usage exactly once", async exit => {
   await processorFixture(async ({ process, processor, controller, sessionID }) => {
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["cancel"]))
+    using provider = useStreamLanguage(toolCallModel(["cancel"]))
     await process({
       cancel: tool({
         inputSchema: z.object({}),
@@ -1376,3 +1385,58 @@ test.each(["cancelled", "fatal"])("%s local batch persists the observed provider
     expect(message.info.time.completed).toEqual(expect.any(Number))
   })
 })
+
+for (const boundary of ["before", "during", "end hook"] as const) {
+  test(`staged calls retain draft retirement and provider finish evidence across ${boundary}`, async () => {
+    await processorFixture(async ({ controller, process, processor, sessionID }) => {
+      const drafts = new Set<string>()
+      const removed: string[] = []
+      const abort = () => controller.abort(new DOMException("cancel staged execution", "AbortError"))
+      const updated = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
+        if (part.sessionID === sessionID && part.type === "tool" && part.state.status === "pending") drafts.add(part.id)
+      })
+      const retired = Bus.subscribe(Message.Event.PartRemoved, ({ properties }) => {
+        if (properties.sessionID === sessionID && properties.partType === "tool") {
+          removed.push(properties.partID)
+          if (boundary === "during") abort()
+        }
+      })
+      using stream = mockPreparedStream(async () => ({
+        stream: (async function* () {
+          yield { type: "start" }
+          for (const id of ["one", "two"]) {
+            yield { type: "tool-input-start", id, toolName: "echo" }
+            yield { type: "tool-input-delta", id, delta: "{}" }
+            yield { type: "tool-input-end", id }
+            yield { type: "tool-call", toolCallId: id, toolName: "echo", input: {} }
+          }
+          const usage = { inputTokens: 23, outputTokens: 5, totalTokens: 28 }
+          yield { type: "finish-step", finishReason: "tool-calls", usage }
+          yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }
+        })(),
+      }) as unknown as LLM.StreamResult)
+      try {
+        await process({
+          echo: tool({ inputSchema: z.object({}), execute: async () => ({ title: "Echo", output: "ok", metadata: {} }) }),
+        }, { onEnd: async () => {
+          if (boundary === "before") abort()
+          if (boundary === "end hook") throw new HostProcessingFaultError("late stream end rejection")
+        } }).catch(error => {
+          if (!controller.signal.aborted && boundary !== "end hook") throw error
+        })
+        expect(drafts.size).toBe(2)
+        expect(removed.sort()).toEqual([...drafts].sort())
+        const parts = await MessageStore.parts(processor.message.id)
+        expect(parts.filter(p => p.type === "step-finish")).toMatchObject([
+          { reason: "tool-calls", tokens: { input: 23, output: 5 } },
+        ])
+        expect(parts.filter(p => p.type === "tool").map(p => [p.callID, p.state.status])).toEqual([
+          ["one", "error"], ["two", "error"],
+        ])
+      } finally {
+        updated()
+        retired()
+      }
+    })
+  }, 30_000)
+}

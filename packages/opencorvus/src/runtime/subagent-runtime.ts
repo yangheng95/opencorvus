@@ -374,6 +374,7 @@ export namespace SubagentRuntime {
     const { signal } = input
     let promptGenerationOwner: AbortSignal | undefined
     let executionInputID: string | undefined
+    let completed: SubagentTurnOutcome | undefined
     try {
       input.onSessionStarted?.(session)
       signal.throwIfAborted()
@@ -432,26 +433,26 @@ export namespace SubagentRuntime {
       }
       const handoff = extractTextHandoff(result)
       if (!handoff) throw emptyHandoffError(session.kind, input.agent)
-      await SessionStatus.set(
-        session.id,
-        { type: "terminal", reason: "completed", final_message_id: finalMessageID },
-        { promptGenerationOwner, inputMessageID: executionInputID },
-      )
+      completed = { session, finalMessage: result, finalMessageID, inputMessageID: messageID, handoff, streamErrors }
+      const status = { type: "terminal", reason: "completed", final_message_id: finalMessageID } as const
+      try {
+        await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
+      } catch (error) {
+        // The bridge may have committed before a later subscriber rejected.
+        const terminal = readSessionTerminalReceipt(session.id, executionInputID)
+        if (!terminal || !SessionStatus.sameSessionStatus(terminal.status, status)) throw error
+        await SessionStatus.settle(session.id, status, { inputMessageID: executionInputID }, () => terminal.status)
+        log.warn("completed subagent publication failed after commit", { sessionID: session.id, error })
+      }
       await notifySubagentStop(session.directory, {
         sessionID: session.id,
         ...(session.parentID ? { parentSessionID: session.parentID } : {}),
         agent: input.agent,
         finalMessageID,
       }, handoff)
-      return {
-        session,
-        finalMessage: result,
-        finalMessageID,
-        inputMessageID: messageID,
-        handoff,
-        streamErrors,
-      }
+      return completed
     } catch (error) {
+      if (completed) throw error
       // Decide once, before publication. A subscriber can stop the parent
       // after the error is committed but before the handle's rejection runs.
       const cause = signal.aborted ? signal.reason : error

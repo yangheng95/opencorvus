@@ -6,6 +6,7 @@ import { settleTaskOccurrence } from "@/rsi/occurrence"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, asc, eq, gt, inArray, lt, or, sql } from "@/storage/db"
 import { insertEngineArtifact } from "./artifact"
+import { taskExecutionEligible } from "./task-scope"
 import { taskIngressWithoutDisposition } from "./task-stop-fence"
 import {
   dispatchRecoveryCandidatesInTransaction,
@@ -14,6 +15,7 @@ import {
 } from "./dispatch-delivery-disposition"
 import {
   EngineArtifactTable,
+  EngineTaskTable,
   EngineTaskRootIngressTable,
   EngineTaskWaitRegistrationTable,
   type EngineMetadata,
@@ -543,6 +545,9 @@ export function taskControlProjectFrontierSliceInTransaction(
   const lifecycleSettlements = settledDispatchLifecycleCandidatesInTransaction(db, rawDispatches)
   const rows = [...ingress, ...waits, ...cancellations, ...dispatches, ...preparations, ...lifecycleSettlements]
   const rawTaskIDs = [...new Set(rows.map((row) => row.taskID))]
+  const eligible = new Set(rawTaskIDs.length ? db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
+    .where(and(inArray(EngineTaskTable.id, rawTaskIDs), eq(EngineTaskTable.project_id, input.projectID), taskExecutionEligible))
+    .all().map(row => row.id) : [])
   const next = {
     connectionEpoch,
     ingress:
@@ -568,7 +573,7 @@ export function taskControlProjectFrontierSliceInTransaction(
     (position) => position?.state === "exhausted",
   )
   return {
-    taskIDs: rawTaskIDs,
+    taskIDs: rawTaskIDs.filter(id => eligible.has(id)),
     scannedCount: rawIngress.length + rawWaits.length + rawCancellations.length + rawDispatches.length + preparing.length,
     checkpoint: next,
     ...(exhausted ? {} : { next }),

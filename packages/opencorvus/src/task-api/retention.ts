@@ -169,7 +169,7 @@ function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Sessi
   }, owner)
 }
 
-function assertTasksRemainIdleForPhysicalDelete(db: Database.TxOrDb, tasks: readonly TaskRow[]): void {
+function assertTasksRemainIdle(db: Database.TxOrDb, tasks: readonly TaskRow[], operation = "physical Task deletion"): void {
   for (const expected of tasks) {
     const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, expected.id)).get()
     const current = persisted ? projectTaskRowInTransaction(db, persisted) : undefined
@@ -182,7 +182,7 @@ function assertTasksRemainIdleForPhysicalDelete(db: Database.TxOrDb, tasks: read
     ) {
       throw createTaskCancellationIncomplete({
         taskID: expected.id,
-        handle: `physical Task deletion ${expected.id}`,
+        handle: `${operation} ${expected.id}`,
         cause: "Task identity changed or new work started after execution settlement",
       })
     }
@@ -341,7 +341,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       // progress and Artifacts remain one replayable fact graph; ordinary
       // queries hide the aggregate by reducing the tombstone.
       Database.immediateTransaction((db) => {
-        assertTasksRemainIdleForPhysicalDelete(db, [task])
+        assertTasksRemainIdle(db, [task])
         deadLetterSchedulerTaskDeliveriesInTransaction(db, {
           taskIDs: [task.id],
           errorName: "SchedulerRecipientDeletedError",
@@ -404,7 +404,8 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         await Worktree.releaseManagedWorktreeTaskOwners(task.id)
         const timeUpdated = Date.now()
         const { pauseContinuousGoalForArchive } = await import("@/continuous-goal/store")
-        Database.transaction((db) => {
+        Database.immediateTransaction((db) => {
+          assertTasksRemainIdle(db, [task], "Task archive")
           pauseContinuousGoalForArchive({ taskID })
           setEngineTaskArchived(db, {
             taskID,
@@ -422,7 +423,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       }
     } else {
       const timeUpdated = Date.now()
-      Database.transaction((db) => {
+      Database.immediateTransaction((db) => {
         setEngineTaskArchived(db, {
           taskID,
           timeArchived: null,
@@ -800,7 +801,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             }
             assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
             PermissionAuthority.assertRequestsSettledForSessionsInTransaction(db, ids)
-            assertTasksRemainIdleForPhysicalDelete(db, tasksForDelete)
+            assertTasksRemainIdle(db, tasksForDelete)
             deadLetterSchedulerSessionDeliveriesInTransaction(db, {
               sessionIDs: ids,
               errorName: "SchedulerRecipientDeletedError",
@@ -924,7 +925,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             )
           }
         }
-        assertTasksRemainIdleForPhysicalDelete(db, tasksForDelete)
+        assertTasksRemainIdle(db, tasksForDelete)
         deadLetterSchedulerSessionDeliveriesInTransaction(db, {
           sessionIDs: ids,
           errorName: "SchedulerRecipientDeletedError",
@@ -946,6 +947,9 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         )
         if (tasksForDelete.length > 0) {
           deleteEngineTasksForProjectSessions(db, { projectID: root.projectID, sessionIDs: ids })
+          Database.effect(() => {
+            for (const task of tasksForDelete) ProtocolStore.forgetDeletedTaskLiveReplay(task.id)
+          })
         }
         const deletionBoundaries = claim.authority.leases.map((lease) =>
           ProtocolStore.authorizePhysicalSessionDeletionInTransaction({

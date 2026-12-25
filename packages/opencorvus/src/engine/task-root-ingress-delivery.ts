@@ -1,3 +1,4 @@
+import { requireTerminalLifecycleFinalMessageAuthority, settleTerminalAgentLifecycleFailure } from "./task-root-terminal-settlement"
 import { projectControlReentry } from "@/project/independent-project-identity"
 import { type DispatchTraversal, createDispatchRecovery, collectionDeliveryPlan } from "./abandoned-dispatch"
 import { TASK_INFRASTRUCTURE_INGRESS_BUDGET, infrastructureRoundInTransaction, countInfrastructureFailureIngressesInTransaction } from "./task-ingress-budget"
@@ -21,7 +22,6 @@ import { Instance, reenterActiveInstance } from "@/project/instance"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { createInstanceState } from "@/project/instance-state"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { ProtocolStore } from "@/protocol/store"
 import {
   currentRuntimeOccurrenceID,
   replaceRuntimeOccurrenceIDForTest,
@@ -31,20 +31,26 @@ import {
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Message } from "@/session/message"
 import { MessageTable, ProviderActivityRequestTable, ToolPartRequestTable } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, sql } from "@/storage/db"
+import {
+  Database,
+  and,
+  desc,
+  eq,
+  sql,
+} from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { IntentBundle } from "@/intent/bundle"
 import {
   EngineInteractionRequestTable, EngineTaskRootIngressTable,
   EngineTaskTable
 } from "./engine.sql"
-import { findTask, taskDeletedInTransaction } from "./store"
+import { findTask } from "./store"
+import { taskExecutionEligible } from "./task-scope"
 import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
   isTaskStoppingInTransaction,
   latestTaskIngressInTransaction,
-  taskIngressWithoutDisposition,
 } from "./task-stop-fence"
 import { settleIdleTaskInTransaction } from "./task-idle-settlement"
 import { acquireTaskRootIngressLease, renewTaskRootIngressLease, taskRootIngressFactsInTransaction } from "./task-root-fact-store"
@@ -55,8 +61,6 @@ import {
   reduceTaskRootIngressFacts,
   latestTaskRootIngressLease,
   taskRootIngressActivationConsumed,
-  taskRootIngressSemanticAttemptIDs,
-  taskRootIngressSemanticTurnIDs,
 } from "./task-root-ingress-reducer"
 import {
   TaskControlDriver,
@@ -73,16 +77,10 @@ import {
 } from "./control-lease"
 import { TaskRootIngressError, taskRootDirectory } from "./task-directory"
 import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
-import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import {
-  findDispatchSettlementByDispatchID,
-  settleDispatchOrReturnExisting, type DispatchSettlementRow
-} from "./dispatch-settlement"
+import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "./dispatch-settlement"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { recordTaskInfrastructureErrorInTransaction } from "./persist"
-import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { insertEngineInteractionRequest } from "./interaction-request"
-import { resolveDispatchOccurrenceAuthority } from "./dispatch-lineage"
 import {
   dispatchCollectionWakeCandidateMatchesInTransaction, dispatchRecoveryCandidateExistsInTransaction, recordDispatchBudgetSuppressionInTransaction, type DispatchCollectionWakeSource
 } from "./dispatch-delivery-disposition"
@@ -506,9 +504,9 @@ function currentProjectOwnsTask(taskID: string): boolean {
     const task = db
       .select({ id: EngineTaskTable.id })
       .from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.project_id, Instance.project.id), eq(EngineTaskTable.id, taskID)))
+      .where(and(eq(EngineTaskTable.project_id, Instance.project.id), eq(EngineTaskTable.id, taskID), taskExecutionEligible))
       .get()
-    return Boolean(task && !taskDeletedInTransaction(db, task.id))
+    return Boolean(task)
   })
 }
 
@@ -1018,70 +1016,6 @@ export async function dispatchPersistedTaskLoop(
   return "accepted"
 }
 
-/** A goal can follow a settled reply or stop. FIFO release on its own also
- * includes failures that still require the original recovery or operator. */
-export function taskRootIngressContinuationFrontier(taskID: string, now = Date.now()) {
-  const settled = ["resolved", "terminal_inapplicable"] as const
-  const unconfirmed = taskIngressWithoutDisposition(settled)
-  return Database.transaction((db) => {
-    const latest = latestTaskIngressInTransaction(db, taskID)
-    if (!latest) return "start"
-    let candidate = latestTaskIngressInTransaction(db, taskID, unconfirmed)
-    while (candidate) {
-      const facts = taskRootIngressFactsInTransaction(db, candidate.id, readTaskRootIngressEvidence)
-      const projection = reduceTaskRootIngressFacts(facts, now)
-      if (!settled.some((state) => state === projection.state)) return undefined
-      const ingress = EngineTaskRootIngressTable
-      candidate = latestTaskIngressInTransaction(db, taskID, and(
-        unconfirmed,
-        sql`(${ingress.execution_epoch}, ${ingress.sequence}) < (${candidate.epoch}, ${candidate.sequence})`,
-      ))
-    }
-    return latest.id
-  })
-}
-
-export function taskRootIngressDebugProjection(taskID: string, now = Date.now()) {
-  return Database.transaction((db) =>
-    db
-      .select()
-      .from(EngineTaskRootIngressTable)
-      .where(eq(EngineTaskRootIngressTable.task_id, taskID))
-      .orderBy(
-        asc(EngineTaskRootIngressTable.execution_epoch),
-        asc(EngineTaskRootIngressTable.sequence),
-        asc(EngineTaskRootIngressTable.id),
-      )
-      .all()
-      .map((ingress) => {
-        const facts = taskRootIngressFactsInTransaction(db, ingress.id, readTaskRootIngressEvidence)
-        return {
-          ingressID: ingress.id,
-          source: ingress.source,
-          sourceID: ingress.source_id,
-          executionEpoch: ingress.execution_epoch,
-          sequence: ingress.sequence,
-          acceptedAt: ingress.time_accepted,
-          activationIDs: facts.leases.map((lease) => lease.id),
-          activations: facts.leases.map((lease) => ({
-            activationID: lease.id,
-            ownerOccurrenceID: lease.ownerOccurrenceID,
-            activatedAt: lease.timeActivated,
-            expiresAt: lease.expiresAt,
-          })),
-          semanticTurnIDs: taskRootIngressSemanticTurnIDs(facts),
-          semanticAttemptIDs: taskRootIngressSemanticAttemptIDs(facts),
-          decisions: facts.decisions.map((decision) => ({
-            receiptID: decision.id,
-            assistantMessageID: decision.assistantMessageID,
-            command: decision.command,
-          })),
-          projection: reduceTaskRootIngressFacts(facts, now),
-        }
-      }),
-  )
-}
-
 export function requireTaskCreationIngressID(taskID: string): string {
   const ingress = Database.use((db) =>
     db
@@ -1220,124 +1154,6 @@ export async function reconcileSettledDispatchDelivery(input: {
   })
   if (result === "suppressed_budget_exhausted") return "suppressed_budget_exhausted"
   return result === "ignored" ? "already_delivered" : "delivered"
-}
-
-function requireTerminalLifecycleFinalMessageAuthority(input: {
-  lifecycleID: string
-  dispatchID: string
-  sessionID: string
-  inputMessageID: string
-  finalMessageID: string
-}): string {
-  const final = Database.use((db) =>
-    db
-      .select({ id: MessageTable.id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(and(eq(MessageTable.id, input.finalMessageID), eq(MessageTable.session_id, input.sessionID)))
-      .get(),
-  )
-  if (!final) {
-    throw new Error(
-      `Terminal lifecycle ${input.lifecycleID} final Message ${input.finalMessageID} ` +
-        `is not the completed reply for dispatch ${input.dispatchID}`,
-    )
-  }
-  const parsedFinal = Message.Assistant.safeParse({ ...final.data, id: final.id, sessionID: input.sessionID })
-  if (
-    !parsedFinal.success ||
-    parsedFinal.data.time.completed === undefined ||
-    !parsedFinal.data.finish ||
-    !Message.acceptsInputMessage(parsedFinal.data, input.inputMessageID)
-  ) {
-    throw new Error(
-      `Terminal lifecycle ${input.lifecycleID} final Message ${input.finalMessageID} ` +
-        `is not the completed reply for dispatch ${input.dispatchID}`,
-    )
-  }
-  return input.finalMessageID
-}
-
-function settleTerminalAgentLifecycleFailure(input: {
-  taskID: string
-  dispatchID: string
-  sessionID: string
-  lineageArtifactID: string
-  descriptor: WorkerTurnDescriptor.Info
-  lifecycle: NonNullable<ReturnType<typeof ProtocolStore.latestSessionOccurrenceEvent>>
-  lifecycleStatus: {
-    type: "terminal"
-    reason: "error" | "aborted"
-    error?: string
-    final_message_id?: string
-  }
-}): DispatchSettlementRow {
-  return Database.immediateTransaction((db) => {
-    const existing = findDispatchSettlementByDispatchID({ taskID: input.taskID, dispatchID: input.dispatchID })
-    if (existing) return existing
-    const operation = "recover-terminal-agent-lifecycle"
-    const errorName = input.lifecycleStatus.reason === "aborted" ? "AgentExecutionAbortedError" : "AgentExecutionError"
-    const message =
-      input.lifecycleStatus.error ??
-      `Worker Session ${input.sessionID} ended with lifecycle reason ${input.lifecycleStatus.reason}`
-    const finalMessageID = input.lifecycleStatus.final_message_id
-      ? requireTerminalLifecycleFinalMessageAuthority({
-          lifecycleID: input.lifecycle.id,
-          dispatchID: input.dispatchID,
-          sessionID: input.sessionID,
-          inputMessageID: input.descriptor.payload.messageAuthority.user_message_id,
-          finalMessageID: input.lifecycleStatus.final_message_id,
-        })
-      : undefined
-    const infrastructureFactID = recordTaskInfrastructureErrorInTransaction(db, {
-      id: Identifier.deterministic(
-        "artifact",
-        `terminal-agent-lifecycle-failure-v1\0${input.taskID}\0${input.dispatchID}\0${input.lifecycle.id}`,
-      ),
-      taskID: input.taskID,
-      component: "dispatch-agent",
-      operation,
-      reason: message,
-      errorName,
-      sessionID: input.sessionID,
-      context: {
-        dispatchID: input.dispatchID,
-        dispatchLineageID: input.lineageArtifactID,
-        lifecycleEventID: input.lifecycle.id,
-        lifecycleReason: input.lifecycleStatus.reason,
-        inputMessageID: input.descriptor.payload.messageAuthority.user_message_id,
-      },
-      now: input.lifecycle.time.emitted,
-    })
-    const outcome = DispatchOutcome.infrastructureFailure({
-      operation,
-      message,
-      errorName,
-      sessionID: input.sessionID,
-      ...(finalMessageID ? { finalMessageID } : {}),
-      recoveryAuthority: resolveDispatchOccurrenceAuthority({
-        taskID: input.taskID,
-        dispatchID: input.dispatchID,
-      }),
-      infrastructureError: exactEngineArtifactLocator({
-        taskID: input.taskID,
-        artifactID: infrastructureFactID,
-      }),
-      workerTurn: WorkerTurnDescriptor.settlementEvidence(input.descriptor),
-      failureIssues: [
-        {
-          code: input.lifecycleStatus.reason,
-          path: ["agent_execution_lifecycle", "status"],
-          message,
-        },
-      ],
-    })
-    return settleDispatchOrReturnExisting({
-      taskID: input.taskID,
-      dispatchID: input.dispatchID,
-      outcome,
-      now: input.lifecycle.time.emitted,
-    })
-  })
 }
 
 export async function reconcileTerminalAgentLifecycleDelivery(input: {
@@ -1589,3 +1405,5 @@ export const TestHooks = {
     }
   },
 }
+
+export { taskRootIngressContinuationFrontier, taskRootIngressDebugProjection } from "./task-root-ingress-queries"

@@ -1,6 +1,6 @@
+import * as replies from "./reply-callbacks"
 import { type ResultMode as DirectoryResultMode, type PromptState, statesByDirectory, sessionDirectoryIndex, directoryKey, stateEntry, existingStateEntryBySessionID, existingStateEntryByAbort, existingStateEntryForSession, deleteDirectoryIfEmpty } from "./state-directory"
 import { inboxExecution } from "@/application/execution"
-import { partition } from "remeda"
 import { Instance } from "../../project/instance"
 import { Log } from "../../util/log"
 import { Message } from "../message"
@@ -48,6 +48,11 @@ export class SessionPromptReplyError extends Error {
 }
 
 export namespace SessionPromptState {
+  export import attachedReplyTargets = replies.attachedReplyTargets
+  export import hasAttachedPromptWork = replies.hasAttachedPromptWork
+  export import hasCallbacksBeyondResult = replies.hasCallbacksBeyondResult
+  export import flushCallbacks = replies.flushCallbacks
+  export import rejectAttachedCallbacks = replies.rejectAttachedCallbacks
   export const log = Log.create({ service: "session.prompt" })
   export const IDLE_CHAT_LIMITS = { prompts: 8, messageReceipts: 128 } as const
   export type ResultMode = DirectoryResultMode
@@ -214,7 +219,7 @@ export namespace SessionPromptState {
       callbacks: [],
       finished: finished.finished,
       finish: finished.finish,
-      reusable: Promise.all([finished.finished.catch(() => undefined), settlement.finished]).then(() => undefined),
+      reusable: settlement.finished,
       reuse: settlement.finish,
       timeCreated: now,
       timeUpdated: now,
@@ -570,19 +575,6 @@ export namespace SessionPromptState {
       const index = match.callbacks.indexOf(callback)
       if (index >= 0) match.callbacks.splice(index, 1)
     })
-  }
-
-  export function attachedReplyTargets(sessionID: string, directory?: string): string[] {
-    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    return (
-      match?.callbacks.flatMap((callback) =>
-        callback.resultMode === "reply" && callback.replyToMessageID !== undefined ? [callback.replyToMessageID] : [],
-      ) ?? []
-    )
-  }
-
-  export function hasAttachedPromptWork(sessionID: string, directory?: string): boolean {
-    return (existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.callbacks.length ?? 0) > 0
   }
 
   /** Close this exact owner's admission before publishing its terminal result.
@@ -1089,7 +1081,6 @@ export namespace SessionPromptState {
       if (executingID === inputMessageID) recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
     })
     const resourceSettlement = createFinishSignal()
-    const reuseSettlement = createFinishSignal()
     const receipt: CancellationReceipt = {
       // A detached stop can run outside any Instance or inside a different
       // Project. The matched generation already owns its resolved directory.
@@ -1100,13 +1091,8 @@ export namespace SessionPromptState {
       finished: resourceSettlement.finished,
       outcome: "pending",
       settle: resourceSettlement.finish,
-      reusable: Promise.all([resourceSettlement.finished.catch(() => undefined), reuseSettlement.finished]).then(
-        () => undefined,
-      ),
-      reuse() {
-        match.reuse()
-        reuseSettlement.finish()
-      },
+      reusable: match.reusable,
+      reuse: match.reuse,
       settlementRequired: options.settlementRequired === true,
     }
     match.cancellation = error
@@ -1347,20 +1333,17 @@ export namespace SessionPromptState {
         receipt.settle(terminalError)
       }
     }
-    if (!terminalError && match) {
-      if (!receipt || !receipt.settlementRequired) {
-        match.reuse()
-        if (receipt?.owner === match.abort.signal) {
-          receipt.reuse()
-          cancellationReceipts.delete(sessionID)
-        }
+    if (match) {
+      const cancellation = receipt?.owner === match.abort.signal ? receipt : undefined
+      // A retained durable owner is retried on admission. Otherwise the
+      // generation's one reusable receipt belongs to cancellation recovery
+      // or carries the final cleanup result to every captured waiter.
+      if (pendingReleases.has(sessionID)) match.reuse()
+      else if (!cancellation) match.reuse(terminalError)
+      else if (!terminalError && !cancellation.settlementRequired) {
+        cancellation.reuse()
+        cancellationReceipts.delete(sessionID)
       }
-    }
-    if (match && pendingReleases.has(sessionID)) {
-      // Wake admission waiters so they can observe or retry the retained
-      // generation instead of waiting on a permanently failed receipt.
-      match.reuse()
-      if (receipt?.owner === match.abort.signal && !receipt.settlementRequired) receipt.reuse()
     }
     match?.finish(terminalError)
     return terminalError
@@ -1437,7 +1420,7 @@ export namespace SessionPromptState {
     const release = await terminatePromptResources({ sessionID, abort, directory, reason })
     let resumed = false
     if (release?.wake) {
-      // Deleting the durable owner already consumed this generation's wake.
+      // The durable handoff survives failure to start the next driver.
       // Transfer it before surfacing any independent cleanup failure.
       try {
         const SessionInboxRunner = await inboxExecution.get().runner()
@@ -1455,66 +1438,4 @@ export namespace SessionPromptState {
     await finish(sessionID, undefined, directory)
   }
 
-  function callbackMatchesResult(
-    callback: PromptState[string]["callbacks"][number],
-    result: Message.WithParts,
-    resultMode: ResultMode,
-    summaryControlID?: string,
-  ): boolean {
-    if (callback.resultMode !== resultMode) return false
-    if (resultMode === "summary") return callback.summaryControlID === summaryControlID
-    return (
-      result.info.role === "assistant" &&
-      (callback.replyToMessageID === undefined || Message.acceptsInputMessage(result.info, callback.replyToMessageID))
-    )
-  }
-
-  export function hasCallbacksBeyondResult(
-    sessionID: string,
-    result: Message.WithParts,
-    directory: string | undefined,
-    resultMode: ResultMode,
-    summaryControlID?: string,
-  ): boolean {
-    const s = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    return s?.callbacks.some((callback) => !callbackMatchesResult(callback, result, resultMode, summaryControlID)) ?? false
-  }
-
-  export function flushCallbacks(
-    sessionID: string,
-    result: Message.WithParts,
-    directory?: string,
-    resultMode: ResultMode = "reply",
-    summaryControlID?: string,
-  ): number {
-    const s = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!s) return 0
-    s.timeUpdated = Date.now()
-    const matches = (callback: (typeof s.callbacks)[number]) =>
-      callbackMatchesResult(callback, result, resultMode, summaryControlID)
-    const [matching, remaining] = partition(s.callbacks, matches)
-    s.callbacks = remaining
-    for (const callback of matching) callback.resolve(result)
-    return matching.length
-  }
-
-  export function rejectAttachedCallbacks(
-    sessionID: string,
-    error: unknown,
-    directory: string | undefined,
-    resultMode: ResultMode,
-    replyToMessageID: string | undefined,
-    summaryControlID?: string,
-  ): number {
-    const s = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!s) return 0
-    const matches = (callback: (typeof s.callbacks)[number]) =>
-      callback.resultMode === resultMode &&
-      callback.replyToMessageID === replyToMessageID &&
-      callback.summaryControlID === summaryControlID
-    const [matching, remaining] = partition(s.callbacks, matches)
-    s.callbacks = remaining
-    for (const callback of matching) callback.reject(error)
-    return matching.length
-  }
 }

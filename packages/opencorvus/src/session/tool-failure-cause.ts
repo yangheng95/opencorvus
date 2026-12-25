@@ -4,6 +4,7 @@ import { redactToolDiagnosticValue, toolFailureText } from "@/tool/diagnostic-va
 import { LIVE_OUTPUT_PREVIEW_BYTES, liveOutputPreview } from "@/tool/live-metadata-sink"
 import { recordedFileChanges } from "./attachment-index"
 import type { Message } from "./message"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { NamedError } from "@opencorvus-ai/util/error"
 import {
   ToolFailureCause as SharedToolFailureCause,
@@ -151,7 +152,8 @@ export function toolFailureCauseFromUnknown(input: {
     }
   }
 
-  const { message: _message, ...metadata } = error instanceof NamedError ? error.toObject().data ?? {} : {}
+  const details = error instanceof NamedError ? error.toObject().data : undefined
+  const { message: _message, ...metadata } = isRecord(details) ? details : {}
   const data = Object.keys(metadata).length ? { ...input.data, canonical_error_metadata: metadata } : input.data
   const name = error instanceof Error ? error.name || classification : typeof error === "string" ? classification : "NonError"
   return {

@@ -60,6 +60,10 @@ export const HttpTaskEventQuery = z
     path: ["after_live"],
     message: "after_live_epoch requires after_live",
   })
+  .refine((value) => !value.after_live || value.after_live_epoch !== undefined, {
+    path: ["after_live_epoch"],
+    message: "Positive after_live requires after_live_epoch",
+  })
 
 export const HttpSessionPageQuery = z
   .object({

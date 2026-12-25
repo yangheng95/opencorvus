@@ -75,7 +75,7 @@ function sameNodeIdentity(left: StableStat, right: StableStat): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode
 }
 
-function sameEntryState(left: StableStat, right: StableStat): boolean {
+export function sameEntryState(left: StableStat, right: StableStat): boolean {
   return (
     sameNodeIdentity(left, right) &&
     left.size === right.size &&
@@ -298,15 +298,16 @@ export async function streamStableFile(
     if (!openedBefore.isFile() || !sameEntryState(expected, openedBefore)) {
       inspectionConflict(pathname, "file_identity_changed")
     }
-    onHeader(Number(openedBefore.size))
+    const extent = Number(openedBefore.size)
+    if (!Number.isSafeInteger(extent)) inspectionConflict(pathname, "file_identity_changed")
+    onHeader(extent)
     let position = 0
-    while (true) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
-      if (bytesRead === 0) break
+    while (position < extent) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, extent - position), position)
+      if (bytesRead === 0) inspectionConflict(pathname, "file_identity_changed")
       onChunk(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead))
       position += bytesRead
     }
-    if (BigInt(position) !== openedBefore.size) inspectionConflict(pathname, "file_identity_changed")
     openedAfter = await handle.stat({ bigint: true })
     if (!sameEntryState(openedBefore, openedAfter)) inspectionConflict(pathname, "file_identity_changed")
   } finally {
